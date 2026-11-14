@@ -276,3 +276,4 @@ Waiting for the second review (planner, app, page) before launching one FIX3 age
 - Owed next: rerun the planner benchmark on the edited prompt; extractor accuracy and injection benchmark;
   fold `docs/surfaced/*` of this round into `docs/DECISIONS_NEEDED.md`; push to GitHub once the repository
   name is confirmed (local commits only so far).
+- 14 Nov: ../READ_FIRST.html regenerated at the end of the round (19 decisions, 17 open questions, 28 review findings with outcomes, 31 items from last round, 6 benchmarks). Rendered once in a browser: no console errors. The error code for the extractor locality rule is extractor_not_local in both the app and the page (FIX3A.md mentions another name in passing; the code is the reference).
