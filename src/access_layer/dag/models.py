@@ -72,6 +72,8 @@ class DictEntry(BaseModel):
                     f"unknown origin {item!r}",
                     {"origin": item, "allowed": sorted(ALLOWED_ORIGINS)},
                 )
+            if item == "planner":
+                raise ModuleError(MOD, "bad_origin", "a Dict entry cannot have the origin 'planner'")
             out.add(item)
         if not out:
             raise ModuleError(MOD, "bad_origin", "origins must not be empty")

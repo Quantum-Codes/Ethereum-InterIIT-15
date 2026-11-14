@@ -38,7 +38,7 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
 
 ### `contracts.py`
 - `ExecClass = Literal["read", "compute", "sign"]`.
-- `ALLOWED_ORIGINS = frozenset({"user","doc","web","address_book","ens","chain"})`.
+- `ALLOWED_ORIGINS = frozenset({"user","doc","web","address_book","ens","chain","planner"})` (`planner`: a number the planner wrote in a `math` literal; never trusted, never a source on its own; a Dict entry cannot carry it).
 - `ArgSpec(name: str, accepted: list[str], description: str = "", optional: bool = False)`. Accepted-kind
   vocabulary (comment in the file): `currency`, `name`, `ens`, `crypto_address`, `amount` (placeholder
   types), `output:<tool>` (and `output:websearch:<type>`, built by `dag/static_checks.py`), `string`,

@@ -678,7 +678,7 @@ def test_check7_wallet_to_web_and_source_hygiene():
 
 
 def test_check8_literals():
-    assert code_of(y(B, '{id: n2, type: math, call: "math(<output_1> / 1000)", parents: [n1]}')) == (
+    assert code_of(y(B, '{id: n2, type: math, call: "math(<output_1> / 1.5)", parents: [n1]}')) == (
         "literal_bound",
         "n2",
     )
@@ -2524,16 +2524,27 @@ def test_fix5a_display_argument_rules():
 
 
 def test_fix5a_condition_grammar_facts_for_already_expired():
-    # 0 is not a literal (int 2..20 only) and -1 is not in the grammar
-    for rhs, code in (("0", "literal_bound"), ("1", "literal_bound"), ("-1", "grammar")):
-        got = _real_code_of(
-            y(
-                _expiry_call("'no'"),
-                f'{{id: n2, type: cond, call: "math(<output_1> <= {rhs})", parents: [n1]}}',
-                f'{{id: n3, type: cond, call: "math(<output_1> > {rhs})", parents: [n1]}}',
-            )
+    # FIX6: 0 and 1 are literals now; -1 is still not in the grammar (no unary minus)
+    for rhs in ("0", "1"):
+        check_dag(
+            parse_dag(
+                y(
+                    _expiry_call("'no'"),
+                    f'{{id: n2, type: cond, call: "math(<output_1> <= {rhs})", parents: [n1]}}',
+                    f'{{id: n3, type: cond, call: "math(<output_1> > {rhs})", parents: [n1]}}',
+                )
+            ),
+            D,
+            REAL_TOOLS,
         )
-        assert got[0] == code, rhs
+    got = _real_code_of(
+        y(
+            _expiry_call("'no'"),
+            '{id: n2, type: cond, call: "math(<output_1> <= -1)", parents: [n1]}',
+            '{id: n3, type: cond, call: "math(<output_1> > -1)", parents: [n1]}',
+        )
+    )
+    assert got[0] == "grammar"
     # a zero made by a math node compares exactly with "<= 0"
     check_dag(
         parse_dag(
@@ -2623,3 +2634,220 @@ def test_fix5a_forged_marker_from_untrusted_source_keeps_its_label():
     assert rep.errors == []
     assert asked[0] != "Who is <:days_until:99999>?"
     assert "(" in asked[0]
+
+
+# ---- FIX6: whole-number literals, planner origin ----
+
+def _lit_dag(lit: str) -> str:
+    return y(B, f'{{id: n2, type: math, call: "math(<output_1> / {lit})", parents: [n1]}}')
+
+
+@pytest.mark.parametrize("lit", ["0", "1", "2", "21", "1000000", "9" * 30])
+def test_fix6_literals_accepted(lit):
+    check_dag(parse_dag(_lit_dag(lit)), D, make_tools())
+
+
+@pytest.mark.parametrize(
+    "lit,code",
+    [("-1", "grammar"), ("1.5", "literal_bound"), ("007", "literal_bound"), ("1e3", "grammar"), ("9" * 31, "literal_bound")],
+)
+def test_fix6_literals_rejected(lit, code):
+    assert code_of(_lit_dag(lit)) == (code, "n2")
+
+
+def test_fix6_literal_still_only_inside_math():
+    assert code_of(y('{id: n1, type: tool, call: "get_bal(0)", parents: []}')) == ("literal_position", "n1")
+
+
+@pytest.mark.parametrize("left,expect_true", [(-5, True), (0, True), (7, False)])
+def test_fix6_condition_against_zero_runs(left, expect_true):
+    rpc = FakeRpc(lambda m, p: "0x" + enc_uint(35 * 10**17) + enc_uint(1_700_000_000 + left) + enc_uint(2))
+    asked: list[str] = []
+    ctx = ToolContext(
+        run_id="fix6-cond",
+        account=ACCOUNT,
+        rpc=rpc,
+        config={"now_ts": 1_700_000_000},
+        ask_user=lambda q: asked.append(q) or "yes",
+    )
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_2>, \'me\', \'uniswap\', \'no\')", parents: []}',
+            '{id: n2, type: cond, call: "math(<output_1> <= 0)", parents: [n1]}',
+            '{id: n3, type: cond, call: "math(<output_1> > 0)", parents: [n1]}',
+            '{id: n4, type: tool, call: "ask_user(\'expired\')", parents: [n2]}',
+            '{id: n5, type: tool, call: "ask_user(\'active\')", parents: [n3]}',
+        )
+    )
+    entries = [DictEntry(placeholder="<currency_2>", value="DAI", origins={"user"})]
+    check_dag(nodes, entries, REAL_TOOLS)
+    rep = run_dag(nodes, entries, ctx, REAL_TOOLS)
+    assert rep.errors == []
+    assert rep.status["n2"] == ("true" if expect_true else "false")
+    assert asked == (["expired"] if expect_true else ["active"])
+
+
+@pytest.mark.parametrize("expr", ["<amount_1> / 0", "5 / 0", "0 / 0"])
+def test_fix6_division_by_literal_zero_fails_the_node(expr):
+    nodes = parse_dag(y(f'{{id: n1, type: math, call: "math({expr})", parents: []}}'))
+    rep = run_dag(nodes, D, ToolContext(run_id="fix6-div"), REAL_TOOLS)
+    assert rep.cancelled and rep.cancel_reason == "division_by_zero"
+    assert rep.status["n1"] == "failed" and rep.errors[0]["code"] == "division_by_zero"
+
+
+_SEND_HALF = y(
+    '{id: n1, type: math, call: "math(<amount_1> / 2)", parents: []}',
+    '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+)
+
+
+@pytest.mark.parametrize("expr", ["5000", "2 * 3", "1 + 1", "0"])
+def test_fix6_planner_only_amount_refused_statically(expr):
+    dag = y(
+        f'{{id: n1, type: math, call: "math({expr})", parents: []}}',
+        '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+    )
+    assert code_of(dag) == ("planner_only_amount", "n2")
+    swap = y(
+        f'{{id: n1, type: math, call: "math({expr})", parents: []}}',
+        '{id: n2, type: tool, call: "swap(<currency_1>, <currency_2>, <output_1>)", parents: [n1]}',
+    )
+    assert code_of(swap) == ("planner_only_amount", "n2")
+    approve = y(
+        f'{{id: n1, type: math, call: "math({expr})", parents: []}}',
+        '{id: n2, type: math, call: "math(<output_1> * 3)", parents: [n1]}',
+        '{id: n3, type: tool, call: "approve(<currency_1>, \'uniswap\', <output_2>)", parents: [n2]}',
+    )
+    assert code_of(approve) == ("planner_only_amount", "n3")
+
+
+def test_fix6_mixed_amounts_pass_static_check():
+    check_dag(parse_dag(_SEND_HALF), D, make_tools())
+    check_dag(
+        parse_dag(
+            y(
+                B,
+                '{id: n2, type: math, call: "math(<output_1> / 2)", parents: [n1]}',
+                '{id: n3, type: math, call: "math(<output_2> + 5000)", parents: [n2]}',
+                '{id: n4, type: tool, call: "send(<crypto_address_1>, <output_3>, <currency_1>)", parents: [n3]}',
+            )
+        ),
+        D,
+        make_tools(),
+    )
+
+
+def test_fix6_planner_only_amount_refused_in_policy_at_run_time():
+    dag = y(
+        '{id: n1, type: math, call: "math(5000)", parents: []}',
+        '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+    )
+    submitted: list[str] = []
+    approved: list[str] = []
+    tools = make_tools(Decimal(10**6))
+    tools.register("math", replace=True)(MathTool())
+    rep = run_dag(
+        parse_dag(dag),
+        D,
+        ToolContext(run_id="fix6-policy", policy=_caps_policy()),
+        tools,
+        approve=lambda n, s, r: approved.append(n.id) or True,
+        submit=lambda i, r: submitted.append(i) or {"status": "success"},
+        check=False,
+    )
+    assert rep.cancelled and rep.cancel_reason == "planner_only_amount"
+    assert submitted == [] and approved == [] and rep.summaries == {}
+
+
+def test_fix6_policy_rejects_planner_only_amount_value():
+    from access_layer.policy import Value, from_literal, spend_of, summarize
+
+    sr = REAL_TOOLS.get("send").run(
+        {"to": BOB, "amount": Decimal(5), "token": "USDC"},
+        ToolContext(account=ACCOUNT, rpc=FakeRpc(lambda m, p: "0x")),
+    ).sign_request
+    args = {
+        "to": Value(BOB, frozenset({"user"}), True),
+        "amount": from_literal(Decimal(5)),
+        "token": Value("USDC", frozenset({"user"}), True),
+    }
+    for fn in (summarize, spend_of):
+        with pytest.raises(ModuleError) as e:
+            fn("send", args, sr, account=ACCOUNT)
+        assert e.value.code == "planner_only_amount"
+    args["amount"] = Value(Decimal(5), frozenset({"user", "planner"}), True)
+    assert summarize("send", args, sr, account=ACCOUNT)["sources"]["amount"] == "typed by you"
+
+
+def _half_run(addr_origin: str, amt_origin: str, limit: int = 3, dag: str = _SEND_HALF):
+    pol = PolicyConfig(
+        caps={"USDC": TokenCap(per_request=Decimal(1000), per_recipient=Decimal(1000))},
+        auto_approve_limit={"USDC": Decimal(limit)},
+    )
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={addr_origin}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(5), origins={amt_origin}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    calls: list[dict] = []
+    tools = make_tools(Decimal(100))
+    tools.register("math", replace=True)(MathTool())
+    rep = run_dag(
+        parse_dag(dag),
+        entries,
+        ToolContext(run_id="fix6-half", policy=pol, config={"auto_approver": AutoApprover(pol)}),
+        tools,
+        approve=lambda n, s, r: calls.append(s) or True,
+        submit=lambda i, r: {"status": "success"},
+    )
+    return rep, calls
+
+
+def test_fix6_half_of_amount_behaves_as_before():
+    # Expected values were captured by running these DAGs before FIX6 (see docs/surfaced/FIX6.md).
+    typed = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+    usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    rep, calls = _half_run("address_book", "user")
+    assert rep.status == {"n1": "ok", "n2": "ok"} and rep.auto_approved == ["n2"] and calls == []
+    assert rep.summaries["n2"]["title"] == "Send 2.5 USDC"
+    assert rep.summaries["n2"]["lines"] == [
+        "Amount: 2.5 USDC (typed by you)",
+        f"Token: USDC ({usdc}) (typed by you)",
+        f"Recipient: {typed} (from your address book)",
+        "Chain ID: 31337",
+    ]
+    assert rep.summaries["n2"]["sources"] == {
+        "to": "from your address book",
+        "amount": "typed by you",
+        "token": "typed by you",
+    }
+
+    rep, calls = _half_run("user", "user")
+    assert rep.auto_approved == [] and len(calls) == 1
+    assert rep.summaries["n2"]["lines"][2] == f"Recipient: {typed} (typed by you)"
+
+    rep, calls = _half_run("address_book", "doc")
+    assert rep.auto_approved == [] and len(calls) == 1
+    assert rep.summaries["n2"]["lines"][0] == "Amount: 2.5 USDC (from document) [UNTRUSTED]"
+
+    rep, calls = _half_run("address_book", "user", limit=2)
+    assert rep.auto_approved == [] and len(calls) == 1
+
+    half_bal = y(
+        B,
+        '{id: n2, type: math, call: "math(<output_1> / 2)", parents: [n1]}',
+        '{id: n3, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n2]}',
+    )
+    rep, calls = _half_run("address_book", "user", dag=half_bal)
+    assert rep.auto_approved == [] and len(calls) == 1
+    assert rep.summaries["n3"]["lines"][0] == "Amount: 50 USDC (typed by you, read from the chain) [UNTRUSTED]"
+
+
+def test_fix6_string_literal_arguments_keep_their_trust():
+    # a spender written as a quoted name has origin {planner}; it is still accepted and still labelled "literal"
+    rep, calls = _half_run(
+        "address_book",
+        "user",
+        dag=y('{id: n1, type: tool, call: "approve(<currency_1>, \'uniswap_v2_router\', <amount_1>)", parents: []}'),
+    )
+    assert rep.errors == [] and rep.summaries["n1"]["sources"]["spender"] == "literal"

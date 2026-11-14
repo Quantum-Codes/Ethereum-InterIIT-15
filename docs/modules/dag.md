@@ -41,7 +41,7 @@ Reflects the code as of the WP7 round (14 Nov 2026)
 - `dict_map(dict_entries: Any, default_origins: Optional[set[str]] = None) -> dict[str, DictEntry]`
   - Normalizes `None` to `{}`, a `dict` of `DictEntry` or raw values into `placeholder -> DictEntry` (using `default_origins` or `{"user"}` for raw values), or an iterable of `DictEntry`.
   - Raises `ModuleError("dag.static_checks", "bad_dict")`: `dict_entries` is not a `dict` or iterable of `DictEntry`.
-- `literal_ok(raw: str) -> bool`: returns `True` iff `raw in ("yes", "no")` or (`raw.isdigit()` and `2 <= int(raw) <= 20`).
+- `literal_ok(raw: str) -> bool`: returns `True` iff `raw in ("yes", "no")` or `raw` is `0` or a whole number in ASCII digits with no leading zero and at most 30 digits (FIX6; was 2..20).
 - `check_dag(nodes: list[Node], dict_entries: Any, tools: Any = None, max_nodes: int = 40, known_spenders: Optional[set[str]] = None, enabled_tools: Optional[set[str]] = None, attachments: Optional[set[str]] = None) -> None`
   - Raises `ModuleError` with `module="dag.static_checks"` and code:
     - `"bad_dict"`: invalid `dict_entries` container.
@@ -61,6 +61,7 @@ Reflects the code as of the WP7 round (14 Nov 2026)
     - `"unknown_placeholder"`: `<ptype_i>` (top-level or inside a string, other than `doc`) is not a key in `dict_entries` (Check 3).
     - `"literal_position"`: bare literal appears in a call where `pc.tool != "math"` (Check 8).
     - `"literal_bound"`: literal in `math` fails `literal_ok` (Check 8).
+    - `"planner_only_amount"`: the `amount` of a sign tool is an `output:math` whose leaves are all literals (FIX6).
     - `"arg_count"`: tool call argument count is outside `req_count .. len(spec.args)` where `req_count = sum(1 for a in spec.args if not a.optional)` (Check 4).
     - `"arg_type"`: argument kind is not in `spec.args[pos].accepted`, or `math`/`cond` operand kind is not in `math.spec.args[0].accepted`, or `yes`/`no` value is used in arithmetic/identity/ordering, or `==`/`!=` mixes numeric and `yes`/`no` operands or compares two `yes`/`no` outputs or two `'yes'`/`'no'` literals (Check 4). `doc_search` outputs map to `output:doc_search:<type>`, and `output:doc_search:yes_no` is included in `YES_NO_OUTPUT_KINDS`.
     - `"bad_websearch_type"`: second argument of `websearch` is not one of `{"address", "amount", "yes_no", "text"}` (Check 4).
@@ -204,7 +205,7 @@ Reflects the code as of the WP7 round (14 Nov 2026)
   - [Finding #5](../review/dag.md): `<node_id>.approve` still copies trust/origins only from `from` and `amount`, marks `spender` with `from_literal`, and constructs `Node(id="<nid>.approve", call="approve(...)")` ([`docs/DECISIONS_NEEDED.md` F19](../DECISIONS_NEEDED.md)).
   - [Finding #6](../review/dag.md): `_resolve_arg` still wraps quoted strings without placeholders via `from_literal` (`trusted=True`) and quoted strings with placeholders using the embedded placeholders' origins/trust ([`docs/DECISIONS_NEEDED.md` F18](../DECISIONS_NEEDED.md)).
   - [Finding #7](../review/dag.md): In `static_checks.py`, Check 3 and Check 4 still run before Check 7 (`wallet_data_in_query`), leaving the bare-placeholder branch in Check 7 unreachable.
-  - [Finding #8](../review/dag.md): `parse_call` still converts any quoted string inside `math(...)` into `Arg(kind="literal")`, allowing quoted integers `2..20` such as `math('2' + '3')`.
+  - [Finding #8](../review/dag.md): `parse_call` still converts any quoted string inside `math(...)` into `Arg(kind="literal")`, allowing quoted whole numbers (see `literal_ok`) such as `math('2' + '3')`.
   - [Finding #9](../review/dag.md): `is_complement` in `static_checks.py` Check 5 still requires `'yes'`/`'no'` literals in the right-hand operand position for `==` pairing and pairs `== 'yes'` with `!= 'yes'`.
   - [Finding #10 (remaining `<node_id>.approve` sub-point)](../review/dag.md): A failure/denial of `<node_id>.approve` still leaves `<node_id>` in `RunReport.order` and marks both `<node_id>.approve` and `<node_id>` as `"failed"`/`"denied"`.
 

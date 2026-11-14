@@ -1132,7 +1132,7 @@ def test_one_model_prompt_examples_parse_and_check_dag():
         re.DOTALL,
     )
     matches = pattern.findall(prompt_text)
-    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 11)]
+    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 12)]
 
     base_entries = [
         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
@@ -1384,3 +1384,18 @@ def test_fix5a_prompt_documents_display_argument_and_examples():
     assert "ask_user(" in ex9
     assert "get_permit2_expiry_time(<currency_1>, 'me', 'uniswap', 'no')" in ex10
     assert "type: cond" in ex10 and "<output_1> < <number_1>" in ex10
+
+def test_fix6_prompt_literal_rule_and_zero_example():
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_bytes()
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_bytes()
+    assert one_model == head + (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_bytes()
+    assert "2..20" not in rules and "small whole numbers" not in rules
+    assert "whole numbers may be written directly" in rules
+    assert "retyped as a number" in rules
+    assert "can never be the whole amount of a transfer, swap or approval" in rules
+    ex11 = rules.split("Example 11.", 1)[1]
+    assert "<output_1> <= 0" in ex11 and "<output_1> > 0" in ex11
+    assert "<output_1> - <output_1>" not in rules
+    # the tool table line is still in the form the prompt test parses
+    assert any(l.startswith("  math(expression) [compute]: expression=") for l in rules.splitlines())

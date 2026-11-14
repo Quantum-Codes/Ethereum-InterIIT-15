@@ -141,7 +141,7 @@ def _is_chain_marker(v: Value) -> bool:
     """A time marker made by a chain-read tool; inserted into a question without a source label."""
     return (
         "chain" in v.origins
-        and v.origins <= frozenset({"chain", "user", "address_book"})
+        and (v.origins - {"planner"}) <= frozenset({"chain", "user", "address_book"})
         and parse_marker(v.value) is not None
     )
 

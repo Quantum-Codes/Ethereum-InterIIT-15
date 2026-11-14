@@ -22,13 +22,13 @@ Reflects the code as of the WP8 round (14 Nov 2026)
 - `from_dict_entry(entry: Any) -> Value`: accepts an object or `dict` with `value` and `origins`. Sets `trusted = bool(origins & {"user", "address_book"})`.
   - Raises `ModuleError("policy.trust", "bad_entry")`: `entry` lacks `value` or `origins`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `origins` is not a set/frozenset/list/tuple of strings, is empty, or contains a string not in `ALLOWED_ORIGINS`.
-- `from_literal(x: Any) -> Value`: returns `Value(value=x, origins=frozenset(), trusted=True)`.
+- `from_literal(x: Any) -> Value`: returns `Value(value=x, origins=frozenset({"planner"}), trusted=True)` (FIX6). `planner` is ignored by every trust check (spender trust, auto-approve) and by `source_label`; an amount whose origins are exactly `{"planner"}` is refused by `verify_and_extract` with `planner_only_amount`.
 - `from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value`: returns `Value(value=result.value, origins=result_origins | union(inp.origins), trusted=bool(spec.output_trusted) and all(inp.trusted for inp in inputs), meta=dict(result.meta) if isinstance(getattr(result, "meta", None), dict) else {})`.
   - Raises `ModuleError("policy.trust", "bad_result")`: `result` lacks `value` or `origins`.
   - Raises `ModuleError("policy.trust", "bad_spec")`: `spec` lacks `output_trusted`.
   - Raises `ModuleError("policy.trust", "bad_input")`: any item in `inputs` is not a `Value`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `result.origins` is malformed or contains an unknown origin.
-- `source_label(v: Value) -> str`: joins origin phrases in fixed order `("user", "address_book", "doc", "web", "ens", "chain")`; returns `"literal"` if `v.origins` is empty and `v.trusted` is `True`.
+- `source_label(v: Value) -> str`: joins origin phrases in fixed order `("user", "address_book", "doc", "web", "ens", "chain")`; returns `"literal"` if `v.origins` without `planner` is empty and `v.trusted` is `True`.
   - Raises `ModuleError("policy.trust", "bad_value")`: `v` is not a `Value`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `v.origins` contains an unknown origin, or `v.origins` is empty and `v.trusted` is `False`.
 
@@ -115,7 +115,7 @@ Reflects the code as of the WP8 round (14 Nov 2026)
 
 ## 5. Behaviour Rules
 1. `from_dict_entry` sets `trusted=True` if and only if `origins` contains `"user"` or `"address_book"`; empty `origins` raises `bad_origin`.
-2. `from_literal` sets `origins=frozenset()` and `trusted=True`, and `source_label` formats it as `"literal"`.
+2. `from_literal` sets `origins=frozenset({"planner"})` and `trusted=True`, and `source_label` formats it as `"literal"`.
 3. `from_tool_result` sets `origins` to `result.origins` united with all `inp.origins`, sets `trusted=True` if and only if `spec.output_trusted` is truthy and every input `Value.trusted` is `True`, and copies `result.meta` (when a `dict`) onto `Value.meta`.
 4. `source_label` maps `"user" -> "typed by you"`, `"address_book" -> "from your address book"`, `"doc" -> "from document"`, `"web" -> "from a web page"`, `"paste" -> "from pasted text"`, `"ens" -> "from an ENS lookup"`, and `"chain" -> "read from the chain"`, joined with `", "` in that exact order.
 5. `CapLedger.check` blocks any token not in `policy.caps` (`no_cap_set`) when `amount > 0`, allows `amount == 0` even on uncapped tokens, rejects cumulative run token totals above `per_request` (`over_request_cap`), rejects cumulative run `(token, recipient.lower())` totals above `per_recipient` (`over_recipient_cap`), and never mutates state; `CapLedger.commit` mutates state after re-checking.

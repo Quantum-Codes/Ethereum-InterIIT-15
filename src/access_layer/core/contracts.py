@@ -25,8 +25,8 @@ from .tokens import TokenList, default_token_list
 
 ExecClass = Literal["read", "compute", "sign"]
 ALLOWED_ORIGINS: frozenset[str] = frozenset(
-    {"user", "doc", "web", "address_book", "ens", "chain"}
-)
+    {"user", "doc", "web", "address_book", "ens", "chain", "planner"}
+)  # "planner": a number the planner wrote itself (math literal); never trusted, never a source on its own
 
 # Accepted-kind vocabulary for an argument position (addendum 7.3):
 #   "currency" "name" "ens" "crypto_address" "amount" "number" "url" "doc"

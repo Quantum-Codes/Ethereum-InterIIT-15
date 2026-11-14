@@ -333,3 +333,16 @@ Waiting for the second review (planner, app, page) before launching one FIX3 age
 - Not verified: the paste dialog and marker rendering in a real browser; everything on the earlier
   unverified list.
 - Owed: `Solution breakdown.md` has the expiry tool and markers but not yet the other three rulings.
+
+### 15 Nov: FIX6, literals unbounded (team ruling)
+- The 2..20 bound on literals in `math` is removed: any whole number of up to 30 digits, including 0 and
+  1. No negatives, decimals or leading zeros. Spec `docs/specs/FIX6_literals_unbounded.md`, done by a
+  Sonnet agent; verified by the orchestrator: **666 passed**, prompt concatenation intact.
+- Orchestrator addition (the team can veto it): a literal now carries the origin `planner`, and an amount
+  made ONLY of planner-written numbers is refused for sign tools (`planner_only_amount`, static and
+  policy). Mixed values such as `<amount_1> / 2` behave byte-for-byte as before (pinned by tests).
+- Prompt: Example 11 shows "already expired" as `<output_1> <= 0`.
+- Open, from `docs/surfaced/FIX6.md`: a MIXED amount can still be inflated by the planner
+  (`<amount_1> * 1000` is labelled "typed by you"; `<bal> - <bal> + 5000` has origin chain). Before FIX6
+  the multiplier was capped at 20. Caps, the balance check and the approval summary are the only bound.
+- The user asked for no more Sonnet agents after this one. Gemini credits are still exhausted.

@@ -7,7 +7,7 @@ Purpose:
 Inputs / Outputs:
     - Value(value, origins, trusted, meta={}): immutable resolved value with provenance and optional metadata.
     - from_dict_entry(entry) -> Value
-    - from_literal(x) -> Value
+    - from_literal(x) -> Value   (origins {"planner"}; "planner" never changes the label of a mixed value)
     - from_tool_result(result, spec, inputs) -> Value
     - source_label(v) -> str
 
@@ -28,6 +28,7 @@ from ..core import ALLOWED_ORIGINS, ModuleError, ToolSpec
 
 MODULE = "policy.trust"
 _TRUSTED_ORIGINS = frozenset({"user", "address_book"})
+PLANNER = "planner"
 _ORIGIN_ORDER = ("user", "address_book", "doc", "web", "ens", "chain")
 _ORIGIN_LABELS = {
     "user": "typed by you",
@@ -79,12 +80,14 @@ def from_dict_entry(entry: Any) -> Value:
     origins = _validate_origins(raw_origins)
     if not origins:
         raise ModuleError(MODULE, "bad_origin", "Dict entry origins must not be empty")
+    if PLANNER in origins:
+        raise ModuleError(MODULE, "bad_origin", "a Dict entry cannot have the origin 'planner'")
     return Value(value=val, origins=origins, trusted=bool(origins & _TRUSTED_ORIGINS))
 
 
 def from_literal(x: Any) -> Value:
-    """Build a Value from an inline literal; origins are empty and always trusted."""
-    return Value(value=x, origins=frozenset(), trusted=True)
+    """Build a Value from an inline literal written by the planner: origin {'planner'}, trusted flag True."""
+    return Value(value=x, origins=frozenset({PLANNER}), trusted=True)
 
 
 def from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value:
@@ -122,7 +125,7 @@ def source_label(v: Value) -> str:
     """Format a Value's origins as a fixed-order phrase for the approval UI."""
     if not isinstance(v, Value):
         raise ModuleError(MODULE, "bad_value", f"expected Value, got {type(v).__name__}")
-    origins = _validate_origins(v.origins)
+    origins = _validate_origins(v.origins) - {PLANNER}
     if not origins:
         if v.trusted:
             return "literal"

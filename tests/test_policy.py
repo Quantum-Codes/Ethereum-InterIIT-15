@@ -83,7 +83,7 @@ def test_trust_from_dict_entry_mixed_and_dict_mapping():
 
 def test_trust_from_literal():
     v = from_literal("42")
-    assert v == Value(value="42", origins=frozenset(), trusted=True)
+    assert v == Value(value="42", origins=frozenset({"planner"}), trusted=True)
     assert source_label(v) == "literal"
 
 
@@ -121,7 +121,7 @@ def test_trust_source_labels():
         "ens": "from an ENS lookup",
         "chain": "read from the chain",
     }
-    assert set(expected) == ALLOWED_ORIGINS
+    assert set(expected) | {"planner"} == ALLOWED_ORIGINS
     assert "paste" not in ALLOWED_ORIGINS
     for origin, phrase in expected.items():
         assert source_label(Value(value="x", origins=frozenset({origin}), trusted=origin in {"user", "address_book"})) == phrase
@@ -1610,3 +1610,29 @@ def test_fix4a_raw_spender_trust_and_unknown_contract_warning(monkeypatch: pytes
 
 
 
+
+
+def test_fix6_planner_origin_rules():
+    from access_layer.dag import DictEntry as DE
+
+    assert "planner" in ALLOWED_ORIGINS
+    assert from_literal(Decimal(5)).origins == frozenset({"planner"})
+    assert from_literal("yes").trusted is True
+    # planner alone has no label of its own; mixed values keep the label they had without it
+    only = Value(value=5, origins=frozenset({"planner"}), trusted=True)
+    assert source_label(only) == "literal"
+    mixed = Value(value=5, origins=frozenset({"user", "planner"}), trusted=True)
+    assert source_label(mixed) == "typed by you"
+    chain_mixed = Value(value=5, origins=frozenset({"chain", "planner"}), trusted=False)
+    assert source_label(chain_mixed) == "read from the chain"
+    # origins combine by union through a tool result
+    spec = ToolSpec(name="math", description="m", exec_class="compute", output_trusted=True)
+    out = from_tool_result(ToolResult(tool="math", value=2, origins=set()), spec, [mixed, from_literal(2)])
+    assert out.origins == frozenset({"user", "planner"}) and out.trusted is True
+    # a Dict entry can never claim the planner origin
+    with pytest.raises(ModuleError) as exc:
+        from_dict_entry({"value": "x", "origins": {"planner"}})
+    assert exc.value.code == "bad_origin"
+    with pytest.raises(ModuleError) as exc2:
+        DE(placeholder="<amount_1>", value=1, origins={"planner"})
+    assert exc2.value.code == "bad_origin"

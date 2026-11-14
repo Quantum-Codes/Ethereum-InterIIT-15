@@ -19,7 +19,8 @@ Failure codes (ModuleError with module="dag.static_checks"):
       bad_websearch_type, bad_doc_search_type, bad_description, description_too_long,
       untrusted_in_description, unknown_spender, bad_string_argument, untrusted_from,
       untrusted_spender, text_output_used, cond_pairing, branch_merge, wallet_to_web,
-      wallet_data_in_query, untrusted_in_query, doc_search_has_parents, bad_display.
+      wallet_data_in_query, untrusted_in_query, doc_search_has_parents, bad_display,
+      planner_only_amount.
 """
 from __future__ import annotations
 
@@ -92,10 +93,12 @@ def dict_map(dict_entries: Any, default_origins: Optional[set[str]] = None) -> d
     return out
 
 
+_WHOLE_NUMBER = re.compile(r"(?:0|[1-9][0-9]{0,29})")
+
+
 def literal_ok(raw: str) -> bool:
-    if raw in ("yes", "no"):
-        return True
-    return raw.isdigit() and 2 <= int(raw) <= 20
+    """'yes', 'no', or a non-negative whole number in plain ASCII digits (max 30, no leading zeros)."""
+    return raw in ("yes", "no") or _WHOLE_NUMBER.fullmatch(raw) is not None
 
 
 def _ancestors(nodes: list[Node]) -> dict[str, set[str]]:
@@ -209,7 +212,12 @@ def check_dag(
                 if pc.tool != "math":
                     raise _err("literal_position", "literal outside math", n.id, arg=a.raw)
                 if not literal_ok(a.raw):
-                    raise _err("literal_bound", "literal outside bound (int 2..20, 'yes', 'no')", n.id, arg=a.raw)
+                    raise _err(
+                        "literal_bound",
+                        "literal must be 'yes', 'no' or a whole number of at most 30 digits without leading zeros",
+                        n.id,
+                        arg=a.raw,
+                    )
 
     # 4. accepted types per position (tools, text isolation, descriptions, spenders, math/cond)
     def kind_of(a: Arg) -> str:
@@ -329,7 +337,16 @@ def check_dag(
                     accepted=aspec.accepted,
                 )
             if k == "output:math":
-                for leaf_arg, lk in _math_leaf_kinds(a):
+                leaves = _math_leaf_kinds(a)
+                if spec.exec_class == "sign" and aspec.name == "amount" and leaves and all(lk == "literal" for _, lk in leaves):
+                    raise _err(
+                        "planner_only_amount",
+                        f"{pc.tool}.amount is made only of numbers the planner wrote; use the user's amount",
+                        n.id,
+                        position=pos,
+                        arg=a.raw,
+                    )
+                for leaf_arg, lk in leaves:
                     if (
                         lk.startswith(("output:doc_search:", "output:websearch:"))
                         or lk in ("output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time")

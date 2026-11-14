@@ -11,6 +11,7 @@ Inputs / Outputs:
 Failure codes:
     - ModuleError(module, "request_mismatch", ...): SignRequest missing, malformed, or disagrees.
     - ModuleError(module, "untrusted_spender", ...): spender has untrusted origins.
+    - ModuleError(module, "planner_only_amount", ...): amount whose origins are only {"planner"}.
     - ModuleError(module, "unlimited_rejected", ...): unlimited ERC-20 (>= 2**255) or Permit2 (>= 2**160 - 1) amount.
     - ModuleError(module, "bad_deadline", ...): Permit2 expiration is in the past or > 24 hours ahead.
     - ModuleError(module, "unknown_sign_tool" | "no_template" | ...): unknown tool or invalid args.
@@ -39,7 +40,9 @@ _clock: Callable[[], float] = time.time
 
 
 def _check_trusted_spender(module: str, raw_arg: Any) -> None:
-    if isinstance(raw_arg, Value) and (not raw_arg.trusted or not raw_arg.origins.issubset(_TRUSTED_ORIGINS)):
+    if isinstance(raw_arg, Value) and (
+        not raw_arg.trusted or not (raw_arg.origins - {"planner"}).issubset(_TRUSTED_ORIGINS)
+    ):
         raise ModuleError(
             module,
             "untrusted_spender",
@@ -880,6 +883,14 @@ def verify_and_extract(
     tokens: Optional[TokenList] = None,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
+    amount_arg = resolved_args.get("amount")
+    if isinstance(amount_arg, Value) and amount_arg.origins == frozenset({"planner"}):
+        raise ModuleError(
+            module,
+            "planner_only_amount",
+            "the amount was written by the planner and no user, chain, document or web value went into it",
+            {"tool": tool_name},
+        )
     if tool_name == "send":
         return _verify_send(
             module,
