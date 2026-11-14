@@ -178,3 +178,18 @@ These were not in the team's sheets. Each is written into the spec named.
       verbatim check still applies. Consider a random delimiter per call.
   15. The manifest's `name` count tells a cloud model how many of the user's contacts appear in a document.
 - Table status: FRONT2 = DONE. Launched APP2. UI1 still running.
+
+### 14 Nov: UI1 (React page) finished and accepted for build
+- `npm run build` in `web/` passes (type check and Vite build) with no changes needed. Old
+  `web/src/main.ts` deleted by the orchestrator (copy in the backup folder and in the git baseline? no:
+  `web/` was not in the baseline commit; the copy is `../code_backup_20261114_pre_optionC/main.ts`).
+- Structure: `src/main.tsx`, `App.tsx`, `state.ts` (reducer), `bridge.ts` (WebSocket and wallet effects),
+  `components/` (HeaderBar, ComposerPanel, RunTimeline, PlanView, ApprovalCard, QuestionCard, ResultPanel,
+  ActivityLog), `styles.css`. Described in `docs/modules/web.md`.
+- Scan of `web/src`: no `innerHTML`, `dangerouslySetInnerHTML`, `localStorage`, `sessionStorage`,
+  `document.title` or `fetch(`.
+- Opened in a browser with no app running: renders, no console errors, shows "Next step: start the app and
+  open the URL it prints". **Not yet tested with a wallet and a running app**: that needs a person with
+  MetaMask (or another extension wallet) and Anvil. This is the main unverified piece of the round.
+- A preview config was added at `../.claude/launch.json` (runs `npm run dev` on 127.0.0.1:5173).
+- Table status: UI1 = DONE (build only). Running: APP2.

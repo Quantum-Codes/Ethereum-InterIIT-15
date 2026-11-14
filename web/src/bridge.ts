@@ -1,0 +1,691 @@
+import {
+  connect,
+  createConfig,
+  getAccount,
+  getChainId,
+  getConnectors,
+  http,
+  injected,
+  sendTransaction,
+  signTypedData,
+  waitForTransactionReceipt,
+  watchAccount,
+  watchChainId,
+} from "@wagmi/core";
+import { foundry, mainnet, sepolia } from "viem/chains";
+import { formatDetailValue, normalizeDoneRows } from "./state";
+import type {
+  AppAction,
+  DiscoveredWallet,
+  PendingRequestState,
+  PlannedNode,
+  RunPhase,
+  SummaryPayload,
+  WireAttachment,
+} from "./types";
+
+type Dispatch = (action: AppAction) => void;
+type PromptOutcome = "approved" | "denied" | "cancelled";
+
+const VALID_PHASES = new Set<RunPhase>([
+  "tagging",
+  "planning",
+  "checking",
+  "running",
+  "done",
+  "error",
+]);
+
+const config = createConfig({
+  chains: [foundry, mainnet, sepolia],
+  connectors: [injected()],
+  multiInjectedProviderDiscovery: true,
+  transports: {
+    [foundry.id]: http(),
+    [mainnet.id]: http(),
+    [sepolia.id]: http(),
+  },
+});
+
+function readParams(): { token: string; port: string } {
+  if (typeof window === "undefined") {
+    return { token: "", port: "8765" };
+  }
+  const frag = new URLSearchParams(window.location.hash.slice(1));
+  const q = new URLSearchParams(window.location.search);
+  const token = frag.get("token") ?? q.get("token") ?? "";
+  const port = frag.get("port") ?? q.get("port") ?? "8765";
+  if (window.history && typeof window.history.replaceState === "function") {
+    window.history.replaceState(null, "", window.location.pathname);
+  }
+  return { token, port: /^\d{1,5}$/.test(port) ? port : "8765" };
+}
+
+const initialParams = readParams();
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val && typeof val === "object" && !Array.isArray(val));
+}
+
+function parseSummaryPayload(display: Record<string, unknown>): SummaryPayload | null {
+  const raw = display.summary;
+  if (!isPlainRecord(raw)) return null;
+
+  const lines = Array.isArray(raw.lines) ? raw.lines.map((line) => String(line)) : [];
+  const sources: Record<string, string> = {};
+  if (isPlainRecord(raw.sources)) {
+    for (const [k, v] of Object.entries(raw.sources)) {
+      sources[k] = String(v);
+    }
+  }
+
+  return {
+    title: String(raw.title ?? ""),
+    lines,
+    authorises:
+      raw.authorises !== undefined && raw.authorises !== null
+        ? String(raw.authorises)
+        : undefined,
+    sources,
+    autoApproved: raw.auto_approved === true,
+  };
+}
+
+function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState {
+  const display = isPlainRecord(msg.display) ? msg.display : {};
+  const summary = parseSummaryPayload(display);
+  const autoApproved = summary !== null && summary.autoApproved === true;
+
+  const extraDisplay: Array<[string, string]> = [];
+  for (const [k, v] of Object.entries(display)) {
+    if (k === "summary") continue;
+    extraDisplay.push([k, typeof v === "string" ? v : JSON.stringify(v)]);
+  }
+
+  const tx = isPlainRecord(msg.tx) ? msg.tx : undefined;
+  const raw =
+    msg.kind === "transaction"
+      ? { chain_id: msg.chain_id, to: tx?.to, value: tx?.value, data: tx?.data }
+      : { chain_id: msg.chain_id, typed_data: msg.typed_data };
+
+  return {
+    id: String(msg.id ?? ""),
+    kind: String(msg.kind ?? ""),
+    chainId: typeof msg.chain_id === "number" ? msg.chain_id : null,
+    fallbackSummary: String(msg.summary ?? ""),
+    summary,
+    extraDisplay,
+    rawJson: JSON.stringify(raw, null, 2),
+    autoApproved,
+    phase: autoApproved ? "awaiting_wallet" : "awaiting_user",
+  };
+}
+
+export interface BridgeController {
+  init: () => () => void;
+  refreshWallets: () => void;
+  connectWallet: (connectorId: string) => Promise<void>;
+  reconnectSocket: () => void;
+  sendPrompt: (text: string, attachments: WireAttachment[]) => void;
+  sendStop: () => void;
+  answerQuestion: (id: string, value: string) => void;
+  decideRequest: (decision: "approved" | "denied") => void;
+}
+
+export function createBridgeController(dispatch: Dispatch): BridgeController {
+  const { token, port } = initialParams;
+  let ws: WebSocket | null = null;
+  let walletName = "";
+  let busy = false;
+  let activeId: string | null = null;
+  let activeSeq = 0;
+  let handedToWallet = false;
+  let cancelPrompt: (() => void) | null = null;
+  let resolvePromptDecision: ((outcome: PromptOutcome) => void) | null = null;
+
+  let activeRunId: string | null = null;
+  let activeQuestionId: string | null = null;
+  let promptSeq = 0;
+
+  function logLine(text: string) {
+    dispatch({
+      type: "LOG",
+      entry: `${new Date().toISOString()} ${text}`,
+    });
+  }
+
+  function send(obj: Record<string, unknown>) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ v: 1, ...obj }));
+    }
+  }
+
+  function syncConnectors() {
+    const list: DiscoveredWallet[] = getConnectors(config).map((c) => ({
+      id: c.id,
+      name: c.name,
+    }));
+    dispatch({ type: "SET_CONNECTORS", connectors: list });
+  }
+
+  function sendHello() {
+    const acct = getAccount(config);
+    const cid = getChainId(config);
+    if (!acct.address || typeof cid !== "number" || cid <= 0) {
+      return;
+    }
+    send({ type: "hello", address: acct.address, chainId: cid, wallet: walletName });
+    dispatch({
+      type: "SET_BRIDGE_STATUS",
+      status: "connected",
+      message: `Bridge connected as ${acct.address} (chain ${cid})`,
+    });
+  }
+
+  function handleStatus(msg: Record<string, unknown>) {
+    const rawPhase = typeof msg.phase === "string" ? msg.phase : "";
+    const phase: RunPhase = VALID_PHASES.has(rawPhase as RunPhase)
+      ? (rawPhase as RunPhase)
+      : "running";
+    const runId = typeof msg.run === "string" ? msg.run : "";
+    const detail = isPlainRecord(msg.detail) ? msg.detail : {};
+
+    if (runId) {
+      activeRunId = runId;
+    }
+
+    if (phase === "tagging") {
+      const manifest = Array.isArray(detail.manifest)
+        ? detail.manifest.map((item) => String(item))
+        : undefined;
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, manifest });
+      return;
+    }
+
+    if (phase === "planning") {
+      const plannerModel =
+        typeof detail.model === "string" ? detail.model : undefined;
+      const complexity =
+        typeof detail.complexity === "number" && Number.isFinite(detail.complexity)
+          ? detail.complexity
+          : undefined;
+      let plannedNodes: PlannedNode[] | undefined;
+      if (Array.isArray(detail.nodes)) {
+        plannedNodes = [];
+        for (const item of detail.nodes) {
+          if (!isPlainRecord(item)) continue;
+          plannedNodes.push({
+            id: String(item.id ?? ""),
+            type: String(item.type ?? ""),
+            call: String(item.call ?? ""),
+            parents: Array.isArray(item.parents)
+              ? item.parents.map((p) => String(p))
+              : [],
+          });
+        }
+      }
+      dispatch({
+        type: "STATUS_RECEIVED",
+        runId,
+        phase,
+        plannerModel,
+        complexity,
+        plannedNodes,
+      });
+      return;
+    }
+
+    if (phase === "running") {
+      const nodeProgress =
+        typeof detail.id === "string" && detail.id
+          ? {
+              id: detail.id,
+              status: String(detail.status ?? ""),
+              output:
+                detail.output !== undefined
+                  ? formatDetailValue(detail.output)
+                  : undefined,
+              error:
+                detail.error !== undefined
+                  ? formatDetailValue(detail.error)
+                  : undefined,
+            }
+          : undefined;
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, nodeProgress });
+      return;
+    }
+
+    if (phase === "done") {
+      const doneRows = Array.isArray(detail.rows)
+        ? normalizeDoneRows(detail.rows)
+        : undefined;
+      activeRunId = null;
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, doneRows });
+      return;
+    }
+
+    if (phase === "error") {
+      const mod = typeof detail.module === "string" ? detail.module : "error";
+      const code = typeof detail.code === "string" ? detail.code : "error";
+      const message = typeof detail.message === "string" ? detail.message : "";
+      activeRunId = null;
+      activeQuestionId = null;
+      dispatch({
+        type: "STATUS_RECEIVED",
+        runId,
+        phase,
+        error: { module: mod, code, message },
+      });
+      return;
+    }
+
+    dispatch({ type: "STATUS_RECEIVED", runId, phase });
+  }
+
+  function handleQuestion(msg: Record<string, unknown>) {
+    const qid = typeof msg.id === "string" ? msg.id : "";
+    const text = typeof msg.text === "string" ? msg.text : "";
+    const options = Array.isArray(msg.options) ? msg.options.map((o) => String(o)) : [];
+    if (!qid || !text || options.length === 0) return;
+
+    activeQuestionId = qid;
+    dispatch({
+      type: "QUESTION_RECEIVED",
+      question: { id: qid, text, options },
+    });
+  }
+
+  function waitForPromptDecision(): Promise<PromptOutcome> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (outcome: PromptOutcome) => {
+        if (settled) return;
+        settled = true;
+        resolvePromptDecision = null;
+        cancelPrompt = null;
+        resolve(outcome);
+      };
+      resolvePromptDecision = (outcome: PromptOutcome) => finish(outcome);
+      cancelPrompt = () => finish("cancelled");
+    });
+  }
+
+  async function handleRequest(msg: Record<string, unknown>) {
+    const id = typeof msg.id === "string" ? msg.id : "";
+    if (!id) return;
+
+    if (busy) {
+      send({ type: "result", id, status: "error", error: "page busy" });
+      return;
+    }
+
+    const seq = ++activeSeq;
+    busy = true;
+    activeId = id;
+    handedToWallet = false;
+    let txHash: string | undefined;
+
+    try {
+      const pending = buildPendingRequest(msg);
+      dispatch({ type: "REQUEST_RECEIVED", request: pending });
+
+      if (!pending.autoApproved) {
+        const outcome = await waitForPromptDecision();
+        if (outcome === "cancelled") return;
+        dispatch({ type: "REQUEST_CLEARED" });
+        if (outcome === "denied") {
+          send({ type: "result", id, status: "rejected", error: "user denied" });
+          return;
+        }
+      }
+
+      if (activeSeq !== seq || activeId !== id) return;
+
+      const chainId = getChainId(config);
+      if (chainId !== msg.chain_id) {
+        send({
+          type: "result",
+          id,
+          status: "error",
+          error: `wallet chain ${chainId} != requested ${String(msg.chain_id ?? "unknown")}`,
+        });
+        return;
+      }
+
+      if (msg.kind === "transaction") {
+        const tx = isPlainRecord(msg.tx) ? msg.tx : {};
+        const to = typeof tx.to === "string" ? (tx.to as `0x${string}`) : undefined;
+        const valueRaw = typeof tx.value === "string" || typeof tx.value === "number" ? tx.value : undefined;
+        const dataRaw = typeof tx.data === "string" ? tx.data : undefined;
+
+        handedToWallet = true;
+        txHash = await sendTransaction(config, {
+          to,
+          value: valueRaw ? BigInt(valueRaw) : 0n,
+          data: dataRaw && dataRaw !== "0x" ? (dataRaw as `0x${string}`) : undefined,
+          chainId,
+        });
+        logLine(`sent ${txHash}`);
+
+        const r = await waitForTransactionReceipt(config, {
+          hash: txHash as `0x${string}`,
+          chainId,
+        });
+        send({
+          type: "result",
+          id,
+          status: r.status === "success" ? "success" : "reverted",
+          hash: txHash,
+          receipt: {
+            status: r.status,
+            blockNumber: r.blockNumber.toString(),
+            gasUsed: r.gasUsed.toString(),
+            to: r.to,
+            from: r.from,
+          },
+        });
+      } else if (msg.kind === "typed_data") {
+        const td = isPlainRecord(msg.typed_data) ? msg.typed_data : {};
+        handedToWallet = true;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const signature = await signTypedData(config, {
+          domain: td.domain,
+          types: td.types,
+          primaryType: td.primaryType,
+          message: td.message,
+        } as any);
+        send({ type: "result", id, status: "success", signature });
+      } else {
+        send({ type: "result", id, status: "error", error: "unknown kind" });
+      }
+    } catch (e) {
+      const err = e as { name?: string; message?: string };
+      const rejected = /reject|denied/i.test(`${err.name ?? ""} ${err.message ?? ""}`);
+      send({
+        type: "result",
+        id,
+        status: rejected ? "rejected" : "error",
+        ...(txHash ? { hash: txHash } : {}),
+        error: String(err.message ?? e).slice(0, 500),
+      });
+    } finally {
+      if (activeSeq === seq && activeId === id) {
+        dispatch({ type: "REQUEST_CLEARED" });
+        busy = false;
+        activeId = null;
+        cancelPrompt = null;
+        resolvePromptDecision = null;
+        handedToWallet = false;
+      }
+    }
+  }
+
+  function openSocket() {
+    if (!token) {
+      dispatch({
+        type: "SET_BRIDGE_STATUS",
+        status: "missing_token",
+        message: "Missing token in URL.",
+      });
+      return;
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      sendHello();
+      return;
+    }
+    if (ws && ws.readyState === WebSocket.CONNECTING) {
+      return;
+    }
+
+    dispatch({
+      type: "SET_BRIDGE_STATUS",
+      status: "connecting",
+      message: `Connecting to bridge on 127.0.0.1:${port}...`,
+    });
+
+    const sock = new WebSocket(`ws://127.0.0.1:${port}/?token=${encodeURIComponent(token)}`);
+    ws = sock;
+
+    sock.onopen = () => {
+      if (ws !== sock) return;
+      dispatch({
+        type: "SET_BRIDGE_STATUS",
+        status: "connected",
+        message: "Bridge socket open; sending wallet hello...",
+      });
+      sendHello();
+    };
+
+    sock.onclose = () => {
+      if (ws !== sock) return;
+      ws = null;
+      activeRunId = null;
+      activeQuestionId = null;
+      if (activeId && !handedToWallet) {
+        const cancelFn = cancelPrompt;
+        cancelPrompt = null;
+        resolvePromptDecision = null;
+        activeId = null;
+        busy = false;
+        if (cancelFn) cancelFn();
+      }
+      dispatch({
+        type: "SET_BRIDGE_STATUS",
+        status: "disconnected",
+        message: "Bridge disconnected.",
+      });
+    };
+
+    sock.onmessage = (ev) => {
+      if (ws !== sock) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (!isPlainRecord(parsed) || parsed.v !== 1) return;
+
+      if (parsed.type === "ping") {
+        send({ type: "pong" });
+        return;
+      }
+
+      if (parsed.type === "cancel" && typeof parsed.id === "string") {
+        if (parsed.id === activeQuestionId) {
+          activeQuestionId = null;
+          dispatch({ type: "QUESTION_CLEARED" });
+          logLine(`cancelled ${parsed.id}`);
+          return;
+        }
+        if (parsed.id === activeId && !handedToWallet) {
+          const cancelFn = cancelPrompt;
+          cancelPrompt = null;
+          resolvePromptDecision = null;
+          activeId = null;
+          busy = false;
+          dispatch({ type: "REQUEST_CLEARED" });
+          logLine(`cancelled ${parsed.id}`);
+          if (cancelFn) cancelFn();
+        }
+        return;
+      }
+
+      if (parsed.type === "status") {
+        handleStatus(parsed);
+        return;
+      }
+      if (parsed.type === "question" && typeof parsed.id === "string") {
+        handleQuestion(parsed);
+        return;
+      }
+      if (parsed.type === "request" && typeof parsed.id === "string") {
+        void handleRequest(parsed);
+      }
+    };
+  }
+
+  return {
+    init() {
+      dispatch({
+        type: "INIT_CONNECTION",
+        tokenPresent: Boolean(token),
+        port,
+        statusMessage: token ? "Choose a wallet to connect." : "Missing token in URL.",
+      });
+      syncConnectors();
+
+      const acct = getAccount(config);
+      const cid = getChainId(config);
+      if (acct.address) {
+        walletName = acct.connector?.name ?? walletName;
+        dispatch({
+          type: "SET_WALLET",
+          address: acct.address,
+          chainId: typeof cid === "number" ? cid : null,
+          walletName,
+          activeConnectorId: acct.connector?.id ?? null,
+        });
+        if (token) {
+          openSocket();
+        }
+      }
+
+      const t1 = window.setTimeout(syncConnectors, 500);
+      const t2 = window.setTimeout(syncConnectors, 1500);
+
+      const unwatchAccount = watchAccount(config, {
+        onChange(next, prev) {
+          if (next.address !== prev.address || next.chainId !== prev.chainId) {
+            const currentChain = getChainId(config);
+            if (next.connector?.name) {
+              walletName = next.connector.name;
+            }
+            dispatch({
+              type: "SET_WALLET",
+              address: next.address ?? null,
+              chainId: typeof currentChain === "number" ? currentChain : null,
+              walletName,
+              activeConnectorId: next.connector?.id ?? null,
+            });
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              if (!next.address) {
+                dispatch({
+                  type: "SET_BRIDGE_STATUS",
+                  status: "connected",
+                  message: "Wallet disconnected.",
+                });
+              } else {
+                sendHello();
+              }
+              logLine(`account changed ${next.address ?? "disconnected"} chain ${currentChain}`);
+            }
+          }
+        },
+      });
+
+      const unwatchChain = watchChainId(config, {
+        onChange(chainId, prev) {
+          if (chainId !== prev) {
+            const nextAcct = getAccount(config);
+            dispatch({
+              type: "SET_WALLET",
+              address: nextAcct.address ?? null,
+              chainId,
+            });
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              sendHello();
+              logLine(`chain changed ${chainId}`);
+            }
+          }
+        },
+      });
+
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+        unwatchAccount();
+        unwatchChain();
+        if (ws) {
+          const sock = ws;
+          ws = null;
+          sock.close();
+        }
+      };
+    },
+
+    refreshWallets() {
+      syncConnectors();
+    },
+
+    async connectWallet(connectorId: string) {
+      const list = getConnectors(config);
+      const connector = list.find((c) => c.id === connectorId);
+      if (!connector) {
+        dispatch({ type: "SET_WALLET_ERROR", error: "Selected wallet is no longer available." });
+        return;
+      }
+      dispatch({ type: "SET_WALLET_ERROR", error: null });
+      try {
+        const result = await connect(config, { connector });
+        walletName = connector.name;
+        const addr = result.accounts[0] ?? null;
+        dispatch({
+          type: "SET_WALLET",
+          address: addr,
+          chainId: result.chainId,
+          walletName,
+          activeConnectorId: connector.id,
+        });
+        logLine(`connected ${connector.name} ${addr ?? ""} chain ${result.chainId}`);
+        openSocket();
+      } catch (e) {
+        const msg = (e as Error).message || "Wallet connection failed.";
+        dispatch({ type: "SET_WALLET_ERROR", error: msg });
+        logLine(`connect failed: ${msg}`);
+      }
+    },
+
+    reconnectSocket() {
+      openSocket();
+    },
+
+    sendPrompt(text: string, attachments: WireAttachment[]) {
+      const acct = getAccount(config);
+      const cid = getChainId(config);
+      if (!ws || ws.readyState !== WebSocket.OPEN || !acct.address || typeof cid !== "number" || cid <= 0) {
+        return;
+      }
+      dispatch({ type: "RUN_SUBMITTED" });
+      activeRunId = null;
+      const payload: Record<string, unknown> = {
+        type: "prompt",
+        id: `p-${++promptSeq}`,
+        text,
+      };
+      if (attachments.length > 0) {
+        payload.attachments = attachments;
+      }
+      send(payload);
+    },
+
+    sendStop() {
+      if (!activeRunId) return;
+      send({ type: "stop", id: activeRunId });
+      dispatch({ type: "STOP_REQUESTED" });
+    },
+
+    answerQuestion(id: string, value: string) {
+      if (!activeQuestionId || id !== activeQuestionId) return;
+      send({ type: "answer", id, value });
+      activeQuestionId = null;
+      dispatch({ type: "QUESTION_CLEARED" });
+    },
+
+    decideRequest(decision: "approved" | "denied") {
+      if (resolvePromptDecision) {
+        resolvePromptDecision(decision);
+      }
+    },
+  };
+}

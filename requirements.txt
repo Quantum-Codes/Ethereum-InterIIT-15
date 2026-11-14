@@ -1,0 +1,6 @@
+pydantic>=2
+pycryptodome   # keccak for ENS namehash only; no signing
+websockets
+pyyaml
+pytest
+pytest-asyncio
