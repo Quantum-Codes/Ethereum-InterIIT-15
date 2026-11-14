@@ -32,6 +32,8 @@ from access_layer.policy import (
     summarize,
     verify_mined,
 )
+from access_layer.tools import TOOLS
+from access_layer.tools.base import PERMIT2
 
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
@@ -115,7 +117,7 @@ def test_trust_source_labels():
     expected = {
         "user": "typed by you",
         "address_book": "from your address book",
-        "doc": "from a document",
+        "doc": "from document",
         "web": "from a web page",
         "paste": "from pasted text",
         "ens": "from an ENS lookup",
@@ -889,3 +891,419 @@ def test_f7_summarize_plain_decimal_amounts():
     )
     assert "10000000000 ETH" in s_big["title"]
     assert "1e+10" not in "\n".join(s_big["lines"]).lower()
+
+
+# --- WP8: new sign tools, amount_sum, auto-approve origins, receipt ---
+
+def _tool_rpc(erc20_allowance: int = 10**12, permit2_nonce: int = 3) -> FakeRpc:
+    def handler(method: str, params: list):
+        if method == "eth_call":
+            data = (params[0].get("data") or "").lower()
+            if data.startswith(SELECTORS["allowance(address,address)"]):
+                return "0x" + enc_uint(erc20_allowance)
+            if data.startswith(SELECTORS["allowance(address,address,address)"]):
+                return "0x" + enc_uint(0) + enc_uint(0) + enc_uint(permit2_nonce)
+        raise AssertionError(f"unexpected RPC {method}: {params}")
+
+    return FakeRpc(handler)
+
+
+def _u(val: object) -> Value:
+    return Value(value=val, origins=frozenset({"user"}), trusted=True)
+
+
+def test_wp8_transferfrom_verify_summary_and_caps():
+    rpc = _tool_rpc(erc20_allowance=100 * 10**6)
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT)
+
+    # 1) Third-party destination: charges full amount to `to`
+    res_third = TOOLS.get("transferfrom").run(
+        {"token": "USDC", "from": BOB, "to": CAROL, "amount": "25"}, ctx
+    )
+    sr_third = res_third.sign_request
+    assert spend_of("transferfrom", {"token": "usdc", "from": BOB, "to": CAROL, "amount": "25"}, sr_third) == (
+        "USDC",
+        Decimal("25"),
+        CAROL,
+    )
+    s_third = summarize(
+        "transferfrom",
+        {"token": _u("USDC"), "from": _u(BOB), "to": _u(CAROL), "amount": _u("25")},
+        sr_third,
+    )
+    assert s_third["title"] == f"Pull 25 USDC from {BOB}"
+    joined_third = "\n".join(s_third["lines"])
+    assert USDC in joined_third and BOB in joined_third and CAROL in joined_third and "25 USDC" in joined_third
+    assert s_third["authorises"] == (
+        f"This transaction moves 25 USDC out of {BOB}'s wallet to {CAROL}, "
+        f"using an allowance {BOB} gave you."
+    )
+
+    ledger = CapLedger(_policy_with_caps())
+    sym, amt, rec = spend_of("transferfrom", {"token": "USDC", "from": BOB, "to": CAROL, "amount": "25"}, sr_third)
+    ledger.commit(sym, amt, rec)
+    assert ledger._by_token["USDC"] == Decimal("25")
+    assert ledger._by_recipient[("USDC", CAROL.lower())] == Decimal("25")
+
+    # 2) Destination 'me' (connected account): charges 0 even on uncapped token, shows "your account"
+    rpc_dai = _tool_rpc(erc20_allowance=50 * 10**18)
+    ctx_dai = ToolContext(rpc=rpc_dai, chain_id=1, account=ACCOUNT)
+    res_me = TOOLS.get("transferfrom").run(
+        {"token": "DAI", "from": BOB, "to": "me", "amount": "10"}, ctx_dai
+    )
+    sr_me = res_me.sign_request
+    sym_me, amt_me, rec_me = spend_of(
+        "transferfrom", {"token": "DAI", "from": BOB, "to": "me", "amount": "10"}, sr_me
+    )
+    assert (sym_me, amt_me, rec_me.lower()) == ("DAI", Decimal("0"), ACCOUNT.lower())
+    ledger.check(sym_me, amt_me, rec_me)
+    ledger.commit(sym_me, amt_me, rec_me)  # uncapped DAI passes with 0
+
+    s_me = summarize(
+        "transferfrom",
+        {"token": _u("DAI"), "from": _u(BOB), "to": _u("me"), "amount": _u("10")},
+        sr_me,
+    )
+    assert s_me["title"] == f"Pull 10 DAI from {BOB}"
+    to_line = next(line for line in s_me["lines"] if line.startswith("To:"))
+    assert "your account" in to_line and ACCOUNT in to_line
+    assert "your account" in s_me["authorises"] and f"out of {BOB}'s wallet" in s_me["authorises"]
+
+    # 3) Mismatches fail with request_mismatch
+    for bad_args in [
+        {"token": "DAI", "from": BOB, "to": CAROL, "amount": "25"},
+        {"token": "USDC", "from": ACCOUNT, "to": CAROL, "amount": "25"},
+        {"token": "USDC", "from": BOB, "to": ACCOUNT, "amount": "25"},
+        {"token": "USDC", "from": BOB, "to": CAROL, "amount": "10"},
+    ]:
+        with pytest.raises(ModuleError) as exc:
+            spend_of("transferfrom", bad_args, sr_third)
+        assert exc.value.code == "request_mismatch"
+
+    bad_val_sr = sr_third.model_copy(update={"tx": {**sr_third.tx, "value": "0x1"}})
+    with pytest.raises(ModuleError) as exc_val:
+        spend_of("transferfrom", {"token": "USDC", "from": BOB, "to": CAROL, "amount": "25"}, bad_val_sr)
+    assert exc_val.value.code == "request_mismatch"
+
+
+def test_wp8_revoke_allowance_verify_summary_and_uncapped_zero_exception():
+    ctx = ToolContext(chain_id=1, account=ACCOUNT)
+    res = TOOLS.get("revoke_allowance").run({"token": "DAI", "spender": "uniswap"}, ctx)
+    sr = res.sign_request
+
+    sym, amt, rec = spend_of("revoke_allowance", {"token": "dai", "spender": "uniswap"}, sr)
+    assert (sym, amt, rec.lower()) == ("DAI", Decimal("0"), ROUTER.lower())
+
+    # Allowed on uncapped token DAI
+    ledger = CapLedger(_policy_with_caps())
+    ledger.check(sym, amt, rec)
+    ledger.commit(sym, amt, rec)
+
+    # Negative amount still rejected by CapLedger
+    with pytest.raises(ModuleError) as exc_neg:
+        ledger.check("DAI", Decimal("-1"), rec)
+    assert exc_neg.value.module == "policy.caps" and exc_neg.value.code == "bad_amount"
+
+    s = summarize("revoke_allowance", {"token": _u("DAI"), "spender": _u("uniswap")}, sr)
+    assert s["title"] == "Revoke DAI allowance"
+    joined = "\n".join(s["lines"])
+    assert DAI in joined and ROUTER in joined and "[uniswap]" in joined and "Chain ID: 1" in joined
+    assert s["authorises"] == (
+        f"This transaction sets {ROUTER}'s allowance for your DAI to zero. It cannot move funds."
+    )
+
+    # Non-zero calldata amount rejected
+    nonzero_sr = sr.model_copy(
+        update={
+            "tx": {
+                **sr.tx,
+                "data": SELECTORS["approve(address,uint256)"] + enc_address(ROUTER) + enc_uint(1),
+            }
+        }
+    )
+    with pytest.raises(ModuleError) as exc_nz:
+        spend_of("revoke_allowance", {"token": "DAI", "spender": "uniswap"}, nonzero_sr)
+    assert exc_nz.value.code == "request_mismatch"
+
+    # Mismatched token or spender rejected
+    for bad_args in [
+        {"token": "USDC", "spender": "uniswap"},
+        {"token": "DAI", "spender": CAROL},
+    ]:
+        with pytest.raises(ModuleError) as exc_m:
+            spend_of("revoke_allowance", bad_args, sr)
+        assert exc_m.value.code == "request_mismatch"
+
+
+def test_wp8_approve_permit2_verify_summary_and_caps():
+    ctx = ToolContext(chain_id=1, account=ACCOUNT)
+    res = TOOLS.get("approve_permit2").run({"token": "USDC", "amount": "40"}, ctx)
+    sr = res.sign_request
+
+    sym, amt, rec = spend_of("approve_permit2", {"token": "usdc", "amount": "40"}, sr)
+    assert (sym, amt, rec.lower()) == ("USDC", Decimal("40"), PERMIT2.lower())
+
+    ledger = CapLedger(_policy_with_caps())
+    ledger.commit(sym, amt, rec)
+    assert ledger._by_token["USDC"] == Decimal("40")
+    assert ledger._by_recipient[("USDC", PERMIT2.lower())] == Decimal("40")
+
+    s = summarize("approve_permit2", {"token": _u("USDC"), "amount": _u("40")}, sr)
+    assert s["title"] == "Approve 40 USDC to Permit2"
+    joined = "\n".join(s["lines"])
+    assert USDC in joined and PERMIT2 in joined and "40 USDC" in joined
+    assert s["authorises"] == (
+        "This on-chain transaction lets the Permit2 contract move up to 40 USDC. "
+        "Nothing can use it until you also sign a Permit2 permit for a specific spender."
+    )
+
+    # Wrong token, wrong amount, or non-PERMIT2 spender in calldata rejected
+    for bad_args in [{"token": "DAI", "amount": "40"}, {"token": "USDC", "amount": "41"}]:
+        with pytest.raises(ModuleError) as exc_arg:
+            spend_of("approve_permit2", bad_args, sr)
+        assert exc_arg.value.code == "request_mismatch"
+
+    wrong_spender_sr = sr.model_copy(
+        update={
+            "tx": {
+                **sr.tx,
+                "data": SELECTORS["approve(address,uint256)"] + enc_address(CAROL) + enc_uint(40_000_000),
+            }
+        }
+    )
+    with pytest.raises(ModuleError) as exc_sp:
+        spend_of("approve_permit2", {"token": "USDC", "amount": "40"}, wrong_spender_sr)
+    assert exc_sp.value.code == "request_mismatch"
+
+
+def test_wp8_sign_permit2_permit_verify_summary_caps_and_deadlines(monkeypatch):
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr("access_layer.policy._verify._clock", lambda: fixed_now)
+
+    rpc = _tool_rpc(permit2_nonce=5)
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": fixed_now + 1800})
+    res = TOOLS.get("sign_permit2_permit").run(
+        {"token": "USDC", "spender": "uniswap", "amount": "30"}, ctx
+    )
+    sr = res.sign_request
+
+    sym, amt, rec = spend_of("sign_permit2_permit", {"token": "usdc", "spender": "uniswap", "amount": "30"}, sr)
+    assert (sym, amt, rec.lower()) == ("USDC", Decimal("30"), ROUTER.lower())
+
+    ledger = CapLedger(_policy_with_caps())
+    ledger.commit(sym, amt, rec)
+    assert ledger._by_token["USDC"] == Decimal("30")
+    assert ledger._by_recipient[("USDC", ROUTER.lower())] == Decimal("30")
+
+    s = summarize(
+        "sign_permit2_permit",
+        {"token": _u("USDC"), "spender": _u("uniswap"), "amount": _u("30")},
+        sr,
+    )
+    assert s["title"] == "Permit2 permit: 30 USDC"
+    joined = "\n".join(s["lines"])
+    assert USDC in joined and ROUTER in joined and "[uniswap]" in joined
+    assert f"Expiration: {fixed_now + 1800}" in joined
+    assert s["authorises"] == (
+        f"This off-chain signature lets {ROUTER} move up to 30 USDC through Permit2 until {fixed_now + 1800}."
+    )
+
+    # Mismatched args fail
+    for bad_args in [
+        {"token": "DAI", "spender": "uniswap", "amount": "30"},
+        {"token": "USDC", "spender": CAROL, "amount": "30"},
+        {"token": "USDC", "spender": "uniswap", "amount": "31"},
+    ]:
+        with pytest.raises(ModuleError) as exc_arg:
+            spend_of("sign_permit2_permit", bad_args, sr)
+        assert exc_arg.value.code == "request_mismatch"
+
+    # Wrong verifyingContract, wrong chainId, wrong domain.name, expiration != sigDeadline
+    td = sr.typed_data
+    bad_requests = [
+        sr.model_copy(
+            update={"typed_data": {**td, "domain": {**td["domain"], "verifyingContract": CAROL}}}
+        ),
+        sr.model_copy(
+            update={"typed_data": {**td, "domain": {**td["domain"], "chainId": 10}}}
+        ),
+        sr.model_copy(
+            update={"typed_data": {**td, "domain": {**td["domain"], "name": "Other"}}}
+        ),
+        sr.model_copy(
+            update={
+                "typed_data": {
+                    **td,
+                    "message": {**td["message"], "sigDeadline": str(fixed_now + 1801)},
+                }
+            }
+        ),
+    ]
+    for bad_sr in bad_requests:
+        with pytest.raises(ModuleError) as exc_td:
+            spend_of("sign_permit2_permit", {"token": "USDC", "spender": "uniswap", "amount": "30"}, bad_sr)
+        assert exc_td.value.code == "request_mismatch"
+
+    # Expiration > 24h ahead or in the past -> bad_deadline
+    for bad_exp in [fixed_now + 24 * 3600 + 1, fixed_now - 1]:
+        bad_ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": bad_exp})
+        bad_res = TOOLS.get("sign_permit2_permit").run(
+            {"token": "USDC", "spender": "uniswap", "amount": "30"}, bad_ctx
+        )
+        with pytest.raises(ModuleError) as exc_dl:
+            spend_of(
+                "sign_permit2_permit",
+                {"token": "USDC", "spender": "uniswap", "amount": "30"},
+                bad_res.sign_request,
+            )
+        assert exc_dl.value.code == "bad_deadline"
+
+
+def test_wp8_unlimited_rejected_in_policy(monkeypatch):
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr("access_layer.policy._verify._clock", lambda: fixed_now)
+
+    # Permit2 2**160 - 1 rejected even when tool allows < 2**160
+    rpc = _tool_rpc(permit2_nonce=1)
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": fixed_now + 600})
+    max_p2_human = str(ctx.tokens.from_base_units(2**160 - 1, ctx.tokens.get("USDC", 1)))
+    res_p2 = TOOLS.get("sign_permit2_permit").run(
+        {"token": "USDC", "spender": "uniswap", "amount": max_p2_human}, ctx
+    )
+    with pytest.raises(ModuleError) as exc_p2:
+        spend_of(
+            "sign_permit2_permit",
+            {"token": "USDC", "spender": "uniswap", "amount": max_p2_human},
+            res_p2.sign_request,
+        )
+    assert exc_p2.value.code == "unlimited_rejected"
+
+    # ERC-20 >= 2**255 rejected on approve_permit2 and transferfrom
+    huge_erc20_human = str(ctx.tokens.from_base_units(2**255, ctx.tokens.get("USDC", 1)))
+    sr_ap2 = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="approve_permit2",
+        tx={
+            "to": USDC,
+            "value": "0x0",
+            "data": SELECTORS["approve(address,uint256)"] + enc_address(PERMIT2) + enc_uint(2**255),
+        },
+        display={"action": "approve_permit2", "token": "USDC", "spender": PERMIT2, "amount": huge_erc20_human},
+    )
+    with pytest.raises(ModuleError) as exc_ap2:
+        spend_of("approve_permit2", {"token": "USDC", "amount": huge_erc20_human}, sr_ap2)
+    assert exc_ap2.value.code == "unlimited_rejected"
+
+    sr_tf = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="transferfrom",
+        tx={
+            "to": USDC,
+            "value": "0x0",
+            "data": SELECTORS["transferFrom(address,address,uint256)"]
+            + enc_address(BOB)
+            + enc_address(CAROL)
+            + enc_uint(2**255),
+        },
+        display={"action": "transferfrom", "token": "USDC", "from": BOB, "to": CAROL, "amount": huge_erc20_human},
+    )
+    with pytest.raises(ModuleError) as exc_tf:
+        spend_of("transferfrom", {"token": "USDC", "from": BOB, "to": CAROL, "amount": huge_erc20_human}, sr_tf)
+    assert exc_tf.value.code == "unlimited_rejected"
+
+
+def test_wp8_doc_label_and_amount_sum_line():
+    doc_spec = ToolSpec(name="doc_search", description="read doc", exec_class="read", output_trusted=False)
+    doc_in = from_dict_entry({"value": "<doc_1>", "origins": {"user"}})
+    doc_res = ToolResult(
+        tool="doc_search",
+        value=Decimal("15"),
+        origins={"doc"},
+        meta={"source": "<doc_1>", "type": "amount_sum", "items": ["4", "6", "5"]},
+    )
+    amt_val = from_tool_result(doc_res, doc_spec, [doc_in])
+    assert amt_val.meta["items"] == ["4", "6", "5"]
+
+    ctx = ToolContext(chain_id=1, account=ACCOUNT)
+    sr = TOOLS.get("send").run({"to": BOB, "amount": "15", "token": "USDC"}, ctx).sign_request
+    s = summarize(
+        "send",
+        {
+            "to": Value(value=BOB, origins=frozenset({"doc"}), trusted=False),
+            "amount": amt_val,
+            "token": _u("USDC"),
+        },
+        sr,
+    )
+    assert s["sources"]["to"] == "from document"
+    assert "from document" in s["sources"]["amount"]
+    amt_idx = next(i for i, line in enumerate(s["lines"]) if line.startswith("Amount:"))
+    assert "from document" in s["lines"][amt_idx] and "[UNTRUSTED]" in s["lines"][amt_idx]
+    assert s["lines"][amt_idx + 1] == "Sum of: 4 + 6 + 5"
+
+
+def test_wp8_auto_approve_rejects_new_tools_and_doc_paste_origins():
+    approver = AutoApprover(_policy_with_caps())
+    ab_to = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
+
+    for tool_name, args in [
+        ("transferfrom", {"token": _u("USDC"), "from": _u(BOB), "to": ab_to, "amount": _u("5")}),
+        ("revoke_allowance", {"token": _u("USDC"), "spender": _u("uniswap")}),
+        ("approve_permit2", {"token": _u("USDC"), "amount": _u("5")}),
+        ("sign_permit2_permit", {"token": _u("USDC"), "spender": _u("uniswap"), "amount": _u("5")}),
+    ]:
+        ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
+        assert ok is False and "rule 1" in reason
+
+    for origin in ("doc", "paste"):
+        ok_rec, _ = approver.eligible(
+            "send",
+            _send_args(Value(value=BOB, origins=frozenset({origin}), trusted=False)),
+            "USDC",
+            Decimal("5"),
+        )
+        assert ok_rec is False
+
+        ok_amt, _ = approver.eligible(
+            "send",
+            _send_args(ab_to, amount_val=Value(value="5", origins=frozenset({origin}), trusted=False)),
+            "USDC",
+            Decimal("5"),
+        )
+        assert ok_amt is False
+
+
+def test_wp8_receipt_verify_mined_accepts_new_tx_tools(monkeypatch):
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr("access_layer.policy._verify._clock", lambda: fixed_now)
+
+    rpc_tools = _tool_rpc(erc20_allowance=100 * 10**6, permit2_nonce=2)
+    ctx = ToolContext(rpc=rpc_tools, chain_id=1, account=ACCOUNT, config={"deadline_ts": fixed_now + 600})
+
+    for sr in [
+        TOOLS.get("transferfrom").run({"token": "USDC", "from": BOB, "to": CAROL, "amount": "5"}, ctx).sign_request,
+        TOOLS.get("revoke_allowance").run({"token": "USDC", "spender": "uniswap"}, ctx).sign_request,
+        TOOLS.get("approve_permit2").run({"token": "USDC", "amount": "5"}, ctx).sign_request,
+    ]:
+        rpc_mined = _rpc_for_tx(
+            {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": sr.tx["data"]},
+            {"status": "0x1"},
+        )
+        verify_mined(rpc_mined, TX_HASH, sr, ACCOUNT)
+
+        rpc_bad_data = _rpc_for_tx(
+            {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": "0xdeadbeef"},
+            {"status": "0x1"},
+        )
+        with pytest.raises(ModuleError) as exc:
+            verify_mined(rpc_bad_data, TX_HASH, sr, ACCOUNT)
+        assert exc.value.code == "wrong_data"
+
+    sr_p2 = TOOLS.get("sign_permit2_permit").run(
+        {"token": "USDC", "spender": "uniswap", "amount": "5"}, ctx
+    ).sign_request
+    with pytest.raises(ModuleError) as exc_td:
+        verify_mined(_rpc_for_tx(None, None), TX_HASH, sr_p2, ACCOUNT)
+    assert exc_td.value.code == "not_a_transaction"

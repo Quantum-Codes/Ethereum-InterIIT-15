@@ -1,4 +1,8 @@
-"""permit(token, spender, amount): builds an EIP-2612 typed-data request (unsigned). Python never signs."""
+"""permit(token, spender, amount): builds an EIP-2612 typed-data request (unsigned). Python never signs.
+
+Spender accepts only kind `string` (a spender table name) so DAG static checks reject raw addresses
+written by the model. `run` calls `resolve_spender(..., allow_raw=True)` consistently with `approve`.
+"""
 from __future__ import annotations
 from typing import Any
 
@@ -37,10 +41,11 @@ class PermitTool(Tool):
         exec_class="sign",
         args=[
             ArgSpec(name="token", accepted=["currency"], description="EIP-2612 token symbol"),
-            ArgSpec(name="spender", accepted=["crypto_address", "string"],
-                    description="spender address or protocol name"),
+            ArgSpec(name="spender", accepted=["string"],
+                    description="protocol name from the spender table"),
             ArgSpec(name="amount",
-                    accepted=["amount", "output:math", "output:websearch:amount"],
+                    accepted=["amount", "output:math", "output:websearch:amount",
+                              "output:doc_search:amount", "output:doc_search:amount_sum"],
                     description="exact human-unit amount"),
         ],
     )
@@ -51,7 +56,7 @@ class PermitTool(Tool):
         if token.is_native or not token.supports_permit:
             raise self.error("permit_unsupported", f"{token.symbol} does not support EIP-2612 permit")
         owner = address(self, self.require(ctx.account, "account"), "owner")
-        spender, label = resolve_spender(self, args["spender"], ctx)
+        spender, label = resolve_spender(self, args["spender"], ctx, allow_raw=True)
         raw = exact_approval_amount(self, token, args["amount"], ctx)
         rpc = self.require(ctx.rpc, "rpc")
         try:

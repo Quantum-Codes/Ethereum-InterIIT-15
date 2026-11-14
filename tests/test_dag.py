@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from decimal import Decimal
 
+import json
 import pytest
 
 from access_layer.core import (
@@ -105,8 +106,9 @@ def make_tools(
     fail_tool: str | None = None,
 ) -> Registry:
     reg: Registry = Registry("tool")
-    amt = ["amount", "output:math", "output:websearch:amount"]
-    to = ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address"]
+    amt = ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]
+    to = ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address", "output:doc_search:address"]
+    cur = ["currency", "output:doc_search:currency"]
 
     def check_fail(name: str):
         if fail_tool == name:
@@ -163,11 +165,11 @@ def make_tools(
 
     math_accepted = list(MathTool.spec.args[0].accepted)
     for t in [
-        Fake("get_bal", "read", [("token", ["currency"])], fake_get_bal, origins={"chain"}),
+        Fake("get_bal", "read", [("token", cur)], fake_get_bal, origins={"chain"}),
         Fake(
             "get_exchange_Rate",
             "read",
-            [("base", ["currency"]), ("quote", ["currency"])],
+            [("base", cur), ("quote", cur)],
             lambda a, ctx: Decimal(3000),
             origins={"chain"},
         ),
@@ -197,14 +199,14 @@ def make_tools(
         Fake(
             "websearch",
             "read",
-            [("source", ["url", "string"]), ("type", ["string"])],
+            [("source", ["url", "string"]), ("type", ["string"]), ("description", ["string"], True)],
             lambda a, ctx: web_value,
             origins={"web"},
         ),
         Fake(
             "send",
             "sign",
-            [("to", to), ("amount", amt), ("token", ["currency"])],
+            [("to", to), ("amount", amt), ("token", cur)],
             None,
             sign_fn=_delegate_sign("send"),
         ),
@@ -212,8 +214,8 @@ def make_tools(
             "swap",
             "sign",
             [
-                ("from", ["currency"]),
-                ("to", ["currency"]),
+                ("from", cur),
+                ("to", cur),
                 ("amount", amt),
                 ("slippage", ["number"], True),
             ],
@@ -224,8 +226,8 @@ def make_tools(
             "swap_and_send",
             "sign",
             [
-                ("from", ["currency"]),
-                ("to", ["currency"]),
+                ("from", cur),
+                ("to", cur),
                 ("amount", amt),
                 ("to_address", to),
                 ("slippage", ["number"], True),
@@ -236,14 +238,14 @@ def make_tools(
         Fake(
             "approve",
             "sign",
-            [("token", ["currency"]), ("spender", ["crypto_address", "string"]), ("amount", amt)],
+            [("token", ["currency"]), ("spender", ["string"]), ("amount", amt)],
             None,
             sign_fn=_delegate_sign("approve"),
         ),
         Fake(
             "permit",
             "sign",
-            [("token", ["currency"]), ("spender", ["crypto_address", "string"]), ("amount", amt)],
+            [("token", ["currency"]), ("spender", ["string"]), ("amount", amt)],
             None,
             sign_fn=_delegate_sign("permit"),
         ),
@@ -721,7 +723,7 @@ def test_plain_dict_accepted_in_check_dag_and_untrusted_in_run_dag():
     )
     assert rep.status == {"n1": "ok"}
     recip_line = next(line for line in seen_summaries[0]["lines"] if line.startswith("Recipient:"))
-    assert "from a document" in recip_line and "[UNTRUSTED]" in recip_line
+    assert "from document" in recip_line and "[UNTRUSTED]" in recip_line
 
 
 # ---- Scheduler tests ----
@@ -1122,7 +1124,7 @@ def test_executor_document_origin_recipient_flagged_untrusted_in_summary():
     )
     assert rep.status == {"n1": "ok"}
     recip_line = next(line for line in seen[0]["lines"] if line.startswith("Recipient:"))
-    assert BOB in recip_line and "from a document" in recip_line and "[UNTRUSTED]" in recip_line
+    assert BOB in recip_line and "from document" in recip_line and "[UNTRUSTED]" in recip_line
     assert rep.summaries["n1"] == seen[0]
 
 
@@ -1509,3 +1511,514 @@ def test_executor_submit_reverted_and_error_stay_tx_failed(bad_status, monkeypat
     assert rep.cancelled is True and rep.cancel_reason == "tx_failed"
     assert any(e["module"] == "dag.executor" and e["code"] == "tx_failed" for e in rep.errors)
     assert cap_commits == [] and aa_commits == []
+
+
+# ---- WP7 tests: attachments, doc_search, websearch description, allowance tools ----
+
+
+def _real_code_of(yaml_text: str, dict_entries=D, **kw) -> tuple[str, str | None]:
+    with pytest.raises(ModuleError) as e:
+        check_dag(parse_dag(yaml_text), dict_entries, REAL_TOOLS, **kw)
+    return e.value.code, e.value.details.get("node_id")
+
+
+def test_wp7_parser_attachments_and_quote_styles():
+    pc_doc = parse_call('doc_search(<doc_1>, \'address\', "payee address")')
+    assert pc_doc.tool == "doc_search" and len(pc_doc.args) == 3
+    assert pc_doc.args[0].kind == "placeholder" and pc_doc.args[0].ptype == "doc" and pc_doc.args[0].index == 1
+    assert pc_doc.args[1].kind == "string" and pc_doc.args[1].raw == "address"
+    assert pc_doc.args[2].kind == "string" and pc_doc.args[2].raw == "payee address"
+
+    pc_paste = parse_call('doc_search(<paste_2>, "amount", \'invoice total\')')
+    assert pc_paste.args[0].kind == "placeholder" and pc_paste.args[0].ptype == "paste" and pc_paste.args[0].index == 2
+    assert pc_paste.args[1].kind == "string" and pc_paste.args[1].raw == "amount"
+    assert pc_paste.args[2].kind == "string" and pc_paste.args[2].raw == "invoice total"
+
+    pc_math_dq = parse_call('math(<output_1> == "yes")')
+    pc_math_sq = parse_call("math(<output_1> == 'yes')")
+    assert pc_math_dq.args[1].kind == "literal" and pc_math_dq.args[1].raw == "yes"
+    assert pc_math_sq.args[1].kind == "literal" and pc_math_sq.args[1].raw == "yes"
+
+
+def test_wp7_static_rule1_attachment_ids():
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee\\")", parents: []}',
+                '{id: n2, type: tool, call: "doc_search(<paste_1>, \'amount\', \\"total\\")", parents: []}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+        attachments={"<doc_1>", "<paste_1>"},
+    )
+
+    # unknown attachment (missing, None, or only in Dict)
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee\\")", parents: []}'),
+        attachments=None,
+    ) == ("unknown_attachment", "n1")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_2>, \'address\', \\"payee\\")", parents: []}'),
+        attachments={"<doc_1>"},
+    ) == ("unknown_attachment", "n1")
+    dict_with_doc = list(D) + [DictEntry(placeholder="<doc_1>", value="secret", origins={"user"})]
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee\\")", parents: []}'),
+        dict_entries=dict_with_doc,
+        attachments=None,
+    ) == ("unknown_attachment", "n1")
+
+    # attachment_position: wrong tool, math, inside string, or quoted in doc_search
+    for bad_call in (
+        'send(<doc_1>, <amount_1>, <currency_1>)',
+        'math(<paste_1> + 2)',
+        'doc_search(<doc_1>, \'address\', "see <paste_1>")',
+        'websearch("read <doc_1>", \'text\')',
+        'doc_search("<doc_1>", \'address\', "payee")',
+    ):
+        assert _real_code_of(
+            y(f'{{id: n1, type: tool, call: {json.dumps(bad_call)}, parents: []}}' if "math(" not in bad_call
+              else f'{{id: n1, type: math, call: {json.dumps(bad_call)}, parents: []}}'),
+            attachments={"<doc_1>", "<paste_1>"},
+        ) == ("attachment_position", "n1")
+
+
+def test_wp7_static_rule2_and_rule3_doc_search_types_and_text_isolation():
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee\\")", parents: []}',
+                '{id: n2, type: tool, call: "doc_search(<doc_1>, \'amount\', \\"due\\")", parents: []}',
+                '{id: n3, type: tool, call: "doc_search(<doc_1>, \'currency\', \\"token\\")", parents: []}',
+                '{id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+        attachments={"<doc_1>"},
+    )
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "doc_search(<paste_1>, \'amount_sum\', \\"line items\\")", parents: []}',
+                '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+        attachments={"<paste_1>"},
+    )
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "doc_search(<doc_1>, \'yes_no\', \\"approved?\\")", parents: []}',
+                '{id: n2, type: cond, call: "math(<output_1> == \'yes\')", parents: [n1]}',
+                '{id: n3, type: cond, call: "math(<output_1> == \'no\')", parents: [n1]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+        attachments={"<doc_1>"},
+    )
+    check_dag(
+        parse_dag(y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'text\', \\"summary\\")", parents: []}')),
+        D,
+        REAL_TOOLS,
+        attachments={"<doc_1>"},
+    )
+
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'float\', \\"rate\\")", parents: []}'),
+        attachments={"<doc_1>"},
+    ) == ("bad_doc_search_type", "n1")
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee\\")", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+        ),
+        attachments={"<doc_1>"},
+    ) == ("arg_type", "n2")
+
+    # Rule 3: text output isolated
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "doc_search(<doc_1>, \'text\', \\"summary\\")", parents: []}',
+            '{id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}',
+        ),
+        attachments={"<doc_1>"},
+    ) == ("text_output_used", "n2")
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "doc_search(<doc_1>, \'text\', \\"summary\\")", parents: []}',
+            '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: [n1]}',
+        ),
+        attachments={"<doc_1>"},
+    ) == ("text_output_used", "n2")
+
+
+def test_wp7_static_rule4_doc_search_no_parents_or_outputs():
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}',
+            '{id: n2, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee <output_1>\\")", parents: [n1]}',
+        ),
+        attachments={"<doc_1>"},
+    ) == ("wallet_data_in_query", "n2")
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee\\")", parents: [n1]}',
+        ),
+        attachments={"<doc_1>"},
+    ) == ("doc_search_has_parents", "n2")
+
+
+def test_wp7_static_rule5_and_rule6_descriptions_and_optional_websearch_desc():
+    ok_80 = "x" * 80
+    bad_81 = "x" * 81
+    check_dag(
+        parse_dag(
+            y(
+                f'{{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"{ok_80}\\")", parents: []}}',
+                '{id: n2, type: tool, call: "doc_search(<doc_1>, \'amount\', \\"pay <name_1> <number_1> <url_1> <currency_1>\\")", parents: []}',
+                '{id: n3, type: tool, call: "websearch(<url_1>, \'address\')", parents: []}',
+                '{id: n4, type: tool, call: "websearch(<url_1>, \'amount\', \\"fee for <name_1> in <currency_1>\\")", parents: []}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+        attachments={"<doc_1>"},
+    )
+
+    for empty_desc in ("", "   "):
+        assert _real_code_of(
+            y(f'{{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"{empty_desc}\\")", parents: []}}'),
+            attachments={"<doc_1>"},
+        ) == ("bad_description", "n1")
+        assert _real_code_of(
+            y(f'{{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"{empty_desc}\\")", parents: []}}'),
+        ) == ("bad_description", "n1")
+
+    assert _real_code_of(
+        y(f'{{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"{bad_81}\\")", parents: []}}'),
+        attachments={"<doc_1>"},
+    ) == ("description_too_long", "n1")
+    assert _real_code_of(
+        y(f'{{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"{bad_81}\\")", parents: []}}'),
+    ) == ("description_too_long", "n1")
+
+    # Disallowed placeholder type or non-user origins inside description
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"pay <crypto_address_1>\\")", parents: []}'),
+        attachments={"<doc_1>"},
+    ) == ("untrusted_in_description", "n1")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"pay <amount_1>\\")", parents: []}'),
+    ) == ("untrusted_in_description", "n1")
+
+    for non_user_origins in ({"doc"}, {"address_book"}):
+        d_non_user = list(D) + [DictEntry(placeholder="<name_9>", value="alice", origins=non_user_origins)]
+        assert _real_code_of(
+            y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"pay <name_9>\\")", parents: []}'),
+            dict_entries=d_non_user,
+            attachments={"<doc_1>"},
+        ) == ("untrusted_in_description", "n1")
+        assert _real_code_of(
+            y('{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"pay <name_9>\\")", parents: []}'),
+            dict_entries=d_non_user,
+        ) == ("untrusted_in_description", "n1")
+
+    # Placeholders not allowed in doc_search type or websearch 4th extra arg
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address <name_1>\', \\"payee\\")", parents: []}'),
+        attachments={"<doc_1>"},
+    ) == ("bad_doc_search_type", "n1")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"payee\\", \\"extra\\")", parents: []}'),
+    ) == ("arg_count", "n1")
+
+
+def test_wp7_static_rule7_spenders_and_me_strings():
+    from access_layer.dag.static_checks import default_spenders
+
+    assert default_spenders() == {
+        "aave",
+        "uniswap",
+        "uniswap_v2_router",
+        "permit2",
+        "uniswap_universal_router",
+    }
+
+    # Passing uses across allowance, get_permit2_allowance, transferfrom, revoke_allowance, approve_permit2, sign_permit2_permit
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "allowance(<currency_1>, \'me\', \'ME\')", parents: []}',
+                '{id: n2, type: tool, call: "allowance(<currency_1>, \'ME\', \'uniswap_universal_router\')", parents: []}',
+                '{id: n3, type: tool, call: "get_permit2_allowance(<currency_1>, \'Me\', \'permit2\')", parents: []}',
+                '{id: n4, type: tool, call: "get_permit2_allowance(<currency_1>, \'me\', <crypto_address_1>)", parents: []}',
+                '{id: n5, type: tool, call: "transferfrom(<currency_1>, <crypto_address_1>, \'me\', <amount_1>)", parents: []}',
+                '{id: n6, type: tool, call: "revoke_allowance(<currency_1>, \'uniswap_universal_router\')", parents: []}',
+                '{id: n7, type: tool, call: "revoke_allowance(<currency_1>, <crypto_address_1>)", parents: []}',
+                '{id: n8, type: tool, call: "approve_permit2(<currency_1>, <amount_1>)", parents: []}',
+                '{id: n9, type: tool, call: "sign_permit2_permit(<currency_1>, \'uniswap_universal_router\', <amount_1>)", parents: []}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
+
+    # bad_string_argument on owner / to
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "allowance(<currency_1>, \'alice\', \'aave\')", parents: []}')
+    ) == ("bad_string_argument", "n1")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "get_permit2_allowance(<currency_1>, \'alice\', \'aave\')", parents: []}')
+    ) == ("bad_string_argument", "n1")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_1>, \'alice\', <amount_1>)", parents: []}')
+    ) == ("bad_string_argument", "n1")
+
+    # unknown_spender on all 6 tools (including 'me' where disallowed and raw '0x...' string)
+    for bad_call in (
+        "approve(<currency_1>, 'me', <amount_1>)",
+        "permit(<currency_1>, 'me', <amount_1>)",
+        "sign_permit2_permit(<currency_1>, 'me', <amount_1>)",
+        "sign_permit2_permit(<currency_1>, 'unknown_proto', <amount_1>)",
+        f"revoke_allowance(<currency_1>, '{BOB}')",
+        "revoke_allowance(<currency_1>, 'me')",
+        "allowance(<currency_1>, 'me', 'bob')",
+        f"get_permit2_allowance(<currency_1>, 'me', '{BOB}')",
+        "get_permit2_allowance(<currency_1>, 'me', 'me')",
+    ):
+        assert _real_code_of(y(f'{{id: n1, type: tool, call: "{bad_call}", parents: []}}')) == (
+            "unknown_spender",
+            "n1",
+        )
+
+    # Raw placeholder spender rejected by arg_type on approve, permit, sign_permit2_permit
+    for tool_name in ("approve", "permit", "sign_permit2_permit"):
+        assert _real_code_of(
+            y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')
+        ) == ("arg_type", "n1")
+        if tool_name != "sign_permit2_permit":
+            assert code_of(
+                y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')
+            ) == ("arg_type", "n1")
+
+
+def test_wp7_static_rule8_transferfrom_from_trusted():
+    # Trusted DictEntry (user or address_book) and output:check_registry pass
+    for origins in ({"user"}, {"address_book"}):
+        d_ok = list(D) + [DictEntry(placeholder="<crypto_address_2>", value=ALICE, origins=origins)]
+        check_dag(
+            parse_dag(
+                y('{id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_2>, \'me\', <amount_1>)", parents: []}')
+            ),
+            d_ok,
+            REAL_TOOLS,
+        )
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}',
+                '{id: n2, type: tool, call: "transferfrom(<currency_1>, <output_1>, \'me\', <amount_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
+
+    # Untrusted DictEntry -> untrusted_from; ens_resolve/doc_search -> arg_type
+    for origins in ({"doc"}, {"web"}, {"ens"}):
+        d_bad = list(D) + [DictEntry(placeholder="<crypto_address_2>", value=ALICE, origins=origins)]
+        assert _real_code_of(
+            y('{id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_2>, \'me\', <amount_1>)", parents: []}'),
+            dict_entries=d_bad,
+        ) == ("untrusted_from", "n1")
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
+            '{id: n2, type: tool, call: "transferfrom(<currency_1>, <output_1>, \'me\', <amount_1>)", parents: [n1]}',
+        )
+    ) == ("arg_type", "n2")
+
+
+def test_wp7_static_rule9_wallet_to_web_extended():
+    # Safe downstream usage of allowance / get_permit2_allowance (no websearch)
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "allowance(<currency_1>, \'me\', \'uniswap\')", parents: []}',
+                '{id: n2, type: cond, call: "math(<output_1> < <amount_1>)", parents: [n1]}',
+                '{id: n3, type: cond, call: "math(<output_1> >= <amount_1>)", parents: [n1]}',
+                '{id: n4, type: tool, call: "approve(<currency_1>, \'uniswap\', <amount_1>)", parents: [n2]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
+
+    # allowance -> websearch and get_permit2_allowance -> websearch rejected with wallet_to_web
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "allowance(<currency_1>, \'me\', \'aave\')", parents: []}',
+            '{id: n2, type: tool, call: "websearch(<url_1>, \'text\')", parents: [n1]}',
+        )
+    ) == ("wallet_to_web", "n2")
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "get_permit2_allowance(<currency_1>, \'me\', \'uniswap\')", parents: []}',
+            '{id: n2, type: math, call: "math(<output_1> + 2)", parents: [n1]}',
+            '{id: n3, type: tool, call: "websearch(\'rate\', \'amount\')", parents: [n2]}',
+        )
+    ) == ("wallet_to_web", "n3")
+
+
+def test_wp7_executor_attachments_provenance_and_cancel_on_not_in_source(monkeypatch):
+    seen_attachments: list[set[str] | None] = []
+    import access_layer.dag.executor as ex_mod
+
+    orig_check_dag = ex_mod.check_dag
+
+    def spy_check_dag(*args, **kwargs):
+        seen_attachments.append(kwargs.get("attachments"))
+        return orig_check_dag(*args, **kwargs)
+
+    monkeypatch.setattr(ex_mod, "check_dag", spy_check_dag)
+
+    # <paste_1> recipient -> never auto-approved, summary marks "from pasted text" + [UNTRUSTED]
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "doc_search(<paste_1>, \'address\', \\"payee address\\")", parents: []}',
+            '{id: n2, type: tool, call: "send(<output_1>, <amount_2>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(100)})
+    ctx_ok = ToolContext(
+        run_id="wp7-paste-ok",
+        account=ACCOUNT,
+        attachments={"<paste_1>": f"Please remit to {BOB} immediately."},
+        extract=lambda txt, qt, desc: BOB,
+        policy=policy,
+    )
+    # Use a fake get_bal alongside REAL_TOOLS by patching get_bal or providing FakeRpc for balanceOf
+    rpc_bal = FakeRpc(lambda m, p: "0x" + enc_uint(50_000_000))
+    ctx_ok.rpc = rpc_bal
+    approve_calls = []
+    rep = run_dag(
+        nodes,
+        [DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"})],
+        ctx_ok,
+        REAL_TOOLS,
+        approve=lambda n, s, r: approve_calls.append(n.id) or True,
+        submit=lambda nid, sr: {"status": "success"},
+        verify_receipt=False,
+    )
+    assert seen_attachments == [{"<paste_1>"}]
+    assert rep.cancelled is False and rep.status == {"n1": "ok", "n2": "ok"}
+    assert rep.auto_approved == [] and approve_calls == ["n2"]
+    recip_line = next(line for line in rep.summaries["n2"]["lines"] if line.startswith("Recipient:"))
+    assert "from pasted text" in recip_line and "[UNTRUSTED]" in recip_line
+
+    # Failed doc_search (not_in_source) cancels before send runs
+    submitted = []
+    ctx_fail = ToolContext(
+        run_id="wp7-doc-fail",
+        account=ACCOUNT,
+        rpc=rpc_bal,
+        attachments={"<paste_1>": f"Pay {ALICE}."},
+        extract=lambda txt, qt, desc: BOB,  # BOB is not in <paste_1>
+        policy=policy,
+    )
+    rep_fail = run_dag(
+        nodes,
+        [DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"})],
+        ctx_fail,
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: submitted.append(nid) or {"status": "success"},
+        verify_receipt=False,
+    )
+    assert submitted == []
+    assert rep_fail.cancelled is True and rep_fail.cancel_reason == "not_in_source"
+    assert rep_fail.status == {"n1": "failed", "n2": "stray"}
+
+
+def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
+    import access_layer.dag.executor as ex_mod
+
+    verified_calls: list[str] = []
+    bal_calls: list[str] = []
+
+    def fake_spend_of(tool_name, arg_values, sr):
+        amt = arg_values["amount"].value if "amount" in arg_values else Decimal(1)
+        recip = (
+            arg_values["to"].value
+            if "to" in arg_values
+            else (sr.display.get("spender") or BOB)
+        )
+        return ("USDC", Decimal(amt), str(recip))
+
+    def fake_summarize(tool_name, arg_values, sr):
+        return {
+            "title": f"{tool_name}",
+            "lines": [f"Action: {tool_name}"],
+            "sources": {k: ",".join(sorted(v.origins)) or "literal" for k, v in arg_values.items()},
+            "authorises": tool_name,
+        }
+
+    def fake_verify_mined(rpc, tx_hash, sr, account):
+        verified_calls.append(sr.display["action"])
+
+    monkeypatch.setattr(ex_mod, "spend_of", fake_spend_of)
+    monkeypatch.setattr(ex_mod, "summarize", fake_summarize)
+    monkeypatch.setattr(ex_mod, "verify_mined", fake_verify_mined)
+    monkeypatch.setattr(ex_mod, "_balance_check", lambda *a, **kw: bal_calls.append(a[0]))
+
+    def rpc_handler(method, params):
+        if method == "eth_call":
+            data = (params[0].get("data") or "").lower()
+            if data.startswith("0xdd62ed3e"):  # ERC-20 allowance
+                return "0x" + enc_uint(100_000_000)
+            if data.startswith("0x927da105"):  # Permit2 allowance
+                return "0x" + enc_uint(0) + enc_uint(0) + enc_uint(3)
+        raise AssertionError(f"unexpected {method}")
+
+    dag_yaml = y(
+        '{id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_1>, \'me\', <amount_2>)", parents: []}',
+        '{id: n2, type: tool, call: "revoke_allowance(<currency_1>, \'aave\')", parents: [n1]}',
+        '{id: n3, type: tool, call: "approve_permit2(<currency_1>, <amount_2>)", parents: [n2]}',
+        '{id: n4, type: tool, call: "sign_permit2_permit(<currency_1>, \'uniswap_universal_router\', <amount_2>)", parents: [n3]}',
+    )
+    d_entries = [
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+    ]
+    ctx = ToolContext(
+        run_id="wp7-new-sign-tools",
+        account=ACCOUNT,
+        chain_id=1,
+        rpc=FakeRpc(rpc_handler),
+        policy=_caps_policy(),
+    )
+    submitted: list[tuple[str, SignRequest]] = []
+    rep = run_dag(
+        parse_dag(dag_yaml),
+        d_entries,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: submitted.append((nid, sr)) or {"status": "success", "hash": "0x" + "11" * 32},
+        verify_receipt=True,
+    )
+    assert rep.errors == [] and rep.cancelled is False
+    assert [nid for nid, _ in submitted] == ["n1", "n2", "n3", "n4"]
+    assert bal_calls == []  # transferfrom never pre-checks user balance
+    assert verified_calls == ["transferfrom", "revoke_allowance", "approve_permit2"]  # no receipt check for typed_data
+    assert submitted[3][1].kind == "typed_data"
+

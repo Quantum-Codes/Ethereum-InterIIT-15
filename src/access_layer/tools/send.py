@@ -15,12 +15,14 @@ class SendTool(Tool):
         args=[
             ArgSpec(name="to",
                     accepted=["crypto_address", "output:check_registry", "output:ens_resolve",
-                              "output:websearch:address"],
+                              "output:websearch:address", "output:doc_search:address"],
                     description="recipient address"),
             ArgSpec(name="amount",
-                    accepted=["amount", "output:math", "output:websearch:amount"],
+                    accepted=["amount", "output:math", "output:websearch:amount",
+                              "output:doc_search:amount", "output:doc_search:amount_sum"],
                     description="human-unit amount"),
-            ArgSpec(name="token", accepted=["currency"], description="token symbol from the local list"),
+            ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"],
+                    description="token symbol from the local list"),
         ],
     )
 

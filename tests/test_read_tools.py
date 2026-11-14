@@ -16,7 +16,10 @@ def ctx(handler=None, **kw):
 
 
 def test_registry_has_the_read_and_compute_tools():
-    for name in ["get_bal", "get_exchange_Rate", "check_registry", "ens_resolve", "math", "websearch", "ask_user"]:
+    for name in [
+        "get_bal", "get_exchange_Rate", "check_registry", "ens_resolve", "math",
+        "websearch", "ask_user", "allowance", "get_permit2_allowance",
+    ]:
         assert name in TOOLS
         assert TOOLS.get(name).spec.name == name
 
@@ -217,6 +220,17 @@ def test_math_accepted_kinds():
     assert "output:websearch:yes_no" in accepted
     assert "output:websearch:amount" in accepted
     assert "output:websearch" not in accepted
+    for kind in (
+        "output:doc_search:amount",
+        "output:doc_search:amount_sum",
+        "output:doc_search:yes_no",
+        "output:allowance",
+        "output:get_permit2_allowance",
+    ):
+        assert kind in accepted
+    assert "output:doc_search:currency" in TOOLS.get("get_bal").spec.args[0].accepted
+    assert "output:doc_search:currency" in TOOLS.get("get_exchange_Rate").spec.args[0].accepted
+    assert "output:doc_search:currency" in TOOLS.get("get_exchange_Rate").spec.args[1].accepted
 
 
 def test_helpers_in_base_and_no_disallowed_tool_imports():

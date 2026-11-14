@@ -11,6 +11,8 @@ SELECTORS = {
     "transfer(address,uint256)": "0xa9059cbb",
     "approve(address,uint256)": "0x095ea7b3",
     "allowance(address,address)": "0xdd62ed3e",
+    "transferFrom(address,address,uint256)": "0x23b872dd",
+    "allowance(address,address,address)": "0x927da105",
     "nonces(address)": "0x7ecebe00",
     "getAmountsOut(uint256,address[])": "0xd06ca61f",
     "swapExactETHForTokens(uint256,address[],address,uint256)": "0x7ff36ab5",
@@ -18,6 +20,8 @@ SELECTORS = {
     "swapExactTokensForTokens(uint256,uint256,address[],address,uint256)": "0x38ed1739",
 }
 MAX_UINT256 = 2**256 - 1
+MAX_UINT160 = 2**160 - 1
+MAX_UINT48 = 2**48 - 1
 
 
 def check_address(addr, what: str = "address") -> str:
@@ -47,3 +51,18 @@ def dec_uint(hexstr: str, index: int = 0) -> int:
     if len(word) != 64:
         raise ModuleError(MODULE, "bad_return", f"missing word {index} in return data")
     return int(word, 16)
+
+
+def dec_permit2_allowance(hexstr: str) -> tuple[int, int, int]:
+    """Decode Permit2 allowance(address,address,address) -> (amount, expiration, nonce)."""
+    if not isinstance(hexstr, str) or not hexstr.startswith("0x"):
+        raise ModuleError(MODULE, "bad_return", f"expected 0x hex return data, got {hexstr!r}")
+    try:
+        amount = dec_uint(hexstr, 0)
+        expiration = dec_uint(hexstr, 1)
+        nonce = dec_uint(hexstr, 2)
+    except ValueError as exc:
+        raise ModuleError(MODULE, "bad_return", f"non-hex Permit2 allowance return data: {hexstr!r}") from exc
+    if amount > MAX_UINT160 or expiration > MAX_UINT48 or nonce > MAX_UINT48:
+        raise ModuleError(MODULE, "bad_return", "Permit2 allowance word exceeds uint160/uint48 bounds")
+    return amount, expiration, nonce

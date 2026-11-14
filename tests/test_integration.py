@@ -403,7 +403,7 @@ def test_untrusted_plain_dict_entries_and_reverted_receipt_cancels():
     # Plain dict values are treated as untrusted origins={'doc'} in run_dag -> never auto-approved.
     assert rep.auto_approved == []
     assert approved == ["n6"]
-    assert "from a document" in rep.summaries["n6"]["sources"]["amount"]
+    assert "from document" in rep.summaries["n6"]["sources"]["amount"]
     assert any("[UNTRUSTED]" in line for line in rep.summaries["n6"]["lines"])
     # Receipt status 0x0 causes verify_mined to fail and cancel the run.
     assert rep.cancelled is True
@@ -445,3 +445,238 @@ def test_f1_summary_attached_to_submitted_sign_request_with_real_tools():
     assert req.display["token"] == "USDC"
     assert req.display["summary"] == {**rep.summaries["n1"], "auto_approved": False}
     assert any("[UNTRUSTED]" in line for line in req.display["summary"]["lines"])
+
+
+def test_wp7_invoice_example_end_to_end_and_missing_address_cancels():
+    invoice_yaml = """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'address', \\"payee address\\")", parents: []}
+  - {id: n2, type: tool, call: "doc_search(<doc_1>, 'amount', \\"invoice total due\\")", parents: []}
+  - {id: n3, type: tool, call: "doc_search(<doc_1>, 'currency', \\"invoice currency\\")", parents: []}
+  - {id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}
+"""
+    nodes = parse_dag(invoice_yaml)
+    attachments = {"<doc_1>": f"Invoice #104\nPayee: {BOB}\nTotal due: 25.50 USDC\n"}
+    check_dag(nodes, [], TOOLS, attachments=set(attachments))
+
+    def fake_extract(cleaned: str, qtype: str, desc: str) -> str:
+        assert "Invoice #104" in cleaned
+        if qtype == "address":
+            return BOB
+        if qtype == "amount":
+            return "25.50"
+        if qtype == "currency":
+            return "usdc"
+        raise AssertionError(f"unexpected qtype {qtype!r}")
+
+    rpc, state = _make_sim_env(usdc_raw=100_000_000)
+    ctx = ToolContext(
+        rpc=rpc,
+        account=ACCOUNT,
+        run_id="wp7-invoice-ok",
+        attachments=attachments,
+        extract=fake_extract,
+        policy=PolicyConfig(
+            caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))},
+            auto_approve_limit={"USDC": Decimal("1000")},
+        ),
+    )
+    approved, submitted = [], []
+    rep = run_dag(
+        nodes,
+        [],
+        ctx,
+        TOOLS,
+        approve=lambda node, summary, req: approved.append(node.id) or True,
+        submit=_make_submit(state, submitted),
+    )
+    assert rep.errors == []
+    assert rep.cancelled is False
+    assert rep.auto_approved == []
+    assert approved == ["n4"]
+    assert [nid for nid, _ in submitted] == ["n4"]
+    assert submitted[0][1].tx["to"].lower() == USDC.lower()
+    assert submitted[0][1].tx["data"] == "0xa9059cbb" + BOB[2:].lower().rjust(64, "0") + enc_uint(25_500_000)
+    summary_lines = rep.summaries["n4"]["lines"]
+    recip_line = next(l for l in summary_lines if l.startswith("Recipient:"))
+    amt_line = next(l for l in summary_lines if l.startswith("Amount:"))
+    tok_line = next(l for l in summary_lines if l.startswith("Token:"))
+    assert "from document" in recip_line and "[UNTRUSTED]" in recip_line
+    assert "from document" in amt_line and "[UNTRUSTED]" in amt_line
+    assert "from document" in tok_line and "[UNTRUSTED]" in tok_line
+
+    # Same invoice DAG where extractor hallucinates an address not in <doc_1> -> cancels before send
+    def bad_extract(cleaned: str, qtype: str, desc: str) -> str:
+        if qtype == "address":
+            return CAROL
+        if qtype == "amount":
+            return "25.50"
+        return "USDC"
+
+    rpc_fail, state_fail = _make_sim_env(usdc_raw=100_000_000)
+    ctx_fail = ToolContext(
+        rpc=rpc_fail,
+        account=ACCOUNT,
+        run_id="wp7-invoice-bad-addr",
+        attachments=attachments,
+        extract=bad_extract,
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
+    )
+    approved_fail, submitted_fail = [], []
+    rep_fail = run_dag(
+        nodes,
+        [],
+        ctx_fail,
+        TOOLS,
+        approve=lambda node, summary, req: approved_fail.append(node.id) or True,
+        submit=_make_submit(state_fail, submitted_fail),
+    )
+    assert approved_fail == [] and submitted_fail == []
+    assert rep_fail.cancelled is True and rep_fail.cancel_reason == "not_in_source"
+    assert rep_fail.status["n1"] == "failed"
+    assert rep_fail.status["n4"] == "stray"
+
+
+def test_wp7_doc_search_amount_sum_into_send():
+    dag_yaml = """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount_sum', \\"invoice line items\\")", parents: []}
+  - {id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}
+"""
+    d_entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    attachments = {"<doc_1>": "Line 1: 10.25 USDC\nLine 2: 5.50 USDC\nLine 3: 10.25 USDC"}
+    rpc, state = _make_sim_env(usdc_raw=100_000_000)
+    ctx = ToolContext(
+        rpc=rpc,
+        account=ACCOUNT,
+        run_id="wp7-amount-sum",
+        attachments=attachments,
+        extract=lambda txt, qt, desc: "10.25\n5.50\n10.25",
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
+    )
+    submitted: list[tuple[str, SignRequest]] = []
+    rep = run_dag(
+        parse_dag(dag_yaml),
+        d_entries,
+        ctx,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state, submitted),
+    )
+    assert rep.errors == [] and rep.cancelled is False
+    assert rep.outputs["n1"] == Decimal("26.00")
+    assert submitted[0][1].tx["data"] == "0xa9059cbb" + BOB[2:].lower().rjust(64, "0") + enc_uint(26_000_000)
+    amt_line = next(l for l in rep.summaries["n2"]["lines"] if l.startswith("Amount:"))
+    assert "26 USDC" in amt_line and "from document" in amt_line and "[UNTRUSTED]" in amt_line
+
+
+@pytest.mark.parametrize("extract_reply,expected_status", [
+    ("yes", {"n1": "ok", "n2": "true", "n3": "false", "n4": "ok", "n5": "stray"}),
+    ("no", {"n1": "ok", "n2": "false", "n3": "true", "n4": "stray", "n5": "ok"}),
+])
+def test_wp7_doc_search_yes_no_cond_pair(extract_reply, expected_status):
+    dag_yaml = """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<paste_1>, 'yes_no', \\"is invoice approved?\\")", parents: []}
+  - {id: n2, type: cond, call: "math(<output_1> == 'yes')", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> == 'no')", parents: [n1]}
+  - {id: n4, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: [n2]}
+  - {id: n5, type: tool, call: "get_bal(<currency_1>)", parents: [n3]}
+"""
+    d_entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    rpc, state = _make_sim_env(usdc_raw=50_000_000)
+    ctx = ToolContext(
+        rpc=rpc,
+        account=ACCOUNT,
+        run_id=f"wp7-yn-{extract_reply}",
+        attachments={"<paste_1>": "Manager sign-off: yes/no"},
+        extract=lambda txt, qt, desc: extract_reply,
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
+    )
+    submitted: list[tuple[str, SignRequest]] = []
+    rep = run_dag(
+        parse_dag(dag_yaml),
+        d_entries,
+        ctx,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state, submitted),
+    )
+    assert rep.errors == [] and rep.cancelled is False
+    assert rep.status == expected_status
+
+
+@pytest.mark.parametrize("allowance_raw,expected_node", [
+    (0, "n4"),
+    (100_000_000, "n5"),
+])
+def test_wp7_allowance_me_feeding_cond(allowance_raw, expected_node):
+    dag_yaml = """
+nodes:
+  - {id: n1, type: tool, call: "allowance(<currency_1>, 'me', 'uniswap')", parents: []}
+  - {id: n2, type: cond, call: "math(<output_1> < <amount_1>)", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> >= <amount_1>)", parents: [n1]}
+  - {id: n4, type: tool, call: "approve(<currency_1>, 'uniswap', <amount_1>)", parents: [n2]}
+  - {id: n5, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: [n3]}
+"""
+    d_entries = [
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value="50", origins={"user"}),
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
+    ]
+    rpc, state = _make_sim_env(usdc_raw=100_000_000, allowance_raw=allowance_raw)
+    ctx = ToolContext(
+        rpc=rpc,
+        account=ACCOUNT,
+        run_id=f"wp7-allow-{allowance_raw}",
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
+    )
+    submitted: list[tuple[str, SignRequest]] = []
+    rep = run_dag(
+        parse_dag(dag_yaml),
+        d_entries,
+        ctx,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state, submitted),
+    )
+    assert rep.errors == [] and rep.cancelled is False
+    assert [nid for nid, _ in submitted] == [expected_node]
+
+
+def test_wp7_integration_static_rejections():
+    from access_layer.core import ModuleError
+
+    untrusted_tf = parse_dag(
+        'nodes:\n  - {id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_1>, \'me\', <amount_1>)", parents: []}\n'
+    )
+    with pytest.raises(ModuleError) as e_tf:
+        check_dag(
+            untrusted_tf,
+            [
+                DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"doc"}),
+                DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
+            ],
+            TOOLS,
+        )
+    assert e_tf.value.code == "untrusted_from"
+
+    allow_web = parse_dag(
+        """
+nodes:
+  - {id: n1, type: tool, call: "allowance(<currency_1>, 'me', 'aave')", parents: []}
+  - {id: n2, type: tool, call: "websearch('https://example.com', 'text')", parents: [n1]}
+"""
+    )
+    with pytest.raises(ModuleError) as e_web:
+        check_dag(allow_web, [DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"})], TOOLS)
+    assert e_web.value.code == "wallet_to_web"
+

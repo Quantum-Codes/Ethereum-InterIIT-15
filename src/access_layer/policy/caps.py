@@ -14,15 +14,17 @@ Failure codes:
     - ModuleError("policy.caps", "over_recipient_cap", ...): recipient total + amount > per_recipient.
     - ModuleError("policy.caps", "unknown_sign_tool", ...): unrecognized signing tool name.
     - ModuleError("policy.caps", "request_mismatch", ...): SignRequest missing, malformed, or disagrees with args.
+    - ModuleError("policy.caps", "unlimited_rejected", ...): unlimited ERC-20 or Permit2 approval/transfer amount.
+    - ModuleError("policy.caps", "bad_deadline", ...): Permit2 expiration in the past or > 24h ahead.
     - ModuleError("policy.caps", "bad_token" | "bad_amount" | "bad_recipient", ...): invalid inputs.
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from ..core import ModuleError, PolicyConfig, SignRequest
-from ._verify import norm_nonempty_str, norm_symbol, parse_amount, verify_and_extract
+from ._verify import norm_nonempty_str, norm_symbol, verify_and_extract
 
 MODULE = "policy.caps"
 
@@ -31,8 +33,17 @@ def _norm_symbol(symbol: Any) -> str:
     return norm_symbol(MODULE, "bad_token", symbol)
 
 
-def _parse_amount(amount: Any) -> Decimal:
-    return parse_amount(MODULE, "bad_amount", amount)
+def _parse_ledger_amount(amount: Any) -> Decimal:
+    """Parse a finite non-negative amount for CapLedger (0 allowed for revokes and self-transferfrom)."""
+    if isinstance(amount, (bool, float)) or amount is None or not isinstance(amount, (Decimal, int, str)):
+        raise ModuleError(MODULE, "bad_amount", f"amount must be a Decimal, int, or str, got {amount!r}")
+    try:
+        d = amount if isinstance(amount, Decimal) else Decimal(str(amount).strip())
+    except (InvalidOperation, ValueError):
+        raise ModuleError(MODULE, "bad_amount", f"invalid decimal amount: {amount!r}")
+    if not d.is_finite() or d < 0:
+        raise ModuleError(MODULE, "bad_amount", f"amount must be finite and >= 0, got {amount!r}")
+    return d
 
 
 def _norm_recipient(recipient: Any) -> str:
@@ -48,10 +59,12 @@ class CapLedger:
         self._by_recipient: dict[tuple[str, str], Decimal] = {}
 
     def check(self, token_symbol: str, amount: Decimal, recipient: str) -> None:
-        """Verify caps without mutating state. Raises ModuleError on any violation."""
+        """Verify caps without mutating state. Zero amount passes even for uncapped tokens."""
         sym = _norm_symbol(token_symbol)
-        amt = _parse_amount(amount)
+        amt = _parse_ledger_amount(amount)
         recip_key = _norm_recipient(recipient).lower()
+        if amt == 0:
+            return
 
         cap = self._policy.caps.get(sym)
         if cap is None:
@@ -84,7 +97,9 @@ class CapLedger:
         """Record a succeeded signing step against the run's running totals."""
         self.check(token_symbol, amount, recipient)
         sym = _norm_symbol(token_symbol)
-        amt = _parse_amount(amount)
+        amt = _parse_ledger_amount(amount)
+        if amt == 0:
+            return
         recip_key = _norm_recipient(recipient).lower()
         self._by_token[sym] = self._by_token.get(sym, Decimal(0)) + amt
         self._by_recipient[(sym, recip_key)] = self._by_recipient.get((sym, recip_key), Decimal(0)) + amt
@@ -97,4 +112,4 @@ def spend_of(
 ) -> tuple[str, Decimal, str]:
     """Return (symbol, Decimal amount, recipient) from resolved_args after verifying sign_request agrees."""
     v = verify_and_extract(MODULE, tool_name, resolved_args, sign_request)
-    return v.token, v.amount, v.recipient
+    return v.token, (Decimal(0) if v.charge_zero else v.amount), v.recipient

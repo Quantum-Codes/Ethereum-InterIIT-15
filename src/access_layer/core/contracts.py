@@ -29,9 +29,11 @@ ALLOWED_ORIGINS: frozenset[str] = frozenset(
 )
 
 # Accepted-kind vocabulary for an argument position (addendum 7.3):
-#   "currency" "name" "ens" "crypto_address" "amount"  -> placeholder types <currency_i> etc.
+#   "currency" "name" "ens" "crypto_address" "amount" "number" "url" "doc" "paste"
+#                     -> placeholder types <currency_i>, <number_i>, <url_i>, <doc_i>, <paste_i> etc.
 #   "output:<tool>"   -> an <output_k> produced by that tool ("output:math" = a type: math node)
-#   "string"          -> quoted free string (websearch / ask_user / protocol name)
+#   "output:<tool>:<type>" -> typed output from websearch or doc_search (e.g. "output:doc_search:amount")
+#   "string"          -> quoted free string (websearch / doc_search / ask_user / protocol name)
 #   "literal"         -> bare literal (math only)
 
 
@@ -123,3 +125,4 @@ class ToolContext:
     search: Optional[Callable[[str], str]] = None
     extract: Optional[Callable[[str, str, str], str]] = None
     policy: PolicyConfig = field(default_factory=PolicyConfig)
+    attachments: dict[str, str] = field(default_factory=dict)  # "<doc_1>" / "<paste_1>" -> visible text

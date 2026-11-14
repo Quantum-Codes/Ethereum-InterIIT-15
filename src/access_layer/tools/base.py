@@ -11,7 +11,8 @@ Inputs / Outputs:
 Failure codes:
     - ModuleError(tool.module, "bad_arguments" | "missing_context" | "bad_amount"
       | "unlimited_rejected" | "bad_address" | "bad_spender" | "unknown_spender"
-      | "native_not_approvable" | "unknown_token" | "bad_symbol" | "too_many_decimals", ...)
+      | "raw_spender_rejected" | "native_not_approvable" | "unknown_token"
+      | "bad_symbol" | "too_many_decimals" | "allowance_failed", ...)
 """
 from __future__ import annotations
 import time
@@ -20,15 +21,27 @@ from decimal import Decimal
 from typing import Any
 
 from ..core import ModuleError, Registry, Token, ToolContext, ToolResult, ToolSpec
-from ..core.abi import MAX_UINT256, check_address
+from ..core.abi import (
+    MAX_UINT256,
+    SELECTORS,
+    check_address,
+    dec_permit2_allowance,
+    dec_uint,
+    enc_address,
+)
 from ..core.tokens import format_amount
 
 UNLIMITED_WORDS = {"max", "unlimited", "infinite", "infinity", "all", "inf"}
 UNISWAP_V2_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
+PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+PERMIT_DEADLINE_SECONDS = 1800
+SWAP_DEADLINE_SECONDS = 600
 DEFAULT_SPENDERS = {
     "aave": "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2",        # Aave V3 Pool (mainnet)
-    "uniswap": "0x000000000022D473030F116dDEE9F6B43aC78BA3",     # Permit2
+    "uniswap": UNISWAP_V2_ROUTER,                                # Uniswap V2 Router02
     "uniswap_v2_router": UNISWAP_V2_ROUTER,
+    "permit2": PERMIT2,
+    "uniswap_universal_router": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
 }
 
 
@@ -96,18 +109,81 @@ def address(tool: Tool, addr: Any, what: str) -> str:
         raise tool.error(e.code, e.message, **e.details)
 
 
-def resolve_spender(tool: Tool, spender: Any, ctx: ToolContext) -> tuple[str, str]:
-    """Return (address, label). A non-address string is a protocol name looked up lowercase."""
-    if isinstance(spender, str) and spender.startswith("0x") and len(spender) == 42:
-        a = address(tool, spender, "spender")
-        return a, a
+def resolve_spender(
+    tool: Tool,
+    spender: Any,
+    ctx: ToolContext,
+    allow_raw: bool = False,
+    allow_me: bool = False,
+) -> tuple[str, str]:
+    """Return (address, label). Supports optional 'me' and raw 0x addresses plus protocol names."""
     if not isinstance(spender, str) or not spender.strip():
         raise tool.error("bad_spender", f"spender must be an address or protocol name, got {spender!r}")
+    s = spender.strip()
+    if allow_me and s.lower() == "me":
+        acct = address(tool, tool.require(ctx.account, "account"), "account")
+        return acct, "you"
+    if s.lower().startswith("0x"):
+        if not allow_raw:
+            raise tool.error("raw_spender_rejected", "raw 0x spender addresses are not allowed")
+        if len(s) == 42:
+            a = address(tool, s, "spender")
+            return a, a
     table = {**DEFAULT_SPENDERS, **{k.lower(): v for k, v in ctx.spenders.items()}}
-    name = spender.strip().lower()
+    name = s.lower()
     if name not in table:
         raise tool.error("unknown_spender", f"no known spender named {spender!r}", known=sorted(table))
     return address(tool, table[name], f"spender {name}"), name
+
+
+def resolve_account_or_address(tool: Tool, value: Any, ctx: ToolContext, what: str) -> str:
+    """Resolve 'me' (any case) to ctx.account, or validate value as a 0x address."""
+    if isinstance(value, str) and value.strip().lower() == "me":
+        return address(tool, tool.require(ctx.account, "account"), what)
+    return address(tool, value, what)
+
+
+def read_erc20_allowance(
+    tool: Tool,
+    ctx: ToolContext,
+    token_address: str,
+    owner: str,
+    spender: str,
+) -> int:
+    """Read ERC-20 allowance(owner, spender) at latest block."""
+    rpc = tool.require(ctx.rpc, "rpc")
+    data = SELECTORS["allowance(address,address)"] + enc_address(owner) + enc_address(spender)
+    try:
+        res = rpc.call("eth_call", [{"to": token_address, "data": data}, "latest"])
+        return dec_uint(res)
+    except (ModuleError, ValueError) as e:
+        details = e.details if isinstance(e, ModuleError) else {}
+        raise tool.error("allowance_failed", str(e), **details)
+
+
+def read_permit2_allowance(
+    tool: Tool,
+    ctx: ToolContext,
+    token_address: str,
+    owner: str,
+    spender: str,
+    *,
+    error_code: str,
+) -> tuple[int, int, int]:
+    """Read Permit2 allowance(owner, token, spender) -> (amount, expiration, nonce)."""
+    rpc = tool.require(ctx.rpc, "rpc")
+    data = (
+        SELECTORS["allowance(address,address,address)"]
+        + enc_address(owner)
+        + enc_address(token_address)
+        + enc_address(spender)
+    )
+    try:
+        res = rpc.call("eth_call", [{"to": PERMIT2, "data": data}, "latest"])
+        return dec_permit2_allowance(res)
+    except (ModuleError, ValueError) as e:
+        details = e.details if isinstance(e, ModuleError) else {}
+        raise tool.error(error_code, str(e), **details)
 
 
 def exact_approval_amount(tool: Tool, token: Token, amount: Any, ctx: ToolContext) -> int:
@@ -119,9 +195,9 @@ def exact_approval_amount(tool: Tool, token: Token, amount: Any, ctx: ToolContex
     return raw
 
 
-def deadline(ctx: ToolContext) -> int:
+def deadline(ctx: ToolContext, default_seconds: int = PERMIT_DEADLINE_SECONDS) -> int:
     d = ctx.config.get("deadline_ts")
-    return int(d) if d is not None else int(time.time()) + 600
+    return int(d) if d is not None else int(time.time()) + default_seconds
 
 
 TOOLS: Registry[Tool] = Registry("tool")

@@ -1,4 +1,4 @@
-Reflects the code as of the FIX1 round (13 Nov 2026)
+Reflects the code as of the WP8 round (14 Nov 2026)
 
 # Module Documentation: `policy` (`src/access_layer/policy`)
 
@@ -18,12 +18,12 @@ Reflects the code as of the FIX1 round (13 Nov 2026)
 ## 3. Public Interface
 
 ### `trust.py`
-- `Value(value: Any, origins: frozenset[str], trusted: bool)`: frozen dataclass holding a resolved value, its provenance set, and its trust flag.
+- `Value(value: Any, origins: frozenset[str], trusted: bool, meta: dict[str, Any] = {})`: frozen dataclass holding a resolved value, its provenance set, its trust flag, and optional metadata (such as `items` from `doc_search` `amount_sum`).
 - `from_dict_entry(entry: Any) -> Value`: accepts an object or `dict` with `value` and `origins`. Sets `trusted = bool(origins & {"user", "address_book"})`.
   - Raises `ModuleError("policy.trust", "bad_entry")`: `entry` lacks `value` or `origins`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `origins` is not a set/frozenset/list/tuple of strings, is empty, or contains a string not in `ALLOWED_ORIGINS`.
 - `from_literal(x: Any) -> Value`: returns `Value(value=x, origins=frozenset(), trusted=True)`.
-- `from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value`: returns `Value(value=result.value, origins=result_origins | union(inp.origins), trusted=bool(spec.output_trusted) and all(inp.trusted for inp in inputs))`.
+- `from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value`: returns `Value(value=result.value, origins=result_origins | union(inp.origins), trusted=bool(spec.output_trusted) and all(inp.trusted for inp in inputs), meta=dict(result.meta) if isinstance(getattr(result, "meta", None), dict) else {})`.
   - Raises `ModuleError("policy.trust", "bad_result")`: `result` lacks `value` or `origins`.
   - Raises `ModuleError("policy.trust", "bad_spec")`: `spec` lacks `output_trusted`.
   - Raises `ModuleError("policy.trust", "bad_input")`: any item in `inputs` is not a `Value`.
@@ -34,19 +34,21 @@ Reflects the code as of the FIX1 round (13 Nov 2026)
 
 ### `caps.py` (and `_verify.py`)
 - `CapLedger(policy: PolicyConfig)`
-  - `check(token_symbol: str, amount: Decimal, recipient: str) -> None`: validates caps without mutating state.
-  - `commit(token_symbol: str, amount: Decimal, recipient: str) -> None`: calls `self.check(...)` and adds `amount` to the run's token total and `(token, recipient.lower())` total.
+  - `check(token_symbol: str, amount: Decimal, recipient: str) -> None`: validates caps without mutating state. Zero amount (`amount == 0`) passes even for tokens without an entry in `policy.caps` (used for `revoke_allowance` and `transferfrom` to `'me'`).
+  - `commit(token_symbol: str, amount: Decimal, recipient: str) -> None`: calls `self.check(...)` and (when `amount > 0`) adds `amount` to the run's token total and `(token, recipient.lower())` total.
   - Raises `ModuleError("policy.caps", "bad_token")`: `token_symbol` is not a non-empty `str`.
-  - Raises `ModuleError("policy.caps", "bad_amount")`: `amount` is `bool`, `float`, `None`, non-numeric, non-finite, or `<= 0`.
+  - Raises `ModuleError("policy.caps", "bad_amount")`: `amount` is `bool`, `float`, `None`, non-numeric, non-finite, or `< 0`.
   - Raises `ModuleError("policy.caps", "bad_recipient")`: `recipient` is not a non-empty `str`.
-  - Raises `ModuleError("policy.caps", "no_cap_set")`: `token_symbol.strip().upper()` has no entry in `policy.caps`.
+  - Raises `ModuleError("policy.caps", "no_cap_set")`: `token_symbol.strip().upper()` has no entry in `policy.caps` (when `amount > 0`).
   - Raises `ModuleError("policy.caps", "over_request_cap")`: cumulative run total for the token plus `amount` exceeds `cap.per_request`.
   - Raises `ModuleError("policy.caps", "over_recipient_cap")`: cumulative run total for `(token, recipient.lower())` plus `amount` exceeds `cap.per_recipient`.
 - `spend_of(tool_name: str, resolved_args: dict[str, Any], sign_request: Optional[SignRequest]) -> tuple[str, Decimal, str]`
-  - Unwraps `Value` or raw entries in `resolved_args`, verifies `sign_request` via `_verify.verify_and_extract`, and returns `(UPPER_SYMBOL, Decimal_amount, recipient_str)` for `"send"`, `"swap"`, `"swap_and_send"`, `"approve"`, and `"permit"`.
-  - Raises `ModuleError("policy.caps", "unknown_sign_tool")`: `tool_name` is not one of the five signing tools.
-  - Raises `ModuleError("policy.caps", "bad_token" | "bad_amount" | "bad_recipient")`: token symbol, amount, or recipient/spender in `resolved_args` is missing or malformed (including when `to`, `to_address`, or a `0x`-prefixed `spender` fails `check_address`).
-  - Raises `ModuleError("policy.caps", "request_mismatch")`: `sign_request` is `None`, has the wrong `kind`, lacks a valid `tx` or `typed_data` dict, uses a token/chain unknown to `default_token_list()` or an amount with too many decimals, or has decoded `tx` (`to`, `value`, `data` selector/arguments/path), `typed_data` (`primaryType`, `domain.verifyingContract`, `domain.chainId`, `message.spender`, `message.value`, `message.deadline`), or `display` fields that disagree with `resolved_args`.
+  - Unwraps `Value` or raw entries in `resolved_args`, verifies `sign_request` via `_verify.verify_and_extract`, and returns `(UPPER_SYMBOL, Decimal_amount, recipient_str)` for `"send"`, `"swap"`, `"swap_and_send"`, `"approve"`, `"permit"`, `"transferfrom"`, `"revoke_allowance"`, `"approve_permit2"`, and `"sign_permit2_permit"` (returning `Decimal(0)` for `"revoke_allowance"` and for `"transferfrom"` when `to == "me"`).
+  - Raises `ModuleError("policy.caps", "unknown_sign_tool")`: `tool_name` is not one of the nine signing tools.
+  - Raises `ModuleError("policy.caps", "bad_token" | "bad_amount" | "bad_recipient")`: token symbol, amount, or recipient/from/to/spender in `resolved_args` is missing or malformed (including when `to`, `to_address`, `from`, or a `0x`-prefixed `spender` fails `check_address`).
+  - Raises `ModuleError("policy.caps", "unlimited_rejected")`: base-unit amount is `>= 2**255` for ERC-20 (`approve`, `permit`, `approve_permit2`, `transferfrom`) or `>= 2**160 - 1` for Permit2 (`sign_permit2_permit`).
+  - Raises `ModuleError("policy.caps", "bad_deadline")`: `sign_permit2_permit` expiration is in the past (`< int(now)`) or more than 24 hours ahead (`> int(now) + 86400`), using injectable `_verify._clock` (`time.time` by default).
+  - Raises `ModuleError("policy.caps", "request_mismatch")`: `sign_request` is `None`, has the wrong `kind`, lacks a valid `tx` or `typed_data` dict, uses a token/chain unknown to `default_token_list()` or an amount with too many decimals, or has decoded `tx` (`to`, `value`, `data` selector/arguments/path, including non-zero `revoke_allowance` or non-`PERMIT2` `approve_permit2`), `typed_data` (`primaryType`, `domain.name`, `domain.verifyingContract`, `domain.chainId`, `message.details.*`, `message.spender`, `message.value`, `message.deadline`, `message.sigDeadline`), or `display` fields that disagree with `resolved_args`.
 
 ### `auto_approve.py`
 - `AutoApprover(policy: PolicyConfig)`
@@ -58,11 +60,11 @@ Reflects the code as of the FIX1 round (13 Nov 2026)
 
 ### `summaries.py`
 - `summarize(tool_name: str, args: dict[str, Value], sign_request: Optional[SignRequest]) -> dict[str, Any]`
-  - Returns `{"title": str, "lines": list[str], "sources": dict[str, str], "authorises": str}`.
-  - Raises `ModuleError("policy.summaries", "no_template")`: `tool_name` is not in `{"send", "swap", "swap_and_send", "approve", "permit"}`.
-  - Raises `ModuleError("policy.summaries", "bad_arg")`: any value in `args` is not a `Value`, or an extracted token symbol, amount, or recipient/spender in `args` is invalid.
+  - Returns `{"title": str, "lines": list[str], "sources": dict[str, str], "authorises": str}`. When `args["amount"].meta` contains non-empty `items`, inserts `"Sum of: a + b + c"` immediately below the amount line.
+  - Raises `ModuleError("policy.summaries", "no_template")`: `tool_name` is not in `{"send", "swap", "swap_and_send", "approve", "permit", "transferfrom", "revoke_allowance", "approve_permit2", "sign_permit2_permit"}`.
+  - Raises `ModuleError("policy.summaries", "bad_arg")`: any value in `args` is not a `Value`, or an extracted token symbol, amount, or recipient/from/to/spender in `args` is invalid.
   - Raises `ModuleError("policy.summaries", "missing_arg")`: a required argument for `tool_name` is missing from `args`.
-  - Raises `ModuleError("policy.summaries", "request_mismatch")`: `sign_request` is `None`, malformed, or its decoded `tx`/`typed_data` or `display` disagrees with `args`.
+  - Raises `ModuleError("policy.summaries", "unlimited_rejected" | "bad_deadline" | "request_mismatch")`: `sign_request` is `None`, malformed, exceeds unlimited/deadline bounds, or its decoded `tx`/`typed_data` or `display` disagrees with `args`.
   - Propagates `ModuleError("policy.trust", "bad_origin")` if `source_label` fails on any `Value` in `args`, or `ModuleError("core.tokens", "bad_amount")` if `format_amount` fails on an extra `Decimal` argument.
 
 ### `receipt.py`
@@ -113,12 +115,12 @@ Reflects the code as of the FIX1 round (13 Nov 2026)
 ## 5. Behaviour Rules
 1. `from_dict_entry` sets `trusted=True` if and only if `origins` contains `"user"` or `"address_book"`; empty `origins` raises `bad_origin`.
 2. `from_literal` sets `origins=frozenset()` and `trusted=True`, and `source_label` formats it as `"literal"`.
-3. `from_tool_result` sets `origins` to `result.origins` united with all `inp.origins`, and sets `trusted=True` if and only if `spec.output_trusted` is truthy and every input `Value.trusted` is `True`.
-4. `source_label` maps `"user" -> "typed by you"`, `"address_book" -> "from your address book"`, `"doc" -> "from a document"`, `"web" -> "from a web page"`, `"paste" -> "from pasted text"`, `"ens" -> "from an ENS lookup"`, and `"chain" -> "read from the chain"`, joined with `", "` in that exact order.
-5. `CapLedger.check` blocks any token not in `policy.caps` (`no_cap_set`), rejects cumulative run token totals above `per_request` (`over_request_cap`), rejects cumulative run `(token, recipient.lower())` totals above `per_recipient` (`over_recipient_cap`), and never mutates state; `CapLedger.commit` mutates state after re-checking.
-6. `spend_of` extracts token and amount from `resolved_args` (mapping `send` to `(token, amount, to)`, `swap` to `(from, amount, router)`, `swap_and_send` to `(from, amount, to_address)`, and `approve`/`permit` to `(token, amount, spender_address)`), decodes `sign_request.tx` or `sign_request.typed_data` and checks `sign_request.display` via `_verify.verify_and_extract`, and raises `request_mismatch` on any discrepancy.
+3. `from_tool_result` sets `origins` to `result.origins` united with all `inp.origins`, sets `trusted=True` if and only if `spec.output_trusted` is truthy and every input `Value.trusted` is `True`, and copies `result.meta` (when a `dict`) onto `Value.meta`.
+4. `source_label` maps `"user" -> "typed by you"`, `"address_book" -> "from your address book"`, `"doc" -> "from document"`, `"web" -> "from a web page"`, `"paste" -> "from pasted text"`, `"ens" -> "from an ENS lookup"`, and `"chain" -> "read from the chain"`, joined with `", "` in that exact order.
+5. `CapLedger.check` blocks any token not in `policy.caps` (`no_cap_set`) when `amount > 0`, allows `amount == 0` even on uncapped tokens, rejects cumulative run token totals above `per_request` (`over_request_cap`), rejects cumulative run `(token, recipient.lower())` totals above `per_recipient` (`over_recipient_cap`), and never mutates state; `CapLedger.commit` mutates state after re-checking.
+6. `spend_of` extracts token and amount from `resolved_args` (mapping `send` to `(token, amount, to)`, `swap` to `(from, amount, router)`, `swap_and_send` to `(from, amount, to_address)`, `approve`/`permit`/`sign_permit2_permit` to `(token, amount, spender_address)`, `approve_permit2` to `(token, amount, PERMIT2)`, `revoke_allowance` to `(token, 0, spender_address)`, and `transferfrom` to `(token, 0 if to == 'me' else amount, to_address)`), decodes `sign_request.tx` or `sign_request.typed_data` and checks `sign_request.display` via `_verify.verify_and_extract`, enforces `unlimited_rejected` and `bad_deadline`, and raises `request_mismatch` on any discrepancy.
 7. `AutoApprover.eligible` returns `(True, "")` only when `tool_name == "send"`, `args["to"].origins == frozenset({"address_book"})` and `args["to"].trusted`, every `Value` in `args` has `trusted=True`, `symbol` is in `policy.auto_approve_limit`, and the session cumulative total plus `amount` is `<= limit`.
-8. `summarize` raises `no_template` for unknown tools, verifies `sign_request` against `args` via `_verify.verify_and_extract` (`request_mismatch` on mismatch), formats human amounts via `format_amount` (never scientific notation), includes every argument's `source_label`, appends `" [UNTRUSTED]"` to lines for arguments with `trusted=False`, and never truncates `0x` addresses.
+8. `summarize` raises `no_template` for unknown tools, verifies `sign_request` against `args` via `_verify.verify_and_extract` (`request_mismatch` / `unlimited_rejected` / `bad_deadline` on mismatch), formats human amounts via `format_amount` (never scientific notation), includes every argument's `source_label`, appends `"Sum of: ..."` under the amount line when `args["amount"].meta["items"]` is present, appends `" [UNTRUSTED]"` to lines for arguments with `trusted=False`, and never truncates `0x` addresses.
 9. `verify_mined` raises `not_a_transaction` on `typed_data` requests, fetches `eth_getTransactionByHash` and `eth_getTransactionReceipt`, and verifies `receipt.status == 1`, `from == account`, `to == approved.to`, `int(value) == int(approved.value)`, and `input.lower() == approved.data.lower()`.
 10. `approval_needed` returns `None` only when `needs_allowance` is absent, `token.is_native` is `True`, or `current_allowance >= needed_raw`; for any non-native token, a missing or malformed `token_address`, `spender`, or `amount` raises `bad_allowance_meta`, a `token_address` differing from `token.address` raises `token_mismatch`, and when `current_allowance < needed_raw` it returns `{"token": token.symbol, "spender": spender_addr, "amount": ctx.tokens.from_base_units(needed_raw, token)}`.
 
@@ -127,6 +129,7 @@ Reflects the code as of the FIX1 round (13 Nov 2026)
   - `access_layer.core`: `ALLOWED_ORIGINS`, `ModuleError`, `PolicyConfig`, `RpcClient`, `SignRequest`, `Token`, `ToolContext`, `ToolResult`, `ToolSpec`
   - `access_layer.core.abi`: `SELECTORS`, `check_address`, `dec_uint`, `enc_address`
   - `access_layer.core.tokens`: `default_token_list`, `format_amount`
+  - `access_layer.tools.base`: `PERMIT2`
 - **Depended on by**:
   - `access_layer.dag.preflight` (`Value`, `from_dict_entry`, `from_tool_result`)
   - `access_layer.dag.executor` (`AutoApprover`, `CapLedger`, `Value`, `approval_needed`, `from_dict_entry`, `from_literal`, `from_tool_result`, `spend_of`, `summarize`, `verify_mined`)

@@ -10,22 +10,30 @@ Inputs / Outputs:
 
 Failure codes:
     - ModuleError(module, "request_mismatch", ...): SignRequest missing, malformed, or disagrees.
+    - ModuleError(module, "unlimited_rejected", ...): unlimited ERC-20 (>= 2**255) or Permit2 (>= 2**160 - 1) amount.
+    - ModuleError(module, "bad_deadline", ...): Permit2 expiration is in the past or > 24 hours ahead.
     - ModuleError(module, "unknown_sign_tool" | "no_template" | ...): unknown tool or invalid args.
 """
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ..core import ModuleError, SignRequest, Token
 from ..core.abi import SELECTORS, check_address
 from ..core.tokens import default_token_list
+from ..tools.base import PERMIT2
 from .trust import Value
 
 _DEFAULT_TOKENS = default_token_list()
 _HEX_RE = re.compile(r"^0x[0-9a-fA-F]*$")
+_ERC20_UNLIMITED = 2**255
+_PERMIT2_UNLIMITED = 2**160 - 1
+_PERMIT2_MAX_EXPIRATION_SECONDS = 24 * 3600
+_clock: Callable[[], float] = time.time
 
 
 @dataclass(frozen=True)
@@ -43,6 +51,9 @@ class VerifiedSpend:
     min_amount_out: Optional[Decimal] = None
     quoted_amount_out: Optional[Decimal] = None
     deadline: Optional[int] = None
+    from_address: Optional[str] = None
+    to_is_self: bool = False
+    charge_zero: bool = False
 
 
 def unwrap(val: Any) -> Any:
@@ -187,6 +198,94 @@ def _require_typed_request(module: str, sign_request: Optional[SignRequest]) -> 
     return sign_request.typed_data, display
 
 
+def _require_erc20_token(module: str, sym: str, chain_id: int, action: str) -> Token:
+    token = _lookup_token(module, sym, chain_id)
+    if token.is_native or token.address is None:
+        raise _mismatch(module, f"native token {sym} cannot be used with {action}")
+    return token
+
+
+def _reject_unlimited(module: str, raw: int, threshold: int, action: str) -> None:
+    if raw >= threshold:
+        raise ModuleError(
+            module,
+            "unlimited_rejected",
+            f"unlimited {action} amount ({raw}) is not allowed",
+            {"amount_base_units": str(raw), "threshold": str(threshold)},
+        )
+
+
+def _decode_erc20_tx(
+    module: str,
+    tx: dict[str, Any],
+    token: Token,
+    selector_sig: str,
+    word_count: int,
+    action: str,
+) -> list[str]:
+    tx_to = _check_addr(module, tx.get("to"), "tx.to")
+    if token.address is None or tx_to.lower() != token.address.lower():
+        raise _mismatch(module, f"tx.to ({tx_to}) does not match {token.symbol} address ({token.address})")
+    tx_val = _parse_hex_uint(module, tx.get("value"), "tx.value")
+    if tx_val != 0:
+        raise _mismatch(module, f"{action} tx.value must be 0, got {tx_val}")
+    tx_data = _parse_hex_data(module, tx.get("data"))
+    if len(tx_data) != 10 + word_count * 64 or tx_data[:10].lower() != SELECTORS[selector_sig]:
+        raise _mismatch(module, f"tx.data is not an ERC-20 {selector_sig} call")
+    return [tx_data[10 + i * 64 : 10 + (i + 1) * 64] for i in range(word_count)]
+
+
+def _verify_spender(
+    module: str,
+    raw_spender: str,
+    decoded_spender: str,
+    display: dict[str, Any],
+    *,
+    arg_recip_code: str,
+) -> tuple[str, Optional[str]]:
+    spender_label: Optional[str] = None
+    if raw_spender.startswith(("0x", "0X")):
+        arg_spender = _check_addr(module, raw_spender, "spender", code=arg_recip_code)
+        if arg_spender.lower() != decoded_spender.lower():
+            raise _mismatch(module, f"decoded spender ({decoded_spender}) does not match arg ({arg_spender})")
+        canonical_spender = arg_spender
+    else:
+        spender_label = raw_spender.lower()
+        if "spender_label" in display and display["spender_label"] is not None:
+            if str(display["spender_label"]).strip().lower() != spender_label:
+                raise _mismatch(module, f"display.spender_label {display['spender_label']!r} != {spender_label!r}")
+        canonical_spender = decoded_spender
+    disp_spender = _check_display_addr(module, display, "spender", decoded_spender)
+    if disp_spender is not None and not raw_spender.startswith(("0x", "0X")):
+        canonical_spender = disp_spender
+    return canonical_spender, spender_label
+
+
+def _check_common_display(
+    module: str,
+    display: dict[str, Any],
+    action: str,
+    sym: str,
+    token: Token,
+    amt: Optional[Decimal] = None,
+    expected_raw: Optional[int] = None,
+) -> None:
+    if "action" in display and display["action"] != action:
+        raise _mismatch(module, f"display.action {display['action']!r} != {action!r}")
+    _check_display_symbol(module, display, "token", sym)
+    if "token_address" in display:
+        if token.is_native:
+            if display["token_address"] is not None:
+                raise _mismatch(module, f"display.token_address must be None for native {sym}")
+        elif display["token_address"] is not None and token.address is not None:
+            _check_display_addr(module, display, "token_address", token.address)
+    if amt is not None:
+        _check_display_amount(module, display, "amount", amt)
+    if expected_raw is not None and "amount_base_units" in display and display["amount_base_units"] is not None:
+        if _parse_uint_value(module, display["amount_base_units"], "display.amount_base_units") != expected_raw:
+            raise _mismatch(module, "display.amount_base_units does not match amount")
+
+
 def _verify_send(
     module: str,
     resolved_args: dict[str, Any],
@@ -265,22 +364,12 @@ def _verify_approve_or_permit(
     if tool_name == "approve":
         tx, display = _require_tx_request(module, sign_request)
         assert sign_request is not None
-        token = _lookup_token(module, sym, sign_request.chain_id)
-        if token.is_native or token.address is None:
-            raise _mismatch(module, f"native token {sym} cannot be approved")
+        token = _require_erc20_token(module, sym, sign_request.chain_id, "approve")
         expected_raw = _to_base(module, amt, token)
-
-        tx_to = _check_addr(module, tx.get("to"), "tx.to")
-        if tx_to.lower() != token.address.lower():
-            raise _mismatch(module, f"tx.to ({tx_to}) does not match {sym} address ({token.address})")
-        tx_val = _parse_hex_uint(module, tx.get("value"), "tx.value")
-        if tx_val != 0:
-            raise _mismatch(module, f"approve tx.value must be 0, got {tx_val}")
-        tx_data = _parse_hex_data(module, tx.get("data"))
-        if len(tx_data) != 138 or tx_data[:10].lower() != SELECTORS["approve(address,uint256)"]:
-            raise _mismatch(module, "tx.data is not an ERC-20 approve(address,uint256) call")
-        decoded_spender = _decode_abi_word_addr(module, tx_data[10:74], "approve spender")
-        decoded_raw = _decode_abi_word_uint(module, tx_data[74:138], "approve amount")
+        _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "approve")
+        words = _decode_erc20_tx(module, tx, token, "approve(address,uint256)", 2, "approve")
+        decoded_spender = _decode_abi_word_addr(module, words[0], "approve spender")
+        decoded_raw = _decode_abi_word_uint(module, words[1], "approve amount")
         deadline: Optional[int] = None
     else:
         td, display = _require_typed_request(module, sign_request)
@@ -289,6 +378,7 @@ def _verify_approve_or_permit(
         if token.is_native or token.address is None or not token.supports_permit:
             raise _mismatch(module, f"token {sym} does not support permit")
         expected_raw = _to_base(module, amt, token)
+        _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "permit")
 
         if "primaryType" in td and td["primaryType"] != "Permit":
             raise _mismatch(module, f"typed_data primaryType {td['primaryType']!r} != 'Permit'")
@@ -309,34 +399,14 @@ def _verify_approve_or_permit(
         decoded_raw = _parse_uint_value(module, msg.get("value"), "message.value")
         deadline = _parse_uint_value(module, msg["deadline"], "message.deadline") if "deadline" in msg else None
 
+    _reject_unlimited(module, decoded_raw, _ERC20_UNLIMITED, tool_name)
     if decoded_raw != expected_raw:
         raise _mismatch(module, f"{tool_name} amount ({decoded_raw}) does not match resolved amount ({expected_raw})")
 
-    spender_label: Optional[str] = None
-    if raw_spender.startswith(("0x", "0X")):
-        arg_spender = _check_addr(module, raw_spender, "spender", code=arg_recip_code)
-        if arg_spender.lower() != decoded_spender.lower():
-            raise _mismatch(module, f"decoded spender ({decoded_spender}) does not match arg ({arg_spender})")
-        canonical_spender = arg_spender
-    else:
-        spender_label = raw_spender.lower()
-        if "spender_label" in display and display["spender_label"] is not None:
-            if str(display["spender_label"]).strip().lower() != spender_label:
-                raise _mismatch(module, f"display.spender_label {display['spender_label']!r} != {spender_label!r}")
-        canonical_spender = decoded_spender
-
-    if "action" in display and display["action"] != tool_name:
-        raise _mismatch(module, f"display.action {display['action']!r} != {tool_name!r}")
-    _check_display_symbol(module, display, "token", sym)
-    if "token_address" in display and display["token_address"] is not None:
-        _check_display_addr(module, display, "token_address", token.address)
-    disp_spender = _check_display_addr(module, display, "spender", decoded_spender)
-    if disp_spender is not None and not raw_spender.startswith(("0x", "0X")):
-        canonical_spender = disp_spender
-    _check_display_amount(module, display, "amount", amt)
-    if "amount_base_units" in display and display["amount_base_units"] is not None:
-        if _parse_uint_value(module, display["amount_base_units"], "display.amount_base_units") != expected_raw:
-            raise _mismatch(module, "display.amount_base_units does not match amount")
+    canonical_spender, spender_label = _verify_spender(
+        module, raw_spender, decoded_spender, display, arg_recip_code=arg_recip_code
+    )
+    _check_common_display(module, display, tool_name, sym, token, amt, expected_raw)
     if deadline is not None and "deadline" in display and display["deadline"] is not None:
         if _parse_uint_value(module, display["deadline"], "display.deadline") != deadline:
             raise _mismatch(module, "display.deadline does not match typed_data.message.deadline")
@@ -348,6 +418,244 @@ def _verify_approve_or_permit(
         token_address=token.address,
         spender_label=spender_label,
         deadline=deadline,
+    )
+
+
+def _verify_transferfrom(
+    module: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    arg_token_code: str,
+    arg_amount_code: str,
+    arg_recip_code: str,
+) -> VerifiedSpend:
+    sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+    amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+    from_addr = _check_addr(
+        module,
+        norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("from")), "from"),
+        "from",
+        code=arg_recip_code,
+    )
+    raw_to = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "to")
+    to_is_self = raw_to.lower() == "me"
+    arg_to = None if to_is_self else _check_addr(module, raw_to, "to", code=arg_recip_code)
+
+    tx, display = _require_tx_request(module, sign_request)
+    assert sign_request is not None
+    token = _require_erc20_token(module, sym, sign_request.chain_id, "transferfrom")
+    expected_raw = _to_base(module, amt, token)
+    _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "transferfrom")
+
+    words = _decode_erc20_tx(module, tx, token, "transferFrom(address,address,uint256)", 3, "transferfrom")
+    decoded_from = _decode_abi_word_addr(module, words[0], "transferFrom from")
+    decoded_to = _decode_abi_word_addr(module, words[1], "transferFrom to")
+    decoded_raw = _decode_abi_word_uint(module, words[2], "transferFrom amount")
+    _reject_unlimited(module, decoded_raw, _ERC20_UNLIMITED, "transferfrom")
+
+    if decoded_from.lower() != from_addr.lower():
+        raise _mismatch(module, f"calldata from ({decoded_from}) does not match from ({from_addr})")
+    if arg_to is not None:
+        if decoded_to.lower() != arg_to.lower():
+            raise _mismatch(module, f"calldata to ({decoded_to}) does not match to ({arg_to})")
+    elif decoded_to.lower() == decoded_from.lower():
+        raise _mismatch(module, "transferfrom to 'me' cannot match from address")
+    if decoded_raw != expected_raw:
+        raise _mismatch(module, f"calldata amount ({decoded_raw}) does not match amount ({expected_raw})")
+
+    _check_common_display(module, display, "transferfrom", sym, token, amt, expected_raw)
+    _check_display_addr(module, display, "from", from_addr)
+    disp_to = _check_display_addr(module, display, "to", decoded_to)
+    canonical_to = arg_to if arg_to is not None else (disp_to if disp_to is not None else decoded_to)
+
+    return VerifiedSpend(
+        token=sym,
+        amount=amt,
+        recipient=canonical_to,
+        token_address=token.address,
+        from_address=from_addr,
+        to_is_self=to_is_self,
+        charge_zero=to_is_self,
+    )
+
+
+def _verify_revoke_allowance(
+    module: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    arg_token_code: str,
+    arg_recip_code: str,
+) -> VerifiedSpend:
+    sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+    raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
+
+    tx, display = _require_tx_request(module, sign_request)
+    assert sign_request is not None
+    token = _require_erc20_token(module, sym, sign_request.chain_id, "revoke_allowance")
+    words = _decode_erc20_tx(module, tx, token, "approve(address,uint256)", 2, "revoke_allowance")
+    decoded_spender = _decode_abi_word_addr(module, words[0], "revoke_allowance spender")
+    decoded_raw = _decode_abi_word_uint(module, words[1], "revoke_allowance amount")
+    if decoded_raw != 0:
+        raise _mismatch(module, f"revoke_allowance calldata amount must be 0, got {decoded_raw}")
+
+    canonical_spender, spender_label = _verify_spender(
+        module, raw_spender, decoded_spender, display, arg_recip_code=arg_recip_code
+    )
+    _check_common_display(module, display, "revoke_allowance", sym, token)
+    if "amount" in display and display["amount"] is not None:
+        raw_disp_amt = display["amount"]
+        if isinstance(raw_disp_amt, (bool, float)) or not isinstance(raw_disp_amt, (Decimal, int, str)):
+            raise _mismatch(module, f"invalid display.amount for revoke_allowance: {raw_disp_amt!r}")
+        try:
+            disp_amt = raw_disp_amt if isinstance(raw_disp_amt, Decimal) else Decimal(str(raw_disp_amt).strip())
+        except (InvalidOperation, ValueError):
+            raise _mismatch(module, f"invalid display.amount for revoke_allowance: {raw_disp_amt!r}")
+        if not disp_amt.is_finite() or disp_amt != 0:
+            raise _mismatch(module, f"display.amount ({disp_amt}) must be 0 for revoke_allowance")
+    if "amount_base_units" in display and display["amount_base_units"] is not None:
+        if _parse_uint_value(module, display["amount_base_units"], "display.amount_base_units") != 0:
+            raise _mismatch(module, "display.amount_base_units must be 0 for revoke_allowance")
+
+    return VerifiedSpend(
+        token=sym,
+        amount=Decimal(0),
+        recipient=canonical_spender,
+        token_address=token.address,
+        spender_label=spender_label,
+        charge_zero=True,
+    )
+
+
+def _verify_approve_permit2(
+    module: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    arg_token_code: str,
+    arg_amount_code: str,
+) -> VerifiedSpend:
+    sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+    amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+
+    tx, display = _require_tx_request(module, sign_request)
+    assert sign_request is not None
+    token = _require_erc20_token(module, sym, sign_request.chain_id, "approve_permit2")
+    expected_raw = _to_base(module, amt, token)
+    _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "approve_permit2")
+
+    words = _decode_erc20_tx(module, tx, token, "approve(address,uint256)", 2, "approve_permit2")
+    decoded_spender = _decode_abi_word_addr(module, words[0], "approve_permit2 spender")
+    decoded_raw = _decode_abi_word_uint(module, words[1], "approve_permit2 amount")
+    _reject_unlimited(module, decoded_raw, _ERC20_UNLIMITED, "approve_permit2")
+
+    if decoded_spender.lower() != PERMIT2.lower():
+        raise _mismatch(module, f"approve_permit2 spender ({decoded_spender}) does not match Permit2 ({PERMIT2})")
+    if decoded_raw != expected_raw:
+        raise _mismatch(module, f"approve_permit2 amount ({decoded_raw}) does not match resolved amount ({expected_raw})")
+
+    _check_common_display(module, display, "approve_permit2", sym, token, amt, expected_raw)
+    disp_spender = _check_display_addr(module, display, "spender", PERMIT2)
+    if "spender_label" in display and display["spender_label"] is not None:
+        if str(display["spender_label"]).strip().lower() != "permit2":
+            raise _mismatch(module, f"display.spender_label {display['spender_label']!r} != 'permit2'")
+
+    return VerifiedSpend(
+        token=sym,
+        amount=amt,
+        recipient=disp_spender if disp_spender is not None else PERMIT2,
+        token_address=token.address,
+        spender_label="permit2",
+    )
+
+
+def _verify_sign_permit2_permit(
+    module: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    arg_token_code: str,
+    arg_amount_code: str,
+    arg_recip_code: str,
+    now: Optional[float] = None,
+) -> VerifiedSpend:
+    sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+    amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+    raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
+
+    td, display = _require_typed_request(module, sign_request)
+    assert sign_request is not None
+    token = _require_erc20_token(module, sym, sign_request.chain_id, "sign_permit2_permit")
+    expected_raw = _to_base(module, amt, token)
+    _reject_unlimited(module, expected_raw, _PERMIT2_UNLIMITED, "sign_permit2_permit")
+
+    if td.get("primaryType") != "PermitSingle":
+        raise _mismatch(module, f"typed_data primaryType {td.get('primaryType')!r} != 'PermitSingle'")
+    domain = td.get("domain")
+    if not isinstance(domain, dict):
+        raise _mismatch(module, "typed_data.domain must be a dict")
+    if domain.get("name") != "Permit2":
+        raise _mismatch(module, f"domain.name {domain.get('name')!r} != 'Permit2'")
+    verifying = _check_addr(module, domain.get("verifyingContract"), "domain.verifyingContract")
+    if verifying.lower() != PERMIT2.lower():
+        raise _mismatch(module, f"domain.verifyingContract ({verifying}) != {PERMIT2}")
+    cid = domain.get("chainId")
+    if isinstance(cid, bool) or not isinstance(cid, int) or cid != sign_request.chain_id:
+        raise _mismatch(module, f"domain.chainId ({cid!r}) != {sign_request.chain_id}")
+
+    msg = td.get("message")
+    if not isinstance(msg, dict):
+        raise _mismatch(module, "typed_data.message must be a dict")
+    details = msg.get("details")
+    if not isinstance(details, dict):
+        raise _mismatch(module, "typed_data.message.details must be a dict")
+    msg_token = _check_addr(module, details.get("token"), "message.details.token")
+    if msg_token.lower() != token.address.lower():
+        raise _mismatch(module, f"message.details.token ({msg_token}) != {token.address}")
+    decoded_raw = _parse_uint_value(module, details.get("amount"), "message.details.amount")
+    _reject_unlimited(module, decoded_raw, _PERMIT2_UNLIMITED, "sign_permit2_permit")
+    if decoded_raw != expected_raw:
+        raise _mismatch(
+            module,
+            f"sign_permit2_permit amount ({decoded_raw}) does not match resolved amount ({expected_raw})",
+        )
+
+    decoded_spender = _check_addr(module, msg.get("spender"), "message.spender")
+    expiration = _parse_uint_value(module, details.get("expiration"), "message.details.expiration")
+    sig_deadline = _parse_uint_value(module, msg.get("sigDeadline"), "message.sigDeadline")
+    if expiration != sig_deadline:
+        raise _mismatch(
+            module,
+            f"message.details.expiration ({expiration}) != message.sigDeadline ({sig_deadline})",
+        )
+
+    now_ts = int(_clock() if now is None else now)
+    if expiration < now_ts or expiration > now_ts + _PERMIT2_MAX_EXPIRATION_SECONDS:
+        raise ModuleError(
+            module,
+            "bad_deadline",
+            f"Permit2 expiration {expiration} must be within [now, now + 24h] ([{now_ts}, {now_ts + _PERMIT2_MAX_EXPIRATION_SECONDS}])",
+            {"expiration": expiration, "now": now_ts},
+        )
+
+    canonical_spender, spender_label = _verify_spender(
+        module, raw_spender, decoded_spender, display, arg_recip_code=arg_recip_code
+    )
+    _check_common_display(module, display, "sign_permit2_permit", sym, token, amt)
+    if "owner" in display and display["owner"] is not None:
+        _check_addr(module, display["owner"], "display.owner")
+    if "expiration" in display and display["expiration"] is not None:
+        if _parse_uint_value(module, display["expiration"], "display.expiration") != expiration:
+            raise _mismatch(module, "display.expiration does not match typed_data.message.details.expiration")
+
+    return VerifiedSpend(
+        token=sym,
+        amount=amt,
+        recipient=canonical_spender,
+        token_address=token.address,
+        spender_label=spender_label,
+        deadline=expiration,
     )
 
 
@@ -497,6 +805,7 @@ def verify_and_extract(
     arg_token_code: str = "bad_token",
     arg_amount_code: str = "bad_amount",
     arg_recip_code: str = "bad_recipient",
+    now: Optional[float] = None,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
     if tool_name == "send":
@@ -527,5 +836,40 @@ def verify_and_extract(
             arg_token_code=arg_token_code,
             arg_amount_code=arg_amount_code,
             arg_recip_code=arg_recip_code,
+        )
+    if tool_name == "transferfrom":
+        return _verify_transferfrom(
+            module,
+            resolved_args,
+            sign_request,
+            arg_token_code=arg_token_code,
+            arg_amount_code=arg_amount_code,
+            arg_recip_code=arg_recip_code,
+        )
+    if tool_name == "revoke_allowance":
+        return _verify_revoke_allowance(
+            module,
+            resolved_args,
+            sign_request,
+            arg_token_code=arg_token_code,
+            arg_recip_code=arg_recip_code,
+        )
+    if tool_name == "approve_permit2":
+        return _verify_approve_permit2(
+            module,
+            resolved_args,
+            sign_request,
+            arg_token_code=arg_token_code,
+            arg_amount_code=arg_amount_code,
+        )
+    if tool_name == "sign_permit2_permit":
+        return _verify_sign_permit2_permit(
+            module,
+            resolved_args,
+            sign_request,
+            arg_token_code=arg_token_code,
+            arg_amount_code=arg_amount_code,
+            arg_recip_code=arg_recip_code,
+            now=now,
         )
     raise ModuleError(module, unknown_code, f"unknown signing tool {tool_name!r}", {"tool": tool_name})

@@ -1,4 +1,9 @@
-"""approve(token, spender, amount): builds an UNSIGNED exact-amount ERC-20 approve. Never unlimited."""
+"""approve(token, spender, amount): builds an UNSIGNED exact-amount ERC-20 approve. Never unlimited.
+
+Spender accepts only kind `string` (a spender table name) so DAG static checks reject raw addresses
+written by the model. `run` calls `resolve_spender(..., allow_raw=True)` so the executor's own
+auto-inserted approval before a swap can pass the router address directly.
+"""
 from __future__ import annotations
 from typing import Any
 
@@ -14,10 +19,11 @@ class ApproveTool(Tool):
         exec_class="sign",
         args=[
             ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
-            ArgSpec(name="spender", accepted=["crypto_address", "string"],
-                    description="spender address or protocol name (aave, uniswap, uniswap_v2_router)"),
+            ArgSpec(name="spender", accepted=["string"],
+                    description="protocol name from the spender table"),
             ArgSpec(name="amount",
-                    accepted=["amount", "output:math", "output:websearch:amount"],
+                    accepted=["amount", "output:math", "output:websearch:amount",
+                              "output:doc_search:amount", "output:doc_search:amount_sum"],
                     description="exact human-unit amount"),
         ],
     )
@@ -25,7 +31,7 @@ class ApproveTool(Tool):
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         self.check_args(args)
         token = resolve_token(self, args["token"], ctx)
-        spender, label = resolve_spender(self, args["spender"], ctx)
+        spender, label = resolve_spender(self, args["spender"], ctx, allow_raw=True)
         raw = exact_approval_amount(self, token, args["amount"], ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         data = SELECTORS["approve(address,uint256)"] + enc_address(spender) + enc_uint(raw)

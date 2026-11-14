@@ -5,7 +5,18 @@ from typing import Any, Optional
 
 from ..core import ArgSpec, ModuleError, SignRequest, ToolContext, ToolResult, ToolSpec
 from ..core.abi import SELECTORS, dec_uint, enc_address, enc_address_array, enc_uint
-from .base import UNISWAP_V2_ROUTER, TOOLS, Tool, address, base_amount, deadline, format_amount, hex_wei, resolve_token
+from .base import (
+    SWAP_DEADLINE_SECONDS,
+    UNISWAP_V2_ROUTER,
+    TOOLS,
+    Tool,
+    address,
+    base_amount,
+    deadline,
+    format_amount,
+    hex_wei,
+    resolve_token,
+)
 
 
 def router_address(tool: Tool, ctx: ToolContext) -> str:
@@ -84,7 +95,7 @@ def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: st
     min_out = quoted * (10000 - bps) // 10000
     if min_out <= 0:
         raise tool.error("bad_quote", "amountOutMin would be zero")
-    dl = deadline(ctx)
+    dl = deadline(ctx, SWAP_DEADLINE_SECONDS)
     arr = enc_address_array(path)
     if src.is_native:
         data = (SELECTORS["swapExactETHForTokens(uint256,address[],address,uint256)"] + enc_uint(min_out)
@@ -157,10 +168,11 @@ class SwapTool(Tool):
         description="Build an unsigned Uniswap V2 swap of one token for another; output goes to the user's account.",
         exec_class="sign",
         args=[
-            ArgSpec(name="from", accepted=["currency"], description="token sold"),
-            ArgSpec(name="to", accepted=["currency"], description="token bought"),
+            ArgSpec(name="from", accepted=["currency", "output:doc_search:currency"], description="token sold"),
+            ArgSpec(name="to", accepted=["currency", "output:doc_search:currency"], description="token bought"),
             ArgSpec(name="amount",
-                    accepted=["amount", "output:math", "output:websearch:amount"],
+                    accepted=["amount", "output:math", "output:websearch:amount",
+                              "output:doc_search:amount", "output:doc_search:amount_sum"],
                     description="human-unit amount sold"),
             ArgSpec(name="slippage", accepted=["number"], optional=True,
                     description="max slippage in percent (e.g. 0.5 = 0.5%)"),

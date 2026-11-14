@@ -87,6 +87,8 @@ def _resolve_arg(
         return output_values[pid]
 
     if a.kind == "placeholder":
+        if a.ptype in ("doc", "paste"):
+            return Value(value=a.raw, origins=frozenset({a.ptype}), trusted=False)
         if a.raw not in d:
             raise ModuleError(MOD, "unknown_placeholder", f"{a.raw} not in Dict", {"node_id": node.id})
         return from_dict_entry(d[a.raw])
@@ -99,6 +101,13 @@ def _resolve_arg(
         embedded: list[Value] = []
 
         def sub(m: re.Match[str]) -> str:
+            if m.group(1) in ("doc", "paste"):
+                raise ModuleError(
+                    MOD,
+                    "attachment_position",
+                    f"attachment {m.group(0)} cannot appear inside a string",
+                    {"node_id": node.id},
+                )
             if m.group(1) == "output":
                 v = out_val(int(m.group(2)), m.group(0))
             else:
@@ -273,6 +282,7 @@ def run_dag(
             tools,
             known_spenders=known_spenders,
             enabled_tools=ctx.policy.enabled_tools,
+            attachments=set(ctx.attachments),
         )
 
     preflight_values = preflight(nodes, dict_entries, ctx, tools, choose=choose)

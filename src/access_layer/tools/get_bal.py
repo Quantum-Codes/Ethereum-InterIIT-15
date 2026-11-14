@@ -11,7 +11,7 @@ class GetBalTool(Tool):
     spec = ToolSpec(
         name="get_bal", exec_class="read", output_trusted=False,
         description="Balance of the user's account for one token.",
-        args=[ArgSpec(name="token", accepted=["currency"])],
+        args=[ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"])],
     )
 
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:

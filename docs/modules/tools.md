@@ -1,9 +1,9 @@
-Reflects the code as of the FIX1 round (13 Nov 2026)
+Reflects the code as of WP6B (14 Nov 2026)
 
 # Module: `tools` (`src/access_layer/tools`)
 
 ## 1. Purpose
-`tools` holds the twelve tools a DAG node can call. Each tool takes resolved real values and a `ToolContext`
+`tools` holds the tools a DAG node can call. Each tool takes resolved real values and a `ToolContext`
 and returns a `ToolResult`. Read tools return data. `math` computes. Sign tools return an unsigned
 `SignRequest` that the executor sends to the bridge. Nothing here holds a key or signs.
 
@@ -11,7 +11,7 @@ and returns a `ToolResult`. Read tools return data. `math` computes. Sign tools 
 | File | Holds |
 |---|---|
 | `__init__.py` | Imports every module in the package except `base`, so each one registers itself in `TOOLS`. Exports `TOOLS` and `Tool`. |
-| `base.py` | `Tool` base class, `TOOLS` registry, and shared helpers: `hex_wei`, `resolve_token`, `base_amount`, `address`, `resolve_spender`, `exact_approval_amount`, `deadline`. Constants `UNLIMITED_WORDS`, `UNISWAP_V2_ROUTER`, `DEFAULT_SPENDERS`. It also imports `format_amount` from `core.tokens`, and the sign tools import it from `base`. |
+| `base.py` | `Tool` base class, `TOOLS` registry, and shared helpers: `hex_wei`, `resolve_token`, `base_amount`, `address`, `resolve_spender`, `resolve_account_or_address`, `read_erc20_allowance`, `read_permit2_allowance`, `exact_approval_amount`, `deadline`. Constants `UNLIMITED_WORDS`, `UNISWAP_V2_ROUTER`, `PERMIT2`, `PERMIT_DEADLINE_SECONDS`, `SWAP_DEADLINE_SECONDS`, `DEFAULT_SPENDERS`. It also imports `format_amount` from `core.tokens`, and the sign tools import it from `base`. |
 | `ask_user.py` | `ask_user` |
 | `math.py` | `math` and the expression parser (`parse_expression`, `evaluate`, `MathExpr`, `MATH_OPS`, `COND_OPS`, `COMPLEMENT`). |
 | `send.py` | `send` |
@@ -19,11 +19,18 @@ and returns a `ToolResult`. Read tools return data. `math` computes. Sign tools 
 | `swap_and_send.py` | `swap_and_send` |
 | `approve.py` | `approve` |
 | `permit.py` | `permit`, `EIP712_DOMAIN`, `PERMIT_TYPE` |
+| `allowance.py` | `allowance` |
+| `transferfrom.py` | `transferfrom` |
+| `revoke_allowance.py` | `revoke_allowance` |
+| `approve_permit2.py` | `approve_permit2` |
+| `sign_permit2_permit.py` | `sign_permit2_permit`, `PERMIT2_DOMAIN_TYPE`, `PERMIT_DETAILS_TYPE`, `PERMIT_SINGLE_TYPE` |
+| `get_permit2_allowance.py` | `get_permit2_allowance` |
 | `get_bal.py` | `get_bal` |
 | `get_exchange_rate.py` | `get_exchange_Rate` (capital `R` in the registered name) |
 | `check_registry.py` | `check_registry` |
 | `ens_resolve.py` | `ens_resolve`, `namehash`, `keccak256`, `ENS_REGISTRY` |
-| `websearch.py` | `websearch`, `strip_tags`. Described in detail in `docs/modules/webfetch.md`. |
+| `doc_search.py` | `doc_search`, `MAX_DESCRIPTION`, `VALID_TYPES` |
+| `websearch.py` | `websearch` (with optional `description`), re-exports `strip_tags` from `webfetch.validate`. Base rules in `docs/modules/webfetch.md`. |
 
 ## 3. Public interface
 
@@ -45,26 +52,39 @@ and returns a `ToolResult`. Read tools return data. `math` computes. Sign tools 
     - `too_many_decimals` from `TokenList.to_base_units`, which never rounds (see `docs/modules/core.md`).
     - There is no upper bound on the result.
   - `address(tool, addr, what) -> str`: `bad_address`.
-  - `resolve_spender(tool, spender, ctx) -> (address, label)`:
-    - A 42-character string starting with `0x` is checked as an address (`bad_address`). The label is the
-      address.
+  - `resolve_spender(tool, spender, ctx, allow_raw=False, allow_me=False) -> (address, label)`:
+    - With `allow_me=True`, `"me"` (case-insensitive, trimmed) resolves to `ctx.account` (`missing_context`
+      if unset, `bad_address` if invalid) with label `"you"`.
+    - A `0x` string (trimmed, case-insensitive prefix): rejected with `raw_spender_rejected` when
+      `allow_raw=False`; when `allow_raw=True`, a 42-character string is checked as an address (`bad_address`)
+      and returned as `(addr, addr)`.
     - Any other non-empty string is looked up, after trimming and lower-casing, in `DEFAULT_SPENDERS`
       merged with the lower-cased `ctx.spenders`. The context wins. Errors: `unknown_spender` (with
       `details={"known"}`), or `bad_spender` for a non-string or blank value. The table address is checked
       (`bad_address`).
+  - `resolve_account_or_address(tool, value, ctx, what) -> str`: resolves `'me'` (trimmed, any case) to
+    `ctx.account` (`missing_context` if unset) or checks `value` as a `0x` address (`bad_address`).
+  - `read_erc20_allowance(tool, ctx, token_address, owner, spender) -> int`: calls ERC-20
+    `allowance(owner, spender)` at `latest`, raising `allowance_failed` on RPC/return errors.
+  - `read_permit2_allowance(tool, ctx, token_address, owner, spender, *, error_code) -> (amount, expiration, nonce)`:
+    calls Permit2 `allowance(owner, token, spender)` at `latest`, raising `error_code` on RPC/return errors.
   - `exact_approval_amount(tool, token, amount, ctx) -> int`:
     - `native_not_approvable` for ETH.
     - The `base_amount` codes.
     - `unlimited_rejected` when the base-unit amount is `>= 2**255`.
-  - `deadline(ctx) -> int` returns `int(ctx.config["deadline_ts"])` when that key is set, and otherwise
-    `int(time.time()) + 600`. The override is not range-checked. A non-numeric value raises a raw
-    `ValueError` or `TypeError`.
+  - `deadline(ctx, default_seconds=PERMIT_DEADLINE_SECONDS) -> int` returns `int(ctx.config["deadline_ts"])`
+    when that key is set, and otherwise `int(time.time()) + default_seconds` (`PERMIT_DEADLINE_SECONDS = 1800`,
+    30 minutes; `swap` passes `SWAP_DEADLINE_SECONDS = 600`, 10 minutes). The override is not range-checked.
+    A non-numeric value raises a raw `ValueError` or `TypeError`.
   - `hex_wei(n) -> str` returns `hex(int(n))`.
   - `format_amount` (from `core.tokens`): plain decimal string, no exponent, no trailing fractional zeros.
+- `PERMIT2`: `0x000000000022D473030F116dDEE9F6B43aC78BA3`.
 - `DEFAULT_SPENDERS`:
   - `aave`: `0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2` (Aave V3 Pool)
-  - `uniswap`: `0x000000000022D473030F116dDEE9F6B43aC78BA3` (Permit2)
+  - `uniswap`: `0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D` (Uniswap V2 Router02)
   - `uniswap_v2_router`: `0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`
+  - `permit2`: `0x000000000022D473030F116dDEE9F6B43aC78BA3`
+  - `uniswap_universal_router`: `0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`
 
 ### Tool table
 "Reads" lists the `ToolContext` fields used. Every tool also raises `bad_arguments` from `check_args`. All
@@ -86,7 +106,9 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 #### `math(expression)`
 - Class `compute`, `output_trusted=True`.
 - `expression` accepts `amount`, `number`, `literal`, `output:get_bal`, `output:get_exchange_Rate`,
-  `output:math`, `output:ask_user`, `output:websearch:yes_no`, `output:websearch:amount`.
+  `output:math`, `output:ask_user`, `output:websearch:yes_no`, `output:websearch:amount`,
+  `output:doc_search:amount`, `output:doc_search:amount_sum`, `output:doc_search:yes_no`,
+  `output:allowance`, `output:get_permit2_allowance`.
 - Reads nothing from `ctx`.
 - Two input shapes:
   - `{"expression": str}` is parsed with `parse_expression`. Placeholders still present give
@@ -109,9 +131,11 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 
 #### `send(to, amount, token)`
 - Class `sign`.
-- `to` accepts `crypto_address`, `output:check_registry`, `output:ens_resolve`, `output:websearch:address`.
-- `amount` accepts `amount`, `output:math`, `output:websearch:amount`.
-- `token` accepts `currency`.
+- `to` accepts `crypto_address`, `output:check_registry`, `output:ens_resolve`, `output:websearch:address`,
+  `output:doc_search:address`.
+- `amount` accepts `amount`, `output:math`, `output:websearch:amount`, `output:doc_search:amount`,
+  `output:doc_search:amount_sum`.
+- `token` accepts `currency`, `output:doc_search:currency`.
 - Reads `ctx.tokens`, `ctx.chain_id`.
 - Checks run in order: address, token, amount.
 - Output:
@@ -129,10 +153,12 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 
 #### `swap(from, to, amount, slippage?)`
 - Class `sign`.
-- `from` and `to` accept `currency`. `amount` accepts `amount`, `output:math`, `output:websearch:amount`.
-  `slippage` accepts `number` and is optional.
+- `from` and `to` accept `currency`, `output:doc_search:currency`. `amount` accepts `amount`, `output:math`,
+  `output:websearch:amount`, `output:doc_search:amount`, `output:doc_search:amount_sum`. `slippage` accepts
+  `number` and is optional.
 - Reads `ctx.account`, `ctx.tokens`, `ctx.chain_id`, `ctx.rpc`, `ctx.spenders["uniswap_v2_router"]` (exact
-  key), `ctx.policy.slippage_default_bps`, `ctx.policy.slippage_max_bps`, `ctx.config["deadline_ts"]`.
+  key), `ctx.policy.slippage_default_bps`, `ctx.policy.slippage_max_bps`, `ctx.config["deadline_ts"]`
+  (default `SWAP_DEADLINE_SECONDS = 600`, 10 minutes).
 - The recipient is `ctx.account` (`missing_context` if unset).
 - `build_swap` steps, in order:
   1. Check the recipient address.
@@ -185,14 +211,17 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 
 #### `swap_and_send(from, to, amount, to_address, slippage?)`
 - Same as `swap`, with one more argument. `to_address` accepts `crypto_address`, `output:check_registry`,
-  `output:ens_resolve`, `output:websearch:address`.
+  `output:ens_resolve`, `output:websearch:address`, `output:doc_search:address`.
 - The recipient is `to_address`. `ctx.account` must still be set (`missing_context`).
 - Same output keys and errors as `swap`. `display["action"]` is `"swap_and_send"`.
 
 #### `approve(token, spender, amount)`
 - Class `sign`.
-- `token` accepts `currency`. `spender` accepts `crypto_address` or `string`. `amount` accepts `amount`,
-  `output:math`, `output:websearch:amount`.
+- `token` accepts `currency`. `spender` accepts `string` only (table name; `crypto_address` removed so DAG
+  static checks reject raw addresses written by the model, while `run` calls `resolve_spender(...,
+  allow_raw=True)` so the executor's auto-inserted approval before a swap can pass the router address).
+  `amount` accepts `amount`, `output:math`, `output:websearch:amount`, `output:doc_search:amount`,
+  `output:doc_search:amount_sum`.
 - Reads `ctx.tokens`, `ctx.chain_id`, `ctx.spenders`.
 - Checks run in order: token, spender, amount.
 - Output:
@@ -207,8 +236,10 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
   - `native_not_approvable`, `unlimited_rejected`, `bad_amount`, `too_many_decimals`.
 
 #### `permit(token, spender, amount)`
-- Class `sign`. Same accepted kinds as `approve`.
-- Reads `ctx.tokens`, `ctx.chain_id`, `ctx.account`, `ctx.spenders`, `ctx.rpc`, `ctx.config["deadline_ts"]`.
+- Class `sign`. Same accepted kinds as `approve` (`spender` accepts `string` only; `run` passes
+  `allow_raw=True`).
+- Reads `ctx.tokens`, `ctx.chain_id`, `ctx.account`, `ctx.spenders`, `ctx.rpc`, `ctx.config["deadline_ts"]`
+  (default 30 minutes via `PERMIT_DEADLINE_SECONDS = 1800`).
 - Checks run in order: token and permit support, account, spender, amount, rpc, nonce.
 - The nonce comes from `eth_call nonces(owner)` when the request is built.
 - Output:
@@ -229,8 +260,96 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
   - `nonce_failed`: a `ModuleError` from the RPC or `dec_uint`. A non-hex nonce word raises a raw
     `ValueError`.
 
+#### `allowance(token, owner, spender)`
+- Class `read`, `output_trusted=False`.
+- `token` accepts `currency`. `owner` accepts `string` (`'me'` only), `crypto_address`,
+  `output:check_registry`, `output:ens_resolve`. `spender` accepts `string` (table name or `'me'`),
+  `crypto_address`, `output:check_registry`, `output:ens_resolve`.
+- Reads ERC-20 `allowance(owner, spender)` at `latest`. Rejects ETH with `native_not_approvable`.
+- Output: `value` is `Decimal` in human units. `origins={"chain"}`, `trusted=False`.
+  `meta = {"owner", "spender", "spender_label", "token", "unlimited"}` (`unlimited=True` when raw `>= 2**255`,
+  exact value still returned).
+- Errors: `missing_context`, `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`,
+  `bad_spender`, `unknown_spender`, `allowance_failed`.
+
+#### `transferfrom(token, from, to, amount)`
+- Class `sign`.
+- `token` accepts `currency`. `from` accepts `crypto_address`, `output:check_registry`. `to` accepts
+  `string` (`'me'` only), `crypto_address`, `output:check_registry`, `output:ens_resolve`. `amount` accepts
+  `amount`, `output:math`, `output:allowance`.
+- Rejects ETH (`native_not_approvable`) and `from == ctx.account` (`bad_arguments`). Before building, reads
+  `allowance(from, ctx.account)` and raises `insufficient_allowance` (`details={"allowance": human_str}`) if
+  below `amount`.
+- Output:
+  - `value = {"token", "from", "to", "amount"}`.
+  - `tx = {"to": token address, "value": "0x0", "data": transferFrom(from, to, raw)}`.
+  - `summary`: `"Pull {human} {SYM} from {from} to {to}"`.
+  - `display`: `action` (`"transferfrom"`), `token`, `token_address`, `from`, `to`, `amount`,
+    `amount_base_units`.
+- Errors: `missing_context`, `bad_arguments`, `bad_symbol`, `unknown_token`, `native_not_approvable`,
+  `bad_address`, `bad_amount`, `unlimited_rejected`, `too_many_decimals`, `allowance_failed`,
+  `insufficient_allowance`.
+
+#### `revoke_allowance(token, spender)`
+- Class `sign`.
+- `token` accepts `currency`. `spender` accepts `string` (table name) or `crypto_address` (`allow_raw=True`).
+- Does not use `exact_approval_amount`. Builds `approve(spender, 0)` (rejecting ETH with
+  `native_not_approvable`).
+- Output:
+  - `value = {"token", "spender", "amount": "0"}`.
+  - `tx = {"to": token address, "value": "0x0", "data": approve(spender, 0)}`.
+  - `summary`: `"Revoke {label} ({spender}) allowance for {SYM}"`.
+  - `display`: `action` (`"revoke_allowance"`), `token`, `token_address`, `spender`, `spender_label`,
+    `amount` (`"0"`), `amount_base_units` (`"0"`).
+- Errors: `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`, `bad_spender`,
+  `unknown_spender`.
+
+#### `approve_permit2(token, amount)`
+- Class `sign`.
+- `token` accepts `currency`. `amount` accepts `amount`, `output:math`.
+- Uses `exact_approval_amount` (never unlimited, rejects ETH with `native_not_approvable`).
+- Output:
+  - `value = {"token", "spender": PERMIT2, "amount"}`.
+  - `tx = {"to": token address, "value": "0x0", "data": approve(PERMIT2, raw)}`.
+  - `summary`: `"Allow permit2 ({PERMIT2}) to spend up to {human} {SYM}"`.
+  - `display`: `action` (`"approve_permit2"`), `token`, `token_address`, `spender` (`PERMIT2`),
+    `spender_label` (`"permit2"`), `amount`, `amount_base_units`.
+- Errors: `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_amount`, `unlimited_rejected`,
+  `too_many_decimals`.
+
+#### `sign_permit2_permit(token, spender, amount)`
+- Class `sign`.
+- `token` accepts `currency`. `spender` accepts `string` only (table name; `run` calls
+  `resolve_spender(..., allow_raw=False)` fail-closed). `amount` accepts `amount`, `output:math`.
+- Rejects ETH (`native_not_approvable`) and amounts `>= 2**160` (`unlimited_rejected`). Reads Permit2
+  `allowance(owner, token, spender)` for `nonce` (`nonce_failed` on error). `expiration` and
+  `sigDeadline` are both `base.deadline(ctx)` (30 min default or `ctx.config["deadline_ts"]`).
+- Output:
+  - `typed_data`: `domain = {"name": "Permit2", "chainId": ctx.chain_id, "verifyingContract": PERMIT2}` (no
+    `version`), `types = {"EIP712Domain", "PermitDetails", "PermitSingle"}`, `primaryType = "PermitSingle"`,
+    `message = {"details": {"token", "amount", "expiration", "nonce"}, "spender", "sigDeadline"}` (numeric
+    fields as decimal strings).
+  - `summary`: `"Sign a Permit2 permit letting {label} ({spender}) spend up to {human} {SYM}"`.
+  - `display`: `action` (`"sign_permit2_permit"`), `token`, `token_address`, `owner`, `spender`,
+    `spender_label`, `amount`, `expiration` (int).
+  - `value = {"token", "spender", "amount", "expiration"}`.
+- Errors: `missing_context`, `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`,
+  `bad_spender`, `unknown_spender`, `raw_spender_rejected`, `bad_amount`, `unlimited_rejected`,
+  `too_many_decimals`, `nonce_failed`.
+
+#### `get_permit2_allowance(token, owner, spender)`
+- Class `read`, `output_trusted=False`.
+- `token` accepts `currency`. `owner` accepts `string` (`'me'` only), `crypto_address`,
+  `output:check_registry`. `spender` accepts `string` (table name) or `crypto_address`.
+- Reads Permit2 `allowance(owner, token, spender)` at `latest`. Rejects ETH (`native_not_approvable`).
+- Output: `value` is remaining `Decimal` in human units (not zeroed when expired). `origins={"chain"}`,
+  `trusted=False`. `meta = {"expiration": int, "expired": bool, "nonce": int, "owner", "spender",
+  "spender_label"}` (`expired` compares `expiration <= (ctx.config.get("now_ts") or time.time())`).
+- Errors: `missing_context`, `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`,
+  `bad_spender`, `unknown_spender`, `allowance_failed`.
+
 #### `get_bal(token)`
-- Class `read`, `output_trusted=False`. `token` accepts `currency`.
+- Class `read`, `output_trusted=False`. `token` accepts `currency`, `output:doc_search:currency`.
 - Reads `ctx.rpc`, `ctx.account`, `ctx.tokens`, `ctx.chain_id`.
 - ETH uses `eth_getBalance`. An ERC-20 uses `balanceOf(account)`.
 - Output: `value` is a `Decimal` in human units from `from_base_units` (exact, but `str()` can give `1E-7`).
@@ -242,7 +361,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
     and `bad_symbol`, `core.abi`/`bad_return`, and a raw `ValueError` for non-hex data.
 
 #### `get_exchange_Rate(base, quote)`
-- Class `read`, `output_trusted=False`. `base` and `quote` accept `currency`.
+- Class `read`, `output_trusted=False`. `base` and `quote` accept `currency`, `output:doc_search:currency`.
 - Reads `ctx.rpc`, `ctx.tokens`, `ctx.chain_id`, `ctx.spenders["uniswap_v2_router"]` (exact key, not
   checked as an address).
 - Quotes `10**base.decimals` through `getAmountsOut`.
@@ -284,13 +403,41 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
   - Not wrapped: `core.rpc` errors, and a raw `ValueError` for non-hex data.
 - `keccak256` imports `Crypto.Hash.keccak` (pycryptodome) when it is called.
 
-#### `websearch(source, type)`
+#### `doc_search(source, type, description)`
+- Class `read`, `output_trusted=False`. `source` accepts `doc` or `paste`. `type` accepts `string`.
+  `description` accepts `string`. All three are required.
+- `VALID_TYPES`: `address`, `amount`, `amount_sum`, `currency`, `yes_no`, `text`.
+- Reads `ctx.attachments[source]`, `ctx.extract` and `ctx.tokens`. Makes no network call and never passes
+  any other attachment to `ctx.extract`.
+- `description` must be a non-empty string of at most 80 characters after stripping (`bad_description`,
+  `description_too_long`) and must not contain a `0x`+40-hex address (`wallet_data_in_question`).
+- Strips delimiter tags (`strip_tags`) to a fixed point, calls `ctx.extract(cleaned, type, desc)`, rejects
+  `"not_found"` (any case, surrounding whitespace ignored), and validates via
+  `validate_answer(reply, type, cleaned, ctx.tokens)`.
+- Output:
+  - `origins={"doc"}` if `source` starts with `<doc_` else `{"paste"}`. `trusted=False`.
+  - `meta={"source", "type", "description"}`.
+  - For `amount_sum`: `value` is the exact `Decimal` total and `meta["items"]` is the list of amounts as
+    strings.
+- Errors (module `tool.doc_search`): `bad_arguments`, `bad_type`, `bad_description`, `description_too_long`,
+  `wallet_data_in_question`, `unknown_attachment`, `empty_attachment`, `missing_context`,
+  `bad_backend_result`, and `not_in_source` (`details={"type", "reason"}`, never containing attachment text
+  or raw extractor output).
+
+#### `websearch(source, type, description?)`
 - Class `read`, `output_trusted=False`. `source` accepts `url` or `string`. `type` accepts `string`.
+  `description` accepts `string` and is optional.
 - Reads `ctx.fetch_url`, `ctx.search` and `ctx.extract`. It does not read `ctx.web_search`.
-- Output: the bare validated value. `origins={"web"}`, `meta={"source", "type", "kind"}`.
-- Errors: `bad_arguments`, `bad_type`, `bad_question`, `question_too_long`, `bad_url`,
-  `wallet_data_in_question`, `missing_context`, `bad_backend_result`, and `webfetch.validate`/`not_in_page`
-  or `bad_answer`. Full rules are in `docs/modules/webfetch.md`.
+- `type` set is unchanged (`address`, `amount`, `yes_no`, `text`).
+- When `description` is given, it is checked with the same rules as `doc_search` (`bad_description`,
+  `description_too_long`, `wallet_data_in_question`), passed as `question` to `ctx.extract` for both URL
+  fetches and searches, and stored in `meta["description"]`. When absent, URL fetches pass `""`, searches
+  pass `source`, and `meta` has no `description`.
+- Output: the bare validated value. `origins={"web"}`, `meta={"source", "type", "kind", ...optional
+  "description"}`.
+- Errors: `bad_arguments`, `bad_type`, `bad_description`, `description_too_long`, `bad_question`,
+  `question_too_long`, `bad_url`, `wallet_data_in_question`, `missing_context`, `bad_backend_result`, and
+  `webfetch.validate`/`not_in_page` or `bad_answer`. Base rules are in `docs/modules/webfetch.md`.
 
 ## 4. Data that crosses the boundary
 - In: `args` is a `dict[str, Any]` keyed by `ArgSpec.name`, holding real values that the executor already
@@ -315,8 +462,10 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
     `rpc.call("eth_getBalance", [account, "latest"])`.
 
 ## 5. Behaviour rules
-1. Importing `access_layer.tools` registers exactly `ask_user`, `math`, `send`, `swap`, `swap_and_send`,
-   `approve`, `permit`, `get_bal`, `get_exchange_Rate`, `check_registry`, `ens_resolve` and `websearch`.
+1. Importing `access_layer.tools` registers `ask_user`, `math`, `send`, `swap`, `swap_and_send`, `approve`,
+   `permit`, `allowance`, `transferfrom`, `revoke_allowance`, `approve_permit2`, `sign_permit2_permit`,
+   `get_permit2_allowance`, `get_bal`, `get_exchange_Rate`, `check_registry`, `ens_resolve`, `doc_search`
+   and `websearch`.
 2. Each tool raises `bad_arguments` when an argument key is missing or extra. Optional `slippage` may be left
    out.
 3. No tool imports another tool, except `swap_and_send`, which imports `build_swap` from `swap`.
@@ -341,15 +490,17 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 15. `swap` sends the output to `ctx.account`. `swap_and_send` sends it to `to_address`.
 16. `resolve_spender("Aave")` returns the Aave V3 Pool and label `"aave"`. A `ctx.spenders` entry overrides a
     default with the same lower-cased name.
-17. `permit` reads the nonce from the chain once per call. `deadline` is `config["deadline_ts"]` when set,
-    and otherwise now + 600 s.
+17. `permit` and `sign_permit2_permit` read the nonce from the chain once per call. `deadline` is
+    `config["deadline_ts"]` when set, and otherwise now + 1800 s (30 minutes). `swap` and `swap_and_send`
+    keep 600 s (10 minutes).
 18. `ask_user` returns `"yes"` for `True`, `"YES "` or `"yes"`, and raises `bad_answer` for `"y"` or `1`.
 19. `math("2 + 3")` returns `Decimal(5)`. `math` with `{"left": "yes", "op": "==", "right": "'YES'"}` returns
     `True`. `math` with `/` and a right operand of 0 raises `division_by_zero`.
 20. `check_registry("Bob ")` finds the key `"bob"`.
 21. `ens_resolve` rejects `"vitalik"` (one label) and non-ASCII names with `bad_ens`.
-22. Read tools set `origins`: `get_bal` and `get_exchange_Rate` use `{"chain"}`, `ens_resolve` `{"ens"}`,
-    `check_registry` `{"address_book"}`, `ask_user` `{"user"}`, `websearch` `{"web"}`.
+22. Read tools set `origins`: `get_bal`, `get_exchange_Rate`, `allowance` and `get_permit2_allowance` use
+    `{"chain"}`, `ens_resolve` `{"ens"}`, `check_registry` `{"address_book"}`, `ask_user` `{"user"}`,
+    `websearch` `{"web"}`.
 
 ## 6. Dependencies
 - Depends on:
@@ -369,11 +520,13 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - `ToolContext` fields: `rpc`, `chain_id`, `account`, `tokens`, `address_book`, `spenders`, `ask_user`,
   `fetch_url`, `search`, `extract`, `config`, `policy`. No tool reads `run_id` or `web_search`.
 - `ctx.config` keys:
-  - `deadline_ts`: `swap`, `swap_and_send`, `permit`.
+  - `deadline_ts`: `swap`, `swap_and_send`, `permit`, `sign_permit2_permit`.
+  - `now_ts`: `get_permit2_allowance`.
   - `ens_registry`: `ens_resolve`.
 - `ctx.spenders` keys:
   - `uniswap_v2_router` (exact case): `swap`, `swap_and_send`, `get_exchange_Rate`.
-  - Any name (lower-cased): `approve`, `permit`.
+  - Any name (lower-cased): `approve`, `permit`, `allowance`, `revoke_allowance`, `sign_permit2_permit`,
+    `get_permit2_allowance`.
 - `PolicyConfig` fields: `slippage_default_bps`, `slippage_max_bps` (both swap tools). Caps, auto-approve
   limits and `enabled_tools` are applied by `policy` and `dag`, not by the tools.
 
@@ -452,6 +605,9 @@ Still open (confirmed by running the code):
   `ens_resolve` (namehash vectors), `math`, `ask_user`, origins, and an AST scan for tool-to-tool imports and
   the helpers that must live in `base.py` (including `format_amount`). Its fake is `ctx(handler)`, which
   builds a `FakeRpc`.
+- `tests/test_allowance_tools.py`: ABI selectors/decoder, `DEFAULT_SPENDERS`, `PERMIT2`, `resolve_spender`,
+  deadlines, accepted kinds across sections 3/5/6, `allowance`, `transferfrom`, `revoke_allowance`,
+  `approve_permit2`, `sign_permit2_permit`, `get_permit2_allowance`.
 - `tests/test_websearch.py`: `websearch`.
-- Run: `.venv/Scripts/python.exe -m pytest -q tests/test_sign_tools.py tests/test_read_tools.py` from `code/`.
+- Run: `.venv/Scripts/python.exe -m pytest -q tests/test_sign_tools.py tests/test_read_tools.py tests/test_allowance_tools.py` from `code/`.
 - No network, chain or wallet is needed. Pass callables for `ask_user`, `fetch_url`, `search` and `extract`.

@@ -1,0 +1,161 @@
+# Work log: option C build (started 14 Nov 2026)
+
+Live record kept by the orchestrator. If you are picking this up: read this file top to bottom, then
+`docs/specs/COMMON.md`, then the spec of whichever package is not marked DONE.
+
+## Goal of this round
+Bring the code in line with the spec as of 14 Nov (`../Solution breakdown.md`, `../Planning split decision (option C).md`,
+`../Doc hardening edit list.md`):
+1. **Option C planning.** One planner call that sees only the `<user>` text plus an attachment manifest;
+   attachments are read at run time by the `doc_search` tool through a local extractor. The two-call
+   planner (`front/planner.py`) is replaced.
+2. **`websearch` gains a third argument**, `description`.
+3. **Six new tools** for tasks 9 to 14: `allowance`, `transferfrom`, `revoke_allowance`, `approve_permit2`,
+   `sign_permit2_permit`, `get_permit2_allowance`.
+4. **Defaults that changed:** spender names from the fixed table only (D17), permit deadline 30 minutes
+   (D30), cloud trigger threshold 10 (D29).
+
+## How the work is run
+- Orchestrator: Claude (this log). Implementers: Gemini 4 Hydrogen (High) through the `agy` CLI.
+- Command, run from `code/`:
+  `agy -p "<prompt>" --model gemini-4-hydrogen-high --mode accept-edits --print-timeout <N>s > docs/agent_logs/<WP>.log 2>&1`
+- Agents cannot run shell commands. The orchestrator runs `.venv/Scripts/python.exe -m pytest -q` and sends
+  failures back.
+- Each agent gets `docs/specs/COMMON.md` plus one spec in `docs/specs/`, owns a fixed list of files, and
+  writes open questions to `docs/surfaced/<WP>.md` instead of deciding them.
+- No git in this folder. Backup taken before this round: `../code_backup_20261114_pre_optionC/`
+  (src, tests, prompts, docs, web/src/main.ts).
+- Baseline before any change: **451 tests pass**.
+
+## Work packages
+
+| WP | What | Files owned | Depends on | Status |
+|---|---|---|---|---|
+| WP6A | `doc_search` tool, `websearch` description, answer validation for `currency` and `amount_sum`, `ToolContext.attachments` | `core/contracts.py`, `tools/doc_search.py`, `tools/websearch.py`, `webfetch/validate.py`, `tests/test_doc_search.py`, `tests/test_websearch.py` | none | launching |
+| WP6B | Six allowance and Permit2 tools, spender table, deadline, accepted kinds on existing tools | `core/abi.py`, every `tools/*.py` except `doc_search.py` and `websearch.py`, `tests/test_allowance_tools.py`, `tests/test_sign_tools.py`, `tests/test_read_tools.py` | none | launching |
+| WP7 | Static checks, parser and executor for attachments, `doc_search` and the new tools | `dag/*` except `models.py`, `tests/test_dag.py`, `tests/test_integration.py` | WP6A, WP6B | not started |
+| WP8 | Summaries, caps and receipt handling for the new sign tools | `policy/*`, `tests/test_policy.py` | WP6B | not started |
+| FRONT2 | Tagger with attachments and manifest, one-call planner, prompt, extractor, cloud threshold | `front/*`, `prompts/one_model.txt`, `tests/test_front.py` | WP7 | not started |
+| APP2 | Page and app: attach a file, mark pastes, wire `ctx.attachments` and `ctx.extract`, local and cloud model settings | `app/*`, `runner/*`, `bridge/*`, `web/src/main.ts`, their tests | FRONT2 | not started |
+| REVIEW2 | Independent review of the round | none (read only) | all | not started |
+
+## Decisions the orchestrator made to remove ambiguity (veto any)
+These were not in the team's sheets. Each is written into the spec named.
+
+1. **`'me'`** (quoted literal) means the connected account. Allowed as `owner` in `allowance` and
+   `get_permit2_allowance`, as `spender` in `allowance`, and as `to` in `transferfrom`. Needed because the
+   planner has no placeholder for the user's own address. (WP6B, WP7)
+2. **Spender names.** `aave` = Aave V3 pool; `uniswap` = Uniswap V2 router (was Permit2); `uniswap_v2_router`
+   stays as an alias; `permit2` = the Permit2 contract; `uniswap_universal_router` = Universal Router, the
+   spender for Permit2 permits. **The Universal Router address must be confirmed by someone on the chain
+   side.** (WP6B)
+3. **Raw spender addresses.** Rejected at the DAG level for `approve`, `permit`, `sign_permit2_permit`
+   (D17). Allowed for `revoke_allowance` (it can only reduce an allowance to zero) and for the read tools.
+4. **`transferfrom`:** refused if the on-chain allowance from `from` to the account is below the amount.
+   `from` may only be an address typed by the user or resolved from the address book.
+5. **`amount_sum`:** the extractor returns one amount per line; each must occur in the attachment at least
+   as many times as it is listed; code adds them with `Decimal`.
+6. **`currency`:** must occur in the attachment as a whole word (any case) and be in the token list.
+7. **`websearch` description is optional** (trailing), so existing DAGs keep working. When given it is the
+   extraction question; when absent the old behaviour applies.
+8. **Attachment ids** `<doc_i>` and `<paste_i>` are written like placeholders but are not Dict entries.
+   The id is resolved by `doc_search` from `ToolContext.attachments` (id -> visible text).
+9. **A paste is an attachment.** In the user text the pasted span is replaced by its id (`<paste_1>`), so
+   pasted content never reaches the planner; a pasted address is read back through `doc_search`.
+10. **`get_permit2_allowance`** returns the remaining amount as its value; expiration and an `expired` flag
+    go in `meta` and in the run report.
+
+## Progress log (newest last)
+- 14 Nov: surveyed code and earlier round's process. Backup taken. Baseline 451 passed.
+- 14 Nov: wrote `docs/specs/WP6A_doc_search.md` and `docs/specs/WP6B_allowance_tools.md`.
+- 14 Nov: confirmed selectors by computing keccak: `transferFrom` `0x23b872dd`, Permit2 `allowance`
+  `0x927da105`.
+- 14 Nov: launched WP6A and WP6B in parallel (logs in `docs/agent_logs/`).
+- 14 Nov: wrote the remaining specs while phase 1 runs: `WP7_dag_attachments.md`, `WP8_policy_new_tools.md`,
+  `FRONT2_option_c_planner.md`. APP2's spec is NOT written yet; write it after FRONT2 lands, because it
+  depends on the page and bridge protocol (`docs/bridge_protocol.md`, `web/src/main.ts`, `app/session.py`).
+  What APP2 must cover: file attach in the page, marking a paste with U+FFFC in the typed text, sending
+  attachments over the bridge, PDF text through the team's visibility filter (not in `code/` yet),
+  `ctx.attachments = tagged.attachments`, `ctx.extract = make_extractor(local_llm)`, separate local and
+  cloud model settings, `plan(..., cloud_llm=..., threshold=10)`.
+
+## Next steps for whoever continues
+1. When WP6A and WP6B finish: run the tests, read both diffs against the specs, read both surfaced files,
+   send failures back to the same agent with the failing output.
+2. Launch WP7 and WP8 in parallel (same command, spec names above).
+3. Then FRONT2. Then write and launch APP2. Then an independent review (see `docs/specs/REVIEW_brief.md`).
+4. Fold every surfaced question into `docs/DECISIONS_NEEDED.md` (new section G).
+5. Still owed after the code: rerun the planner benchmark with the edited `prompts/one_model.txt`, and an
+   extractor accuracy test on about 30 real attachments.
+
+### 14 Nov: WP6A finished and accepted
+- 107 tests pass in `tests/test_doc_search.py` and `tests/test_websearch.py`. Code read against the spec: matches.
+- `strip_tags` moved to `webfetch/validate.py` (both tools import it from there).
+- 10 surfaced points in `docs/surfaced/WP6A.md`. Queued for a small fix package (FIX2) after phase 2,
+  none blocks the next phases:
+  1. Amount matching accepts a number after a Unicode minus (U+2212, en and em dash) and inside
+     space-grouped numbers ("500" inside "1 500").
+  2. `amount_sum`: a number repeated in unrelated prose ("Page 50 ... 50 USDC") lets the extractor
+     double-count it. Not fixable by verbatim checks alone; the approval window's "Sum of" line is the defence.
+  3. `text` output is not tag-stripped.
+  4. An attachment key that is not `<doc_i>`/`<paste_i>` is silently treated as a paste.
+  5. `meta["items"]` uses `str(Decimal)`, which prints tiny amounts in scientific notation.
+  6. `currency` matches "USDC" inside "USDC.e".
+  7. Currency lookup tries chain ids 1 and 31337 only (`TokenList` has no chain-free lookup).
+- Table status: WP6A = DONE.
+
+### 14 Nov: WP6B finished and accepted
+- Full suite: **520 passed** (was 451). Read `sign_permit2_permit.py` and `transferfrom.py` against the
+  spec: typed data, selector, allowance pre-check and `'me'` handling match.
+- Agent's own deviation, accepted: `sign_permit2_permit` calls `resolve_spender(allow_raw=False)` (stricter
+  than the spec; nothing inserts that tool internally).
+- New shared helpers in `tools/base.py`: `read_erc20_allowance`, `read_permit2_allowance`,
+  `resolve_account_or_address`, `PERMIT2`, `PERMIT_DEADLINE_SECONDS`.
+- 10 surfaced points in `docs/surfaced/WP6B.md`. For the team: confirm the four spender addresses on the
+  target chain; USDT (no bool return, reset-to-zero) still unhandled; the wallet shows a Permit2 permit as
+  raw fields (base units, unix timestamps), so the in-app summary is the only readable view.
+- `tests/test_dag.py` still builds fake `approve`/`permit` specs that accept `crypto_address`; WP7 owns
+  that file and must update it.
+- Table status: WP6B = DONE. Launched WP7 and WP8 in parallel.
+- 14 Nov: launched FRONT2 in parallel with WP7/WP8 (disjoint files; it codes against check_dag(attachments=...) as fixed in the WP7 spec). Its planner tests can only be trusted once WP7 has landed: rerun the full suite then.
+- 14 Nov: wrote `docs/specs/APP2_attachments_app.md` (not launched; needs FRONT2 and WP7 to land first).
+  Found while reading the app: `AppSession` builds its `ToolContext` with no `extract`, `fetch_url` or
+  `search`, so `websearch` has never been runnable from the app. APP2 wires all three.
+  Further orchestrator decisions written into that spec (veto any):
+  11. Settings: `llm` is the LOCAL model (planning below the threshold, and always extraction);
+      `cloud_llm` is optional; `cloud_threshold` defaults to 10.
+  12. Extractor locality: if `llm` is not a loopback URL, any request with attachments or a
+      `websearch`/`doc_search` node is refused (`extractor_not_local`) unless `allow_remote_extractor` is true.
+  13. PDFs are refused (`pdf_extractor_missing`) until the team's visibility filter is passed in through
+      `AppSession(doc_text=...)`. Plain text, markdown and CSV work. HTML is not accepted.
+  14. The page replaces pasted text with a visible `[[paste N]]` token; file names are never sent.
+- 14 Nov (user request): the page is being rewritten in React by its own agent, **UI1**
+  (`docs/specs/UI1_react_page.md`, owns everything under `web/` except `package.json`). The page work was
+  removed from APP2, which now owns only `app/`, `bridge/`, `runner/`. The contract between them is the
+  wire format in APP2 sections 1 and 3. Orchestrator installed `react@18`, `react-dom@18`, their types and
+  `@vitejs/plugin-react@4` in `web/`. After UI1 reports: run `npm run build` in `web/` and send errors back.
+- 14 Nov (user request): a single HTML for the user, `../READ_FIRST.html`, is being built by a Sonnet
+  subagent from this log, `docs/DECISIONS_NEEDED.md` and `docs/surfaced/`. It must be regenerated at the
+  end of the round. Never publish it online (local file only).
+
+### 14 Nov: WP7 and WP8 finished and accepted
+- Suite without the in-progress planner and page tests: **526 passed**.
+- Orchestrator fixes after the two landed: `tests/test_dag.py` and `tests/test_integration.py` expected the
+  label "from a document" (WP8 changed it to "from document" as its spec says); one WP7 test built invalid
+  YAML with Python `repr` quoting (now `json.dumps`).
+- WP8 added `Value.meta` and copies `ToolResult.meta` into it, so the "Sum of: a + b + c" line works
+  without touching the executor.
+- Known red until APP2 lands: `tests/test_bridge.py::test_web_page_csp_and_contract` reads `web/src/main.ts`
+  and element ids from the old page. APP2 owns that test and must rewrite it against the React page.
+- Added to the FIX2 queue (see `docs/surfaced/WP7.md`, `WP8.md`):
+  8. `transferfrom(..., 'me', ...)`: policy cannot confirm the calldata destination is the account because
+     `spend_of`/`summarize` are not given the account. It shows the real address, but charges zero to caps.
+     Fix: pass the account through (signature change in `policy`, call sites in `dag/executor.py`).
+  9. Tools and policy disagree at the edges: `sign_permit2_permit` allows `2**160 - 1`, `transferfrom` has
+     no `2**255` bound; policy rejects both later. Align the tools.
+  10. `math` erases the type of what flows through it: `math(<doc amount>)` becomes `output:math`, which
+      every amount argument accepts. Origins still propagate (the value stays untrusted and labelled), so
+      this is a static-typing gap, not a trust gap. Decide whether to care.
+  11. `websearch.source` may contain a placeholder whose origin is not `user`.
+- Local git repository created in `code/` (`main`): baseline commit = the pre-round backup. Nothing pushed.
+- Table status: WP7 = DONE, WP8 = DONE. Running: FRONT2, UI1. Next: APP2 when FRONT2 reports.

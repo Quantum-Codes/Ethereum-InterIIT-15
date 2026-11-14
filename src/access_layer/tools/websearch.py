@@ -1,4 +1,4 @@
-"""websearch(source, type): fetch a URL or run a search query, extract, and validate the answer.
+"""websearch(source, type, description?): fetch a URL or run a search query, extract, and validate.
 
 Purpose:
     Execute untrusted web reads via `ToolContext.fetch_url` (for URLs) or `ToolContext.search`
@@ -6,42 +6,37 @@ Purpose:
     and deterministically validate the answer via `webfetch.validate_answer`.
 
 Inputs / Outputs:
-    - args: {"source": str (URL or question), "type": "address"|"amount"|"yes_no"|"text"}
+    - args: {"source": str (URL or question), "type": "address"|"amount"|"yes_no"|"text",
+             "description": optional str (max 80 chars)}
     - ToolResult(tool="websearch", value=<validated>, trusted=False, origins={"web"},
-                 meta={"source", "type", "kind": "url"|"search"})
+                 meta={"source", "type", "kind": "url"|"search", ...optional "description"})
 
 Failure codes:
     - ModuleError("tool.websearch", "bad_arguments", ...): wrong argument keys.
     - ModuleError("tool.websearch", "bad_type", ...): type not in {address, amount, yes_no, text}.
+    - ModuleError("tool.websearch", "bad_description", ...): description is not a non-empty string.
+    - ModuleError("tool.websearch", "description_too_long", ...): description exceeds 80 chars after stripping.
     - ModuleError("tool.websearch", "bad_question", ...): empty or non-string source.
     - ModuleError("tool.websearch", "question_too_long", ...): search query exceeds 300 chars.
     - ModuleError("tool.websearch", "bad_url", ...): non-http/https scheme or malformed URL.
-    - ModuleError("tool.websearch", "wallet_data_in_question", ...): 0x+40-hex address in query or URL query string.
+    - ModuleError("tool.websearch", "wallet_data_in_question", ...): 0x+40-hex address in query, URL query, or description.
     - ModuleError("tool.websearch", "missing_context", ...): required fetch_url/search/extract callback is None.
     - ModuleError("tool.websearch", "bad_backend_result", ...): fetch_url/search callback returned non-string.
     - ModuleError("webfetch.validate", "not_in_page"|"bad_answer", ...): answer failed validation.
 """
 from __future__ import annotations
 import re
-from typing import Any
+from typing import Any, Optional
 import urllib.parse
 
 from ..core import ArgSpec, ToolContext, ToolResult, ToolSpec
-from ..webfetch import validate_answer
+from ..webfetch.validate import strip_tags, validate_answer
 from .base import TOOLS, Tool
 
-_TAG = re.compile(r"</?\s*(?:user|paste|doc|web)\s*>", re.IGNORECASE)
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 MAX_QUESTION = 300
+MAX_DESCRIPTION = 80
 VALID_TYPES = frozenset({"address", "amount", "yes_no", "text"})
-
-
-def strip_tags(text: str) -> str:
-    """Strip delimiter tags repeatedly until a fixed point is reached."""
-    prev = None
-    while prev != text:
-        prev, text = text, _TAG.sub("", text)
-    return text
 
 
 class WebSearchTool(Tool):
@@ -53,8 +48,24 @@ class WebSearchTool(Tool):
         args=[
             ArgSpec(name="source", accepted=["url", "string"], description="URL to fetch or search question"),
             ArgSpec(name="type", accepted=["string"], description="Expected answer type: address|amount|yes_no|text"),
+            ArgSpec(
+                name="description",
+                accepted=["string"],
+                optional=True,
+                description="Optional short description of what to extract (max 80 chars)",
+            ),
         ],
     )
+
+    def _check_description(self, raw_desc: Any) -> str:
+        if not isinstance(raw_desc, str) or not raw_desc.strip():
+            raise self.error("bad_description", "description must be a non-empty string")
+        desc = raw_desc.strip()
+        if len(desc) > MAX_DESCRIPTION:
+            raise self.error("description_too_long", f"description is over {MAX_DESCRIPTION} characters")
+        if _ADDR_RE.search(desc):
+            raise self.error("wallet_data_in_question", "an address must not appear in a description")
+        return desc
 
     def _classify_source(self, source: Any) -> tuple[str, str]:
         if not isinstance(source, str) or not source.strip():
@@ -94,16 +105,17 @@ class WebSearchTool(Tool):
         qtype = args["type"]
         if not isinstance(qtype, str) or qtype not in VALID_TYPES:
             raise self.error("bad_type", f"type must be one of {sorted(VALID_TYPES)}, got {qtype!r}")
+        desc: Optional[str] = self._check_description(args["description"]) if "description" in args else None
 
         kind, target = self._classify_source(args["source"])
         if kind == "url":
             fetch = self.require(ctx.fetch_url, "fetch_url callback")
             raw = fetch(target)
-            question = ""
+            question = desc if desc is not None else ""
         else:
             search = self.require(ctx.search, "search callback")
             raw = search(target)
-            question = target
+            question = desc if desc is not None else target
 
         if not isinstance(raw, str):
             raise self.error("bad_backend_result", "web backend must return text")
@@ -113,12 +125,15 @@ class WebSearchTool(Tool):
         raw_answer = extract(cleaned, qtype, question)
         validated = validate_answer(raw_answer, qtype, cleaned)
 
+        meta: dict[str, Any] = {"source": args["source"], "type": qtype, "kind": kind}
+        if desc is not None:
+            meta["description"] = desc
         return ToolResult(
             tool="websearch",
             value=validated,
             trusted=False,
             origins={"web"},
-            meta={"source": args["source"], "type": qtype, "kind": kind},
+            meta=meta,
         )
 
 

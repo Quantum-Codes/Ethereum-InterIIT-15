@@ -15,7 +15,10 @@ class GetExchangeRateTool(Tool):
     spec = ToolSpec(
         name="get_exchange_Rate", exec_class="read", output_trusted=False,
         description="Price of one unit of base in quote.",
-        args=[ArgSpec(name="base", accepted=["currency"]), ArgSpec(name="quote", accepted=["currency"])],
+        args=[
+            ArgSpec(name="base", accepted=["currency", "output:doc_search:currency"]),
+            ArgSpec(name="quote", accepted=["currency", "output:doc_search:currency"]),
+        ],
     )
 
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:

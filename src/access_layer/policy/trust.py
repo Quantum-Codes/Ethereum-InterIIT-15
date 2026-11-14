@@ -5,7 +5,7 @@ Purpose:
     propagate trust across tool outputs, and format human-readable source labels.
 
 Inputs / Outputs:
-    - Value(value, origins, trusted): immutable resolved value with provenance.
+    - Value(value, origins, trusted, meta={}): immutable resolved value with provenance and optional metadata.
     - from_dict_entry(entry) -> Value
     - from_literal(x) -> Value
     - from_tool_result(result, spec, inputs) -> Value
@@ -21,7 +21,7 @@ Failure codes:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..core import ALLOWED_ORIGINS, ModuleError, ToolSpec
@@ -32,7 +32,7 @@ _ORIGIN_ORDER = ("user", "address_book", "doc", "web", "paste", "ens", "chain")
 _ORIGIN_LABELS = {
     "user": "typed by you",
     "address_book": "from your address book",
-    "doc": "from a document",
+    "doc": "from document",
     "web": "from a web page",
     "paste": "from pasted text",
     "ens": "from an ENS lookup",
@@ -42,11 +42,12 @@ _ORIGIN_LABELS = {
 
 @dataclass(frozen=True)
 class Value:
-    """A resolved argument value with its provenance."""
+    """A resolved argument value with its provenance and optional metadata."""
 
     value: Any
     origins: frozenset[str]
     trusted: bool
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 def _validate_origins(raw: Any) -> frozenset[str]:
@@ -100,7 +101,9 @@ def from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value:
     result_origins = _validate_origins(result.origins)
     origins = result_origins.union(*(inp.origins for inp in inputs))
     trusted = bool(spec.output_trusted) and all(inp.trusted for inp in inputs)
-    return Value(value=result.value, origins=origins, trusted=trusted)
+    raw_meta = getattr(result, "meta", None)
+    meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    return Value(value=result.value, origins=origins, trusted=trusted, meta=meta)
 
 
 def source_label(v: Value) -> str:

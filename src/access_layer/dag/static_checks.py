@@ -1,20 +1,25 @@
 """Static checks on the model's DAG (addendum 6.7). Each failure has its own code.
 
 Purpose:
-    Validate DAG node IDs, call grammar, tool permissions, placeholder/output references,
-    literal bounds, argument and math/cond operand kinds, display-only websearch outputs,
-    condition pairing, branch merges, and wallet-to-web isolation before execution.
+    Validate DAG node IDs, call grammar, tool permissions, placeholder/attachment/output
+    references, literal bounds, argument and math/cond operand kinds, display-only
+    websearch/doc_search outputs, description strings, spender names, trusted
+    transferfrom sources, condition pairing, branch merges, and wallet-to-web isolation.
 
 Inputs / Outputs:
     - dict_map(dict_entries, default_origins=None) -> dict[str, DictEntry]
-    - check_dag(nodes, dict_entries, tools=None, max_nodes=40, known_spenders=None, enabled_tools=None) -> None
+    - check_dag(nodes, dict_entries, tools=None, max_nodes=40, known_spenders=None,
+                enabled_tools=None, attachments=None) -> None
 
 Failure codes (ModuleError with module="dag.static_checks"):
     - bad_dict, too_many_nodes, bad_id, duplicate_parent, bad_parent, grammar,
       type_mismatch, cond_operator, math_operator, unknown_tool, tool_disabled,
-      output_not_parent, unknown_placeholder, literal_position, literal_bound,
-      arg_count, arg_type, string_placeholder, bad_websearch_type, unknown_spender,
-      text_output_used, cond_pairing, branch_merge, wallet_to_web, wallet_data_in_query.
+      output_not_parent, unknown_placeholder, unknown_attachment, attachment_position,
+      literal_position, literal_bound, arg_count, arg_type, string_placeholder,
+      bad_websearch_type, bad_doc_search_type, bad_description, description_too_long,
+      untrusted_in_description, unknown_spender, bad_string_argument, untrusted_from,
+      text_output_used, cond_pairing, branch_merge, wallet_to_web,
+      wallet_data_in_query, doc_search_has_parents.
 """
 from __future__ import annotations
 
@@ -27,10 +32,22 @@ from .parser import COND_OPS, MATH_OPS, parse_call
 
 MOD = "dag.static_checks"
 COMPLEMENT = {">": "<=", "<=": ">", ">=": "<", "<": ">=", "==": "!=", "!=": "=="}
-STRING_TOOLS = {"websearch"}  # where a quoted string may hold placeholders
+STRING_TOOLS = {"websearch", "doc_search"}  # where a quoted string may hold placeholders
 WEBSEARCH_TYPES = frozenset({"address", "amount", "yes_no", "text"})
+DOC_SEARCH_TYPES = frozenset({"address", "amount", "amount_sum", "currency", "yes_no", "text"})
 WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
-YES_NO_OUTPUT_KINDS = frozenset({"output:ask_user", "output:websearch:yes_no"})
+DESCRIPTION_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
+MAX_DESCRIPTION = 80
+YES_NO_OUTPUT_KINDS = frozenset({"output:ask_user", "output:websearch:yes_no", "output:doc_search:yes_no"})
+WALLET_READ_TOOLS = frozenset({"get_bal", "allowance", "get_permit2_allowance"})
+SPENDER_STRING_TOOLS = frozenset({
+    "approve",
+    "permit",
+    "sign_permit2_permit",
+    "revoke_allowance",
+    "allowance",
+    "get_permit2_allowance",
+})
 _ID = re.compile(r"^n([1-9]\d*)$")
 _INNER_PH = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
 
@@ -113,12 +130,14 @@ def check_dag(
     max_nodes: int = 40,
     known_spenders: Optional[set[str]] = None,
     enabled_tools: Optional[set[str]] = None,
+    attachments: Optional[set[str]] = None,
 ) -> None:
     """Run all static safety checks on a DAG; raises ModuleError on the first failure."""
     tools = tools if tools is not None else default_tools()
     d = dict_map(dict_entries)
     spenders = known_spenders if known_spenders is not None else default_spenders()
     spenders_lower = {s.strip().lower() for s in spenders if isinstance(s, str) and s.strip()}
+    att_ids: set[str] = set(attachments) if attachments is not None else set()
 
     # 9. size limit (signing-node cap removed)
     if len(nodes) > max_nodes:
@@ -159,11 +178,22 @@ def check_dag(
             raise _err("tool_disabled", f"tool {pc.tool!r} is disabled", n.id, tool=pc.tool)
         parsed[n.id] = pc
 
-    # 3. placeholders exist, outputs from parents
+    # 3. placeholders exist, outputs from parents, attachment ids in doc_search[0] only
     for n in nodes:
-        for a in parsed[n.id].args:
+        pc = parsed[n.id]
+        for pos, a in enumerate(pc.args):
             for ptype, idx, raw in _refs(a):
-                if ptype == "output":
+                if ptype in ("doc", "paste"):
+                    if not (n.type == "tool" and pc.tool == "doc_search" and pos == 0 and a.kind == "placeholder"):
+                        raise _err(
+                            "attachment_position",
+                            f"attachment {raw} may only be the first argument of doc_search",
+                            n.id,
+                            arg=raw,
+                        )
+                    if raw not in att_ids:
+                        raise _err("unknown_attachment", f"{raw} not in attachments", n.id, arg=raw)
+                elif ptype == "output":
                     if f"n{idx}" not in n.parents:
                         raise _err("output_not_parent", f"{raw} is not from a parent", n.id, arg=raw)
                 elif raw not in d:
@@ -179,7 +209,7 @@ def check_dag(
                 if not literal_ok(a.raw):
                     raise _err("literal_bound", "literal outside bound (int 2..20, 'yes', 'no')", n.id, arg=a.raw)
 
-    # 4. accepted types per position (tools, websearch text isolation, math/cond operands)
+    # 4. accepted types per position (tools, text isolation, descriptions, spenders, math/cond)
     def kind_of(a: Arg) -> str:
         if a.kind == "placeholder":
             return a.ptype or ""
@@ -188,12 +218,16 @@ def check_dag(
             if src.type in ("math", "cond"):
                 return f"output:{src.type}"
             src_pc = parsed[src.id]
-            if src_pc.tool == "websearch" and len(src_pc.args) >= 2 and src_pc.args[1].kind == "string":
-                return f"output:websearch:{src_pc.args[1].raw}"
+            if src_pc.tool in ("websearch", "doc_search") and len(src_pc.args) >= 2 and src_pc.args[1].kind == "string":
+                return f"output:{src_pc.tool}:{src_pc.args[1].raw}"
             return f"output:{src_pc.tool}"
         return a.kind  # string | literal
 
-    text_websearch_ids: set[str] = set()
+    extract_type_rules = {
+        "websearch": (WEBSEARCH_TYPES, "bad_websearch_type"),
+        "doc_search": (DOC_SEARCH_TYPES, "bad_doc_search_type"),
+    }
+    text_output_ids: set[str] = set()
     for n in nodes:
         if n.type != "tool":
             continue
@@ -206,7 +240,8 @@ def check_dag(
                 f"{pc.tool} takes {req_count}..{len(spec.args)} args, got {len(pc.args)}",
                 n.id,
             )
-        if pc.tool == "websearch" and len(spec.args) >= 2:
+        if pc.tool in extract_type_rules and len(spec.args) >= 2:
+            valid_types, bad_code = extract_type_rules[pc.tool]
             type_arg = pc.args[1]
             type_spec = spec.args[1]
             type_kind = kind_of(type_arg)
@@ -220,32 +255,32 @@ def check_dag(
                     got=type_kind,
                     accepted=type_spec.accepted,
                 )
-            if type_arg.raw not in WEBSEARCH_TYPES:
+            if type_arg.raw not in valid_types:
                 raise _err(
-                    "bad_websearch_type",
-                    f"websearch type must be one of {sorted(WEBSEARCH_TYPES)}, got {type_arg.raw!r}",
+                    bad_code,
+                    f"{pc.tool} type must be one of {sorted(valid_types)}, got {type_arg.raw!r}",
                     n.id,
                     type=type_arg.raw,
                 )
             if type_arg.raw == "text":
-                text_websearch_ids.add(n.id)
+                text_output_ids.add(n.id)
 
-    if text_websearch_ids:
+    if text_output_ids:
         for n in nodes:
             for p in n.parents:
-                if p in text_websearch_ids:
+                if p in text_output_ids:
                     raise _err(
                         "text_output_used",
-                        f"display-only websearch node {p} cannot have children",
+                        f"display-only node {p} cannot have children",
                         n.id,
                         source=p,
                     )
             for a in parsed[n.id].args:
                 for ptype, idx, raw in _refs(a):
-                    if ptype == "output" and f"n{idx}" in text_websearch_ids:
+                    if ptype == "output" and f"n{idx}" in text_output_ids:
                         raise _err(
                             "text_output_used",
-                            f"display-only websearch output {raw} cannot be used",
+                            f"display-only output {raw} cannot be used",
                             n.id,
                             arg=raw,
                         )
@@ -268,12 +303,66 @@ def check_dag(
                     accepted=aspec.accepted,
                 )
             if k == "string":
-                if _INNER_PH.search(a.raw) and pc.tool not in STRING_TOOLS:
-                    raise _err("string_placeholder", "placeholders inside strings only in websearch", n.id, arg=a.raw)
-                if pc.tool in ("approve", "permit") and aspec.name == "spender":
+                if _INNER_PH.search(a.raw):
+                    allowed_pos = (
+                        (pc.tool == "websearch" and aspec.name in ("source", "description"))
+                        or (pc.tool == "doc_search" and aspec.name == "description")
+                    )
+                    if not allowed_pos:
+                        raise _err(
+                            "string_placeholder",
+                            "placeholders inside strings only in websearch or doc_search description",
+                            n.id,
+                            arg=a.raw,
+                        )
+                if pc.tool in ("doc_search", "websearch") and aspec.name == "description":
+                    desc = a.raw.strip()
+                    if not desc:
+                        raise _err("bad_description", "description must not be empty", n.id)
+                    if len(desc) > MAX_DESCRIPTION:
+                        raise _err(
+                            "description_too_long",
+                            f"description length {len(desc)} exceeds {MAX_DESCRIPTION}",
+                            n.id,
+                            length=len(desc),
+                        )
+                    for m in _INNER_PH.finditer(a.raw):
+                        ptype, ph_raw = m.group(1), m.group(0)
+                        if ptype == "output":
+                            continue  # checked in Check 7 (wallet_data_in_query)
+                        entry = d.get(ph_raw)
+                        if entry is None or ptype not in DESCRIPTION_PLACEHOLDERS or "user" not in entry.origins:
+                            raise _err(
+                                "untrusted_in_description",
+                                f"placeholder {ph_raw} in description must be a user-origin "
+                                f"{sorted(DESCRIPTION_PLACEHOLDERS)}",
+                                n.id,
+                                arg=ph_raw,
+                                ptype=ptype,
+                            )
+                if pc.tool in SPENDER_STRING_TOOLS and aspec.name == "spender":
                     norm_sp = a.raw.strip().lower()
-                    if not norm_sp or norm_sp not in spenders_lower:
+                    if pc.tool == "allowance" and norm_sp == "me":
+                        pass
+                    elif not norm_sp or norm_sp not in spenders_lower:
                         raise _err("unknown_spender", f"unknown spender {a.raw!r}", n.id, spender=a.raw)
+                if aspec.name in ("owner", "to"):
+                    if a.raw.strip().lower() != "me":
+                        raise _err(
+                            "bad_string_argument",
+                            f"{pc.tool}.{aspec.name} only accepts 'me' as a string, got {a.raw!r}",
+                            n.id,
+                            arg=a.raw,
+                        )
+            if pc.tool == "transferfrom" and aspec.name == "from" and k == "crypto_address":
+                if not d[a.raw].trusted:
+                    raise _err(
+                        "untrusted_from",
+                        f"transferfrom.from {a.raw} must have trusted origins (user or address_book)",
+                        n.id,
+                        arg=a.raw,
+                        origins=sorted(d[a.raw].origins),
+                    )
 
     if any(n.type in ("math", "cond") for n in nodes):
         math_spec = tools.get("math").spec
@@ -370,13 +459,22 @@ def check_dag(
             if a in anc[n.id] and b in anc[n.id]:
                 raise _err("branch_merge", f"node descends from both {a} and {b}", n.id, pair=[a, b])
 
-    # 7. no path get_bal -> websearch, and websearch source placeholder hygiene
+    # 7. no path wallet-read -> websearch, query/description output isolation, and parentless doc_search
     for n in nodes:
-        if n.type == "tool" and parsed[n.id].tool == "websearch":
+        if n.type != "tool":
+            continue
+        pc = parsed[n.id]
+        if pc.tool == "websearch":
             for a in anc[n.id]:
-                if by_id[a].type == "tool" and parsed[a].tool == "get_bal":
-                    raise _err("wallet_to_web", "websearch downstream of get_bal", n.id, source=a)
-            src_arg = parsed[n.id].args[0]
+                if by_id[a].type == "tool" and parsed[a].tool in WALLET_READ_TOOLS:
+                    raise _err(
+                        "wallet_to_web",
+                        f"websearch downstream of {parsed[a].tool}",
+                        n.id,
+                        source=a,
+                        source_tool=parsed[a].tool,
+                    )
+            src_arg = pc.args[0]
             if src_arg.kind == "string":
                 for m in _INNER_PH.finditer(src_arg.raw):
                     ptype = m.group(1)
@@ -395,4 +493,32 @@ def check_dag(
                     n.id,
                     arg=src_arg.raw,
                     ptype=src_arg.ptype,
+                )
+            if len(pc.args) >= 3 and pc.args[2].kind == "string":
+                for m in _INNER_PH.finditer(pc.args[2].raw):
+                    if m.group(1) == "output":
+                        raise _err(
+                            "wallet_data_in_query",
+                            f"output {m.group(0)} not allowed in websearch description",
+                            n.id,
+                            arg=m.group(0),
+                            ptype="output",
+                        )
+        elif pc.tool == "doc_search":
+            for a in pc.args:
+                for ptype, _idx, raw in _refs(a):
+                    if ptype == "output":
+                        raise _err(
+                            "wallet_data_in_query",
+                            f"output {raw} not allowed in doc_search",
+                            n.id,
+                            arg=raw,
+                            ptype="output",
+                        )
+            if n.parents:
+                raise _err(
+                    "doc_search_has_parents",
+                    f"doc_search node {n.id} must have no parents",
+                    n.id,
+                    parents=list(n.parents),
                 )

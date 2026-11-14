@@ -1,9 +1,9 @@
-Reflects the code as of the FIX2 round (14 Nov 2026)
+Reflects the code as of the WP7 round (14 Nov 2026)
 
 # Module Documentation: `dag` (`src/access_layer/dag`)
 
 ## 1. Purpose
-`access_layer.dag` parses YAML tool-call DAGs, enforces static safety and dataflow checks before execution, resolves `check_registry` contacts in a pre-flight pass, and schedules and executes nodes deterministically. During execution it enforces `enabled_tools` on every node, propagates provenance via `policy.trust.Value`, inserts exact-amount ERC-20 `approve` steps when swap allowance is insufficient, enforces spending caps and balance pre-checks, attaches deterministic approval summaries (`display["summary"]`) to every `SignRequest`, and cancels the entire run on any failure or denial.
+`access_layer.dag` parses YAML tool-call DAGs, enforces static safety and dataflow checks (including attachment IDs, `doc_search` isolation, description strings, spender names, and `transferfrom.from` trust) before execution, resolves `check_registry` contacts in a pre-flight pass, and schedules and executes nodes deterministically. During execution it enforces `enabled_tools` on every node, resolves `<doc_i>`/`<paste_i>` attachment IDs, propagates provenance via `policy.trust.Value`, inserts exact-amount ERC-20 `approve` steps when swap allowance is insufficient, enforces spending caps and balance pre-checks, attaches deterministic approval summaries (`display["summary"]`) to every `SignRequest`, and cancels the entire run on any failure or denial.
 
 ## 2. Files
 - `src/access_layer/dag/__init__.py`: Re-exports `Arg`, `DictEntry`, `Node`, `ParsedCall`, `parse_call`, `parse_dag`, `check_dag`, `preflight`, `Scheduler`, `RunReport`, and `run_dag`.
@@ -42,7 +42,7 @@ Reflects the code as of the FIX2 round (14 Nov 2026)
   - Normalizes `None` to `{}`, a `dict` of `DictEntry` or raw values into `placeholder -> DictEntry` (using `default_origins` or `{"user"}` for raw values), or an iterable of `DictEntry`.
   - Raises `ModuleError("dag.static_checks", "bad_dict")`: `dict_entries` is not a `dict` or iterable of `DictEntry`.
 - `literal_ok(raw: str) -> bool`: returns `True` iff `raw in ("yes", "no")` or (`raw.isdigit()` and `2 <= int(raw) <= 20`).
-- `check_dag(nodes: list[Node], dict_entries: Any, tools: Any = None, max_nodes: int = 40, known_spenders: Optional[set[str]] = None, enabled_tools: Optional[set[str]] = None) -> None`
+- `check_dag(nodes: list[Node], dict_entries: Any, tools: Any = None, max_nodes: int = 40, known_spenders: Optional[set[str]] = None, enabled_tools: Optional[set[str]] = None, attachments: Optional[set[str]] = None) -> None`
   - Raises `ModuleError` with `module="dag.static_checks"` and code:
     - `"bad_dict"`: invalid `dict_entries` container.
     - `"too_many_nodes"`: `len(nodes) > max_nodes` (Check 9).
@@ -55,20 +55,29 @@ Reflects the code as of the FIX2 round (14 Nov 2026)
     - `"math_operator"`: `n.type == "math"` and `pc.op` is not `None` and not in `{"+", "-", "*", "/"}` (Check 2).
     - `"unknown_tool"`: tool name (or `"math"` for `math`/`cond` nodes) is not registered in `tools`, or `math` tool spec has no `args` (Check 2 / Check 4).
     - `"tool_disabled"`: `enabled_tools is not None` and `pc.tool not in enabled_tools` (checked for `tool`, `math`, and `cond` nodes in Check 2).
+    - `"attachment_position"`: `<doc_i>` or `<paste_i>` appears anywhere other than the bare first argument of `doc_search` (including inside a string, in another tool, or in `math`) (Check 3).
+    - `"unknown_attachment"`: `<doc_i>` or `<paste_i>` as first argument of `doc_search` is not in `attachments` (default empty when `None`; never looked up in `dict_entries`) (Check 3).
     - `"output_not_parent"`: `<output_k>` (top-level or inside a string) references `nk` not in `n.parents` (Check 3).
-    - `"unknown_placeholder"`: `<ptype_i>` (top-level or inside a string) is not a key in `dict_entries` (Check 3).
+    - `"unknown_placeholder"`: `<ptype_i>` (top-level or inside a string, other than `doc`/`paste`) is not a key in `dict_entries` (Check 3).
     - `"literal_position"`: bare literal appears in a call where `pc.tool != "math"` (Check 8).
     - `"literal_bound"`: literal in `math` fails `literal_ok` (Check 8).
     - `"arg_count"`: tool call argument count is outside `req_count .. len(spec.args)` where `req_count = sum(1 for a in spec.args if not a.optional)` (Check 4).
-    - `"arg_type"`: argument kind is not in `spec.args[pos].accepted`, or `math`/`cond` operand kind is not in `math.spec.args[0].accepted`, or `yes`/`no` value is used in arithmetic/identity/ordering, or `==`/`!=` mixes numeric and `yes`/`no` operands or compares two `yes`/`no` outputs or two `'yes'`/`'no'` literals (Check 4).
+    - `"arg_type"`: argument kind is not in `spec.args[pos].accepted`, or `math`/`cond` operand kind is not in `math.spec.args[0].accepted`, or `yes`/`no` value is used in arithmetic/identity/ordering, or `==`/`!=` mixes numeric and `yes`/`no` operands or compares two `yes`/`no` outputs or two `'yes'`/`'no'` literals (Check 4). `doc_search` outputs map to `output:doc_search:<type>`, and `output:doc_search:yes_no` is included in `YES_NO_OUTPUT_KINDS`.
     - `"bad_websearch_type"`: second argument of `websearch` is not one of `{"address", "amount", "yes_no", "text"}` (Check 4).
-    - `"text_output_used"`: a `websearch` node with `type == "text"` is listed in another node's `parents` or referenced via `<output_k>` (Check 4).
-    - `"string_placeholder"`: a quoted string contains `<ptype_i>` in a tool not in `STRING_TOOLS` (`{"websearch"}`) (Check 4).
-    - `"unknown_spender"`: a quoted string passed as `spender` to `approve` or `permit` is not in `known_spenders` (case-insensitive; defaults to `tools.base.DEFAULT_SPENDERS` keys) (Check 4).
+    - `"bad_doc_search_type"`: second argument of `doc_search` is not one of `{"address", "amount", "amount_sum", "currency", "yes_no", "text"}` (Check 4).
+    - `"text_output_used"`: a `websearch` or `doc_search` node with `type == "text"` is listed in another node's `parents` or referenced via `<output_k>` (Check 4).
+    - `"string_placeholder"`: a quoted string contains `<ptype_i>` outside `websearch` (`source`/`description`) or `doc_search` (`description` only) (Check 4).
+    - `"bad_description"`: `description` argument of `doc_search` or optional third argument of `websearch` is empty/whitespace after stripping (Check 4).
+    - `"description_too_long"`: `description` argument of `doc_search` or `websearch` exceeds 80 characters after stripping (Check 4).
+    - `"untrusted_in_description"`: a placeholder inside a `doc_search` or `websearch` `description` is not a Dict entry of type `{"name", "number", "url", "currency"}` whose origins include `"user"` (Check 4).
+    - `"unknown_spender"`: a quoted string passed as `spender` to `approve`, `permit`, `sign_permit2_permit`, `revoke_allowance`, `allowance` (unless `'me'` case-insensitively), or `get_permit2_allowance` is not in `known_spenders` (case-insensitive; defaults to `tools.base.DEFAULT_SPENDERS` keys) (Check 4).
+    - `"bad_string_argument"`: a quoted string in an `owner` or `to` position is not `'me'` (case-insensitive) (Check 4).
+    - `"untrusted_from"`: `transferfrom.from` is a `<crypto_address_i>` placeholder whose Dict entry is not trusted (origins lack `"user"` and `"address_book"`) (Check 4).
     - `"cond_pairing"`: a `cond` node does not have exactly one complementary partner sharing the same sorted `parents` and operands (Check 5).
     - `"branch_merge"`: a node descends from both members of a complementary `cond` pair (Check 6).
-    - `"wallet_to_web"`: a `websearch` node has an ancestor `get_bal` node (Check 7).
-    - `"wallet_data_in_query"`: a `websearch` node's `source` argument contains `<output_k>` or a placeholder whose type is not in `{"name", "number", "url", "currency"}` (Check 7; note that Check 3 and Check 4 run earlier and can raise `output_not_parent`, `unknown_placeholder`, or `arg_type` first).
+    - `"wallet_to_web"`: a `websearch` node has an ancestor `get_bal`, `allowance`, or `get_permit2_allowance` node (Check 7).
+    - `"wallet_data_in_query"`: a `websearch` `source` contains `<output_k>` or a placeholder whose type is not in `{"name", "number", "url", "currency"}`, a `websearch` `description` contains `<output_k>`, or any argument of a `doc_search` node contains `<output_k>` (Check 7).
+    - `"doc_search_has_parents"`: a `doc_search` node has non-empty `parents` (Check 7).
 
 ### `scheduler.py`
 - `Scheduler(nodes: list[Node])`
@@ -128,23 +137,25 @@ Reflects the code as of the FIX2 round (14 Nov 2026)
   - `auto_approved`: `list[step_id]` of signing steps that passed `AutoApprover.eligible`.
 
 ## 5. Behaviour Rules
-1. `parse_call` accepts omitted trailing optional arguments and tokenizes `<number_i>` and `<url_i>` placeholders generically alongside `<name_i>`, `<crypto_address_i>`, `<amount_i>`, `<currency_i>`, and `<ens_i>`.
-2. `check_dag` enforces `req_count <= len(pc.args) <= len(spec.args)` for every `tool` node based on `ArgSpec.optional`.
-3. `check_dag` assigns output kind `f"output:websearch:{type_arg}"` to `websearch` nodes and rejects any `websearch` node whose second argument is not `"address"`, `"amount"`, `"yes_no"`, or `"text"` with `bad_websearch_type`.
-4. `check_dag` rejects any node that lists a `websearch(..., "text")` node in `parents` or references its `<output_k>` with `text_output_used`.
-5. `check_dag` validates every `math` and `cond` operand against `math.spec.args[0].accepted`, forbids `yes`/`no` operands in arithmetic (`+ - * /`), single-operand `math`, and ordering comparisons (`> >= < <=`), and allows `==`/`!=` only between two numeric operands or between one `yes`/`no` tool output and one `'yes'`/`'no'` literal.
-6. `check_dag` checks quoted string `spender` arguments on `approve` and `permit` case-insensitively against `known_spenders` (defaulting to `DEFAULT_SPENDERS`), raising `unknown_spender` if absent.
-7. `check_dag` rejects any `websearch` node with an ancestor `get_bal` node (`wallet_to_web`) or whose `source` string embeds `<output_k>` or a placeholder outside `{"name", "number", "url", "currency"}` (`wallet_data_in_query`).
-8. `check_dag` enforces `len(nodes) <= max_nodes` (default `40`) with no cap on the number of signing nodes, and raises `tool_disabled` if `enabled_tools is not None` and `pc.tool not in enabled_tools`.
-9. `Scheduler.finish(node_id, "cancel")` sets `cancelled = True`, makes `ready()` return `[]`, and leaves all unfinished nodes in `strays()`.
-10. `preflight` enforces `"check_registry" in ctx.policy.enabled_tools` when `enabled_tools is not None` (`tool_disabled`), resolves every `check_registry` node before execution using case-insensitive prefix matching on `ctx.address_book` (calling `choose(name, candidates)` when 0 or >1 entries match), and `run_dag` marks those nodes `"ok"` in `Scheduler` without running them again.
-11. `run_dag` always selects ready non-signing nodes before ready signing nodes, breaking ties by ascending `node_num`, and enforces `pc.tool in ctx.policy.enabled_tools` (when `enabled_tools is not None`) before executing each node even when `check=False`.
-12. For each signing node, `run_dag` runs: (a) `tool.run`, (b) for `swap`/`swap_and_send`, `approval_needed(ctx, result)` and if needed runs `approve` as step `"<node_id>.approve"` through steps c-g first, (c) checks `submit is not None` (`no_submit_configured` if `None`), then `spend_of` and `CapLedger.check`, (d) `get_bal` balance pre-check for `send`/`swap`/`swap_and_send` (`insufficient_balance` if `balance < spend_amt`), (e) `summarize` stored in `RunReport.summaries` and copied onto `step_sr_copy.display["summary"]` with `"auto_approved": bool(is_auto)`, (f) `AutoApprover.eligible` or `approve(node, summary, step_sr_copy)`, and (g) `submit(step_id, step_sr_copy)`, `verify_mined(ctx.rpc, receipt.get("hash"), step_sr_copy, ctx.account or "")` (when `kind == "transaction"`, `verify_receipt=True`, and `ctx.rpc is not None`), `CapLedger.commit`, and `AutoApprover.commit` (if auto-approved).
-13. Any failed node, disabled tool, missing `submit` callback, `request_mismatch`, cap violation, insufficient balance, denied approval (`approve` returning `False` or `submit` returning `status == "rejected"`), failed submit (`"reverted"`, `"error"`, or any other `status != "success"` -> `tx_failed`), or failed `verify_mined` check cancels the entire remaining run (`cancelled = True`, `cancel_reason = err.code`, with `"denied"` status and `cancel_reason = "denied"` on denial/rejection and no `CapLedger`/`AutoApprover` commit) and marks all remaining unfinished nodes `"stray"`.
-14. **Code vs. Spec notes**:
+1. `parse_call` accepts omitted trailing optional arguments and tokenizes `<number_i>`, `<url_i>`, `<doc_i>`, and `<paste_i>` placeholders generically alongside `<name_i>`, `<crypto_address_i>`, `<amount_i>`, `<currency_i>`, and `<ens_i>`. Single- and double-quoted strings parse identically as `kind="string"` in tool calls and `kind="literal"` inside `math(...)`.
+2. `check_dag` enforces `req_count <= len(pc.args) <= len(spec.args)` for every `tool` node based on `ArgSpec.optional`, and checks `<doc_i>`/`<paste_i>` placeholders strictly against `attachments` (only valid as bare `doc_search` arg 0; `unknown_attachment` / `attachment_position`).
+3. `check_dag` assigns output kind `f"output:{tool}:{type_arg}"` to `websearch` and `doc_search` nodes, validates their `type` against `{address, amount, yes_no, text}` (`bad_websearch_type`) and `{address, amount, amount_sum, currency, yes_no, text}` (`bad_doc_search_type`), and requires `doc_search` nodes to have no parents (`doc_search_has_parents`) and no `<output_k>` in any argument (`wallet_data_in_query`).
+4. `check_dag` rejects any node that lists a `websearch(..., "text")` or `doc_search(..., "text", ...)` node in `parents` or references its `<output_k>` with `text_output_used`.
+5. `check_dag` validates `description` strings (3rd arg of `doc_search` and optional 3rd arg of `websearch`) as non-empty (`bad_description`), `<= 80` chars (`description_too_long`), and containing only user-origin `name`, `number`, `url`, or `currency` placeholders (`untrusted_in_description`).
+6. `check_dag` validates every `math` and `cond` operand against `math.spec.args[0].accepted` (including `output:doc_search:amount`, `output:doc_search:amount_sum`, `output:doc_search:yes_no`, `output:allowance`, and `output:get_permit2_allowance`), forbids `yes`/`no` operands in arithmetic (`+ - * /`), single-operand `math`, and ordering comparisons (`> >= < <=`), and allows `==`/`!=` only between two numeric operands or between one `yes`/`no` tool output and one `'yes'`/`'no'` literal.
+7. `check_dag` checks quoted string `spender` arguments on `approve`, `permit`, `sign_permit2_permit`, `revoke_allowance`, `allowance` (also accepting `'me'`), and `get_permit2_allowance` case-insensitively against `known_spenders` (defaulting to `DEFAULT_SPENDERS`), raising `unknown_spender` if absent; rejects non-`'me'` quoted strings in `owner`/`to` (`bad_string_argument`); and requires `transferfrom.from` `<crypto_address_i>` placeholders to have trusted Dict entries (`untrusted_from`).
+8. `check_dag` rejects any `websearch` node with an ancestor `get_bal`, `allowance`, or `get_permit2_allowance` node (`wallet_to_web`), or whose `source` embeds `<output_k>` or a placeholder outside `{"name", "number", "url", "currency"}` (or `description` embeds `<output_k>`) (`wallet_data_in_query`).
+9. `check_dag` enforces `len(nodes) <= max_nodes` (default `40`) with no cap on the number of signing nodes, and raises `tool_disabled` if `enabled_tools is not None` and `pc.tool not in enabled_tools`.
+10. `Scheduler.finish(node_id, "cancel")` sets `cancelled = True`, makes `ready()` return `[]`, and leaves all unfinished nodes in `strays()`.
+11. `preflight` enforces `"check_registry" in ctx.policy.enabled_tools` when `enabled_tools is not None` (`tool_disabled`), resolves every `check_registry` node before execution using case-insensitive prefix matching on `ctx.address_book` (calling `choose(name, candidates)` when 0 or >1 entries match), and `run_dag` marks those nodes `"ok"` in `Scheduler` without running them again.
+12. `run_dag` passes `attachments=set(ctx.attachments)` to `check_dag`, resolves `<doc_i>`/`<paste_i>` to the id string itself with `origins={"doc"}` or `{"paste"}` and `trusted=False`, always selects ready non-signing nodes before ready signing nodes (tie-breaking by ascending `node_num`), and enforces `pc.tool in ctx.policy.enabled_tools` before executing each node even when `check=False`.
+13. For each signing node, `run_dag` runs: (a) `tool.run`, (b) for `swap`/`swap_and_send`, `approval_needed(ctx, result)` and if needed runs `approve` as step `"<node_id>.approve"` through steps c-g first, (c) checks `submit is not None` (`no_submit_configured` if `None`), then `spend_of` and `CapLedger.check`, (d) `get_bal` balance pre-check for `send`/`swap`/`swap_and_send` only (`insufficient_balance` if `balance < spend_amt`; skipped for `transferfrom` and allowance/permit tools), (e) `summarize` stored in `RunReport.summaries` and copied onto `step_sr_copy.display["summary"]` with `"auto_approved": bool(is_auto)`, (f) `AutoApprover.eligible` or `approve(node, summary, step_sr_copy)`, and (g) `submit(step_id, step_sr_copy)`, `verify_mined(ctx.rpc, receipt.get("hash"), step_sr_copy, ctx.account or "")` (when `kind == "transaction"`, `verify_receipt=True`, and `ctx.rpc is not None`; skipped for `typed_data` requests like `permit` and `sign_permit2_permit`), `CapLedger.commit`, and `AutoApprover.commit` (if auto-approved).
+14. Any failed node, disabled tool, missing `submit` callback, `request_mismatch`, cap violation, insufficient balance, denied approval (`approve` returning `False` or `submit` returning `status == "rejected"`), failed submit (`"reverted"`, `"error"`, or any other `status != "success"` -> `tx_failed`), or failed `verify_mined` check cancels the entire remaining run (`cancelled = True`, `cancel_reason = err.code`, with `"denied"` status and `cancel_reason = "denied"` on denial/rejection and no `CapLedger`/`AutoApprover` commit) and marks all remaining unfinished nodes `"stray"`.
+15. **Code vs. Spec notes**:
     - For `<node_id>.approve`, `run_dag` copies provenance only from `arg_values["from"]` and `arg_values["amount"]` and sets `"spender": from_literal(needed["spender"])`, rather than combining all swap arguments' trust.
     - Because `preflight` uses `from_tool_result` on `check_registry(<name_i>)`, the resulting `Value` has `origins=frozenset({"address_book", "user"})`, which fails `AutoApprover.eligible` Rule 2 (`origins == frozenset({"address_book"})`).
     - Step 4b executes `<node_id>.approve` through `_run_signing_step` before `<node_id>` runs its own `CapLedger.check` and `_balance_check`, and both steps charge `CapLedger`.
+    - `from_tool_result` drops `ToolResult.meta`, `policy.trust.Value` is a frozen 3-field dataclass, and `policy.summaries.summarize` has no hook for `amount_sum` `meta["items"]`, so `meta["items"]` cannot reach the approval summary without changes in `policy/` (see `docs/surfaced/WP7.md`).
 
 ## 6. Dependencies
 - **Depends on**:
@@ -157,6 +168,7 @@ Reflects the code as of the FIX2 round (14 Nov 2026)
 
 ## 7. Configuration Read
 - `ctx.run_id`: required non-empty string in `run_dag` (`missing_run_id` if empty).
+- `ctx.attachments`: `dict[str, str]` whose keys (`set(ctx.attachments)`) are passed as `attachments` to `check_dag`.
 - `ctx.address_book`: `dict[str, str]` read by `preflight` and `check_registry`.
 - `ctx.spenders`: `dict[str, str]` merged with `DEFAULT_SPENDERS` in `run_dag` when calling `check_dag(..., known_spenders=...)`.
 - `ctx.policy.enabled_tools`: `Optional[set[str]]` enforced in `check_dag` (when `check=True`), in `preflight` (for `check_registry`), and in `run_dag` (for every node and before auto-inserted `approve`, even when `check=False`).
@@ -195,5 +207,5 @@ Reflects the code as of the FIX2 round (14 Nov 2026)
   - [Finding #10 (remaining `<node_id>.approve` sub-point)](../review/dag.md): A failure/denial of `<node_id>.approve` still leaves `<node_id>` in `RunReport.order` and marks both `<node_id>.approve` and `<node_id>` as `"failed"`/`"denied"`.
 
 ## 9. How to Test It Alone
-- **Unit tests (`tests/test_dag.py`)**: Uses `make_tools()` (an in-memory `Registry` of `Fake` read tools plus sign tools that delegate to `access_layer.tools.TOOLS` backed by a `FakeRpc` answering `getAmountsOut` and `nonces`) and `FakeRpc` to test `parse_call`, `parse_dag`, `check_dag`, `Scheduler`, `preflight`, and `run_dag` without network, chain, model, or wallet.
-- **Integration tests (`tests/test_integration.py`)**: Uses the real `TOOLS` registry with a stateful `FakeRpc` (`_make_sim_env`) and a fake `submit` callback (`_make_submit`) to test `IF_ELSE`, the 25-node `docs/specs/reference_dag.yaml` across all four paths, and `websearch` + `ask_user` + `permit` + `swap_and_send`.
+- **Unit tests (`tests/test_dag.py`)**: Uses `make_tools()` (an in-memory `Registry` of `Fake` read tools plus sign tools that delegate to `access_layer.tools.TOOLS` backed by a `FakeRpc`), `access_layer.tools.TOOLS` (for WP7 static checks and attachment tests), and `FakeRpc` to test `parse_call`, `parse_dag`, `check_dag`, `Scheduler`, `preflight`, and `run_dag` without network, chain, model, or wallet. Executor tests for the four WP6B sign tools (`transferfrom`, `revoke_allowance`, `approve_permit2`, `sign_permit2_permit`) monkeypatch `spend_of`, `summarize`, and `verify_mined` pending WP8.
+- **Integration tests (`tests/test_integration.py`)**: Uses the real `TOOLS` registry with a stateful `FakeRpc` (`_make_sim_env`) and a fake `submit` callback (`_make_submit`) to test `IF_ELSE`, the 25-node `docs/specs/reference_dag.yaml` across all four paths, `websearch` + `ask_user` + `permit` + `swap_and_send`, and WP7 end-to-end `doc_search` (invoice example, `amount_sum`, `yes_no` cond) and `allowance('me', ...)` flows.

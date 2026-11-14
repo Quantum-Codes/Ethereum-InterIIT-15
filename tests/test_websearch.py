@@ -9,8 +9,9 @@ import urllib.request
 
 import pytest
 
-from access_layer.core import ModuleError, ToolContext
+from access_layer.core import ModuleError, Token, TokenList, ToolContext
 from access_layer.tools import TOOLS
+from access_layer.tools.websearch import strip_tags as websearch_strip_tags
 from access_layer.webfetch import (
     SEARCH_PROVIDERS,
     DuckDuckGoHtmlProvider,
@@ -683,3 +684,138 @@ def test_search_provider_registry_and_saved_sample_response():
     with pytest.raises(ModuleError) as e:
         provider.search("   ")
     assert e.value.module == "webfetch.search" and e.value.code == "bad_query"
+
+
+# ---- WP6A: websearch optional description + validate_answer currency & amount_sum ----
+
+def test_websearch_optional_description_url_and_search():
+    t = TOOLS.get("websearch")
+    seen: list[tuple[str, str, str]] = []
+
+    def fake_extract(text: str, qtype: str, question: str) -> str:
+        seen.append((text, qtype, question))
+        return ADDR if qtype == "address" else "yes"
+
+    # With description on URL
+    res_url = t.run(
+        {
+            "source": "https://docs.uniswap.org/contracts",
+            "type": "address",
+            "description": "  Uniswap V2 router address  ",
+        },
+        _ctx(fetch_url=lambda u: f"Router: {ADDR}", extract=fake_extract),
+    )
+    assert seen[-1] == (f"Router: {ADDR}", "address", "Uniswap V2 router address")
+    assert res_url.value == ADDR
+    assert res_url.meta == {
+        "source": "https://docs.uniswap.org/contracts",
+        "type": "address",
+        "kind": "url",
+        "description": "Uniswap V2 router address",
+    }
+
+    # With description on search
+    res_q = t.run(
+        {
+            "source": "Uniswap V2 status",
+            "type": "yes_no",
+            "description": "Is V2 deprecated?",
+        },
+        _ctx(search=lambda q: "Uniswap V2 status ok", extract=fake_extract),
+    )
+    assert seen[-1] == ("Uniswap V2 status ok", "yes_no", "Is V2 deprecated?")
+    assert res_q.value == "yes"
+    assert res_q.meta == {
+        "source": "Uniswap V2 status",
+        "type": "yes_no",
+        "kind": "search",
+        "description": "Is V2 deprecated?",
+    }
+
+    # Absent description keeps existing behaviour and meta shape
+    res_no_desc = t.run(
+        {"source": "https://docs.uniswap.org/contracts", "type": "address"},
+        _ctx(fetch_url=lambda u: f"Router: {ADDR}", extract=fake_extract),
+    )
+    assert seen[-1][2] == ""
+    assert "description" not in res_no_desc.meta
+
+
+def test_websearch_description_validation_and_unchanged_types():
+    t = TOOLS.get("websearch")
+    called = False
+
+    def fail_if_called(_x: str) -> str:
+        nonlocal called
+        called = True
+        return "ok"
+
+    ctx = _ctx(fetch_url=fail_if_called, search=fail_if_called, extract=lambda a, b, c: "ok")
+
+    for bad_desc in ("", "   ", 123, None):
+        with pytest.raises(ModuleError) as e:
+            t.run({"source": "https://example.com", "type": "text", "description": bad_desc}, ctx)
+        assert e.value.module == "tool.websearch" and e.value.code == "bad_description"
+
+    with pytest.raises(ModuleError) as e_long:
+        t.run({"source": "eth gas", "type": "text", "description": "x" * 81}, ctx)
+    assert e_long.value.module == "tool.websearch" and e_long.value.code == "description_too_long"
+
+    with pytest.raises(ModuleError) as e_addr:
+        t.run({"source": "https://example.com", "type": "text", "description": f"owner of {ADDR}"}, ctx)
+    assert e_addr.value.module == "tool.websearch" and e_addr.value.code == "wallet_data_in_question"
+    assert called is False
+
+    # websearch type set stays {address, amount, yes_no, text}
+    for unsupported in ("currency", "amount_sum"):
+        with pytest.raises(ModuleError) as e_type:
+            t.run({"source": "https://example.com", "type": unsupported}, ctx)
+        assert e_type.value.module == "tool.websearch" and e_type.value.code == "bad_type"
+
+    assert websearch_strip_tags("<web><doc>ok</doc></web>") == "ok"
+
+
+def test_validate_currency_pass_and_fail():
+    assert validate_answer(" usdc ", "currency", "Send 10 usdc today.") == "USDC"
+    assert validate_answer("eth", "currency", "Pay in ETH!") == "ETH"
+
+    custom = TokenList([Token(symbol="stETH", chain_id=1, address="0x" + "11" * 20, decimals=18)])
+    assert validate_answer("steth", "currency", "Stake STETH now", tokens=custom) == "stETH"
+
+    with pytest.raises(ModuleError) as e_unk:
+        validate_answer("DOGE", "currency", "Buy DOGE")
+    assert e_unk.value.module == "webfetch.validate" and e_unk.value.code == "bad_answer"
+
+    for text in ("USDCx token", "xUSDC token", "100USDC", "USDC2", "Ethereum"):
+        sym = "ETH" if text == "Ethereum" else "USDC"
+        with pytest.raises(ModuleError) as e_word:
+            validate_answer(sym, "currency", text)
+        assert e_word.value.module == "webfetch.validate" and e_word.value.code == "not_in_page"
+
+
+def test_validate_amount_sum_pass_and_fail():
+    out = validate_answer("0.1\n\n0.2\n0.1\n", "amount_sum", "Items: 0.1, 0.2, 0.1 USDC.")
+    assert out == {"total": Decimal("0.4"), "items": [Decimal("0.1"), Decimal("0.2"), Decimal("0.1")]}
+
+    exact = validate_answer("0.1\n0.2", "amount_sum", "0.1 and 0.2")
+    assert exact["total"] == Decimal("0.3")
+
+    # 50 lines pass; 0 and 51 lines fail with bad_answer
+    fifty = "\n".join(["1"] * 50)
+    page_fifty = " ".join(["1"] * 50)
+    assert validate_answer(fifty, "amount_sum", page_fifty)["total"] == Decimal("50")
+
+    for bad_count in ("", "  \n ", "\n".join(["1"] * 51)):
+        with pytest.raises(ModuleError) as e_cnt:
+            validate_answer(bad_count, "amount_sum", page_fifty + " 1")
+        assert e_cnt.value.module == "webfetch.validate" and e_cnt.value.code == "bad_answer"
+
+    # Insufficient occurrences or inside longer number -> not_in_page
+    with pytest.raises(ModuleError) as e_rep:
+        validate_answer("50\n50", "amount_sum", "Total 50 USDC")
+    assert e_rep.value.module == "webfetch.validate" and e_rep.value.code == "not_in_page"
+
+    for page in ("150 USDC", "50.5 USDC"):
+        with pytest.raises(ModuleError) as e_sub:
+            validate_answer("50", "amount_sum", page)
+        assert e_sub.value.module == "webfetch.validate" and e_sub.value.code == "not_in_page"

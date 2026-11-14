@@ -1,10 +1,12 @@
 """Sign tools only BUILD unsigned requests. No keys anywhere: account is Anvil test account #0 address only."""
 from decimal import Decimal
+import time
 
 import pytest
 
 from access_layer.core import FakeRpc, ModuleError, PolicyConfig, ToolContext
 from access_layer.tools import TOOLS
+from access_layer.tools.base import PERMIT2, UNISWAP_V2_ROUTER
 
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
@@ -241,27 +243,77 @@ def test_sign_tools_leave_origins_empty():
     assert TOOLS.get("permit").run({"token": "USDC", "spender": "aave", "amount": 10}, c).origins == set()
 
 
+def test_approve_uniswap_maps_to_v2_router_and_allows_raw_for_executor():
+    r = TOOLS.get("approve").run({"token": "USDC", "spender": "uniswap", "amount": 50}, ctx())
+    assert r.sign_request.tx["data"] == "0x095ea7b3" + a(UNISWAP_V2_ROUTER) + w(50 * 10**6)
+    assert r.sign_request.display["spender"] == UNISWAP_V2_ROUTER
+    assert r.sign_request.display["spender"] != PERMIT2
+
+    # Executor's auto-inserted approval passes the raw router address directly
+    r_raw = TOOLS.get("approve").run({"token": "USDC", "spender": ROUTER, "amount": 50}, ctx())
+    assert r_raw.sign_request.display["spender"] == ROUTER
+    assert r_raw.sign_request.display["spender_label"] == ROUTER
+
+
+def test_permit_uses_30min_default_deadline_and_swap_keeps_10min():
+    before = int(time.time())
+    p = TOOLS.get("permit").run(
+        {"token": "USDC", "spender": "aave", "amount": 10},
+        ctx(config={}),
+    )
+    s = TOOLS.get("swap").run(
+        {"from": "USDC", "to": "ETH", "amount": 100},
+        ctx(config={}),
+    )
+    after = int(time.time())
+    p_dl = p.sign_request.display["deadline"]
+    s_dl = s.sign_request.display["deadline"]
+    assert before + 1800 <= p_dl <= after + 1800
+    assert before + 600 <= s_dl <= after + 600
+
+
 def test_sign_tools_accepted_kinds_and_optional_slippage():
     send_args = {a.name: a for a in TOOLS.get("send").spec.args}
     assert "output:websearch:address" in send_args["to"].accepted
+    assert "output:doc_search:address" in send_args["to"].accepted
     assert "output:websearch:amount" in send_args["amount"].accepted
+    assert "output:doc_search:amount" in send_args["amount"].accepted
+    assert "output:doc_search:amount_sum" in send_args["amount"].accepted
+    assert "output:doc_search:currency" in send_args["token"].accepted
 
     swap_args = TOOLS.get("swap").spec.args
     assert [a.name for a in swap_args] == ["from", "to", "amount", "slippage"]
+    assert "output:doc_search:currency" in swap_args[0].accepted
+    assert "output:doc_search:currency" in swap_args[1].accepted
     assert "output:websearch:amount" in swap_args[2].accepted
+    assert "output:doc_search:amount" in swap_args[2].accepted
+    assert "output:doc_search:amount_sum" in swap_args[2].accepted
     assert swap_args[3].optional is True and swap_args[3].accepted == ["number"]
 
     sas_args = TOOLS.get("swap_and_send").spec.args
     assert [a.name for a in sas_args] == ["from", "to", "amount", "to_address", "slippage"]
+    assert "output:doc_search:currency" in sas_args[0].accepted
+    assert "output:doc_search:currency" in sas_args[1].accepted
     assert "output:websearch:amount" in sas_args[2].accepted
+    assert "output:doc_search:amount" in sas_args[2].accepted
+    assert "output:doc_search:amount_sum" in sas_args[2].accepted
     assert "output:websearch:address" in sas_args[3].accepted
+    assert "output:doc_search:address" in sas_args[3].accepted
     assert sas_args[4].optional is True and sas_args[4].accepted == ["number"]
 
     app_args = {a.name: a for a in TOOLS.get("approve").spec.args}
+    assert app_args["token"].accepted == ["currency"]
+    assert app_args["spender"].accepted == ["string"]
     assert "output:websearch:amount" in app_args["amount"].accepted
+    assert "output:doc_search:amount" in app_args["amount"].accepted
+    assert "output:doc_search:amount_sum" in app_args["amount"].accepted
 
     perm_args = {a.name: a for a in TOOLS.get("permit").spec.args}
+    assert perm_args["token"].accepted == ["currency"]
+    assert perm_args["spender"].accepted == ["string"]
     assert "output:websearch:amount" in perm_args["amount"].accepted
+    assert "output:doc_search:amount" in perm_args["amount"].accepted
+    assert "output:doc_search:amount_sum" in perm_args["amount"].accepted
 
 
 def test_f16_no_rounding_in_token_conversions():
