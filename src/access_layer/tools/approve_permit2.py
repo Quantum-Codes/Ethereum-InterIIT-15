@@ -16,7 +16,15 @@ from typing import Any
 
 from ..core import ArgSpec, SignRequest, ToolContext, ToolResult, ToolSpec
 from ..core.abi import SELECTORS, enc_address, enc_uint
-from .base import PERMIT2, TOOLS, Tool, exact_approval_amount, format_amount, resolve_token
+from .base import (
+    PERMIT2,
+    TOOLS,
+    Tool,
+    exact_approval_amount,
+    format_amount,
+    maybe_build_reset_approve_request,
+    resolve_token,
+)
 
 
 class ApprovePermit2Tool(Tool):
@@ -39,6 +47,7 @@ class ApprovePermit2Tool(Tool):
         token = resolve_token(self, args["token"], ctx)
         raw = exact_approval_amount(self, token, args["amount"], ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
+        reset_sr = maybe_build_reset_approve_request(self, token, PERMIT2, "permit2", raw, ctx)
         data = SELECTORS["approve(address,uint256)"] + enc_address(PERMIT2) + enc_uint(raw)
         display = {
             "action": "approve_permit2",
@@ -59,6 +68,7 @@ class ApprovePermit2Tool(Tool):
                 tx={"to": token.address, "value": "0x0", "data": data},
                 display=display,
             ),
+            reset_sign_request=reset_sr,
         )
 
 

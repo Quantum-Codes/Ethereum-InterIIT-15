@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from ..core import ALLOWED_ORIGINS, ModuleError
 
 MOD = "dag.models"
-_TRUSTED_ORIGINS = frozenset({"user", "address_book"})
+_TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
 
 
 class Node(BaseModel):

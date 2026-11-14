@@ -1579,7 +1579,6 @@ def test_wp7_static_rule1_attachment_ids():
     for bad_call in (
         'send(<doc_1>, <amount_1>, <currency_1>)',
         'math(<doc_1> + 2)',
-        'doc_search(<doc_1>, \'address\', "see <doc_2>")',
         'websearch("read <doc_1>", \'text\')',
         'doc_search("<doc_1>", \'address\', "payee")',
     ):
@@ -1588,6 +1587,10 @@ def test_wp7_static_rule1_attachment_ids():
               else f'{{id: n1, type: math, call: {json.dumps(bad_call)}, parents: []}}'),
             attachments={"<doc_1>", "<doc_2>"},
         ) == ("attachment_position", "n1")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"see <doc_2>\\")", parents: []}'),
+        attachments={"<doc_1>", "<doc_2>"},
+    ) == ("placeholder_in_description", "n1")
 
 
 def test_wp7_static_rule2_and_rule3_doc_search_types_and_text_isolation():
@@ -1604,17 +1607,13 @@ def test_wp7_static_rule2_and_rule3_doc_search_types_and_text_isolation():
         REAL_TOOLS,
         attachments={"<doc_1>"},
     )
-    check_dag(
-        parse_dag(
-            y(
-                '{id: n1, type: tool, call: "doc_search(<doc_1>, \'amount_sum\', \\"line items\\")", parents: []}',
-                '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
-            )
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "doc_search(<doc_1>, \'amount_sum\', \\"line items\\")", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
         ),
-        D,
-        REAL_TOOLS,
         attachments={"<doc_1>"},
-    )
+    ) == ("bad_doc_search_type", "n1")
     check_dag(
         parse_dag(
             y(
@@ -1670,7 +1669,7 @@ def test_wp7_static_rule4_doc_search_no_parents_or_outputs():
             '{id: n2, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee <output_1>\\")", parents: [n1]}',
         ),
         attachments={"<doc_1>"},
-    ) == ("wallet_data_in_query", "n2")
+    ) == ("placeholder_in_description", "n2")
     assert _real_code_of(
         y(
             '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
@@ -1687,9 +1686,9 @@ def test_wp7_static_rule5_and_rule6_descriptions_and_optional_websearch_desc():
         parse_dag(
             y(
                 f'{{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"{ok_80}\\")", parents: []}}',
-                '{id: n2, type: tool, call: "doc_search(<doc_1>, \'amount\', \\"pay <name_1> <number_1> <url_1> <currency_1>\\")", parents: []}',
+                '{id: n2, type: tool, call: "doc_search(<doc_1>, \'amount\', \\"invoice total amount due\\")", parents: []}',
                 '{id: n3, type: tool, call: "websearch(<url_1>, \'address\')", parents: []}',
-                '{id: n4, type: tool, call: "websearch(<url_1>, \'amount\', \\"fee for <name_1> in <currency_1>\\")", parents: []}',
+                '{id: n4, type: tool, call: "websearch(<url_1>, \'amount\', \\"protocol fee rate\\")", parents: []}',
             )
         ),
         D,
@@ -1714,26 +1713,25 @@ def test_wp7_static_rule5_and_rule6_descriptions_and_optional_websearch_desc():
         y(f'{{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"{bad_81}\\")", parents: []}}'),
     ) == ("description_too_long", "n1")
 
-    # Disallowed placeholder type or non-user origins inside description
-    assert _real_code_of(
-        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"pay <crypto_address_1>\\")", parents: []}'),
-        attachments={"<doc_1>"},
-    ) == ("untrusted_in_description", "n1")
-    assert _real_code_of(
-        y('{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"pay <amount_1>\\")", parents: []}'),
-    ) == ("untrusted_in_description", "n1")
-
-    for non_user_origins in ({"doc"}, {"address_book"}):
-        d_non_user = list(D) + [DictEntry(placeholder="<name_9>", value="alice", origins=non_user_origins)]
+    # Any placeholder of any kind inside doc_search / websearch description fails with placeholder_in_description
+    for ph in ("<amount_1>", "<name_1>", "<number_1>", "<url_1>", "<currency_1>", "<crypto_address_1>", "<output_2>", "<doc_1>"):
         assert _real_code_of(
-            y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"pay <name_9>\\")", parents: []}'),
-            dict_entries=d_non_user,
+            y(f'{{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"pay {ph}\\")", parents: []}}'),
             attachments={"<doc_1>"},
-        ) == ("untrusted_in_description", "n1")
+        ) == ("placeholder_in_description", "n1")
         assert _real_code_of(
-            y('{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"pay <name_9>\\")", parents: []}'),
-            dict_entries=d_non_user,
-        ) == ("untrusted_in_description", "n1")
+            y(f'{{id: n1, type: tool, call: "websearch(<url_1>, \'address\', \\"pay {ph}\\")", parents: []}}'),
+            attachments={"<doc_1>"},
+        ) == ("placeholder_in_description", "n1")
+
+    # Bare placeholder in description position also fails with placeholder_in_description
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', <name_1>)", parents: []}'),
+        attachments={"<doc_1>"},
+    ) == ("placeholder_in_description", "n1")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "websearch(<url_1>, \'address\', <name_1>)", parents: []}'),
+    ) == ("placeholder_in_description", "n1")
 
     # Placeholders not allowed in doc_search type or websearch 4th extra arg
     assert _real_code_of(
@@ -2337,7 +2335,7 @@ def test_fix3a_executor_tokens_auto_approve_meta_and_generic_balance_error():
     dag_swap = parse_dag(
         """
 nodes:
-  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount_sum', 'items')", parents: []}
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount', 'total due')", parents: []}
   - {id: n2, type: tool, call: "swap(<currency_1>, <currency_2>, <output_1>)", parents: [n1]}
 """
     )
@@ -2349,8 +2347,8 @@ nodes:
         rpc=FakeRpc(swap_rpc),
         chain_id=1,
         account=ACCOUNT,
-        attachments={"<doc_1>": "Line A: 10 USDC\nLine B: 20 USDC"},
-        extract=lambda txt, qt, desc: "10\n20",
+        attachments={"<doc_1>": "Total due: 30 USDC"},
+        extract=lambda txt, qt, desc: "30",
         run_id="fix3a-auto-approve-meta",
         policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
     )
@@ -2366,7 +2364,8 @@ nodes:
     assert rep_swap.errors == [] and rep_swap.cancelled is False
     approve_summary = next(s for nid, s in summaries_seen if nid == "n2.approve")
     joined_approve_lines = "\n".join(approve_summary["lines"])
-    assert "Sum of: 10 + 20" in joined_approve_lines
+    assert "30 USDC" in joined_approve_lines
+    assert "Sum of:" not in joined_approve_lines
 
 
 def test_fix4a_get_permit2_expiry_time_static_checks_and_output_meta():
@@ -2851,3 +2850,237 @@ def test_fix6_string_literal_arguments_keep_their_trust():
         dag=y('{id: n1, type: tool, call: "approve(<currency_1>, \'uniswap_v2_router\', <amount_1>)", parents: []}'),
     )
     assert rep.errors == [] and rep.summaries["n1"]["sources"]["spender"] == "literal"
+
+
+def test_fix7a_executor_rejects_description_placeholder_with_check_false():
+    entries = [DictEntry(placeholder="<name_1>", value="Alice", origins={"user"})]
+    rep = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"pay <name_1>\\")", parents: []}')),
+        entries,
+        ToolContext(
+            run_id="fix7a-desc-nocheck",
+            attachments={"<doc_1>": "Pay 0x70997970C51812dc3A010C7d01b50e0d17dc79C8"},
+            extract=lambda t, qt, d: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        ),
+        REAL_TOOLS,
+        check=False,
+    )
+    assert rep.cancelled is True and rep.cancel_reason == "placeholder_in_description"
+
+
+def test_fix7a_executor_usdt_approve_zero_first_flow():
+    def _make_rpc(existing_allowance: int, sent_txs: dict[str, dict[str, Any]], *, allowance_calls: list[str], reset_status: str = "0x1"):
+        def handler(method, params):
+            if method == "eth_call":
+                data = (params[0].get("data") or "").lower()
+                if data.startswith("0xdd62ed3e"):
+                    allowance_calls.append(params[0]["to"])
+                    return "0x" + enc_uint(existing_allowance)
+                if data.startswith("0x70a08231"):
+                    return "0x" + enc_uint(1000 * 10**6)
+                if data.startswith("0xd06ca61f"):
+                    return "0x" + enc_uint(32) + enc_uint(2) + enc_uint(25_000_000) + enc_uint(10**16)
+            if method == "eth_getTransactionReceipt":
+                h = params[0]
+                if h == "0x" + f"{1:064x}":
+                    return {"status": reset_status, "blockNumber": "0x1", "gasUsed": "0x5208"}
+                return {"status": "0x1", "blockNumber": "0x1", "gasUsed": "0x5208"}
+            if method == "eth_getTransactionByHash":
+                return sent_txs[params[0]]
+            raise AssertionError(f"unexpected RPC {method}: {params}")
+        return FakeRpc(handler)
+
+    usdt_entries = [
+        DictEntry(placeholder="<currency_1>", value="USDT", origins={"user"}),
+        DictEntry(placeholder="<currency_2>", value="ETH", origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal("25"), origins={"user"}),
+    ]
+    pol_auto = PolicyConfig(
+        caps={"USDT": TokenCap(per_request=Decimal("25"), per_recipient=Decimal("25"))},
+        auto_approve_limit={"USDT": Decimal("100")},
+    )
+    pol_usdt = PolicyConfig(
+        caps={
+            "USDT": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100")),
+            "USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100")),
+        }
+    )
+
+    # 1. Direct approve on USDT with existing allowance > 0 -> n1.reset then n1; reset never auto-approved; 0 cap charged
+    sent1: dict[str, dict[str, Any]] = {}
+    calls1: list[str] = []
+    prompts1: list[tuple[str, dict[str, Any]]] = []
+    submitted1: list[tuple[str, str]] = []
+
+    def sub1(sid: str, sr: SignRequest) -> dict[str, Any]:
+        h = "0x" + f"{len(sent1) + 1:064x}"
+        sent1[h] = {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": sr.tx["data"]}
+        submitted1.append((sid, sr.tx["data"]))
+        return {"status": "success", "hash": h, "receipt": {"status": "0x1"}}
+
+    rep1 = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
+        usdt_entries,
+        ToolContext(run_id="fix7a-usdt-approve", account=ACCOUNT, chain_id=1, rpc=_make_rpc(5_000_000, sent1, allowance_calls=calls1), policy=pol_auto),
+        REAL_TOOLS,
+        approve=lambda n, s, r: prompts1.append((getattr(n, "id", n), s)) or True,
+        submit=sub1,
+        verify_receipt=True,
+    )
+    assert rep1.errors == [] and rep1.cancelled is False
+    assert rep1.order == ["n1.reset", "n1"]
+    assert rep1.status == {"n1": "ok", "n1.reset": "ok"}
+    assert [sid for sid, _ in submitted1] == ["n1.reset", "n1"]
+    assert submitted1[0][1].endswith(enc_uint(0))
+    assert submitted1[1][1].endswith(enc_uint(25_000_000))
+    assert rep1.auto_approved == []
+    assert [nid for nid, _ in prompts1] == ["n1.reset", "n1"]
+    assert prompts1[0][1]["title"] == "Reset USDT allowance to zero first"
+    assert "This token requires the old allowance to be cleared before a new one is set" in prompts1[0][1]["lines"]
+
+    # 2. Direct approve on USDT with allowance == 0 -> single n1 step
+    sent2: dict[str, dict[str, Any]] = {}
+    calls2: list[str] = []
+    rep2 = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
+        usdt_entries,
+        ToolContext(run_id="fix7a-usdt-zero", account=ACCOUNT, chain_id=1, rpc=_make_rpc(0, sent2, allowance_calls=calls2), policy=pol_usdt),
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=lambda sid, sr: sent2.setdefault("0x" + f"{len(sent2)+1:064x}", {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": sr.tx["data"]}) and {"status": "success", "hash": "0x" + f"{len(sent2):064x}", "receipt": {"status": "0x1"}},
+        verify_receipt=True,
+    )
+    assert rep2.errors == [] and rep2.order == ["n1"] and list(rep2.status) == ["n1"]
+
+    # 3. Reset denied -> node fails cleanly and main approve is NOT submitted
+    sent3: dict[str, dict[str, Any]] = {}
+    calls3: list[str] = []
+    rep3 = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
+        usdt_entries,
+        ToolContext(run_id="fix7a-usdt-deny", account=ACCOUNT, chain_id=1, rpc=_make_rpc(5_000_000, sent3, allowance_calls=calls3), policy=pol_usdt),
+        REAL_TOOLS,
+        approve=lambda n, s, r: False,
+        submit=lambda sid, sr: (_ for _ in ()).throw(AssertionError("should not submit")),
+        verify_receipt=True,
+    )
+    assert rep3.cancelled is True and rep3.cancel_reason == "denied"
+    assert rep3.status == {"n1": "denied", "n1.reset": "denied"}
+
+    # 4. Reset fails on-chain -> node fails and main approve is NOT submitted
+    sent4: dict[str, dict[str, Any]] = {}
+    calls4: list[str] = []
+    submitted4: list[str] = []
+    rep4 = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
+        usdt_entries,
+        ToolContext(run_id="fix7a-usdt-revert", account=ACCOUNT, chain_id=1, rpc=_make_rpc(5_000_000, sent4, allowance_calls=calls4, reset_status="0x0"), policy=pol_usdt),
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=lambda sid, sr: submitted4.append(sid) or sent4.setdefault("0x" + f"{len(sent4)+1:064x}", {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": sr.tx["data"]}) and {"status": "success", "hash": "0x" + f"{len(sent4):064x}", "receipt": {"status": "0x1"}},
+        verify_receipt=True,
+    )
+    assert submitted4 == ["n1.reset"]
+    assert rep4.cancelled is True and rep4.cancel_reason == "reverted"
+    assert rep4.status == {"n1": "failed", "n1.reset": "failed"}
+
+    # 5. Direct approve_permit2 on USDT with allowance > 0 -> n1.reset then n1
+    sent5: dict[str, dict[str, Any]] = {}
+    calls5: list[str] = []
+    submitted5: list[str] = []
+    rep5 = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve_permit2(<currency_1>, <amount_1>)", parents: []}')),
+        usdt_entries,
+        ToolContext(run_id="fix7a-usdt-p2", account=ACCOUNT, chain_id=1, rpc=_make_rpc(1_000_000, sent5, allowance_calls=calls5), policy=pol_usdt),
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=lambda sid, sr: submitted5.append(sid) or sent5.setdefault("0x" + f"{len(sent5)+1:064x}", {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": sr.tx["data"]}) and {"status": "success", "hash": "0x" + f"{len(sent5):064x}", "receipt": {"status": "0x1"}},
+        verify_receipt=True,
+    )
+    assert rep5.errors == [] and rep5.order == ["n1.reset", "n1"] and submitted5 == ["n1.reset", "n1"]
+
+    # 6. Inserted swap approval on USDT when 0 < existing allowance < target -> n1.approve.reset -> n1.approve -> n1
+    sent6: dict[str, dict[str, Any]] = {}
+    calls6: list[str] = []
+    submitted6: list[str] = []
+
+    def sub6(sid: str, sr: SignRequest) -> dict[str, Any]:
+        h = "0x" + f"{len(sent6) + 1:064x}"
+        sent6[h] = {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": sr.tx["data"]}
+        submitted6.append(sid)
+        return {"status": "success", "hash": h, "receipt": {"status": "0x1"}}
+
+    rep6 = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>)", parents: []}')),
+        usdt_entries,
+        ToolContext(run_id="fix7a-usdt-swap", account=ACCOUNT, chain_id=1, rpc=_make_rpc(5_000_000, sent6, allowance_calls=calls6), policy=pol_usdt),
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=sub6,
+        verify_receipt=True,
+    )
+    assert rep6.errors == [] and rep6.cancelled is False
+    assert rep6.order == ["n1.approve.reset", "n1.approve", "n1"]
+    assert submitted6 == ["n1.approve.reset", "n1.approve", "n1"]
+    assert rep6.status == {"n1": "ok", "n1.approve": "ok", "n1.approve.reset": "ok"}
+
+    # 7. Non-approve_zero_first token (USDC) approve never calls RPC allowance check
+    usdc_entries = [DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}), DictEntry(placeholder="<amount_1>", value=Decimal("25"), origins={"user"})]
+    rep_usdc = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
+        usdc_entries,
+        ToolContext(run_id="fix7a-usdc-no-rpc", account=ACCOUNT, chain_id=1, rpc=FakeRpc(lambda m, p: (_ for _ in ()).throw(AssertionError(m))), policy=pol_usdt),
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=lambda sid, sr: {"status": "success", "hash": "0x" + "11" * 32},
+        verify_receipt=False,
+    )
+    assert rep_usdc.errors == [] and rep_usdc.order == ["n1"]
+
+
+def test_fix8a_paste_origin_static_checks_chain_marker_and_run_dag():
+    from access_layer.dag.executor import _is_chain_marker
+    from access_layer.policy import Value
+
+    # 1. check_dag allows paste origin for approve/permit/sign_permit2_permit spenders, transferfrom.from, and websearch.source
+    paste_entries = [
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"paste"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal("5"), origins={"paste"}),
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"paste"}),
+        DictEntry(placeholder="<crypto_address_2>", value=ALICE, origins={"paste"}),
+        DictEntry(placeholder="<url_1>", value="https://example.com/inv", origins={"paste"}),
+    ]
+    for call in (
+        'approve(<currency_1>, <crypto_address_1>, <amount_1>)',
+        'permit(<currency_1>, <crypto_address_1>, <amount_1>)',
+        'sign_permit2_permit(<currency_1>, <crypto_address_1>, <amount_1>)',
+        'transferfrom(<currency_1>, <crypto_address_1>, <crypto_address_2>, <amount_1>)',
+        'websearch("<url_1>", \'address\')',
+        'websearch(<url_1>, \'text\', "fetch invoice")',
+    ):
+        check_dag(parse_dag(y(f'{{id: n1, type: tool, call: {json.dumps(call)}, parents: []}}')), paste_entries)
+
+    # 2. _is_chain_marker treats chain + paste as trusted marker provenance
+    assert _is_chain_marker(Value(value="<:days_until:1200>", origins=frozenset({"chain", "paste"}), trusted=False))
+
+    # 3. run_dag renders pasted values as "pasted by you" without [UNTRUSTED]
+    pol = PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("50"), per_recipient=Decimal("50"))})
+    seen_summary: list[dict] = []
+
+    def approve_cb(_n, s, _sr):
+        seen_summary.append(s)
+        return True
+
+    bal_rpc = FakeRpc(lambda m, _p: "0x" + enc_uint(1000 * 10**6) if m == "eth_call" else None)
+    rep = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')),
+        paste_entries,
+        ToolContext(run_id="fix8a-paste-send", account=ACCOUNT, chain_id=1, rpc=bal_rpc, policy=pol),
+        REAL_TOOLS,
+        approve=approve_cb,
+        submit=lambda sid, sr: {"status": "success", "hash": "0x" + "22" * 32},
+        verify_receipt=False,
+    )
+    assert rep.errors == [] and rep.cancelled is False
+    assert seen_summary[0]["sources"] == {"to": "pasted by you", "amount": "pasted by you", "token": "pasted by you"}
+    assert all("[UNTRUSTED]" not in line for line in seen_summary[0]["lines"])

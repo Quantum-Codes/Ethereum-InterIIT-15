@@ -50,7 +50,9 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
   typed_data: dict|None = None, display: dict = {})`. There is no check that `tx`/`typed_data` match `kind`,
   that `chain_id` is positive, or that `tx` fields are well formed.
 - `ToolResult(tool: str, value: Any = None, trusted: bool = False, origins: set[str] = set(),
-  sign_request: SignRequest|None = None, meta: dict = {})`. `origins` accepts a set, frozenset, list or tuple
+  reset_sign_request: SignRequest|None = None, sign_request: SignRequest|None = None, meta: dict = {})`.
+  `sign_requests` property returns `[reset_sign_request, sign_request]` filtering out `None` (so reset-to-zero
+  runs before main approve when present). `origins` accepts a set, frozenset, list or tuple
   of names from `ALLOWED_ORIGINS`. Anything else (a bare `str` or `bytes`, an unknown name, a non-string)
   raises `ModuleError("core.contracts", "bad_origin")`. `trusted` is not tied to `origins`.
 - `ToolContext` (a dataclass, not validated). Fields and defaults:
@@ -94,7 +96,8 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
 
 ### `tokens.py`
 - `Token(symbol, chain_id, address: str|None = None, decimals, supports_permit=False, permit_name="",
-  permit_version="1")`. `is_native` is `address is None`.
+  permit_version="1", approve_zero_first=False)`. `is_native` is `address is None`. `approve_zero_first` marks
+  USDT-style ERC-20 tokens whose non-zero allowance must be reset to `0` before setting a new non-zero allowance.
 - `TokenList(tokens)`. The key is `(symbol.upper(), chain_id)`.
   - `get(symbol, chain_id)` raises `ModuleError("core.tokens", "bad_symbol")` for a non-string and
     `"unknown_token"` when the key is absent. The symbol is stripped and upper-cased.

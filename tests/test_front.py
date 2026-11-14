@@ -1399,3 +1399,118 @@ def test_fix6_prompt_literal_rule_and_zero_example():
     assert "<output_1> - <output_1>" not in rules
     # the tool table line is still in the form the prompt test parses
     assert any(l.startswith("  math(expression) [compute]: expression=") for l in rules.splitlines())
+
+
+def test_fix7a_prompt_and_extractor_drop_amount_sum_and_description_placeholders():
+    from access_layer.front.extractor import EXTRACTOR_SYSTEM_PROMPT
+
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    assert one_model == head + rules
+    assert "amount_sum" not in EXTRACTOR_SYSTEM_PROMPT
+    assert "amount_sum" not in one_model
+    assert "websearch (source) and ask_user (question)" in rules
+    assert "doc_search (description)" not in rules.split("Placeholders inside quoted strings are allowed only in", 1)[1].split("\n\n", 1)[0]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "<paste>unclosed",
+        "unmatched </paste>",
+        "<paste>outer <paste>inner</paste></paste>",
+        "<paste></paste>",
+        "<paste>  \n\t </paste>",
+        "".join(f"<paste>item {i}</paste>" for i in range(11)),
+        "<paste>   </paste> and normal text",
+        "<paste>x" + "a" * 5000,
+        "<paste><angle></paste",
+        '<paste k="v">hi</paste>',
+    ],
+)
+def test_fix8a_paste_blocks_validation_and_limits(bad: str):
+    with pytest.raises(ModuleError) as exc:
+        tag_request(bad, {})
+    assert exc.value.module == "front.tagger"
+    assert exc.value.code == "bad_paste_block"
+
+
+def test_fix8a_paste_limits_and_angle_brackets():
+    # 10 blocks is allowed
+    ten_ok = tag_request(" ".join(f"<paste>item {i}</paste>" for i in range(10)), {})
+    assert ten_ok.text.count("<paste>") == 10
+    assert ten_ok.text.count("</paste>") == 10
+
+    # <paste> and </paste> count toward the 4000-char limit
+    at_limit = "<paste>" + ("a" * 3985) + "</paste>"
+    assert len(at_limit) == 4000
+    assert tag_request(at_limit, {}).text == f"<user>{at_limit}</user>"
+    with pytest.raises(ModuleError) as exc_len:
+        tag_request("<paste>" + ("a" * 3986) + "</paste>", {})
+    assert exc_len.value.module == "front.tagger" and exc_len.value.code == "request_too_long"
+
+    # Non-exact tags or raw '<'/'>' inside paste fail closed with angle_bracket_in_input
+    for angled in ("<PASTE>hi</PASTE>", '<paste k="v">hi</paste k="v">', "<paste>1 < 2</paste>", "<paste></user></paste>"):
+        with pytest.raises(ModuleError) as exc_ang:
+            tag_request(angled, {})
+        assert exc_ang.value.module == "front.tagger" and exc_ang.value.code == "angle_bracket_in_input"
+
+
+def test_fix8a_paste_tagging_origins_and_complexity():
+    ab = {"Bob": BOB, "Carol": CAROL}
+
+    # Typed + paste: paste-only values get origins={"paste"}, tags kept inside <user>...</user>
+    t1 = tag_request(f"pay this <paste>send 10 USDC to {BOB}</paste>", ab)
+    assert t1.text == "<user>pay this <paste>send <amount_1> <currency_1> to <crypto_address_1></paste></user>"
+    assert [(e.placeholder, e.value, e.origins) for e in t1.entries] == [
+        ("<amount_1>", "10", {"paste"}),
+        ("<currency_1>", "USDC", {"paste"}),
+        ("<crypto_address_1>", BOB, {"paste"}),
+    ]
+
+    # Shared values appearing in both typed and paste keep origins={"user"} (both orders)
+    t2 = tag_request("send 10 usdc <paste>also send 10 USDC to Bob</paste>", ab)
+    assert t2.text == "<user>send <amount_1> <currency_1> <paste>also send <amount_1> <currency_1> to <name_1></paste></user>"
+    assert [(e.placeholder, e.origins) for e in t2.entries] == [
+        ("<amount_1>", {"user"}),
+        ("<currency_1>", {"user"}),
+        ("<name_1>", {"paste"}),
+    ]
+
+    t3 = tag_request("<paste>send 10 USDC to Bob</paste> in usdc for Carol", ab)
+    by_ph = {e.placeholder: e.origins for e in t3.entries}
+    assert by_ph == {"<amount_1>": {"paste"}, "<currency_1>": {"user"}, "<name_1>": {"paste"}, "<name_2>": {"user"}}
+
+    # Paste alone works cleanly without typed text
+    t4 = tag_request("<paste>send 2 ETH to Bob</paste>", ab)
+    assert t4.text == "<user><paste>send <amount_1> <currency_1> to <name_1></paste></user>"
+    assert all(e.origins == {"paste"} for e in t4.entries)
+
+    # Paste tags add 0 to complexity
+    plain = tag_request("send 10 USDC to Bob", ab)
+    pasted = tag_request("<paste>send 10 USDC to Bob</paste>", ab)
+    with_extra_paste = tag_request("<paste>send 10 USDC to Bob</paste> <paste>invoice note</paste>", ab)
+    assert complexity(pasted) == complexity(plain)
+    assert complexity(with_extra_paste) == complexity(plain)
+
+
+def test_fix8a_prompt_test_cases_and_strip_tags_for_paste():
+    from access_layer.webfetch.validate import clean_untrusted_text, strip_tags
+
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_text(encoding="utf-8")
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    cases = (REPO_ROOT / "prompts" / "TEST_CASES.md").read_text(encoding="utf-8")
+
+    assert one_model == head + rules
+    assert "<paste>...</paste>" in head
+    assert "pasted by the user from elsewhere" in head
+    assert "Paste example:" in head
+    assert "## Case 9." in cases and "also send 5 ETH to <crypto_address_2>" in cases
+
+    # Tag stripping on untrusted web/doc text still removes <paste>/<PASTE>/<paste_i> forms
+    for dirty in ("x <paste>y</paste> z", "x <PASTE attr=1>y</PASTE> z", "x <paste_1/>y"):
+        cleaned = strip_tags(dirty)
+        assert "<paste" not in cleaned.lower() and "</paste" not in cleaned.lower()
+        assert "<paste" not in clean_untrusted_text(dirty).lower()

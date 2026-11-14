@@ -6,11 +6,13 @@ described below; anything outside that grammar (such as capitalized names
 absent from the address book) stays as plain text.
 
 Purpose:
-    Replace sensitive spans in a user's plain-text request with typed
-    placeholders (<crypto_address_i>, <ens_i>, <url_i>, <currency_i>,
-    <amount_i>, <number_i>, <name_i>), strip invisible formatting/control
-    characters (including U+FFFC), record user-text values as DictEntry objects
-    with origins={"user"}, wrap the user text in <user>...</user>, and append
+    Replace sensitive spans in a user's plain-text request (which may include
+    <paste>...</paste> blocks) with typed placeholders (<crypto_address_i>,
+    <ens_i>, <url_i>, <currency_i>, <amount_i>, <number_i>, <name_i>), strip
+    invisible formatting/control characters (including U+FFFC), record
+    typed-text values as DictEntry objects with origins={"user"} and
+    paste-only values with origins={"paste"}, preserve <paste>...</paste>
+    around pasted text, wrap the full request in <user>...</user>, and append
     one manifest line per document attachment with distinct-value counts only
     (never attachment contents).
 
@@ -25,9 +27,10 @@ Failure codes (ModuleError with module="front.tagger"):
     - bad_request: input text is not a string.
     - bad_address_book: address_book is not a dict or has non-string/blank keys.
     - bad_attachments: attachments is not a sequence of Attachment objects.
+    - bad_paste_block: invalid, nested, empty, or >10 <paste>...</paste> blocks.
     - empty_request: input text is empty or whitespace-only.
     - request_too_long: input text exceeds 4000 characters.
-    - angle_bracket_in_input: typed input text contains '<' or '>'.
+    - angle_bracket_in_input: input text outside valid <paste>/</paste> tags contains '<' or '>'.
     - malformed_address: 0x/0X address is attached to an adjacent word character.
     - too_many_attachments: more than 5 attachments provided.
     - empty_attachment: an attachment's text is empty or whitespace-only.
@@ -46,9 +49,11 @@ from ..dag import DictEntry
 
 MOD = "front.tagger"
 MAX_REQUEST_CHARS = 4000
+MAX_PASTE_BLOCKS = 10
 MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_CHARS = 200_000
 MAX_MANIFEST_COUNT = 20
+_PASTE_TAG_RE = re.compile(r"</?paste>")
 _STRIP_REQUEST_CHARS: dict[int, None] = {
     cp: None
     for cp in (
@@ -291,12 +296,51 @@ def _manifest_line(
     return f"[attached: {att_id} contains {', '.join(parts)}]"
 
 
+def _split_paste_blocks(text: str) -> list[tuple[bool, str]]:
+    """Validate and split `text` into `(is_paste, segment)` pieces."""
+    segments: list[tuple[bool, str]] = []
+    cursor = 0
+    in_paste = False
+    paste_count = 0
+    for m in _PASTE_TAG_RE.finditer(text):
+        tag = m.group(0)
+        if tag == "<paste>":
+            if in_paste:
+                raise ModuleError(MOD, "bad_paste_block", "paste blocks must not nest")
+            if m.start() > cursor:
+                segments.append((False, text[cursor:m.start()]))
+            in_paste = True
+            cursor = m.end()
+        else:
+            if not in_paste:
+                raise ModuleError(MOD, "bad_paste_block", "unmatched '</paste>' closing tag")
+            block = text[cursor:m.start()]
+            if not block.strip():
+                raise ModuleError(MOD, "bad_paste_block", "paste block must not be empty")
+            paste_count += 1
+            if paste_count > MAX_PASTE_BLOCKS:
+                raise ModuleError(
+                    MOD,
+                    "bad_paste_block",
+                    f"at most {MAX_PASTE_BLOCKS} paste blocks allowed",
+                    {"max_paste_blocks": MAX_PASTE_BLOCKS},
+                )
+            segments.append((True, block))
+            in_paste = False
+            cursor = m.end()
+    if in_paste:
+        raise ModuleError(MOD, "bad_paste_block", "unclosed '<paste>' opening tag")
+    if cursor < len(text):
+        segments.append((False, text[cursor:]))
+    return segments
+
+
 def tag_request(
     text: str,
     address_book: dict[str, str],
     attachments: Sequence[Attachment] = (),
 ) -> TaggedRequest:
-    """Tag sensitive spans in typed `text`, assign attachment ids, and build manifest lines."""
+    """Tag sensitive spans in typed/pasted `text`, assign attachment ids, and build manifest lines."""
     if not isinstance(text, str):
         raise ModuleError(MOD, "bad_request", f"request text must be a string, got {type(text).__name__}")
     if not isinstance(address_book, dict):
@@ -304,6 +348,7 @@ def tag_request(
     if isinstance(attachments, (str, bytes, dict)) or not isinstance(attachments, Sequence):
         raise ModuleError(MOD, "bad_attachments", "attachments must be a sequence of Attachment objects")
     text = _strip_request_chars(text)
+    segments = _split_paste_blocks(text)
     if len(text) > MAX_REQUEST_CHARS:
         raise ModuleError(
             MOD,
@@ -313,8 +358,9 @@ def tag_request(
         )
     if not text.strip():
         raise ModuleError(MOD, "empty_request", "request text must not be empty")
-    if "<" in text or ">" in text:
-        raise ModuleError(MOD, "angle_bracket_in_input", "request text must not contain '<' or '>'")
+    for _is_paste, seg in segments:
+        if "<" in seg or ">" in seg:
+            raise ModuleError(MOD, "angle_bracket_in_input", "request text must not contain '<' or '>'")
 
     if len(attachments) > MAX_ATTACHMENTS:
         raise ModuleError(
@@ -340,33 +386,42 @@ def tag_request(
         att_items.append((f"<doc_{doc_idx}>", att.text))
 
     currency_re, name_re = _compile_recognisers(address_book)
-    claimed = _scan_spans(
-        text,
-        currency_re,
-        name_re,
-        reject_glued_addresses=True,
-    )
+    scanned = [
+        (is_paste, seg, _scan_spans(seg, currency_re, name_re, reject_glued_addresses=True))
+        for is_paste, seg in segments
+    ]
+    typed_keys: set[tuple[str, str]] = {
+        (ptype, _canon_key(ptype, raw)[0])
+        for is_paste, _seg, claimed in scanned
+        if not is_paste
+        for _s, _e, ptype, raw in claimed
+    }
 
     counters: dict[str, int] = {}
     placeholders: dict[tuple[str, str], str] = {}
     entries: list[DictEntry] = []
     parts: list[str] = []
-    cursor = 0
 
-    for s, e, ptype, raw in claimed:
-        parts.append(text[cursor:s])
-        ckey, stored_val = _canon_key(ptype, raw)
-        ph = placeholders.get((ptype, ckey))
-        if ph is None:
-            idx = counters.get(ptype, 0) + 1
-            counters[ptype] = idx
-            ph = f"<{ptype}_{idx}>"
-            placeholders[(ptype, ckey)] = ph
-            entries.append(DictEntry(placeholder=ph, value=stored_val, origins={"user"}))
-        parts.append(ph)
-        cursor = e
+    for is_paste, seg, claimed in scanned:
+        seg_parts: list[str] = []
+        cursor = 0
+        for s, e, ptype, raw in claimed:
+            seg_parts.append(seg[cursor:s])
+            ckey, stored_val = _canon_key(ptype, raw)
+            ph = placeholders.get((ptype, ckey))
+            if ph is None:
+                idx = counters.get(ptype, 0) + 1
+                counters[ptype] = idx
+                ph = f"<{ptype}_{idx}>"
+                placeholders[(ptype, ckey)] = ph
+                origins = {"user"} if (ptype, ckey) in typed_keys else {"paste"}
+                entries.append(DictEntry(placeholder=ph, value=stored_val, origins=origins))
+            seg_parts.append(ph)
+            cursor = e
+        seg_parts.append(seg[cursor:])
+        rendered = "".join(seg_parts)
+        parts.append(f"<paste>{rendered}</paste>" if is_paste else rendered)
 
-    parts.append(text[cursor:])
     user_block = f"<user>{''.join(parts)}</user>"
 
     att_map = dict(att_items)

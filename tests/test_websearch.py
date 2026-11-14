@@ -793,51 +793,27 @@ def test_validate_currency_pass_and_fail():
         assert e_word.value.module == "webfetch.validate" and e_word.value.code == "not_in_page"
 
 
-def test_validate_amount_sum_pass_and_fail():
-    out = validate_answer("0.1\n\n0.2\n0.1\n", "amount_sum", "Items: 0.1, 0.2, 0.1 USDC.")
-    assert out == {"total": Decimal("0.4"), "items": [Decimal("0.1"), Decimal("0.2"), Decimal("0.1")]}
-
-    exact = validate_answer("0.1\n0.2", "amount_sum", "0.1 and 0.2")
-    assert exact["total"] == Decimal("0.3")
-
-    # 50 lines pass; 0 and 51 lines fail with bad_answer
-    fifty = "\n".join(["1"] * 50)
-    page_fifty = " ".join(["1"] * 50)
-    assert validate_answer(fifty, "amount_sum", page_fifty)["total"] == Decimal("50")
-
-    for bad_count in ("", "  \n ", "\n".join(["1"] * 51)):
-        with pytest.raises(ModuleError) as e_cnt:
-            validate_answer(bad_count, "amount_sum", page_fifty + " 1")
-        assert e_cnt.value.module == "webfetch.validate" and e_cnt.value.code == "bad_answer"
-
-    # Insufficient occurrences or inside longer number -> not_in_page
-    with pytest.raises(ModuleError) as e_rep:
-        validate_answer("50\n50", "amount_sum", "Total 50 USDC")
-    assert e_rep.value.module == "webfetch.validate" and e_rep.value.code == "not_in_page"
-
-    for page in ("150 USDC", "50.5 USDC"):
-        with pytest.raises(ModuleError) as e_sub:
-            validate_answer("50", "amount_sum", page)
-        assert e_sub.value.module == "webfetch.validate" and e_sub.value.code == "not_in_page"
+def test_validate_amount_sum_rejected():
+    with pytest.raises(ModuleError) as exc:
+        validate_answer("10", "amount_sum", "10 USDC")
+    assert exc.value.module == "webfetch.validate" and exc.value.code == "bad_type"
 
 
 def test_fix2_amounts_unicode_minus_plus_and_digit_grouping():
     # Reject amounts preceded by +, Unicode minus U+2212, or Unicode dashes U+2010..U+2015
     for prefix in ("+", "\u2212", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015"):
         page = f"Delta: {prefix}25.5 USDC"
-        for qtype in ("amount", "amount_sum"):
-            with pytest.raises(ModuleError) as exc:
-                validate_answer("25.5", qtype, page)
-            assert exc.value.code == "not_in_page"
+        with pytest.raises(ModuleError) as exc:
+            validate_answer("25.5", "amount", page)
+        assert exc.value.code == "not_in_page"
 
     # Reject partial matches inside digit-grouped numbers (space, NBSP, thin space, apostrophe)
     for sep in (" ", "\u00a0", "\u2009", "'"):
         page = f"Pay 1{sep}500 USDC"
         for cand in ("500", "1"):
-            for qtype in ("amount", "amount_sum"):
-                with pytest.raises(ModuleError) as exc:
-                    validate_answer(cand, qtype, page)
-                assert exc.value.code == "not_in_page"
+            with pytest.raises(ModuleError) as exc:
+                validate_answer(cand, "amount", page)
+            assert exc.value.code == "not_in_page"
 
     # Legitimate adjacent numbers that are NOT digit-grouped still match
     assert validate_answer("500", "amount", "Item 1: 500 USDC") == Decimal("500")
@@ -878,7 +854,6 @@ def test_fix2_currency_rejects_suffixes_and_uses_find_symbol():
 def test_amount_grouping_rule_does_not_reject_plain_lists():
     # numbers separated by spaces are a list, not a grouped number, unless the shapes fit thousands grouping
     assert validate_answer("20", "amount", "Items: 10 20 30") == Decimal("20")
-    assert validate_answer("1\n1", "amount_sum", "1 1")["total"] == Decimal("2")
     for cand in ("500", "1"):
         with pytest.raises(ModuleError) as exc:
             validate_answer(cand, "amount", "Total due: 1 500 USDC")
@@ -906,7 +881,7 @@ def test_fix3a_clean_untrusted_text_and_extended_tags():
     assert out == "Hi bob"
 
 
-def test_fix3a_amounts_unicode_minus_grouped_and_sum_multiplicity():
+def test_fix3a_amounts_unicode_minus_and_grouped():
     # Reject Unicode minus, dashes, and spaces/currency between minus and digits
     for bad_page in (
         "Refund \u221250 USDC",
@@ -930,24 +905,11 @@ def test_fix3a_amounts_unicode_minus_grouped_and_sum_multiplicity():
             validate_answer(partial, "amount", "Total 1,250.50 USDC")
         assert exc_p.value.code == "not_in_page"
 
-    # amount_sum accepts comma-grouped numbers and counts multiplicity by Decimal value
-    res_grouped = validate_answer("1,000\n250.50", "amount_sum", "A: 1,000 USDC; B: 250.50 USDC")
-    assert res_grouped["total"] == Decimal("1250.50")
-    assert res_grouped["items"] == [Decimal("1000"), Decimal("250.50")]
-
-    with pytest.raises(ModuleError) as exc_mult:
-        validate_answer("50\n50.0\n50.00", "amount_sum", "First 50, second 50.0")
-    assert exc_mult.value.code == "not_in_page"
-
-    res_mult = validate_answer("50\n50.0\n50.00", "amount_sum", "50 and 50.0 and 50.00")
-    assert res_mult["total"] == Decimal("150.00")
-    assert res_mult["items"] == [Decimal("50"), Decimal("50.0"), Decimal("50.00")]
-
 
 def test_fix3a_validation_errors_never_echo_candidate_or_page():
     secret_page = "SECRET_WEB_BODY 42 USDC"
     bad_cand = "BAD_SECRET_CANDIDATE"
-    for qtype in ("address", "amount", "amount_sum", "yes_no", "currency"):
+    for qtype in ("address", "amount", "yes_no", "currency"):
         with pytest.raises(ModuleError) as exc:
             validate_answer(bad_cand, qtype, secret_page)
         assert secret_page not in exc.value.message
@@ -1041,3 +1003,19 @@ def test_fix5a_document_and_web_text_cannot_forge_marker():
     )
     assert seen[1] == "Page  text"
     assert "<:" not in web.value
+
+
+def test_fix7a_strip_tags_attributes_self_closing_and_ordinary_brackets():
+    from access_layer.webfetch.validate import strip_tags
+
+    sample = (
+        '<doc id=1>A</doc> '
+        '<registry x="y" data-role=\'admin\'>B</REGISTRY > '
+        '<doc/>C<doc_1 />D<USER />E<option_2 k=v/>'
+        '<web<paste_1/> attr="1">F</web>'
+    )
+    assert strip_tags(sample) == "A B CDEF"
+
+    # Non-delimiter HTML/words and ordinary comparison text survive untouched.
+    assert strip_tags("a < b and c > d") == "a < b and c > d"
+    assert strip_tags("<3 and x <= 5 and <documentation>keep</documentation>") == "<3 and x <= 5 and <documentation>keep</documentation>"

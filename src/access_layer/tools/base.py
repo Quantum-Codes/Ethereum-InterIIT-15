@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 from decimal import Decimal
 from typing import Any
 
-from ..core import ModuleError, Registry, Token, ToolContext, ToolResult, ToolSpec
+from ..core import ModuleError, Registry, SignRequest, Token, ToolContext, ToolResult, ToolSpec
 from ..core.abi import (
     MAX_UINT256,
     SELECTORS,
@@ -28,6 +28,7 @@ from ..core.abi import (
     dec_permit2_allowance,
     dec_uint,
     enc_address,
+    enc_uint,
 )
 from ..core.tokens import format_amount
 
@@ -193,6 +194,40 @@ def exact_approval_amount(tool: Tool, token: Token, amount: Any, ctx: ToolContex
     if raw >= MAX_UINT256 or raw >= 2**255:
         raise tool.error("unlimited_rejected", "unlimited approvals are not allowed; give an exact amount")
     return raw
+
+
+def maybe_build_reset_approve_request(
+    tool: Tool,
+    token: Token,
+    spender: str,
+    spender_label: str,
+    raw_target: int,
+    ctx: ToolContext,
+) -> SignRequest | None:
+    """Build approve(spender, 0) if token.approve_zero_first is set, raw_target > 0, and current allowance != 0."""
+    if raw_target <= 0 or not token.approve_zero_first or token.is_native or token.address is None:
+        return None
+    owner = address(tool, tool.require(ctx.account, "account"), "account")
+    current = read_erc20_allowance(tool, ctx, token.address, owner, spender)
+    if current == 0:
+        return None
+    data = SELECTORS["approve(address,uint256)"] + enc_address(spender) + enc_uint(0)
+    display = {
+        "action": "revoke_allowance",
+        "token": token.symbol,
+        "token_address": token.address,
+        "spender": spender,
+        "spender_label": spender_label,
+        "amount": "0",
+        "amount_base_units": "0",
+    }
+    return SignRequest(
+        kind="transaction",
+        chain_id=ctx.chain_id,
+        summary=f"Reset {spender_label} ({spender}) allowance for {token.symbol} to 0 first",
+        tx={"to": token.address, "value": "0x0", "data": data},
+        display=display,
+    )
 
 
 def deadline(ctx: ToolContext, default_seconds: int = PERMIT_DEADLINE_SECONDS) -> int:

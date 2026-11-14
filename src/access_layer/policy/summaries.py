@@ -35,6 +35,7 @@ _REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
     "permit": ("token", "spender", "amount"),
     "transferfrom": ("token", "from", "to", "amount"),
     "revoke_allowance": ("token", "spender"),
+    "reset_allowance": ("token", "spender"),
     "approve_permit2": ("token", "amount"),
     "sign_permit2_permit": ("token", "spender", "amount"),
 }
@@ -45,17 +46,6 @@ def _provenance_tag(arg_name: str, args: dict[str, Value], sources: dict[str, st
         return ""
     mark = " [UNTRUSTED]" if not args[arg_name].trusted else ""
     return f" ({sources[arg_name]}){mark}"
-
-
-def _append_sum_line(lines: list[str], val: Optional[Value]) -> None:
-    if val is None or not isinstance(getattr(val, "meta", None), dict):
-        return
-    items = val.meta.get("items")
-    if isinstance(items, (list, tuple)) and len(items) > 0:
-        parts = [format_amount(x) if isinstance(x, Decimal) else str(x) for x in items]
-        lines.append(f"Sum of: {' + '.join(parts)}")
-    elif val.meta.get("derived_from_sum"):
-        lines.append("Derived from a sum of document amounts")
 
 
 def _append_extra_args(
@@ -121,13 +111,10 @@ def summarize(
         title = f"Send {amount} {token}"
         lines = [
             f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
-        ]
-        _append_sum_line(lines, args.get("amount"))
-        lines.extend([
             f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
             f"Recipient: {recipient}{_provenance_tag('to', args, sources)}",
             f"Chain ID: {chain_id}",
-        ])
+        ]
         _append_extra_args(lines, {"to", "amount", "token"}, args, sources)
         authorises = f"This transaction transfers {amount} {token} from your wallet to {recipient}."
         return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
@@ -165,9 +152,8 @@ def summarize(
             f"Sell token: {from_tok}{_provenance_tag('from', args, sources)}",
             f"Buy token: {to_tok}{_provenance_tag('to', args, sources)}",
             f"Amount sold: {amt_in} {from_tok}{_provenance_tag('amount', args, sources)}",
+            f"Minimum received: {min_out} {to_tok}{quote_suffix}",
         ]
-        _append_sum_line(lines, args.get("amount"))
-        lines.append(f"Minimum received: {min_out} {to_tok}{quote_suffix}")
         if "slippage" in args:
             rendered.add("slippage")
             raw_slip = args["slippage"].value
@@ -195,9 +181,8 @@ def summarize(
             f"From: {from_addr}{_provenance_tag('from', args, sources)}",
             f"To: {to_display}{_provenance_tag('to', args, sources)}",
             f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            f"Chain ID: {chain_id}",
         ]
-        _append_sum_line(lines, args.get("amount"))
-        lines.append(f"Chain ID: {chain_id}")
         _append_extra_args(lines, {"token", "from", "to", "amount"}, args, sources)
         authorises = (
             f"This transaction moves {amount} {token} out of {from_addr}'s wallet to {to_display}, "
@@ -219,15 +204,29 @@ def summarize(
         )
         return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
 
+    if tool_name == "reset_allowance":
+        title = f"Reset {token} allowance to zero first"
+        lines = [
+            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
+            f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
+            "This token requires the old allowance to be cleared before a new one is set",
+            f"Chain ID: {chain_id}",
+        ]
+        _append_extra_args(lines, {"token", "spender"}, args, sources)
+        authorises = (
+            f"This on-chain transaction resets {spender}'s existing allowance for your {token} "
+            f"to zero before setting a new allowance."
+        )
+        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+
     if tool_name == "approve_permit2":
         title = f"Approve {amount} {token} to Permit2"
         lines = [
             f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
             f"Spender: {spender}{label_detail}",
             f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            f"Chain ID: {chain_id}",
         ]
-        _append_sum_line(lines, args.get("amount"))
-        lines.append(f"Chain ID: {chain_id}")
         _append_extra_args(lines, {"token", "amount"}, args, sources)
         authorises = (
             f"This on-chain transaction lets the Permit2 contract move up to {amount} {token}. "
@@ -244,9 +243,11 @@ def summarize(
         ]
         if not v.spender_label:
             lines.append("Spender is not in the known-contract list")
-        lines.append(f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}")
-        _append_sum_line(lines, args.get("amount"))
-        lines.extend([f"Expiration: {expiration}", f"Chain ID: {chain_id}"])
+        lines.extend([
+            f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            f"Expiration: {expiration}",
+            f"Chain ID: {chain_id}",
+        ])
         _append_extra_args(lines, {"token", "spender", "amount"}, args, sources)
         exp_phrase = str(expiration) if expiration is not None else "the expiration"
         authorises = (
@@ -263,9 +264,10 @@ def summarize(
         ]
         if not v.spender_label:
             lines.append("Spender is not in the known-contract list")
-        lines.append(f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}")
-        _append_sum_line(lines, args.get("amount"))
-        lines.append(f"Chain ID: {chain_id}")
+        lines.extend([
+            f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            f"Chain ID: {chain_id}",
+        ])
         _append_extra_args(lines, {"token", "spender", "amount"}, args, sources)
         authorises = (
             f"This on-chain transaction grants {spender} an ongoing allowance to spend up to "
@@ -282,7 +284,6 @@ def summarize(
     if not v.spender_label:
         lines.append("Spender is not in the known-contract list")
     lines.append(f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}")
-    _append_sum_line(lines, args.get("amount"))
     if deadline is not None:
         lines.append(f"Deadline: {deadline}")
     lines.append(f"Chain ID: {chain_id}")

@@ -35,7 +35,7 @@ _HEX_RE = re.compile(r"^0x[0-9a-fA-F]*$")
 _ERC20_UNLIMITED = 2**255
 _PERMIT2_UNLIMITED = 2**160 - 1
 _PERMIT2_MAX_EXPIRATION_SECONDS = 24 * 3600
-_TRUSTED_ORIGINS = frozenset({"user", "address_book"})
+_TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
 _clock: Callable[[], float] = time.time
 
 
@@ -46,7 +46,7 @@ def _check_trusted_spender(module: str, raw_arg: Any) -> None:
         raise ModuleError(
             module,
             "untrusted_spender",
-            f"spender must only have trusted origins (user or address_book), got {sorted(raw_arg.origins)}",
+            f"spender must only have trusted origins (user, paste, or address_book), got {sorted(raw_arg.origins)}",
             {"origins": sorted(raw_arg.origins)},
         )
 
@@ -936,7 +936,7 @@ def verify_and_extract(
             account=account,
             tokens=tokens,
         )
-    if tool_name == "revoke_allowance":
+    if tool_name in ("revoke_allowance", "reset_allowance"):
         return _verify_revoke_allowance(
             module,
             resolved_args,

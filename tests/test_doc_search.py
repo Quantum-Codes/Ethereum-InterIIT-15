@@ -1,4 +1,4 @@
-"""Unit tests for WP6A: doc_search tool and currency / amount_sum validation."""
+"""Unit tests for WP6A: doc_search tool and currency / amount validation."""
 from __future__ import annotations
 from decimal import Decimal
 
@@ -26,14 +26,13 @@ def test_doc_search_spec():
     ]
 
 
-def test_doc_search_six_types_passing():
+def test_doc_search_five_types_passing():
     t = TOOLS.get("doc_search")
     doc_text = f"Pay 12.50 usdc (items: 10, 20.5, 10) to {ADDR}. Confirmed."
 
     replies = {
         "address": ADDR,
         "amount": "12.50",
-        "amount_sum": "10\n20.5\n10",
         "currency": "usdc",
         "yes_no": " Yes ",
         "text": "Pay 12.50 usdc",
@@ -53,9 +52,6 @@ def test_doc_search_six_types_passing():
             assert res.value == ADDR
         elif qtype == "amount":
             assert res.value == Decimal("12.50")
-        elif qtype == "amount_sum":
-            assert res.value == Decimal("40.5")
-            assert res.meta["items"] == ["10", "20.5", "10"]
         elif qtype == "currency":
             assert res.value == "USDC"
         elif qtype == "yes_no":
@@ -150,44 +146,15 @@ def test_doc_search_currency_checks():
     assert res.value == "stETH"
 
 
-def test_doc_search_amount_sum_rules():
+def test_doc_search_amount_sum_rejected():
     t = TOOLS.get("doc_search")
-
-    # Repeated items + blank lines + exact 0.1 + 0.2
-    ctx_ok = _ctx(
-        attachments={"<doc_1>": "Line 1: 0.1 USDC\nLine 2: 0.2 USDC\nLine 3: 0.1 USDC"},
-        extract=lambda txt, qt, desc: "0.1\n\n0.2\n0.1\n",
-    )
-    res = t.run({"source": "<doc_1>", "type": "amount_sum", "description": "sum items"}, ctx_ok)
-    assert res.value == Decimal("0.4")
-    assert res.meta["items"] == ["0.1", "0.2", "0.1"]
-
-    # Exact 0.1 + 0.2 (no binary float drift)
-    ctx_exact = _ctx(
-        attachments={"<doc_1>": "0.1 and 0.2"},
+    ctx = _ctx(
+        attachments={"<doc_1>": "Line 1: 0.1 USDC\nLine 2: 0.2 USDC"},
         extract=lambda txt, qt, desc: "0.1\n0.2",
     )
-    res_exact = t.run({"source": "<doc_1>", "type": "amount_sum", "description": "sum"}, ctx_exact)
-    assert res_exact.value == Decimal("0.3")
-
-    # Item listed more often than it occurs
-    ctx_too_many = _ctx(
-        attachments={"<doc_1>": "Pay 50 once."},
-        extract=lambda txt, qt, desc: "50\n50",
-    )
-    with pytest.raises(ModuleError) as e_rep:
-        t.run({"source": "<doc_1>", "type": "amount_sum", "description": "sum"}, ctx_too_many)
-    assert e_rep.value.module == "tool.doc_search" and e_rep.value.code == "not_in_source"
-    assert e_rep.value.details == {"type": "amount_sum", "reason": "not_in_page"}
-
-    # Item that matches only inside a longer number (150 or 50.5)
-    for decoy in ("Pay 150 USDC", "Pay 50.5 USDC", "Pay 50 and 150 and 50.5"):
-        reply = "50" if "50 and" not in decoy else "50\n50"
-        ctx_decoy = _ctx(attachments={"<doc_1>": decoy}, extract=lambda txt, qt, desc, r=reply: r)
-        with pytest.raises(ModuleError) as e_dec:
-            t.run({"source": "<doc_1>", "type": "amount_sum", "description": "sum"}, ctx_decoy)
-        assert e_dec.value.module == "tool.doc_search" and e_dec.value.code == "not_in_source"
-        assert e_dec.value.details == {"type": "amount_sum", "reason": "not_in_page"}
+    with pytest.raises(ModuleError) as exc:
+        t.run({"source": "<doc_1>", "type": "amount_sum", "description": "sum items"}, ctx)
+    assert exc.value.module == "tool.doc_search" and exc.value.code == "bad_type"
 
 
 def test_doc_search_attachment_and_description_errors():
@@ -273,7 +240,7 @@ def test_doc_search_bad_type_missing_context_and_bad_backend():
     assert e_res.value.module == "tool.doc_search" and e_res.value.code == "bad_backend_result"
 
 
-def test_fix2_doc_search_attachment_id_regex_and_amount_sum_formatting_and_grouped_amounts():
+def test_fix2_doc_search_attachment_id_regex_and_grouped_amounts():
     t = TOOLS.get("doc_search")
 
     # Fix 5: invalid attachment ids rejected even if present in ctx.attachments
@@ -285,17 +252,6 @@ def test_fix2_doc_search_attachment_id_regex_and_amount_sum_formatting_and_group
             )
         assert e_src.value.module == "tool.doc_search" and e_src.value.code == "unknown_attachment"
 
-    # Fix 6: amount_sum meta["items"] keeps plain decimals without scientific notation and keeps trailing zeros
-    res = t.run(
-        {"source": "<doc_1>", "type": "amount_sum", "description": "fees"},
-        _ctx(
-            attachments={"<doc_1>": "Fees: 12.50 USDC and dust 0.0000001 USDC."},
-            extract=lambda a, b, c: "12.50\n0.0000001",
-        ),
-    )
-    assert res.value == Decimal("12.5000001")
-    assert res.meta["items"] == ["12.50", "0.0000001"]
-
     # Fix 1 via doc_search: digit-grouped or Unicode-minus amounts fail not_in_source
     for bad_doc, cand in (("Balance \u221250 USDC", "50"), ("Total 1'500 USDC", "500")):
         with pytest.raises(ModuleError) as e_amt:
@@ -306,33 +262,24 @@ def test_fix2_doc_search_attachment_id_regex_and_amount_sum_formatting_and_group
         assert e_amt.value.module == "tool.doc_search" and e_amt.value.code == "not_in_source"
 
 
-def test_fix3a_doc_search_strips_cf_cc_supports_grouped_and_sum_multiplicity():
+def test_fix3a_doc_search_strips_cf_cc_and_supports_grouped_amounts():
     t = TOOLS.get("doc_search")
     seen_texts: list[str] = []
 
     def cap_extract(txt: str, qt: str, desc: str) -> str:
         seen_texts.append(txt)
-        return "1,000" if qt == "amount" else "10\n10.0"
+        return "1,000"
 
     res = t.run(
         {"source": "<doc_1>", "type": "amount", "description": "invoice total"},
         _ctx(
-            attachments={"<doc_1>": "Total:\u200b 1,000\u202e USDC <DOC_1>hi</doc_1>"},
+            attachments={"<doc_1>": 'Total:\u200b 1,000\u202e USDC <DOC_1 id="1">hi</doc_1><doc/>'},
             extract=cap_extract,
         ),
     )
     assert res.value == Decimal("1000")
     assert "\u200b" not in seen_texts[0] and "\u202e" not in seen_texts[0]
-    assert "<DOC_1>" not in seen_texts[0]
-
-    with pytest.raises(ModuleError) as e_mult:
-        t.run(
-            {"source": "<doc_1>", "type": "amount_sum", "description": "items"},
-            _ctx(
-                attachments={"<doc_1>": "Item 10 USDC total"},
-                extract=lambda txt, qt, desc: "10\n10.0",
-            ),
-        )
-    assert e_mult.value.module == "tool.doc_search" and e_mult.value.code == "not_in_source"
+    assert "<DOC_1" not in seen_texts[0]
+    assert "<doc/>" not in seen_texts[0]
 
 

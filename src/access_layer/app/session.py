@@ -17,7 +17,9 @@ Failure codes (ModuleError with module="app"):
     - key_in_settings_file: an API key or secret field was placed inside settings JSON.
     - missing_api_key: non-loopback LLM base_url without a populated API key env var.
     - bad_attachment_encoding: text attachment failed strict UTF-8 decoding.
-    - pdf_extractor_missing: application/pdf attachment received without a configured doc_text extractor.
+    - pdf_rejected: application/pdf attachment was rejected by the visibility filter (encrypted, too large, or unreadable PDF).
+    - pdf_unreadable: application/pdf attachment raised an unexpected error while extracting visible text.
+    - pdf_no_visible_text: application/pdf attachment had no visible text after filtering.
     - unsupported_attachment_type: attachment MIME type is not supported by default_doc_text.
     - chain_mismatch: wallet chain_id does not match local RPC eth_chainId.
     - stopped: user abandoned the active run via stop message.
@@ -52,6 +54,7 @@ from ..runner import (
     load_policy_file,
     validate_local_rpc_url,
 )
+from ..visibility import PdfRejected, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 
 MOD = "app"
@@ -170,8 +173,30 @@ def _strip_doc_chars(text: str) -> str:
     )
 
 
+class _PdfVisibleText(str):
+    """String carrying PDF finding counts and flags without altering (bytes, mime) -> str."""
+
+    hidden_count: int
+    unresolved_count: int
+    flags: tuple[str, ...]
+
+    def __new__(
+        cls,
+        text: str,
+        *,
+        hidden_count: int = 0,
+        unresolved_count: int = 0,
+        flags: tuple[str, ...] = (),
+    ) -> _PdfVisibleText:
+        obj = super().__new__(cls, text)
+        obj.hidden_count = hidden_count
+        obj.unresolved_count = unresolved_count
+        obj.flags = flags
+        return obj
+
+
 def default_doc_text(data: bytes, mime: str) -> str:
-    """Default app-side document text decoder for plain-text formats."""
+    """Default app-side document text decoder for plain-text and PDF attachments."""
     if not isinstance(data, (bytes, bytearray)):
         raise _err("bad_attachment_encoding", "attachment payload must be bytes")
     base_mime = mime.split(";", 1)[0].strip().lower()
@@ -182,7 +207,33 @@ def default_doc_text(data: bytes, mime: str) -> str:
             raise _err("bad_attachment_encoding", "attachment text is not valid UTF-8") from exc
         return _strip_doc_chars(decoded)
     if base_mime == "application/pdf":
-        raise _err("pdf_extractor_missing", "PDF text extractor is not configured")
+        try:
+            pdf_res = pdf_visible_text(bytes(data))
+        except PdfRejected as exc:
+            reason = str(exc) or "rejected"
+            raise _err("pdf_rejected", "PDF document was rejected", reason=reason) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise _err(
+                "pdf_unreadable",
+                "PDF document could not be read",
+                exception=type(exc).__name__,
+            ) from exc
+        if pdf_res.hidden_count or pdf_res.unresolved_count or pdf_res.flags:
+            log.warning(
+                "PDF visibility findings: hidden=%d unresolved=%d flags=%s",
+                pdf_res.hidden_count,
+                pdf_res.unresolved_count,
+                ",".join(pdf_res.flags) if pdf_res.flags else "none",
+            )
+        cleaned = _strip_doc_chars(pdf_res.text)
+        if not cleaned.strip():
+            raise _err("pdf_no_visible_text", "PDF document contains no visible text")
+        return _PdfVisibleText(
+            cleaned,
+            hidden_count=pdf_res.hidden_count,
+            unresolved_count=pdf_res.unresolved_count,
+            flags=pdf_res.flags,
+        )
     raise _err("unsupported_attachment_type", f"unsupported attachment type: {base_mime or 'unknown'}")
 
 
@@ -565,7 +616,12 @@ class AppSession:
         errors_by_step = _map_errors_by_step(report)
         rows: list[dict[str, Any]] = []
         for sid, status in report.status.items():
-            tname = "approve" if sid.endswith(".approve") else tool_by_id.get(sid, "?")
+            if sid.endswith(".reset"):
+                tname = "approve (reset allowance to zero)"
+            elif sid.endswith(".approve"):
+                tname = "approve"
+            else:
+                tname = tool_by_id.get(sid, "?")
             err = errors_by_step.get(sid)
             row: dict[str, Any] = {
                 "id": sid,
@@ -642,6 +698,7 @@ class AppSession:
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
+        doc_warnings: list[str] = []
         for att in raw_attachments:
             if isinstance(att, Attachment):
                 if att.kind != "doc":
@@ -662,16 +719,25 @@ class AppSession:
                         raise _err("bad_attachment_encoding", "attachment text extraction failed") from exc
                     if not isinstance(extracted, str):
                         raise _err("bad_attachment_encoding", "doc_text must return a string")
+                    if getattr(extracted, "hidden_count", 0) > 0 and "hidden_text_ignored" not in doc_warnings:
+                        doc_warnings.append("hidden_text_ignored")
+                    if getattr(extracted, "unresolved_count", 0) > 0 and "unclear_text_ignored" not in doc_warnings:
+                        doc_warnings.append("unclear_text_ignored")
                     front_attachments.append(Attachment(kind="doc", text=_strip_doc_chars(extracted)))
                 else:
                     raise _err("bad_prompt", "unsupported attachment kind")
 
+        for code in doc_warnings:
+            log.warning("Run %s warning: %s", run_id, code)
         warned_remote_extractor = False
         tagging_detail: dict[str, Any] = {}
+        run_warnings = list(doc_warnings)
         if raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
             warned_remote_extractor = True
             log.warning("Run %s warning: extractor_not_local", run_id)
-            tagging_detail["warnings"] = ["extractor_not_local"]
+            run_warnings.append("extractor_not_local")
+        if run_warnings:
+            tagging_detail["warnings"] = run_warnings
         self.bridge.send_status(run_id, "tagging", tagging_detail)
         tagged = _call_tagger(self.tagger, prompt.text, self.address_book, front_attachments)
         self._check_cancelled(run_id)

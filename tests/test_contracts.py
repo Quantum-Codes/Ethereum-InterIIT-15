@@ -9,10 +9,13 @@ from access_layer.core import (
     ArgSpec,
     ModuleError,
     PolicyConfig,
+    SignRequest,
+    Token,
     TokenCap,
     ToolContext,
     ToolResult,
     ToolSpec,
+    default_token_list,
 )
 from access_layer.dag import DictEntry
 
@@ -203,6 +206,7 @@ def test_dict_entry_bad_origin(kwargs):
     "origin,expected_trusted",
     [
         ("user", True),
+        ("paste", True),
         ("address_book", True),
         ("doc", False),
         ("web", False),
@@ -215,11 +219,12 @@ def test_dict_entry_trusted_each_origin(origin, expected_trusted):
     assert entry.trusted is expected_trusted
 
 
-def test_dict_entry_paste_origin_rejected():
-    with pytest.raises(ModuleError) as exc:
-        DictEntry(placeholder="<x_1>", value="v", origins={"paste"})
-    assert exc.value.module == "dag.models"
-    assert exc.value.code == "bad_origin"
+def test_dict_entry_paste_origin_accepted():
+    entry = DictEntry(placeholder="<x_1>", value="v", origins={"paste"})
+    assert entry.origins == {"paste"}
+    assert entry.trusted is True
+    res = ToolResult(tool="t", origins={"paste"})
+    assert res.origins == {"paste"}
 
 
 @pytest.mark.parametrize(
@@ -274,3 +279,25 @@ def test_tool_context_defaults():
     assert isinstance(ctx.policy, PolicyConfig)
     assert ctx.policy == PolicyConfig()
     assert ToolContext().policy is not ctx.policy
+
+
+def test_fix7a_token_approve_zero_first_and_tool_result_sign_requests():
+    tokens = default_token_list()
+    assert tokens.get("USDT", 1).approve_zero_first is True
+    for sym in ("ETH", "WETH", "USDC", "DAI"):
+        assert tokens.get(sym, 1).approve_zero_first is False
+
+    custom = Token(symbol="CUSTOM", chain_id=1, address="0x" + "11" * 20, decimals=6, approve_zero_first=True)
+    assert custom.approve_zero_first is True
+
+    sr1 = SignRequest(kind="transaction", chain_id=1, tx={"to": "0x" + "11" * 20}, summary="approve 10")
+    sr0 = SignRequest(kind="transaction", chain_id=1, tx={"to": "0x" + "11" * 20}, summary="reset to 0")
+    res_single = ToolResult(tool="approve", sign_request=sr1)
+    assert res_single.reset_sign_request is None
+    assert res_single.sign_requests == [sr1]
+
+    res_two = ToolResult(tool="approve", reset_sign_request=sr0, sign_request=sr1)
+    assert res_two.sign_requests == [sr0, sr1]
+
+    res_none = ToolResult(tool="get_bal", value=1)
+    assert res_none.sign_requests == []

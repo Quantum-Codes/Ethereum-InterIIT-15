@@ -9,17 +9,16 @@ Inputs / Outputs:
     - strip_tags(text: str) -> str
     - clean_untrusted_text(text: str) -> str
     - validate_answer(answer: Any, qtype: str, page_text: str, tokens: TokenList | None = None)
-      -> str | Decimal | dict[str, Any]
+      -> str | Decimal
 
 Failure codes:
     - ModuleError("webfetch.validate", "bad_type", ...): unsupported extraction type.
-    - ModuleError("webfetch.validate", "not_in_page", ...): address, amount, amount_sum item/count,
-      or currency missing or invalid relative to page_text.
+    - ModuleError("webfetch.validate", "not_in_page", ...): address, amount, or currency missing
+      or invalid relative to page_text.
     - ModuleError("webfetch.validate", "bad_answer", ...): answer is not a string, yes_no is not
-      yes/no, currency is not in tokens, or amount_sum line count is outside 1..50.
+      yes/no, or currency is not in tokens.
 """
 from __future__ import annotations
-from collections import Counter
 from decimal import Decimal, InvalidOperation
 import re
 from typing import Any, Optional
@@ -29,25 +28,19 @@ from ..core import ModuleError, TokenList, default_token_list
 
 MODULE = "webfetch.validate"
 MAX_TEXT_CHARS = 2000
-MAX_AMOUNT_SUM_LINES = 50
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _AMOUNT_RE = re.compile(r"^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?$")
 _TAG = re.compile(
-    r"</?\s*(?:user|paste|doc|web|registry|choice|(?:doc|paste|option)_[0-9]+)\s*>",
+    r"</?\s*(?:user|paste|doc|web|registry|choice|(?:doc|paste|option)_[0-9]+)(?:\s[^>]*|/\s*)?>",
     re.IGNORECASE,
 )
 _MARKER_FORM = re.compile(r"<:[A-Za-z0-9_]+:[^>]*>")
-_VALID_TYPES = ("address", "amount", "amount_sum", "currency", "yes_no", "text")
+_VALID_TYPES = ("address", "amount", "currency", "yes_no", "text")
 _GROUP_SEPS = " \u00a0\u2009'"
 _UNICODE_DASHES = "\u2212\u2010\u2011\u2012\u2013\u2014\u2015\uff0d\ufe63"
 _MINUS_CHARS = frozenset("-" + _UNICODE_DASHES)
 _CURRENCY_SIGNS = frozenset("$€£¥")
 _PREFIX_SPACES = frozenset(" \t\u00a0\u2009\u202f")
-_STANDALONE_NUM_SPAN_RE = re.compile(
-    rf"(?<![\w.,+\-{_UNICODE_DASHES}])"
-    rf"(?:[0-9]{{1,3}}(?:,[0-9]{{3}})+|[0-9]+)(?:\.[0-9]+)?"
-    rf"(?![\w-])(?!\.\w)(?!,\w)"
-)
 
 
 def strip_tags(text: str) -> str:
@@ -73,25 +66,6 @@ def _has_negative_prefix(text: str, start: int) -> bool:
     while i >= 0 and (text[i] in _PREFIX_SPACES or text[i] in _CURRENCY_SIGNS):
         i -= 1
     return i >= 0 and text[i] in _MINUS_CHARS
-
-
-def _is_standalone_span(text: str, start: int, end: int, raw: str) -> bool:
-    if _has_negative_prefix(text, start):
-        return False
-    if "," not in raw:
-        int_part = raw.split(".", 1)[0]
-        if len(int_part) == 3 and start >= 2 and text[start - 1] in _GROUP_SEPS and text[start - 2].isdigit():
-            return False
-        if (
-            len(int_part) <= 3
-            and "." not in raw
-            and end + 4 <= len(text)
-            and text[end] in _GROUP_SEPS
-            and text[end + 1 : end + 4].isdigit()
-            and (end + 4 == len(text) or not text[end + 4].isdigit())
-        ):
-            return False
-    return True
 
 
 def _amount_pattern(cand: str) -> re.Pattern[str]:
@@ -135,42 +109,12 @@ def _validate_currency(cand: str, page_text: str, tokens: Optional[TokenList]) -
     return canonical
 
 
-def _validate_amount_sum(answer: str, page_text: str) -> dict[str, Any]:
-    lines = [ln.strip() for ln in answer.splitlines() if ln.strip()]
-    if not (1 <= len(lines) <= MAX_AMOUNT_SUM_LINES):
-        raise ModuleError(
-            MODULE,
-            "bad_answer",
-            f"amount_sum requires 1 to {MAX_AMOUNT_SUM_LINES} non-blank lines, got {len(lines)}",
-        )
-    items = [_validate_amount(ln, page_text) for ln in lines]
-    span_counts: Counter[Decimal] = Counter()
-    for m in _STANDALONE_NUM_SPAN_RE.finditer(page_text):
-        raw = m.group(0)
-        if not _is_standalone_span(page_text, m.start(), m.end(), raw):
-            continue
-        try:
-            val = Decimal(raw.replace(",", ""))
-        except InvalidOperation:
-            continue
-        if val.is_finite() and val > 0:
-            span_counts[val] += 1
-    for val, needed in Counter(items).items():
-        if span_counts[val] < needed:
-            raise ModuleError(
-                MODULE,
-                "not_in_page",
-                f"amount appears {span_counts[val]} times in page text, fewer than {needed}",
-            )
-    return {"total": sum(items, Decimal(0)), "items": items}
-
-
 def validate_answer(
     answer: Any,
     qtype: str,
     page_text: str,
     tokens: Optional[TokenList] = None,
-) -> str | Decimal | dict[str, Any]:
+) -> str | Decimal:
     """Validate `answer` for `qtype` against `page_text` and return the typed value."""
     if qtype not in _VALID_TYPES:
         raise ModuleError(MODULE, "bad_type", f"unsupported extraction type {qtype!r}", {"type": qtype})
@@ -189,9 +133,6 @@ def validate_answer(
 
     if qtype == "amount":
         return _validate_amount(answer.strip(), page_text)
-
-    if qtype == "amount_sum":
-        return _validate_amount_sum(answer, page_text)
 
     if qtype == "currency":
         return _validate_currency(answer.strip(), page_text, tokens)

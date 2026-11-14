@@ -220,9 +220,9 @@ def test_math_accepted_kinds():
     assert "output:websearch:yes_no" in accepted
     assert "output:websearch:amount" in accepted
     assert "output:websearch" not in accepted
+    assert "output:doc_search:amount_sum" not in accepted
     for kind in (
         "output:doc_search:amount",
-        "output:doc_search:amount_sum",
         "output:doc_search:yes_no",
         "output:allowance",
         "output:get_permit2_allowance",

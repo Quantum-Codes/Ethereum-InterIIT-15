@@ -182,20 +182,20 @@ def test_deadline_default_30min_override_and_swap_10min():
         # Section 3 & 6: approve, permit
         ("approve", "token", ["currency"]),
         ("approve", "spender", ["string", "crypto_address"]),
-        ("approve", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]),
+        ("approve", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
         ("permit", "token", ["currency"]),
         ("permit", "spender", ["string", "crypto_address"]),
-        ("permit", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]),
+        ("permit", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
         # Section 6: send, swap, swap_and_send, get_bal, get_exchange_Rate, math
         ("send", "to", ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address", "output:doc_search:address"]),
-        ("send", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]),
+        ("send", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
         ("send", "token", ["currency", "output:doc_search:currency"]),
         ("swap", "from", ["currency", "output:doc_search:currency"]),
         ("swap", "to", ["currency", "output:doc_search:currency"]),
-        ("swap", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]),
+        ("swap", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
         ("swap_and_send", "from", ["currency", "output:doc_search:currency"]),
         ("swap_and_send", "to", ["currency", "output:doc_search:currency"]),
-        ("swap_and_send", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]),
+        ("swap_and_send", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
         ("swap_and_send", "to_address", ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address", "output:doc_search:address"]),
         ("get_bal", "token", ["currency", "output:doc_search:currency"]),
         ("get_exchange_Rate", "base", ["currency", "output:doc_search:currency"]),
@@ -203,7 +203,7 @@ def test_deadline_default_30min_override_and_swap_10min():
         ("math", "expression", [
             "amount", "number", "literal", "output:get_bal", "output:get_exchange_Rate",
             "output:math", "output:ask_user", "output:websearch:yes_no", "output:websearch:amount",
-            "output:doc_search:amount", "output:doc_search:amount_sum", "output:doc_search:yes_no",
+            "output:doc_search:amount", "output:doc_search:yes_no",
             "output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time",
         ]),
         # Section 5: new tools
@@ -756,4 +756,33 @@ def test_fix5a_expiry_time_bad_display(bad):
     with pytest.raises(ModuleError) as exc:
         tool.run({"token": "USDC", "owner": "me", "spender": "uniswap", "display": bad}, ctx(_permit2_rpc()))
     assert exc.value.module == "tool.get_permit2_expiry_time" and exc.value.code == "bad_display"
+
+
+def test_fix7a_approve_permit2_usdt_resets_when_existing_allowance_nonzero():
+    tool = TOOLS.get("approve_permit2")
+    usdt = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+
+    # Existing allowance > 0 -> two requests in order (0 first, then new amount)
+    rpc_nz = FakeRpc(_erc20_allowance_rpc(5_000_000))
+    res = tool.run({"token": "USDT", "amount": "25"}, ctx(rpc=rpc_nz))
+    assert len(res.sign_requests) == 2
+    reset_sr, main_sr = res.sign_requests
+    assert reset_sr is res.reset_sign_request
+    assert main_sr is res.sign_request
+    assert reset_sr.tx["to"].lower() == usdt.lower()
+    assert reset_sr.tx["data"] == "0x095ea7b3" + PERMIT2[2:].lower().rjust(64, "0") + enc_uint(0)
+    assert reset_sr.display["action"] == "revoke_allowance"
+    assert reset_sr.display["amount"] == "0"
+    assert main_sr.tx["data"] == "0x095ea7b3" + PERMIT2[2:].lower().rjust(64, "0") + enc_uint(25_000_000)
+    assert rpc_nz.calls[0][1][0]["to"].lower() == usdt.lower()
+
+    # Existing allowance == 0 -> single request
+    res_zero = tool.run({"token": "USDT", "amount": "25"}, ctx(_erc20_allowance_rpc(0)))
+    assert res_zero.reset_sign_request is None
+    assert len(res_zero.sign_requests) == 1
+
+    # Non-approve_zero_first token (USDC) makes no extra allowance RPC call
+    res_usdc = tool.run({"token": "USDC", "amount": "25"}, ctx(lambda m, p: (_ for _ in ()).throw(AssertionError(m))))
+    assert res_usdc.reset_sign_request is None
+    assert len(res_usdc.sign_requests) == 1
 

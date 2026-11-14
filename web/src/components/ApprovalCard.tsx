@@ -10,6 +10,7 @@ export interface ApprovalCardProps {
 
 export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) {
   const [showRaw, setShowRaw] = useState(request.summary === null);
+  const [showAllData, setShowAllData] = useState(false);
 
   const summary = request.summary;
   const sourceEntries = summary ? Object.entries(summary.sources) : [];
@@ -33,9 +34,11 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
               : "Wallet signing request"}
           </span>
           <h2 id="approval-heading">
-            {request.autoApproved || request.phase === "awaiting_wallet"
-              ? "Confirm in wallet"
-              : "Approval required"}
+            {request.phase === "awaiting_receipt"
+              ? "Waiting for confirmation"
+              : request.autoApproved || request.phase === "awaiting_wallet"
+                ? "Confirm in wallet"
+                : "Approval required"}
           </h2>
         </div>
 
@@ -140,6 +143,66 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
         </dl>
       ) : null}
 
+      <div className="wallet-preview-box" aria-labelledby="wallet-preview-heading">
+        <h3 id="wallet-preview-heading" className="wallet-preview-title">
+          What your wallet will show
+        </h3>
+        <p className="wallet-preview-intro">
+          Your wallet shows these raw values. They mean the same as the summary
+          above. If any of them differs from what you see in the wallet, reject
+          it there.
+        </p>
+        {request.walletPreview.length > 0 ? (
+          <dl className="kv-grid wallet-preview-list">
+            {request.walletPreview.map((row, idx) => {
+              if (row.isTxData) {
+                const canExpand = row.rawValue.length > 10;
+                const displayed =
+                  canExpand && !showAllData ? row.rawValue.slice(0, 10) : row.rawValue;
+                const bytes = row.byteLength ?? 0;
+                const byteLabel = `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+                return (
+                  <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
+                    <dt className="wallet-preview-key">
+                      <code>{row.field}</code>
+                    </dt>
+                    <dd className="wallet-preview-val">
+                      <code className="wallet-preview-raw">{displayed}</code>
+                      <span className="wallet-preview-note"> ({byteLabel})</span>
+                      {canExpand ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm wallet-preview-toggle"
+                          aria-expanded={showAllData}
+                          onClick={() => setShowAllData((prev) => !prev)}
+                        >
+                          {showAllData ? "Show less" : "Show all"}
+                        </button>
+                      ) : null}
+                    </dd>
+                  </div>
+                );
+              }
+              return (
+                <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
+                  <dt className="wallet-preview-key">
+                    <code>{row.field}</code>
+                  </dt>
+                  <dd className="wallet-preview-val">
+                    <code className="wallet-preview-raw">{row.rawValue}</code>
+                    {row.explanation ? (
+                      <span className="wallet-preview-note"> — {row.explanation}</span>
+                    ) : null}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        ) : (
+          <p className="muted-text">No raw fields supplied in request.</p>
+        )}
+      </div>
+
       <div className="raw-toggle-row">
         <button
           type="button"
@@ -176,9 +239,22 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
             Deny
           </button>
         </div>
+      ) : request.phase === "awaiting_wallet" ? (
+        <div className="wallet-handoff-status">
+          <p className="muted-text" role="status">
+            Waiting for your wallet
+          </p>
+          <div className="wallet-pointer" role="status" aria-live="polite">
+            <span className="wallet-pointer-text">
+              Approve or reject in your wallet extension. If no window opened,
+              click the wallet&apos;s icon in the browser toolbar.
+            </span>
+            <span className="wallet-pointer-arrow" aria-hidden="true" />
+          </div>
+        </div>
       ) : (
         <p className="muted-text" role="status">
-          Waiting for your wallet
+          Transaction submitted; waiting for confirmation...
         </p>
       )}
     </section>

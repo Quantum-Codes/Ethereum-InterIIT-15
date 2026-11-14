@@ -35,9 +35,8 @@ MOD = "dag.static_checks"
 COMPLEMENT = {">": "<=", "<=": ">", ">=": "<", "<": ">=", "==": "!=", "!=": "=="}
 STRING_TOOLS = {"websearch", "doc_search", "ask_user"}  # where a quoted string may hold placeholders
 WEBSEARCH_TYPES = frozenset({"address", "amount", "yes_no", "text"})
-DOC_SEARCH_TYPES = frozenset({"address", "amount", "amount_sum", "currency", "yes_no", "text"})
+DOC_SEARCH_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
-DESCRIPTION_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
 MAX_DESCRIPTION = 80
 YES_NO_OUTPUT_KINDS = frozenset({"output:ask_user", "output:websearch:yes_no", "output:doc_search:yes_no"})
 WALLET_READ_TOOLS = frozenset({"get_bal", "allowance", "get_permit2_allowance", "get_permit2_expiry_time"})
@@ -187,6 +186,16 @@ def check_dag(
     for n in nodes:
         pc = parsed[n.id]
         for pos, a in enumerate(pc.args):
+            if n.type == "tool" and pc.tool in ("doc_search", "websearch") and pos == 2:
+                for ptype, _idx, raw in _refs(a):
+                    raise _err(
+                        "placeholder_in_description",
+                        f"placeholder {raw} is not allowed in {pc.tool} description; use plain words",
+                        n.id,
+                        arg=raw,
+                        ptype=ptype,
+                    )
+                continue
             for ptype, idx, raw in _refs(a):
                 if ptype == "doc":
                     if not (n.type == "tool" and pc.tool == "doc_search" and pos == 0 and a.kind == "placeholder"):
@@ -365,14 +374,13 @@ def check_dag(
             if k == "string":
                 if _INNER_PH.search(a.raw):
                     allowed_pos = (
-                        (pc.tool == "websearch" and aspec.name in ("source", "description"))
-                        or (pc.tool == "doc_search" and aspec.name == "description")
+                        (pc.tool == "websearch" and aspec.name == "source")
                         or (pc.tool == "ask_user" and aspec.name == "question")
                     )
                     if not allowed_pos:
                         raise _err(
                             "string_placeholder",
-                            "placeholders inside strings only in websearch, doc_search description, or ask_user question",
+                            "placeholders inside strings only in websearch source or ask_user question",
                             n.id,
                             arg=a.raw,
                         )
@@ -387,20 +395,6 @@ def check_dag(
                             n.id,
                             length=len(desc),
                         )
-                    for m in _INNER_PH.finditer(a.raw):
-                        ptype, ph_raw = m.group(1), m.group(0)
-                        if ptype == "output":
-                            continue  # checked in Check 7 (wallet_data_in_query)
-                        entry = d.get(ph_raw)
-                        if entry is None or ptype not in DESCRIPTION_PLACEHOLDERS or "user" not in entry.origins:
-                            raise _err(
-                                "untrusted_in_description",
-                                f"placeholder {ph_raw} in description must be a user-origin "
-                                f"{sorted(DESCRIPTION_PLACEHOLDERS)}",
-                                n.id,
-                                arg=ph_raw,
-                                ptype=ptype,
-                            )
                 if pc.tool == "get_permit2_expiry_time" and aspec.name == "display" and a.raw not in ("no", "yes"):
                     raise _err(
                         "bad_display",
@@ -426,17 +420,17 @@ def check_dag(
                 if not d[a.raw].trusted:
                     raise _err(
                         "untrusted_from",
-                        f"transferfrom.from {a.raw} must have trusted origins (user or address_book)",
+                        f"transferfrom.from {a.raw} must have trusted origins (user, paste, or address_book)",
                         n.id,
                         arg=a.raw,
                         origins=sorted(d[a.raw].origins),
                     )
             if pc.tool in ("approve", "permit", "sign_permit2_permit") and aspec.name == "spender" and k == "crypto_address":
                 entry = d[a.raw]
-                if not entry.trusted or not entry.origins.issubset({"user", "address_book"}):
+                if not entry.trusted or not entry.origins.issubset({"user", "paste", "address_book"}):
                     raise _err(
                         "untrusted_spender",
-                        f"{pc.tool}.spender {a.raw} must only have trusted origins (user or address_book)",
+                        f"{pc.tool}.spender {a.raw} must only have trusted origins (user, paste, or address_book)",
                         n.id,
                         arg=a.raw,
                         origins=sorted(entry.origins),
@@ -572,10 +566,10 @@ def check_dag(
                             ptype=ptype,
                         )
                     entry = d.get(ph_raw)
-                    if entry is None or "user" not in entry.origins:
+                    if entry is None or not (entry.origins & {"user", "paste"}):
                         raise _err(
                             "untrusted_in_query",
-                            f"placeholder {ph_raw} in websearch source must originate from user",
+                            f"placeholder {ph_raw} in websearch source must originate from user or paste",
                             n.id,
                             arg=ph_raw,
                             ptype=ptype,
@@ -590,10 +584,10 @@ def check_dag(
                         ptype=src_arg.ptype,
                     )
                 entry = d.get(src_arg.raw)
-                if entry is None or "user" not in entry.origins:
+                if entry is None or not (entry.origins & {"user", "paste"}):
                     raise _err(
                         "untrusted_in_query",
-                        f"placeholder {src_arg.raw} in websearch source must originate from user",
+                        f"placeholder {src_arg.raw} in websearch source must originate from user or paste",
                         n.id,
                         arg=src_arg.raw,
                         ptype=src_arg.ptype,
@@ -606,15 +600,6 @@ def check_dag(
                         n.id,
                         arg=pc.args[2].raw,
                     )
-                for m in _INNER_PH.finditer(pc.args[2].raw):
-                    if m.group(1) == "output":
-                        raise _err(
-                            "wallet_data_in_query",
-                            f"output {m.group(0)} not allowed in websearch description",
-                            n.id,
-                            arg=m.group(0),
-                            ptype="output",
-                        )
         elif pc.tool == "doc_search":
             for a in pc.args:
                 if a.kind == "string" and _ADDR_RE.search(a.raw):
@@ -624,15 +609,6 @@ def check_dag(
                         n.id,
                         arg=a.raw,
                     )
-                for ptype, _idx, raw in _refs(a):
-                    if ptype == "output":
-                        raise _err(
-                            "wallet_data_in_query",
-                            f"output {raw} not allowed in doc_search",
-                            n.id,
-                            arg=raw,
-                            ptype="output",
-                        )
             if n.parents:
                 raise _err(
                     "doc_search_has_parents",

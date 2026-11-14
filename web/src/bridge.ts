@@ -13,7 +13,12 @@ import {
   watchChainId,
 } from "@wagmi/core";
 import { foundry, mainnet, sepolia } from "viem/chains";
-import { formatDetailValue, normalizeDoneRows } from "./state";
+import {
+  buildWalletPreview,
+  formatDetailValue,
+  isPlainRecord,
+  normalizeDoneRows,
+} from "./state";
 import type {
   AppAction,
   DiscoveredWallet,
@@ -63,10 +68,6 @@ function readParams(): { token: string; port: string } {
 
 const initialParams = readParams();
 
-function isPlainRecord(val: unknown): val is Record<string, unknown> {
-  return Boolean(val && typeof val === "object" && !Array.isArray(val));
-}
-
 function parseSummaryPayload(display: Record<string, unknown>): SummaryPayload | null {
   const raw = display.summary;
   if (!isPlainRecord(raw)) return null;
@@ -102,22 +103,30 @@ function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState 
     extraDisplay.push([k, typeof v === "string" ? v : JSON.stringify(v)]);
   }
 
+  const receivedAt = Date.now();
+  const kind = String(msg.kind ?? "");
   const tx = isPlainRecord(msg.tx) ? msg.tx : undefined;
   const raw =
-    msg.kind === "transaction"
+    kind === "transaction"
       ? { chain_id: msg.chain_id, to: tx?.to, value: tx?.value, data: tx?.data }
       : { chain_id: msg.chain_id, typed_data: msg.typed_data };
 
   return {
     id: String(msg.id ?? ""),
-    kind: String(msg.kind ?? ""),
+    kind,
     chainId: typeof msg.chain_id === "number" ? msg.chain_id : null,
     fallbackSummary: String(msg.summary ?? ""),
     summary,
     extraDisplay,
+    walletPreview: buildWalletPreview(
+      kind,
+      { tx: msg.tx, typedData: msg.typed_data },
+      receivedAt
+    ),
     rawJson: JSON.stringify(raw, null, 2),
     autoApproved,
     phase: autoApproved ? "awaiting_wallet" : "awaiting_user",
+    receivedAt,
   };
 }
 
@@ -440,6 +449,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           chainId,
         });
         logLine(`sent ${txHash}`);
+        if (activeSeq === seq && activeId === id) {
+          dispatch({ type: "REQUEST_WALLET_SETTLED" });
+        }
 
         const r = await waitForTransactionReceipt(config, {
           hash: txHash as `0x${string}`,

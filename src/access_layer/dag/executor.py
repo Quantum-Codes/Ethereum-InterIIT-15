@@ -83,6 +83,7 @@ def _resolve_arg(
     output_values: dict[str, Value],
     *,
     tag_untrusted: bool = False,
+    allow_placeholders: bool = True,
 ) -> Value:
     def out_val(idx: int, raw: str) -> Value:
         pid = f"n{idx}"
@@ -102,6 +103,15 @@ def _resolve_arg(
         val: Any = Decimal(a.raw) if a.raw.replace(".", "", 1).isdigit() else a.raw
         return from_literal(val)
     if a.kind == "string":
+        if not allow_placeholders:
+            if _INNER.search(a.raw):
+                raise ModuleError(
+                    MOD,
+                    "placeholder_in_description",
+                    f"placeholder not allowed in description string for node {node.id}",
+                    {"node_id": node.id},
+                )
+            return from_literal(a.raw)
         embedded: list[Value] = []
 
         def sub(m: re.Match[str]) -> str:
@@ -141,7 +151,7 @@ def _is_chain_marker(v: Value) -> bool:
     """A time marker made by a chain-read tool; inserted into a question without a source label."""
     return (
         "chain" in v.origins
-        and (v.origins - {"planner"}) <= frozenset({"chain", "user", "address_book"})
+        and (v.origins - {"planner"}) <= frozenset({"chain", "user", "paste", "address_book"})
         and parse_marker(v.value) is not None
     )
 
@@ -182,6 +192,30 @@ def _balance_check(step_id: str, sym: str, spend_amt: Decimal, ctx: ToolContext,
             "insufficient balance for transaction",
             {"node_id": step_id, "token": sym, "balance": str(bal), "required": str(spend_amt)},
         )
+
+
+def _make_reset_pre_step(
+    base_id: str,
+    base_parents: list[str],
+    token_val: Value,
+    spender_val: Value,
+    reset_sr: SignRequest,
+) -> tuple[str, str, Node, dict[str, Value], SignRequest]:
+    """Build a zero-allowance reset pre-signing step before an approve step."""
+    reset_id = f"{base_id}.reset"
+    reset_node = Node(
+        id=reset_id,
+        type="tool",
+        call=f"revoke_allowance({token_val.value}, {spender_val.value})",
+        parents=list(base_parents),
+    )
+    return (
+        reset_id,
+        "reset_allowance",
+        reset_node,
+        {"token": token_val, "spender": spender_val},
+        reset_sr,
+    )
 
 
 def _run_signing_step(
@@ -347,8 +381,15 @@ def run_dag(
                     {"node_id": nid, "tool": pc.tool},
                 )
             vals = [
-                _resolve_arg(node, a, d, output_values, tag_untrusted=(pc.tool == "ask_user"))
-                for a in pc.args
+                _resolve_arg(
+                    node,
+                    a,
+                    d,
+                    output_values,
+                    tag_untrusted=(pc.tool == "ask_user"),
+                    allow_placeholders=not (pc.tool in ("doc_search", "websearch") and pos == 2),
+                )
+                for pos, a in enumerate(pc.args)
             ]
             tool = tools.get(pc.tool)
             if node.type in ("math", "cond"):
@@ -382,12 +423,24 @@ def run_dag(
                 cancel_run(nid, ModuleError(MOD, "no_sign_request", "sign tool returned no request", {"node_id": nid}))
                 continue
 
-            approve_id: Optional[str] = None
-            approve_node: Optional[Node] = None
-            approve_arg_values: Optional[dict[str, Value]] = None
-            approve_sr: Optional[SignRequest] = None
+            pre_steps: list[tuple[str, str, Node, dict[str, Value], SignRequest]] = []
+
+            if result.reset_sign_request is not None:
+                tok_v = arg_values.get("token")
+                if tok_v is not None:
+                    spender_v = arg_values["spender"] if "spender" in arg_values else from_literal("permit2")
+                    pre_steps.append(
+                        _make_reset_pre_step(
+                            nid,
+                            node.parents,
+                            tok_v,
+                            spender_v,
+                            result.reset_sign_request,
+                        )
+                    )
 
             if pc.tool in ("swap", "swap_and_send"):
+                approve_id = f"{nid}.approve"
                 try:
                     needed = approval_needed(ctx, result)
                     if needed is not None:
@@ -396,7 +449,7 @@ def run_dag(
                                 MOD,
                                 "tool_disabled",
                                 "tool 'approve' is disabled by policy.enabled_tools",
-                                {"node_id": f"{nid}.approve", "tool": "approve"},
+                                {"node_id": approve_id, "tool": "approve"},
                             )
                         approve_tool = tools.get("approve")
                         approve_res = approve_tool.run(needed, ctx)
@@ -405,10 +458,8 @@ def run_dag(
                                 MOD,
                                 "no_sign_request",
                                 "approve tool returned no request",
-                                {"node_id": f"{nid}.approve"},
+                                {"node_id": approve_id},
                             )
-                        approve_id = f"{nid}.approve"
-                        approve_sr = approve_res.sign_request
                         from_v = arg_values["from"]
                         amt_v = arg_values["amount"]
                         approve_arg_values = {
@@ -418,35 +469,47 @@ def run_dag(
                                 value=needed["amount"],
                                 origins=amt_v.origins,
                                 trusted=amt_v.trusted,
-                                meta=dict(amt_v.meta),
                             ),
                         }
+                        if approve_res.reset_sign_request is not None:
+                            pre_steps.append(
+                                _make_reset_pre_step(
+                                    approve_id,
+                                    node.parents,
+                                    approve_arg_values["token"],
+                                    approve_arg_values["spender"],
+                                    approve_res.reset_sign_request,
+                                )
+                            )
                         approve_node = Node(
                             id=approve_id,
                             type="tool",
                             call=f"approve({needed['token']}, {needed['spender']}, {needed['amount']})",
                             parents=list(node.parents),
                         )
+                        pre_steps.append(
+                            (approve_id, "approve", approve_node, approve_arg_values, approve_res.sign_request)
+                        )
                 except ModuleError as e:
-                    cancel_run(nid, e, extra_id=approve_id)
+                    cancel_run(nid, e)
                     continue
                 except Exception as e:
                     cancel_run(
                         nid,
-                        ModuleError(MOD, "tool_exception", repr(e), {"node_id": approve_id or nid}),
-                        extra_id=approve_id,
+                        ModuleError(MOD, "tool_exception", repr(e), {"node_id": nid}),
                     )
                     continue
 
-            if approve_id is not None and approve_node is not None and approve_arg_values is not None and approve_sr is not None:
-                rep.order.insert(-1, approve_id)
+            pre_failed = False
+            for step_id, step_tool_name, step_node, step_arg_values, step_sr in pre_steps:
+                rep.order.insert(-1, step_id)
                 try:
                     _run_signing_step(
-                        approve_id,
-                        "approve",
-                        approve_node,
-                        approve_arg_values,
-                        approve_sr,
+                        step_id,
+                        step_tool_name,
+                        step_node,
+                        step_arg_values,
+                        step_sr,
                         ctx,
                         tools,
                         cap_ledger,
@@ -459,21 +522,27 @@ def run_dag(
                 except _StepDenied:
                     cancel_run(
                         nid,
-                        ModuleError(MOD, "denied", "user denied signing", {"node_id": approve_id}),
+                        ModuleError(MOD, "denied", "user denied signing", {"node_id": step_id}),
                         status="denied",
-                        extra_id=approve_id,
+                        extra_id=step_id,
                     )
-                    continue
+                    pre_failed = True
+                    break
                 except ModuleError as e:
-                    cancel_run(nid, e, extra_id=approve_id)
-                    continue
+                    cancel_run(nid, e, extra_id=step_id)
+                    pre_failed = True
+                    break
                 except Exception as e:
                     cancel_run(
                         nid,
-                        ModuleError(MOD, "tool_exception", repr(e), {"node_id": approve_id}),
-                        extra_id=approve_id,
+                        ModuleError(MOD, "tool_exception", repr(e), {"node_id": step_id}),
+                        extra_id=step_id,
                     )
-                    continue
+                    pre_failed = True
+                    break
+
+            if pre_failed:
+                continue
 
             try:
                 receipt = _run_signing_step(

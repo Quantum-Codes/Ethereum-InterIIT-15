@@ -112,7 +112,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - Class `compute`, `output_trusted=True`.
 - `expression` accepts `amount`, `number`, `literal`, `output:get_bal`, `output:get_exchange_Rate`,
   `output:math`, `output:ask_user`, `output:websearch:yes_no`, `output:websearch:amount`,
-  `output:doc_search:amount`, `output:doc_search:amount_sum`, `output:doc_search:yes_no`,
+  `output:doc_search:amount`, `output:doc_search:yes_no`,
   `output:allowance`, `output:get_permit2_allowance`, `output:get_permit2_expiry_time`.
 - Reads nothing from `ctx`.
 - Two input shapes:
@@ -138,8 +138,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - Class `sign`.
 - `to` accepts `crypto_address`, `output:check_registry`, `output:ens_resolve`, `output:websearch:address`,
   `output:doc_search:address`.
-- `amount` accepts `amount`, `output:math`, `output:websearch:amount`, `output:doc_search:amount`,
-  `output:doc_search:amount_sum`.
+- `amount` accepts `amount`, `output:math`, `output:websearch:amount`, `output:doc_search:amount`.
 - `token` accepts `currency`, `output:doc_search:currency`.
 - Reads `ctx.tokens`, `ctx.chain_id`.
 - Checks run in order: address, token, amount.
@@ -159,8 +158,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 #### `swap(from, to, amount, slippage?)`
 - Class `sign`.
 - `from` and `to` accept `currency`, `output:doc_search:currency`. `amount` accepts `amount`, `output:math`,
-  `output:websearch:amount`, `output:doc_search:amount`, `output:doc_search:amount_sum`. `slippage` accepts
-  `number` and is optional.
+  `output:websearch:amount`, `output:doc_search:amount`. `slippage` accepts `number` and is optional.
 - Reads `ctx.account`, `ctx.tokens`, `ctx.chain_id`, `ctx.rpc`, `ctx.spenders["uniswap_v2_router"]` (exact
   key), `ctx.policy.slippage_default_bps`, `ctx.policy.slippage_max_bps`, `ctx.config["deadline_ts"]`
   (default `SWAP_DEADLINE_SECONDS = 600`, 10 minutes).
@@ -222,21 +220,13 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 
 #### `approve(token, spender, amount)`
 - Class `sign`.
-- `token` accepts `currency`. `spender` accepts `string` (table name) or `crypto_address` (`run` calls
-  `resolve_spender(..., allow_raw=True)`, and static/policy checks enforce trusted `user`/`address_book`
-  origins on raw addresses). `amount` accepts `amount`, `output:math`, `output:websearch:amount`,
-  `output:doc_search:amount`, `output:doc_search:amount_sum`.
-- Reads `ctx.tokens`, `ctx.chain_id`, `ctx.spenders`.
-- Checks run in order: token, spender, amount.
-- Output:
-  - `value = {"token", "spender", "amount"}`.
-  - `tx = {"to": token address, "value": "0x0", "data": approve(spender, raw)}`.
-  - `summary`: `"Allow {label} ({spender}) to spend up to {human} {SYM}"`.
-  - `display`: `action`, `token`, `token_address`, `spender`, `spender_label`, `amount`,
-    `amount_base_units`.
+- `amount` accepts `amount`, `output:math`, `output:websearch:amount`, `output:doc_search:amount`.
+- Reads `ctx.tokens`, `ctx.chain_id`, `ctx.spenders` (and `ctx.account`, `ctx.rpc` when `token.approve_zero_first`
+  and `amount > 0`). When `token.approve_zero_first` is `True`, `amount > 0`, and current ERC-20 allowance `!= 0`,
+  `ToolResult.reset_sign_request` carries the `approve(spender, 0)` pre-step (`display["action"] = "revoke_allowance"`).
 - Errors:
-  - `bad_symbol`, `unknown_token`.
-  - `bad_address`, `bad_spender`, `unknown_spender`.
+  - `missing_context` (when `approve_zero_first` needs `account`/`rpc`), `allowance_failed` (RPC error),
+  - `bad_symbol`, `unknown_token`, `bad_address`, `bad_spender`, `unknown_spender`,
   - `native_not_approvable`, `unlimited_rejected`, `bad_amount`, `too_many_decimals`.
 
 #### `permit(token, spender, amount)`
@@ -311,15 +301,14 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 #### `approve_permit2(token, amount)`
 - Class `sign`.
 - `token` accepts `currency`. `amount` accepts `amount`, `output:math`.
-- Uses `exact_approval_amount` (never unlimited, rejects ETH with `native_not_approvable`).
+- Uses `exact_approval_amount` (never unlimited, rejects ETH with `native_not_approvable`). When `token.approve_zero_first` is `True` and `amount > 0`, checks ERC-20 `allowance(account, PERMIT2)` and sets `ToolResult.reset_sign_request` (`approve(PERMIT2, 0)`) when non-zero.
 - Output:
   - `value = {"token", "spender": PERMIT2, "amount"}`.
   - `tx = {"to": token address, "value": "0x0", "data": approve(PERMIT2, raw)}`.
   - `summary`: `"Allow permit2 ({PERMIT2}) to spend up to {human} {SYM}"`.
   - `display`: `action` (`"approve_permit2"`), `token`, `token_address`, `spender` (`PERMIT2`),
     `spender_label` (`"permit2"`), `amount`, `amount_base_units`.
-- Errors: `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_amount`, `unlimited_rejected`,
-  `too_many_decimals`.
+- Errors: `missing_context`, `allowance_failed` (when `approve_zero_first` is `True`), `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_amount`, `unlimited_rejected`, `too_many_decimals`.
 
 #### `sign_permit2_permit(token, spender, amount)`
 - Class `sign`.
@@ -430,11 +419,11 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 #### `doc_search(source, type, description)`
 - Class `read`, `output_trusted=False`. `source` accepts `doc`. `type` accepts `string`.
   `description` accepts `string`. All three are required.
-- `VALID_TYPES`: `address`, `amount`, `amount_sum`, `currency`, `yes_no`, `text`.
+- `VALID_TYPES`: `address`, `amount`, `currency`, `yes_no`, `text` (`amount_sum` deleted in FIX7A).
 - Reads `ctx.attachments[source]`, `ctx.extract` and `ctx.tokens`. Makes no network call and never passes
   any other attachment to `ctx.extract`.
 - `source` must match `^<doc_[1-9][0-9]*>$` and exist in `ctx.attachments` (`unknown_attachment`).
-- `description` must be a non-empty string of at most 80 characters after stripping (`bad_description`,
+- `description` must be a non-empty plain-word string of at most 80 characters after stripping (`bad_description`,
   `description_too_long`) and must not contain a `0x`+40-hex address (`wallet_data_in_question`).
 - Strips delimiter tags (`strip_tags`) to a fixed point, calls `ctx.extract(cleaned, type, desc)`, rejects
   `"not_found"` (any case, surrounding whitespace ignored), and validates via
@@ -442,8 +431,6 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - Output:
   - `origins={"doc"}`. `trusted=False`.
   - `meta={"source", "type", "description"}`.
-  - For `amount_sum`: `value` is the exact `Decimal` total and `meta["items"]` is the list of amounts as
-    plain decimal strings (never scientific notation, preserving fractional trailing zeros).
 - Errors (module `tool.doc_search`): `bad_arguments`, `bad_type`, `bad_description`, `description_too_long`,
   `wallet_data_in_question`, `unknown_attachment`, `empty_attachment`, `missing_context`,
   `bad_backend_result`, and `not_in_source` (`details={"type", "reason"}`, never containing attachment text

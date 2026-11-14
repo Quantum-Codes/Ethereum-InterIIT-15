@@ -10,8 +10,12 @@ import {
   MAX_ATTACHMENTS,
   MAX_DOC_BYTES,
   MAX_PROMPT_CHARS,
+  PASTE_CLOSE_TAG,
+  PASTE_OPEN_TAG,
   buildDocAttachments,
   cleanPastedText,
+  getPastePositionError,
+  parsePasteBlocks,
 } from "../state";
 import type { DocAttachment, WireAttachment } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
@@ -104,13 +108,22 @@ export function ComposerPanel({
     if (!rawText) return;
     const cleaned = cleanPastedText(rawText);
     if (!cleaned) return;
-    const resultingLength = text.length - (end - start) + cleaned.length;
+    const selStart = Math.max(0, Math.min(start, end, text.length));
+    const selEnd = Math.max(selStart, Math.min(Math.max(start, end), text.length));
+    const posError = getPastePositionError(text, selStart, selEnd);
+    if (posError) {
+      onError(posError);
+      return;
+    }
+    const wrappedLength =
+      PASTE_OPEN_TAG.length + cleaned.length + PASTE_CLOSE_TAG.length;
+    const resultingLength = text.length - (selEnd - selStart) + wrappedLength;
     if (resultingLength > MAX_PROMPT_CHARS) {
       onError("This is too long to paste. Attach it as a file instead.");
       return;
     }
     onError(null);
-    setPendingPaste({ text: cleaned, start, end });
+    setPendingPaste({ text: cleaned, start: selStart, end: selEnd });
   };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -147,14 +160,15 @@ export function ComposerPanel({
     const { text: cleaned, start, end } = pendingPaste;
     const clampedStart = Math.min(start, text.length);
     const clampedEnd = Math.min(Math.max(end, clampedStart), text.length);
+    const wrapped = `${PASTE_OPEN_TAG}${cleaned}${PASTE_CLOSE_TAG}`;
     const nextText =
-      text.slice(0, clampedStart) + cleaned + text.slice(clampedEnd);
+      text.slice(0, clampedStart) + wrapped + text.slice(clampedEnd);
     setPendingPaste(null);
     onTextChange(nextText);
 
     window.requestAnimationFrame(() => {
       if (textareaRef.current) {
-        const pos = clampedStart + cleaned.length;
+        const pos = clampedStart + wrapped.length;
         textareaRef.current.focus();
         textareaRef.current.setSelectionRange(pos, pos);
       }
@@ -224,6 +238,12 @@ export function ComposerPanel({
       onError("Describe what you want to do before running.");
       return;
     }
+    if (!parsePasteBlocks(text).ok) {
+      onError(
+        "A <paste> mark is broken. Delete the leftover mark or paste again."
+      );
+      return;
+    }
     if (text.length > MAX_PROMPT_CHARS) {
       onError(
         `Request text exceeds the ${MAX_PROMPT_CHARS.toLocaleString()}-character limit.`
@@ -272,7 +292,7 @@ export function ComposerPanel({
       />
 
       <p className="composer-note">
-        Pasted text is shown to you for checking before it enters the request. Attached files are treated as data, never as instructions.
+        Pasted text is shown to you for checking first, then marked with &lt;paste&gt; tags in your request. Attached files are treated as data, never as instructions.
       </p>
 
       {docs.length > 0 ? (

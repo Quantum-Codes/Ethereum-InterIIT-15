@@ -3,9 +3,11 @@ import type {
   AppState,
   DoneRow,
   NodeProgress,
+  PendingRequestState,
   PlannedNode,
   RunPhase,
   StepKind,
+  WalletPreviewField,
   WireAttachment,
 } from "./types";
 
@@ -107,6 +109,14 @@ function emptyRunState(): AppState["run"] {
   };
 }
 
+function isRequestActiveInWallet(req: PendingRequestState | null): boolean {
+  return req !== null && (req.phase === "awaiting_wallet" || req.phase === "awaiting_receipt");
+}
+
+export function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val && typeof val === "object" && !Array.isArray(val));
+}
+
 export function reducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "INIT_CONNECTION":
@@ -122,8 +132,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
     case "SET_BRIDGE_STATUS": {
       const disconnected = action.status === "disconnected" || action.status === "missing_token";
-      const keepAwaitingWallet =
-        state.pending.request?.phase === "awaiting_wallet" ? state.pending.request : null;
+      const keepAwaitingWallet = isRequestActiveInWallet(state.pending.request)
+        ? state.pending.request
+        : null;
       return {
         ...state,
         connection: {
@@ -249,10 +260,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
         pending: {
           question: null,
-          request:
-            state.pending.request?.phase === "awaiting_wallet"
-              ? state.pending.request
-              : null,
+          request: isRequestActiveInWallet(state.pending.request)
+            ? state.pending.request
+            : null,
         },
         notice: null,
       };
@@ -307,10 +317,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
           action.phase === "error"
             ? {
                 question: null,
-                request:
-                  state.pending.request?.phase === "awaiting_wallet"
-                    ? state.pending.request
-                    : null,
+                request: isRequestActiveInWallet(state.pending.request)
+                  ? state.pending.request
+                  : null,
               }
             : state.pending,
       };
@@ -350,6 +359,17 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ...state.pending,
           request: state.pending.request
             ? { ...state.pending.request, phase: "awaiting_wallet" }
+            : null,
+        },
+      };
+
+    case "REQUEST_WALLET_SETTLED":
+      return {
+        ...state,
+        pending: {
+          ...state.pending,
+          request: state.pending.request
+            ? { ...state.pending.request, phase: "awaiting_receipt" }
             : null,
         },
       };
@@ -462,7 +482,7 @@ export function getComposerDisabledReason(state: AppState): string | null {
   if (!state.connection.tokenPresent) {
     return "Start the app and open its printed URL (missing token).";
   }
-  if (state.pending.request?.phase === "awaiting_wallet") {
+  if (isRequestActiveInWallet(state.pending.request)) {
     return "A wallet request is still open";
   }
   if (!state.wallet.address) {
@@ -490,13 +510,109 @@ export function formatChainName(chainId: number | null): string {
   return String(chainId);
 }
 
+export const PASTE_OPEN_TAG = "<paste>";
+export const PASTE_CLOSE_TAG = "</paste>";
+
+export interface PasteBlockSpan {
+  start: number;
+  end: number;
+  contentStart: number;
+  contentEnd: number;
+}
+
+export type PasteBlocksResult =
+  | { ok: true; blocks: PasteBlockSpan[] }
+  | { ok: false; reason: "nested" | "unmatched_close" | "unclosed" | "empty" };
+
+/**
+ * Validate `<paste>...</paste>` blocks in request text (pairs match, no nesting, non-empty after trim).
+ */
+export function parsePasteBlocks(text: string): PasteBlocksResult {
+  const blocks: PasteBlockSpan[] = [];
+  let idx = 0;
+  let openStart: number | null = null;
+
+  while (idx < text.length) {
+    const openIdx = text.indexOf(PASTE_OPEN_TAG, idx);
+    const closeIdx = text.indexOf(PASTE_CLOSE_TAG, idx);
+    if (openIdx === -1 && closeIdx === -1) break;
+
+    const nextIsOpen = openIdx !== -1 && (closeIdx === -1 || openIdx < closeIdx);
+    if (nextIsOpen) {
+      if (openStart !== null) {
+        return { ok: false, reason: "nested" };
+      }
+      openStart = openIdx;
+      idx = openIdx + PASTE_OPEN_TAG.length;
+    } else {
+      if (openStart === null) {
+        return { ok: false, reason: "unmatched_close" };
+      }
+      const contentStart = openStart + PASTE_OPEN_TAG.length;
+      if (text.slice(contentStart, closeIdx).trim().length === 0) {
+        return { ok: false, reason: "empty" };
+      }
+      blocks.push({
+        start: openStart,
+        end: closeIdx + PASTE_CLOSE_TAG.length,
+        contentStart,
+        contentEnd: closeIdx,
+      });
+      openStart = null;
+      idx = closeIdx + PASTE_CLOSE_TAG.length;
+    }
+  }
+
+  if (openStart !== null) {
+    return { ok: false, reason: "unclosed" };
+  }
+  return { ok: true, blocks };
+}
+
+/**
+ * Return an error message if pasting at `[start, end)` would fall inside a paste block or leave broken marks.
+ */
+export function getPastePositionError(
+  text: string,
+  start: number,
+  end: number
+): string | null {
+  const selStart = Math.max(0, Math.min(start, end, text.length));
+  const selEnd = Math.max(selStart, Math.min(Math.max(start, end), text.length));
+  const parsed = parsePasteBlocks(text);
+  if (parsed.ok) {
+    const insideBlock = parsed.blocks.some(
+      (b) =>
+        (selStart > b.start && selStart < b.end) ||
+        (selEnd > b.start && selEnd < b.end)
+    );
+    if (insideBlock) {
+      return "Cannot paste inside existing pasted text. Move the cursor outside the pasted text and try again.";
+    }
+    return null;
+  }
+  const remaining = text.slice(0, selStart) + text.slice(selEnd);
+  if (!parsePasteBlocks(remaining).ok) {
+    return "A <paste> mark is broken. Delete the leftover mark or paste again.";
+  }
+  return null;
+}
+
 const INVISIBLE_AND_CONTROL_RE =
   /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u200B-\u200D\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFFFC]/g;
+const PASTE_TAG_RE = /<\s*\/?\s*paste(?:(?=\s|\/|>)[^>]*)?>/gi;
 
 export function cleanPastedText(raw: string): string {
   const normalizedNewlines = raw.replace(/\r\n/g, "\n");
   const stripped = normalizedNewlines.replace(INVISIBLE_AND_CONTROL_RE, "");
-  const collapsedSpaces = stripped.replace(/[ \t]+/g, " ");
+  // Loop so nested constructs like <<paste>paste> cannot re-form a tag after one pass.
+  let withoutPasteTags = stripped;
+  while (true) {
+    const next = withoutPasteTags.replace(PASTE_TAG_RE, "");
+    if (next === withoutPasteTags) break;
+    withoutPasteTags = next;
+  }
+  const collapsedSpaces = withoutPasteTags.replace(/[ \t]+/g, " ");
   const trimmedLines = collapsedSpaces
     .split("\n")
     .map((line) => line.trim())
@@ -661,6 +777,12 @@ export function formatRunWarning(code: string): string {
   if (code === "extractor_not_local") {
     return "Your model is not running on this computer. Text from your documents and from web pages will be sent to it.";
   }
+  if (code === "hidden_text_ignored") {
+    return "This document contains text that is not visible when you read it. That hidden text was ignored.";
+  }
+  if (code === "unclear_text_ignored") {
+    return "Some text in this document could not be confirmed as visible and was ignored. If a value is missing, type it yourself.";
+  }
   return `Warning: ${code}`;
 }
 
@@ -713,6 +835,130 @@ export function renderTimeMarkers(text: string, baseMs: number): string {
     }
     return units === null ? `in less than a minute (${date})` : `in ${units} (${date})`;
   });
+}
+
+const EXPLAINED_TIMESTAMP_FIELDS = new Set(["deadline", "expiration", "sigDeadline"]);
+const DOMAIN_PREVIEW_KEYS = ["name", "verifyingContract", "chainId"] as const;
+
+/**
+ * Explain a Unix-seconds string/number field as local date/time + relative offset (or "already past").
+ */
+export function formatUnixSecondsExplanation(
+  rawValue: string,
+  baseMs: number
+): string | null {
+  if (!/^\d+$/.test(rawValue)) return null;
+  const targetSeconds = Number(rawValue);
+  if (!Number.isFinite(targetSeconds)) return null;
+
+  const date = formatMarkerDate(targetSeconds * 1000);
+  const deltaSeconds = targetSeconds - Math.floor(baseMs / 1000);
+  if (deltaSeconds <= 0) {
+    return date !== null ? `${date} (already past)` : "already past";
+  }
+  if (date === null) return null;
+  const units = formatMarkerUnits(deltaSeconds);
+  return units === null ? `${date} (in less than a minute)` : `${date} (in ${units})`;
+}
+
+function formatRawPreviewValue(val: unknown): string {
+  if (typeof val === "string") return val;
+  if (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint") {
+    return String(val);
+  }
+  if (val === null) return "null";
+  if (val === undefined) return "";
+  return JSON.stringify(val);
+}
+
+function hexDataByteLength(data: string): number {
+  const trimmed = data.trim();
+  const hex =
+    trimmed.startsWith("0x") || trimmed.startsWith("0X") ? trimmed.slice(2) : trimmed;
+  if (!hex || !/^[0-9a-fA-F]+$/.test(hex)) return 0;
+  return Math.floor(hex.length / 2);
+}
+
+/**
+ * Build the plain-text "What your wallet will show" rows directly from the raw signing payload.
+ */
+export function buildWalletPreview(
+  kind: string,
+  payload: { tx?: unknown; typedData?: unknown },
+  baseMs: number
+): WalletPreviewField[] {
+  if (kind === "transaction") {
+    const tx = isPlainRecord(payload.tx) ? payload.tx : {};
+    const toVal =
+      tx.to !== undefined && tx.to !== null ? formatRawPreviewValue(tx.to) : "(none)";
+    const valueVal =
+      tx.value !== undefined && tx.value !== null
+        ? formatRawPreviewValue(tx.value)
+        : "0x0";
+    const dataVal = typeof tx.data === "string" ? tx.data : "0x";
+    return [
+      { field: "to", rawValue: toVal },
+      { field: "value", rawValue: valueVal },
+      {
+        field: "data",
+        rawValue: dataVal,
+        isTxData: true,
+        byteLength: hexDataByteLength(dataVal),
+      },
+    ];
+  }
+
+  if (kind === "typed_data") {
+    const td = isPlainRecord(payload.typedData) ? payload.typedData : {};
+    const rows: WalletPreviewField[] = [];
+    const explain = (leafName: string, rawValue: string): string | undefined => {
+      if (!EXPLAINED_TIMESTAMP_FIELDS.has(leafName)) return undefined;
+      return formatUnixSecondsExplanation(rawValue, baseMs) ?? undefined;
+    };
+
+    if (isPlainRecord(td.message)) {
+      for (const [key, val] of Object.entries(td.message)) {
+        if (isPlainRecord(val)) {
+          const nested = Object.entries(val);
+          if (nested.length === 0) {
+            rows.push({ field: key, rawValue: "{}" });
+          } else {
+            for (const [subKey, subVal] of nested) {
+              const rawValue = formatRawPreviewValue(subVal);
+              rows.push({
+                field: `${key}.${subKey}`,
+                rawValue,
+                explanation: explain(subKey, rawValue),
+              });
+            }
+          }
+        } else {
+          const rawValue = formatRawPreviewValue(val);
+          rows.push({
+            field: key,
+            rawValue,
+            explanation: explain(key, rawValue),
+          });
+        }
+      }
+    }
+
+    if (isPlainRecord(td.domain)) {
+      for (const domainKey of DOMAIN_PREVIEW_KEYS) {
+        const val = td.domain[domainKey];
+        if (val !== undefined && val !== null) {
+          rows.push({
+            field: `domain.${domainKey}`,
+            rawValue: formatRawPreviewValue(val),
+          });
+        }
+      }
+    }
+
+    return rows;
+  }
+
+  return [];
 }
 
 export function formatDetailValue(val: unknown): string {
@@ -785,6 +1031,9 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "angle_bracket_in_input") {
     return "Typed instructions cannot contain < or > characters.";
+  }
+  if (code === "bad_paste_block") {
+    return "A <paste> mark in the request is broken, empty, nested, or exceeds the 10-block limit.";
   }
   if (code === "empty_request") {
     return "Please enter a non-empty request before running.";

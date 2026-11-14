@@ -1,0 +1,26 @@
+Completed work package **FIX8B** (`docs/specs/FIX8_paste_tags.md` Part B).
+
+### Files changed
+- [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts):
+  - Added `PASTE_OPEN_TAG`, `PASTE_CLOSE_TAG`, `PasteBlockSpan`, `PasteBlocksResult`, and `parsePasteBlocks` to validate `<paste>...</paste>` pairs (matching pairs, no nesting, non-empty after trimming).
+  - Added `getPastePositionError` to refuse pastes/drops inside existing paste blocks (or when remaining marks outside a replaced selection are broken).
+  - Updated `cleanPastedText` to loop-strip `<paste>` and `</paste>` tag forms (any case, optional spaces, optional attributes) after invisible/control-character removal and before space/line normalization.
+  - Added `bad_paste_block` handling to `explainRunError`.
+- [ComposerPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ComposerPanel.tsx):
+  - Updated `openPasteDialog` (shared by both `handlePaste` and `handleDrop`) to check `getPastePositionError` and count `<paste>` + `</paste>` toward the 4,000-character limit before opening `PasteConfirmDialog`.
+  - Updated `handleAcceptPaste` to insert `<paste>${cleaned}</paste>` at the saved selection and move the cursor after `</paste>`.
+  - Updated `handleRunClick` to validate `parsePasteBlocks(text)` and refuse Run with `"A <paste> mark is broken. Delete the leftover mark or paste again."` when broken.
+  - Updated `.composer-note` to `"Pasted text is shown to you for checking first, then marked with <paste> tags in your request. Attached files are treated as data, never as instructions."`.
+- [web.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/web.md): Updated sections 2, 3, and 5 to document the `<paste>` tag cleaning, wrapping, cursor guard, Run validation, and updated notice text.
+- [FIX8B.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX8B.md): Created surfaced file.
+
+### Entries in surfaced file ([FIX8B.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX8B.md))
+5 entries:
+1. Server 10-block limit vs. client Run validation (`parsePasteBlocks` / `explainRunError`).
+2. Selection overlapping an existing paste block or broken marks on paste/drop (`getPastePositionError`).
+3. Stripping `<paste>` and `</paste>` forms in `cleanPastedText` (loop-stripping nested constructs and `>` inside attributes).
+4. Drag-and-drop caret position in browsers (`handleDrop` using `selectionStart`/`selectionEnd`).
+5. Build and test verification pending orchestrator execution.
+
+### Not done / Verification needed
+- **Type-check, Vite build, and bridge contract tests** (`npm run build` in `web/` and `pytest` in `code/`): Not run because shell command execution is prohibited in this work package; orchestrator must run them.

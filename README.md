@@ -16,6 +16,7 @@ src/access_layer/
   tools/       one file per tool, common interface in base.py, self-registering in TOOLS
   bridge/      local WebSocket server (session token + Origin check)
   dag/         DAG parser, static checks (6.7), modified Kahn scheduler (7.1), executor (7.2)
+  visibility/  static visibility filter for PDF (and HTML) untrusted text
 web/           Vite page: wagmi + EIP-6963, shows each request, calls the wallet, returns hash + receipt
 tests/         one test file per module
 docs/          bridge message format
@@ -59,6 +60,18 @@ Accepted argument kinds per position (addendum 7.3) are in each tool's `spec.arg
 | **RPC (`http://127.0.0.1:8545`)** | Read-only JSON-RPC calls (`eth_chainId`, balances, allowances, token metadata, simulation/gas); never holds keys or receives private attachments. | Startup or run fails closed (`rpc_unreachable` or tool error) before any `SignRequest` reaches the wallet. |
 
 **`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when using a remote endpoint configured in `llm` as the extractor, which sends **raw document text and fetched web text outside the machine**.
+
+## Document attachments & PDF visibility filtering
+
+Prompts may attach plain-text formats (`text/plain`, `text/markdown`, `text/csv`, strictly UTF-8 decoded) and `application/pdf` files (2 MB bridge payload limit; up to 200 pages and 50 MB in the filter). PDFs are filtered statically through `access_layer.visibility.pdf_visible_text`, which keeps only **VISIBLE** text (text a human reading the rendered page would see) and drops both **HIDDEN** text (invisible render mode `Tr 3`, transparent text, tiny font `<= 2 pt`, off-page text, text `>= 90%` covered by a later opaque axis-aligned rectangle, foreground ~ background colour contrast `< 1.25`, hidden OCG layers, Unicode tag smuggling / invisible chars) and **UNRESOLVED** text (partially covered `30-90%`, low contrast on unknown/non-rect/image background, annotations, form-field values, embedded files, image-only pages). Hidden and unresolved text is never sent to the LLM; non-blocking `hidden_text_ignored` / `unclear_text_ignored` warnings are emitted on the `tagging` status instead, and an encrypted, oversized, unreadable, or visible-text-free PDF fails closed (`pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`).
+
+**What the PDF filter does not cover** (from [pdf_visibility_filter.py](src/access_layer/visibility/pdf_visibility_filter.py); see also [docs/modules/visibility.md](docs/modules/visibility.md)):
+- No OCR: image-only pages are flagged `image_only_page` (`pdf_no_visible_text` if nothing else is visible) and text inside images is not read.
+- Clipping paths, soft masks, blend modes, and patterns/gradients as backgrounds.
+- Text covered by an image drawn later (images have no paint-order index in this pass).
+- Multi-column reading order is approximate (lines are rebuilt by position).
+- OCR-layer text (invisible render mode `Tr 3` over a scan) is treated as hidden by default (`trust_ocr_layer=False`).
+- Text/markdown/CSV hidden-text filtering is out of scope here.
 
 ## Run
 

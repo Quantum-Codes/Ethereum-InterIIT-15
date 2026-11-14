@@ -14,7 +14,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 ## 3. Public Interface
 
 ### `session.py`
-- `default_doc_text(data: bytes, mime: str) -> str`: strictly UTF-8 decodes `text/plain`, `text/markdown`, and `text/csv` (stripping MIME parameters; raising `bad_attachment_encoding` on UTF-8 failure), raises `pdf_extractor_missing` for `application/pdf`, and raises `unsupported_attachment_type` for all other MIME types (including `text/html`).
+- `default_doc_text(data: bytes, mime: str) -> str`: strictly UTF-8 decodes `text/plain`, `text/markdown`, and `text/csv` (stripping MIME parameters; raising `bad_attachment_encoding` on UTF-8 failure), filters `application/pdf` through `access_layer.visibility.pdf_visible_text` (stripping invisible control chars, failing closed with `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`, logging counts and flags without PDF text, and returning `_PdfVisibleText(str)` so counts propagate without altering the `(bytes, mime) -> str` signature), and raises `unsupported_attachment_type` for all other MIME types (including `text/html`).
 - `LlmSettings(base_url: str, model: str, api_key_env: Optional[str] = None)`: validated LLM endpoint metadata.
 - `AppSettings(rpc: str, address_book: dict[str, str], policy: PolicyConfig, llm: LlmSettings, api_key: Optional[str] = None, cloud_llm: Optional[LlmSettings] = None, cloud_api_key: Optional[str] = None, cloud_threshold: int = 10, allow_remote_extractor: bool = False)`: validated app settings whose `__repr__` redacts `api_key` and `cloud_api_key`.
 - `load_settings(path: str | Path) -> AppSettings`:
@@ -24,7 +24,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - Propagates `ModuleError("runner", "rpc_not_local" | "bad_input_file")` from `access_layer.runner` loaders.
 - `AppSession(*, bridge, tagger, planner, llm, rpc, address_book, policy, cloud_llm=None, cloud_threshold=10, allow_remote_extractor=False, llm_is_local=True, doc_text=None, extractor_factory=None, fetch_url=..., search=..., connect_timeout=300.0, run_id_factory=None, write_line=None, secret_values=())`:
   - `doc_text` defaults to `default_doc_text`, `extractor_factory` defaults to `front.make_extractor`, `fetch_url` defaults to `webfetch.make_fetcher()`, and `search` defaults to `webfetch.SEARCH_PROVIDERS.get("duckduckgo").search` (can also be explicitly overridden or set `None` in tests).
-  - Emits a non-blocking `"extractor_not_local"` warning once per run (on `tagging` when the prompt has attachments, or on `checking` when the DAG contains `websearch` or `doc_search`) and logs a code-only warning locally if `not llm_is_local and not allow_remote_extractor`.
+  - Emits non-blocking warnings once per run: `"hidden_text_ignored"` / `"unclear_text_ignored"` (on `tagging` when PDF visibility findings exist) and `"extractor_not_local"` (on `tagging` when the prompt has attachments, or on `checking` when the DAG contains `websearch` or `doc_search`), logging codes/counts/flags locally without PDF text if `not llm_is_local and not allow_remote_extractor` (for `extractor_not_local`).
   - `start() -> str`: verifies `eth_chainId` on `rpc`, starts `bridge`, prints `page_url()`, waits for wallet `hello`, and returns the connected address.
   - `run_once(timeout: Optional[float] = None) -> str`: waits for one `prompt` from `bridge`, executes tagging -> planning -> checking -> running -> done/error, forgets and ends the run in `finally`, and returns `run_id`.
   - `run_forever() -> None`: loops `run_once()` until `bridge.next_prompt()` raises `ModuleError("bridge", "stopped")`, and calls `stop()` in `finally`.
@@ -40,7 +40,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - `planner(tagged, address_book, llm, choose, *, cloud_llm=..., threshold=...) -> PlanResult` where `choose(question, options)` sends a bridge `question`.
   - `extractor_factory(local_llm) -> Extract` wired into `ToolContext.extract`.
 - **Bridge `status` updates**:
-  - `tagging`: `{}` at start, then `{"manifest": list[str]}` (placeholder descriptions only), optionally including `"warnings": ["extractor_not_local"]`.
+  - `tagging`: `{}` at start, then `{"manifest": list[str]}` (placeholder descriptions only), optionally including `"warnings": list[str]` (`"hidden_text_ignored"`, `"unclear_text_ignored"`, `"extractor_not_local"`).
   - `planning`: `{}` at start, then `{"nodes": [{"id", "type", "call", "parents"}, ...], "model": "local" | "cloud", "complexity": int}` once planned.
   - `checking`: `{}`, optionally including `"warnings": ["extractor_not_local"]` if not already warned in `tagging` and the DAG uses `websearch` or `doc_search`.
   - `running`: `{}` at start, live `{"id", "status", "output"|"error"}` on `submit` returns, and per-node final statuses after `run_dag` completes (`get_permit2_allowance` appends `" (expired)"` when `meta["expired"]` is true).
@@ -64,6 +64,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - `access_layer.front`: `Attachment`, `make_extractor` (and `make_llm`, `plan`, `tag_request` in `__main__.py`)
   - `access_layer.policy`: `AutoApprover`
   - `access_layer.runner`: `check_rpc_chain_id`, `load_address_book_file`, `load_policy_file`, `validate_local_rpc_url`
+  - `access_layer.visibility`: `PdfRejected`, `pdf_visible_text`
   - `access_layer.webfetch`: `SEARCH_PROVIDERS`, `make_fetcher`
   - `access_layer.bridge` (`__main__.py` only): `BridgeServer`, `BridgeSession`
 - **Depended on by**:

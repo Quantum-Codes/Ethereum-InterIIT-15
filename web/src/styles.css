@@ -658,6 +658,70 @@ pre {
   word-break: break-word;
 }
 
+.wallet-preview-box {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.wallet-preview-title {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.wallet-preview-intro {
+  margin: 0 0 10px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.wallet-preview-list {
+  margin: 0;
+}
+
+.wallet-preview-row {
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.wallet-preview-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.wallet-preview-key {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.wallet-preview-val {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.wallet-preview-raw {
+  display: inline;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.wallet-preview-note {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.wallet-preview-toggle {
+  margin-left: 8px;
+  vertical-align: baseline;
+}
+
 .raw-toggle-row {
   margin-top: 10px;
 }
@@ -679,6 +743,72 @@ pre {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.wallet-handoff-status {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wallet-pointer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--info-bg);
+  border: 2px solid var(--info-border);
+  color: var(--info-text);
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.wallet-pointer-text {
+  flex: 1 1 220px;
+}
+
+@keyframes wallet-pointer-nudge {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(4px, -4px);
+  }
+}
+
+.wallet-pointer-arrow {
+  position: relative;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  animation: wallet-pointer-nudge 1.2s ease-in-out infinite;
+}
+
+.wallet-pointer-arrow::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 13px;
+  height: 13px;
+  border-top: 3px solid currentColor;
+  border-right: 3px solid currentColor;
+}
+
+.wallet-pointer-arrow::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 20px;
+  height: 3px;
+  background: currentColor;
+  transform-origin: right center;
+  transform: rotate(-45deg);
 }
 
 /* Question Card */
@@ -1177,7 +1307,8 @@ pre {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .paste-scroll-pointer {
+  .paste-scroll-pointer,
+  .wallet-pointer-arrow {
     animation: none;
   }
 }

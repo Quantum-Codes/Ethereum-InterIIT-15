@@ -18,8 +18,8 @@ Reflects the code as of the WP8 round (14 Nov 2026)
 ## 3. Public Interface
 
 ### `trust.py`
-- `Value(value: Any, origins: frozenset[str], trusted: bool, meta: dict[str, Any] = {})`: frozen dataclass holding a resolved value, its provenance set, its trust flag, and optional metadata (such as `items` from `doc_search` `amount_sum`).
-- `from_dict_entry(entry: Any) -> Value`: accepts an object or `dict` with `value` and `origins`. Sets `trusted = bool(origins & {"user", "address_book"})`.
+- `Value(value: Any, origins: frozenset[str], trusted: bool, meta: dict[str, Any] = {})`: frozen dataclass holding a resolved value, its provenance set, its trust flag, and optional metadata (`ToolResult.meta` is still copied on non-math results).
+- `from_dict_entry(entry: Any) -> Value`: accepts an object or `dict` with `value` and `origins`. Sets `trusted = bool(origins & {"user", "paste", "address_book"})`.
   - Raises `ModuleError("policy.trust", "bad_entry")`: `entry` lacks `value` or `origins`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `origins` is not a set/frozenset/list/tuple of strings, is empty, or contains a string not in `ALLOWED_ORIGINS`.
 - `from_literal(x: Any) -> Value`: returns `Value(value=x, origins=frozenset({"planner"}), trusted=True)` (FIX6). `planner` is ignored by every trust check (spender trust, auto-approve) and by `source_label`; an amount whose origins are exactly `{"planner"}` is refused by `verify_and_extract` with `planner_only_amount`.
@@ -28,7 +28,7 @@ Reflects the code as of the WP8 round (14 Nov 2026)
   - Raises `ModuleError("policy.trust", "bad_spec")`: `spec` lacks `output_trusted`.
   - Raises `ModuleError("policy.trust", "bad_input")`: any item in `inputs` is not a `Value`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `result.origins` is malformed or contains an unknown origin.
-- `source_label(v: Value) -> str`: joins origin phrases in fixed order `("user", "address_book", "doc", "web", "ens", "chain")`; returns `"literal"` if `v.origins` without `planner` is empty and `v.trusted` is `True`.
+- `source_label(v: Value) -> str`: joins origin phrases in fixed order `("user", "paste", "address_book", "doc", "web", "ens", "chain")`; returns `"literal"` if `v.origins` without `planner` is empty and `v.trusted` is `True`.
   - Raises `ModuleError("policy.trust", "bad_value")`: `v` is not a `Value`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `v.origins` contains an unknown origin, or `v.origins` is empty and `v.trusted` is `False`.
 
@@ -48,7 +48,7 @@ Reflects the code as of the WP8 round (14 Nov 2026)
   - Raises `ModuleError("policy.caps", "bad_token" | "bad_amount" | "bad_recipient")`: token symbol, amount, or recipient/from/to/spender in `resolved_args` is missing or malformed (including when `to`, `to_address`, `from`, or a `0x`-prefixed `spender` fails `check_address`).
   - Raises `ModuleError("policy.caps", "unlimited_rejected")`: base-unit amount is `>= 2**255` for ERC-20 (`approve`, `permit`, `approve_permit2`, `transferfrom`) or `>= 2**160 - 1` for Permit2 (`sign_permit2_permit`).
   - Raises `ModuleError("policy.caps", "bad_deadline")`: `sign_permit2_permit` expiration is in the past (`< int(now)`) or more than 24 hours ahead (`> int(now) + 86400`), using injectable `_verify._clock` (`time.time` by default).
-  - Raises `ModuleError("policy.caps", "untrusted_spender")`: `approve`, `permit`, or `sign_permit2_permit` has a raw `0x` `spender` whose `Value` is untrusted (`origins` not a non-empty subset of `{"user", "address_book"}` or `trusted=False`).
+  - Raises `ModuleError("policy.caps", "untrusted_spender")`: `approve`, `permit`, or `sign_permit2_permit` has a raw `0x` `spender` whose `Value` is untrusted (`origins` not a non-empty subset of `{"user", "paste", "address_book"}` or `trusted=False`).
   - Raises `ModuleError("policy.caps", "request_mismatch")`: `sign_request` is `None`, has the wrong `kind`, lacks a valid `tx` or `typed_data` dict, uses a token/chain unknown to `default_token_list()` or an amount with too many decimals, or has decoded `tx` (`to`, `value`, `data` selector/arguments/path, including non-zero `revoke_allowance` or non-`PERMIT2` `approve_permit2`), `typed_data` (`primaryType`, `domain.name`, `domain.verifyingContract`, `domain.chainId`, `message.details.*`, `message.spender`, `message.value`, `message.deadline`, `message.sigDeadline`), or `display` fields that disagree with `resolved_args`.
 
 ### `auto_approve.py`
@@ -61,8 +61,9 @@ Reflects the code as of the WP8 round (14 Nov 2026)
 
 ### `summaries.py`
 - `summarize(tool_name: str, args: dict[str, Value], sign_request: Optional[SignRequest]) -> dict[str, Any]`
-  - Returns `{"title": str, "lines": list[str], "sources": dict[str, str], "authorises": str}`. When `args["amount"].meta` contains non-empty `items`, inserts `"Sum of: a + b + c"` immediately below the amount line.
-  - Raises `ModuleError("policy.summaries", "no_template")`: `tool_name` is not in `{"send", "swap", "swap_and_send", "approve", "permit", "transferfrom", "revoke_allowance", "approve_permit2", "sign_permit2_permit"}`.
+  - Returns `{"title": str, "lines": list[str], "sources": dict[str, str], "authorises": str}`.
+  - Raises `ModuleError("policy.summaries", "no_template")`: `tool_name` is not in `{"send", "swap", "swap_and_send", "approve", "permit", "transferfrom", "revoke_allowance", "reset_allowance", "approve_permit2", "sign_permit2_permit"}`.
+  - `"reset_allowance"` renders title `"Reset {TOKEN} allowance to zero first"` and explains `"This token requires the old allowance to be cleared before a new one is set"`, charging `0` to caps and never eligible for auto-approval.
   - Raises `ModuleError("policy.summaries", "bad_arg")`: any value in `args` is not a `Value`, or an extracted token symbol, amount, or recipient/from/to/spender in `args` is invalid.
   - Raises `ModuleError("policy.summaries", "missing_arg")`: a required argument for `tool_name` is missing from `args`.
   - Raises `ModuleError("policy.summaries", "unlimited_rejected" | "bad_deadline" | "request_mismatch")`: `sign_request` is `None`, malformed, exceeds unlimited/deadline bounds, or its decoded `tx`/`typed_data` or `display` disagrees with `args`.

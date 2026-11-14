@@ -25,7 +25,7 @@ from .tokens import TokenList, default_token_list
 
 ExecClass = Literal["read", "compute", "sign"]
 ALLOWED_ORIGINS: frozenset[str] = frozenset(
-    {"user", "doc", "web", "address_book", "ens", "chain", "planner"}
+    {"user", "paste", "doc", "web", "address_book", "ens", "chain", "planner"}
 )  # "planner": a number the planner wrote itself (math literal); never trusted, never a source on its own
 
 # Accepted-kind vocabulary for an argument position (addendum 7.3):
@@ -84,7 +84,13 @@ class ToolResult(BaseModel):
     trusted: bool = False
     origins: set[str] = Field(default_factory=set)
     sign_request: Optional[SignRequest] = None  # set by sign tools; the executor forwards it to the bridge
+    reset_sign_request: Optional[SignRequest] = None  # zero-reset approve(spender, 0) run before sign_request
     meta: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def sign_requests(self) -> list[SignRequest]:
+        """Return signing requests in execution order (reset first if present, then main request)."""
+        return [req for req in (self.reset_sign_request, self.sign_request) if req is not None]
 
     @field_validator("origins", mode="before")
     @classmethod

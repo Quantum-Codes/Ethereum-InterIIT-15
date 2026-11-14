@@ -278,7 +278,7 @@ def test_sign_tools_accepted_kinds_and_optional_slippage():
     assert "output:doc_search:address" in send_args["to"].accepted
     assert "output:websearch:amount" in send_args["amount"].accepted
     assert "output:doc_search:amount" in send_args["amount"].accepted
-    assert "output:doc_search:amount_sum" in send_args["amount"].accepted
+    assert "output:doc_search:amount_sum" not in send_args["amount"].accepted
     assert "output:doc_search:currency" in send_args["token"].accepted
 
     swap_args = TOOLS.get("swap").spec.args
@@ -287,7 +287,7 @@ def test_sign_tools_accepted_kinds_and_optional_slippage():
     assert "output:doc_search:currency" in swap_args[1].accepted
     assert "output:websearch:amount" in swap_args[2].accepted
     assert "output:doc_search:amount" in swap_args[2].accepted
-    assert "output:doc_search:amount_sum" in swap_args[2].accepted
+    assert "output:doc_search:amount_sum" not in swap_args[2].accepted
     assert swap_args[3].optional is True and swap_args[3].accepted == ["number"]
 
     sas_args = TOOLS.get("swap_and_send").spec.args
@@ -296,7 +296,7 @@ def test_sign_tools_accepted_kinds_and_optional_slippage():
     assert "output:doc_search:currency" in sas_args[1].accepted
     assert "output:websearch:amount" in sas_args[2].accepted
     assert "output:doc_search:amount" in sas_args[2].accepted
-    assert "output:doc_search:amount_sum" in sas_args[2].accepted
+    assert "output:doc_search:amount_sum" not in sas_args[2].accepted
     assert "output:websearch:address" in sas_args[3].accepted
     assert "output:doc_search:address" in sas_args[3].accepted
     assert sas_args[4].optional is True and sas_args[4].accepted == ["number"]
@@ -306,14 +306,14 @@ def test_sign_tools_accepted_kinds_and_optional_slippage():
     assert app_args["spender"].accepted == ["string", "crypto_address"]
     assert "output:websearch:amount" in app_args["amount"].accepted
     assert "output:doc_search:amount" in app_args["amount"].accepted
-    assert "output:doc_search:amount_sum" in app_args["amount"].accepted
+    assert "output:doc_search:amount_sum" not in app_args["amount"].accepted
 
     perm_args = {a.name: a for a in TOOLS.get("permit").spec.args}
     assert perm_args["token"].accepted == ["currency"]
     assert perm_args["spender"].accepted == ["string", "crypto_address"]
     assert "output:websearch:amount" in perm_args["amount"].accepted
     assert "output:doc_search:amount" in perm_args["amount"].accepted
-    assert "output:doc_search:amount_sum" in perm_args["amount"].accepted
+    assert "output:doc_search:amount_sum" not in perm_args["amount"].accepted
 
 
 def test_fix4a_permit_accepts_raw_spender():
@@ -388,3 +388,86 @@ def test_f7_sign_tools_never_emit_scientific_notation():
     assert r_sas.sign_request.display["amount_in"] == "0.0000001"
     assert "0.0000001 ETH" in r_sas.sign_request.summary
     assert "1e-7" not in r_sas.sign_request.summary.lower()
+
+
+def _allowance_rpc(raw_allowance: int, *, fail: bool = False):
+    calls: list[tuple[str, list]] = []
+
+    def handler(method, params):
+        calls.append((method, params))
+        if fail:
+            raise ModuleError("core.rpc", "rpc_error", "rpc down")
+        data = params[0]["data"]
+        assert data.startswith("0xdd62ed3e")
+        return "0x" + w(raw_allowance)
+
+    rpc = FakeRpc(handler)
+    return rpc, calls
+
+
+def test_fix7a_approve_usdt_and_approve_zero_first():
+    from access_layer.core import Token, TokenList, default_token_list
+
+    tool = TOOLS.get("approve")
+    usdt = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+
+    # Non-approve_zero_first token (USDC) makes zero RPC calls even when rpc is failing/absent
+    res_usdc = tool.run({"token": "USDC", "spender": "aave", "amount": "10"}, ctx(rpc=None))
+    assert res_usdc.reset_sign_request is None
+    assert len(res_usdc.sign_requests) == 1
+
+    # USDT with allowance == 0 -> single request, after 1 eth_call allowance check
+    rpc0, calls0 = _allowance_rpc(0)
+    res0 = tool.run({"token": "USDT", "spender": "aave", "amount": "10"}, ctx(rpc=rpc0))
+    assert len(calls0) == 1
+    assert calls0[0][1][0]["to"].lower() == usdt.lower()
+    assert res0.reset_sign_request is None
+    assert len(res0.sign_requests) == 1
+
+    # USDT with allowance > 0 (even equal to raw_target) -> two requests: reset(0) then main(target)
+    for existing in (5_000_000, 10_000_000):
+        rpc_nz, _ = _allowance_rpc(existing)
+        res_nz = tool.run({"token": "USDT", "spender": "aave", "amount": "10"}, ctx(rpc=rpc_nz))
+        assert len(res_nz.sign_requests) == 2
+        reset_sr, main_sr = res_nz.sign_requests
+        assert reset_sr is res_nz.reset_sign_request
+        assert main_sr is res_nz.sign_request
+        assert reset_sr.tx["to"].lower() == usdt.lower()
+        assert reset_sr.tx["data"] == "0x095ea7b3" + a(AAVE) + w(0)
+        assert reset_sr.display["action"] == "revoke_allowance"
+        assert reset_sr.display["amount"] == "0"
+        assert reset_sr.display["amount_base_units"] == "0"
+        assert reset_sr.display["spender"].lower() == AAVE.lower()
+        assert main_sr.tx["data"] == "0x095ea7b3" + a(AAVE) + w(10_000_000)
+
+    # Amount == 0 is rejected by approve (zero approvals use revoke_allowance) and
+    # maybe_build_reset_approve_request returns None for raw_target=0 with no RPC call
+    with pytest.raises(ModuleError) as e_zero:
+        tool.run({"token": "USDT", "spender": "aave", "amount": "0"}, ctx(rpc=None))
+    assert e_zero.value.module == "tool.approve" and e_zero.value.code == "bad_amount"
+    from access_layer.tools.base import maybe_build_reset_approve_request
+
+    usdt_tok = default_token_list().get("USDT", 1)
+    assert maybe_build_reset_approve_request(tool, usdt_tok, AAVE, "aave", 0, ctx(rpc=None)) is None
+
+    # revoke_allowance is unaffected and makes no extra RPC call
+    res_rev = TOOLS.get("revoke_allowance").run({"token": "USDT", "spender": "aave"}, ctx(rpc=None))
+    assert res_rev.reset_sign_request is None
+    assert len(res_rev.sign_requests) == 1
+
+    # Custom TokenList with approve_zero_first=True triggers the same reset behavior
+    custom = TokenList([Token(symbol="ZUSD", chain_id=1, address="0x" + "55" * 20, decimals=6, approve_zero_first=True)])
+    rpc_c, _ = _allowance_rpc(42)
+    res_c = tool.run({"token": "ZUSD", "spender": "aave", "amount": "5"}, ctx(rpc=rpc_c, tokens=custom))
+    assert res_c.reset_sign_request is not None
+    assert res_c.sign_requests[0].tx["data"] == "0x095ea7b3" + a(AAVE) + w(0)
+
+    # Missing rpc/account or RPC error on approve_zero_first=True token fails closed
+    with pytest.raises(ModuleError) as e_ctx:
+        tool.run({"token": "USDT", "spender": "aave", "amount": "10"}, ctx(rpc=None))
+    assert e_ctx.value.module == "tool.approve" and e_ctx.value.code == "missing_context"
+
+    rpc_fail, _ = _allowance_rpc(0, fail=True)
+    with pytest.raises(ModuleError) as e_rpc:
+        tool.run({"token": "USDT", "spender": "aave", "amount": "10"}, ctx(rpc=rpc_fail))
+    assert e_rpc.value.module == "tool.approve" and e_rpc.value.code == "allowance_failed"

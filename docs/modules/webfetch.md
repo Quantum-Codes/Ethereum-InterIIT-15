@@ -101,11 +101,11 @@ Module `webfetch.validate`.
 
 ### `websearch(source, type)` (`WebSearchTool`)
 - Spec: class `read`, `output_trusted=False`. `source` accepts `url` or `string`. `type` accepts `string`.
-- `strip_tags(text)` removes `<user>`, `<paste>`, `<doc>`, `<web>` and their closing forms. Matching ignores
-  case, and whitespace is allowed inside the brackets around the name (`</ user >`). It repeats until nothing
-  changes. Since FIX5A it also removes any `<:word:anything>` form (a time marker; `word` is letters, digits
-  and `_`, `anything` is any text up to the next `>`), so document and web text cannot forge a marker
-  (`core/markers.py`). Tags with attributes (`<web id=1>`), `< /web>` and `<web/>` are not removed.
+- `strip_tags(text)` removes delimiter tags (`user`, `paste`, `doc`, `web`, `registry`, `choice`, `doc_N`,
+  `paste_N`, `option_N`) in opening, closing, self-closing (`<doc/>`, `<doc_1 />`), and attribute
+  (`<doc id=1>`, `<registry x="y">`) forms. Matching ignores case and optional inner spaces, and repeats until
+  nothing changes (ordinary `<` / `>` text like `a < b and c > d`, `<3`, `x <= 5` survives). Since FIX5A it also
+  removes any `<:word:anything>` form (`core/markers.py`).
 - Errors (module `tool.websearch` unless noted):
   - `bad_arguments`: missing or extra keys.
   - `bad_type`: `type` is not exactly one of the four strings.

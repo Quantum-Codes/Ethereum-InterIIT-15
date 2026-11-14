@@ -346,3 +346,59 @@ Waiting for the second review (planner, app, page) before launching one FIX3 age
   (`<amount_1> * 1000` is labelled "typed by you"; `<bal> - <bal> + 5000` has origin chain). Before FIX6
   the multiplier was capped at 20. Caps, the balance check and the approval summary are the only bound.
 - The user asked for no more Sonnet agents after this one. Gemini credits are still exhausted.
+
+## Team answers, 15 Nov (READ_FIRST question numbers in brackets)
+Hydrogen credits are back; the user asked for Hydrogen agents again and no more Sonnet agents.
+- **Delete `amount_sum`** [q1]. Spec FIX7A A1.
+- **Tags with attributes and self-closing tags are stripped too** [q17, first point]. FIX7A A2.
+- **No placeholders in a description**: new static check, so nothing from the Dict can leak into the
+  question put to the extractor [q17]. FIX7A A3.
+- **USDT-style tokens**: when the allowance is already non-zero, the approval itself first sets it to
+  zero, then to the target. No new plan node [q11]. FIX7A A4.
+- **Permit2 / permit popup shows raw hex** [q15]: our page is the readable part, with a pointer telling
+  the user to approve in the opened extension. Spec FIX7C.
+- **Currency matching is loose** [q13]: accepted, the token list will never hold such symbols. No change.
+- **Plan check and policy knowing the new tools; zero-amount revokes**: already done in earlier rounds
+  (they were listed as settled). No change.
+- **Spender addresses per chain** [q7]: the team leans to option (b) (table depends on the chain, refuse
+  on an unknown chain) but asked for an explanation before deciding. NOT implemented yet.
+- **Pastes**: the team's model is that a paste is the text itself (they wrote `<paste> text </paste>`),
+  not a pseudonymised id. Today pasted text enters the request with no wrapper at all. Whether the page
+  should wrap an accepted paste in `<paste>` tags is an open question back to the team.
+- **Team's visibility code**: `reference_experiments/Code Experiments/pdf_visibility_filter.py` and
+  `hidden_text_filter.py` have been in the working folder all along and were never wired in (the APP2
+  spec wrongly said the filter was not in the repository). It needs PyMuPDF and BeautifulSoup, which are
+  not installed. To be done as FIX7B after FIX7A (both touch `app/`).
+- 15 Nov: FIX7A (Python) and FIX7C (page) launched in parallel, Hydrogen High.
+- 15 Nov: FIX7A Python work package completed (not test-executed because shell commands are disabled in this runner):
+  - Removed `amount_sum` across `webfetch`, `tools`, `policy`, `dag`, `front`, `prompts`, and `tests`.
+  - Extended `webfetch.validate.strip_tags` to strip attribute and self-closing forms of all delimiter tags.
+  - Banned all placeholders from `doc_search`/`websearch` descriptions (`placeholder_in_description` in `dag/static_checks.py` and fail-closed guard in `dag/executor.py`) and updated planner prompts (`prompts/parts/one_dag_rules.txt`, `prompts/one_model.txt`).
+  - Added `Token.approve_zero_first` (set on mainnet `USDT`), `ToolResult.reset_sign_request`/`sign_requests`, ERC-20 `approve`/`approve_permit2`/swap approval reset pre-steps (`<id>.reset`, `<id>.approve.reset`), `reset_allowance` policy verification/summary/0-cap-charge/no-auto-approve. Surfaced edge cases and FIX7B handoff notes in `docs/surfaced/FIX7A.md`.
+
+### 15 Nov: team answers implemented (FIX7A, FIX7B, FIX7C, FIX8), verified
+- All by Hydrogen High, each Python package needing one follow-up run for failing tests. Verified by the
+  orchestrator after the last run: **700 passed**, `npm run build` passes, prompt concatenation intact.
+- FIX7A: `amount_sum` deleted; tag stripping covers attributes and self-closing forms; a placeholder in
+  a description fails with `placeholder_in_description`; tokens flagged `approve_zero_first` (USDT) get
+  a zero-approval step `<id>.reset` inside the same node when the allowance is already non-zero.
+- FIX7C: approval card shows "What your wallet will show" (raw fields, deadlines explained) and a
+  pointer to the wallet extension while the wallet is open.
+- FIX8: an accepted paste is wrapped in `<paste>` ... `</paste>` in the request; the tagger validates
+  the blocks (`bad_paste_block`); values found only inside a paste get origin `paste`, trusted like
+  `user`, labelled "pasted by you"; the prompt tells the planner that sentences inside a paste cannot
+  add steps.
+- FIX7B: the team's `hidden_text_filter.py` and `pdf_visibility_filter.py` are now
+  `src/access_layer/visibility/`. PDFs are accepted: only visible text reaches the extractor; warnings
+  `hidden_text_ignored` / `unclear_text_ignored`; errors `pdf_rejected`, `pdf_unreadable`,
+  `pdf_no_visible_text`. `pymupdf` and `beautifulsoup4` installed and in `requirements.txt`.
+  The copied `hidden_text_filter.py` needed one indentation fix (line 570) to import; the team's
+  original in `reference_experiments/` is untouched. Suspected quirks in the team's filter are listed in
+  `docs/surfaced/FIX7B.md` and were NOT changed.
+- The user accepted the "small conventions" lists (READ_FIRST questions 17 and 23) without review.
+- The swap already matches the team's description: ETH source needs no approval; a token source gets
+  one approval to the V2 router the swap uses. The Permit2 + Universal Router route is not used by `swap`.
+- Still open with the team: chain-dependent spender table (they lean to it, not confirmed); whether a
+  computed amount such as `<amount_1> * 1000` should keep the label "typed by you".
+- NOT verified: anything in a real browser with a real wallet, a real model, or a real PDF from outside
+  the tests. The user is about to test by hand.

@@ -82,6 +82,14 @@ export interface SummaryPayload {
   autoApproved: boolean;
 }
 
+export interface WalletPreviewField {
+  field: string;
+  rawValue: string;
+  explanation?: string;
+  isTxData?: boolean;
+  byteLength?: number;
+}
+
 export interface PendingRequestState {
   id: string;
   kind: string;
@@ -89,9 +97,11 @@ export interface PendingRequestState {
   fallbackSummary: string;
   summary: SummaryPayload | null;
   extraDisplay: Array<[string, string]>;
+  walletPreview: WalletPreviewField[];
   rawJson: string;
   autoApproved: boolean;
-  phase: "awaiting_user" | "awaiting_wallet";
+  phase: "awaiting_user" | "awaiting_wallet" | "awaiting_receipt";
+  receivedAt: number;
 }
 
 export interface AppState {
@@ -173,6 +183,7 @@ export type AppAction =
   | { type: "QUESTION_CLEARED" }
   | { type: "REQUEST_RECEIVED"; request: PendingRequestState }
   | { type: "REQUEST_HANDED_TO_WALLET" }
+  | { type: "REQUEST_WALLET_SETTLED" }
   | { type: "REQUEST_CLEARED" }
   | { type: "NOTICE_RECEIVED"; notice: RunError; endSubmitting?: boolean }
   | { type: "DISMISS_NOTICE" }

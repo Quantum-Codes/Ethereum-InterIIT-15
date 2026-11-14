@@ -22,15 +22,16 @@
 
 ### `tagger.py` (STAND-IN for the anonymizer)
 - `Attachment(kind: Literal["doc"], text: str)`: Pydantic model for an attached document.
-- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [])`: Pydantic model holding `<user>...</user>` (plus manifest lines), user-text `DictEntry` entries with `origins={"user"}`, raw attachment map keyed by `<doc_i>`, and manifest lines.
+- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [])`: Pydantic model holding `<user>...</user>` (preserving `<paste>...</paste>` blocks, plus manifest lines), request `DictEntry` entries (`origins={"user"}` if the value occurs in typed text, or `origins={"paste"}` if it occurs only inside `<paste>...</paste>` blocks), raw attachment map keyed by `<doc_i>`, and manifest lines.
 - `tag_request(text: str, address_book: dict[str, str], attachments: Sequence[Attachment] = ()) -> TaggedRequest`:
   - Raises `ModuleError("front.tagger", ...)`:
     - `bad_request`: `text` is not a `str`.
     - `bad_address_book`: `address_book` is not a `dict` or contains non-string/blank keys.
     - `bad_attachments`: `attachments` is not a sequence of `Attachment` objects.
+    - `bad_paste_block`: `<paste>`/`</paste>` tags are unmatched, nested, empty after trimming, or exceed 10 blocks (validated before length/empty/angle-bracket checks).
     - `empty_request`: `text` is empty or whitespace-only (including after stripping `U+FFFC` and invisible control/format chars).
-    - `request_too_long`: `len(text) > 4000` (after stripping `U+FFFC` and invisible control/format chars).
-    - `angle_bracket_in_input`: typed `text` contains `<` or `>`. (Allowed inside attachments.)
+    - `request_too_long`: `len(text) > 4000` (after stripping `U+FFFC` and invisible control/format chars; `<paste>` and `</paste>` tags count toward this limit).
+    - `angle_bracket_in_input`: `text` outside valid `<paste>`/`</paste>` tags (typed or inside a paste block) contains `<` or `>`. (Allowed inside attachments.)
     - `too_many_attachments`: `len(attachments) > 5`.
     - `empty_attachment`: an attachment's text is empty or whitespace-only.
     - `attachment_too_long`: an attachment's text exceeds `200,000` characters.

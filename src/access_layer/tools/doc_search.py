@@ -7,11 +7,11 @@ Purpose:
 
 Inputs / Outputs:
     - args: {"source": str (<doc_i>),
-             "type": "address"|"amount"|"amount_sum"|"currency"|"yes_no"|"text",
+             "type": "address"|"amount"|"currency"|"yes_no"|"text",
              "description": str (1..80 chars after stripping)}
     - ToolResult(tool="doc_search", value=<validated>, trusted=False,
                  origins={"doc"},
-                 meta={"source", "type", "description", ...optional "items"})
+                 meta={"source", "type", "description"})
 
 Failure codes:
     - ModuleError("tool.doc_search", "bad_arguments", ...): missing or extra argument keys.
@@ -37,7 +37,7 @@ from .base import TOOLS, Tool
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 _SOURCE_RE = re.compile(r"^<doc_[1-9][0-9]*>\Z")
 MAX_DESCRIPTION = 80
-VALID_TYPES = frozenset({"address", "amount", "amount_sum", "currency", "yes_no", "text"})
+VALID_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 
 
 class DocSearchTool(Tool):
@@ -51,7 +51,7 @@ class DocSearchTool(Tool):
             ArgSpec(
                 name="type",
                 accepted=["string"],
-                description="Expected answer type: address|amount|amount_sum|currency|yes_no|text",
+                description="Expected answer type: address|amount|currency|yes_no|text",
             ),
             ArgSpec(
                 name="description",
@@ -115,14 +115,9 @@ class DocSearchTool(Tool):
             raise
 
         meta: dict[str, Any] = {"source": source, "type": qtype, "description": desc}
-        value: Any = validated
-        if qtype == "amount_sum":
-            value = validated["total"]
-            meta["items"] = [format(x, "f") for x in validated["items"]]
-
         return ToolResult(
             tool="doc_search",
-            value=value,
+            value=validated,
             trusted=False,
             origins={"doc"},
             meta=meta,

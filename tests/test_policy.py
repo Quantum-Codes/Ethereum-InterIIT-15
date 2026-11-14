@@ -42,6 +42,7 @@ ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+AAVE = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"
 TX_HASH = "0x" + "ab" * 32
 
 
@@ -57,6 +58,7 @@ class _Entry:
     ("origin", "expected_trusted"),
     [
         ("user", True),
+        ("paste", True),
         ("address_book", True),
         ("doc", False),
         ("web", False),
@@ -115,6 +117,7 @@ def test_trust_from_tool_result_propagation():
 def test_trust_source_labels():
     expected = {
         "user": "typed by you",
+        "paste": "pasted by you",
         "address_book": "from your address book",
         "doc": "from document",
         "web": "from a web page",
@@ -122,12 +125,15 @@ def test_trust_source_labels():
         "chain": "read from the chain",
     }
     assert set(expected) | {"planner"} == ALLOWED_ORIGINS
-    assert "paste" not in ALLOWED_ORIGINS
+    assert "paste" in ALLOWED_ORIGINS
     for origin, phrase in expected.items():
-        assert source_label(Value(value="x", origins=frozenset({origin}), trusted=origin in {"user", "address_book"})) == phrase
+        assert (
+            source_label(Value(value="x", origins=frozenset({origin}), trusted=origin in {"user", "paste", "address_book"}))
+            == phrase
+        )
 
-    combined = Value(value="x", origins=frozenset({"chain", "user", "web"}), trusted=True)
-    assert source_label(combined) == "typed by you, from a web page, read from the chain"
+    combined = Value(value="x", origins=frozenset({"chain", "user", "paste", "web"}), trusted=True)
+    assert source_label(combined) == "typed by you, pasted by you, from a web page, read from the chain"
 
     with pytest.raises(ModuleError) as exc:
         source_label(Value(value="x", origins=frozenset(), trusted=False))
@@ -1229,17 +1235,17 @@ def test_wp8_unlimited_rejected_in_policy(monkeypatch):
     assert exc_tf.value.code == "unlimited_rejected"
 
 
-def test_wp8_doc_label_and_amount_sum_line():
+def test_wp8_doc_label():
     doc_spec = ToolSpec(name="doc_search", description="read doc", exec_class="read", output_trusted=False)
-    doc_in = from_dict_entry({"value": "<doc_1>", "origins": {"user"}})
+    doc_in = from_dict_entry({"value": "<doc_1>", "origins": {"doc"}})
     doc_res = ToolResult(
         tool="doc_search",
         value=Decimal("15"),
         origins={"doc"},
-        meta={"source": "<doc_1>", "type": "amount_sum", "items": ["4", "6", "5"]},
+        meta={"source": "<doc_1>", "type": "amount"},
     )
     amt_val = from_tool_result(doc_res, doc_spec, [doc_in])
-    assert amt_val.meta["items"] == ["4", "6", "5"]
+    assert amt_val.meta == {"source": "<doc_1>", "type": "amount"}
 
     ctx = ToolContext(chain_id=1, account=ACCOUNT)
     sr = TOOLS.get("send").run({"to": BOB, "amount": "15", "token": "USDC"}, ctx).sign_request
@@ -1253,10 +1259,10 @@ def test_wp8_doc_label_and_amount_sum_line():
         sr,
     )
     assert s["sources"]["to"] == "from document"
-    assert "from document" in s["sources"]["amount"]
+    assert s["sources"]["amount"] == "from document"
     amt_idx = next(i for i, line in enumerate(s["lines"]) if line.startswith("Amount:"))
     assert "from document" in s["lines"][amt_idx] and "[UNTRUSTED]" in s["lines"][amt_idx]
-    assert s["lines"][amt_idx + 1] == "Sum of: 4 + 6 + 5"
+    assert not any(line.startswith("Sum of:") for line in s["lines"])
 
 
 def test_wp8_auto_approve_rejects_new_tools_and_untrusted_origins():
@@ -1368,34 +1374,30 @@ def test_fix2_transferfrom_to_me_requires_and_verifies_account():
     assert spend_of("send", {"to": BOB, "amount": "1", "token": "USDC"}, sr_send) == ("USDC", Decimal("1"), BOB)
 
 
-def test_fix3a_math_metadata_and_derived_from_sum():
-    sum_spec = ToolSpec(name="doc_search", description="", exec_class="read", output_trusted=False)
-    sum_res = ToolResult(
+def test_fix7a_math_does_not_propagate_amount_sum_metadata():
+    doc_spec = ToolSpec(name="doc_search", description="", exec_class="read", output_trusted=False)
+    doc_res = ToolResult(
         tool="doc_search",
         value=Decimal("15"),
         trusted=False,
         origins={"doc"},
-        meta={"items": ["10", "5"]},
+        meta={"source": "<doc_1>", "type": "amount"},
     )
-    sum_val = from_tool_result(sum_res, sum_spec, [])
+    doc_val = from_tool_result(doc_res, doc_spec, [])
+    assert doc_val.meta == {"source": "<doc_1>", "type": "amount"}
 
     math_spec = TOOLS.get("math").spec
-    # 1-operand identity math preserves exact items list
     id_res = ToolResult(tool="math", value=Decimal("15"), trusted=True, meta={"mode": "math"})
-    id_val = from_tool_result(id_res, math_spec, [sum_val])
+    id_val = from_tool_result(id_res, math_spec, [doc_val])
     assert id_val.trusted is False and id_val.origins == {"doc"}
-    assert id_val.meta["items"] == ["10", "5"]
+    assert "items" not in id_val.meta
+    assert "derived_from_sum" not in id_val.meta
 
-    # Multi-operand arithmetic drops exact items list and sets derived_from_sum
     mul_res = ToolResult(tool="math", value=Decimal("30"), trusted=True, meta={"mode": "math"})
-    mul_val = from_tool_result(mul_res, math_spec, [sum_val, Value(value="2", origins={"user"}, trusted=True)])
+    mul_val = from_tool_result(mul_res, math_spec, [doc_val, Value(value="2", origins={"user"}, trusted=True)])
     assert mul_val.trusted is False and mul_val.origins == {"doc", "user"}
     assert "items" not in mul_val.meta
-    assert mul_val.meta["derived_from_sum"] is True
-
-    # Chained single-operand math preserves derived_from_sum
-    chained_val = from_tool_result(id_res, math_spec, [mul_val])
-    assert chained_val.meta["derived_from_sum"] is True
+    assert "derived_from_sum" not in mul_val.meta
 
     sr = SignRequest(
         kind="transaction",
@@ -1413,7 +1415,9 @@ def test_fix3a_math_metadata_and_derived_from_sum():
         },
         sr,
     )
-    assert "Derived from a sum of document amounts" in "\n".join(summary["lines"])
+    joined = "\n".join(summary["lines"])
+    assert "Derived from a sum" not in joined
+    assert "Sum of:" not in joined
 
 
 def test_fix3a_custom_token_list_in_spend_of_and_summarize():
@@ -1636,3 +1640,107 @@ def test_fix6_planner_origin_rules():
     with pytest.raises(ModuleError) as exc2:
         DE(placeholder="<amount_1>", value=1, origins={"planner"})
     assert exc2.value.code == "bad_origin"
+
+
+def test_fix7a_reset_allowance_verification_caps_auto_approve_and_summary():
+    rpc = _tool_rpc(erc20_allowance=5_000_000)
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT)
+    res = TOOLS.get("approve").run({"token": "USDT", "spender": "aave", "amount": "25"}, ctx)
+    reset_sr = res.reset_sign_request
+    assert reset_sr is not None
+
+    args = {"token": _u("USDT"), "spender": _u("aave")}
+    sym, amt, recip = spend_of("reset_allowance", args, reset_sr, account=ACCOUNT)
+    assert (sym, amt, recip) == ("USDT", Decimal("0"), AAVE)
+
+    # Zero cap charge even when per-recipient cap is already exhausted
+    pol = PolicyConfig(
+        caps={"USDT": TokenCap(per_request=Decimal("10"), per_recipient=Decimal("10"))},
+        auto_approve_limit={"USDT": Decimal("10")},
+    )
+    ledger = CapLedger(pol)
+    ledger.commit("USDT", Decimal("10"), AAVE)
+    ledger.check(sym, amt, recip)
+    ledger.commit(sym, amt, recip)
+
+    # Never auto-approved
+    approver = AutoApprover(pol)
+    ok, _reason = approver.eligible("reset_allowance", args, sym, amt)
+    assert ok is False
+
+    # Summary explains reset to zero first and why
+    s = summarize("reset_allowance", args, reset_sr, account=ACCOUNT)
+    assert s["title"] == "Reset USDT allowance to zero first"
+    joined = "\n".join(s["lines"])
+    assert "This token requires the old allowance to be cleared before a new one is set" in s["lines"]
+    assert "USDT" in joined and "aave" in joined
+
+    # Tampered calldata (non-zero amount) is rejected
+    bad_reset = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="reset",
+        tx={
+            "to": reset_sr.tx["to"],
+            "value": "0x0",
+            "data": SELECTORS["approve(address,uint256)"] + enc_address(AAVE) + enc_uint(1),
+        },
+        display=dict(reset_sr.display),
+    )
+    with pytest.raises(ModuleError) as exc_nz:
+        spend_of("reset_allowance", args, bad_reset, account=ACCOUNT)
+    assert exc_nz.value.code == "request_mismatch"
+
+
+def test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary():
+    # Spender with origin {"paste"} is accepted by _verify / spend_of
+    paste_spender = Value(value=BOB, origins=frozenset({"paste"}), trusted=True)
+    paste_tok = Value(value="USDC", origins=frozenset({"paste"}), trusted=True)
+    paste_amt = Value(value="5", origins=frozenset({"paste"}), trusted=True)
+    sr_app = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="approve",
+        tx={
+            "to": USDC,
+            "value": "0x0",
+            "data": SELECTORS["approve(address,uint256)"] + enc_address(BOB) + enc_uint(5_000_000),
+        },
+        display={"action": "approve", "token": "USDC", "amount": "5", "spender": BOB},
+    )
+    assert spend_of("approve", {"token": paste_tok, "spender": paste_spender, "amount": paste_amt}, sr_app) == (
+        "USDC",
+        Decimal("5"),
+        BOB,
+    )
+    s_app = summarize("approve", {"token": paste_tok, "spender": paste_spender, "amount": paste_amt}, sr_app)
+    assert s_app["sources"]["spender"] == "pasted by you"
+    assert all("[UNTRUSTED]" not in line for line in s_app["lines"])
+
+    # AutoApprover: address_book recipient + pasted amount/token is eligible; raw pasted recipient is not
+    approver = AutoApprover(_policy_with_caps())
+    ab_rec = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
+    assert approver.eligible("send", {"to": ab_rec, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")) == (
+        True,
+        "",
+    )
+    ok_raw, _ = approver.eligible(
+        "send", {"to": paste_spender, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")
+    )
+    assert ok_raw is False
+
+    # Send summary labels pasted values as "pasted by you" without [UNTRUSTED]
+    sr_send = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="send",
+        tx={
+            "to": USDC,
+            "value": "0x0",
+            "data": SELECTORS["transfer(address,uint256)"] + enc_address(BOB) + enc_uint(5_000_000),
+        },
+        display={"action": "send", "token": "USDC", "amount": "5", "recipient": BOB},
+    )
+    s_send = summarize("send", {"to": paste_spender, "amount": paste_amt, "token": paste_tok}, sr_send)
+    assert s_send["sources"] == {"to": "pasted by you", "amount": "pasted by you", "token": "pasted by you"}
+    assert all("[UNTRUSTED]" not in line for line in s_send["lines"])

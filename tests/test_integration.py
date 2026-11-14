@@ -537,24 +537,26 @@ nodes:
     assert rep_fail.status["n4"] == "stray"
 
 
-def test_wp7_doc_search_amount_sum_into_send():
+def test_wp7_doc_search_amount_into_send_and_rejects_amount_sum_and_desc_placeholders():
+    from access_layer.core import ModuleError
+
     dag_yaml = """
 nodes:
-  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount_sum', \\"invoice line items\\")", parents: []}
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount', \\"invoice total amount\\")", parents: []}
   - {id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}
 """
     d_entries = [
         DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
     ]
-    attachments = {"<doc_1>": "Line 1: 10.25 USDC\nLine 2: 5.50 USDC\nLine 3: 10.25 USDC"}
+    attachments = {"<doc_1>": "Total due: 26.00 USDC"}
     rpc, state = _make_sim_env(usdc_raw=100_000_000)
     ctx = ToolContext(
         rpc=rpc,
         account=ACCOUNT,
-        run_id="wp7-amount-sum",
+        run_id="wp7-doc-amount",
         attachments=attachments,
-        extract=lambda txt, qt, desc: "10.25\n5.50\n10.25",
+        extract=lambda txt, qt, desc: "26.00",
         policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
     )
     submitted: list[tuple[str, SignRequest]] = []
@@ -571,6 +573,27 @@ nodes:
     assert submitted[0][1].tx["data"] == "0xa9059cbb" + BOB[2:].lower().rjust(64, "0") + enc_uint(26_000_000)
     amt_line = next(l for l in rep.summaries["n2"]["lines"] if l.startswith("Amount:"))
     assert "26 USDC" in amt_line and "from document" in amt_line and "[UNTRUSTED]" in amt_line
+
+    # amount_sum is removed -> static check fails with bad_doc_search_type
+    bad_sum_dag = parse_dag(
+        'nodes:\n  - {id: n1, type: tool, call: "doc_search(<doc_1>, \'amount_sum\', \\"line items\\")", parents: []}\n'
+    )
+    with pytest.raises(ModuleError) as exc_sum:
+        check_dag(bad_sum_dag, d_entries, TOOLS, attachments={"<doc_1>"})
+    assert exc_sum.value.code == "bad_doc_search_type"
+
+    # placeholder in description -> static check fails with placeholder_in_description
+    bad_desc_dag = parse_dag(
+        'nodes:\n  - {id: n1, type: tool, call: "doc_search(<doc_1>, \'amount\', \\"pay <amount_1>\\")", parents: []}\n'
+    )
+    with pytest.raises(ModuleError) as exc_desc:
+        check_dag(
+            bad_desc_dag,
+            d_entries + [DictEntry(placeholder="<amount_1>", value="5", origins={"user"})],
+            TOOLS,
+            attachments={"<doc_1>"},
+        )
+    assert exc_desc.value.code == "placeholder_in_description"
 
 
 @pytest.mark.parametrize("extract_reply,expected_status", [
