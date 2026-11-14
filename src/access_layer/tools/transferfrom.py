@@ -67,6 +67,8 @@ class TransferFromTool(Tool):
             raise self.error("bad_arguments", "from address cannot be the connected account; use send instead")
         to_addr = resolve_account_or_address(self, args["to"], ctx, "to")
         raw = base_amount(self, args["amount"], token, ctx)
+        if raw >= 2**255:
+            raise self.error("unlimited_rejected", "transferfrom amount must be below 2**255")
         have = read_erc20_allowance(self, ctx, token.address, from_addr, account)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         if have < raw:

@@ -429,6 +429,7 @@ def _verify_transferfrom(
     arg_token_code: str,
     arg_amount_code: str,
     arg_recip_code: str,
+    account: Optional[str] = None,
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
@@ -440,7 +441,14 @@ def _verify_transferfrom(
     )
     raw_to = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "to")
     to_is_self = raw_to.lower() == "me"
-    arg_to = None if to_is_self else _check_addr(module, raw_to, "to", code=arg_recip_code)
+    if to_is_self:
+        if account is None or (isinstance(account, str) and not account.strip()):
+            raise ModuleError(module, "missing_account", "transferfrom with to='me' requires account")
+        acct = _check_addr(module, account, "account", code=arg_recip_code)
+        arg_to: Optional[str] = None
+    else:
+        acct = None
+        arg_to = _check_addr(module, raw_to, "to", code=arg_recip_code)
 
     tx, display = _require_tx_request(module, sign_request)
     assert sign_request is not None
@@ -459,8 +467,12 @@ def _verify_transferfrom(
     if arg_to is not None:
         if decoded_to.lower() != arg_to.lower():
             raise _mismatch(module, f"calldata to ({decoded_to}) does not match to ({arg_to})")
-    elif decoded_to.lower() == decoded_from.lower():
-        raise _mismatch(module, "transferfrom to 'me' cannot match from address")
+    else:
+        assert acct is not None
+        if decoded_to.lower() != acct.lower():
+            raise _mismatch(module, f"calldata to ({decoded_to}) does not match account ({acct})")
+        if decoded_to.lower() == decoded_from.lower():
+            raise _mismatch(module, "transferfrom to 'me' cannot match from address")
     if decoded_raw != expected_raw:
         raise _mismatch(module, f"calldata amount ({decoded_raw}) does not match amount ({expected_raw})")
 
@@ -806,6 +818,7 @@ def verify_and_extract(
     arg_amount_code: str = "bad_amount",
     arg_recip_code: str = "bad_recipient",
     now: Optional[float] = None,
+    account: Optional[str] = None,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
     if tool_name == "send":
@@ -845,6 +858,7 @@ def verify_and_extract(
             arg_token_code=arg_token_code,
             arg_amount_code=arg_amount_code,
             arg_recip_code=arg_recip_code,
+            account=account,
         )
     if tool_name == "revoke_allowance":
         return _verify_revoke_allowance(

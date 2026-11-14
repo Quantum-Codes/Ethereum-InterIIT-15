@@ -33,6 +33,7 @@ from ..policy import (
     from_dict_entry,
     from_literal,
     from_tool_result,
+    source_label,
     spend_of,
     summarize,
     verify_mined,
@@ -79,6 +80,8 @@ def _resolve_arg(
     a: Arg,
     d: dict[str, DictEntry],
     output_values: dict[str, Value],
+    *,
+    tag_untrusted: bool = False,
 ) -> Value:
     def out_val(idx: int, raw: str) -> Value:
         pid = f"n{idx}"
@@ -120,6 +123,8 @@ def _resolve_arg(
                     )
                 v = from_dict_entry(d[m.group(0)])
             embedded.append(v)
+            if tag_untrusted and not v.trusted:
+                return f"{v.value} ({source_label(v)})"
             return str(v.value)
 
         text = _INNER.sub(sub, a.raw)
@@ -192,13 +197,13 @@ def _run_signing_step(
             {"node_id": step_id, "tool": step_tool_name},
         )
 
-    sym, spend_amt, spend_rec = spend_of(step_tool_name, step_arg_values, step_sr)
+    sym, spend_amt, spend_rec = spend_of(step_tool_name, step_arg_values, step_sr, account=ctx.account)
     cap_ledger.check(sym, spend_amt, spend_rec)
 
     if step_tool_name in ("send", "swap", "swap_and_send"):
         _balance_check(step_id, sym, spend_amt, ctx, tools)
 
-    summary = summarize(step_tool_name, step_arg_values, step_sr)
+    summary = summarize(step_tool_name, step_arg_values, step_sr, account=ctx.account)
     rep.summaries[step_id] = summary
 
     is_auto, _reason = auto_approver.eligible(step_tool_name, step_arg_values, sym, spend_amt)
@@ -327,7 +332,10 @@ def run_dag(
                     f"tool {pc.tool!r} is disabled by policy.enabled_tools",
                     {"node_id": nid, "tool": pc.tool},
                 )
-            vals = [_resolve_arg(node, a, d, output_values) for a in pc.args]
+            vals = [
+                _resolve_arg(node, a, d, output_values, tag_untrusted=(pc.tool == "ask_user"))
+                for a in pc.args
+            ]
             tool = tools.get(pc.tool)
             if node.type in ("math", "cond"):
                 raw_args: dict[str, Any] = {

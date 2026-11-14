@@ -62,6 +62,7 @@ log = logging.getLogger("access_layer.bridge")
 
 PROTOCOL_VERSION = 1
 MAX_MESSAGE_BYTES = 64 * 1024
+MAX_PROMPT_CHARS = 4000
 MAX_ATTACHMENTS = 5
 MAX_PASTE_CHARS = 200_000
 MAX_DOC_BYTES = 2 * 1024 * 1024
@@ -330,6 +331,8 @@ class BridgeServer:
                 atext = item.get("text")
                 if not isinstance(atext, str):
                     return [], ("bad_prompt", "paste attachment text must be a string")
+                if not atext.strip():
+                    return [], ("bad_prompt", "paste attachment text must not be empty")
                 if len(atext) > MAX_PASTE_CHARS:
                     return [], ("attachment_too_large", "paste attachment exceeds maximum length")
                 parsed.append(BridgeAttachment(kind="paste", text=atext))
@@ -344,6 +347,8 @@ class BridgeServer:
                     raw_bytes = base64.b64decode(data_b64, validate=True)
                 except (binascii.Error, ValueError):
                     return [], ("bad_prompt", "doc attachment has invalid base64 data")
+                if len(raw_bytes) == 0:
+                    return [], ("bad_prompt", "doc attachment data must not be empty")
                 if len(raw_bytes) > MAX_DOC_BYTES:
                     return [], ("attachment_too_large", "doc attachment exceeds maximum decoded size")
                 parsed.append(BridgeAttachment(kind="doc", mime=mime.strip(), data=raw_bytes))
@@ -415,6 +420,13 @@ class BridgeServer:
                 if not isinstance(pid, str) or not pid.strip() or not isinstance(text, str):
                     log.warning("bridge: malformed prompt rejected")
                     self._send_prompt_error("bad_prompt", "prompt requires non-empty id and string text")
+                    return
+                if len(text) > MAX_PROMPT_CHARS:
+                    log.warning("bridge: oversized prompt text rejected")
+                    self._send_prompt_error(
+                        "bad_prompt",
+                        f"prompt text exceeds maximum length ({MAX_PROMPT_CHARS} characters)",
+                    )
                     return
                 if not self._connected.is_set() or self.account is None or self.chain_id is None:
                     self._send_prompt_error("not_connected", "wallet is not connected")

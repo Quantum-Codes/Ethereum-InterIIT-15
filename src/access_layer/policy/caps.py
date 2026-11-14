@@ -109,7 +109,9 @@ def spend_of(
     tool_name: str,
     resolved_args: dict[str, Any],
     sign_request: Optional[SignRequest],
+    *,
+    account: Optional[str] = None,
 ) -> tuple[str, Decimal, str]:
     """Return (symbol, Decimal amount, recipient) from resolved_args after verifying sign_request agrees."""
-    v = verify_and_extract(MODULE, tool_name, resolved_args, sign_request)
+    v = verify_and_extract(MODULE, tool_name, resolved_args, sign_request, account=account)
     return v.token, (Decimal(0) if v.charge_zero else v.amount), v.recipient

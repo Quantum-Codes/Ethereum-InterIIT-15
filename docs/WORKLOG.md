@@ -207,3 +207,14 @@ These were not in the team's sheets. Each is written into the spec named.
 - After FIX2: run the suite and `npm run build`; regenerate `../READ_FIRST.html`; independent review.
 - NOT verified by anyone yet: the page against a real wallet and Anvil; any real local model as planner
   or extractor.
+
+### 14 Nov: FIX2 finished and accepted
+- Full suite: **576 passed**.
+- Orchestrator corrections: (a) the digit-grouping rule the FIX2 spec asked for was too broad (it rejected
+  any number preceded by "digit space", so the list "10 20 30" failed). Narrowed in
+  `webfetch/validate.py:_amount_pattern` to shapes that fit thousands grouping (a three-digit group after
+  a separator; a one-to-three-digit leading group), with a test. Remaining trade-off: "1 500" is always
+  read as one grouped number, so a document listing the two amounts "1" and "500" side by side fails
+  closed. (b) a policy test built an over-limit Permit2 request through the tool, which the tool now
+  refuses; the test now builds a valid request and raises its amount.
+- Launched REVIEW2: two read-only reviewers writing to `docs/review/`. Then regenerate `../READ_FIRST.html`.

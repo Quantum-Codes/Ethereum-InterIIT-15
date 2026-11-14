@@ -375,6 +375,16 @@ def test_transferfrom_errors():
         )
     assert e_rpc.value.code == "allowance_failed"
 
+    # Fix 8: amount >= 2**255 base units rejected as unlimited_rejected
+    q, rem = divmod(2**255, 10**6)
+    exact_2_255 = f"{q}.{rem:06d}"
+    with pytest.raises(ModuleError) as e_unlim:
+        TOOLS.get("transferfrom").run(
+            {"token": "USDC", "from": ALICE, "to": BOB, "amount": exact_2_255},
+            ctx(_erc20_allowance_rpc(2**255)),
+        )
+    assert e_unlim.value.module == "tool.transferfrom" and e_unlim.value.code == "unlimited_rejected"
+
 
 # ---- revoke_allowance(token, spender) ----
 
@@ -515,6 +525,22 @@ def test_sign_permit2_permit_rejections_and_nonce_failed():
             ctx(_permit2_rpc()),
         )
     assert e_2160.value.code == "unlimited_rejected"
+
+    # Fix 7: exact 2**160 - 1 rejected; 2**160 - 2 accepted
+    q_hi, rem_hi = divmod(2**160 - 1, 10**6)
+    with pytest.raises(ModuleError) as e_max160:
+        TOOLS.get("sign_permit2_permit").run(
+            {"token": "USDC", "spender": "uniswap", "amount": f"{q_hi}.{rem_hi:06d}"},
+            ctx(_permit2_rpc()),
+        )
+    assert e_max160.value.module == "tool.sign_permit2_permit" and e_max160.value.code == "unlimited_rejected"
+
+    q_ok, rem_ok = divmod(2**160 - 2, 10**6)
+    r_ok = TOOLS.get("sign_permit2_permit").run(
+        {"token": "USDC", "spender": "uniswap", "amount": f"{q_ok}.{rem_ok:06d}"},
+        ctx(_permit2_rpc()),
+    )
+    assert r_ok.sign_request.typed_data["message"]["details"]["amount"] == str(2**160 - 2)
 
     with pytest.raises(ModuleError) as e_word:
         TOOLS.get("sign_permit2_permit").run({"token": "USDC", "spender": "uniswap", "amount": "max"}, ctx(_permit2_rpc()))

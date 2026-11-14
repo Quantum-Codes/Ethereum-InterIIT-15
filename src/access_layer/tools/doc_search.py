@@ -35,6 +35,7 @@ from ..webfetch.validate import strip_tags, validate_answer
 from .base import TOOLS, Tool
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
+_SOURCE_RE = re.compile(r"^<(?:doc|paste)_[1-9][0-9]*>\Z")
 MAX_DESCRIPTION = 80
 VALID_TYPES = frozenset({"address", "amount", "amount_sum", "currency", "yes_no", "text"})
 
@@ -80,7 +81,7 @@ class DocSearchTool(Tool):
         desc = self._check_description(args["description"])
 
         source = args["source"]
-        if not isinstance(source, str) or source not in ctx.attachments:
+        if not isinstance(source, str) or not _SOURCE_RE.match(source) or source not in ctx.attachments:
             raise self.error("unknown_attachment", "requested attachment is not available")
 
         raw_text = ctx.attachments[source]
@@ -117,7 +118,7 @@ class DocSearchTool(Tool):
         value: Any = validated
         if qtype == "amount_sum":
             value = validated["total"]
-            meta["items"] = [str(x) for x in validated["items"]]
+            meta["items"] = [format(x, "f") for x in validated["items"]]
 
         origins = {"doc"} if source.startswith("<doc_") else {"paste"}
         return ToolResult(

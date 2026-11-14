@@ -1153,3 +1153,52 @@ async def test_non_prompt_over_64k_dropped_while_large_prompt_accepted(server):
     server.begin_run("run-big", account=p.account, chain_id=p.chain_id)
     server.end_run("run-big")
     await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_fix2_prompt_text_length_and_empty_attachments_rejected(server):
+    from access_layer.bridge import MAX_PROMPT_CHARS
+
+    ws = await page(server)
+
+    async def expect_bad_prompt(payload: dict[str, object]) -> None:
+        await ws.send(json.dumps(payload))
+        msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert msg["v"] == 1 and msg["type"] == "status" and msg["phase"] == "error"
+        assert msg["detail"]["module"] == "bridge"
+        assert msg["detail"]["code"] == "bad_prompt"
+
+    # Prompt text > 4,000 chars -> bad_prompt
+    await expect_bad_prompt(
+        {"v": 1, "type": "prompt", "id": "p-long", "text": "x" * (MAX_PROMPT_CHARS + 1)}
+    )
+    # Empty or whitespace-only paste -> bad_prompt
+    for empty_paste in ("", "   \n\t "):
+        await expect_bad_prompt(
+            {
+                "v": 1,
+                "type": "prompt",
+                "id": "p-empty-paste",
+                "text": "use \ufffc",
+                "attachments": [{"kind": "paste", "text": empty_paste}],
+            }
+        )
+    # Empty doc bytes -> bad_prompt
+    await expect_bad_prompt(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p-empty-doc",
+            "text": "pay doc",
+            "attachments": [{"kind": "doc", "mime": "text/plain", "data_b64": ""}],
+        }
+    )
+
+    # Exactly 4,000 chars still accepted
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-ok", "text": "y" * MAX_PROMPT_CHARS}))
+    p_ok = await asyncio.wait_for(server.next_prompt(), 2)
+    assert p_ok.id == "p-ok" and len(p_ok.text) == MAX_PROMPT_CHARS
+    server.begin_run("run-ok-4k", account=p_ok.account, chain_id=p_ok.chain_id)
+    server.end_run("run-ok-4k")
+    await ws.close()
+

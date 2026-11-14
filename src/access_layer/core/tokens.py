@@ -57,6 +57,15 @@ class Token(BaseModel):
 class TokenList:
     def __init__(self, tokens: list[Token]):
         self._by_key = {(t.symbol.upper(), t.chain_id): t for t in tokens}
+        self._by_symbol: dict[str, str] = {}
+        for t in tokens:
+            self._by_symbol.setdefault(t.symbol.upper(), t.symbol)
+
+    def find_symbol(self, symbol: str) -> Optional[str]:
+        """Return canonical symbol on any chain (case-insensitive), or None if not found."""
+        if not isinstance(symbol, str):
+            return None
+        return self._by_symbol.get(symbol.strip().upper())
 
     def get(self, symbol: str, chain_id: int) -> Token:
         if not isinstance(symbol, str):

@@ -32,6 +32,8 @@ _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _AMOUNT_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 _TAG = re.compile(r"</?\s*(?:user|paste|doc|web)\s*>", re.IGNORECASE)
 _VALID_TYPES = ("address", "amount", "amount_sum", "currency", "yes_no", "text")
+_GROUP_SEPS = " \u00a0\u2009'"
+_UNICODE_DASHES = "\u2212\u2010\u2011\u2012\u2013\u2014\u2015"
 
 
 def strip_tags(text: str) -> str:
@@ -43,7 +45,17 @@ def strip_tags(text: str) -> str:
 
 
 def _amount_pattern(cand: str) -> re.Pattern[str]:
-    return re.compile(rf"(?<![\w.,-]){re.escape(cand)}(?![\w-])(?!\.\w)(?!,\w)")
+    """Standalone-number match. A candidate is treated as part of a digit-grouped number
+    ("500" in "1 500", "1" in "1 500") only when the shapes fit thousands grouping: a group
+    after a separator has exactly three integer digits, and a leading group has one to three.
+    """
+    int_part = cand.split(".", 1)[0]
+    before = rf"(?<!\d[{_GROUP_SEPS}])" if len(int_part) == 3 else ""
+    after = rf"(?![{_GROUP_SEPS}]\d{{3}}(?!\d))" if len(int_part) <= 3 and "." not in cand else ""
+    return re.compile(
+        rf"(?<![\w.,+\-{_UNICODE_DASHES}]){before}{re.escape(cand)}"
+        rf"(?![\w-])(?!\.\w)(?!,\w){after}"
+    )
 
 
 def _validate_amount(cand: str, page_text: str) -> Decimal:
@@ -64,16 +76,10 @@ def _validate_currency(cand: str, page_text: str, tokens: Optional[TokenList]) -
     if not cand:
         raise ModuleError(MODULE, "bad_answer", "currency answer must not be empty")
     tlist = tokens if tokens is not None else default_token_list()
-    canonical: Optional[str] = None
-    for cid in (1, 31337):
-        try:
-            canonical = tlist.get(cand, cid).symbol
-            break
-        except ModuleError:
-            continue
+    canonical = tlist.find_symbol(cand)
     if canonical is None:
         raise ModuleError(MODULE, "bad_answer", f"currency {cand!r} is not in the token list")
-    pat = re.compile(rf"(?<!\w){re.escape(canonical)}(?!\w)", re.IGNORECASE)
+    pat = re.compile(rf"(?<!\w){re.escape(canonical)}(?!\w)(?!\.[A-Za-z])(?!-[A-Za-z0-9])", re.IGNORECASE)
     if not pat.search(page_text):
         raise ModuleError(MODULE, "not_in_page", f"currency {canonical} does not appear verbatim in page text")
     return canonical
@@ -137,4 +143,4 @@ def validate_answer(
             raise ModuleError(MODULE, "bad_answer", f"yes_no answer must be 'yes' or 'no', got {answer!r}")
         return norm
 
-    return answer[:MAX_TEXT_CHARS]
+    return strip_tags(answer)[:MAX_TEXT_CHARS]

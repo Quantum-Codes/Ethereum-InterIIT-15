@@ -819,3 +819,68 @@ def test_validate_amount_sum_pass_and_fail():
         with pytest.raises(ModuleError) as e_sub:
             validate_answer("50", "amount_sum", page)
         assert e_sub.value.module == "webfetch.validate" and e_sub.value.code == "not_in_page"
+
+
+def test_fix2_amounts_unicode_minus_plus_and_digit_grouping():
+    # Reject amounts preceded by +, Unicode minus U+2212, or Unicode dashes U+2010..U+2015
+    for prefix in ("+", "\u2212", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015"):
+        page = f"Delta: {prefix}25.5 USDC"
+        for qtype in ("amount", "amount_sum"):
+            with pytest.raises(ModuleError) as exc:
+                validate_answer("25.5", qtype, page)
+            assert exc.value.code == "not_in_page"
+
+    # Reject partial matches inside digit-grouped numbers (space, NBSP, thin space, apostrophe)
+    for sep in (" ", "\u00a0", "\u2009", "'"):
+        page = f"Pay 1{sep}500 USDC"
+        for cand in ("500", "1"):
+            for qtype in ("amount", "amount_sum"):
+                with pytest.raises(ModuleError) as exc:
+                    validate_answer(cand, qtype, page)
+                assert exc.value.code == "not_in_page"
+
+    # Legitimate adjacent numbers that are NOT digit-grouped still match
+    assert validate_answer("500", "amount", "Item 1: 500 USDC") == Decimal("500")
+    assert validate_answer("500", "amount", "Pay 500 to 12") == Decimal("500")
+
+
+def test_fix2_text_answers_strip_tags_before_truncation():
+    raw = "<user>" + ("a" * 2005) + "</user><web>TAIL</web>"
+    out = validate_answer(raw, "text", "ignored")
+    assert len(out) == 2000
+    assert out == "a" * 2000
+    assert "<user>" not in out and "</user>" not in out
+
+    # Nested delimiter tags also stripped before truncation
+    nested = "<us<web>er>hello</us</web>er>"
+    assert validate_answer(nested, "text", "ignored") == "hello"
+
+
+def test_fix2_currency_rejects_suffixes_and_uses_find_symbol():
+    # Reject symbol followed by .<letter> or -<letter|digit>
+    for page in ("Bridge USDC.e today", "Token USDC-v2 pool", "Pool USDC-2 rate"):
+        with pytest.raises(ModuleError) as exc:
+            validate_answer("USDC", "currency", page)
+        assert exc.value.code == "not_in_page"
+
+    # Trailing punctuation (not .<letter>) still passes
+    assert validate_answer("USDC", "currency", "Pay in USDC.") == "USDC"
+
+    # TokenList.find_symbol finds symbols on any chain case-insensitively
+    custom = TokenList([Token(symbol="ARB", chain_id=42161, address="0x" + "22" * 20, decimals=18)])
+    assert custom.find_symbol("arb") == "ARB"
+    assert custom.find_symbol(" ARB ") == "ARB"
+    assert custom.find_symbol("NOPE") is None
+    assert validate_answer("arb", "currency", "Swap 10 ARB now", tokens=custom) == "ARB"
+
+
+
+def test_amount_grouping_rule_does_not_reject_plain_lists():
+    # numbers separated by spaces are a list, not a grouped number, unless the shapes fit thousands grouping
+    assert validate_answer("20", "amount", "Items: 10 20 30") == Decimal("20")
+    assert validate_answer("1\n1", "amount_sum", "1 1")["total"] == Decimal("2")
+    for cand in ("500", "1"):
+        with pytest.raises(ModuleError) as exc:
+            validate_answer(cand, "amount", "Total due: 1 500 USDC")
+        assert exc.value.code == "not_in_page"
+    assert validate_answer("1500", "amount", "Paid 1500 2024-01-01") == Decimal("1500")

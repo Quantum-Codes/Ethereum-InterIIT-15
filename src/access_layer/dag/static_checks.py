@@ -19,7 +19,7 @@ Failure codes (ModuleError with module="dag.static_checks"):
       bad_websearch_type, bad_doc_search_type, bad_description, description_too_long,
       untrusted_in_description, unknown_spender, bad_string_argument, untrusted_from,
       text_output_used, cond_pairing, branch_merge, wallet_to_web,
-      wallet_data_in_query, doc_search_has_parents.
+      wallet_data_in_query, untrusted_in_query, doc_search_has_parents.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from .parser import COND_OPS, MATH_OPS, parse_call
 
 MOD = "dag.static_checks"
 COMPLEMENT = {">": "<=", "<=": ">", ">=": "<", "<": ">=", "==": "!=", "!=": "=="}
-STRING_TOOLS = {"websearch", "doc_search"}  # where a quoted string may hold placeholders
+STRING_TOOLS = {"websearch", "doc_search", "ask_user"}  # where a quoted string may hold placeholders
 WEBSEARCH_TYPES = frozenset({"address", "amount", "yes_no", "text"})
 DOC_SEARCH_TYPES = frozenset({"address", "amount", "amount_sum", "currency", "yes_no", "text"})
 WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
@@ -50,6 +50,7 @@ SPENDER_STRING_TOOLS = frozenset({
 })
 _ID = re.compile(r"^n([1-9]\d*)$")
 _INNER_PH = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
+_ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 
 
 def _err(code: str, msg: str, node_id: Optional[str] = None, **details: Any) -> ModuleError:
@@ -307,11 +308,12 @@ def check_dag(
                     allowed_pos = (
                         (pc.tool == "websearch" and aspec.name in ("source", "description"))
                         or (pc.tool == "doc_search" and aspec.name == "description")
+                        or (pc.tool == "ask_user" and aspec.name == "question")
                     )
                     if not allowed_pos:
                         raise _err(
                             "string_placeholder",
-                            "placeholders inside strings only in websearch or doc_search description",
+                            "placeholders inside strings only in websearch, doc_search description, or ask_user question",
                             n.id,
                             arg=a.raw,
                         )
@@ -476,25 +478,58 @@ def check_dag(
                     )
             src_arg = pc.args[0]
             if src_arg.kind == "string":
+                if _ADDR_RE.search(src_arg.raw):
+                    raise _err(
+                        "wallet_data_in_query",
+                        "literal address not allowed in websearch source",
+                        n.id,
+                        arg=src_arg.raw,
+                    )
                 for m in _INNER_PH.finditer(src_arg.raw):
-                    ptype = m.group(1)
+                    ptype, ph_raw = m.group(1), m.group(0)
                     if ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
                         raise _err(
                             "wallet_data_in_query",
-                            f"placeholder {m.group(0)} not allowed in websearch source",
+                            f"placeholder {ph_raw} not allowed in websearch source",
                             n.id,
-                            arg=m.group(0),
+                            arg=ph_raw,
                             ptype=ptype,
                         )
-            elif src_arg.kind == "placeholder" and src_arg.ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
-                raise _err(
-                    "wallet_data_in_query",
-                    f"placeholder {src_arg.raw} not allowed in websearch source",
-                    n.id,
-                    arg=src_arg.raw,
-                    ptype=src_arg.ptype,
-                )
+                    entry = d.get(ph_raw)
+                    if entry is None or "user" not in entry.origins:
+                        raise _err(
+                            "untrusted_in_query",
+                            f"placeholder {ph_raw} in websearch source must originate from user",
+                            n.id,
+                            arg=ph_raw,
+                            ptype=ptype,
+                        )
+            elif src_arg.kind == "placeholder":
+                if src_arg.ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
+                    raise _err(
+                        "wallet_data_in_query",
+                        f"placeholder {src_arg.raw} not allowed in websearch source",
+                        n.id,
+                        arg=src_arg.raw,
+                        ptype=src_arg.ptype,
+                    )
+                entry = d.get(src_arg.raw)
+                if entry is None or "user" not in entry.origins:
+                    raise _err(
+                        "untrusted_in_query",
+                        f"placeholder {src_arg.raw} in websearch source must originate from user",
+                        n.id,
+                        arg=src_arg.raw,
+                        ptype=src_arg.ptype,
+                    )
             if len(pc.args) >= 3 and pc.args[2].kind == "string":
+                if _ADDR_RE.search(pc.args[2].raw):
+                    raise _err(
+                        "wallet_data_in_query",
+                        "literal address not allowed in websearch description",
+                        n.id,
+                        arg=pc.args[2].raw,
+                    )
                 for m in _INNER_PH.finditer(pc.args[2].raw):
                     if m.group(1) == "output":
                         raise _err(
@@ -506,6 +541,13 @@ def check_dag(
                         )
         elif pc.tool == "doc_search":
             for a in pc.args:
+                if a.kind == "string" and _ADDR_RE.search(a.raw):
+                    raise _err(
+                        "wallet_data_in_query",
+                        "literal address not allowed in doc_search description",
+                        n.id,
+                        arg=a.raw,
+                    )
                 for ptype, _idx, raw in _refs(a):
                     if ptype == "output":
                         raise _err(

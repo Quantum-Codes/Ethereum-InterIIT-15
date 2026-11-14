@@ -1442,3 +1442,15 @@ def test_invoice_document_end_to_end_marks_summary_untrusted():
     assert "from document" in recipient_line and "[UNTRUSTED]" in recipient_line
     assert "from document" in amount_line and "[UNTRUSTED]" in amount_line
     assert "ACME SUPPLIES" not in json.dumps(bridge.statuses)
+
+
+def test_fix2_default_doc_text_strips_invisible_and_control_characters():
+    raw = (
+        "\ufeffPay\u200b 10\u200c USDC\u200d\u2060\u00ad"
+        "\u202aA\u202eB\u2066C\u2069"
+        "\x00\x01\x08\x0b\x0c\x0e\x1f\x7f\u0080\u009f"
+        "\t\n\rOK"
+    ).encode("utf-8")
+    cleaned = default_doc_text(raw, "text/plain; charset=utf-8")
+    assert cleaned == "Pay 10 USDCABC\t\n\rOK"
+

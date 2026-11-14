@@ -271,3 +271,37 @@ def test_doc_search_bad_type_missing_context_and_bad_backend():
             _ctx(attachments={"<doc_1>": "10"}, extract=lambda a, b, c: 10),
         )
     assert e_res.value.module == "tool.doc_search" and e_res.value.code == "bad_backend_result"
+
+
+def test_fix2_doc_search_attachment_id_regex_and_amount_sum_formatting_and_grouped_amounts():
+    t = TOOLS.get("doc_search")
+
+    # Fix 5: invalid attachment ids rejected even if present in ctx.attachments
+    for bad_src in ("<doc_0>", "<doc_01>", "<paste_0>", "<other_1>", "doc_1", "<doc_1>\n"):
+        with pytest.raises(ModuleError) as e_src:
+            t.run(
+                {"source": bad_src, "type": "amount", "description": "amt"},
+                _ctx(attachments={bad_src: "Pay 10 USDC"}, extract=lambda a, b, c: "10"),
+            )
+        assert e_src.value.module == "tool.doc_search" and e_src.value.code == "unknown_attachment"
+
+    # Fix 6: amount_sum meta["items"] keeps plain decimals without scientific notation and keeps trailing zeros
+    res = t.run(
+        {"source": "<doc_1>", "type": "amount_sum", "description": "fees"},
+        _ctx(
+            attachments={"<doc_1>": "Fees: 12.50 USDC and dust 0.0000001 USDC."},
+            extract=lambda a, b, c: "12.50\n0.0000001",
+        ),
+    )
+    assert res.value == Decimal("12.5000001")
+    assert res.meta["items"] == ["12.50", "0.0000001"]
+
+    # Fix 1 via doc_search: digit-grouped or Unicode-minus amounts fail not_in_source
+    for bad_doc, cand in (("Balance \u221250 USDC", "50"), ("Total 1'500 USDC", "500")):
+        with pytest.raises(ModuleError) as e_amt:
+            t.run(
+                {"source": "<doc_1>", "type": "amount", "description": "amt"},
+                _ctx(attachments={"<doc_1>": bad_doc}, extract=lambda a, b, c, r=cand: r),
+            )
+        assert e_amt.value.module == "tool.doc_search" and e_amt.value.code == "not_in_source"
+

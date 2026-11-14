@@ -1,0 +1,40 @@
+Implemented all 17 numbered fixes from [FIX2_round_findings.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX2_round_findings.md), added tests for each fix, and wrote [FIX2.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX2.md). Per Rule 8 and prompt instructions, no shell commands or `pytest` runs were executed.
+
+### Files changed
+
+**Source & docs**
+- [tokens.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/core/tokens.py) (Fix 4): added `TokenList.find_symbol(symbol) -> Optional[str]` for case-insensitive canonical symbol lookup across any chain.
+- [validate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/validate.py) (Fixes 1–4): rejected amounts preceded by `+`, U+2212, or U+2010–U+2015 or split by digit-grouping separators (` `, U+00A0, U+2009, `'`); ran `strip_tags` before truncating `text` answers; rejected currency symbols followed by `.<letter>` or `-<letter|digit>`; switched `_validate_currency` to `TokenList.find_symbol`.
+- [doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/doc_search.py) (Fixes 5–6): restricted `source` to `^<(?:doc|paste)_[1-9][0-9]*>\Z` (`unknown_attachment`); formatted `amount_sum` `meta["items"]` via `format(x, "f")` to preserve trailing decimal zeros without scientific notation.
+- [sign_permit2_permit.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/sign_permit2_permit.py) (Fix 7): rejected amounts `>= 2**160 - 1` (`unlimited_rejected`).
+- [transferfrom.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/transferfrom.py) (Fix 8): rejected amounts `>= 2**255` (`unlimited_rejected`).
+- [_verify.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/_verify.py), [caps.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/caps.py), [summaries.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py) (Fix 9): added keyword `account: Optional[str] = None` to `spend_of`, `summarize`, `verify_and_extract`, and `_verify_transferfrom`; when `to == 'me'`, failed closed (`missing_account`) if `account` is absent/blank and verified `decoded_to == account` (`request_mismatch` otherwise).
+- [static_checks.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/static_checks.py) (Fixes 10–12): rejected literal `0x`+40-hex addresses in `description` or `websearch.source` (`wallet_data_in_query`); required `"user" in entry.origins` on placeholders in `websearch.source` (`untrusted_in_query`); allowed placeholders inside `ask_user.question` (any Dict entry, parent `<output_k>`, while preserving `text_output_used` blocking).
+- [executor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/executor.py) (Fixes 9, 12): passed `account=ctx.account` to `spend_of` and `summarize`; reused `_resolve_arg`'s single-pass `_INNER.sub` substitution for `ask_user` questions, appending `f" ({source_label(v)})"` when `not v.trusted`.
+- [extractor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/extractor.py) (Fix 13): added per-call `secrets.token_hex(8)` delimiter tokens and raised `delimiter_in_text` if the text contains that call's closing delimiter.
+- [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py) (Fix 14): stripped U+200B–U+200D, U+2060, U+FEFF, U+202A–U+202E, U+2066–U+2069, U+00AD, and C0/C1 controls (including U+007F, keeping `\t`, `\n`, `\r`) in `default_doc_text`.
+- [server.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py) and [__init__.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/__init__.py) (Fix 15): added `MAX_PROMPT_CHARS = 4000` and rejected prompts over 4,000 characters, empty/whitespace-only paste text, and empty doc payloads with `bad_prompt`.
+- [TEST_CASES.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/TEST_CASES.md) (Fix 16): rewritten for the one-model Option C flow with `<user>` + manifest lines and DAG outputs (`doc_search` in cases 6 and 7), removing two-model framing and `table_incomplete`.
+- [tools.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/tools.md) (Fix 17): added explicit 19-tool count/classification (9 read, 1 compute, 9 sign) in the overview sections and updated FIX2 rules/dependencies.
+- [FIX2.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX2.md): surfaced edge cases and verification status.
+
+### Tests added / updated
+- [test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py): `test_fix2_amounts_unicode_minus_plus_and_digit_grouping`, `test_fix2_text_answers_strip_tags_before_truncation`, `test_fix2_currency_rejects_suffixes_and_uses_find_symbol`.
+- [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py): `test_fix2_doc_search_attachment_id_regex_and_amount_sum_formatting_and_grouped_amounts`.
+- [test_allowance_tools.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_allowance_tools.py): added `2**160 - 1` (`unlimited_rejected`) / `2**160 - 2` (accepted) cases in `test_sign_permit2_permit_rejections_and_nonce_failed`, and `2**255` (`unlimited_rejected`) in `test_transferfrom_errors`.
+- [test_policy.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py): updated `test_wp8_transferfrom_verify_summary_and_caps` to pass `account=ACCOUNT` for `to="me"`; added `test_fix2_transferfrom_to_me_requires_and_verifies_account`.
+- [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py): updated `test_check4_strings_websearch_type_and_spenders` and `test_wp7_executor_new_sign_tools_with_patched_policy`; added `test_fix2_executor_transferfrom_to_me_account_verification`, `test_fix2_static_checks_websearch_and_description_hygiene`, and `test_fix2_ask_user_placeholders_and_untrusted_labels`.
+- [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py): updated `test_extractor_delimiters_fence_stripping_and_length_limit` (randomized tokens + `delimiter_in_text`) and `test_one_model_prompt_examples_parse_and_check_dag` (Example 6 now passes `check_dag`).
+- [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py): `test_fix2_default_doc_text_strips_invisible_and_control_characters`.
+- [test_bridge.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py): `test_fix2_prompt_text_length_and_empty_attachments_rejected`.
+
+### Entries in `docs/surfaced/FIX2.md`
+1. Trailing digit-grouping boundary (`500 1000`) and Unicode dash prose in `_amount_pattern`.
+2. `TokenList.find_symbol` case-first/non-string behavior and leading integer zeros in `amount_sum` `meta["items"]`.
+3. `transferfrom` to `'me'` error code on malformed `account` and updated test callers.
+4. `ask_user` question substitution (`str(Decimal)` formatting and `from_tool_result` untrusted propagation).
+5. `default_doc_text` `U+007F` stripping, custom `doc_text` extractors, and blank paste/prompt handling in `bridge/server.py`.
+6. Module doc scope ([tools.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/tools.md) vs untouched sibling docs) and unexecuted test suite (Rule 8).
+
+### Next step
+- Run `.venv/Scripts/python.exe -m pytest -q` from `code/` to verify the full suite (566 existing + newly added FIX2 tests) passes.

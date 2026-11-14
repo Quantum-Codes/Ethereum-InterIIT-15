@@ -953,7 +953,7 @@ def test_wp8_transferfrom_verify_summary_and_caps():
     )
     sr_me = res_me.sign_request
     sym_me, amt_me, rec_me = spend_of(
-        "transferfrom", {"token": "DAI", "from": BOB, "to": "me", "amount": "10"}, sr_me
+        "transferfrom", {"token": "DAI", "from": BOB, "to": "me", "amount": "10"}, sr_me, account=ACCOUNT
     )
     assert (sym_me, amt_me, rec_me.lower()) == ("DAI", Decimal("0"), ACCOUNT.lower())
     ledger.check(sym_me, amt_me, rec_me)
@@ -963,6 +963,7 @@ def test_wp8_transferfrom_verify_summary_and_caps():
         "transferfrom",
         {"token": _u("DAI"), "from": _u(BOB), "to": _u("me"), "amount": _u("10")},
         sr_me,
+        account=ACCOUNT,
     )
     assert s_me["title"] == f"Pull 10 DAI from {BOB}"
     to_line = next(line for line in s_me["lines"] if line.startswith("To:"))
@@ -1167,9 +1168,16 @@ def test_wp8_unlimited_rejected_in_policy(monkeypatch):
     rpc = _tool_rpc(permit2_nonce=1)
     ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": fixed_now + 600})
     max_p2_human = str(ctx.tokens.from_base_units(2**160 - 1, ctx.tokens.get("USDC", 1)))
+    # the tool itself now rejects this amount, so build a valid request and raise its amount
+    with pytest.raises(ModuleError) as exc_tool:
+        TOOLS.get("sign_permit2_permit").run(
+            {"token": "USDC", "spender": "uniswap", "amount": max_p2_human}, ctx
+        )
+    assert exc_tool.value.code == "unlimited_rejected"
     res_p2 = TOOLS.get("sign_permit2_permit").run(
-        {"token": "USDC", "spender": "uniswap", "amount": max_p2_human}, ctx
+        {"token": "USDC", "spender": "uniswap", "amount": "1"}, ctx
     )
+    res_p2.sign_request.typed_data["message"]["details"]["amount"] = str(2**160 - 1)
     with pytest.raises(ModuleError) as exc_p2:
         spend_of(
             "sign_permit2_permit",
@@ -1307,3 +1315,48 @@ def test_wp8_receipt_verify_mined_accepts_new_tx_tools(monkeypatch):
     with pytest.raises(ModuleError) as exc_td:
         verify_mined(_rpc_for_tx(None, None), TX_HASH, sr_p2, ACCOUNT)
     assert exc_td.value.code == "not_a_transaction"
+
+
+def test_fix2_transferfrom_to_me_requires_and_verifies_account():
+    rpc = _tool_rpc(erc20_allowance=100 * 10**18)
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT)
+    sr_me = TOOLS.get("transferfrom").run(
+        {"token": "DAI", "from": BOB, "to": "me", "amount": "10"}, ctx
+    ).sign_request
+
+    # Missing account fails closed with missing_account
+    with pytest.raises(ModuleError) as e_spend_miss:
+        spend_of("transferfrom", {"token": "DAI", "from": BOB, "to": "me", "amount": "10"}, sr_me)
+    assert e_spend_miss.value.module == "policy.caps" and e_spend_miss.value.code == "missing_account"
+
+    with pytest.raises(ModuleError) as e_sum_miss:
+        summarize(
+            "transferfrom",
+            {"token": _u("DAI"), "from": _u(BOB), "to": _u("me"), "amount": _u("10")},
+            sr_me,
+        )
+    assert e_sum_miss.value.module == "policy.summaries" and e_sum_miss.value.code == "missing_account"
+
+    # Mismatched account fails with request_mismatch
+    with pytest.raises(ModuleError) as e_spend_bad:
+        spend_of(
+            "transferfrom",
+            {"token": "DAI", "from": BOB, "to": "me", "amount": "10"},
+            sr_me,
+            account=CAROL,
+        )
+    assert e_spend_bad.value.module == "policy.caps" and e_spend_bad.value.code == "request_mismatch"
+
+    with pytest.raises(ModuleError) as e_sum_bad:
+        summarize(
+            "transferfrom",
+            {"token": _u("DAI"), "from": _u(BOB), "to": _u("me"), "amount": _u("10")},
+            sr_me,
+            account=CAROL,
+        )
+    assert e_sum_bad.value.module == "policy.summaries" and e_sum_bad.value.code == "request_mismatch"
+
+    # Other tools continue working without account
+    sr_send = TOOLS.get("send").run({"to": BOB, "amount": "1", "token": "USDC"}, ctx).sign_request
+    assert spend_of("send", {"to": BOB, "amount": "1", "token": "USDC"}, sr_send) == ("USDC", Decimal("1"), BOB)
+

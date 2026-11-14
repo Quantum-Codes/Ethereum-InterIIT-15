@@ -2,7 +2,7 @@
 
 Purpose:
     Read the current Permit2 nonce for (owner, token, spender) and build an unsigned EIP-712
-    PermitSingle SignRequest for an exact amount below 2**160. Python never signs.
+    PermitSingle SignRequest for an exact amount below 2**160 - 1. Python never signs.
 
     Spender accepts only kind `string` (a table name) so DAG static checks reject raw addresses
     written by the model; `run` also passes `allow_raw=False` (fail-closed) since static_checks
@@ -64,7 +64,7 @@ class SignPermit2PermitTool(Tool):
             ArgSpec(
                 name="amount",
                 accepted=["amount", "output:math"],
-                description="exact human-unit amount below 2**160",
+                description="exact human-unit amount below 2**160 - 1",
             ),
         ],
     )
@@ -77,8 +77,8 @@ class SignPermit2PermitTool(Tool):
         owner = address(self, self.require(ctx.account, "account"), "owner")
         spender, label = resolve_spender(self, args["spender"], ctx, allow_raw=False)
         raw = exact_approval_amount(self, token, args["amount"], ctx)
-        if raw >= 2**160:
-            raise self.error("unlimited_rejected", "Permit2 amount must be below 2**160")
+        if raw >= 2**160 - 1:
+            raise self.error("unlimited_rejected", "Permit2 amount must be below 2**160 - 1")
         _amt, _exp, nonce = read_permit2_allowance(
             self, ctx, token.address, owner, spender, error_code="nonce_failed"
         )

@@ -144,6 +144,22 @@ def _json_safe(value: Any) -> Any:
     return str(value)
 
 
+_STRIP_DOC_CHARS: dict[int, None] = {
+    cp: None
+    for cp in (
+        *(c for c in range(0x0000, 0x0020) if c not in (0x0009, 0x000A, 0x000D)),
+        0x007F,
+        *range(0x0080, 0x00A0),
+        0x00AD,
+        *range(0x200B, 0x200E),
+        *range(0x202A, 0x202F),
+        0x2060,
+        *range(0x2066, 0x206A),
+        0xFEFF,
+    )
+}
+
+
 def default_doc_text(data: bytes, mime: str) -> str:
     """Default app-side document text decoder for plain-text formats."""
     if not isinstance(data, (bytes, bytearray)):
@@ -151,9 +167,10 @@ def default_doc_text(data: bytes, mime: str) -> str:
     base_mime = mime.split(";", 1)[0].strip().lower()
     if base_mime in _TEXT_DOC_MIMES:
         try:
-            return bytes(data).decode("utf-8", errors="strict")
+            decoded = bytes(data).decode("utf-8", errors="strict")
         except UnicodeDecodeError as exc:
             raise _err("bad_attachment_encoding", "attachment text is not valid UTF-8") from exc
+        return decoded.translate(_STRIP_DOC_CHARS)
     if base_mime == "application/pdf":
         raise _err("pdf_extractor_missing", "PDF text extractor is not configured")
     raise _err("unsupported_attachment_type", f"unsupported attachment type: {base_mime or 'unknown'}")

@@ -1,13 +1,17 @@
-Reflects the code as of WP6B (14 Nov 2026)
+Reflects the code as of FIX2 (14 Nov 2026)
 
 # Module: `tools` (`src/access_layer/tools`)
 
 ## 1. Purpose
-`tools` holds the tools a DAG node can call. Each tool takes resolved real values and a `ToolContext`
-and returns a `ToolResult`. Read tools return data. `math` computes. Sign tools return an unsigned
-`SignRequest` that the executor sends to the bridge. Nothing here holds a key or signs.
+`tools` holds the 19 registered tools a DAG node can call: 9 read tools (`ask_user`, `allowance`,
+`get_permit2_allowance`, `get_bal`, `get_exchange_Rate`, `check_registry`, `ens_resolve`, `doc_search`,
+`websearch`), 1 compute tool (`math`), and 9 sign tools (`send`, `swap`, `swap_and_send`, `approve`, `permit`,
+`transferfrom`, `revoke_allowance`, `approve_permit2`, `sign_permit2_permit`). Each tool takes resolved real
+values and a `ToolContext` and returns a `ToolResult`. Read tools return data. `math` computes. Sign tools
+return an unsigned `SignRequest` that the executor sends to the bridge. Nothing here holds a key or signs.
 
 ## 2. Files
+The package contains `__init__.py`, `base.py`, and 19 tool modules (19 registered tools total):
 | File | Holds |
 |---|---|
 | `__init__.py` | Imports every module in the package except `base`, so each one registers itself in `TOOLS`. Exports `TOOLS` and `Tool`. |
@@ -277,9 +281,9 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - `token` accepts `currency`. `from` accepts `crypto_address`, `output:check_registry`. `to` accepts
   `string` (`'me'` only), `crypto_address`, `output:check_registry`, `output:ens_resolve`. `amount` accepts
   `amount`, `output:math`, `output:allowance`.
-- Rejects ETH (`native_not_approvable`) and `from == ctx.account` (`bad_arguments`). Before building, reads
-  `allowance(from, ctx.account)` and raises `insufficient_allowance` (`details={"allowance": human_str}`) if
-  below `amount`.
+- Rejects ETH (`native_not_approvable`), `from == ctx.account` (`bad_arguments`), and amounts `>= 2**255`
+  (`unlimited_rejected`). Before building, reads `allowance(from, ctx.account)` and raises
+  `insufficient_allowance` (`details={"allowance": human_str}`) if below `amount`.
 - Output:
   - `value = {"token", "from", "to", "amount"}`.
   - `tx = {"to": token address, "value": "0x0", "data": transferFrom(from, to, raw)}`.
@@ -321,7 +325,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - Class `sign`.
 - `token` accepts `currency`. `spender` accepts `string` only (table name; `run` calls
   `resolve_spender(..., allow_raw=False)` fail-closed). `amount` accepts `amount`, `output:math`.
-- Rejects ETH (`native_not_approvable`) and amounts `>= 2**160` (`unlimited_rejected`). Reads Permit2
+- Rejects ETH (`native_not_approvable`) and amounts `>= 2**160 - 1` (`unlimited_rejected`). Reads Permit2
   `allowance(owner, token, spender)` for `nonce` (`nonce_failed` on error). `expiration` and
   `sigDeadline` are both `base.deadline(ctx)` (30 min default or `ctx.config["deadline_ts"]`).
 - Output:
@@ -409,6 +413,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - `VALID_TYPES`: `address`, `amount`, `amount_sum`, `currency`, `yes_no`, `text`.
 - Reads `ctx.attachments[source]`, `ctx.extract` and `ctx.tokens`. Makes no network call and never passes
   any other attachment to `ctx.extract`.
+- `source` must match `^<(doc|paste)_[1-9][0-9]*>$` and exist in `ctx.attachments` (`unknown_attachment`).
 - `description` must be a non-empty string of at most 80 characters after stripping (`bad_description`,
   `description_too_long`) and must not contain a `0x`+40-hex address (`wallet_data_in_question`).
 - Strips delimiter tags (`strip_tags`) to a fixed point, calls `ctx.extract(cleaned, type, desc)`, rejects
@@ -418,7 +423,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
   - `origins={"doc"}` if `source` starts with `<doc_` else `{"paste"}`. `trusted=False`.
   - `meta={"source", "type", "description"}`.
   - For `amount_sum`: `value` is the exact `Decimal` total and `meta["items"]` is the list of amounts as
-    strings.
+    plain decimal strings (never scientific notation, preserving fractional trailing zeros).
 - Errors (module `tool.doc_search`): `bad_arguments`, `bad_type`, `bad_description`, `description_too_long`,
   `wallet_data_in_question`, `unknown_attachment`, `empty_attachment`, `missing_context`,
   `bad_backend_result`, and `not_in_source` (`details={"type", "reason"}`, never containing attachment text
@@ -500,13 +505,13 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 21. `ens_resolve` rejects `"vitalik"` (one label) and non-ASCII names with `bad_ens`.
 22. Read tools set `origins`: `get_bal`, `get_exchange_Rate`, `allowance` and `get_permit2_allowance` use
     `{"chain"}`, `ens_resolve` `{"ens"}`, `check_registry` `{"address_book"}`, `ask_user` `{"user"}`,
-    `websearch` `{"web"}`.
+    `websearch` `{"web"}`, and `doc_search` `{"doc"}` or `{"paste"}`.
 
 ## 6. Dependencies
 - Depends on:
   - `access_layer.core`: contracts, `ModuleError`, `Registry`, `TokenList`, `core.tokens.format_amount`, and
     `core.abi`.
-  - `access_layer.webfetch.validate_answer` (only `websearch`).
+  - `access_layer.webfetch.validate`: `validate_answer` and `strip_tags` (`websearch` and `doc_search`).
   - `pycryptodome` (only `ens_resolve`, imported lazily).
 - Used by:
   - `dag/static_checks.py`: `spec.args`, `accepted`, `optional`, `exec_class`.
