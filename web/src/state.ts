@@ -11,6 +11,7 @@ import type {
 } from "./types";
 
 export const EXPECTED_CHAIN_ID = 31337;
+export const MAX_PROMPT_CHARS = 4000;
 export const MAX_ATTACHMENTS = 5;
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
 export const MAX_PASTE_CHARS = 200_000;
@@ -85,6 +86,7 @@ export function createInitialState(): AppState {
       question: null,
       request: null,
     },
+    notice: null,
     logs: [],
   };
 }
@@ -138,6 +140,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
     case "SET_BRIDGE_STATUS": {
       const disconnected = action.status === "disconnected" || action.status === "missing_token";
+      const keepAwaitingWallet =
+        state.pending.request?.phase === "awaiting_wallet" ? state.pending.request : null;
       return {
         ...state,
         connection: {
@@ -149,7 +153,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ? { ...state.run, active: false, runId: null, stopRequested: false }
           : state.run,
         pending: disconnected
-          ? { question: null, request: null }
+          ? { question: null, request: keepAwaitingWallet }
           : state.pending,
       };
     }
@@ -200,7 +204,20 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
-    case "INSERT_PASTE":
+    case "INSERT_PASTE": {
+      const { occurrenceCount } = getActivePasteTokens(
+        state.composer.text,
+        state.composer.pastes
+      );
+      if (occurrenceCount + state.composer.docs.length >= MAX_ATTACHMENTS) {
+        return {
+          ...state,
+          composer: {
+            ...state.composer,
+            error: `At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`,
+          },
+        };
+      }
       return {
         ...state,
         composer: {
@@ -211,6 +228,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           error: null,
         },
       };
+    }
 
     case "REMOVE_PASTE":
       return {
@@ -224,6 +242,19 @@ export function reducer(state: AppState, action: AppAction): AppState {
       };
 
     case "ADD_DOC": {
+      const { occurrenceCount } = getActivePasteTokens(
+        state.composer.text,
+        state.composer.pastes
+      );
+      if (occurrenceCount + state.composer.docs.length >= MAX_ATTACHMENTS) {
+        return {
+          ...state,
+          composer: {
+            ...state.composer,
+            error: `At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`,
+          },
+        };
+      }
       const num = state.composer.nextDocNum;
       return {
         ...state,
@@ -277,8 +308,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
         pending: {
           question: null,
-          request: null,
+          request:
+            state.pending.request?.phase === "awaiting_wallet"
+              ? state.pending.request
+              : null,
         },
+        notice: null,
       };
 
     case "STOP_REQUESTED":
@@ -324,7 +359,13 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
         pending:
           action.phase === "error"
-            ? { ...state.pending, question: null }
+            ? {
+                question: null,
+                request:
+                  state.pending.request?.phase === "awaiting_wallet"
+                    ? state.pending.request
+                    : null,
+              }
             : state.pending,
       };
     }
@@ -376,6 +417,28 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
+    case "NOTICE_RECEIVED":
+      return {
+        ...state,
+        notice: action.notice,
+        run:
+          action.endSubmitting && state.run.runId === null && state.run.phase === "submitting"
+            ? {
+                ...state.run,
+                active: false,
+                phase: "idle",
+                lastActivePhase: null,
+                stopRequested: false,
+              }
+            : state.run,
+      };
+
+    case "DISMISS_NOTICE":
+      return {
+        ...state,
+        notice: null,
+      };
+
     case "RESET_RUN":
       return {
         ...state,
@@ -388,6 +451,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           error: null,
         },
         run: emptyRunState(),
+        notice: null,
       };
 
     case "LOG":
@@ -454,6 +518,9 @@ export function getComposerDisabledReason(state: AppState): string | null {
   if (!state.connection.tokenPresent) {
     return "Start the app and open its printed URL (missing token).";
   }
+  if (state.pending.request?.phase === "awaiting_wallet") {
+    return "A wallet request is still open";
+  }
   if (!state.wallet.address) {
     return "Connect a wallet first.";
   }
@@ -506,6 +573,14 @@ export function getActivePasteTokens(text: string, pastes: PasteAttachment[]): {
   return { activePastes, occurrenceCount };
 }
 
+export function getWireTextLength(text: string, pastes: PasteAttachment[]): number {
+  const byNum = new Set(pastes.map((p) => p.num));
+  const sanitized = text.replace(/\uFFFC/g, "");
+  return sanitized.replace(/\[\[paste (\d+)\]\]/g, (full, numStr: string) =>
+    byNum.has(Number(numStr)) ? "\uFFFC" : full
+  ).length;
+}
+
 export function buildWirePrompt(
   text: string,
   pastes: PasteAttachment[],
@@ -517,7 +592,8 @@ export function buildWirePrompt(
   }
 
   const pasteAttachments: WireAttachment[] = [];
-  const wireText = text.replace(/\[\[paste (\d+)\]\]/g, (full, numStr: string) => {
+  const sanitized = text.replace(/\uFFFC/g, "");
+  const wireText = sanitized.replace(/\[\[paste (\d+)\]\]/g, (full, numStr: string) => {
     const found = byNum.get(Number(numStr));
     if (!found) return full;
     pasteAttachments.push({ kind: "paste", text: found.text });
@@ -675,6 +751,13 @@ export function getLineProvenanceBadges(text: string): {
   return { isUntrusted, badges };
 }
 
+export function formatOutputSourceBadge(source: string | undefined): string | null {
+  if (source === "document") return "from document";
+  if (source === "pasted text") return "from pasted text";
+  if (source === "web") return "from the web";
+  return source ? `from ${source}` : null;
+}
+
 export function formatDetailValue(val: unknown): string {
   if (val === null || val === undefined) return "";
   if (typeof val === "string") return val;
@@ -713,6 +796,8 @@ export function normalizeDoneRows(rows: unknown[]): DoneRow[] {
       status: String(r.status ?? ""),
       autoApproved: r.auto_approved === true,
       output: !hasError && r.output !== undefined ? formatDetailValue(r.output) : undefined,
+      source:
+        !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
       error: hasError ? formatDetailValue(r.error) : undefined,
       txHash,
     });
@@ -746,17 +831,41 @@ export function explainRunError(moduleName: string, code: string): string {
   if (code === "empty_request") {
     return "Please enter a non-empty request before running.";
   }
+  if (code === "bad_prompt") {
+    return "The request or its attachments were invalid or exceeded the 4,000-character limit.";
+  }
+  if (code === "request_too_long") {
+    return "Your request exceeds the maximum allowed length.";
+  }
   if (code === "too_many_attachments") {
     return "At most 5 attachments (pastes and files combined) are allowed.";
   }
   if (code === "attachment_too_large") {
     return "An attached file or paste exceeded the size limit.";
   }
+  if (code === "empty_attachment") {
+    return "An empty paste or file cannot be attached.";
+  }
+  if (code === "unsupported_attachment_type") {
+    return "Unsupported attachment type. Allowed file types are .txt, .md, .csv, and .pdf.";
+  }
+  if (code === "bad_attachment_encoding") {
+    return "An attached text file could not be decoded as valid UTF-8.";
+  }
+  if (code === "paste_marker_mismatch") {
+    return "The paste markers in the request did not match the attached pastes.";
+  }
+  if (code === "unknown_attachment") {
+    return "The plan referenced an attachment that was not included with this request.";
+  }
   if (code === "pdf_extractor_missing") {
     return "PDF extraction is not configured on the backend yet. Try a .txt, .md, or .csv file.";
   }
   if (code === "extractor_not_local") {
     return "Refused to send document or web text to a remote LLM because local extraction is required.";
+  }
+  if (code === "redirect_refused") {
+    return "The model endpoint attempted an HTTP redirect, which was refused for security.";
   }
   if (code === "needs_explicit_steps") {
     return "The planner requires explicit steps rather than letting a document decide how many actions to take.";
@@ -767,8 +876,23 @@ export function explainRunError(moduleName: string, code: string): string {
   if (code === "over_request_cap" || code === "over_recipient_cap" || code === "no_cap_set") {
     return "The spending policy blocked this amount.";
   }
+  if (code === "insufficient_allowance") {
+    return "The token allowance is not high enough for this transfer.";
+  }
   if (code === "insufficient_balance") {
     return "Your connected account does not have enough balance for this transaction.";
+  }
+  if (code === "raw_spender_rejected") {
+    return "Approval spenders must be a named protocol from the registry, not a raw address.";
+  }
+  if (code === "unknown_spender") {
+    return "The specified spender or protocol is not in the trusted protocol registry.";
+  }
+  if (code === "untrusted_from") {
+    return "The source address for a transferFrom must come from your instructions or address book, not an untrusted source.";
+  }
+  if (code === "malformed_address") {
+    return "An address in your request is malformed or glued to surrounding text. Separate 0x addresses with spaces.";
   }
   if (key === "bridge:timeout" || code === "timeout") {
     return "The approval or question timed out before receiving a response.";

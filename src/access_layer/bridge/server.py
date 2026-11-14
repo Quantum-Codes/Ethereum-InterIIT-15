@@ -249,6 +249,22 @@ class BridgeServer:
             self.wallet = None
             if self._active_run_id is not None:
                 self._cancel_active_run("not_connected", "wallet page disconnected", send_cancel=False)
+            elif self._run_active or not self._prompt_queue.empty():
+                self._run_active = False
+                self._run_account = None
+                self._run_chain_id = None
+                self._run_cancel_reason = None
+                self._drain_pending_prompts()
+
+    def _drain_pending_prompts(self) -> None:
+        while True:
+            try:
+                item = self._prompt_queue.get_nowait()
+            except Exception:
+                break
+            if item is None:
+                self._prompt_queue.put_nowait(None)
+                break
 
     async def _send_json(self, payload: dict[str, Any]) -> None:
         conn = self._conn
@@ -384,6 +400,26 @@ class BridgeServer:
             if t == "hello":
                 addr = msg.get("address")
                 cid = msg.get("chainId")
+                if addr is None or (isinstance(addr, str) and not addr.strip()):
+                    had_active_id = self._active_run_id is not None
+                    had_queued = self._run_active and not had_active_id
+                    self._connected.clear()
+                    self.account = None
+                    self.chain_id = None
+                    self.wallet = None
+                    if had_active_id:
+                        self._cancel_active_run(
+                            "not_connected",
+                            "wallet disconnected",
+                            send_cancel=True,
+                        )
+                    elif had_queued or not self._prompt_queue.empty():
+                        self._run_active = False
+                        self._run_account = None
+                        self._run_chain_id = None
+                        self._run_cancel_reason = None
+                        self._drain_pending_prompts()
+                    return
                 try:
                     check_address(addr, "hello.address")
                 except ModuleError:
@@ -435,7 +471,7 @@ class BridgeServer:
                     self._send_prompt_error(
                         "busy",
                         "a run is already active",
-                        run=self._active_run_id or "",
+                        run="",
                     )
                     return
                 if "attachments" in msg:
@@ -575,7 +611,7 @@ class BridgeServer:
 
     async def _send_cancel(self, wire_id: str) -> None:
         conn = self._conn
-        if conn is None or not self._connected.is_set():
+        if conn is None:
             return
         try:
             await conn.send(json.dumps({"v": PROTOCOL_VERSION, "type": "cancel", "id": wire_id}))

@@ -1,0 +1,65 @@
+Implemented all Python, single-model prompt, protocol-doc, test, and surfaced-doc items from `docs/specs/FIX3A_review_python.md`.
+
+> [!NOTE]
+> **Tests were not executed** because shell commands are disabled for this agent. All code, prompt, and test changes await verification by running `pytest`.
+
+---
+
+### Files Changed
+
+**Source (`src/access_layer/`)**
+- [validate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/validate.py), [\_\_init\_\_.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/__init__.py) (`M4`, `M5`, `M11`): expanded `_TAG`, added `clean_untrusted_text` (`Cf`/`Cc` stripping except `\t\n\r`), added `_has_negative_prefix` and comma-grouped numbers (`1,250.50`), enforced `Decimal` multiset `amount_sum` multiplicity, and scrubbed candidates/page text from validation error messages.
+- [doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/doc_search.py), [websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/websearch.py) (`M4`, `M5`): switched to `clean_untrusted_text`; wrapped `validate_answer` errors and checked non-string `raw_answer` in `websearch.py`.
+- [get_permit2_allowance.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/get_permit2_allowance.py) (`F5`/`F11`, `M8`): added `"output:ens_resolve"` to `owner` accepted types; returns `Decimal(0)` (`"0"`) when expired (`expiration <= now_ts`) while preserving `meta["stored_amount"]`.
+- [transferfrom.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/transferfrom.py) (`M7`, `F15`): rejects `from_addr.lower() == to_addr.lower()` with `bad_arguments`; changed `insufficient_allowance` message to generic text (`"insufficient ERC-20 allowance for transfer"`) while retaining `allowance` and `required` in `details`.
+- [trust.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/trust.py), [summaries.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py), [caps.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/caps.py), [_verify.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/_verify.py) (`M1`, `M2`, `M7`, `M9`): propagated `items`/`derived_from_sum` across single-op math and `derived_from_sum` across multi-op math; threaded `tokens` through `spend_of`/`summarize`/`verify_and_extract`; enforced `transferfrom` `from != to` and unified `to_is_self` handling; added EIP-2612 `permit` `owner == account` & `[now, now + 86400]` deadline checks plus `sign_permit2_permit` `display.owner == account` check.
+- [static_checks.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/static_checks.py) (`M1`): added recursive `_math_leaf_kinds` validation blocking `output:doc_search:*`, `output:websearch:*`, `output:allowance`, and `output:get_permit2_allowance` through `math` chains into tool args (`cond` unaffected).
+- [executor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/executor.py) (`M2`, `M3`, `F15`): passed `tokens=ctx.tokens` to `spend_of`/`summarize`; preserved `amt_v.meta` in auto-inserted `approve`; made `insufficient_balance` message generic while keeping figures in `details`.
+- [preflight.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/preflight.py), [planner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/planner.py) (`F16`): unified contact matching on shared `match_contact_prefix` in `preflight.py`, preserving `ask_user` / `duplicate_contact` ambiguity handling.
+- [llm.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/llm.py) (`F2`): added `_NoRedirectHandler` / `_NO_REDIRECT_OPENER` raising `ModuleError("front.llm", "redirect_refused")` on 3xx responses.
+- [tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py) (`F7`): normalized `0X` address prefix to `0x`; raised `malformed_address` on word-glued addresses outside URLs and standalone 64-hex tx hashes; tagged `.5` / `1,000` (`"0.5"` / `"1000"`) when whitespace-adjacent to currency.
+- [server.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py) (`F8`, `F9`, `F10`): treated address-less `hello` as wallet disconnect (cancelling active/queued runs); released `_run_active` and drained `_prompt_queue` via `_drain_pending_prompts` on disconnect before `begin_run()`; emitted `"run": ""` on `busy` errors.
+- [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py) (`F1`, `F6`, `F15`): changed `AppSession.__init__` `llm_is_local` default to `False`; applied `_strip_doc_chars` on `default_doc_text`, `paste`, custom `doc_text`, and `Attachment`; added `_node_output_sources` emitting `"source": "document" | "pasted text" | "web"` in `_emit_report_nodes` and `_build_done_detail`; logged `exc.details` locally on `insufficient_balance`/`insufficient_allowance` without forwarding `details` to `bridge.send_status`.
+
+**Prompts & Docs**
+- [one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt), [one_dag_rules.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_dag_rules.txt), [one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt) (`F5`, `F11`): consolidated `## D3. Tools` into a one-line-per-tool table covering all 19 `TOOLS` matching `ArgSpec.accepted`, aligned D2/D5.7/D7 placeholder and math-leaf rules, and rebuilt `prompts/one_model.txt` as `one_head.txt + one_dag_rules.txt`.
+- [bridge_protocol.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/bridge_protocol.md) (`F6`, `F8`, `F15`): documented address-less `hello` disconnect, `"source"` on `doc_search`/`websearch` wire outputs, and omitted `details` for `insufficient_balance`/`insufficient_allowance`.
+- [FIX3A.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX3A.md): surfaced decisions, assumptions, updated test summary, out-of-scope deferrals, and Rule 8 notice.
+
+---
+
+### Tests Added / Updated *(Not Executed)*
+
+- [test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py): tests for `M4`, `M5`, `M11`.
+- [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py): test for `M5`.
+- [test_allowance_tools.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_allowance_tools.py): updated `get_permit2_allowance` `owner.accepted` assertion (`F5`/`F11`); added/updated `test_transferfrom_errors` (`M7`, `F15`) and `test_get_permit2_allowance_active_and_expired_zeroed` (`M8`).
+- [test_policy.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py): froze `_verify._clock` in existing EIP-2612 deadline tests (`M9`); added tests for `M1`, `M2`, `M7`, `M9`.
+- [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py): added `tokens=None` to `fake_spend_of`/`fake_summarize` (`M2`); added tests for `M1`, `M2`, `M3`, `F15`.
+- [test_bridge.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py): added tests for `F8`, `F9`, `F10`.
+- [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py): updated `urlopen` monkeypatch to `_NO_REDIRECT_OPENER.open` (`F2`); added tests for `F2`, `F5`/`F11` (`prompts/one_model.txt` vs `TOOLS`), `F7`, `F16`.
+- [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py): added `llm_is_local=True` on existing attachment tests (`F1`), updated `test_session_with_real_front_interface` to 2-turn single-model flow (`F13`), and added tests for `F1`, `F6`, `F13`, `F15` ([test_fix3a_insufficient_balance_and_allowance_omit_details_on_wire](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L1617-L1705)).
+
+---
+
+### Entries in [FIX3A.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX3A.md)
+
+1. Tests not executed (Rule 8).
+2. `F16` — Unified contact matching rule (`match_contact_prefix`).
+3. `M8` — Expired Permit2 allowance representation (`"0"` + `meta["stored_amount"]`).
+4. `M9` — EIP-2612 `permit` owner & 24h deadline window (`[now, now + 86400]`) + Permit2 `display.owner`.
+5. `M7` — `transferfrom` self-pull guard & `to_is_self` normalization.
+6. `F1` — `AppSession` `llm_is_local` default changed to `False`.
+7. `F2` — HTTP 3xx redirect refusal in `front/llm.py`.
+8. `F5` / `F11` — Single-model prompt rewrite without modifying `two_model_*`/`builder_*`/`dag_rules.txt`.
+9. `F7` — `0X` prefix, word-glued hex / 64-hex tx hash `malformed_address`, `.5` / `1,000` currency adjacency.
+10. `F6` / `F8` / `F15` — Bridge wire changes & error redaction.
+11. Summary of pre-existing tests updated to match new behavior.
+12. Items intentionally left alone / deferred out of FIX3A scope.
+
+---
+
+### Findings Not Fixed (With Reasons)
+
+- **FIX3A §"Leave alone"**: Cap double-charge for swap + auto-inserted approval; addresses inside URL paths; `amount_sum` combining line items and printed totals; `PERMIT2` constant in `M2`; anything in `web/`, `bench/`, `prompts/two_model_*`, `prompts/parts/builder_*`, and `prompts/parts/dag_rules.txt` — all explicitly excluded by `docs/specs/FIX3A_review_python.md`.
+- **Browser-side items (`web/`)**: `F3`, `F4`, `F12`, `F14`, and the `web/` UI portions of `F6`, `F8`, and `F10` — `web/` is forbidden in FIX3A (separate web review/fix scope).
+- **Sibling surfaced docs (`F17`)**: Did not edit older surfaced docs such as `docs/surfaced/FRONT2.md` or `docs/surfaced/APP2.md`; only created `docs/surfaced/FIX3A.md` per FIX3A instructions.

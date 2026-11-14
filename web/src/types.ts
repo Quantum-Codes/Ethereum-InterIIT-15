@@ -2,6 +2,7 @@ export type BridgeConnectionState =
   | "missing_token"
   | "disconnected"
   | "connecting"
+  | "awaiting_wallet"
   | "connected";
 
 export interface DiscoveredWallet {
@@ -50,6 +51,7 @@ export interface NodeProgress {
   id: string;
   status: string;
   output?: string;
+  source?: string;
   error?: string;
 }
 
@@ -59,6 +61,7 @@ export interface DoneRow {
   status: string;
   autoApproved: boolean;
   output?: string;
+  source?: string;
   error?: string;
   txHash?: string;
 }
@@ -136,6 +139,7 @@ export interface AppState {
     question: QuestionState | null;
     request: PendingRequestState | null;
   };
+  notice: RunError | null;
   logs: string[];
 }
 
@@ -176,5 +180,7 @@ export type AppAction =
   | { type: "REQUEST_RECEIVED"; request: PendingRequestState }
   | { type: "REQUEST_HANDED_TO_WALLET" }
   | { type: "REQUEST_CLEARED" }
+  | { type: "NOTICE_RECEIVED"; notice: RunError; endSubmitting?: boolean }
+  | { type: "DISMISS_NOTICE" }
   | { type: "RESET_RUN" }
   | { type: "LOG"; entry: string };

@@ -14,8 +14,8 @@ An attachment's contents are never shown; the only way to get a value from an at
 # PROTOCOL
 
 ## Shape 1: look up contacts
-A <name_i> is not an address. Before you can pay a <name_i> (send, swap_and_send) you must look it up.
-Ask for ALL the lookups you need in one turn. Look up only names that receive funds. A name that is only a
+A <name_i> is not an address. Before you can use a <name_i> as an address (for send, swap_and_send, transferfrom, allowance, or get_permit2_allowance) you must look it up.
+Ask for ALL the lookups you need in one turn. Look up only names that need an address. A name that is only a
 topic (for example the subject of a web search) is never looked up.
 
 action: lookup
@@ -75,7 +75,7 @@ contains check_registry and never contains a <name_i> as an address.
 - If the request needs no contact lookup, go straight to shape 4 (or shape 3).
 - ask_user in shape 2 (choosing a contact, during planning) is different from the ask_user TOOL in the DAG
   (a yes/no question asked while the plan runs). Do not confuse them.
-- Do not output a DAG while any name you pay is still unresolved.
+- Do not output a DAG while any name you need as an address is still unresolved.
 
 ## Protocol example
 Turn 1, system:

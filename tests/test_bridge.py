@@ -1202,3 +1202,70 @@ async def test_fix2_prompt_text_length_and_empty_attachments_rejected(server):
     server.end_run("run-ok-4k")
     await ws.close()
 
+
+@pytest.mark.asyncio
+async def test_fix3a_bridge_disconnect_hello_pre_begin_disconnect_and_busy_run_empty(server):
+    # F8: hello with no address clears server account and refuses prompts with not_connected
+    ws = await page(server)
+    assert server.account == ADDR
+
+    await ws.send(json.dumps({"v": 1, "type": "hello"}))
+    await asyncio.sleep(0.05)
+    assert server.account is None and server.chain_id is None and server.wallet is None
+
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-no-wallet", "text": "send 1 ETH"}))
+    err_nc = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert err_nc == {
+        "v": 1,
+        "type": "status",
+        "run": "",
+        "phase": "error",
+        "detail": {"module": "bridge", "code": "not_connected", "message": "wallet is not connected"},
+    }
+
+    # Reconnect wallet
+    await ws.send(json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": 31337, "wallet": "Fake"}))
+    await server.wait_connected(2)
+
+    # F10: busy rejection carries run="" even while a run is active
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-active", "text": "first"}))
+    p1 = await asyncio.wait_for(server.next_prompt(), 2)
+    server.begin_run("run-busy-test", account=p1.account, chain_id=p1.chain_id)
+
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-second", "text": "second"}))
+    err_busy = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert err_busy["phase"] == "error" and err_busy["detail"]["code"] == "busy"
+    assert err_busy["run"] == ""
+
+    # F8 also cancels active run if address-less hello arrives mid-run
+    task_req = asyncio.create_task(server.request(TX, "n1", "run-busy-test", timeout=5))
+    req_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert req_msg["type"] == "request"
+    await ws.send(json.dumps({"v": 1, "type": "hello", "address": None}))
+    cancel_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert cancel_msg == {"v": 1, "type": "cancel", "id": "run-busy-test:n1"}
+    with pytest.raises(ModuleError) as exc_wc:
+        await task_req
+    assert exc_wc.value.code == "not_connected"
+    server.end_run("run-busy-test")
+    await ws.close()
+
+    # F9: socket close between prompt receipt and begin_run() releases _run_active & drains prompt
+    ws2 = await page(server)
+    await ws2.send(json.dumps({"v": 1, "type": "prompt", "id": "p-orphan", "text": "orphan prompt"}))
+    await asyncio.sleep(0.05)
+    await ws2.close()
+    await asyncio.sleep(0.05)
+    assert server._run_active is False
+    assert server._prompt_queue.empty()
+
+    # A new page connection can submit a prompt without getting "busy"
+    ws3 = await page(server)
+    await ws3.send(json.dumps({"v": 1, "type": "prompt", "id": "p-fresh", "text": "fresh prompt"}))
+    p_fresh = await asyncio.wait_for(server.next_prompt(), 2)
+    assert p_fresh.id == "p-fresh"
+    server.begin_run("run-fresh", account=p_fresh.account, chain_id=p_fresh.chain_id)
+    server.end_run("run-fresh")
+    await ws3.close()
+
+

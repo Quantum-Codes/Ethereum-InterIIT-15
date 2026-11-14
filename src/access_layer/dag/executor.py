@@ -169,7 +169,7 @@ def _balance_check(step_id: str, sym: str, spend_amt: Decimal, ctx: ToolContext,
         raise ModuleError(
             MOD,
             "insufficient_balance",
-            f"balance {bal} {sym} is less than required {spend_amt} {sym}",
+            "insufficient balance for transaction",
             {"node_id": step_id, "token": sym, "balance": str(bal), "required": str(spend_amt)},
         )
 
@@ -197,13 +197,17 @@ def _run_signing_step(
             {"node_id": step_id, "tool": step_tool_name},
         )
 
-    sym, spend_amt, spend_rec = spend_of(step_tool_name, step_arg_values, step_sr, account=ctx.account)
+    sym, spend_amt, spend_rec = spend_of(
+        step_tool_name, step_arg_values, step_sr, account=ctx.account, tokens=ctx.tokens
+    )
     cap_ledger.check(sym, spend_amt, spend_rec)
 
     if step_tool_name in ("send", "swap", "swap_and_send"):
         _balance_check(step_id, sym, spend_amt, ctx, tools)
 
-    summary = summarize(step_tool_name, step_arg_values, step_sr, account=ctx.account)
+    summary = summarize(
+        step_tool_name, step_arg_values, step_sr, account=ctx.account, tokens=ctx.tokens
+    )
     rep.summaries[step_id] = summary
 
     is_auto, _reason = auto_approver.eligible(step_tool_name, step_arg_values, sym, spend_amt)
@@ -400,7 +404,12 @@ def run_dag(
                         approve_arg_values = {
                             "token": Value(value=needed["token"], origins=from_v.origins, trusted=from_v.trusted),
                             "spender": from_literal(needed["spender"]),
-                            "amount": Value(value=needed["amount"], origins=amt_v.origins, trusted=amt_v.trusted),
+                            "amount": Value(
+                                value=needed["amount"],
+                                origins=amt_v.origins,
+                                trusted=amt_v.trusted,
+                                meta=dict(amt_v.meta),
+                            ),
                         }
                         approve_node = Node(
                             id=approve_id,

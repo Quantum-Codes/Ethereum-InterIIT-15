@@ -29,15 +29,20 @@ Bring the code in line with the spec as of 14 Nov (`../Solution breakdown.md`, `
 
 ## Work packages
 
-| WP | What | Files owned | Depends on | Status |
-|---|---|---|---|---|
-| WP6A | `doc_search` tool, `websearch` description, answer validation for `currency` and `amount_sum`, `ToolContext.attachments` | `core/contracts.py`, `tools/doc_search.py`, `tools/websearch.py`, `webfetch/validate.py`, `tests/test_doc_search.py`, `tests/test_websearch.py` | none | launching |
-| WP6B | Six allowance and Permit2 tools, spender table, deadline, accepted kinds on existing tools | `core/abi.py`, every `tools/*.py` except `doc_search.py` and `websearch.py`, `tests/test_allowance_tools.py`, `tests/test_sign_tools.py`, `tests/test_read_tools.py` | none | launching |
-| WP7 | Static checks, parser and executor for attachments, `doc_search` and the new tools | `dag/*` except `models.py`, `tests/test_dag.py`, `tests/test_integration.py` | WP6A, WP6B | not started |
-| WP8 | Summaries, caps and receipt handling for the new sign tools | `policy/*`, `tests/test_policy.py` | WP6B | not started |
-| FRONT2 | Tagger with attachments and manifest, one-call planner, prompt, extractor, cloud threshold | `front/*`, `prompts/one_model.txt`, `tests/test_front.py` | WP7 | not started |
-| APP2 | Page and app: attach a file, mark pastes, wire `ctx.attachments` and `ctx.extract`, local and cloud model settings | `app/*`, `runner/*`, `bridge/*`, `web/src/main.ts`, their tests | FRONT2 | not started |
-| REVIEW2 | Independent review of the round | none (read only) | all | not started |
+| WP | What | Status |
+|---|---|---|
+| WP6A | `doc_search` tool, `websearch` description, answer validation | DONE |
+| WP6B | Six allowance and Permit2 tools, spender table, deadline | DONE |
+| WP7 | Static checks, parser and executor for attachments and the new tools | DONE |
+| WP8 | Summaries, caps and request verification for the new sign tools | DONE |
+| FRONT2 | Attachment manifest, one-model planner, extractor, cloud threshold | DONE |
+| APP2 | Attachments over the bridge, extractor and web tools wired into the app, model settings | DONE |
+| UI1 | The page rewritten in React | DONE (builds; not tested with a wallet) |
+| FIX2 | 17 fixes from the implementing agents' own findings | DONE |
+| REVIEW2 | Two independent reviews (`docs/review/ROUND2_*.md`), 28 findings | DONE |
+| FIX3A / FIX3B | Fixes for the review findings, Python and page | DONE |
+
+Specs for each are in `docs/specs/`, open questions in `docs/surfaced/`, agent output in `docs/agent_logs/`.
 
 ## Decisions the orchestrator made to remove ambiguity (veto any)
 These were not in the team's sheets. Each is written into the spec named.
@@ -218,3 +223,56 @@ These were not in the team's sheets. Each is written into the spec named.
   closed. (b) a policy test built an over-limit Permit2 request through the tool, which the tool now
   refuses; the test now builds a valid request and raises its amount.
 - Launched REVIEW2: two read-only reviewers writing to `docs/review/`. Then regenerate `../READ_FIRST.html`.
+
+### 14 Nov: REVIEW2 money path (Argon High) received: `docs/review/ROUND2_money_path.md`
+11 findings. Caution: several "Spec says" quotes in that file are not in our specs (the reviewer
+paraphrased or invented them); the behaviours it describes were checked against the code summaries and are
+treated as real unless noted. Orchestrator triage, to go into FIX3 once the second review lands:
+- R1 (real, fix): a value routed through `math` loses its kind, so a document amount can reach
+  `sign_permit2_permit.amount` or `approve_permit2.amount`, and an `amount_sum` loses its "Sum of" line.
+  Fix: static check traces `output:math` back to its leaves; a leaf of kind `output:doc_search:*`,
+  `output:websearch:*`, `output:allowance` or `output:get_permit2_allowance` must itself be accepted by the
+  receiving argument. Identity and arithmetic math keep `meta["items"]` of their inputs.
+- R2 (real, not a blocker for the app, fix): policy verifies against the default token list, not
+  `ctx.tokens`. Thread the token list through.
+- R3 (half known): cap double-charge for swap plus inserted approval is DECISIONS_NEEDED item 2 and 3,
+  still waiting for the team. The lost `meta` on the inserted approval is new: fix.
+- R4: address in a URL path is allowed on purpose (DECISIONS_NEEDED 15, explorer pages). Real and to fix:
+  `websearch` lets the extractor's raw reply into error messages; `doc_search` already scrubs it.
+- R5 (real, fix): "-$50" and "- 50" validate as 50; invisible characters are stripped only for files, not
+  for pastes or web text; and a comma-grouped amount ("1,500.00") can never be extracted, which would fail
+  most real invoices. Fix all three; accept a verbatim comma-grouped candidate and parse it.
+- R6 (partly fixable): "50" and "50.00" counted as different items. Fix by counting on the numeric value.
+  Line items plus the printed total summed together is inherent to `amount_sum`: stays a team decision
+  and a benchmark.
+- R7 (real, fix): `transferfrom` with `from == to`, and `to` equal to the account given as an address.
+- R8 (reverses orchestrator decision 10): an expired Permit2 allowance still returns its stored amount, so
+  a condition treats it as live. Change: value is 0 when expired; the stored amount moves to `meta`.
+- R9 (fix): policy does not check the permit owner is the account, nor bound the EIP-2612 deadline.
+- R11 (fix): tag stripping misses `<doc_1>`-style ids, `<registry>` and `<choice>`.
+- R10: low; leave.
+Waiting for the second review (planner, app, page) before launching one FIX3 agent for both.
+- 14 Nov: second review received (docs/review/ROUND2_front_app_page.md, 17 findings). Wrote FIX3A (Python) and FIX3B (page) specs and launched both in parallel. Findings deliberately not acted on are listed under Leave alone in FIX3A. (A first launch attempt failed on shell quoting before the specs existed; the page agent was stopped within seconds and git status showed no stray edits.)
+- 14 Nov: FIX3B accepted (page builds). FIX3A landed with a misplaced helper block in app/session.py (moved above the class by the orchestrator) and 7 failing new tests; failure output saved to docs/agent_logs/FIX3A_failures_1.txt and a follow-up Hydrogen run launched to resolve them (588 other tests pass).
+
+### 14 Nov: FIX3A and FIX3B finished and accepted. Round complete.
+- Full suite: **595 passed**. `npm run build` in `web/` passes. `prompts/one_model.txt` is still the exact
+  concatenation of `parts/one_head.txt` and `parts/one_dag_rules.txt`.
+- FIX3A needed one follow-up run (7 failing new tests, 5 fixed by the agent) and three test-side
+  corrections by the orchestrator (literals outside the 2..20 bound in two test DAGs; an approve callback
+  that compared a Node object with an id string).
+- Orchestrator decision 10 is reversed: an expired Permit2 allowance now returns 0, with the stored amount
+  in `meta["stored_amount"]`.
+- Decisions deliberately left for the team (not changed by any fix):
+  1. A swap that needs an inserted approval is charged twice against the cap (DECISIONS_NEEDED 2 and 3).
+  2. An address may appear in a URL path given to `websearch` (DECISIONS_NEEDED 15).
+  3. `amount_sum` can add line items and a printed total together; only the "Sum of" line shows it.
+  4. `yes_no` answers from a document are not anchored to its text.
+  5. USDT's non-standard `approve`.
+  6. "1 500" is always read as one grouped number.
+- NOT verified by anyone: the page with a real wallet and Anvil; any real local model as planner or
+  extractor; the four spender addresses on the target chain; PDF input (needs the team's filter passed in
+  through `AppSession(doc_text=...)`).
+- Owed next: rerun the planner benchmark on the edited prompt; extractor accuracy and injection benchmark;
+  fold `docs/surfaced/*` of this round into `docs/DECISIONS_NEEDED.md`; push to GitHub once the repository
+  name is confirmed (local commits only so far).

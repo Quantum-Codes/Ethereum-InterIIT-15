@@ -36,7 +36,8 @@ import logging
 import os
 from pathlib import Path
 import re
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
+import unicodedata
 from urllib.parse import urlsplit
 import uuid
 
@@ -160,6 +161,16 @@ _STRIP_DOC_CHARS: dict[int, None] = {
 }
 
 
+def _strip_doc_chars(text: str) -> str:
+    if not text:
+        return text
+    stripped = text.translate(_STRIP_DOC_CHARS)
+    return "".join(
+        ch for ch in stripped
+        if ch in ("\t", "\n", "\r") or unicodedata.category(ch) not in ("Cf", "Cc")
+    )
+
+
 def default_doc_text(data: bytes, mime: str) -> str:
     """Default app-side document text decoder for plain-text formats."""
     if not isinstance(data, (bytes, bytearray)):
@@ -170,7 +181,7 @@ def default_doc_text(data: bytes, mime: str) -> str:
             decoded = bytes(data).decode("utf-8", errors="strict")
         except UnicodeDecodeError as exc:
             raise _err("bad_attachment_encoding", "attachment text is not valid UTF-8") from exc
-        return decoded.translate(_STRIP_DOC_CHARS)
+        return _strip_doc_chars(decoded)
     if base_mime == "application/pdf":
         raise _err("pdf_extractor_missing", "PDF text extractor is not configured")
     raise _err("unsupported_attachment_type", f"unsupported attachment type: {base_mime or 'unknown'}")
@@ -400,6 +411,35 @@ def _default_search() -> Optional[Callable[[str], str]]:
     return provider.search
 
 
+def _node_output_sources(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> dict[str, str]:
+    entry_types: dict[str, str] = {}
+    for entry in entries:
+        ph = getattr(entry, "placeholder", None)
+        etype = getattr(entry, "type", None)
+        if isinstance(ph, str) and isinstance(etype, str):
+            entry_types[ph] = etype
+
+    sources: dict[str, str] = {}
+    for node in nodes:
+        if node.type != "tool":
+            continue
+        try:
+            pc = parse_call(node.call)
+        except ModuleError:
+            continue
+        if pc.tool == "websearch":
+            sources[node.id] = "web"
+        elif pc.tool == "doc_search":
+            ptype = None
+            if pc.args and pc.args[0].kind == "placeholder":
+                ptype = pc.args[0].ptype or entry_types.get(pc.args[0].raw)
+            sources[node.id] = "pasted text" if ptype == "paste" else "document"
+    return sources
+
+
+_REDACTED_DETAIL_CODES = frozenset({"insufficient_balance", "insufficient_allowance"})
+
+
 class AppSession:
     """Runs the interactive prompt -> plan -> check -> execute loop over the bridge."""
 
@@ -416,7 +456,7 @@ class AppSession:
         cloud_llm: Any = None,
         cloud_threshold: int = 10,
         allow_remote_extractor: bool = False,
-        llm_is_local: bool = True,
+        llm_is_local: bool = False,
         doc_text: Optional[Callable[[bytes, str], str]] = None,
         extractor_factory: Optional[Callable[[Any], Any]] = None,
         fetch_url: Any = _UNSET,
@@ -481,7 +521,13 @@ class AppSession:
             else:
                 log.info("  [%s #%d] %s", run_id, idx, _scrub(str(msg), self._secret_values))
 
-    def _emit_report_nodes(self, run_id: str, report: RunReport) -> None:
+    def _emit_report_nodes(
+        self,
+        run_id: str,
+        report: RunReport,
+        *,
+        node_sources: Optional[dict[str, str]] = None,
+    ) -> None:
         errors_by_step = _map_errors_by_step(report)
         ordered = list(report.order) + [sid for sid in report.status if sid not in report.order]
         for sid in ordered:
@@ -501,10 +547,20 @@ class AppSession:
                     "status": status,
                     "output": _json_safe(report.outputs.get(sid)),
                 }
+                if node_sources and sid in node_sources:
+                    detail["source"] = node_sources[sid]
             self.bridge.send_status(run_id, "running", detail)
 
-    def _build_done_detail(self, run_id: str, nodes: list[Node], report: RunReport) -> dict[str, Any]:
+    def _build_done_detail(
+        self,
+        run_id: str,
+        nodes: list[Node],
+        report: RunReport,
+        *,
+        node_sources: Optional[dict[str, str]] = None,
+    ) -> dict[str, Any]:
         tool_by_id = _node_tools(nodes)
+        sources = _node_output_sources(nodes) if node_sources is None else node_sources
         errors_by_step = _map_errors_by_step(report)
         rows: list[dict[str, Any]] = []
         for sid, status in report.status.items():
@@ -520,6 +576,8 @@ class AppSession:
                 row["error"] = _scrub(f"{err['module']}.{err['code']}: {err['message']}", self._secret_values)
             elif sid in report.outputs:
                 row["output"] = _json_safe(report.outputs[sid])
+                if sid in sources:
+                    row["source"] = sources[sid]
             rows.append(row)
         return {"run_id": run_id, "rows": rows}
 
@@ -536,6 +594,14 @@ class AppSession:
                 code, msg = reason
                 detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
             else:
+                if exc.code in _REDACTED_DETAIL_CODES and exc.details:
+                    log.warning(
+                        "Run %s failed (%s.%s): details=%s",
+                        run_id,
+                        exc.module,
+                        exc.code,
+                        _scrub(str(exc.details), self._secret_values),
+                    )
                 detail = {
                     "module": exc.module,
                     "code": exc.code,
@@ -583,14 +649,14 @@ class AppSession:
         front_attachments: list[Attachment] = []
         for att in raw_attachments:
             if isinstance(att, Attachment):
-                front_attachments.append(att)
+                front_attachments.append(Attachment(kind=att.kind, text=_strip_doc_chars(att.text)))
             else:
                 kind = getattr(att, "kind", None)
                 if kind == "paste":
                     text_val = getattr(att, "text", None)
                     if not isinstance(text_val, str):
                         raise _err("bad_prompt", "paste attachment text must be a string")
-                    front_attachments.append(Attachment(kind="paste", text=text_val))
+                    front_attachments.append(Attachment(kind="paste", text=_strip_doc_chars(text_val)))
                 elif kind == "doc":
                     raw_data = getattr(att, "data", None)
                     mime = getattr(att, "mime", None)
@@ -604,7 +670,7 @@ class AppSession:
                         raise _err("bad_attachment_encoding", "attachment text extraction failed") from exc
                     if not isinstance(extracted, str):
                         raise _err("bad_attachment_encoding", "doc_text must return a string")
-                    front_attachments.append(Attachment(kind="doc", text=extracted))
+                    front_attachments.append(Attachment(kind="doc", text=_strip_doc_chars(extracted)))
                 else:
                     raise _err("bad_prompt", "unsupported attachment kind")
 
@@ -740,7 +806,8 @@ class AppSession:
             check=True,
         )
         self._check_cancelled(run_id)
-        self._emit_report_nodes(run_id, report)
+        node_sources = _node_output_sources(plan_res.nodes, plan_res.entries)
+        self._emit_report_nodes(run_id, report, node_sources=node_sources)
 
         if report.cancelled or report.errors:
             if report.errors:
@@ -753,7 +820,11 @@ class AppSession:
                 )
             raise _err(report.cancel_reason or "run_cancelled", "run cancelled", run_id=run_id)
 
-        self.bridge.send_status(run_id, "done", self._build_done_detail(run_id, plan_res.nodes, report))
+        self.bridge.send_status(
+            run_id,
+            "done",
+            self._build_done_detail(run_id, plan_res.nodes, report, node_sources=node_sources),
+        )
 
     def run_forever(self) -> None:
         """Process incoming prompts one at a time until stopped."""

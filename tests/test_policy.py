@@ -179,7 +179,10 @@ def test_caps_check_does_not_mutate_commit_does():
     assert exc_after.value.code == "over_request_cap"
 
 
-def test_spend_of_all_five_tools_and_unknown():
+def test_spend_of_all_five_tools_and_unknown(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: 100.0)
     sr_send = SignRequest(
         kind="transaction",
         chain_id=1,
@@ -372,7 +375,10 @@ def test_auto_approve_failing_rules():
 
 # --- summaries.py ---
 
-def test_summaries_all_five_tools_and_full_addresses():
+def test_summaries_all_five_tools_and_full_addresses(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: 1_899_999_000.0)
     u_tok = Value(value="USDC", origins=frozenset({"user"}), trusted=True)
     u_amt = Value(value="10", origins=frozenset({"user"}), trusted=True)
     ab_to = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
@@ -1359,4 +1365,189 @@ def test_fix2_transferfrom_to_me_requires_and_verifies_account():
     # Other tools continue working without account
     sr_send = TOOLS.get("send").run({"to": BOB, "amount": "1", "token": "USDC"}, ctx).sign_request
     assert spend_of("send", {"to": BOB, "amount": "1", "token": "USDC"}, sr_send) == ("USDC", Decimal("1"), BOB)
+
+
+def test_fix3a_math_metadata_and_derived_from_sum():
+    sum_spec = ToolSpec(name="doc_search", description="", exec_class="read", output_trusted=False)
+    sum_res = ToolResult(
+        tool="doc_search",
+        value=Decimal("15"),
+        trusted=False,
+        origins={"doc"},
+        meta={"items": ["10", "5"]},
+    )
+    sum_val = from_tool_result(sum_res, sum_spec, [])
+
+    math_spec = TOOLS.get("math").spec
+    # 1-operand identity math preserves exact items list
+    id_res = ToolResult(tool="math", value=Decimal("15"), trusted=True, meta={"mode": "math"})
+    id_val = from_tool_result(id_res, math_spec, [sum_val])
+    assert id_val.trusted is False and id_val.origins == {"doc"}
+    assert id_val.meta["items"] == ["10", "5"]
+
+    # Multi-operand arithmetic drops exact items list and sets derived_from_sum
+    mul_res = ToolResult(tool="math", value=Decimal("30"), trusted=True, meta={"mode": "math"})
+    mul_val = from_tool_result(mul_res, math_spec, [sum_val, Value(value="2", origins={"user"}, trusted=True)])
+    assert mul_val.trusted is False and mul_val.origins == {"doc", "user"}
+    assert "items" not in mul_val.meta
+    assert mul_val.meta["derived_from_sum"] is True
+
+    # Chained single-operand math preserves derived_from_sum
+    chained_val = from_tool_result(id_res, math_spec, [mul_val])
+    assert chained_val.meta["derived_from_sum"] is True
+
+    sr = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="send",
+        tx={"to": USDC, "value": "0x0", "data": SELECTORS["transfer(address,uint256)"] + enc_address(BOB) + enc_uint(30_000_000)},
+        display={"recipient": BOB, "amount": "30", "token": "USDC", "token_address": USDC},
+    )
+    summary = summarize(
+        "send",
+        {
+            "to": Value(value=BOB, origins={"address_book"}, trusted=True),
+            "amount": mul_val,
+            "token": Value(value="USDC", origins={"user"}, trusted=True),
+        },
+        sr,
+    )
+    assert "Derived from a sum of document amounts" in "\n".join(summary["lines"])
+
+
+def test_fix3a_custom_token_list_in_spend_of_and_summarize():
+    from access_layer.core import Token, TokenList
+
+    arb_addr = "0x912CE59144191C1204E64559FE8253a0e49E6548"
+    custom = TokenList([Token(symbol="ARB", chain_id=1, address=arb_addr, decimals=18)])
+    sr_send = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="send",
+        tx={"to": arb_addr, "value": "0x0", "data": SELECTORS["transfer(address,uint256)"] + enc_address(BOB) + enc_uint(5 * 10**18)},
+        display={"recipient": BOB, "amount": "5", "token": "ARB", "token_address": arb_addr},
+    )
+
+    with pytest.raises(ModuleError):
+        spend_of("send", {"to": BOB, "amount": "5", "token": "ARB"}, sr_send)
+
+    assert spend_of("send", {"to": BOB, "amount": "5", "token": "ARB"}, sr_send, tokens=custom) == (
+        "ARB",
+        Decimal("5"),
+        BOB,
+    )
+    s = summarize(
+        "send",
+        {
+            "to": Value(value=BOB, origins={"user"}, trusted=True),
+            "amount": Value(value="5", origins={"user"}, trusted=True),
+            "token": Value(value="ARB", origins={"user"}, trusted=True),
+        },
+        sr_send,
+        tokens=custom,
+    )
+    assert arb_addr in "\n".join(s["lines"])
+
+
+def test_fix3a_transferfrom_same_from_to_and_explicit_to_self():
+    rpc = _tool_rpc(erc20_allowance=100 * 10**18)
+    ctx_bob = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT)
+    sr_explicit_self = TOOLS.get("transferfrom").run(
+        {"token": "DAI", "from": BOB, "to": ACCOUNT.lower(), "amount": "10"}, ctx_bob
+    ).sign_request
+
+    # Resolved to == account (even when not literal 'me') charges zero cap & says your account
+    assert spend_of(
+        "transferfrom",
+        {"token": "DAI", "from": BOB, "to": ACCOUNT, "amount": "10"},
+        sr_explicit_self,
+        account=ACCOUNT,
+    ) == ("DAI", Decimal(0), ACCOUNT)
+    s_self = summarize(
+        "transferfrom",
+        {
+            "token": Value(value="DAI", origins={"user"}, trusted=True),
+            "from": Value(value=BOB, origins={"user"}, trusted=True),
+            "to": Value(value=ACCOUNT, origins={"ens"}, trusted=False),
+            "amount": Value(value="10", origins={"user"}, trusted=True),
+        },
+        sr_explicit_self,
+        account=ACCOUNT,
+    )
+    assert f"your account ({ACCOUNT})" in "\n".join(s_self["lines"]).lower() or f"your account ({ACCOUNT.lower()})" in "\n".join(s_self["lines"]).lower()
+
+    # Hand-crafted from == to rejected in policy
+    sr_same = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="transferfrom",
+        tx={
+            "to": USDC,
+            "value": "0x0",
+            "data": SELECTORS["transferFrom(address,address,uint256)"] + enc_address(BOB) + enc_address(BOB) + enc_uint(5_000_000),
+        },
+        display={"action": "transferfrom", "token": "USDC", "from": BOB, "to": BOB, "amount": "5"},
+    )
+    with pytest.raises(ModuleError) as exc_same:
+        spend_of("transferfrom", {"token": "USDC", "from": BOB, "to": BOB, "amount": "5"}, sr_same)
+    assert exc_same.value.module == "policy.caps" and exc_same.value.code == "request_mismatch"
+
+
+def test_fix3a_permit_owner_and_deadline_bounds(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: 1_700_000_000.0)
+
+    def _permit_sr(owner: str = ACCOUNT, dl: int = 1_700_000_600) -> SignRequest:
+        return SignRequest(
+            kind="typed_data",
+            chain_id=1,
+            summary="permit",
+            typed_data={
+                "domain": {"name": "USD Coin", "version": "2", "chainId": 1, "verifyingContract": USDC},
+                "types": {},
+                "primaryType": "Permit",
+                "message": {
+                    "owner": owner,
+                    "spender": ROUTER,
+                    "value": "25000000",
+                    "nonce": "0",
+                    "deadline": str(dl),
+                },
+            },
+            display={"action": "permit", "token": "USDC", "spender": ROUTER, "amount": "25"},
+        )
+
+    args = {"token": "USDC", "spender": "uniswap_v2_router", "amount": "25"}
+    # Valid owner & deadline passes
+    assert spend_of("permit", args, _permit_sr(), account=ACCOUNT) == ("USDC", Decimal("25"), ROUTER)
+
+    # Wrong owner when account given -> request_mismatch
+    with pytest.raises(ModuleError) as e_own:
+        spend_of("permit", args, _permit_sr(owner=BOB), account=ACCOUNT)
+    assert e_own.value.module == "policy.caps" and e_own.value.code == "request_mismatch"
+
+    # Past deadline or > 24h deadline -> bad_deadline
+    for bad_dl in (1_699_999_999, 1_700_000_000 + 86401):
+        with pytest.raises(ModuleError) as e_dl:
+            spend_of("permit", args, _permit_sr(dl=bad_dl), account=ACCOUNT)
+        assert e_dl.value.module == "policy.caps" and e_dl.value.code == "bad_deadline"
+
+    # Permit2 display.owner mismatch when account given -> request_mismatch
+    rpc = _tool_rpc(permit2_nonce=3)
+    sr_p2 = TOOLS.get("sign_permit2_permit").run(
+        {"token": "USDC", "spender": "uniswap", "amount": "5"},
+        ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": 1_700_000_600}),
+    ).sign_request
+    sr_p2_bad = SignRequest(
+        kind=sr_p2.kind,
+        chain_id=sr_p2.chain_id,
+        summary=sr_p2.summary,
+        typed_data=sr_p2.typed_data,
+        display={**sr_p2.display, "owner": BOB},
+    )
+    with pytest.raises(ModuleError) as e_p2:
+        spend_of("sign_permit2_permit", {"token": "USDC", "spender": "uniswap", "amount": "5"}, sr_p2_bad, account=ACCOUNT)
+    assert e_p2.value.module == "policy.caps" and e_p2.value.code == "request_mismatch"
+
 

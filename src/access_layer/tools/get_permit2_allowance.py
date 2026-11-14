@@ -1,9 +1,9 @@
 """get_permit2_allowance(token, owner, spender): read Permit2 allowance(owner, token, spender).
 
 Purpose:
-    Query Permit2 `allowance(owner, token, spender)` on-chain at the latest block, returning the
-    stored remaining amount in human units (never zeroed on expiry) plus expiration, expired flag,
-    and nonce in `meta`. Read-only and untrusted (origins={"chain"}).
+    Query Permit2 `allowance(owner, token, spender)` on-chain at the latest block, returning `Decimal(0)`
+    when expired (with the stored figure preserved in `meta["stored_amount"]`) plus expiration,
+    expired flag, and nonce in `meta`. Read-only and untrusted (origins={"chain"}).
 
 Inputs / Outputs:
     - args: {"token": str, "owner": 'me' or 0x address, "spender": table name or 0x address}
@@ -15,6 +15,7 @@ Failure codes:
       | "unknown_spender" | "allowance_failed", ...)
 """
 from __future__ import annotations
+from decimal import Decimal
 import time
 from typing import Any
 
@@ -39,7 +40,7 @@ class GetPermit2AllowanceTool(Tool):
             ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="owner",
-                accepted=["string", "crypto_address", "output:check_registry"],
+                accepted=["string", "crypto_address", "output:check_registry", "output:ens_resolve"],
                 description="owner address or 'me'",
             ),
             ArgSpec(
@@ -62,7 +63,9 @@ class GetPermit2AllowanceTool(Tool):
         )
         raw_now = ctx.config.get("now_ts")
         now_ts = int(raw_now) if raw_now is not None else int(time.time())
-        value = ctx.tokens.from_base_units(raw_amount, token)
+        stored = ctx.tokens.from_base_units(raw_amount, token)
+        expired = expiration <= now_ts
+        value = Decimal(0) if expired else stored
         return ToolResult(
             tool=self.spec.name,
             value=value,
@@ -70,11 +73,12 @@ class GetPermit2AllowanceTool(Tool):
             origins={"chain"},
             meta={
                 "expiration": expiration,
-                "expired": expiration <= now_ts,
+                "expired": expired,
                 "nonce": nonce,
                 "owner": owner,
                 "spender": spender,
                 "spender_label": label,
+                "stored_amount": stored,
             },
         )
 

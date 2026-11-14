@@ -103,6 +103,19 @@ def from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value:
     trusted = bool(spec.output_trusted) and all(inp.trusted for inp in inputs)
     raw_meta = getattr(result, "meta", None)
     meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    if getattr(result, "tool", None) == "math" and meta.get("mode") == "math":
+        if len(inputs) == 1:
+            inp_meta = inputs[0].meta
+            if isinstance(inp_meta, dict):
+                if isinstance(inp_meta.get("items"), (list, tuple)):
+                    meta["items"] = list(inp_meta["items"])
+                if inp_meta.get("derived_from_sum"):
+                    meta["derived_from_sum"] = True
+        elif any(
+            isinstance(inp.meta, dict) and (inp.meta.get("items") or inp.meta.get("derived_from_sum"))
+            for inp in inputs
+        ):
+            meta["derived_from_sum"] = True
     return Value(value=result.value, origins=origins, trusted=trusted, meta=meta)
 
 

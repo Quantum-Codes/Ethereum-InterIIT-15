@@ -10,6 +10,7 @@ import { ResultPanel } from "./components/ResultPanel";
 import { RunTimeline } from "./components/RunTimeline";
 import {
   createInitialState,
+  explainRunError,
   getComposerDisabledReason,
   getNextStepHint,
   reducer,
@@ -76,6 +77,28 @@ export function App() {
           onRun={(wireText, attachments) => ctrl.sendPrompt(wireText, attachments)}
           onStop={() => ctrl.sendStop()}
         />
+
+        {state.notice ? (
+          <section className="card notice-card" role="alert" aria-live="polite">
+            <div className="section-header">
+              <h2>Notice</h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => dispatch({ type: "DISMISS_NOTICE" })}
+              >
+                Dismiss
+              </button>
+            </div>
+            <p className="error-plain">
+              {explainRunError(state.notice.module, state.notice.code)}
+            </p>
+            <p className="muted-text">
+              <code>{state.notice.module}.{state.notice.code}</code>
+              {state.notice.message ? `: ${state.notice.message}` : ""}
+            </p>
+          </section>
+        ) : null}
 
         {state.pending.request ? (
           <ApprovalCard

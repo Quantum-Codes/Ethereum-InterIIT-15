@@ -20,7 +20,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Optional
 
-from ..core import ModuleError, SignRequest
+from ..core import ModuleError, SignRequest, TokenList
 from ..core.tokens import format_amount
 from ._verify import verify_and_extract
 from .trust import Value, source_label
@@ -54,6 +54,8 @@ def _append_sum_line(lines: list[str], val: Optional[Value]) -> None:
     if isinstance(items, (list, tuple)) and len(items) > 0:
         parts = [format_amount(x) if isinstance(x, Decimal) else str(x) for x in items]
         lines.append(f"Sum of: {' + '.join(parts)}")
+    elif val.meta.get("derived_from_sum"):
+        lines.append("Derived from a sum of document amounts")
 
 
 def _append_extra_args(
@@ -74,6 +76,7 @@ def summarize(
     sign_request: Optional[SignRequest],
     *,
     account: Optional[str] = None,
+    tokens: Optional[TokenList] = None,
 ) -> dict[str, Any]:
     """Build a deterministic approval summary dict from fixed templates."""
     if tool_name not in _REQUIRED_ARGS:
@@ -104,6 +107,7 @@ def summarize(
         arg_amount_code="bad_arg",
         arg_recip_code="bad_arg",
         account=account,
+        tokens=tokens,
     )
 
     display = sign_request.display if (sign_request is not None and sign_request.display) else {}

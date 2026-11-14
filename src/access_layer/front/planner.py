@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 from ..core import ModuleError
 from ..core.abi import check_address
 from ..dag import DictEntry, Node, check_dag, parse_call, parse_dag
+from ..dag.preflight import match_contact_prefix
 from .complexity import complexity as compute_complexity
 from .llm import LlmCall
 from .tagger import TaggedRequest
@@ -346,12 +347,12 @@ def _handle_lookup(
         raw_name = entries_by_ph[name_ph].value
         if not isinstance(raw_name, str) or not raw_name.strip():
             raise ModuleError(MOD, "bad_input", f"placeholder {name_ph} is not a non-empty name")
-        query = raw_name.strip().lower()
-        matches = [
-            (orig_key, addr)
+        book_entries = [
+            (orig_key.strip().lower(), orig_key, addr)
             for orig_key, addr in address_book.items()
-            if isinstance(orig_key, str) and orig_key.strip().lower() == query
+            if isinstance(orig_key, str) and orig_key.strip()
         ]
+        matches = match_contact_prefix(raw_name, book_entries)
         if not matches:
             lines.append(f"{name_ph}: NONE")
         elif len(matches) == 1:

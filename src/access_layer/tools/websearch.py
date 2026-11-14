@@ -22,15 +22,17 @@ Failure codes:
     - ModuleError("tool.websearch", "wallet_data_in_question", ...): 0x+40-hex address in query, URL query, or description.
     - ModuleError("tool.websearch", "missing_context", ...): required fetch_url/search/extract callback is None.
     - ModuleError("tool.websearch", "bad_backend_result", ...): fetch_url/search callback returned non-string.
-    - ModuleError("webfetch.validate", "not_in_page"|"bad_answer", ...): answer failed validation.
+    - ModuleError("tool.websearch", "bad_backend_result", ...): fetch/search/extract returned non-text.
+    - ModuleError("tool.websearch", "not_in_page"|"bad_answer", ...): extractor returned not_found
+      or validation failed (`details={"type", "reason"}`, never page text or raw reply).
 """
 from __future__ import annotations
 import re
 from typing import Any, Optional
 import urllib.parse
 
-from ..core import ArgSpec, ToolContext, ToolResult, ToolSpec
-from ..webfetch.validate import strip_tags, validate_answer
+from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
+from ..webfetch.validate import clean_untrusted_text, strip_tags, validate_answer
 from .base import TOOLS, Tool
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
@@ -120,10 +122,29 @@ class WebSearchTool(Tool):
         if not isinstance(raw, str):
             raise self.error("bad_backend_result", "web backend must return text")
 
-        cleaned = strip_tags(raw)
+        cleaned = clean_untrusted_text(raw)
         extract = self.require(ctx.extract, "extract callback")
         raw_answer = extract(cleaned, qtype, question)
-        validated = validate_answer(raw_answer, qtype, cleaned)
+        if not isinstance(raw_answer, str):
+            raise self.error("bad_backend_result", "extract callback must return text")
+        if raw_answer.strip().lower() == "not_found":
+            raise self.error(
+                "not_in_page",
+                f"requested {qtype} was not found in page",
+                type=qtype,
+                reason="not_found",
+            )
+        try:
+            validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
+        except ModuleError as e:
+            if e.code in ("not_in_page", "bad_answer"):
+                raise self.error(
+                    e.code,
+                    f"extracted {qtype} answer failed validation ({e.code})",
+                    type=qtype,
+                    reason=e.code,
+                ) from e
+            raise
 
         meta: dict[str, Any] = {"source": args["source"], "type": qtype, "kind": kind}
         if desc is not None:

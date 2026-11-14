@@ -27,6 +27,7 @@ Failure codes (ModuleError with module="front.tagger"):
     - empty_request: input text is empty or whitespace-only.
     - request_too_long: input text exceeds 4000 characters.
     - angle_bracket_in_input: typed input text contains '<' or '>'.
+    - malformed_address: 0x/0X address is attached to an adjacent word character.
     - too_many_attachments: more than 5 attachments provided.
     - empty_attachment: an attachment's text is empty or whitespace-only.
     - attachment_too_long: an attachment's text exceeds 200,000 characters.
@@ -60,12 +61,17 @@ MANIFEST_TYPE_ORDER: tuple[str, ...] = (
 _KNOWN_DEFAULT_SYMBOLS = ("ETH", "WETH", "USDC", "USDT", "DAI")
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`\ufffc]+", re.IGNORECASE)
-_ADDR_RE = re.compile(r"\b0x[0-9a-fA-F]{40}\b")
+_ADDR_RE = re.compile(r"\b0[xX][0-9a-fA-F]{40}\b")
+_RAW_ADDR_PREFIX_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
+_TX_HASH_RE = re.compile(r"(?<![A-Za-z0-9_])0[xX][0-9a-fA-F]{64}(?![A-Za-z0-9_])")
+_WORD_CHAR_RE = re.compile(r"\w")
 _ENS_RE = re.compile(
     r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9-]+\.)+eth(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])",
     re.IGNORECASE,
 )
 _NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
+_GROUPED_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
+_LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,\d)")
 
 
 class Attachment(BaseModel):
@@ -117,8 +123,16 @@ def _overlaps(span: tuple[int, int], claimed: Iterable[tuple[int, int, str, str]
 
 
 def _canon_key(ptype: str, raw: str) -> tuple[str, str]:
-    if ptype in ("crypto_address", "ens"):
+    if ptype == "crypto_address":
+        normalized = "0x" + raw[2:] if raw.startswith(("0x", "0X")) else raw
+        return normalized.lower(), normalized
+    if ptype == "ens":
         return raw.lower(), raw
+    if ptype == "amount":
+        normalized = raw.replace(",", "")
+        if normalized.startswith("."):
+            normalized = "0" + normalized
+        return normalized, normalized
     if ptype == "currency":
         up = raw.upper()
         return up, up
@@ -158,6 +172,8 @@ def _scan_spans(
     currency_re: re.Pattern[str],
     name_re: re.Pattern[str] | None,
     pre_claimed: Sequence[tuple[int, int, str, str]] = (),
+    *,
+    reject_glued_addresses: bool = False,
 ) -> list[tuple[int, int, str, str]]:
     claimed: list[tuple[int, int, str, str]] = list(pre_claimed)
 
@@ -168,6 +184,23 @@ def _scan_spans(
     for m in _URL_RE.finditer(text):
         s, e, raw = _trim_url_match(m.start(), m.group(0))
         claim(s, e, "url", raw)
+
+    if reject_glued_addresses:
+        tx_hash_spans = [(tm.start(), tm.end()) for tm in _TX_HASH_RE.finditer(text)]
+        for m in _RAW_ADDR_PREFIX_RE.finditer(text):
+            s, e = m.start(), m.end()
+            if _overlaps((s, e), claimed):
+                continue
+            if any(s < te and ts < e for ts, te in tx_hash_spans):
+                continue
+            before_glued = s > 0 and bool(_WORD_CHAR_RE.match(text[s - 1]))
+            after_glued = e < len(text) and bool(_WORD_CHAR_RE.match(text[e]))
+            if before_glued or after_glued:
+                raise ModuleError(
+                    MOD,
+                    "malformed_address",
+                    "wallet address cannot be attached to an adjacent word character",
+                )
 
     for m in _ADDR_RE.finditer(text):
         claim(m.start(), m.end(), "crypto_address", m.group(0))
@@ -186,15 +219,25 @@ def _scan_spans(
         for m in name_re.finditer(text):
             claim(m.start(), m.end(), "name", m.group(0))
 
+    def _is_adjacent_currency(s: int, e: int) -> bool:
+        return any(
+            (e < cs and text[e:cs].isspace()) or (ce < s and text[ce:s].isspace())
+            for cs, ce in currency_spans
+        )
+
     for m in _NUM_RE.finditer(text):
         s, e = m.start(), m.end()
         if _overlaps((s, e), claimed):
             continue
-        is_amount = any(
-            (e < cs and text[e:cs].isspace()) or (ce < s and text[ce:s].isspace())
-            for cs, ce in currency_spans
-        )
-        claim(s, e, "amount" if is_amount else "number", m.group(0))
+        claim(s, e, "amount" if _is_adjacent_currency(s, e) else "number", m.group(0))
+
+    for pat in (_GROUPED_NUM_RE, _LEADING_DOT_NUM_RE):
+        for m in pat.finditer(text):
+            s, e = m.start(), m.end()
+            if _overlaps((s, e), claimed):
+                continue
+            if _is_adjacent_currency(s, e):
+                claim(s, e, "amount", m.group(0))
 
     claimed.sort(key=lambda item: (item[0], item[1]))
     return claimed
@@ -293,7 +336,13 @@ def tag_request(
     ]
 
     currency_re, name_re = _compile_recognisers(address_book)
-    claimed = _scan_spans(text, currency_re, name_re, pre_claimed=pre_claimed)
+    claimed = _scan_spans(
+        text,
+        currency_re,
+        name_re,
+        pre_claimed=pre_claimed,
+        reject_glued_addresses=True,
+    )
 
     counters: dict[str, int] = {}
     placeholders: dict[tuple[str, str], str] = {}

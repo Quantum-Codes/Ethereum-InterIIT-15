@@ -222,7 +222,7 @@ def test_deadline_default_30min_override_and_swap_10min():
         ("sign_permit2_permit", "spender", ["string"]),
         ("sign_permit2_permit", "amount", ["amount", "output:math"]),
         ("get_permit2_allowance", "token", ["currency"]),
-        ("get_permit2_allowance", "owner", ["string", "crypto_address", "output:check_registry"]),
+        ("get_permit2_allowance", "owner", ["string", "crypto_address", "output:check_registry", "output:ens_resolve"]),
         ("get_permit2_allowance", "spender", ["string", "crypto_address"]),
     ],
 )
@@ -337,7 +337,7 @@ def test_transferfrom_usdc_and_dai_calldata_and_display():
 
 
 def test_transferfrom_errors():
-    # Insufficient allowance reports human-unit allowance in details
+    # Insufficient allowance reports human-unit allowance in details, not message (F15)
     with pytest.raises(ModuleError) as e_low:
         TOOLS.get("transferfrom").run(
             {"token": "USDC", "from": ALICE, "to": BOB, "amount": 10},
@@ -345,6 +345,18 @@ def test_transferfrom_errors():
         )
     assert e_low.value.module == "tool.transferfrom" and e_low.value.code == "insufficient_allowance"
     assert e_low.value.details["allowance"] == "2.5"
+    assert e_low.value.details["required"] == "10"
+    assert "2.5" not in e_low.value.message
+    assert ALICE.lower() not in e_low.value.message.lower()
+    assert ACCOUNT.lower() not in e_low.value.message.lower()
+
+    # from == to (case-insensitive) -> bad_arguments (M7)
+    with pytest.raises(ModuleError) as e_same:
+        TOOLS.get("transferfrom").run(
+            {"token": "USDC", "from": ALICE, "to": ALICE.lower(), "amount": 1},
+            ctx(_erc20_allowance_rpc(10**9)),
+        )
+    assert e_same.value.module == "tool.transferfrom" and e_same.value.code == "bad_arguments"
 
     # from == ctx.account (case-insensitive) -> bad_arguments
     with pytest.raises(ModuleError) as e_self:
@@ -563,7 +575,7 @@ def test_sign_permit2_permit_rejections_and_nonce_failed():
 
 # ---- get_permit2_allowance(token, owner, spender) ----
 
-def test_get_permit2_allowance_active_and_expired_not_zeroed():
+def test_get_permit2_allowance_active_and_expired_zeroed():
     # Active (expiration > now_ts), 6-decimal USDC, owner='me', table spender
     c_ok = ctx(_permit2_rpc(amount=12_500_000, expiration=1_700_001_000, nonce=5))
     r_ok = TOOLS.get("get_permit2_allowance").run(
@@ -579,23 +591,27 @@ def test_get_permit2_allowance_active_and_expired_not_zeroed():
         "owner": ACCOUNT,
         "spender": UNIVERSAL_ROUTER,
         "spender_label": "uniswap_universal_router",
+        "stored_amount": Decimal("12.5"),
     }
 
-    # Expired (expiration < now_ts), 18-decimal DAI, raw owner & spender -> value NOT zeroed
+    # Expired (expiration < now_ts), 18-decimal DAI -> value zeroed, stored_amount retained
     c_exp = ctx(_permit2_rpc(amount=35 * 10**17, expiration=1_699_999_999, nonce=11))
     r_exp = TOOLS.get("get_permit2_allowance").run(
         {"token": "DAI", "owner": ALICE, "spender": BOB},
         c_exp,
     )
-    assert r_exp.value == Decimal("3.5")
+    assert r_exp.value == Decimal(0)
     assert r_exp.meta["expired"] is True
+    assert r_exp.meta["stored_amount"] == Decimal("3.5")
     assert r_exp.meta["expiration"] == 1_699_999_999
     assert r_exp.meta["nonce"] == 11
 
-    # Boundary (expiration == now_ts) -> conservatively flagged expired
+    # Boundary (expiration == now_ts) -> conservatively expired and zeroed
     c_eq = ctx(_permit2_rpc(amount=1_000_000, expiration=1_700_000_000, nonce=1))
     r_eq = TOOLS.get("get_permit2_allowance").run({"token": "USDC", "owner": "me", "spender": "permit2"}, c_eq)
-    assert r_eq.value == Decimal("1") and r_eq.meta["expired"] is True
+    assert r_eq.value == Decimal(0)
+    assert r_eq.meta["expired"] is True
+    assert r_eq.meta["stored_amount"] == Decimal("1")
 
 
 def test_get_permit2_allowance_errors():

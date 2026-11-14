@@ -15,6 +15,7 @@ Failure codes (ModuleError with module="front.llm"):
     - insecure_llm_url: base_url is not https:// on a non-loopback host.
     - bad_config: model, api_key, or timeout is invalid.
     - bad_messages: messages argument is not a non-empty list of role/content dicts.
+    - redirect_refused: endpoint responded with a 3xx HTTP redirect.
     - http_error: endpoint returned a non-2xx HTTP status (details includes `status`, no headers).
     - timeout: request timed out.
     - request_failed: network/transport error.
@@ -36,6 +37,24 @@ from ..core import ModuleError
 
 MOD = "front.llm"
 LlmCall = Callable[[list[dict[str, str]]], str]
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        if fp is not None:
+            try:
+                fp.close()
+            except Exception:
+                pass
+        raise ModuleError(
+            MOD,
+            "redirect_refused",
+            f"LLM endpoint returned HTTP {code} redirect",
+            {"status": code},
+        )
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 def _is_loopback(host: str) -> bool:
@@ -127,7 +146,7 @@ def make_llm(
         req = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
 
         try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
                 status = getattr(resp, "status", 200)
                 raw_bytes = resp.read()
         except urllib.error.HTTPError as exc:

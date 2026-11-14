@@ -19,7 +19,7 @@ page -> server, after connecting (and again whenever wallet account or `chainId`
 ```json
 {"v":1,"type":"hello","address":"0x..","chainId":31337,"wallet":"MetaMask"}
 ```
-`hello` must carry a valid `0x` + 40 hex character `address` and a positive integer `chainId`; otherwise it is dropped and the page is not considered connected. A `hello` with a different `address` (case-insensitive) or `chainId` while a run is active cancels the active run (`wallet_changed`).
+`hello` normally carries a valid `0x` + 40 hex character `address` and a positive integer `chainId`; a `hello` with no `address` (`address` omitted, `null`, or empty string) is accepted as "no wallet / wallet disconnected" and clears the server's `account`, `chain_id`, `wallet`, and connected state (cancelling any active run with `not_connected`). Any non-empty invalid `address` or bad `chainId` when `address` is set is dropped and the page is not considered connected. A `hello` with a different `address` (case-insensitive) or `chainId` while a run is active cancels the active run (`wallet_changed`).
 
 page -> server, user prompt, question answer, and run cancellation:
 ```json
@@ -52,7 +52,7 @@ server -> page (`id` is `"<run_id>:<node_id>"` for requests and `"<run_id>:q<n>"
 {"v":1,"type":"request","id":"run-1:n7","kind":"typed_data","chain_id":31337,"summary":"...","display":{},"typed_data":{"domain":{},"types":{},"primaryType":"...","message":{}}}
 {"v":1,"type":"cancel","id":"run-1:n6"}
 ```
-- `status` `detail`: `tagging` emits `{}` then `{"manifest": list[str]}` (placeholder descriptions only, never attachment text); `planning` emits `{}` then `{"nodes": [{"id", "type", "call", "parents"}, ...], "model": "local" | "cloud", "complexity": int}`; `running` emits `{}` then `{"id", "status", "output"|"error"}` for node progress; `done` emits `{"run_id", "rows": [...]}`; `error` emits `{"module", "code", "message"}` (`run` is `""` if a prompt was rejected before a run started).
+- `status` `detail`: `tagging` emits `{}` then `{"manifest": list[str]}` (placeholder descriptions only, never attachment text); `planning` emits `{}` then `{"nodes": [{"id", "type", "call", "parents"}, ...], "model": "local" | "cloud", "complexity": int}`; `running` emits `{}` then `{"id", "status", "output"|"error"}` (with `"source": "document" | "pasted text" | "web"` alongside `"output"` for `doc_search` and `websearch` nodes) for node progress; `done` emits `{"run_id", "rows": [...]}` (each row carries `"id"`, `"tool"`, `"status"`, `"auto_approved"`, `"output"|"error"`, plus `"source"` for `doc_search` and `websearch` outputs); `error` emits `{"module", "code", "message"}` (`run` is `""` if a prompt was rejected before a run started; downstream `insufficient_balance` and `insufficient_allowance` `details` are never forwarded to the page).
 
 page -> server (signing result):
 ```json

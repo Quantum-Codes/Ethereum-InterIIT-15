@@ -1959,7 +1959,7 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
     verified_calls: list[str] = []
     bal_calls: list[str] = []
 
-    def fake_spend_of(tool_name, arg_values, sr, *, account=None):
+    def fake_spend_of(tool_name, arg_values, sr, *, account=None, tokens=None):
         amt = arg_values["amount"].value if "amount" in arg_values else Decimal(1)
         recip = (
             arg_values["to"].value
@@ -1968,7 +1968,7 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
         )
         return ("USDC", Decimal(amt), str(recip))
 
-    def fake_summarize(tool_name, arg_values, sr, *, account=None):
+    def fake_summarize(tool_name, arg_values, sr, *, account=None, tokens=None):
         return {
             "title": f"{tool_name}",
             "lines": [f"Action: {tool_name}"],
@@ -2194,5 +2194,161 @@ def test_fix2_ask_user_placeholders_and_untrusted_labels():
     rep2 = run_dag(nodes2, d_entries, ctx2, fake_tools)
     assert rep2.cancelled is False
     assert asked_single == ["Pay <amount_1> (from document) 25.5?"]
+
+
+def test_fix3a_math_leaf_static_checks():
+    d_entries = [
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        DictEntry(placeholder="<url_1>", value="https://example.com/inv", origins={"user"}),
+    ]
+
+    # doc_search amount -> math (1-op, 2-op, or chained math) -> approve_permit2 / sign_permit2_permit rejected
+    bad_chains = [
+        """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount', 'amt')", parents: []}
+  - {id: n2, type: math, call: "math(<output_1>)", parents: [n1]}
+  - {id: n3, type: tool, call: "approve_permit2(<currency_1>, <output_2>)", parents: [n2]}
+""",
+        """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount', 'amt')", parents: []}
+  - {id: n2, type: math, call: "math(<output_1> * 2)", parents: [n1]}
+  - {id: n3, type: math, call: "math(<output_2> + 2)", parents: [n2]}
+  - {id: n4, type: tool, call: "sign_permit2_permit(<currency_1>, 'uniswap', <output_3>)", parents: [n3]}
+""",
+        """
+nodes:
+  - {id: n1, type: tool, call: "websearch(<url_1>, 'amount')", parents: []}
+  - {id: n2, type: math, call: "math(<output_1>)", parents: [n1]}
+  - {id: n3, type: tool, call: "transferfrom(<currency_1>, <crypto_address_1>, 'me', <output_2>)", parents: [n2]}
+""",
+    ]
+    entries_with_addr = d_entries + [DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"})]
+    for dag_yaml in bad_chains:
+        with pytest.raises(ModuleError) as exc:
+            check_dag(parse_dag(dag_yaml), entries_with_addr, REAL_TOOLS, attachments={"<doc_1>"})
+        assert exc.value.module == "dag.static_checks" and exc.value.code == "arg_type"
+        assert "leaf" in exc.value.details
+
+    # Same math chain into send (which accepts output:doc_search:amount) and cond nodes pass
+    ok_dag = parse_dag(
+        """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount', 'amt')", parents: []}
+  - {id: n2, type: math, call: "math(<output_1> * 2)", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_2> > 2)", parents: [n2]}
+  - {id: n4, type: cond, call: "math(<output_2> <= 2)", parents: [n2]}
+  - {id: n5, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n3, n2]}
+"""
+    )
+    check_dag(ok_dag, entries_with_addr, REAL_TOOLS, attachments={"<doc_1>"})
+
+
+def test_fix3a_executor_tokens_auto_approve_meta_and_generic_balance_error():
+    from access_layer.core import Token, TokenList
+
+    arb_addr = "0x912CE59144191C1204E64559FE8253a0e49E6548"
+    custom_tokens = TokenList(
+        [
+            Token(symbol="ARB", chain_id=1, address=arb_addr, decimals=18),
+            Token(symbol="WETH", chain_id=1, address=REAL_TOOLS.get("send") and "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", decimals=18),
+        ]
+    )
+
+    # 1. Custom TokenList passes through spend_of and summarize in run_dag, and insufficient_balance is generic
+    def low_bal_rpc(method, params):
+        if method == "eth_call":
+            data = (params[0].get("data") or "").lower()
+            if data.startswith("0x70a08231"):  # balanceOf
+                return "0x" + enc_uint(1 * 10**18)
+        raise AssertionError(f"unexpected RPC {method}")
+
+    nodes_low = parse_dag(
+        'nodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
+    )
+    entries_low = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ARB", origins={"user"}),
+    ]
+    ctx_low = ToolContext(
+        rpc=FakeRpc(low_bal_rpc),
+        chain_id=1,
+        account=ACCOUNT,
+        tokens=custom_tokens,
+        run_id="fix3a-low-bal",
+        policy=PolicyConfig(caps={"ARB": TokenCap(per_request=Decimal("10"), per_recipient=Decimal("10"))}),
+    )
+    rep_low = run_dag(nodes_low, entries_low, ctx_low, REAL_TOOLS, approve=lambda n, s, r: True, submit=lambda n, r: {"status": "success"})
+    assert rep_low.errors and rep_low.errors[0]["code"] == "insufficient_balance"
+    assert "ARB" not in rep_low.errors[0]["message"] and "5" not in rep_low.errors[0]["message"]
+    assert rep_low.errors[0]["details"]["balance"] == "1"
+    assert rep_low.errors[0]["details"]["required"] == "5"
+
+    # 2. Auto-inserted approve before swap preserves amount meta (sum items from doc_search)
+    def swap_rpc(method, params):
+        if method == "eth_call":
+            data = (params[0].get("data") or "").lower()
+            to_addr = (params[0].get("to") or "").lower()
+            if data.startswith("0x70a08231"):  # balanceOf
+                return "0x" + enc_uint(1000 * 10**6)
+            if data.startswith("0xdd62ed3e"):  # allowance -> 0 so approve is inserted
+                return "0x" + enc_uint(0)
+            if data.startswith("0xd06ca61f"):  # getAmountsOut -> [30 USDC, 1e16 WETH]
+                return "0x" + enc_uint(32)[0:] + enc_uint(2) + enc_uint(30_000_000) + enc_uint(10**16)
+        if method == "eth_getTransactionReceipt":
+            return {"status": "0x1", "blockNumber": "0x1", "gasUsed": "0x5208"}
+        if method == "eth_getTransactionByHash":
+            tx_hash = params[0]
+            return sent_txs[tx_hash]
+        raise AssertionError(f"unexpected RPC {method}: {to_addr if method == 'eth_call' else ''}")
+
+    sent_txs: dict[str, dict[str, Any]] = {}
+    summaries_seen: list[tuple[str, dict[str, Any]]] = []
+
+    def approve_capture(nid, summary, sr):
+        summaries_seen.append((getattr(nid, "id", nid), summary))
+        return True
+
+    def submit_ok(nid, sr):
+        h = "0x" + f"{len(sent_txs) + 1:064x}"
+        sent_txs[h] = {"from": ACCOUNT, "to": sr.tx["to"], "value": sr.tx["value"], "input": sr.tx["data"]}
+        return {"status": "success", "hash": h, "receipt": {"status": "0x1"}}
+
+    dag_swap = parse_dag(
+        """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount_sum', 'items')", parents: []}
+  - {id: n2, type: tool, call: "swap(<currency_1>, <currency_2>, <output_1>)", parents: [n1]}
+"""
+    )
+    entries_swap = [
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        DictEntry(placeholder="<currency_2>", value="ETH", origins={"user"}),
+    ]
+    ctx_swap = ToolContext(
+        rpc=FakeRpc(swap_rpc),
+        chain_id=1,
+        account=ACCOUNT,
+        attachments={"<doc_1>": "Line A: 10 USDC\nLine B: 20 USDC"},
+        extract=lambda txt, qt, desc: "10\n20",
+        run_id="fix3a-auto-approve-meta",
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
+    )
+    rep_swap = run_dag(
+        dag_swap,
+        entries_swap,
+        ctx_swap,
+        REAL_TOOLS,
+        approve=approve_capture,
+        submit=submit_ok,
+        verify_receipt=True,
+    )
+    assert rep_swap.errors == [] and rep_swap.cancelled is False
+    approve_summary = next(s for nid, s in summaries_seen if nid == "n2.approve")
+    joined_approve_lines = "\n".join(approve_summary["lines"])
+    assert "Sum of: 10 + 20" in joined_approve_lines
+
 
 

@@ -23,7 +23,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
-from ..core import ModuleError, PolicyConfig, SignRequest
+from ..core import ModuleError, PolicyConfig, SignRequest, TokenList
 from ._verify import norm_nonempty_str, norm_symbol, verify_and_extract
 
 MODULE = "policy.caps"
@@ -111,7 +111,8 @@ def spend_of(
     sign_request: Optional[SignRequest],
     *,
     account: Optional[str] = None,
+    tokens: Optional[TokenList] = None,
 ) -> tuple[str, Decimal, str]:
     """Return (symbol, Decimal amount, recipient) from resolved_args after verifying sign_request agrees."""
-    v = verify_and_extract(MODULE, tool_name, resolved_args, sign_request, account=account)
+    v = verify_and_extract(MODULE, tool_name, resolved_args, sign_request, account=account, tokens=tokens)
     return v.token, (Decimal(0) if v.charge_zero else v.amount), v.recipient

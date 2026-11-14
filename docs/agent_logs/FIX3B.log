@@ -1,0 +1,38 @@
+Implemented all 8 items in [FIX3B_review_page.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX3B_review_page.md) and documented open questions/assumptions in [FIX3B.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX3B.md) (no shell commands were run).
+
+### Files changed
+- [types.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/types.ts): Added `"awaiting_wallet"` to `BridgeConnectionState`, optional `source` on `NodeProgress` and `DoneRow`, `notice: RunError | null` on `AppState`, and `NOTICE_RECEIVED` / `DISMISS_NOTICE` actions.
+- [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts):
+  - Added `MAX_PROMPT_CHARS = 4000`, `getWireTextLength`, and literal `\uFFFC` stripping in `buildWirePrompt`.
+  - Enforced `MAX_ATTACHMENTS` atomically in `INSERT_PASTE` and `ADD_DOC` reducer cases.
+  - Preserved `pending.request` when `phase === "awaiting_wallet"` across `SET_BRIDGE_STATUS` disconnects, `RUN_SUBMITTED`, and active-run `STATUS_RECEIVED` `"error"` frames.
+  - Added `NOTICE_RECEIVED` (exiting `"submitting"` only when `run.runId === null`) and `DISMISS_NOTICE`.
+  - Updated `getComposerDisabledReason` to return `"A wallet request is still open"` while `pending.request?.phase === "awaiting_wallet"` across disconnect and reconnect.
+  - Added `formatOutputSourceBadge` (`"document"` -> `"from document"`, `"pasted text"` -> `"from pasted text"`, `"web"` -> `"from the web"`) and `source` propagation in `normalizeDoneRows`.
+  - Extended `explainRunError` with plain-language explanations for `unsupported_attachment_type`, `bad_attachment_encoding`, `paste_marker_mismatch`, `unknown_attachment`, `insufficient_allowance`, `raw_spender_rejected`, `unknown_spender`, `untrusted_from`, `redirect_refused`, `bad_prompt`, `malformed_address`, `request_too_long`, and `empty_attachment` (alongside the existing entries for `extractor_not_local`, `pdf_extractor_missing`, `attachment_too_large`, `too_many_attachments`, `not_in_source`, `needs_explicit_steps`, and `insufficient_balance`).
+- [bridge.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/bridge.ts):
+  - Dispatched `REQUEST_HANDED_TO_WALLET` after `Approve` (instead of `REQUEST_CLEARED`) and set `handedToWallet = true` for both manual-approved and auto-approved flows, clearing the card only in `finally` when the wallet promise settles or on pre-hand-off `cancel`/run error.
+  - Guarded `sendPrompt` against `busy || handedToWallet`.
+  - Routed `status` `"error"` with `run === ""` or `run !== activeRunId` to `NOTICE_RECEIVED` without clobbering an active run or pending request; ended the run and cleared `pending.question` (and unhanded `pending.request`) only when `run === activeRunId`.
+  - Ignored unknown `status.phase` values and logged them to the activity log instead of coercing to `"running"`.
+  - Updated `sendHello`, `sock.onopen`, `watchAccount`, and `watchChainId` to send `{"v": 1, "type": "hello", "address": null}` when no wallet is connected and keep `bridgeStatus` at `"awaiting_wallet"` until a `hello` with an address and valid chain ID is sent.
+  - Parsed optional `detail.source` on `running` node status updates.
+- [ApprovalCard.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ApprovalCard.tsx): Rendered `Approve`/`Deny` buttons only while `request.phase === "awaiting_user"` and `"Waiting for your wallet"` while `request.phase === "awaiting_wallet"` (same path for manual and auto-approved requests).
+- [HeaderBar.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/HeaderBar.tsx): Displayed `"Waiting for wallet (...)"` badge for `bridgeStatus === "awaiting_wallet"`.
+- [ComposerPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ComposerPanel.tsx): Refused empty/whitespace-only pastes (`!pasted.trim()`), enforced the `4,000`-character wire-prompt cap with a visible character counter, and preserved visible errors for attachment count, 2 MB file size, and empty files.
+- [PlanView.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/PlanView.tsx) & [ResultPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ResultPanel.tsx): Rendered node outputs carrying `source` inside a bordered `.sourced-output-block` with a visible text badge (`"from document"`, `"from pasted text"`, `"from the web"`), leaving outputs without `source` unchanged.
+- [App.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/App.tsx): Rendered dismissible `state.notice` banner with `explainRunError`.
+- [styles.css](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/styles.css): Added styles for `.composer-meta`, `.inline-count-over`, `.notice-card`, `.sourced-output-block`, `.sourced-output-header`, and `.sourced-output-text`.
+- [web.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/web.md): Updated component, `AppState`, and `AppAction` documentation.
+- [FIX3B.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX3B.md): Created surfaced file.
+
+### Entries in [FIX3B.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX3B.md)
+1. Wire payload shape for `hello` on wallet disconnect (`address: null`).
+2. Literal `U+FFFC` handling and `4,000`-character prompt length measurement in the composer.
+3. Support for `source` on `done` rows as well as `running` node status messages.
+4. `npm run build` / TypeScript compilation and live browser flow not executed (shell commands disabled).
+
+### Findings not fixed
+- None among the 8 page-side fixes in [FIX3B_review_page.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX3B_review_page.md). (Python-side findings in [ROUND2_front_app_page.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/review/ROUND2_front_app_page.md) were intentionally left untouched per scope rules, as `FIX3A` owns Python files.)
+
+Next step: run `npm --prefix web run build` to verify TypeScript compilation and Vite bundling.

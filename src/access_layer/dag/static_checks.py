@@ -291,6 +291,27 @@ def check_dag(
             continue
         pc = parsed[n.id]
         spec = tools.get(pc.tool).spec
+        def _math_leaf_kinds(arg: Arg) -> list[tuple[Arg, str]]:
+            leaves: list[tuple[Arg, str]] = []
+            visited: set[str] = set()
+
+            def _walk(cur: Arg) -> None:
+                if cur.kind != "output":
+                    leaves.append((cur, kind_of(cur)))
+                    return
+                src = by_id[f"n{cur.index}"]
+                if src.type != "math":
+                    leaves.append((cur, kind_of(cur)))
+                    return
+                if src.id in visited:
+                    return
+                visited.add(src.id)
+                for operand in parsed[src.id].args:
+                    _walk(operand)
+
+            _walk(arg)
+            return leaves
+
         for pos, (a, aspec) in enumerate(zip(pc.args, spec.args)):
             k = kind_of(a)
             if k not in aspec.accepted:
@@ -303,6 +324,23 @@ def check_dag(
                     got=k,
                     accepted=aspec.accepted,
                 )
+            if k == "output:math":
+                for leaf_arg, lk in _math_leaf_kinds(a):
+                    if (
+                        lk.startswith(("output:doc_search:", "output:websearch:"))
+                        or lk in ("output:allowance", "output:get_permit2_allowance")
+                    ) and lk not in aspec.accepted:
+                        raise _err(
+                            "arg_type",
+                            f"math leaf {lk} not accepted for {pc.tool}.{aspec.name}",
+                            n.id,
+                            position=pos,
+                            arg=a.raw,
+                            got=k,
+                            leaf=lk,
+                            source=f"n{leaf_arg.index}",
+                            accepted=aspec.accepted,
+                        )
             if k == "string":
                 if _INNER_PH.search(a.raw):
                     allowed_pos = (

@@ -168,27 +168,89 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     dispatch({ type: "SET_CONNECTORS", connectors: list });
   }
 
-  function sendHello() {
+  function sendHello(addressOverride?: string | null, chainIdOverride?: number | null) {
     const acct = getAccount(config);
-    const cid = getChainId(config);
-    if (!acct.address || typeof cid !== "number" || cid <= 0) {
+    const address = addressOverride !== undefined ? addressOverride : (acct.address ?? null);
+    const cid = chainIdOverride !== undefined ? chainIdOverride : getChainId(config);
+    if (!address) {
+      walletName = "";
+      send({ type: "hello", address: null });
+      dispatch({
+        type: "SET_BRIDGE_STATUS",
+        status: "awaiting_wallet",
+        message: "Bridge socket open; connect a wallet to continue.",
+      });
       return;
     }
-    send({ type: "hello", address: acct.address, chainId: cid, wallet: walletName });
+    if (typeof cid !== "number" || cid <= 0) {
+      dispatch({
+        type: "SET_BRIDGE_STATUS",
+        status: "awaiting_wallet",
+        message: "Waiting for a valid wallet chain ID...",
+      });
+      return;
+    }
+    send({ type: "hello", address, chainId: cid, wallet: walletName });
     dispatch({
       type: "SET_BRIDGE_STATUS",
       status: "connected",
-      message: `Bridge connected as ${acct.address} (chain ${cid})`,
+      message: `Bridge connected as ${address} (chain ${cid})`,
     });
   }
 
   function handleStatus(msg: Record<string, unknown>) {
     const rawPhase = typeof msg.phase === "string" ? msg.phase : "";
-    const phase: RunPhase = VALID_PHASES.has(rawPhase as RunPhase)
-      ? (rawPhase as RunPhase)
-      : "running";
+    if (!VALID_PHASES.has(rawPhase as RunPhase)) {
+      logLine(`ignored unknown status phase: ${rawPhase || "(missing)"}`);
+      return;
+    }
+    const phase = rawPhase as RunPhase;
     const runId = typeof msg.run === "string" ? msg.run : "";
     const detail = isPlainRecord(msg.detail) ? msg.detail : {};
+
+    if (phase === "error") {
+      const mod = typeof detail.module === "string" ? detail.module : "error";
+      const code = typeof detail.code === "string" ? detail.code : "error";
+      const message = typeof detail.message === "string" ? detail.message : "";
+
+      if (runId === "") {
+        logLine(`prompt rejected (${mod}.${code}): ${message}`);
+        dispatch({
+          type: "NOTICE_RECEIVED",
+          notice: { module: mod, code, message },
+          endSubmitting: activeRunId === null,
+        });
+        return;
+      }
+
+      if (runId !== activeRunId) {
+        logLine(`stray error for ${runId} (${mod}.${code}): ${message}`);
+        dispatch({
+          type: "NOTICE_RECEIVED",
+          notice: { module: mod, code, message },
+          endSubmitting: false,
+        });
+        return;
+      }
+
+      activeRunId = null;
+      activeQuestionId = null;
+      if (activeId && !handedToWallet) {
+        const cancelFn = cancelPrompt;
+        cancelPrompt = null;
+        resolvePromptDecision = null;
+        activeId = null;
+        busy = false;
+        if (cancelFn) cancelFn();
+      }
+      dispatch({
+        type: "STATUS_RECEIVED",
+        runId,
+        phase,
+        error: { module: mod, code, message },
+      });
+      return;
+    }
 
     if (runId) {
       activeRunId = runId;
@@ -245,6 +307,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 detail.output !== undefined
                   ? formatDetailValue(detail.output)
                   : undefined,
+              source:
+                typeof detail.source === "string" && detail.source
+                  ? detail.source
+                  : undefined,
               error:
                 detail.error !== undefined
                   ? formatDetailValue(detail.error)
@@ -261,21 +327,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         : undefined;
       activeRunId = null;
       dispatch({ type: "STATUS_RECEIVED", runId, phase, doneRows });
-      return;
-    }
-
-    if (phase === "error") {
-      const mod = typeof detail.module === "string" ? detail.module : "error";
-      const code = typeof detail.code === "string" ? detail.code : "error";
-      const message = typeof detail.message === "string" ? detail.message : "";
-      activeRunId = null;
-      activeQuestionId = null;
-      dispatch({
-        type: "STATUS_RECEIVED",
-        runId,
-        phase,
-        error: { module: mod, code, message },
-      });
       return;
     }
 
@@ -332,11 +383,15 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (!pending.autoApproved) {
         const outcome = await waitForPromptDecision();
         if (outcome === "cancelled") return;
-        dispatch({ type: "REQUEST_CLEARED" });
         if (outcome === "denied") {
+          dispatch({ type: "REQUEST_CLEARED" });
           send({ type: "result", id, status: "rejected", error: "user denied" });
           return;
         }
+        handedToWallet = true;
+        dispatch({ type: "REQUEST_HANDED_TO_WALLET" });
+      } else {
+        handedToWallet = true;
       }
 
       if (activeSeq !== seq || activeId !== id) return;
@@ -448,11 +503,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
     sock.onopen = () => {
       if (ws !== sock) return;
-      dispatch({
-        type: "SET_BRIDGE_STATUS",
-        status: "connected",
-        message: "Bridge socket open; sending wallet hello...",
-      });
       sendHello();
     };
 
@@ -570,15 +620,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             });
             if (ws && ws.readyState === WebSocket.OPEN) {
               if (!next.address) {
-                dispatch({
-                  type: "SET_BRIDGE_STATUS",
-                  status: "connected",
-                  message: "Wallet disconnected.",
-                });
+                sendHello(null, null);
               } else {
-                sendHello();
+                sendHello(next.address, typeof currentChain === "number" ? currentChain : null);
               }
               logLine(`account changed ${next.address ?? "disconnected"} chain ${currentChain}`);
+            } else if (!next.address) {
+              walletName = "";
             }
           }
         },
@@ -594,7 +642,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
               chainId,
             });
             if (ws && ws.readyState === WebSocket.OPEN) {
-              sendHello();
+              sendHello(nextAcct.address ?? null, chainId);
               logLine(`chain changed ${chainId}`);
             }
           }
@@ -653,7 +701,15 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     sendPrompt(text: string, attachments: WireAttachment[]) {
       const acct = getAccount(config);
       const cid = getChainId(config);
-      if (!ws || ws.readyState !== WebSocket.OPEN || !acct.address || typeof cid !== "number" || cid <= 0) {
+      if (
+        busy ||
+        handedToWallet ||
+        !ws ||
+        ws.readyState !== WebSocket.OPEN ||
+        !acct.address ||
+        typeof cid !== "number" ||
+        cid <= 0
+      ) {
         return;
       }
       dispatch({ type: "RUN_SUBMITTED" });

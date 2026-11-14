@@ -66,6 +66,8 @@ class TransferFromTool(Tool):
         if from_addr.lower() == account.lower():
             raise self.error("bad_arguments", "from address cannot be the connected account; use send instead")
         to_addr = resolve_account_or_address(self, args["to"], ctx, "to")
+        if from_addr.lower() == to_addr.lower():
+            raise self.error("bad_arguments", "from address cannot equal to address")
         raw = base_amount(self, args["amount"], token, ctx)
         if raw >= 2**255:
             raise self.error("unlimited_rejected", "transferfrom amount must be below 2**255")
@@ -75,8 +77,9 @@ class TransferFromTool(Tool):
             have_human = format_amount(ctx.tokens.from_base_units(have, token))
             raise self.error(
                 "insufficient_allowance",
-                f"allowance {have_human} {token.symbol} from {from_addr} to {account} is below {human}",
+                "insufficient ERC-20 allowance for transfer",
                 allowance=have_human,
+                required=human,
             )
         data = (
             SELECTORS["transferFrom(address,address,uint256)"]

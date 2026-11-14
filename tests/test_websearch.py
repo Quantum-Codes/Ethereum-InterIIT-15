@@ -884,3 +884,115 @@ def test_amount_grouping_rule_does_not_reject_plain_lists():
             validate_answer(cand, "amount", "Total due: 1 500 USDC")
         assert exc.value.code == "not_in_page"
     assert validate_answer("1500", "amount", "Paid 1500 2024-01-01") == Decimal("1500")
+
+
+def test_fix3a_clean_untrusted_text_and_extended_tags():
+    from access_layer.webfetch.validate import clean_untrusted_text, strip_tags
+
+    raw_tags = (
+        "<DOC_1>a</ doc_12><paste_3>b</PASTE_4>"
+        "<Registry>c</ registry>< CHOICE >d</choice><option_2>e</ OPTION_9>"
+        "<doc<paste_1>_5>f</doc_5>"
+    )
+    cleaned_tags = strip_tags(raw_tags)
+    assert cleaned_tags == "abcdef"
+
+    # clean_untrusted_text strips Unicode Cf and Cc (other than \t\n\r) before tag stripping.
+    invisible = "Pay\u200b\u200e\u202e\ufeff\x00\x07 10\t\n\r <DOC_1>USDC</doc_1>"
+    assert clean_untrusted_text(invisible) == "Pay 10\t\n\r USDC"
+
+    # text answer validation uses clean_untrusted_text before truncation
+    out = validate_answer("Hi\u200b<option_1> bob\u202e", "text", "ignored")
+    assert out == "Hi bob"
+
+
+def test_fix3a_amounts_unicode_minus_grouped_and_sum_multiplicity():
+    # Reject Unicode minus, dashes, and spaces/currency between minus and digits
+    for bad_page in (
+        "Refund \u221250 USDC",
+        "Refund \u201350 USDC",
+        "Refund - 50 USDC",
+        "Refund $ -50 USDC",
+        "Refund -\u00a050 USDC",
+    ):
+        with pytest.raises(ModuleError) as exc:
+            validate_answer("50", "amount", bad_page)
+        assert exc.value.code == "not_in_page"
+
+    # Positive occurrence later in the same text succeeds while negative occurrence is skipped
+    assert validate_answer("50", "amount", "Adjustment -50 USDC; due 50 USDC") == Decimal("50")
+
+    # Comma-grouped numbers accepted cleanly, while partial ungrouped numbers inside them fail
+    assert validate_answer("1,250.50", "amount", "Total 1,250.50 USDC") == Decimal("1250.50")
+    assert validate_answer("1,000", "amount", "Total 1,000 USDC") == Decimal("1000")
+    for partial in ("250", "250.50", "1"):
+        with pytest.raises(ModuleError) as exc_p:
+            validate_answer(partial, "amount", "Total 1,250.50 USDC")
+        assert exc_p.value.code == "not_in_page"
+
+    # amount_sum accepts comma-grouped numbers and counts multiplicity by Decimal value
+    res_grouped = validate_answer("1,000\n250.50", "amount_sum", "A: 1,000 USDC; B: 250.50 USDC")
+    assert res_grouped["total"] == Decimal("1250.50")
+    assert res_grouped["items"] == [Decimal("1000"), Decimal("250.50")]
+
+    with pytest.raises(ModuleError) as exc_mult:
+        validate_answer("50\n50.0\n50.00", "amount_sum", "First 50, second 50.0")
+    assert exc_mult.value.code == "not_in_page"
+
+    res_mult = validate_answer("50\n50.0\n50.00", "amount_sum", "50 and 50.0 and 50.00")
+    assert res_mult["total"] == Decimal("150.00")
+    assert res_mult["items"] == [Decimal("50"), Decimal("50.0"), Decimal("50.00")]
+
+
+def test_fix3a_validation_errors_never_echo_candidate_or_page():
+    secret_page = "SECRET_WEB_BODY 42 USDC"
+    bad_cand = "BAD_SECRET_CANDIDATE"
+    for qtype in ("address", "amount", "amount_sum", "yes_no", "currency"):
+        with pytest.raises(ModuleError) as exc:
+            validate_answer(bad_cand, qtype, secret_page)
+        assert secret_page not in exc.value.message
+        assert bad_cand not in exc.value.message
+        assert secret_page not in str(exc.value.details)
+        assert bad_cand not in str(exc.value.details)
+
+    # websearch tool wraps validate_answer errors (not_in_page / bad_answer / not_found) and checks raw_answer type
+    t = TOOLS.get("websearch")
+    ctx_bad_amt = ToolContext(
+        fetch_url=lambda u: secret_page,
+        extract=lambda txt, qt, desc: bad_cand,
+    )
+    with pytest.raises(ModuleError) as exc_ws:
+        t.run({"source": "https://example.com/inv", "type": "amount"}, ctx_bad_amt)
+    assert exc_ws.value.module == "tool.websearch"
+    assert exc_ws.value.code == "not_in_page"
+    assert exc_ws.value.details == {"type": "amount", "reason": "not_in_page"}
+    assert bad_cand not in exc_ws.value.message
+    assert secret_page not in exc_ws.value.message
+
+    with pytest.raises(ModuleError) as exc_ws_yn:
+        t.run({"source": "https://example.com/inv", "type": "yes_no"}, ctx_bad_amt)
+    assert exc_ws_yn.value.module == "tool.websearch"
+    assert exc_ws_yn.value.code == "bad_answer"
+    assert exc_ws_yn.value.details == {"type": "yes_no", "reason": "bad_answer"}
+    assert bad_cand not in exc_ws_yn.value.message
+    assert secret_page not in exc_ws_yn.value.message
+
+    ctx_nf = ToolContext(
+        fetch_url=lambda u: secret_page,
+        extract=lambda txt, qt, desc: "not_found",
+    )
+    with pytest.raises(ModuleError) as exc_nf:
+        t.run({"source": "https://example.com/inv", "type": "amount"}, ctx_nf)
+    assert exc_nf.value.module == "tool.websearch"
+    assert exc_nf.value.code == "not_in_page"
+    assert exc_nf.value.details == {"type": "amount", "reason": "not_found"}
+    assert secret_page not in exc_nf.value.message
+
+    ctx_non_str = ToolContext(
+        fetch_url=lambda u: "ok",
+        extract=lambda txt, qt, desc: 123,  # type: ignore[return-value]
+    )
+    with pytest.raises(ModuleError) as exc_ns:
+        t.run({"source": "https://example.com/inv", "type": "amount"}, ctx_non_str)
+    assert exc_ns.value.module == "tool.websearch" and exc_ns.value.code == "bad_backend_result"
+

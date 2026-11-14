@@ -3,8 +3,10 @@ import {
   MAX_ATTACHMENTS,
   MAX_DOC_BYTES,
   MAX_PASTE_CHARS,
+  MAX_PROMPT_CHARS,
   buildWirePrompt,
   getActivePasteTokens,
+  getWireTextLength,
 } from "../state";
 import type { DocAttachment, PasteAttachment, WireAttachment } from "../types";
 
@@ -86,6 +88,7 @@ export function ComposerPanel({
 
   const { activePastes, occurrenceCount } = getActivePasteTokens(text, pastes);
   const totalAttachments = occurrenceCount + docs.length;
+  const wireCharCount = getWireTextLength(text, pastes);
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     e.preventDefault();
@@ -93,7 +96,11 @@ export function ComposerPanel({
 
     const pasted = e.clipboardData.getData("text/plain");
     if (!pasted) {
-      onError("Only plain text pastes can be attached.");
+      onError("Empty or non-text pastes cannot be attached.");
+      return;
+    }
+    if (!pasted.trim()) {
+      onError("Empty or whitespace-only pastes cannot be attached.");
       return;
     }
     if (pasted.length > MAX_PASTE_CHARS) {
@@ -170,6 +177,12 @@ export function ComposerPanel({
       onError("Describe what you want to do before running.");
       return;
     }
+    if (wireText.length > MAX_PROMPT_CHARS) {
+      onError(
+        `Request text exceeds the ${MAX_PROMPT_CHARS.toLocaleString()}-character limit.`
+      );
+      return;
+    }
     if (attachments.length > MAX_ATTACHMENTS) {
       onError(`At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`);
       return;
@@ -181,9 +194,18 @@ export function ComposerPanel({
     <section className="card composer-card" aria-labelledby="composer-heading">
       <div className="section-header">
         <h2 id="composer-heading">Request</h2>
-        <span className="muted-text">
-          Attachments: {totalAttachments} / {MAX_ATTACHMENTS}
-        </span>
+        <div className="composer-meta">
+          <span
+            className={
+              wireCharCount > MAX_PROMPT_CHARS ? "inline-count-over" : "muted-text"
+            }
+          >
+            {wireCharCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
+          </span>
+          <span className="muted-text">
+            Attachments: {totalAttachments} / {MAX_ATTACHMENTS}
+          </span>
+        </div>
       </div>
 
       <label htmlFor="prompt-input" className="field-label">

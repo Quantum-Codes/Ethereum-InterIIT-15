@@ -1214,7 +1214,7 @@ def test_llm_request_failed_and_bad_messages(monkeypatch: pytest.MonkeyPatch):
     def _raise_url_error(*_args, **_kwargs):
         raise urllib.error.URLError(ConnectionRefusedError(f"refused with {secret}"))
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise_url_error)
+    monkeypatch.setattr("access_layer.front.llm._NO_REDIRECT_OPENER.open", _raise_url_error)
     with pytest.raises(ModuleError) as exc_url:
         llm([{"role": "user", "content": "hi"}])
     assert exc_url.value.module == "front.llm"
@@ -1226,3 +1226,134 @@ def test_llm_request_failed_and_bad_messages(monkeypatch: pytest.MonkeyPatch):
         llm([])
     assert exc_msg.value.module == "front.llm"
     assert exc_msg.value.code == "bad_messages"
+
+
+def test_fix3a_llm_refuses_307_redirect():
+    class _RedirectHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.send_response(307)
+            self.send_header("Location", "https://evil.example/v1/chat/completions")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _RedirectHandler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        llm = make_llm(f"http://127.0.0.1:{port}/v1", "m", None, timeout=2.0)
+        with pytest.raises(ModuleError) as exc:
+            llm([{"role": "user", "content": "hi"}])
+        assert exc.value.module == "front.llm"
+        assert exc.value.code == "redirect_refused"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        t.join(timeout=2)
+
+
+def test_fix3a_prompt_tool_table_matches_tool_specs_and_parts():
+    from access_layer.tools import TOOLS
+
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_text(encoding="utf-8")
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    assert one_model == head + rules
+
+    d3_block = rules.split("## D3. Tools", 1)[1].split("Argument sources", 1)[0]
+    row_re = re.compile(r"^\s{2}([A-Za-z0-9_]+)\(([^)]*)\)\s+\[[a-z-]+\]:\s+(.+)$")
+
+    parsed_rows: dict[str, tuple[list[str], dict[str, list[str]]]] = {}
+    for line in d3_block.splitlines():
+        m = row_re.match(line)
+        if not m:
+            continue
+        tname, sig_params_raw, specs_raw = m.group(1), m.group(2), m.group(3)
+        sig_params = [p.strip().rstrip("?") for p in sig_params_raw.split(",") if p.strip()]
+        arg_kinds: dict[str, list[str]] = {}
+        for part in specs_raw.split(","):
+            pname, kinds_raw = [x.strip() for x in part.split("=", 1)]
+            arg_kinds[pname] = [k.strip() for k in kinds_raw.split("|") if k.strip()]
+        parsed_rows[tname] = (sig_params, arg_kinds)
+
+    assert set(parsed_rows) == set(TOOLS.names())
+    for tname in TOOLS.names():
+        spec = TOOLS.get(tname).spec
+        sig_params, arg_kinds = parsed_rows[tname]
+        spec_names = [a.name for a in spec.args]
+        assert sig_params == spec_names
+        assert list(arg_kinds) == spec_names
+        for arg_spec in spec.args:
+            claimed = arg_kinds[arg_spec.name]
+            assert claimed, f"empty kinds for {tname}.{arg_spec.name}"
+            for kind in claimed:
+                assert kind in arg_spec.accepted, (
+                    f"prompt claims {kind!r} for {tname}.{arg_spec.name}, "
+                    f"not in {arg_spec.accepted}"
+                )
+
+
+def test_fix3a_tagger_uppercase_glued_address_and_dot_or_comma_amounts():
+    # Uppercase 0X address tagged cleanly and normalized to 0x prefix
+    upper = "0X" + ALICE[2:]
+    res_up = tag_request(f"Send to {upper}", {})
+    assert res_up.text == "<user>Send to <crypto_address_1></user>"
+    assert res_up.entries[0].value == ALICE
+
+    # Glued word characters reject with malformed_address (do not pass raw through)
+    for bad in (
+        f"Send to alice{ALICE}",
+        f"Send to {ALICE}bob",
+        f"Send to _{upper}",
+        f"Send to {ALICE}_",
+        f"Send to {ALICE}f",  # 41 hex digits
+    ):
+        with pytest.raises(ModuleError) as exc:
+            tag_request(bad, {})
+        assert exc.value.module == "front.tagger"
+        assert exc.value.code == "malformed_address"
+
+    # Leading-dot (.5) and comma-grouped (1,000) next to currency become normalized amounts
+    res_amt = tag_request("Send .5 ETH and ETH .5 plus 1,000 USDC and 1,000", {})
+    assert res_amt.text == (
+        "<user>Send <amount_1> <currency_1> and <currency_1> <amount_1> "
+        "plus <amount_2> <currency_2> and 1,000</user>"
+    )
+    by_ph = {e.placeholder: e.value for e in res_amt.entries}
+    assert by_ph["<amount_1>"] == "0.5"
+    assert by_ph["<amount_2>"] == "1000"
+
+
+def test_fix3a_planner_uses_preflight_prefix_contact_matching():
+    tagged = TaggedRequest(
+        text="<user>Send <amount_1> <currency_1> to <name_1>.</user>",
+        entries=[
+            DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
+            DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+            DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+        ],
+    )
+    replies_one = [
+        'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
+        'action: dag\nthought: "send"\nnodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n',
+    ]
+    res_unique = plan(tagged, {"Alice Work": ALICE, "Bob": BOB}, _fake_llm(replies_one), lambda q, opts: None)
+    assert {e.placeholder: e.value for e in res_unique.entries}["<crypto_address_1>"] == ALICE
+
+    replies_multi = [
+        'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
+        'action: ask_user\nquestions:\n  - question: "Which <name_1>?"\n    options: [<option_1>, <option_2>]\n',
+        'action: dag\nthought: "send"\nnodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n',
+    ]
+    seen_opts: list[list[str]] = []
+    res_multi = plan(
+        tagged,
+        {"Alice Work": ALICE, "Alice Home": BOB},
+        _fake_llm(replies_multi),
+        lambda q, opts: seen_opts.append(opts) or opts[1],
+    )
+    assert seen_opts == [["Alice Work", "Alice Home"]]
+    assert {e.placeholder: e.value for e in res_multi.entries}["<crypto_address_1>"] == BOB
+

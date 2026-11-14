@@ -31,7 +31,7 @@ import re
 from typing import Any
 
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
-from ..webfetch.validate import strip_tags, validate_answer
+from ..webfetch.validate import clean_untrusted_text, validate_answer
 from .base import TOOLS, Tool
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
@@ -88,7 +88,7 @@ class DocSearchTool(Tool):
         if not isinstance(raw_text, str) or not raw_text.strip():
             raise self.error("empty_attachment", "attachment is empty", source=source)
 
-        cleaned = strip_tags(raw_text)
+        cleaned = clean_untrusted_text(raw_text)
         extract = self.require(ctx.extract, "extract callback")
         raw_answer = extract(cleaned, qtype, desc)
         if not isinstance(raw_answer, str):

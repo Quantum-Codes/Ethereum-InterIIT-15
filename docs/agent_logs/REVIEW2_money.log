@@ -1,0 +1,27 @@
+### Review Output
+
+- **File written:** [ROUND2_money_path.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/review/ROUND2_money_path.md)
+
+### Findings Count by Severity
+
+| Severity | Count |
+| :--- | ---: |
+| **Blocker** | 2 |
+| **High** | 5 |
+| **Medium** | 3 |
+| **Low** | 1 |
+| **Total** | **11** |
+
+### Three Most Important Findings
+
+1. **Routing `doc_search`, `websearch`, `allowance`, or `get_permit2_allowance` outputs through `math` erases output sub-kinds and `meta["items"]`, bypassing `ArgSpec.accepted` on all signing tools and dropping the `"Sum of:"` approval line (`blocker`)**
+   - **Where:** [static_checks.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/static_checks.py#L214-L225), [math.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/math.py#L100-L130), [trust.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/trust.py#L91-L106), [summaries.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py#L50-L56)
+   - **Impact:** `MathTool` accepts `output:doc_search:amount`, `output:doc_search:amount_sum`, `output:websearch:amount`, `output:allowance`, and `output:get_permit2_allowance`, allows unary identity `math(<output_1>)`, and produces `output:math`, which every signing tool's `amount` slot accepts (`transferfrom`, `approve_permit2`, `sign_permit2_permit`, `send`, `swap`, `approve`, `permit`). At the same time, `from_tool_result` overwrites `Value.meta` with `{"mode": "math"}`, stripping `meta["items"]` so the `"Sum of: a + b + c"` defense against `amount_sum` invoice double-counting disappears from the approval window.
+
+2. **`_amount_pattern` and invisible-character handling allow negative amounts (`-$50`, `-\u200b500`, `-\u200e500`, `－500`) to validate as positive amounts, while rejecting all comma-grouped invoice amounts (`1,500.00 USDC`) (`high`)**
+   - **Where:** [validate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/validate.py#L28-L58), [visible_text.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/visible_text.py#L288-L290), [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py#L147-L173), [server.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py#L328-L338)
+   - **Impact:** `_amount_pattern` checks for a minus sign only immediately before the first digit, so `"Discount: -$50.00"` validates `"50.00"` as positive; `visible_text` turns `U+200B` into `" "` so `<p>-&#8203;500 USDC</p>` becomes `"- 500 USDC"` and validates `"500"` as positive; `<paste_k>` attachments skip `default_doc_text` completely and `default_doc_text` omits `U+200E`/`U+200F`/`U+061C`/`U+FF0D`; and comma-grouped invoice totals like `"1,500.00 USDC"` always fail `validate_answer`, forcing either failure or extraction of an ungrouped decoy number.
+
+3. **`websearch` leaks `0x` addresses in URL paths via `<url_k>` placeholders and leaks raw prompt-injected extractor output into `RunReport.errors` and UI status messages (`high`)**
+   - **Where:** [websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/websearch.py#L80-L126), [static_checks.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/static_checks.py#L503-L534), [validate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/validate.py#L63-L143), [tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py#L168-L173)
+   - **Impact:** `_URL_RE` claims URLs containing `0x` addresses as `<url_k>` before `_ADDR_RE` runs, `static_checks.py` does not check `DictEntry.value` of `<url_k>` for `0x` addresses, and `WebSearchTool._classify_source` only checks `parsed.query` (not `parsed.path`), allowing outbound HTTP fetches with `0x` addresses in the URL path. When `validate_answer` rejects a hostile page's injected extractor reply, `websearch.py` (unlike `doc_search.py`) does not scrub `ModuleError.message`, surfacing the raw injected string into `RunReport.errors` and browser status updates.

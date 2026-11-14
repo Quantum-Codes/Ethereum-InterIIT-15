@@ -33,7 +33,9 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
               : "Wallet signing request"}
           </span>
           <h2 id="approval-heading">
-            {request.autoApproved ? "Confirm in wallet" : "Approval required"}
+            {request.autoApproved || request.phase === "awaiting_wallet"
+              ? "Confirm in wallet"
+              : "Approval required"}
           </h2>
         </div>
 
@@ -155,7 +157,7 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
         </pre>
       ) : null}
 
-      {!request.autoApproved ? (
+      {request.phase === "awaiting_user" ? (
         <div className="approval-actions">
           <button
             id="approve"
@@ -175,8 +177,8 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
           </button>
         </div>
       ) : (
-        <p className="muted-text">
-          Waiting for confirmation in your wallet extension...
+        <p className="muted-text" role="status">
+          Waiting for your wallet
         </p>
       )}
     </section>

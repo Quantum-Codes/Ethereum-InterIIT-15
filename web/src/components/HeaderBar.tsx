@@ -48,16 +48,18 @@ export function HeaderBar({
   const bridgeLabel =
     bridgeStatus === "connected"
       ? `Connected (127.0.0.1:${port})`
-      : bridgeStatus === "connecting"
-        ? "Connecting..."
-        : bridgeStatus === "missing_token"
-          ? "Missing URL token"
-          : "Disconnected";
+      : bridgeStatus === "awaiting_wallet"
+        ? `Waiting for wallet (127.0.0.1:${port})`
+        : bridgeStatus === "connecting"
+          ? "Connecting..."
+          : bridgeStatus === "missing_token"
+            ? "Missing URL token"
+            : "Disconnected";
 
   const bridgeBadgeClass =
     bridgeStatus === "connected"
       ? "badge badge-ok"
-      : bridgeStatus === "connecting"
+      : bridgeStatus === "connecting" || bridgeStatus === "awaiting_wallet"
         ? "badge badge-info"
         : "badge badge-warn";
 

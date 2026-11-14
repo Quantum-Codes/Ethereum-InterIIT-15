@@ -273,6 +273,7 @@ def test_planner_error_sends_status_error_and_continues():
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_send_policy(),
+        llm_is_local=True,
         run_id_factory=lambda: next(ids),
     )
     session.run_forever()
@@ -485,6 +486,7 @@ def test_stop_cancels_run_and_continues():
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_send_policy(),
+        llm_is_local=True,
         run_id_factory=lambda: next(ids),
     )
     session.run_forever()
@@ -529,6 +531,7 @@ def test_wallet_change_mid_run_cancels_and_uses_prompt_snapshot():
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_send_policy(),
+        llm_is_local=True,
         run_id_factory=lambda: next(ids),
     )
     session.run_forever()
@@ -775,19 +778,10 @@ def test_session_with_real_front_interface():
         on_submit=_record_success_submit(txs),
     )
 
+    seen_calls: list[list[dict[str, str]]] = []
     replies = iter(
         [
             "action: lookup\ncalls:\n  - check_registry(<name_1>)\n",
-            (
-                "action: plan\n"
-                "thought: send ETH to resolved Alice\n"
-                "resolved:\n"
-                "  <name_1>: <crypto_address_1>\n"
-                "tasks:\n"
-                "  - id: t1\n"
-                "    tool: send\n"
-                "    task: send <amount_1> <currency_1> to <crypto_address_1>\n"
-            ),
             (
                 "action: dag\n"
                 "thought: single send\n"
@@ -801,6 +795,7 @@ def test_session_with_real_front_interface():
     )
 
     def fake_llm(messages: list[dict[str, str]]) -> str:
+        seen_calls.append(messages)
         return next(replies)
 
     session = AppSession(
@@ -816,6 +811,7 @@ def test_session_with_real_front_interface():
     session.start()
     session.run_forever()
 
+    assert len(seen_calls) == 2
     assert bridge.started and bridge.stopped
     assert bridge.statuses[-1][1] == "done"
     assert [nid for _, nid, _ in bridge.submitted] == ["n1"]
@@ -867,6 +863,7 @@ def test_pdf_attachment_fails_without_doc_text_and_succeeds_when_injected():
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_send_policy(),
+        llm_is_local=True,
         run_id_factory=lambda: "run-pdf-1",
     )
     session1.run_forever()
@@ -915,6 +912,7 @@ def test_pdf_attachment_fails_without_doc_text_and_succeeds_when_injected():
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_send_policy(),
+        llm_is_local=True,
         doc_text=pdf_extract,
         run_id_factory=lambda: "run-pdf-2",
     )
@@ -945,6 +943,7 @@ def test_marker_count_mismatch_surfaces_tagger_error():
         rpc=rpc,
         address_book={},
         policy=_send_policy(),
+        llm_is_local=True,
         run_id_factory=lambda: "run-mm",
     )
     session.run_forever()
@@ -998,6 +997,7 @@ def test_tool_context_receives_attachments_extract_fetch_url_search(monkeypatch:
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_send_policy(),
+        llm_is_local=True,
         run_id_factory=lambda: "run-ctx",
     )
     session.run_forever()
@@ -1348,6 +1348,7 @@ def test_attachment_text_never_in_status_logs_or_errors(caplog: pytest.LogCaptur
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_send_policy(),
+        llm_is_local=True,
         run_id_factory=lambda: next(ids),
     )
     session.run_forever()
@@ -1418,6 +1419,7 @@ def test_invoice_document_end_to_end_marks_summary_untrusted():
         rpc=rpc,
         address_book={},
         policy=_send_policy(),
+        llm_is_local=True,
         extractor_factory=lambda _llm: fake_extract,
         run_id_factory=lambda: "run-invoice",
     )
@@ -1453,4 +1455,254 @@ def test_fix2_default_doc_text_strips_invisible_and_control_characters():
     ).encode("utf-8")
     cleaned = default_doc_text(raw, "text/plain; charset=utf-8")
     assert cleaned == "Pay 10 USDCABC\t\n\rOK"
+
+
+def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_paste_and_custom_doc_text():
+    rpc = _make_rpc({})
+
+    # F1: omitting llm_is_local fails closed with extractor_not_local
+    bridge_default = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-def",
+                text="check \ufffc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="paste", text="10 USDC")],
+            )
+        ]
+    )
+    session_default = AppSession(
+        bridge=bridge_default,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(nodes=[], entries=tagged.entries, dag_text="", transcript=[]),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-def",
+    )
+    session_default.run_forever()
+    errs = [d for _, p, d in bridge_default.statuses if p == "error"]
+    assert len(errs) == 1 and errs[0]["code"] == "extractor_not_local"
+
+    # F6: paste and custom doc_text outputs go through invisible/bidi/control stripping
+    seen_att: list[dict[str, str]] = []
+    bridge_clean = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-clean",
+                text="use \ufffc and doc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[
+                    BridgeAttachment(kind="paste", text="Pay\u200b 10\u202e USDC\x07\t\n"),
+                    BridgeAttachment(kind="doc", mime="text/plain", data=b"raw"),
+                ],
+            )
+        ]
+    )
+
+    def cap_planner(tagged, book, llm, choose):
+        seen_att.append(dict(tagged.attachments))
+        return _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='doc_search(<paste_1>, "amount", "amt")', parents=[])],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        )
+
+    session_clean = AppSession(
+        bridge=bridge_clean,
+        tagger=tag_request,
+        planner=cap_planner,
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        llm_is_local=True,
+        doc_text=lambda data, mime: "Doc\ufeff\u200e 5\x00 USDC\r\n",
+        extractor_factory=lambda _llm: (lambda txt, qt, desc: "10"),
+        run_id_factory=lambda: "run-clean",
+    )
+    session_clean.run_forever()
+    assert bridge_clean.statuses[-1][1] == "done"
+    assert seen_att == [{"<paste_1>": "Pay 10 USDC\t\n", "<doc_1>": "Doc 5 USDC\r\n"}]
+
+
+def test_fix3a_doc_search_and_websearch_sources_and_no_leakage(caplog: pytest.LogCaptureFixture):
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    secret_doc = f"SECRET_DOC_TOKEN Pay 0.25 ETH to {ALICE} RefNote"
+    secret_paste = "SECRET_PASTE_TOKEN 42"
+
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-src",
+                text="read \ufffc and doc and web and send",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[
+                    BridgeAttachment(kind="paste", text=secret_paste),
+                    BridgeAttachment(kind="doc", mime="text/plain", data=secret_doc.encode("utf-8")),
+                ],
+            )
+        ],
+        on_submit=_record_success_submit(txs),
+    )
+
+    nodes = [
+        Node(id="n1", type="tool", call='doc_search(<doc_1>, "text", "summary")', parents=[]),
+        Node(id="n2", type="tool", call='doc_search(<paste_1>, "amount", "pasted num")', parents=[]),
+        Node(id="n3", type="tool", call='websearch("https://example.com/inv", "text")', parents=[]),
+        Node(id="n4", type="tool", call='doc_search(<doc_1>, "amount", "amt")', parents=[]),
+        Node(id="n5", type="tool", call="send(<crypto_address_1>, <output_4>, <currency_1>)", parents=["n4"]),
+    ]
+
+    def fake_extract(text: str, qtype: str, desc: str) -> str:
+        if qtype == "text" and "SECRET_DOC_TOKEN" in text:
+            return "PUBLIC_DOC_SUMMARY"
+        if qtype == "text":
+            return "PUBLIC_WEB_SUMMARY"
+        if "SECRET_PASTE_TOKEN" in text:
+            return "42"
+        return "0.25"
+
+    caplog.set_level(logging.DEBUG)
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=nodes,
+            entries=tagged.entries
+            + [
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="nodes: ...",
+            transcript=[{"role": "user", "content": tagged.text}],
+        ),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        llm_is_local=True,
+        fetch_url=lambda u: "WEB_RAW_PAGE_TEXT",
+        search=lambda q: "WEB_RAW_SEARCH",
+        extractor_factory=lambda _llm: fake_extract,
+        run_id_factory=lambda: "run-src",
+    )
+    session.run_forever()
+
+    assert bridge.statuses[-1][1] == "done"
+    running_by_id = {d["id"]: d for _, p, d in bridge.statuses if p == "running" and "id" in d}
+    assert running_by_id["n1"]["output"] == "PUBLIC_DOC_SUMMARY" and running_by_id["n1"]["source"] == "document"
+    assert running_by_id["n2"]["output"] == "42" and running_by_id["n2"]["source"] == "pasted text"
+    assert running_by_id["n3"]["output"] == "PUBLIC_WEB_SUMMARY" and running_by_id["n3"]["source"] == "web"
+    assert "source" not in running_by_id["n5"]
+
+    done_rows = {r["id"]: r for r in bridge.statuses[-1][2]["rows"]}
+    assert done_rows["n1"]["source"] == "document"
+    assert done_rows["n2"]["source"] == "pasted text"
+    assert done_rows["n3"]["source"] == "web"
+    assert "source" not in done_rows["n5"]
+
+    all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    wire = json.dumps(bridge.statuses) + json.dumps(bridge.questions)
+    assert secret_doc not in all_logs and secret_paste not in all_logs
+    assert secret_doc not in wire and secret_paste not in wire
+
+
+def test_fix3a_insufficient_balance_and_allowance_omit_details_on_wire(caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.WARNING)
+
+    def _low_bal_rpc(method: str, params: list[Any]) -> Any:
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_getBalance":
+            return hex(100)  # 100 wei < 0.5 ETH
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-bal", text="send 0.5 ETH to Alice", account=ACCOUNT, chain_id=31337)]
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])],
+            entries=tagged.entries + [DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"})],
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda msgs: "",
+        rpc=FakeRpc(_low_bal_rpc),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-bal",
+    )
+    session.run_forever()
+
+    err_frames = [d for _, p, d in bridge.statuses if p == "error"]
+    assert len(err_frames) == 1
+    assert err_frames[0]["code"] == "insufficient_balance"
+    assert "details" not in err_frames[0]
+    assert "ETH" not in err_frames[0]["message"] and "0.5" not in err_frames[0]["message"]
+    assert any("insufficient_balance" in rec.getMessage() and "details=" in rec.getMessage() for rec in caplog.records)
+
+    caplog.clear()
+
+    def _zero_allow_rpc(method: str, params: list[Any]) -> Any:
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_getBalance":
+            return hex(10 * 10**18)
+        if method == "eth_call":
+            return "0x" + "00" * 32
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    bridge2 = _FakeAppBridge(
+        [BridgePrompt(id="p-allow", text=f"pull 50 USDC from {ALICE} to me", account=ACCOUNT, chain_id=31337)]
+    )
+    policy2 = PolicyConfig(
+        caps={"ETH": TokenCap(per_request="5.0", per_recipient="5.0"), "USDC": TokenCap(per_request="100", per_recipient="100")},
+        auto_approve_limit={},
+    )
+    session2 = AppSession(
+        bridge=bridge2,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[
+                Node(
+                    id="n1",
+                    type="tool",
+                    call="transferfrom(<currency_1>, <crypto_address_1>, 'me', <amount_1>)",
+                    parents=[],
+                )
+            ],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda msgs: "",
+        rpc=FakeRpc(_zero_allow_rpc),
+        address_book={"Alice": ALICE},
+        policy=policy2,
+        run_id_factory=lambda: "run-allow",
+    )
+    session2.run_forever()
+
+    err_frames2 = [d for _, p, d in bridge2.statuses if p == "error"]
+    assert len(err_frames2) == 1
+    assert err_frames2[0]["code"] == "insufficient_allowance"
+    assert "details" not in err_frames2[0]
+    assert "50" not in err_frames2[0]["message"] and "USDC" not in err_frames2[0]["message"]
+    assert any(
+        "insufficient_allowance" in rec.getMessage()
+        and "details=" in rec.getMessage()
+        and "50" in rec.getMessage()
+        for rec in caplog.records
+    )
+
 

@@ -16,7 +16,7 @@ Failure codes:
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from ..core import ModuleError, ToolContext
 from ..policy import Value, from_dict_entry, from_tool_result
@@ -47,14 +47,24 @@ def _normalized_book(address_book: dict[str, str]) -> list[tuple[str, str, str]]
     return entries
 
 
+def match_contact_prefix(
+    query_name: str,
+    book_entries: Iterable[tuple[str, str, str]],
+) -> list[tuple[str, str]]:
+    """Return all `(label, address)` entries whose normalized label starts with `query_name`."""
+    q = query_name.strip().lower()
+    if not q:
+        return []
+    return [(label, addr) for low, label, addr in book_entries if low.startswith(q)]
+
+
 def _pick_contact(
     query_name: str,
     book_entries: list[tuple[str, str, str]],
     choose: Optional[Callable[[str, list[tuple[str, str]]], Optional[str]]],
     node_id: str,
 ) -> str:
-    q = query_name.strip().lower()
-    candidates = [(label, addr) for low, label, addr in book_entries if low.startswith(q)]
+    candidates = match_contact_prefix(query_name, book_entries)
     if len(candidates) == 1:
         return candidates[0][0]
     if choose is None:

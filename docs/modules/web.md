@@ -11,12 +11,12 @@
 - `web/src/vite-env.d.ts`: Module declaration for CSS imports.
 - `web/src/main.tsx`: React `createRoot` entry point importing `styles.css` and rendering `<App />` in `StrictMode`.
 - `web/src/types.ts`: TypeScript interfaces for `AppState`, `AppAction`, attachments, DAG steps, approval summaries, questions, and results.
-- `web/src/state.ts`: Pure `createInitialState`, `reducer`, readiness/next-step selectors, paste/attachment helpers (`buildWirePrompt`, `getActivePasteTokens`), fixed tool-kind mapping (`getStepKind`), node ID sorting (`compareNodeIds`), provenance badge detector (`getLineProvenanceBadges`), and plain-language error explanations (`explainRunError`).
-- `web/src/bridge.ts`: WebSocket and `@wagmi/core` side-effects controller (`createBridgeController`), handling URL parameter parsing + token stripping, EIP-6963 discovery, `watchAccount`/`watchChainId`, `hello`/`prompt`/`stop`/`answer`/`result`/`pong` sending, `status`/`question`/`request`/`cancel`/`ping` handling, chain ID verification, and wallet hand-off.
-- `web/src/App.tsx`: Top-level presentational assembly wiring `useReducer` to `createBridgeController` and rendering sections top to bottom.
+- `web/src/state.ts`: Pure `createInitialState`, `reducer`, readiness/next-step selectors, paste/attachment helpers (`buildWirePrompt`, `getActivePasteTokens`, `getWireTextLength`), fixed tool-kind mapping (`getStepKind`), node ID sorting (`compareNodeIds`), provenance badge detectors (`getLineProvenanceBadges`, `formatOutputSourceBadge`), and plain-language error explanations (`explainRunError`).
+- `web/src/bridge.ts`: WebSocket and `@wagmi/core` side-effects controller (`createBridgeController`), handling URL parameter parsing + token stripping, EIP-6963 discovery, `watchAccount`/`watchChainId` (including `hello` with `address: null` on wallet disconnect), `hello`/`prompt`/`stop`/`answer`/`result`/`pong` sending, `status`/`question`/`request`/`cancel`/`ping` handling, chain ID verification, and wallet hand-off.
+- `web/src/App.tsx`: Top-level presentational assembly wiring `useReducer` to `createBridgeController` and rendering sections top to bottom (including dismissible notices for rejected prompts or stray errors).
 - `web/src/components/HeaderBar.tsx`: Bridge status, shortened click-to-copy account address, chain ID, next-step guidance banner, and EIP-6963 wallet connect buttons.
-- `web/src/components/ComposerPanel.tsx`: Prompt textarea with paste interception (`[[paste N]]`), multi-file attach input (`.txt,.md,.csv,.pdf`, <= 2 MB, <= 5 total attachments), attachment chips, Run/Stop buttons, and disabled-reason banner.
-- `web/src/components/ApprovalCard.tsx`: Prominent approval card displaying `display.summary` (`title`, `lines` with `[UNTRUSTED]`/source colour and text badges, `authorises`, `sources`), `"Auto-approved by session policy"` badge (hiding Approve/Deny buttons when `auto_approved === true`), `"No summary supplied"` fallback, `"Show raw request"` toggle, and Approve/Deny actions.
+- `web/src/components/ComposerPanel.tsx`: Prompt textarea with paste interception (`[[paste N]]`), multi-file attach input (`.txt,.md,.csv,.pdf`, <= 2 MB, <= 5 total attachments, <= 4,000-character wire prompt, empty/whitespace-only paste and empty file rejection), attachment chips, Run/Stop buttons, and disabled-reason banner.
+- `web/src/components/ApprovalCard.tsx`: Prominent approval card displaying `display.summary` (`title`, `lines` with `[UNTRUSTED]`/source colour and text badges, `authorises`, `sources`), `"Auto-approved by session policy"` badge, `"No summary supplied"` fallback, `"Show raw request"` toggle, Approve/Deny actions while `phase === "awaiting_user"`, and `"Waiting for your wallet"` while `phase === "awaiting_wallet"` until the wallet promise settles.
 - `web/src/components/QuestionCard.tsx`: Button-only choice prompt for planner/preflight/`ask_user` questions.
 - `web/src/components/RunTimeline.tsx`: Phase stepper (`tagging`, `planning`, `checking`, `running`, `done`, `error`), planner model (`local`/`cloud`) & complexity badges, and `detail.manifest` list.
 - `web/src/components/PlanView.tsx`: View-only step list in numeric `id` order showing `call`, parents (`"after n1, n2"`), kind (`read`/`compute`/`condition`/`sign`/`tool`), live status (`waiting`/`running`/`done`/`skipped`/`failed`), output/error text, and an optional plain-SVG DAG diagram toggle.
@@ -42,7 +42,7 @@ Top-to-bottom single-page layout:
   connection: {
     tokenPresent: boolean,
     port: string,
-    bridgeStatus: "missing_token" | "disconnected" | "connecting" | "connected",
+    bridgeStatus: "missing_token" | "disconnected" | "connecting" | "awaiting_wallet" | "connected",
     statusMessage: string,
   },
   wallet: {
@@ -70,8 +70,8 @@ Top-to-bottom single-page layout:
     plannerModel: string | null,
     complexity: number | null,
     plannedNodes: Array<{ id: string, type: string, call: string, parents: string[] }>,
-    nodeStatuses: Record<string, { id: string, status: string, output?: string, error?: string }>,
-    doneRows: Array<{ id: string, tool: string, status: string, autoApproved: boolean, output?: string, error?: string, txHash?: string }>,
+    nodeStatuses: Record<string, { id: string, status: string, output?: string, source?: string, error?: string }>,
+    doneRows: Array<{ id: string, tool: string, status: string, autoApproved: boolean, output?: string, source?: string, error?: string, txHash?: string }>,
     error: { module: string, code: string, message: string } | null,
     stopRequested: boolean,
   },
@@ -79,22 +79,24 @@ Top-to-bottom single-page layout:
     question: { id: string, text: string, options: string[] } | null,
     request: PendingRequestState | null,
   },
+  notice: { module: string, code: string, message: string } | null,
   logs: string[],
 }
 ```
 
 ### Actions (`AppAction`)
 - `INIT_CONNECTION`: Sets initial `tokenPresent`, `port`, and `statusMessage` after reading URL params once.
-- `SET_BRIDGE_STATUS`: Updates `bridgeStatus` and `statusMessage`; clears `run.active`, `run.runId`, and pending cards on disconnect.
+- `SET_BRIDGE_STATUS`: Updates `bridgeStatus` and `statusMessage`; clears `run.active`, `run.runId`, `pending.question`, and unhanded `pending.request` on disconnect while preserving a `request` already in `"awaiting_wallet"` phase.
 - `SET_CONNECTORS`: Updates discovered EIP-6963 wallet connectors.
 - `SET_WALLET` / `SET_WALLET_ERROR`: Updates connected `address`, `chainId`, `walletName`, `activeConnectorId`, or connection error.
-- `SET_COMPOSER_TEXT` / `INSERT_PASTE` / `REMOVE_PASTE` / `ADD_DOC` / `REMOVE_DOC` / `SET_COMPOSER_ERROR`: Manages prompt text, in-memory paste tokens (`[[paste N]]`), local document attachments, and inline validation errors.
-- `RUN_SUBMITTED`: Clears previous run outputs and sets `run.active = true`, `phase = "submitting"`.
+- `SET_COMPOSER_TEXT` / `INSERT_PASTE` / `REMOVE_PASTE` / `ADD_DOC` / `REMOVE_DOC` / `SET_COMPOSER_ERROR`: Manages prompt text, in-memory paste tokens (`[[paste N]]`), local document attachments (enforcing the 5-attachment cap atomically in the reducer), and inline validation errors.
+- `RUN_SUBMITTED`: Clears previous run outputs and notices and sets `run.active = true`, `phase = "submitting"`.
 - `STOP_REQUESTED`: Marks `stopRequested = true` after sending `stop`.
-- `STATUS_RECEIVED`: Applies `status` updates (`tagging` manifest, `planning` nodes/model/complexity, `running` node progress, `done` rows, `error` module/code/message).
+- `STATUS_RECEIVED`: Applies `status` updates (`tagging` manifest, `planning` nodes/model/complexity, `running` node progress with optional `source`, `done` rows with optional `source`, `error` module/code/message for the active run while preserving any `"awaiting_wallet"` request).
 - `QUESTION_RECEIVED` / `QUESTION_CLEARED`: Shows or hides the active button-only question card.
-- `REQUEST_RECEIVED` / `REQUEST_HANDED_TO_WALLET` / `REQUEST_CLEARED`: Shows or hides the active signing approval card.
-- `RESET_RUN`: Clears `composer` and `run` state while preserving wallet and bridge connections.
+- `REQUEST_RECEIVED` / `REQUEST_HANDED_TO_WALLET` / `REQUEST_CLEARED`: Shows, transitions to `"awaiting_wallet"`, or hides the active signing approval card.
+- `NOTICE_RECEIVED` / `DISMISS_NOTICE`: Displays or dismisses a notice for a rejected prompt (`run === ""`, exiting `"submitting"` if no run has started) or stray run error without clobbering an active run or pending request.
+- `RESET_RUN`: Clears `composer`, `run`, and `notice` state while preserving wallet, bridge connections, and any in-flight `"awaiting_wallet"` request.
 - `LOG`: Prepends a timestamped plain-text line to `logs` (capped at 200 entries).
 
 ## 5. Security Invariants

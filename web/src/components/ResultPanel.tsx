@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { explainRunError } from "../state";
+import { explainRunError, formatOutputSourceBadge } from "../state";
 import type { DoneRow, RunError, RunPhase } from "../types";
 
 export interface ResultPanelProps {
@@ -78,6 +78,7 @@ export function ResultPanel({
             <tbody id="run-table-body">
               {doneRows.map((row) => {
                 const hashKey = `${row.id}-${row.txHash ?? ""}`;
+                const sourceBadge = formatOutputSourceBadge(row.source);
                 return (
                   <tr key={row.id}>
                     <td><code>{row.id}</code></td>
@@ -93,7 +94,18 @@ export function ResultPanel({
                         <span className="row-error">error: {row.error}</span>
                       ) : (
                         <div className="row-output-cell">
-                          {row.output !== undefined ? <span>{row.output}</span> : null}
+                          {row.output !== undefined ? (
+                            sourceBadge ? (
+                              <div className="sourced-output-block">
+                                <div className="sourced-output-header">
+                                  <span className="provenance-badge">{sourceBadge}</span>
+                                </div>
+                                <p className="sourced-output-text">{row.output}</p>
+                              </div>
+                            ) : (
+                              <span>{row.output}</span>
+                            )
+                          ) : null}
                           {row.txHash ? (
                             <div className="tx-hash-row">
                               <code className="tx-hash">{row.txHash}</code>

@@ -305,3 +305,34 @@ def test_fix2_doc_search_attachment_id_regex_and_amount_sum_formatting_and_group
             )
         assert e_amt.value.module == "tool.doc_search" and e_amt.value.code == "not_in_source"
 
+
+def test_fix3a_doc_search_strips_cf_cc_supports_grouped_and_sum_multiplicity():
+    t = TOOLS.get("doc_search")
+    seen_texts: list[str] = []
+
+    def cap_extract(txt: str, qt: str, desc: str) -> str:
+        seen_texts.append(txt)
+        return "1,000" if qt == "amount" else "10\n10.0"
+
+    res = t.run(
+        {"source": "<doc_1>", "type": "amount", "description": "invoice total"},
+        _ctx(
+            attachments={"<doc_1>": "Total:\u200b 1,000\u202e USDC <DOC_1>hi</doc_1>"},
+            extract=cap_extract,
+        ),
+    )
+    assert res.value == Decimal("1000")
+    assert "\u200b" not in seen_texts[0] and "\u202e" not in seen_texts[0]
+    assert "<DOC_1>" not in seen_texts[0]
+
+    with pytest.raises(ModuleError) as e_mult:
+        t.run(
+            {"source": "<doc_1>", "type": "amount_sum", "description": "items"},
+            _ctx(
+                attachments={"<doc_1>": "Item 10 USDC total"},
+                extract=lambda txt, qt, desc: "10\n10.0",
+            ),
+        )
+    assert e_mult.value.module == "tool.doc_search" and e_mult.value.code == "not_in_source"
+
+

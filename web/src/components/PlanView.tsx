@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   extractToolName,
+  formatOutputSourceBadge,
   mergePlanSteps,
   normalizeNodeStatus,
 } from "../state";
@@ -184,6 +185,7 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
       <ul id="run-dag" className="step-list">
         {steps.map((step) => {
           const status = normalizeNodeStatus(step.progress?.status);
+          const sourceBadge = formatOutputSourceBadge(step.progress?.source);
           const parentsText =
             step.parents.length > 0
               ? `after ${step.parents.join(", ")}`
@@ -211,7 +213,16 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
               {step.progress?.error ? (
                 <p className="plan-step-error">Error: {step.progress.error}</p>
               ) : step.progress?.output !== undefined && step.progress.output !== "" ? (
-                <p className="plan-step-output">Output: {step.progress.output}</p>
+                sourceBadge ? (
+                  <div className="sourced-output-block">
+                    <div className="sourced-output-header">
+                      <span className="provenance-badge">{sourceBadge}</span>
+                    </div>
+                    <p className="sourced-output-text">{step.progress.output}</p>
+                  </div>
+                ) : (
+                  <p className="plan-step-output">Output: {step.progress.output}</p>
+                )
               ) : null}
             </li>
           );
