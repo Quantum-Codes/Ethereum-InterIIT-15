@@ -1,0 +1,52 @@
+Implemented **APP2** ([`docs/specs/APP2_attachments_app.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/APP2_attachments_app.md)) across the owned `bridge`, `app`, `runner`, test, settings, and documentation files without running shell commands (`COMMON.md` Rule 8).
+
+### Files Changed
+- **Bridge**:
+  - [`src/access_layer/bridge/server.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py): Added `BridgeAttachment` (`repr=False` on `text` and `data`), `BridgePrompt.attachments`, `MAX_ATTACHMENTS` (`5`), `MAX_PASTE_CHARS` (`200_000`), `MAX_DOC_BYTES` (`2 * 1024 * 1024`), and `MAX_PROMPT_MESSAGE_BYTES` (`14_046_556`). Raised `serve(..., max_size=MAX_PROMPT_MESSAGE_BYTES)` while enforcing `MAX_MESSAGE_BYTES` (`64 KiB`) on all non-`prompt` messages inside `_on_message`, and validated `prompt` schema and attachments (`bad_prompt`, `too_many_attachments`, `attachment_too_large`) with strict base64 decoding and no attachment content in error payloads.
+  - [`src/access_layer/bridge/__init__.py`](file:///D:/Code/0 InterIIT Ethereum/code/src/access_layer/bridge/__init__.py): Exported `BridgeAttachment` and the message/attachment limit constants.
+- **App**:
+  - [`src/access_layer/app/session.py`](file:///D:/Code/0 InterIIT Ethereum/code/src/access_layer/app/session.py): Added `default_doc_text` (`text/plain`, `text/markdown`, `text/csv` strict UTF-8 -> `bad_attachment_encoding`, `application/pdf` -> `pdf_extractor_missing`, else `unsupported_attachment_type`); extended `AppSettings` and `load_settings` with optional `cloud_llm`, `cloud_threshold` (default `10`, min `1`), and `allow_remote_extractor` (default `False`) while preserving existing configs and redacting both API keys; updated `AppSession` (`doc_text`, `extractor_factory`, `fetch_url`, `search`, `cloud_llm`, `cloud_threshold`, `allow_remote_extractor`, `llm_is_local`), constructed `front.Attachment(kind=..., text=...)` with keyword args, emitted `tagging` `{"manifest": ...}` and `planning` `{"nodes": ..., "model": ..., "complexity": ...}`, passed `attachments=set(tagged.attachments)` to `check_dag`, enforced the `extractor_not_local` rule for attachments and `websearch`/`doc_search` nodes, and populated `ToolContext` (`attachments`, `extract`, `fetch_url`, `search`).
+  - [`src/access_layer/app/__main__.py`](file:///D:/Code/0 InterIIT Ethereum/code/src/access_layer/app/__main__.py): Wired `cloud_llm`, `cloud_threshold`, `allow_remote_extractor`, `llm_is_local`, and both API keys into `AppSession` and error scrubbing.
+  - [`src/access_layer/app/__init__.py`](file:///D:/Code/0 InterIIT Ethereum/code/src/access_layer/app/__init__.py): Exported `default_doc_text`.
+  - [`examples/app_settings.json`](file:///D:/Code/0 InterIIT Ethereum/code/examples/app_settings.json): Switched `llm` to loopback (`http://127.0.0.1:8080/v1`, `local-model`), moved Gemini to `cloud_llm`, and added `cloud_threshold: 10` and `allow_remote_extractor: false`.
+- **Runner**:
+  - [`src/access_layer/runner/run.py`](file:///D:/Code/0 InterIIT Ethereum/code/src/access_layer/runner/run.py): Added `load_attachments_file`, optional `attachments_path` on `load_inputs`, `LoadedInputs.attachments`, and optional `attachments` and `extract` on `run_flow` forwarded to `ToolContext` (preserving existing behaviour and failing closed on `doc_search` with `missing_context` when `extract` is `None`).
+  - [`src/access_layer/runner/__main__.py`](file:///D:/Code/0 InterIIT Ethereum/code/src/access_layer/runner/__main__.py) & [`src/access_layer/runner/__init__.py`](file:///D:/Code/0 InterIIT Ethereum/code/src/access_layer/runner/__init__.py): Added `--attachments` CLI option and exported `load_attachments_file`.
+- **Docs & Surfaced**:
+  - [`docs/bridge_protocol.md`](file:///D:/Code/0 InterIIT Ethereum/code/docs/bridge_protocol.md), [`docs/modules/bridge.md`](file:///D:/Code/0 InterIIT Ethereum/code/docs/modules/bridge.md), [`docs/modules/app.md`](file:///D:/Code/0 InterIIT Ethereum/code/docs/modules/app.md), [`docs/modules/runner.md`](file:///D:/Code/0 InterIIT Ethereum/code/docs/modules/runner.md), [`README.md`](file:///D:/Code/0 InterIIT Ethereum/code/README.md) (added the "Who sees what, and what happens if it fails" table and `allow_remote_extractor` trade-off).
+  - [`docs/surfaced/APP2.md`](file:///D:/Code/0 InterIIT Ethereum/code/docs/surfaced/APP2.md): Recorded **8** surfaced entries.
+
+### Tests Added / Updated
+- **Rewritten / updated existing tests**:
+  - [`tests/test_bridge.py`](file:///D:/Code/0 InterIIT Ethereum/code/tests/test_bridge.py): Rewrote `test_web_page_csp_and_contract` (preserving `web/index.html` CSP assertions, scanning all `.ts`/`.tsx` files under `web/src` for DOM HTML sinks / `dangerouslySetInnerHTML` / `localStorage` / `sessionStorage`, and checking protocol message types and attachment kinds); added `dangerouslySetInnerHTML` case to `test_dom_html_sink_checker`.
+  - [`tests/test_app.py`](file:///D:/Code/0 InterIIT Ethereum/code/tests/test_app.py): Updated `test_prompt_statuses_in_order_and_done` (for `tagging` manifest + `planning` `model`/`complexity`) and `test_settings_key_in_file_and_missing_api_key` (for updated `examples/app_settings.json`).
+- **New tests added**:
+  - In [`tests/test_bridge.py`](file:///D:/Code/0 InterIIT Ethereum/code/tests/test_bridge.py):
+    - `test_prompt_accepts_paste_and_doc_attachments`
+    - `test_prompt_rejects_bad_attachments_and_limits`
+    - `test_non_prompt_over_64k_dropped_while_large_prompt_accepted`
+  - In [`tests/test_app.py`](file:///D:/Code/0 InterIIT Ethereum/code/tests/test_app.py):
+    - `test_default_doc_text_formats_and_errors`
+    - `test_pdf_attachment_fails_without_doc_text_and_succeeds_when_injected`
+    - `test_marker_count_mismatch_surfaces_tagger_error`
+    - `test_tool_context_receives_attachments_extract_fetch_url_search`
+    - `test_cloud_llm_and_threshold_passed_to_planner_and_status`
+    - `test_extractor_locality_rule_combinations`
+    - `test_settings_old_and_new_cloud_keys`
+    - `test_attachment_text_never_in_status_logs_or_errors`
+    - `test_invoice_document_end_to_end_marks_summary_untrusted`
+  - In [`tests/test_runner.py`](file:///D:/Code/0 InterIIT Ethereum/code/tests/test_runner.py):
+    - `test_attachments_file_loaded_and_passed_to_tool_context_and_check_dag`
+    - `test_doc_search_without_extract_fails_missing_context`
+
+### Surfaced Entries
+- **8** entries in [`docs/surfaced/APP2.md`](file:///D:/Code/0 InterIIT Ethereum/code/docs/surfaced/APP2.md).
+
+### Next Steps for the Orchestrator
+1. Run the test suite (no shell commands were executed in this task per `COMMON.md` Rule 8):
+   ```powershell
+   .venv\Scripts\python.exe -m pytest -q tests/test_bridge.py tests/test_app.py tests/test_runner.py
+   .venv\Scripts\python.exe -m pytest -q
+   ```
+2. Review [`docs/surfaced/APP2.md`](file:///D:/Code/0 InterIIT Ethereum/code/docs/surfaced/APP2.md), especially entry #3 (`PolicyConfig` has no `webfetch` proxy/provider/timeout/max_bytes settings, so `AppSession` uses `webfetch.make_fetcher()` defaults and DuckDuckGo), #1 (single WebSocket `max_size=MAX_PROMPT_MESSAGE_BYTES` with post-parse 64 KiB cap for non-`prompt` messages), and #6 (what extracted `doc_search` values can appear in `[UNTRUSTED]` approval lines and timeline outputs).
+3. Exercise live integration once UI1 finishes (React page with `web/`, local LLM endpoint + `cloud_llm`, Anvil + EIP-6963 wallet, and any external PDF `doc_text` visibility filter).

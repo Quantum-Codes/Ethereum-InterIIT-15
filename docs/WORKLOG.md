@@ -193,3 +193,17 @@ These were not in the team's sheets. Each is written into the spec named.
   MetaMask (or another extension wallet) and Anvil. This is the main unverified piece of the round.
 - A preview config was added at `../.claude/launch.json` (runs `npm run dev` on 127.0.0.1:5173).
 - Table status: UI1 = DONE (build only). Running: APP2.
+
+### 14 Nov: APP2 finished and accepted
+- Full suite: **566 passed**. Page still builds. One test-side fix by the orchestrator (a test passed
+  `object()` as a model; the extractor requires a callable).
+- The app now wires `attachments`, `extract`, `fetch_url` and `search` into `ToolContext`; settings gained
+  `cloud_llm`, `cloud_threshold`, `allow_remote_extractor`; `AppSession(doc_text=...)` is the plug-in point
+  for the team's PDF visibility filter.
+- Web fetching uses `webfetch.make_fetcher()` defaults and the DuckDuckGo provider, because `PolicyConfig`
+  has no web settings (`docs/surfaced/APP2.md` entry 3).
+- All build packages are DONE. Launched **FIX2** (`docs/specs/FIX2_round_findings.md`): 17 small fixes from
+  the queue above. Four findings are deliberately left for the team (listed at the end of that spec).
+- After FIX2: run the suite and `npm run build`; regenerate `../READ_FIRST.html`; independent review.
+- NOT verified by anyone yet: the page against a real wallet and Anvil; any real local model as planner
+  or extractor.

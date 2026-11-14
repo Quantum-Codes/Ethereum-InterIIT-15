@@ -9,7 +9,10 @@ prompts and asks the user's extension wallet to sign.
 - WebSocket server bound to `127.0.0.1` only (any other host raises `ModuleError(module="bridge", code="non_loopback_host")`).
 - URL: `ws://127.0.0.1:8765/?token=<token>`; token is `secrets.token_urlsafe(32)` per session, printed by `python -m access_layer.bridge` or `python -m access_layer.app` as `http://127.0.0.1:5173/#token=...&port=8765`.
 - Handshake checks token (`hmac.compare_digest`) and `Origin` header against the allowlist (`http://127.0.0.1:5173`, `http://localhost:5173`). Any failure, or a second page while one is connected, gets the same `HTTP 403 Forbidden`.
-- Max message 64 KiB (`64 * 1024` UTF-8 bytes). Malformed, wrong-version, unknown-type, unknown-id, invalid-answer, inactive-stop, or bad-status messages are dropped and logged.
+- Max message size:
+  - Transport-level WebSocket `max_size` is raised to `MAX_PROMPT_MESSAGE_BYTES` (`14,046,556` bytes: 5 x 2 MiB base64 docs plus `64 KiB` text/envelope overhead) because `websockets` enforces one frame size per server connection.
+  - Inside `BridgeServer`, all non-`prompt` incoming messages (`hello`, `answer`, `stop`, `result`, `pong`) remain capped at `64 KiB` (`64 * 1024` UTF-8 bytes) and oversized messages are dropped.
+- Malformed, wrong-version, unknown-type, unknown-id, invalid-answer, inactive-stop, or bad-status messages are dropped and logged. Malformed or oversized `prompt` messages are rejected with `status` phase `"error"` (details below).
 
 ## Messages (JSON, all carry `"v": 1`)
 page -> server, after connecting (and again whenever wallet account or `chainId` changes):
@@ -20,11 +23,24 @@ page -> server, after connecting (and again whenever wallet account or `chainId`
 
 page -> server, user prompt, question answer, and run cancellation:
 ```json
-{"v":1,"type":"prompt","id":"p-1","text":"send 0.1 ETH to Alice"}
+{
+  "v": 1,
+  "type": "prompt",
+  "id": "p-1",
+  "text": "pay this \ufffc",
+  "attachments": [
+    {"kind": "paste", "text": "0xabc..."},
+    {"kind": "doc", "mime": "text/plain", "data_b64": "..."}
+  ]
+}
 {"v":1,"type":"answer","id":"run-1:q1","value":"yes"}
 {"v":1,"type":"stop","id":"run-1"}
 ```
 - `prompt` is accepted only when a wallet `hello` is current and no run is active; otherwise the server replies with `status` phase `"error"` (`"not_connected"` or `"busy"`).
+- `prompt.attachments` is optional; absent means none (at most `5`; more yields `status` error `"too_many_attachments"`).
+  - `{"kind": "paste", "text": str}`: max `200,000` characters (`"attachment_too_large"`), paired in order with each `U+FFFC` character in `text`.
+  - `{"kind": "doc", "mime": str, "data_b64": str}`: decoded size max `2 MiB` (`"attachment_too_large"`); file names are never sent, stored, or logged.
+  - Any extra top-level or per-attachment field, `"attachments": null`, unknown `kind`, empty `mime`, wrong type, or invalid base64 rejects the prompt with `status` phase `"error"`, `detail.code = "bad_prompt"` (attachment bytes/text are never echoed).
 - `answer` is accepted only when `id` matches the currently pending question and `value` is strictly one of its offered `options`; otherwise (unknown id, already answered, or invalid option) it is dropped.
 - `stop` cancels the active question/request for `id` (sending `cancel` on the wire) and terminates the active run; `stop` for an unknown or inactive run id is dropped.
 
@@ -36,7 +52,7 @@ server -> page (`id` is `"<run_id>:<node_id>"` for requests and `"<run_id>:q<n>"
 {"v":1,"type":"request","id":"run-1:n7","kind":"typed_data","chain_id":31337,"summary":"...","display":{},"typed_data":{"domain":{},"types":{},"primaryType":"...","message":{}}}
 {"v":1,"type":"cancel","id":"run-1:n6"}
 ```
-- `status` `detail`: `{"nodes": [{"id", "type", "call", "parents"}, ...]}` when planning completes; `{"id", "status", "output"|"error"}` for node progress during `running`; `{"run_id", "rows": [...]}` for `done`; `{"module", "code", "message"}` for `error` (`run` is `""` if a prompt was rejected before a run started).
+- `status` `detail`: `tagging` emits `{}` then `{"manifest": list[str]}` (placeholder descriptions only, never attachment text); `planning` emits `{}` then `{"nodes": [{"id", "type", "call", "parents"}, ...], "model": "local" | "cloud", "complexity": int}`; `running` emits `{}` then `{"id", "status", "output"|"error"}` for node progress; `done` emits `{"run_id", "rows": [...]}`; `error` emits `{"module", "code", "message"}` (`run` is `""` if a prompt was rejected before a run started).
 
 page -> server (signing result):
 ```json
@@ -54,5 +70,5 @@ Keepalive: server may send `{"v":1,"type":"ping"}`; page answers `{"v":1,"type":
   - When `BridgeServer.request()` times out after sending a request, it clears `_pending`, records the timed-out `(run_id, node_id, SignRequest)`, sends `{"v":1,"type":"cancel","id":"<run_id>:<node_id>"}` to the page, and raises `ModuleError("bridge", "timeout")` (`BridgeSubmitter.submit()` / `BridgeSession.submit()` returns `{"status": "error", "hash": None, "receipt": {}, "signature": None, "error": "timeout"}`). On receiving `cancel`, if the page has not yet handed the request to the wallet, it closes the prompt, clears `busy`, and sends nothing further for that `id`. If the page already handed the request to the wallet, it still sends the final `result` when ready, and the server keeps non-`error` late results in `_results` so a retry returns them without sending a second transaction.
   - When `BridgeServer.question()` times out after sending a question, it clears `_pending_questions`, sends `{"v":1,"type":"cancel","id":"<run_id>:q<n>"}` to the page, and raises `ModuleError("bridge", "timeout")` (`BridgeSession.ask_question()` returns `None`, treated as no answer). On receiving `cancel`, the page closes the question prompt.
 - `BridgeSubmitter(server, run_id, timeout=300)` runs `BridgeServer` in a daemon thread for the synchronous DAG executor (`start()`, `wait_connected(timeout) -> address`, `submit(node_id, sign_request) -> dict`, `stop()`, and `chain_id` property). `BridgeSession(server, timeout=300)` provides the multi-run synchronous interface for `access_layer.app` (`next_prompt()`, `begin_run()`, `end_run()`, `cancel_reason()`, `send_status()`, `ask_question()`, `submit()`, `forget_run()`). Both return an error dict without sending on `submit` if `chain_id` is `None` or differs from `sign_request.chain_id`.
-- The page (`web/index.html`, `web/src/main.ts`) enforces CSP `connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:* http://localhost:*`, renders a prompt box + Run/Stop controls, a view-only run panel (phase, planned DAG, live node status, final table), a button-only question card, and `display.summary` (`title`, `lines` with `[UNTRUSTED]` visually marked, `authorises`, `sources`, `auto_approved`) or a `"No summary supplied"` warning above the raw request (`textContent` only, never `innerHTML`, nothing typed stored in `localStorage` or the URL), requires an Approve/Deny click unless `display.summary.auto_approved === true` (strictly boolean `true`, in which case it displays the `"Auto-approved by session policy"` badge, hides the Approve/Deny buttons, keeps the summary visible while the wallet prompt is open, and hands the request straight to the wallet while `cancel` still works before hand-off), watches wallet account/chain changes to send updated `hello` messages, checks `getChainId(config) === msg.chain_id`, and maps wallet rejections to `rejected`.
-- `BridgeResult`: `id, status, hash, receipt, signature, error, account`. `BridgePrompt`: `id, text, account, chain_id`.
+- The React browser page (`web/index.html`, `web/src/main.tsx`, and components under `web/src/`) enforces CSP `connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:* http://localhost:*`, renders a prompt box with paste/document attachments + Run/Stop controls, a view-only run panel (phase, manifest, planned DAG, model/complexity, live node status, final table), a button-only question card, and `display.summary` (`title`, `lines` with `[UNTRUSTED]` visually marked, `authorises`, `sources`, `auto_approved`) or a `"No summary supplied"` warning above the raw request (React text rendering only, never `innerHTML`/`dangerouslySetInnerHTML`, nothing typed stored in `localStorage`, `sessionStorage`, or the URL), requires an Approve/Deny click unless `display.summary.auto_approved === true` (strictly boolean `true`, in which case it displays the `"Auto-approved by session policy"` badge, hides the Approve/Deny buttons, keeps the summary visible while the wallet prompt is open, and hands the request straight to the wallet while `cancel` still works before hand-off), watches wallet account/chain changes to send updated `hello` messages, checks `getChainId(config) === msg.chain_id`, and maps wallet rejections to `rejected`.
+- `BridgeResult`: `id, status, hash, receipt, signature, error, account`. `BridgeAttachment`: `kind, text, mime, data` (`text` and `data` excluded from `repr`). `BridgePrompt`: `id, text, account, chain_id, attachments`.

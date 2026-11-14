@@ -16,6 +16,10 @@ Failure codes (ModuleError with module="app"):
     - bad_settings: missing, unreadable, malformed, or schema-invalid settings JSON.
     - key_in_settings_file: an API key or secret field was placed inside settings JSON.
     - missing_api_key: non-loopback LLM base_url without a populated API key env var.
+    - bad_attachment_encoding: text attachment failed strict UTF-8 decoding.
+    - pdf_extractor_missing: application/pdf attachment received without a configured doc_text extractor.
+    - unsupported_attachment_type: attachment MIME type is not supported by default_doc_text.
+    - extractor_not_local: attachments or websearch/doc_search nodes refused when local llm is remote and allow_remote_extractor is false.
     - chain_mismatch: wallet chain_id does not match local RPC eth_chainId.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
@@ -26,6 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal
+import inspect
 import json
 import logging
 import os
@@ -39,6 +44,7 @@ from ..core import ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContex
 from ..core.abi import check_address
 from ..core.tokens import format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
+from ..front import Attachment, make_extractor
 from ..policy import AutoApprover
 from ..runner import (
     check_rpc_chain_id,
@@ -46,13 +52,19 @@ from ..runner import (
     load_policy_file,
     validate_local_rpc_url,
 )
+from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
 
+_UNSET: Any = object()
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-_SETTINGS_KEYS = frozenset({"rpc", "address_book", "policy", "llm"})
+_REQUIRED_SETTINGS_KEYS = frozenset({"rpc", "address_book", "policy", "llm"})
+_OPTIONAL_SETTINGS_KEYS = frozenset({"cloud_llm", "cloud_threshold", "allow_remote_extractor"})
+_SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env"})
+_TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
+_EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
 _FORBIDDEN_KEY_NAMES = frozenset(
     {
         "api_key",
@@ -132,6 +144,21 @@ def _json_safe(value: Any) -> Any:
     return str(value)
 
 
+def default_doc_text(data: bytes, mime: str) -> str:
+    """Default app-side document text decoder for plain-text formats."""
+    if not isinstance(data, (bytes, bytearray)):
+        raise _err("bad_attachment_encoding", "attachment payload must be bytes")
+    base_mime = mime.split(";", 1)[0].strip().lower()
+    if base_mime in _TEXT_DOC_MIMES:
+        try:
+            return bytes(data).decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise _err("bad_attachment_encoding", "attachment text is not valid UTF-8") from exc
+    if base_mime == "application/pdf":
+        raise _err("pdf_extractor_missing", "PDF text extractor is not configured")
+    raise _err("unsupported_attachment_type", f"unsupported attachment type: {base_mime or 'unknown'}")
+
+
 @dataclass(frozen=True)
 class LlmSettings:
     """Validated LLM endpoint settings (excluding the secret key itself)."""
@@ -150,13 +177,63 @@ class AppSettings:
     policy: PolicyConfig
     llm: LlmSettings
     api_key: Optional[str] = field(default=None, repr=False)
+    cloud_llm: Optional[LlmSettings] = None
+    cloud_api_key: Optional[str] = field(default=None, repr=False)
+    cloud_threshold: int = 10
+    allow_remote_extractor: bool = False
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
+        cloud_key_state = "<set>" if self.cloud_api_key else "<unset>"
         return (
             f"AppSettings(rpc={self.rpc!r}, address_book_count={len(self.address_book)}, "
-            f"llm={self.llm!r}, api_key={key_state})"
+            f"llm={self.llm!r}, api_key={key_state}, cloud_llm={self.cloud_llm!r}, "
+            f"cloud_api_key={cloud_key_state}, cloud_threshold={self.cloud_threshold}, "
+            f"allow_remote_extractor={self.allow_remote_extractor})"
         )
+
+
+def _parse_llm_entry(llm_raw: Any, field_name: str) -> tuple[LlmSettings, Optional[str]]:
+    if not isinstance(llm_raw, dict):
+        raise _err("bad_settings", f"{field_name} settings must be a JSON object")
+    llm_extra = set(llm_raw) - _LLM_KEYS
+    if llm_extra:
+        raise _err("bad_settings", f"unknown {field_name} fields: {sorted(llm_extra)}", unknown_fields=sorted(llm_extra))
+
+    base_url = llm_raw.get("base_url")
+    model = llm_raw.get("model")
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise _err("bad_settings", f"{field_name}.base_url must be a non-empty string")
+    if not isinstance(model, str) or not model.strip():
+        raise _err("bad_settings", f"{field_name}.model must be a non-empty string")
+
+    raw_env = llm_raw.get("api_key_env")
+    env_name: Optional[str] = None
+    if raw_env is not None:
+        if not isinstance(raw_env, str):
+            raise _err("bad_settings", f"{field_name}.api_key_env must be a string")
+        stripped_env = raw_env.strip()
+        if stripped_env:
+            if not _ENV_NAME_RE.fullmatch(stripped_env):
+                raise _err(
+                    "key_in_settings_file",
+                    f"{field_name}.api_key_env must be an environment variable name, not a secret key",
+                )
+            env_name = stripped_env
+
+    api_key: Optional[str] = None
+    if env_name is not None:
+        val = os.environ.get(env_name, "").strip()
+        api_key = val or None
+
+    if not _is_loopback_url(base_url) and api_key is None:
+        raise _err(
+            "missing_api_key",
+            f"API key environment variable {env_name or '<unset>'!r} is not set for non-loopback {field_name} URL",
+            api_key_env=env_name or "",
+        )
+
+    return LlmSettings(base_url=base_url.strip(), model=model.strip(), api_key_env=env_name), api_key
 
 
 def load_settings(path: str | Path) -> AppSettings:
@@ -178,7 +255,7 @@ def load_settings(path: str | Path) -> AppSettings:
     extra = set(data) - _SETTINGS_KEYS
     if extra:
         raise _err("bad_settings", f"unknown settings fields: {sorted(extra)}", unknown_fields=sorted(extra))
-    missing = _SETTINGS_KEYS - set(data)
+    missing = _REQUIRED_SETTINGS_KEYS - set(data)
     if missing:
         raise _err("bad_settings", f"missing required settings fields: {sorted(missing)}", missing=sorted(missing))
 
@@ -195,52 +272,37 @@ def load_settings(path: str | Path) -> AppSettings:
     address_book = load_address_book_file(_resolve_rel_path(settings_dir, ab_raw))
     policy = load_policy_file(_resolve_rel_path(settings_dir, pol_raw))
 
-    llm_raw = data["llm"]
-    if not isinstance(llm_raw, dict):
-        raise _err("bad_settings", "llm settings must be a JSON object")
-    llm_extra = set(llm_raw) - _LLM_KEYS
-    if llm_extra:
-        raise _err("bad_settings", f"unknown llm fields: {sorted(llm_extra)}", unknown_fields=sorted(llm_extra))
+    llm_settings, api_key = _parse_llm_entry(data["llm"], "llm")
 
-    base_url = llm_raw.get("base_url")
-    model = llm_raw.get("model")
-    if not isinstance(base_url, str) or not base_url.strip():
-        raise _err("bad_settings", "llm.base_url must be a non-empty string")
-    if not isinstance(model, str) or not model.strip():
-        raise _err("bad_settings", "llm.model must be a non-empty string")
+    cloud_llm_settings: Optional[LlmSettings] = None
+    cloud_api_key: Optional[str] = None
+    if "cloud_llm" in data and data["cloud_llm"] is not None:
+        cloud_llm_settings, cloud_api_key = _parse_llm_entry(data["cloud_llm"], "cloud_llm")
 
-    raw_env = llm_raw.get("api_key_env")
-    env_name: Optional[str] = None
-    if raw_env is not None:
-        if not isinstance(raw_env, str):
-            raise _err("bad_settings", "llm.api_key_env must be a string")
-        stripped_env = raw_env.strip()
-        if stripped_env:
-            if not _ENV_NAME_RE.fullmatch(stripped_env):
-                raise _err(
-                    "key_in_settings_file",
-                    "llm.api_key_env must be an environment variable name, not a secret key",
-                )
-            env_name = stripped_env
+    cloud_threshold = 10
+    if "cloud_threshold" in data:
+        raw_thresh = data["cloud_threshold"]
+        if isinstance(raw_thresh, bool) or not isinstance(raw_thresh, int) or raw_thresh < 1:
+            raise _err("bad_settings", "cloud_threshold must be an integer >= 1")
+        cloud_threshold = raw_thresh
 
-    api_key: Optional[str] = None
-    if env_name is not None:
-        val = os.environ.get(env_name, "").strip()
-        api_key = val or None
-
-    if not _is_loopback_url(base_url) and api_key is None:
-        raise _err(
-            "missing_api_key",
-            f"API key environment variable {env_name or '<unset>'!r} is not set for non-loopback LLM URL",
-            api_key_env=env_name or "",
-        )
+    allow_remote_extractor = False
+    if "allow_remote_extractor" in data:
+        raw_allow = data["allow_remote_extractor"]
+        if not isinstance(raw_allow, bool):
+            raise _err("bad_settings", "allow_remote_extractor must be a boolean")
+        allow_remote_extractor = raw_allow
 
     return AppSettings(
         rpc=rpc_url,
         address_book=address_book,
         policy=policy,
-        llm=LlmSettings(base_url=base_url.strip(), model=model.strip(), api_key_env=env_name),
+        llm=llm_settings,
         api_key=api_key,
+        cloud_llm=cloud_llm_settings,
+        cloud_api_key=cloud_api_key,
+        cloud_threshold=cloud_threshold,
+        allow_remote_extractor=allow_remote_extractor,
     )
 
 
@@ -273,6 +335,54 @@ def _map_errors_by_step(report: RunReport) -> dict[str, dict[str, Any]]:
     return by_step
 
 
+def _call_tagger(
+    tagger: Callable[..., Any],
+    text: str,
+    address_book: dict[str, str],
+    attachments: list[Attachment],
+) -> Any:
+    try:
+        sig = inspect.signature(tagger)
+    except (TypeError, ValueError):
+        return tagger(text, address_book, attachments)
+    params = list(sig.parameters.values())
+    has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+    if "attachments" in sig.parameters or has_varargs or len(params) >= 3:
+        return tagger(text, address_book, attachments)
+    return tagger(text, address_book)
+
+
+def _call_planner(
+    planner: Callable[..., Any],
+    tagged: Any,
+    address_book: dict[str, str],
+    llm: Any,
+    choose: Callable[[str, list[str]], Optional[str]],
+    *,
+    cloud_llm: Any,
+    threshold: int,
+) -> Any:
+    try:
+        sig = inspect.signature(planner)
+    except (TypeError, ValueError):
+        return planner(tagged, address_book, llm, choose, cloud_llm=cloud_llm, threshold=threshold)
+    params = sig.parameters
+    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kwargs: dict[str, Any] = {}
+    if has_varkw or "cloud_llm" in params:
+        kwargs["cloud_llm"] = cloud_llm
+    if has_varkw or "threshold" in params:
+        kwargs["threshold"] = threshold
+    return planner(tagged, address_book, llm, choose, **kwargs)
+
+
+def _default_search() -> Optional[Callable[[str], str]]:
+    provider = SEARCH_PROVIDERS.get("duckduckgo")
+    if provider is None:
+        return None
+    return provider.search
+
+
 class AppSession:
     """Runs the interactive prompt -> plan -> check -> execute loop over the bridge."""
 
@@ -280,17 +390,27 @@ class AppSession:
         self,
         *,
         bridge: Any,
-        tagger: Callable[[str, dict[str, str]], Any],
-        planner: Callable[[Any, dict[str, str], Any, Callable[[str, list[str]], Optional[str]]], Any],
+        tagger: Callable[..., Any],
+        planner: Callable[..., Any],
         llm: Any,
         rpc: RpcClient,
         address_book: dict[str, str],
         policy: PolicyConfig,
+        cloud_llm: Any = None,
+        cloud_threshold: int = 10,
+        allow_remote_extractor: bool = False,
+        llm_is_local: bool = True,
+        doc_text: Optional[Callable[[bytes, str], str]] = None,
+        extractor_factory: Optional[Callable[[Any], Any]] = None,
+        fetch_url: Any = _UNSET,
+        search: Any = _UNSET,
         connect_timeout: float = 300.0,
         run_id_factory: Optional[Callable[[], str]] = None,
         write_line: Optional[Callable[[str], None]] = None,
         secret_values: tuple[str, ...] = (),
     ) -> None:
+        if isinstance(cloud_threshold, bool) or not isinstance(cloud_threshold, int) or cloud_threshold < 1:
+            raise _err("bad_settings", "cloud_threshold must be an integer >= 1")
         self.bridge = bridge
         self.tagger = tagger
         self.planner = planner
@@ -298,6 +418,14 @@ class AppSession:
         self.rpc = rpc
         self.address_book = dict(address_book)
         self.policy = policy
+        self.cloud_llm = cloud_llm
+        self.cloud_threshold = cloud_threshold
+        self.allow_remote_extractor = bool(allow_remote_extractor)
+        self._llm_is_local = bool(llm_is_local)
+        self._doc_text = doc_text if doc_text is not None else default_doc_text
+        self._extractor_factory = extractor_factory if extractor_factory is not None else make_extractor
+        self._fetch_url = make_fetcher() if fetch_url is _UNSET else fetch_url
+        self._search = _default_search() if search is _UNSET else search
         self.connect_timeout = connect_timeout
         self._run_id_factory = run_id_factory or (lambda: f"run-{uuid.uuid4().hex[:12]}")
         self._write = write_line or print
@@ -428,9 +556,46 @@ class AppSession:
                 rpc_chain_id=rpc_chain_id,
             )
 
+        raw_attachments = list(getattr(prompt, "attachments", ()) or ())
+        if raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
+            raise _err(
+                "extractor_not_local",
+                "attachments require a local llm endpoint unless allow_remote_extractor is true",
+            )
+
+        front_attachments: list[Attachment] = []
+        for att in raw_attachments:
+            if isinstance(att, Attachment):
+                front_attachments.append(att)
+            else:
+                kind = getattr(att, "kind", None)
+                if kind == "paste":
+                    text_val = getattr(att, "text", None)
+                    if not isinstance(text_val, str):
+                        raise _err("bad_prompt", "paste attachment text must be a string")
+                    front_attachments.append(Attachment(kind="paste", text=text_val))
+                elif kind == "doc":
+                    raw_data = getattr(att, "data", None)
+                    mime = getattr(att, "mime", None)
+                    if not isinstance(raw_data, (bytes, bytearray)) or not isinstance(mime, str):
+                        raise _err("bad_prompt", "doc attachment requires bytes and mime")
+                    try:
+                        extracted = self._doc_text(bytes(raw_data), mime)
+                    except ModuleError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        raise _err("bad_attachment_encoding", "attachment text extraction failed") from exc
+                    if not isinstance(extracted, str):
+                        raise _err("bad_attachment_encoding", "doc_text must return a string")
+                    front_attachments.append(Attachment(kind="doc", text=extracted))
+                else:
+                    raise _err("bad_prompt", "unsupported attachment kind")
+
         self.bridge.send_status(run_id, "tagging", {})
-        tagged = self.tagger(prompt.text, self.address_book)
+        tagged = _call_tagger(self.tagger, prompt.text, self.address_book, front_attachments)
         self._check_cancelled(run_id)
+        manifest = [str(item) for item in (getattr(tagged, "manifest", None) or ())]
+        self.bridge.send_status(run_id, "tagging", {"manifest": manifest})
 
         self.bridge.send_status(run_id, "planning", {})
 
@@ -440,7 +605,15 @@ class AppSession:
             self._check_cancelled(run_id)
             return ans
 
-        plan_res = self.planner(tagged, self.address_book, self.llm, _plan_choose)
+        plan_res = _call_planner(
+            self.planner,
+            tagged,
+            self.address_book,
+            self.llm,
+            _plan_choose,
+            cloud_llm=self.cloud_llm,
+            threshold=self.cloud_threshold,
+        )
         self._log_transcript(run_id, getattr(plan_res, "transcript", []))
         self._check_cancelled(run_id)
 
@@ -448,10 +621,34 @@ class AppSession:
             {"id": n.id, "type": n.type, "call": n.call, "parents": list(n.parents)}
             for n in plan_res.nodes
         ]
-        self.bridge.send_status(run_id, "planning", {"nodes": dag_nodes})
+        self.bridge.send_status(
+            run_id,
+            "planning",
+            {
+                "nodes": dag_nodes,
+                "model": getattr(plan_res, "used", "local"),
+                "complexity": getattr(plan_res, "complexity", 0),
+            },
+        )
 
+        tagged_attachments = dict(getattr(tagged, "attachments", None) or {})
         self.bridge.send_status(run_id, "checking", {})
-        check_dag(plan_res.nodes, plan_res.entries, enabled_tools=self.policy.enabled_tools)
+        check_dag(
+            plan_res.nodes,
+            plan_res.entries,
+            enabled_tools=self.policy.enabled_tools,
+            attachments=set(tagged_attachments),
+        )
+        tool_by_id = _node_tools(plan_res.nodes)
+        if (
+            not self._llm_is_local
+            and not self.allow_remote_extractor
+            and any(tool in _EXTRACTOR_TOOLS for tool in tool_by_id.values())
+        ):
+            raise _err(
+                "extractor_not_local",
+                "websearch and doc_search require a local llm endpoint unless allow_remote_extractor is true",
+            )
         self._check_cancelled(run_id)
 
         self.bridge.send_status(run_id, "running", {})
@@ -499,6 +696,7 @@ class AppSession:
                 )
             return receipt
 
+        extract_cb = self._extractor_factory(self.llm)
         ctx = ToolContext(
             rpc=self.rpc,
             chain_id=prompt.chain_id,
@@ -508,6 +706,10 @@ class AppSession:
             ask_user=_ask_user,
             run_id=run_id,
             policy=self.policy,
+            attachments=tagged_attachments,
+            extract=extract_cb,
+            fetch_url=self._fetch_url,
+            search=self._search,
             config={"auto_approver": self._auto_approver},
         )
         report = run_dag(

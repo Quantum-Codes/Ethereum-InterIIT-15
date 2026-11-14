@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import logging
 from pathlib import Path
@@ -12,10 +12,11 @@ from typing import Any, Callable, Optional
 import pytest
 from websockets.asyncio.client import connect
 
-from access_layer.app import AppSession, load_settings
-from access_layer.bridge import BridgePrompt, BridgeServer, BridgeSession
+from access_layer.app import AppSession, default_doc_text, load_settings
+from access_layer.bridge import BridgeAttachment, BridgePrompt, BridgeServer, BridgeSession
 from access_layer.core import FakeRpc, ModuleError, PolicyConfig, SignRequest, TokenCap
 from access_layer.dag import DictEntry, Node
+from access_layer.front import tag_request
 
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ACCOUNT_2 = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -29,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 class _FakeTagged:
     text: str
     entries: list[DictEntry]
+    attachments: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -37,6 +39,8 @@ class _FakePlan:
     entries: list[DictEntry]
     dag_text: str
     transcript: list[dict[str, str]]
+    used: str = "local"
+    complexity: int = 0
 
 
 class _FakeAppBridge:
@@ -222,11 +226,14 @@ def test_prompt_statuses_in_order_and_done():
 
     assert bridge.started and bridge.stopped
     phases = [phase for _, phase, _ in bridge.statuses]
-    assert phases[:5] == ["tagging", "planning", "planning", "checking", "running"]
+    assert phases[:6] == ["tagging", "tagging", "planning", "planning", "checking", "running"]
     assert phases[-1] == "done"
 
-    # Second planning status carries the DAG nodes list.
-    assert [n["id"] for n in bridge.statuses[2][2]["nodes"]] == ["n1", "n2"]
+    assert bridge.statuses[1][2] == {"manifest": []}
+    # Second planning status carries the DAG nodes list, model, and complexity.
+    assert [n["id"] for n in bridge.statuses[3][2]["nodes"]] == ["n1", "n2"]
+    assert bridge.statuses[3][2]["model"] == "local"
+    assert isinstance(bridge.statuses[3][2]["complexity"], int)
     # Final done status carries the summary rows.
     rows = bridge.statuses[-1][2]["rows"]
     assert [r["id"] for r in rows] == ["n1", "n2"]
@@ -660,7 +667,10 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     # 5. Example settings file loads when env var is populated
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "sk-example-secret")
     ex = load_settings(REPO_ROOT / "examples" / "app_settings.json")
-    assert ex.llm.model == "gemini-flash-latest"
+    assert ex.llm.base_url == "http://127.0.0.1:8080/v1"
+    assert ex.cloud_llm is not None and ex.cloud_llm.model == "gemini-flash-latest"
+    assert ex.cloud_threshold == 10
+    assert ex.allow_remote_extractor is False
     assert "sk-example-secret" not in repr(ex)
 
 
@@ -810,3 +820,625 @@ def test_session_with_real_front_interface():
     assert bridge.statuses[-1][1] == "done"
     assert [nid for _, nid, _ in bridge.submitted] == ["n1"]
     assert bridge.submitted[0][2].tx["to"] == ALICE
+
+
+def test_default_doc_text_formats_and_errors():
+    assert default_doc_text(b"hello world", "text/plain") == "hello world"
+    assert default_doc_text(b"# heading", "text/markdown; charset=utf-8") == "# heading"
+    assert default_doc_text(b"a,b\n1,2\n", "text/csv") == "a,b\n1,2\n"
+
+    bad_bytes = b"\xff\xfeSECRET_RAW_BYTES"
+    with pytest.raises(ModuleError) as enc_exc:
+        default_doc_text(bad_bytes, "text/plain")
+    assert enc_exc.value.module == "app" and enc_exc.value.code == "bad_attachment_encoding"
+    assert "SECRET_RAW_BYTES" not in enc_exc.value.message
+
+    with pytest.raises(ModuleError) as pdf_exc:
+        default_doc_text(b"%PDF-1.4", "application/pdf")
+    assert pdf_exc.value.module == "app" and pdf_exc.value.code == "pdf_extractor_missing"
+
+    for bad_mime in ("text/html", "image/png", "application/octet-stream"):
+        with pytest.raises(ModuleError) as mime_exc:
+            default_doc_text(b"<html>hi</html>", bad_mime)
+        assert mime_exc.value.module == "app" and mime_exc.value.code == "unsupported_attachment_type"
+
+
+def test_pdf_attachment_fails_without_doc_text_and_succeeds_when_injected():
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    pdf_bytes = b"%PDF-1.4\nfake invoice payload"
+
+    bridge1 = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-pdf-fail",
+                text="check this doc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="application/pdf", data=pdf_bytes)],
+            )
+        ]
+    )
+    session1 = AppSession(
+        bridge=bridge1,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(nodes=[], entries=tagged.entries, dag_text="", transcript=[]),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-pdf-1",
+    )
+    session1.run_forever()
+    err_details = [d for _, p, d in bridge1.statuses if p == "error"]
+    assert len(err_details) == 1
+    assert err_details[0]["module"] == "app" and err_details[0]["code"] == "pdf_extractor_missing"
+
+    seen_docs: list[bytes] = []
+    bridge2 = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-pdf-ok",
+                text="check this doc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="application/pdf", data=pdf_bytes)],
+            )
+        ],
+        on_submit=_record_success_submit(txs),
+    )
+    entries = [
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value="0.1", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+    ]
+    nodes = [
+        Node(id="n1", type="tool", call="check_registry(<name_1>)", parents=[]),
+        Node(id="n2", type="tool", call="send(<output_1>, <amount_1>, <currency_1>)", parents=["n1"]),
+    ]
+    captured_attachments: list[dict[str, str]] = []
+
+    def pdf_extract(data: bytes, mime: str) -> str:
+        assert mime == "application/pdf"
+        seen_docs.append(data)
+        return "Extracted invoice text for Alice"
+
+    def capturing_planner(tagged, book, llm, choose):
+        captured_attachments.append(dict(tagged.attachments))
+        return _FakePlan(nodes=nodes, entries=tagged.entries + entries, dag_text="", transcript=[])
+
+    session2 = AppSession(
+        bridge=bridge2,
+        tagger=tag_request,
+        planner=capturing_planner,
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        doc_text=pdf_extract,
+        run_id_factory=lambda: "run-pdf-2",
+    )
+    session2.run_forever()
+    assert seen_docs == [pdf_bytes]
+    assert captured_attachments == [{"<doc_1>": "Extracted invoice text for Alice"}]
+    assert bridge2.statuses[-1][1] == "done"
+
+
+def test_marker_count_mismatch_surfaces_tagger_error():
+    rpc = _make_rpc({})
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-mismatch",
+                text="pay \ufffc and \ufffc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="paste", text="only one paste")],
+            )
+        ]
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-mm",
+    )
+    session.run_forever()
+    errors = [d for _, p, d in bridge.statuses if p == "error"]
+    assert len(errors) == 1
+    assert errors[0]["module"] == "front.tagger"
+    assert errors[0]["code"] == "paste_marker_mismatch"
+
+
+def test_tool_context_receives_attachments_extract_fetch_url_search(monkeypatch: pytest.MonkeyPatch):
+    rpc = _make_rpc({})
+    captured: list[Any] = []
+
+    def fake_run_dag(nodes, dict_entries, ctx, **kwargs):
+        captured.append(ctx)
+        from access_layer.dag import RunReport
+
+        return RunReport(
+            run_id=ctx.run_id,
+            status={"n1": "ok"},
+            outputs={"n1": "Alice"},
+            order=["n1"],
+        )
+
+    monkeypatch.setattr("access_layer.app.session.run_dag", fake_run_dag)
+
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-ctx",
+                text="send 1 ETH to \ufffc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[
+                    BridgeAttachment(kind="paste", text=ALICE),
+                    BridgeAttachment(kind="doc", mime="text/plain", data=b"invoice note"),
+                ],
+            )
+        ]
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call="check_registry(<name_1>)", parents=[])],
+            entries=[DictEntry(placeholder="<name_1>", value="Alice", origins={"user"})],
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda msgs: "unused",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-ctx",
+    )
+    session.run_forever()
+
+    assert bridge.statuses[-1][1] == "done"
+    assert len(captured) == 1
+    ctx = captured[0]
+    assert ctx.attachments == {"<paste_1>": ALICE, "<doc_1>": "invoice note"}
+    assert callable(ctx.extract)
+    assert callable(ctx.fetch_url)
+    assert callable(ctx.search)
+
+
+def test_cloud_llm_and_threshold_passed_to_planner_and_status():
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    local_llm = lambda messages: ""
+    cloud_llm = lambda messages: ""
+    seen_args: list[tuple[Any, Any, int]] = []
+
+    def fake_planner(tagged, book, llm, choose, *, cloud_llm=None, threshold=10):
+        seen_args.append((llm, cloud_llm, threshold))
+        plan_res = _send_plan(tagged.entries)
+        plan_res.used = "cloud"
+        plan_res.complexity = 15
+        return plan_res
+
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-cloud", text="send 0.5 ETH to Alice", account=ACCOUNT, chain_id=31337)],
+        on_submit=_record_success_submit(txs),
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=fake_planner,
+        llm=local_llm,
+        cloud_llm=cloud_llm,
+        cloud_threshold=7,
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-cloud",
+    )
+    session.run_forever()
+
+    assert seen_args == [(local_llm, cloud_llm, 7)]
+    tagging_with_manifest = [d for _, p, d in bridge.statuses if p == "tagging" and "manifest" in d]
+    assert tagging_with_manifest == [{"manifest": []}]
+    planning_done = [d for _, p, d in bridge.statuses if p == "planning" and "nodes" in d]
+    assert len(planning_done) == 1
+    assert planning_done[0]["model"] == "cloud"
+    assert planning_done[0]["complexity"] == 15
+    assert bridge.statuses[-1][1] == "done"
+
+
+def test_extractor_locality_rule_combinations():
+    rpc = _make_rpc({})
+    extractor_calls: list[str] = []
+    planner_calls = 0
+
+    def spy_extractor_factory(_llm):
+        def _extract(text: str, qtype: str, desc: str) -> str:
+            extractor_calls.append(desc)
+            return "not_found"
+
+        return _extract
+
+    # 1. Remote llm + allow_remote_extractor=False + prompt with attachments -> refused BEFORE tagger/planner
+    def spy_planner(tagged, book, llm, choose, **kwargs):
+        nonlocal planner_calls
+        planner_calls += 1
+        return _FakePlan(nodes=[], entries=tagged.entries, dag_text="", transcript=[])
+
+    bridge1 = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-rem-att",
+                text="check doc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=b"invoice")],
+            )
+        ]
+    )
+    session1 = AppSession(
+        bridge=bridge1,
+        tagger=tag_request,
+        planner=spy_planner,
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        llm_is_local=False,
+        allow_remote_extractor=False,
+        extractor_factory=spy_extractor_factory,
+        run_id_factory=lambda: "run-loc-1",
+    )
+    session1.run_forever()
+    assert planner_calls == 0 and extractor_calls == []
+    assert [d["code"] for _, p, d in bridge1.statuses if p == "error"] == ["extractor_not_local"]
+
+    # 2. Remote llm + allow_remote_extractor=False + no attachments + websearch node -> refused before run_dag
+    bridge2 = _FakeAppBridge(
+        [BridgePrompt(id="p-rem-web", text="look up something", account=ACCOUNT, chain_id=31337)]
+    )
+    session2 = AppSession(
+        bridge=bridge2,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='websearch("eth price", "amount", "eth price")', parents=[])],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        llm_is_local=False,
+        allow_remote_extractor=False,
+        extractor_factory=spy_extractor_factory,
+        search=lambda q: "https://example.com",
+        fetch_url=lambda u: "price 2000",
+        run_id_factory=lambda: "run-loc-2",
+    )
+    session2.run_forever()
+    assert extractor_calls == []
+    assert [d["code"] for _, p, d in bridge2.statuses if p == "error"] == ["extractor_not_local"]
+
+    # 3. Remote llm + allow_remote_extractor=False + doc_search node (via tagger attachment) -> refused before run_dag
+    bridge3 = _FakeAppBridge(
+        [BridgePrompt(id="p-rem-doc", text="read", account=ACCOUNT, chain_id=31337)]
+    )
+    session3 = AppSession(
+        bridge=bridge3,
+        tagger=lambda text, book, atts=(): _FakeTagged(
+            text="<user>read</user>",
+            entries=[],
+            attachments={"<doc_1>": "some text"},
+        ),
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='doc_search(<doc_1>, "text", "summary")', parents=[])],
+            entries=[],
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        llm_is_local=False,
+        allow_remote_extractor=False,
+        extractor_factory=spy_extractor_factory,
+        run_id_factory=lambda: "run-loc-3",
+    )
+    session3.run_forever()
+    assert extractor_calls == []
+    assert [d["code"] for _, p, d in bridge3.statuses if p == "error"] == ["extractor_not_local"]
+
+    # 4. Remote llm + allow_remote_extractor=True + attachment + doc_search -> allowed
+    bridge4 = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-rem-ok",
+                text="check",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=b"Ref code ABC123")],
+            )
+        ]
+    )
+    session4 = AppSession(
+        bridge=bridge4,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='doc_search(<doc_1>, "text", "reference code")', parents=[])],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        llm_is_local=False,
+        allow_remote_extractor=True,
+        extractor_factory=lambda _llm: (lambda text, qtype, desc: "ABC123"),
+        run_id_factory=lambda: "run-loc-4",
+    )
+    session4.run_forever()
+    assert bridge4.statuses[-1][1] == "done"
+
+    # 5. Local llm + allow_remote_extractor=False + attachment -> allowed
+    bridge5 = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-local-ok",
+                text="check",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=b"Ref code XYZ789")],
+            )
+        ]
+    )
+    session5 = AppSession(
+        bridge=bridge5,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='doc_search(<doc_1>, "text", "reference code")', parents=[])],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        llm_is_local=True,
+        allow_remote_extractor=False,
+        extractor_factory=lambda _llm: (lambda text, qtype, desc: "XYZ789"),
+        run_id_factory=lambda: "run-loc-5",
+    )
+    session5.run_forever()
+    assert bridge5.statuses[-1][1] == "done"
+
+
+def test_settings_old_and_new_cloud_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    ab_path = tmp_path / "address_book.json"
+    pol_path = tmp_path / "policy.json"
+    ab_path.write_text(json.dumps({"Alice": ALICE}), encoding="utf-8")
+    pol_path.write_text(json.dumps({"caps": {"ETH": {"per_request": "1", "per_recipient": "1"}}}), encoding="utf-8")
+
+    # Old settings file without cloud keys still loads with safe defaults.
+    old_path = tmp_path / "old.json"
+    old_path.write_text(
+        json.dumps(
+            {
+                "rpc": "http://127.0.0.1:8545",
+                "address_book": "address_book.json",
+                "policy": "policy.json",
+                "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    old = load_settings(old_path)
+    assert old.cloud_llm is None
+    assert old.cloud_api_key is None
+    assert old.cloud_threshold == 10
+    assert old.allow_remote_extractor is False
+
+    # New settings file validates cloud_llm, cloud_threshold, allow_remote_extractor, and protects cloud key.
+    monkeypatch.setenv("TEST_CLOUD_KEY", "sk-CLOUD-SECRET-XYZ")
+    new_path = tmp_path / "new.json"
+    new_path.write_text(
+        json.dumps(
+            {
+                "rpc": "http://127.0.0.1:8545",
+                "address_book": "address_book.json",
+                "policy": "policy.json",
+                "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+                "cloud_llm": {
+                    "base_url": "https://api.example.com/v1",
+                    "model": "cloud-model",
+                    "api_key_env": "TEST_CLOUD_KEY",
+                },
+                "cloud_threshold": 5,
+                "allow_remote_extractor": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_settings(new_path)
+    assert loaded.cloud_llm is not None and loaded.cloud_llm.model == "cloud-model"
+    assert loaded.cloud_api_key == "sk-CLOUD-SECRET-XYZ"
+    assert loaded.cloud_threshold == 5
+    assert loaded.allow_remote_extractor is True
+    assert "sk-CLOUD-SECRET-XYZ" not in repr(loaded)
+
+    # Bad cloud_threshold rejected.
+    bad_thresh = tmp_path / "bad_thresh.json"
+    bad_thresh.write_text(
+        json.dumps(
+            {
+                "rpc": "http://127.0.0.1:8545",
+                "address_book": "address_book.json",
+                "policy": "policy.json",
+                "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+                "cloud_threshold": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ModuleError) as exc_t:
+        load_settings(bad_thresh)
+    assert exc_t.value.module == "app" and exc_t.value.code == "bad_settings"
+
+
+def test_attachment_text_never_in_status_logs_or_errors(caplog: pytest.LogCaptureFixture):
+    secret_paste = "SUPER_SECRET_PASTE_PAYLOAD_444"
+    secret_doc = "CONFIDENTIAL_DOCUMENT_BODY_555 pay Alice 0.1 ETH"
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-sec-ok",
+                text="check \ufffc and document",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[
+                    BridgeAttachment(kind="paste", text=secret_paste),
+                    BridgeAttachment(kind="doc", mime="text/plain", data=secret_doc.encode("utf-8")),
+                ],
+            ),
+            BridgePrompt(
+                id="p-sec-pdf",
+                text="read pdf",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="application/pdf", data=secret_doc.encode("utf-8"))],
+            ),
+        ],
+        on_submit=_record_success_submit(txs),
+    )
+
+    caplog.set_level(logging.DEBUG)
+    ids = iter(["run-sec-1", "run-sec-2"])
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[
+                Node(id="n1", type="tool", call="check_registry(<name_1>)", parents=[]),
+                Node(id="n2", type="tool", call="send(<output_1>, <amount_1>, <currency_1>)", parents=["n1"]),
+            ],
+            entries=tagged.entries
+            + [
+                DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+                DictEntry(placeholder="<amount_1>", value="0.1", origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="nodes: []",
+            transcript=[{"role": "user", "content": tagged.text}],
+        ),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: next(ids),
+    )
+    session.run_forever()
+
+    all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    wire = json.dumps(bridge.statuses) + json.dumps(bridge.questions)
+    assert secret_paste not in all_logs
+    assert secret_doc not in all_logs
+    assert secret_paste not in wire
+    assert secret_doc not in wire
+    assert "<paste_1>" in all_logs and "<doc_1>" in all_logs
+
+
+def test_invoice_document_end_to_end_marks_summary_untrusted():
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    invoice_text = (
+        f"ACME SUPPLIES INVOICE #2026-09\n"
+        f"Payee address: {ALICE}\n"
+        f"Total due: 0.35 ETH\n"
+    ).encode("utf-8")
+
+    # Four-node invoice DAG from docs/specs/WP7_dag_attachments.md
+    invoice_nodes = [
+        Node(id="n1", type="tool", call='doc_search(<doc_1>, "address", "payee address")', parents=[]),
+        Node(id="n2", type="tool", call='doc_search(<doc_1>, "amount", "invoice total due")', parents=[]),
+        Node(id="n3", type="tool", call='doc_search(<doc_1>, "currency", "invoice currency")', parents=[]),
+        Node(id="n4", type="tool", call="send(<output_1>, <output_2>, <output_3>)", parents=["n1", "n2", "n3"]),
+    ]
+
+    def fake_planner(tagged, book, llm, choose, **kwargs):
+        assert "<doc_1>" in tagged.attachments
+        return _FakePlan(
+            nodes=invoice_nodes,
+            entries=tagged.entries,
+            dag_text="nodes: ...",
+            transcript=[{"role": "user", "content": tagged.text}],
+        )
+
+    def fake_extract(text: str, qtype: str, description: str) -> str:
+        assert "ACME SUPPLIES" in text
+        if qtype == "address":
+            return ALICE
+        if qtype == "amount":
+            return "0.35"
+        if qtype == "currency":
+            return "ETH"
+        return "not_found"
+
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-inv",
+                text="pay this invoice",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=invoice_text)],
+            )
+        ],
+        on_submit=_record_success_submit(txs),
+    )
+
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=fake_planner,
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        extractor_factory=lambda _llm: fake_extract,
+        run_id_factory=lambda: "run-invoice",
+    )
+    session.start()
+    session.run_forever()
+
+    assert bridge.statuses[-1][1] == "done"
+    assert len(bridge.submitted) == 1
+    _, step_id, sign_req = bridge.submitted[0]
+    assert step_id == "n4"
+    summary_dict = sign_req.display["summary"]
+    lines_joined = "\n".join(summary_dict["lines"])
+    assert ALICE in lines_joined
+    assert "0.35 ETH" in lines_joined
+    assert "from document" in lines_joined
+    assert "[UNTRUSTED]" in lines_joined
+    # Both recipient ('to') and amount ('amount') must be tagged as originating from document & untrusted.
+    assert summary_dict["sources"]["to"] == "from document"
+    assert summary_dict["sources"]["amount"] == "from document"
+    recipient_line = next(line for line in summary_dict["lines"] if ALICE in line)
+    amount_line = next(line for line in summary_dict["lines"] if "0.35 ETH" in line)
+    assert "from document" in recipient_line and "[UNTRUSTED]" in recipient_line
+    assert "from document" in amount_line and "[UNTRUSTED]" in amount_line
+    assert "ACME SUPPLIES" not in json.dumps(bridge.statuses)

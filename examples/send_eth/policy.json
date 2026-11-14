@@ -1,0 +1,12 @@
+{
+  "caps": {
+    "ETH": {
+      "per_request": "1.0",
+      "per_recipient": "1.0"
+    }
+  },
+  "auto_approve_limit": {},
+  "slippage_default_bps": 50,
+  "slippage_max_bps": 100,
+  "enabled_tools": null
+}

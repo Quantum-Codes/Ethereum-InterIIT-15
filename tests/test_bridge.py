@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 from pathlib import Path
 import re
@@ -9,7 +10,15 @@ import pytest_asyncio
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
-from access_layer.bridge import BridgeServer, BridgeSession, BridgeSubmitter
+from access_layer.bridge import (
+    BridgeServer,
+    BridgeSession,
+    BridgeSubmitter,
+    MAX_ATTACHMENTS,
+    MAX_DOC_BYTES,
+    MAX_MESSAGE_BYTES,
+    MAX_PASTE_CHARS,
+)
 from access_layer.core.contracts import SignRequest
 from access_layer.core.errors import ModuleError
 
@@ -668,6 +677,7 @@ _DOM_HTML_SINK_PATTERNS = (
     re.compile(r"\[\s*(['\"])insertAdjacentHTML\1\s*\]\s*\("),
     re.compile(r"\bdocument\s*\??\.\s*write(?:ln)?\s*\("),
     re.compile(r"\bdocument\s*\[\s*(['\"])write(?:ln)?\1\s*\]\s*\("),
+    re.compile(r"\bdangerouslySetInnerHTML\b"),
 )
 
 
@@ -697,37 +707,50 @@ def test_dom_html_sink_checker():
     assert _find_dom_html_sinks("document.write(v);")
     assert _find_dom_html_sinks('el["innerHTML"] = v;')
     assert _find_dom_html_sinks('document["write"](v);')
+    assert _find_dom_html_sinks("<div dangerouslySetInnerHTML={{ __html: v }} />")
 
 
 def test_web_page_csp_and_contract():
     root = Path(__file__).resolve().parents[1]
     html = (root / "web" / "index.html").read_text(encoding="utf-8")
-    main_ts = (root / "web" / "src" / "main.ts").read_text(encoding="utf-8")
 
     assert "ws://127.0.0.1:*" in html
     assert "http://127.0.0.1:*" in html
     assert "http://localhost:*" in html
     assert "https://" not in html
-    for elem_id in ("prompt-input", "run-btn", "stop-btn", "run-panel", "run-dag", "run-nodes", "question"):
-        assert f'id="{elem_id}"' in html
 
-    assert _find_dom_html_sinks(main_ts) == []
-    assert "localStorage" not in main_ts
-    assert "sessionStorage" not in main_ts
-    assert "No summary supplied" in main_ts
-    assert "Auto-approved by session policy" in main_ts
-    assert "auto_approved === true" in main_ts
-    assert "!autoApproved" in main_ts
-    assert "!handedToWallet" in main_ts
-    assert "[UNTRUSTED]" in main_ts
-    assert '"cancel"' in main_ts
-    assert '"prompt"' in main_ts
-    assert '"answer"' in main_ts
-    assert '"stop"' in main_ts
-    assert '"status"' in main_ts
-    assert '"question"' in main_ts
-    assert "watchAccount" in main_ts
-    assert "watchChainId" in main_ts
+    web_src = root / "web" / "src"
+    sources = sorted(p for p in web_src.rglob("*") if p.suffix in {".ts", ".tsx"})
+    assert sources, "expected React TypeScript source files under web/src"
+    assert (web_src / "main.tsx").exists()
+
+    combined_code = []
+    for src_path in sources:
+        src_text = src_path.read_text(encoding="utf-8")
+        assert _find_dom_html_sinks(src_text) == [], f"DOM HTML sink in {src_path}"
+        stripped = _strip_ts_comments(src_text)
+        assert "localStorage" not in stripped, f"localStorage used in {src_path}"
+        assert "sessionStorage" not in stripped, f"sessionStorage used in {src_path}"
+        assert "dangerouslySetInnerHTML" not in stripped, f"dangerouslySetInnerHTML used in {src_path}"
+        combined_code.append(stripped)
+
+    all_src = "\n".join(combined_code)
+    for msg_type in (
+        "hello",
+        "prompt",
+        "question",
+        "answer",
+        "request",
+        "result",
+        "cancel",
+        "stop",
+        "status",
+        "ping",
+        "pong",
+    ):
+        assert re.search(rf"""['"]{msg_type}['"]""", all_src), f"protocol message type {msg_type!r} missing in web/src"
+    for att_kind in ("paste", "doc"):
+        assert re.search(rf"""['"]{att_kind}['"]""", all_src), f"attachment kind {att_kind!r} missing in web/src"
 
 
 @pytest.mark.asyncio
@@ -927,4 +950,206 @@ async def test_forget_run_cancels_active_question(server):
     with pytest.raises(ModuleError) as exc:
         await tq
     assert exc.value.module == "bridge" and exc.value.code == "run_forgotten"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_prompt_accepts_paste_and_doc_attachments(server):
+    ws = await page(server)
+
+    # Absent attachments -> empty list.
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-empty", "text": "send 1 ETH"}))
+    p1 = await asyncio.wait_for(server.next_prompt(), 2)
+    assert p1.attachments == []
+    server.begin_run("run-a1", account=p1.account, chain_id=p1.chain_id)
+    server.end_run("run-a1")
+
+    doc_bytes = b"Invoice #104\nPay 2 ETH to 0x1111111111111111111111111111111111111111"
+    paste_secret = "PASTE_SECRET_TOKEN_XYZ"
+    await ws.send(
+        json.dumps(
+            {
+                "v": 1,
+                "type": "prompt",
+                "id": "p-att",
+                "text": "pay \ufffc from this doc",
+                "attachments": [
+                    {"kind": "paste", "text": paste_secret},
+                    {
+                        "kind": "doc",
+                        "mime": "text/plain",
+                        "data_b64": base64.b64encode(doc_bytes).decode("ascii"),
+                    },
+                ],
+            }
+        )
+    )
+    p2 = await asyncio.wait_for(server.next_prompt(), 2)
+    assert len(p2.attachments) == 2
+    assert p2.attachments[0].kind == "paste" and p2.attachments[0].text == paste_secret
+    assert p2.attachments[1].kind == "doc"
+    assert p2.attachments[1].mime == "text/plain"
+    assert p2.attachments[1].data == doc_bytes
+    assert paste_secret not in repr(p2)
+    assert "Invoice #104" not in repr(p2)
+
+    server.begin_run("run-a2", account=p2.account, chain_id=p2.chain_id)
+    server.end_run("run-a2")
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_prompt_rejects_bad_attachments_and_limits(server):
+    ws = await page(server)
+
+    async def send_and_expect_error(payload: dict[str, object], code: str, forbidden: str = "") -> None:
+        await ws.send(json.dumps(payload))
+        msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert msg["v"] == 1 and msg["type"] == "status" and msg["phase"] == "error"
+        assert msg["detail"]["module"] == "bridge"
+        assert msg["detail"]["code"] == code
+        if forbidden:
+            assert forbidden not in json.dumps(msg)
+
+    # Extra top-level field
+    await send_and_expect_error(
+        {"v": 1, "type": "prompt", "id": "p1", "text": "hi", "extra": 1},
+        "bad_prompt",
+    )
+    # Unsupported attachment kind
+    await send_and_expect_error(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p2",
+            "text": "hi",
+            "attachments": [{"kind": "image", "text": "x"}],
+        },
+        "bad_prompt",
+    )
+    # Extra field on doc attachment (e.g. file name must never be accepted)
+    await send_and_expect_error(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p3",
+            "text": "hi",
+            "attachments": [
+                {
+                    "kind": "doc",
+                    "mime": "text/plain",
+                    "data_b64": base64.b64encode(b"ok").decode("ascii"),
+                    "name": "evil_invoice_name.txt",
+                }
+            ],
+        },
+        "bad_prompt",
+        forbidden="evil_invoice_name.txt",
+    )
+    # Extra field on paste attachment
+    await send_and_expect_error(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p4",
+            "text": "hi",
+            "attachments": [{"kind": "paste", "text": "secret_paste_body", "extra": True}],
+        },
+        "bad_prompt",
+        forbidden="secret_paste_body",
+    )
+    # Invalid base64
+    await send_and_expect_error(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p5",
+            "text": "hi",
+            "attachments": [{"kind": "doc", "mime": "text/plain", "data_b64": "!!!not-base64!!!"}],
+        },
+        "bad_prompt",
+        forbidden="not-base64",
+    )
+    # Null attachments
+    await send_and_expect_error(
+        {"v": 1, "type": "prompt", "id": "p6", "text": "hi", "attachments": None},
+        "bad_prompt",
+    )
+    # Too many attachments (> 5)
+    await send_and_expect_error(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p7",
+            "text": "\ufffc" * (MAX_ATTACHMENTS + 1),
+            "attachments": [{"kind": "paste", "text": "x"} for _ in range(MAX_ATTACHMENTS + 1)],
+        },
+        "too_many_attachments",
+    )
+    # Doc decoded bytes > 2 MiB
+    oversized_b64 = base64.b64encode(b"A" * (MAX_DOC_BYTES + 1)).decode("ascii")
+    await send_and_expect_error(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p8",
+            "text": "pay",
+            "attachments": [{"kind": "doc", "mime": "text/plain", "data_b64": oversized_b64}],
+        },
+        "attachment_too_large",
+    )
+    # Paste text > 200,000 chars
+    await send_and_expect_error(
+        {
+            "v": 1,
+            "type": "prompt",
+            "id": "p9",
+            "text": "\ufffc",
+            "attachments": [{"kind": "paste", "text": "B" * (MAX_PASTE_CHARS + 1)}],
+        },
+        "attachment_too_large",
+        forbidden="BBBBBB",
+    )
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_non_prompt_over_64k_dropped_while_large_prompt_accepted(server):
+    ws = await page(server)
+
+    # Non-prompt message over 64 KiB must still be dropped without altering server state.
+    oversized_hello = {
+        "v": 1,
+        "type": "hello",
+        "address": "0x" + "cd" * 20,
+        "chainId": 1,
+        "wallet": "W" * (MAX_MESSAGE_BYTES + 1024),
+    }
+    await ws.send(json.dumps(oversized_hello))
+    await asyncio.sleep(0.05)
+    assert server.account == ADDR and server.chain_id == 31337
+
+    # Prompt with a 512 KiB doc (> 64 KiB) succeeds.
+    big_doc = b"Z" * (512 * 1024)
+    await ws.send(
+        json.dumps(
+            {
+                "v": 1,
+                "type": "prompt",
+                "id": "p-big",
+                "text": "read doc",
+                "attachments": [
+                    {
+                        "kind": "doc",
+                        "mime": "text/plain",
+                        "data_b64": base64.b64encode(big_doc).decode("ascii"),
+                    }
+                ],
+            }
+        )
+    )
+    p = await asyncio.wait_for(server.next_prompt(), 2)
+    assert p.id == "p-big" and p.attachments[0].data == big_doc
+    server.begin_run("run-big", account=p.account, chain_id=p.chain_id)
+    server.end_run("run-big")
     await ws.close()

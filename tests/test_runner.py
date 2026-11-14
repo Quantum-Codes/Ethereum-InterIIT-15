@@ -642,3 +642,73 @@ def test_cli_main_returns_one_on_bad_input_file(tmp_path: Path, capsys: pytest.C
     assert code == 1
     captured = capsys.readouterr()
     assert "[runner] bad_input_file" in captured.err
+
+
+def test_attachments_file_loaded_and_passed_to_tool_context_and_check_dag(tmp_path: Path) -> None:
+    dag_p, dict_p, book_p, policy_p = _write_valid_bundle(tmp_path)
+    att_p = tmp_path / "attachments.json"
+    att_p.write_text(json.dumps({"<doc_1>": f"Pay {ALICE} 0.25 ETH"}), encoding="utf-8")
+
+    no_att = load_inputs(dag_p, dict_p, book_p, policy_p)
+    assert no_att.attachments == {}
+
+    with_att = load_inputs(dag_p, dict_p, book_p, policy_p, attachments_path=att_p)
+    assert with_att.attachments == {"<doc_1>": f"Pay {ALICE} 0.25 ETH"}
+
+    # Bad attachments file rejected with bad_input_file.
+    bad_att = tmp_path / "bad_attachments.json"
+    bad_att.write_text(json.dumps({"<doc_1>": 123}), encoding="utf-8")
+    with pytest.raises(ModuleError) as bad_exc:
+        load_inputs(dag_p, dict_p, book_p, policy_p, attachments_path=bad_att)
+    assert bad_exc.value.module == "runner" and bad_exc.value.code == "bad_input_file"
+
+    # doc_search DAG executes cleanly with injected extract and passed attachments.
+    nodes = parse_dag(
+        "nodes:\n"
+        '  - {id: n1, type: tool, call: "doc_search(<doc_1>, \\"address\\", \\"payee\\")", parents: []}\n'
+    )
+    rpc, _ = _make_eth_rpc()
+    bridge = _FakeBridge()
+
+    def fake_extract(text: str, qtype: str, desc: str) -> str:
+        assert "Pay " in text and qtype == "address"
+        return ALICE
+
+    res = run_flow(
+        nodes,
+        [],
+        {},
+        PolicyConfig(),
+        rpc=rpc,
+        bridge=bridge,
+        attachments=with_att.attachments,
+        extract=fake_extract,
+        read_line=lambda: "",
+        write_line=lambda _s: None,
+    )
+    assert res.exit_code == 0
+    assert res.report.outputs["n1"] == ALICE
+
+
+def test_doc_search_without_extract_fails_missing_context(tmp_path: Path) -> None:
+    nodes = parse_dag(
+        "nodes:\n"
+        '  - {id: n1, type: tool, call: "doc_search(<doc_1>, \\"amount\\", \\"total\\")", parents: []}\n'
+    )
+    rpc, _ = _make_eth_rpc()
+    bridge = _FakeBridge()
+
+    res = run_flow(
+        nodes,
+        [],
+        {},
+        PolicyConfig(),
+        rpc=rpc,
+        bridge=bridge,
+        attachments={"<doc_1>": "Total: 1.5 ETH"},
+        read_line=lambda: "",
+        write_line=lambda _s: None,
+    )
+    assert res.exit_code == 1
+    assert res.report.errors
+    assert res.report.errors[0]["code"] == "missing_context"

@@ -1,0 +1,36 @@
+Implemented WP6A (`doc_search`, `websearch` optional `description`, and `validate_answer` support for `currency` and `amount_sum`) without running shell commands.
+
+### Files changed
+- [contracts.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/core/contracts.py): added `attachments: dict[str, str]` to `ToolContext` and updated the accepted-kind vocabulary comment (`"doc"`, `"paste"`, `"number"`, `"url"`, `output:<tool>:<type>`).
+- [validate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/validate.py): moved `strip_tags` here and extended `validate_answer(answer, qtype, page_text, tokens=None)` with `currency` and `amount_sum`.
+- [doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/doc_search.py): new `DocSearchTool` registered as `doc_search`.
+- [websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/websearch.py): added optional trailing `description` argument with length/address checks, forwarded it to `ctx.extract` and `meta["description"]` when provided, and imported `strip_tags` from `webfetch.validate` (preserving `websearch.strip_tags`).
+- [tools.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/tools.md): added `doc_search` and updated `websearch` in the files table and tool table.
+- [WP6A.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/WP6A.md): new surfaced questions, hostile-document risks, and assumptions file.
+- [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py) & [test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py): new/updated unit tests using plain callables and `TokenList`.
+
+### Tests added
+In [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py):
+- `test_doc_search_spec`
+- `test_doc_search_six_types_passing`
+- `test_doc_search_origins_doc_vs_paste`
+- `test_doc_search_not_found_and_not_in_attachment`
+- `test_doc_search_address_differs_in_one_character`
+- `test_doc_search_currency_checks`
+- `test_doc_search_amount_sum_rules`
+- `test_doc_search_attachment_and_description_errors`
+- `test_doc_search_strips_tags_and_isolates_other_attachments_and_no_network`
+- `test_doc_search_bad_type_missing_context_and_bad_backend`
+
+In [test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py):
+- `test_websearch_optional_description_url_and_search`
+- `test_websearch_description_validation_and_unchanged_types`
+- `test_validate_currency_pass_and_fail`
+- `test_validate_amount_sum_pass_and_fail`
+
+### Surfaced entries
+- **10** entries in [WP6A.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/WP6A.md).
+
+### Next steps for the orchestrator
+1. Run pytest (including `.venv/Scripts/python.exe -m pytest -q tests/test_doc_search.py tests/test_websearch.py tests/test_read_tools.py` and the full suite), as shell commands were not run.
+2. Integrate WP6B and review [WP6A.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/WP6A.md) — in particular `dag/static_checks.py` (`output:doc_search:<type>`, `doc_search(..., "text")` isolation, and `websearch` `description` placeholder checks), `TokenList` chain-agnostic lookup for non-1/31337 chains, and the `validate_answer` hostile-document edge cases.

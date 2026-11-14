@@ -14,7 +14,8 @@ Inputs:
 
 Outputs:
     - BridgeResult containing id, status, hash, receipt, signature, error, account.
-    - BridgePrompt containing id, text, account, chain_id.
+    - BridgeAttachment containing validated paste text or decoded doc bytes.
+    - BridgePrompt containing id, text, account, chain_id, attachments.
     - str answer from BridgeServer.question().
 
 Failure codes (ModuleError with module="bridge"):
@@ -37,6 +38,8 @@ Failure codes (ModuleError with module="bridge"):
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 from collections import OrderedDict
 from dataclasses import dataclass
 import hmac
@@ -59,10 +62,17 @@ log = logging.getLogger("access_layer.bridge")
 
 PROTOCOL_VERSION = 1
 MAX_MESSAGE_BYTES = 64 * 1024
+MAX_ATTACHMENTS = 5
+MAX_PASTE_CHARS = 200_000
+MAX_DOC_BYTES = 2 * 1024 * 1024
+MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 MAX_STORED_RUNS = 20
 DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "error")
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments"})
+_PASTE_KEYS = frozenset({"kind", "text"})
+_DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
 class BridgeResult(BaseModel):
@@ -75,11 +85,19 @@ class BridgeResult(BaseModel):
     account: Optional[str] = None
 
 
+class BridgeAttachment(BaseModel):
+    kind: Literal["paste", "doc"]
+    text: Optional[str] = Field(default=None, repr=False)
+    mime: Optional[str] = None
+    data: Optional[bytes] = Field(default=None, repr=False)
+
+
 class BridgePrompt(BaseModel):
     id: str
     text: str
     account: str
     chain_id: int
+    attachments: list[BridgeAttachment] = Field(default_factory=list)
 
 
 @dataclass
@@ -160,7 +178,7 @@ class BridgeServer:
             self.host,
             self.port,
             process_request=self._process_request,
-            max_size=MAX_MESSAGE_BYTES,
+            max_size=MAX_PROMPT_MESSAGE_BYTES,
             ping_interval=20,
         )
         if self.port == 0:
@@ -276,15 +294,75 @@ class BridgeServer:
                 except RuntimeError:
                     pass
 
+    def _send_prompt_error(self, code: str, message: str, *, run: str = "") -> None:
+        self._schedule_send(
+            {
+                "v": PROTOCOL_VERSION,
+                "type": "status",
+                "run": run,
+                "phase": "error",
+                "detail": {
+                    "module": "bridge",
+                    "code": code,
+                    "message": message,
+                },
+            }
+        )
+
+    @staticmethod
+    def _parse_prompt_attachments(
+        raw_attachments: Any,
+    ) -> tuple[list[BridgeAttachment], Optional[tuple[str, str]]]:
+        if raw_attachments is None:
+            return [], None
+        if not isinstance(raw_attachments, list):
+            return [], ("bad_prompt", "prompt attachments must be a list")
+        if len(raw_attachments) > MAX_ATTACHMENTS:
+            return [], ("too_many_attachments", f"at most {MAX_ATTACHMENTS} attachments are allowed")
+        parsed: list[BridgeAttachment] = []
+        for item in raw_attachments:
+            if not isinstance(item, dict):
+                return [], ("bad_prompt", "each attachment must be an object")
+            kind = item.get("kind")
+            if kind == "paste":
+                if set(item.keys()) != _PASTE_KEYS:
+                    return [], ("bad_prompt", "paste attachment has invalid fields")
+                atext = item.get("text")
+                if not isinstance(atext, str):
+                    return [], ("bad_prompt", "paste attachment text must be a string")
+                if len(atext) > MAX_PASTE_CHARS:
+                    return [], ("attachment_too_large", "paste attachment exceeds maximum length")
+                parsed.append(BridgeAttachment(kind="paste", text=atext))
+            elif kind == "doc":
+                if set(item.keys()) != _DOC_KEYS:
+                    return [], ("bad_prompt", "doc attachment has invalid fields")
+                mime = item.get("mime")
+                data_b64 = item.get("data_b64")
+                if not isinstance(mime, str) or not mime.strip() or not isinstance(data_b64, str):
+                    return [], ("bad_prompt", "doc attachment requires non-empty mime and base64 string")
+                try:
+                    raw_bytes = base64.b64decode(data_b64, validate=True)
+                except (binascii.Error, ValueError):
+                    return [], ("bad_prompt", "doc attachment has invalid base64 data")
+                if len(raw_bytes) > MAX_DOC_BYTES:
+                    return [], ("attachment_too_large", "doc attachment exceeds maximum decoded size")
+                parsed.append(BridgeAttachment(kind="doc", mime=mime.strip(), data=raw_bytes))
+            else:
+                return [], ("bad_prompt", "unsupported attachment kind")
+        return parsed, None
+
     def _on_message(self, raw: Any) -> None:
         try:
             if isinstance(raw, bytes):
-                if len(raw) > MAX_MESSAGE_BYTES:
+                raw_len = len(raw)
+                if raw_len > MAX_PROMPT_MESSAGE_BYTES:
                     log.warning("bridge: oversized message dropped")
                     return
                 raw = raw.decode("utf-8")
             elif isinstance(raw, str):
-                if len(raw.encode("utf-8")) > MAX_MESSAGE_BYTES:
+                raw_bytes = raw.encode("utf-8")
+                raw_len = len(raw_bytes)
+                if raw_len > MAX_PROMPT_MESSAGE_BYTES:
                     log.warning("bridge: oversized message dropped")
                     return
             else:
@@ -295,6 +373,9 @@ class BridgeServer:
                 log.warning("bridge: malformed/unknown-version message dropped")
                 return
             t = msg.get("type")
+            if t != "prompt" and raw_len > MAX_MESSAGE_BYTES:
+                log.warning("bridge: oversized message dropped")
+                return
             if t == "hello":
                 addr = msg.get("address")
                 cid = msg.get("chainId")
@@ -325,47 +406,51 @@ class BridgeServer:
                         send_cancel=True,
                     )
             elif t == "prompt":
+                if not set(msg.keys()).issubset(_PROMPT_KEYS):
+                    log.warning("bridge: prompt with unexpected fields rejected")
+                    self._send_prompt_error("bad_prompt", "prompt has unexpected fields")
+                    return
                 pid = msg.get("id")
                 text = msg.get("text")
                 if not isinstance(pid, str) or not pid.strip() or not isinstance(text, str):
-                    log.warning("bridge: malformed prompt dropped")
+                    log.warning("bridge: malformed prompt rejected")
+                    self._send_prompt_error("bad_prompt", "prompt requires non-empty id and string text")
                     return
                 if not self._connected.is_set() or self.account is None or self.chain_id is None:
-                    self._schedule_send(
-                        {
-                            "v": PROTOCOL_VERSION,
-                            "type": "status",
-                            "run": "",
-                            "phase": "error",
-                            "detail": {
-                                "module": "bridge",
-                                "code": "not_connected",
-                                "message": "wallet is not connected",
-                            },
-                        }
-                    )
+                    self._send_prompt_error("not_connected", "wallet is not connected")
                     return
                 if self._run_active or not self._prompt_queue.empty():
-                    self._schedule_send(
-                        {
-                            "v": PROTOCOL_VERSION,
-                            "type": "status",
-                            "run": self._active_run_id or "",
-                            "phase": "error",
-                            "detail": {
-                                "module": "bridge",
-                                "code": "busy",
-                                "message": "a run is already active",
-                            },
-                        }
+                    self._send_prompt_error(
+                        "busy",
+                        "a run is already active",
+                        run=self._active_run_id or "",
                     )
                     return
+                if "attachments" in msg:
+                    if msg["attachments"] is None:
+                        log.warning("bridge: null prompt attachments rejected")
+                        self._send_prompt_error("bad_prompt", "prompt attachments must be a list")
+                        return
+                    attachments, err = self._parse_prompt_attachments(msg["attachments"])
+                    if err is not None:
+                        code, err_msg = err
+                        log.warning("bridge: prompt rejected (%s)", code)
+                        self._send_prompt_error(code, err_msg)
+                        return
+                else:
+                    attachments = []
                 self._run_active = True
                 self._run_cancel_reason = None
                 self._run_account = self.account
                 self._run_chain_id = self.chain_id
                 self._prompt_queue.put_nowait(
-                    BridgePrompt(id=pid, text=text, account=self.account, chain_id=self.chain_id)
+                    BridgePrompt(
+                        id=pid,
+                        text=text,
+                        account=self.account,
+                        chain_id=self.chain_id,
+                        attachments=attachments,
+                    )
                 )
             elif t == "answer":
                 qid = msg.get("id")

@@ -7,7 +7,7 @@ Purpose:
     a final summary table; and always forget the run and stop the bridge on exit.
 
 Inputs / Outputs:
-    - load_inputs(dag_path, dict_path, address_book_path, policy_path) -> LoadedInputs
+    - load_inputs(dag_path, dict_path, address_book_path, policy_path, attachments_path=None) -> LoadedInputs
     - validate_local_rpc_url(url) -> str
     - check_rpc_chain_id(rpc) -> int
     - run_flow(nodes, dict_entries, address_book, policy, *, rpc, bridge, ...) -> RunnerResult
@@ -22,7 +22,7 @@ Failure codes (ModuleError with module="runner"):
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
@@ -44,12 +44,13 @@ _SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
 
 @dataclass(frozen=True)
 class LoadedInputs:
-    """Validated inputs loaded from the four runner files."""
+    """Validated inputs loaded from the runner files."""
 
     nodes: list[Node]
     dict_entries: list[DictEntry]
     address_book: dict[str, str]
     policy: PolicyConfig
+    attachments: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -199,18 +200,39 @@ def load_policy_file(path: str | Path) -> PolicyConfig:
         raise _err("bad_input_file", f"invalid policy file {path}: {exc}", file=str(path)) from exc
 
 
+def load_attachments_file(path: str | Path) -> dict[str, str]:
+    """Load and validate a JSON attachments file mapping placeholder ids to text."""
+    data = _read_json(path)
+    if not isinstance(data, dict):
+        raise _err("bad_input_file", f"attachments file {path} must be a JSON object", file=str(path))
+    attachments: dict[str, str] = {}
+    for key, val in data.items():
+        if not isinstance(key, str) or not key.strip():
+            raise _err("bad_input_file", f"attachment key in {path} must be a non-empty string", file=str(path))
+        if not isinstance(val, str):
+            raise _err(
+                "bad_input_file",
+                f"attachment value for {key!r} in {path} must be a string",
+                file=str(path),
+            )
+        attachments[key] = val
+    return attachments
+
+
 def load_inputs(
     dag_path: str | Path,
     dict_path: str | Path,
     address_book_path: str | Path,
     policy_path: str | Path,
+    attachments_path: Optional[str | Path] = None,
 ) -> LoadedInputs:
-    """Load and validate all four runner input files."""
+    """Load and validate the runner input files (with optional attachments JSON)."""
     return LoadedInputs(
         nodes=load_dag_file(dag_path),
         dict_entries=load_dict_file(dict_path),
         address_book=load_address_book_file(address_book_path),
         policy=load_policy_file(policy_path),
+        attachments=load_attachments_file(attachments_path) if attachments_path is not None else {},
     )
 
 
@@ -393,6 +415,8 @@ def run_flow(
     *,
     rpc: RpcClient,
     bridge: Any,
+    attachments: Optional[dict[str, str]] = None,
+    extract: Optional[Callable[[str, str, str], str]] = None,
     read_line: Optional[Callable[[], str]] = None,
     write_line: Optional[Callable[[str], None]] = None,
     connect_timeout: float = 300.0,
@@ -530,6 +554,8 @@ def run_flow(
             ask_user=_ask_user,
             run_id=effective_run_id,
             policy=policy,
+            attachments=dict(attachments or {}),
+            extract=extract,
         )
         report = run_dag(
             nodes,
