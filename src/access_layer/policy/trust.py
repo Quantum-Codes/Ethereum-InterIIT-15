@@ -28,13 +28,12 @@ from ..core import ALLOWED_ORIGINS, ModuleError, ToolSpec
 
 MODULE = "policy.trust"
 _TRUSTED_ORIGINS = frozenset({"user", "address_book"})
-_ORIGIN_ORDER = ("user", "address_book", "doc", "web", "paste", "ens", "chain")
+_ORIGIN_ORDER = ("user", "address_book", "doc", "web", "ens", "chain")
 _ORIGIN_LABELS = {
     "user": "typed by you",
     "address_book": "from your address book",
     "doc": "from document",
     "web": "from a web page",
-    "paste": "from pasted text",
     "ens": "from an ENS lookup",
     "chain": "read from the chain",
 }

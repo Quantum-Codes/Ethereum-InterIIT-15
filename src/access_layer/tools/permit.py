@@ -1,7 +1,7 @@
 """permit(token, spender, amount): builds an EIP-2612 typed-data request (unsigned). Python never signs.
 
-Spender accepts only kind `string` (a spender table name) so DAG static checks reject raw addresses
-written by the model. `run` calls `resolve_spender(..., allow_raw=True)` consistently with `approve`.
+Spender accepts a spender table name (`string`) or a trusted `crypto_address` (`user` or
+`address_book` origin, enforced by `dag.static_checks` and `policy._verify`).
 """
 from __future__ import annotations
 from typing import Any
@@ -41,8 +41,8 @@ class PermitTool(Tool):
         exec_class="sign",
         args=[
             ArgSpec(name="token", accepted=["currency"], description="EIP-2612 token symbol"),
-            ArgSpec(name="spender", accepted=["string"],
-                    description="protocol name from the spender table"),
+            ArgSpec(name="spender", accepted=["string", "crypto_address"],
+                    description="protocol name from the spender table or 0x address"),
             ArgSpec(name="amount",
                     accepted=["amount", "output:math", "output:websearch:amount",
                               "output:doc_search:amount", "output:doc_search:amount_sum"],

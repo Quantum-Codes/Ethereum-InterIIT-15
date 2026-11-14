@@ -42,7 +42,7 @@ reference_experiments/   the team's earlier prototypes (read-only reference)
 | `ens_resolve(ens)` | read | on-chain registry; ASCII names only; untrusted |
 | `math(expression)` | compute | regex-grammar parser, one operator, `math` and `cond` modes, no `eval` |
 | `websearch(query, type, description)` | read | searches the web via `ToolContext.search`, fetches pages via `ToolContext.fetch_url`, extracts via `ToolContext.extract`; untrusted |
-| `doc_search(source, type, description)` | read | extracts typed answers from attached pastes/docs via `ToolContext.extract`; untrusted |
+| `doc_search(source, type, description)` | read | extracts typed answers from attached docs via `ToolContext.extract`; untrusted |
 | `ask_user(question)` | read | UI callback |
 | `send`, `swap`, `swap_and_send`, `approve`, `permit` | sign | build a `SignRequest`, never sign |
 
@@ -52,13 +52,13 @@ Accepted argument kinds per position (addendum 7.3) are in each tool's `spec.arg
 
 | Component | What it sees | What happens if it fails |
 |---|---|---|
-| **Local model (`llm`)** | Masked user prompt (`<name_1>`, `<paste_1>`, `<doc_1>`), manifest summaries, and (when acting as extractor) raw attachment text and fetched visible web text inside a single extraction call. | If local planning fails and `cloud_llm` is configured, falls back to `cloud_llm`; if extraction fails, `doc_search`/`websearch` raises `ModuleError` (`not_in_source`, `bad_backend_result`, or request error) and aborts the run before any signing. |
-| **Cloud model (`cloud_llm`, optional)** | Masked user prompt and placeholder manifest types/counts only — never address-book values, wallet addresses, raw pasted text, document text, or web page text. Used for planning at or above `cloud_threshold` or on local planner failure. | Run fails with planner `ModuleError` (`status` phase `error`); nothing is checked, fetched, or signed. |
+| **Local model (`llm`)** | Masked user prompt (`<name_1>`, `<doc_1>`), manifest summaries, and (when acting as extractor) raw document text and fetched visible web text inside a single extraction call. | If local planning fails and `cloud_llm` is configured, falls back to `cloud_llm`; if extraction fails, `doc_search`/`websearch` raises `ModuleError` (`not_in_source`, `bad_backend_result`, or request error) and aborts the run before any signing. |
+| **Cloud model (`cloud_llm`, optional)** | Masked user prompt and placeholder manifest types/counts only — never address-book values, wallet addresses, document text, or web page text. Used for planning at or above `cloud_threshold` or on local planner failure. | Run fails with planner `ModuleError` (`status` phase `error`); nothing is checked, fetched, or signed. |
 | **Search provider (`webfetch`)** | Only the redacted `websearch` query string (no addresses, private contacts, or attachment text). | `websearch` fails closed with `ModuleError` (`fetch_failed` / `no_results` / etc.); the DAG aborts safely. |
 | **Fetched site (`webfetch`)** | Direct HTTP/HTTPS `GET` for the URL chosen by search (no cookies, no custom secrets, SSRF loopback/private IP blocking). | Blocked or unreachable sites fail closed in `webfetch`/`websearch`; the DAG aborts safely. |
 | **RPC (`http://127.0.0.1:8545`)** | Read-only JSON-RPC calls (`eth_chainId`, balances, allowances, token metadata, simulation/gas); never holds keys or receives private attachments. | Startup or run fails closed (`rpc_unreachable` or tool error) before any `SignRequest` reaches the wallet. |
 
-**`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` enforces the extractor locality rule and refuses (`extractor_not_local`) any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` permits a remote endpoint configured in `llm` to act as the extractor, which sends **raw attachment text and fetched web text outside the machine**.
+**`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when using a remote endpoint configured in `llm` as the extractor, which sends **raw document text and fetched web text outside the machine**.
 
 ## Run
 

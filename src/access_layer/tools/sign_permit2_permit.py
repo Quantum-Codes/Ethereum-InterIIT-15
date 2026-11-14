@@ -4,19 +4,18 @@ Purpose:
     Read the current Permit2 nonce for (owner, token, spender) and build an unsigned EIP-712
     PermitSingle SignRequest for an exact amount below 2**160 - 1. Python never signs.
 
-    Spender accepts only kind `string` (a table name) so DAG static checks reject raw addresses
-    written by the model; `run` also passes `allow_raw=False` (fail-closed) since static_checks
-    only enforces the table check on `approve` and `permit`.
+    Spender accepts a spender table name (`string`) or a trusted `crypto_address` (`user` or
+    `address_book` origin, enforced by `dag.static_checks` and `policy._verify`).
 
 Inputs / Outputs:
-    - args: {"token": str, "spender": table name, "amount": human amount}
+    - args: {"token": str, "spender": table name or 0x address, "amount": human amount}
     - returns: ToolResult(sign_request=SignRequest(kind="typed_data", ...))
 
 Failure codes:
     - ModuleError("tool.sign_permit2_permit", "bad_arguments" | "missing_context" | "bad_symbol"
       | "unknown_token" | "native_not_approvable" | "bad_address" | "bad_spender"
-      | "unknown_spender" | "raw_spender_rejected" | "bad_amount" | "unlimited_rejected"
-      | "too_many_decimals" | "nonce_failed", ...)
+      | "unknown_spender" | "bad_amount" | "unlimited_rejected" | "too_many_decimals"
+      | "nonce_failed", ...)
 """
 from __future__ import annotations
 from typing import Any
@@ -60,7 +59,11 @@ class SignPermit2PermitTool(Tool):
         exec_class="sign",
         args=[
             ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
-            ArgSpec(name="spender", accepted=["string"], description="protocol name from the spender table"),
+            ArgSpec(
+                name="spender",
+                accepted=["string", "crypto_address"],
+                description="protocol name from the spender table or 0x address",
+            ),
             ArgSpec(
                 name="amount",
                 accepted=["amount", "output:math"],
@@ -75,7 +78,7 @@ class SignPermit2PermitTool(Tool):
         if token.is_native or token.address is None:
             raise self.error("native_not_approvable", "ETH is native and cannot be permitted via Permit2")
         owner = address(self, self.require(ctx.account, "account"), "owner")
-        spender, label = resolve_spender(self, args["spender"], ctx, allow_raw=False)
+        spender, label = resolve_spender(self, args["spender"], ctx, allow_raw=True)
         raw = exact_approval_amount(self, token, args["amount"], ctx)
         if raw >= 2**160 - 1:
             raise self.error("unlimited_rejected", "Permit2 amount must be below 2**160 - 1")

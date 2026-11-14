@@ -104,7 +104,7 @@ class MathTool(Tool):
                                 "output:math", "output:ask_user", "output:websearch:yes_no",
                                 "output:websearch:amount", "output:doc_search:amount",
                                 "output:doc_search:amount_sum", "output:doc_search:yes_no",
-                                "output:allowance", "output:get_permit2_allowance"])],
+                                "output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time"])],
     )
 
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { explainRunError, formatOutputSourceBadge } from "../state";
+import { explainRunError, formatOutputSourceBadge, renderTimeMarkers } from "../state";
 import type { DoneRow, RunError, RunPhase } from "../types";
 
 export interface ResultPanelProps {
@@ -103,7 +103,7 @@ export function ResultPanel({
                                 <p className="sourced-output-text">{row.output}</p>
                               </div>
                             ) : (
-                              <span>{row.output}</span>
+                              <span>{renderTimeMarkers(row.output, row.receivedAt)}</span>
                             )
                           ) : null}
                           {row.txHash ? (

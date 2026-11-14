@@ -4,6 +4,7 @@ import {
   formatOutputSourceBadge,
   mergePlanSteps,
   normalizeNodeStatus,
+  renderTimeMarkers,
 } from "../state";
 import type { NodeProgress, PlannedNode, StepKind } from "../types";
 
@@ -221,7 +222,7 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
                     <p className="sourced-output-text">{step.progress.output}</p>
                   </div>
                 ) : (
-                  <p className="plan-step-output">Output: {step.progress.output}</p>
+                  <p className="plan-step-output">Output: {renderTimeMarkers(step.progress.output, step.progress.receivedAt)}</p>
                 )
               ) : null}
             </li>

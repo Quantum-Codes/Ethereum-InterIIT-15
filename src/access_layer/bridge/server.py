@@ -14,7 +14,7 @@ Inputs:
 
 Outputs:
     - BridgeResult containing id, status, hash, receipt, signature, error, account.
-    - BridgeAttachment containing validated paste text or decoded doc bytes.
+    - BridgeAttachment containing decoded doc bytes (`kind="doc"`).
     - BridgePrompt containing id, text, account, chain_id, attachments.
     - str answer from BridgeServer.question().
 
@@ -64,7 +64,6 @@ PROTOCOL_VERSION = 1
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_PROMPT_CHARS = 4000
 MAX_ATTACHMENTS = 5
-MAX_PASTE_CHARS = 200_000
 MAX_DOC_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 MAX_STORED_RUNS = 20
@@ -72,7 +71,6 @@ DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "error")
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
 _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments"})
-_PASTE_KEYS = frozenset({"kind", "text"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
@@ -87,8 +85,7 @@ class BridgeResult(BaseModel):
 
 
 class BridgeAttachment(BaseModel):
-    kind: Literal["paste", "doc"]
-    text: Optional[str] = Field(default=None, repr=False)
+    kind: Literal["doc"]
     mime: Optional[str] = None
     data: Optional[bytes] = Field(default=None, repr=False)
 
@@ -341,18 +338,7 @@ class BridgeServer:
             if not isinstance(item, dict):
                 return [], ("bad_prompt", "each attachment must be an object")
             kind = item.get("kind")
-            if kind == "paste":
-                if set(item.keys()) != _PASTE_KEYS:
-                    return [], ("bad_prompt", "paste attachment has invalid fields")
-                atext = item.get("text")
-                if not isinstance(atext, str):
-                    return [], ("bad_prompt", "paste attachment text must be a string")
-                if not atext.strip():
-                    return [], ("bad_prompt", "paste attachment text must not be empty")
-                if len(atext) > MAX_PASTE_CHARS:
-                    return [], ("attachment_too_large", "paste attachment exceeds maximum length")
-                parsed.append(BridgeAttachment(kind="paste", text=atext))
-            elif kind == "doc":
+            if kind == "doc":
                 if set(item.keys()) != _DOC_KEYS:
                     return [], ("bad_prompt", "doc attachment has invalid fields")
                 mime = item.get("mime")

@@ -19,7 +19,6 @@ Failure codes (ModuleError with module="app"):
     - bad_attachment_encoding: text attachment failed strict UTF-8 decoding.
     - pdf_extractor_missing: application/pdf attachment received without a configured doc_text extractor.
     - unsupported_attachment_type: attachment MIME type is not supported by default_doc_text.
-    - extractor_not_local: attachments or websearch/doc_search nodes refused when local llm is remote and allow_remote_extractor is false.
     - chain_mismatch: wallet chain_id does not match local RPC eth_chainId.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
@@ -412,13 +411,6 @@ def _default_search() -> Optional[Callable[[str], str]]:
 
 
 def _node_output_sources(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> dict[str, str]:
-    entry_types: dict[str, str] = {}
-    for entry in entries:
-        ph = getattr(entry, "placeholder", None)
-        etype = getattr(entry, "type", None)
-        if isinstance(ph, str) and isinstance(etype, str):
-            entry_types[ph] = etype
-
     sources: dict[str, str] = {}
     for node in nodes:
         if node.type != "tool":
@@ -430,11 +422,18 @@ def _node_output_sources(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> 
         if pc.tool == "websearch":
             sources[node.id] = "web"
         elif pc.tool == "doc_search":
-            ptype = None
-            if pc.args and pc.args[0].kind == "placeholder":
-                ptype = pc.args[0].ptype or entry_types.get(pc.args[0].raw)
-            sources[node.id] = "pasted text" if ptype == "paste" else "document"
+            sources[node.id] = "document"
     return sources
+
+
+def _format_node_output(sid: str, tool_name: Optional[str], report: RunReport) -> Any:
+    raw_out = _json_safe(report.outputs.get(sid))
+    if (
+        tool_name == "get_permit2_allowance"
+        and report.output_meta.get(sid, {}).get("expired") is True
+    ):
+        return f"{raw_out} (expired)"
+    return raw_out
 
 
 _REDACTED_DETAIL_CODES = frozenset({"insufficient_balance", "insufficient_allowance"})
@@ -527,6 +526,7 @@ class AppSession:
         report: RunReport,
         *,
         node_sources: Optional[dict[str, str]] = None,
+        tool_by_id: Optional[dict[str, str]] = None,
     ) -> None:
         errors_by_step = _map_errors_by_step(report)
         ordered = list(report.order) + [sid for sid in report.status if sid not in report.order]
@@ -542,10 +542,11 @@ class AppSession:
             elif status == "stray":
                 detail = {"id": sid, "status": status, "output": None}
             else:
+                tname = tool_by_id.get(sid) if tool_by_id is not None else None
                 detail = {
                     "id": sid,
                     "status": status,
-                    "output": _json_safe(report.outputs.get(sid)),
+                    "output": _format_node_output(sid, tname, report),
                 }
                 if node_sources and sid in node_sources:
                     detail["source"] = node_sources[sid]
@@ -575,7 +576,7 @@ class AppSession:
             if err is not None:
                 row["error"] = _scrub(f"{err['module']}.{err['code']}: {err['message']}", self._secret_values)
             elif sid in report.outputs:
-                row["output"] = _json_safe(report.outputs[sid])
+                row["output"] = _format_node_output(sid, tname, report)
                 if sid in sources:
                     row["source"] = sources[sid]
             rows.append(row)
@@ -640,24 +641,15 @@ class AppSession:
             )
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
-        if raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
-            raise _err(
-                "extractor_not_local",
-                "attachments require a local llm endpoint unless allow_remote_extractor is true",
-            )
-
         front_attachments: list[Attachment] = []
         for att in raw_attachments:
             if isinstance(att, Attachment):
-                front_attachments.append(Attachment(kind=att.kind, text=_strip_doc_chars(att.text)))
+                if att.kind != "doc":
+                    raise _err("bad_prompt", "unsupported attachment kind")
+                front_attachments.append(Attachment(kind="doc", text=_strip_doc_chars(att.text)))
             else:
                 kind = getattr(att, "kind", None)
-                if kind == "paste":
-                    text_val = getattr(att, "text", None)
-                    if not isinstance(text_val, str):
-                        raise _err("bad_prompt", "paste attachment text must be a string")
-                    front_attachments.append(Attachment(kind="paste", text=_strip_doc_chars(text_val)))
-                elif kind == "doc":
+                if kind == "doc":
                     raw_data = getattr(att, "data", None)
                     mime = getattr(att, "mime", None)
                     if not isinstance(raw_data, (bytes, bytearray)) or not isinstance(mime, str):
@@ -674,7 +666,13 @@ class AppSession:
                 else:
                     raise _err("bad_prompt", "unsupported attachment kind")
 
-        self.bridge.send_status(run_id, "tagging", {})
+        warned_remote_extractor = False
+        tagging_detail: dict[str, Any] = {}
+        if raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
+            warned_remote_extractor = True
+            log.warning("Run %s warning: extractor_not_local", run_id)
+            tagging_detail["warnings"] = ["extractor_not_local"]
+        self.bridge.send_status(run_id, "tagging", tagging_detail)
         tagged = _call_tagger(self.tagger, prompt.text, self.address_book, front_attachments)
         self._check_cancelled(run_id)
         manifest = [str(item) for item in (getattr(tagged, "manifest", None) or ())]
@@ -724,14 +722,14 @@ class AppSession:
         )
         tool_by_id = _node_tools(plan_res.nodes)
         if (
-            not self._llm_is_local
+            not warned_remote_extractor
+            and not self._llm_is_local
             and not self.allow_remote_extractor
             and any(tool in _EXTRACTOR_TOOLS for tool in tool_by_id.values())
         ):
-            raise _err(
-                "extractor_not_local",
-                "websearch and doc_search require a local llm endpoint unless allow_remote_extractor is true",
-            )
+            warned_remote_extractor = True
+            log.warning("Run %s warning: extractor_not_local", run_id)
+            self.bridge.send_status(run_id, "checking", {"warnings": ["extractor_not_local"]})
         self._check_cancelled(run_id)
 
         self.bridge.send_status(run_id, "running", {})
@@ -807,7 +805,7 @@ class AppSession:
         )
         self._check_cancelled(run_id)
         node_sources = _node_output_sources(plan_res.nodes, plan_res.entries)
-        self._emit_report_nodes(run_id, report, node_sources=node_sources)
+        self._emit_report_nodes(run_id, report, node_sources=node_sources, tool_by_id=tool_by_id)
 
         if report.cancelled or report.errors:
             if report.errors:

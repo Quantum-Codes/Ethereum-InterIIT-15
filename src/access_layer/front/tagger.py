@@ -8,13 +8,14 @@ absent from the address book) stays as plain text.
 Purpose:
     Replace sensitive spans in a user's plain-text request with typed
     placeholders (<crypto_address_i>, <ens_i>, <url_i>, <currency_i>,
-    <amount_i>, <number_i>, <name_i>), replace U+FFFC paste markers with
-    <paste_k>, record user-text values as DictEntry objects with origins={"user"},
-    wrap the user text in <user>...</user>, and append one manifest line per
-    attachment with distinct-value counts only (never attachment contents).
+    <amount_i>, <number_i>, <name_i>), strip invisible formatting/control
+    characters (including U+FFFC), record user-text values as DictEntry objects
+    with origins={"user"}, wrap the user text in <user>...</user>, and append
+    one manifest line per document attachment with distinct-value counts only
+    (never attachment contents).
 
 Inputs / Outputs:
-    - Attachment(kind: Literal["doc", "paste"], text: str)
+    - Attachment(kind: Literal["doc"], text: str)
     - TaggedRequest(text: str, entries: list[DictEntry],
                     attachments: dict[str, str], manifest: list[str])
     - tag_request(text: str, address_book: dict[str, str],
@@ -31,12 +32,12 @@ Failure codes (ModuleError with module="front.tagger"):
     - too_many_attachments: more than 5 attachments provided.
     - empty_attachment: an attachment's text is empty or whitespace-only.
     - attachment_too_long: an attachment's text exceeds 200,000 characters.
-    - paste_marker_mismatch: U+FFFC count in typed text != number of paste attachments.
 """
 from __future__ import annotations
 
 import re
 from typing import Iterable, Literal, Sequence
+import unicodedata
 
 from pydantic import BaseModel, Field
 
@@ -48,7 +49,21 @@ MAX_REQUEST_CHARS = 4000
 MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_CHARS = 200_000
 MAX_MANIFEST_COUNT = 20
-PASTE_MARKER = "\ufffc"
+_STRIP_REQUEST_CHARS: dict[int, None] = {
+    cp: None
+    for cp in (
+        *(c for c in range(0x0000, 0x0020) if c not in (0x0009, 0x000A, 0x000D)),
+        0x007F,
+        *range(0x0080, 0x00A0),
+        0x00AD,
+        *range(0x200B, 0x200E),
+        *range(0x202A, 0x202F),
+        0x2060,
+        *range(0x2066, 0x206A),
+        0xFEFF,
+        0xFFFC,
+    )
+}
 MANIFEST_TYPE_ORDER: tuple[str, ...] = (
     "crypto_address",
     "ens",
@@ -60,7 +75,7 @@ MANIFEST_TYPE_ORDER: tuple[str, ...] = (
 )
 _KNOWN_DEFAULT_SYMBOLS = ("ETH", "WETH", "USDC", "USDT", "DAI")
 
-_URL_RE = re.compile(r"https?://[^\s<>\"'`\ufffc]+", re.IGNORECASE)
+_URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 _ADDR_RE = re.compile(r"\b0[xX][0-9a-fA-F]{40}\b")
 _RAW_ADDR_PREFIX_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 _TX_HASH_RE = re.compile(r"(?<![A-Za-z0-9_])0[xX][0-9a-fA-F]{64}(?![A-Za-z0-9_])")
@@ -75,8 +90,18 @@ _LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,
 
 
 class Attachment(BaseModel):
-    kind: Literal["doc", "paste"]
+    kind: Literal["doc"]
     text: str
+
+
+def _strip_request_chars(text: str) -> str:
+    if not text:
+        return text
+    stripped = text.translate(_STRIP_REQUEST_CHARS)
+    return "".join(
+        ch for ch in stripped
+        if ch in ("\t", "\n", "\r") or unicodedata.category(ch) not in ("Cf", "Cc")
+    )
 
 
 class TaggedRequest(BaseModel):
@@ -278,8 +303,7 @@ def tag_request(
         raise ModuleError(MOD, "bad_address_book", "address_book must be a dict")
     if isinstance(attachments, (str, bytes, dict)) or not isinstance(attachments, Sequence):
         raise ModuleError(MOD, "bad_attachments", "attachments must be a sequence of Attachment objects")
-    if not text.strip():
-        raise ModuleError(MOD, "empty_request", "request text must not be empty")
+    text = _strip_request_chars(text)
     if len(text) > MAX_REQUEST_CHARS:
         raise ModuleError(
             MOD,
@@ -287,6 +311,8 @@ def tag_request(
             f"request text exceeds {MAX_REQUEST_CHARS} characters",
             {"length": len(text), "max_length": MAX_REQUEST_CHARS},
         )
+    if not text.strip():
+        raise ModuleError(MOD, "empty_request", "request text must not be empty")
     if "<" in text or ">" in text:
         raise ModuleError(MOD, "angle_bracket_in_input", "request text must not contain '<' or '>'")
 
@@ -299,48 +325,25 @@ def tag_request(
         )
 
     att_items: list[tuple[str, str]] = []
-    doc_idx = 0
-    paste_idx = 0
-    for idx, att in enumerate(attachments):
+    for doc_idx, att in enumerate(attachments, start=1):
         if not isinstance(att, Attachment):
-            raise ModuleError(MOD, "bad_attachments", f"attachment at index {idx} must be an Attachment")
+            raise ModuleError(MOD, "bad_attachments", f"attachment at index {doc_idx - 1} must be an Attachment")
         if not att.text.strip():
-            raise ModuleError(MOD, "empty_attachment", f"attachment {idx + 1} is empty")
+            raise ModuleError(MOD, "empty_attachment", f"attachment {doc_idx} is empty")
         if len(att.text) > MAX_ATTACHMENT_CHARS:
             raise ModuleError(
                 MOD,
                 "attachment_too_long",
-                f"attachment {idx + 1} exceeds {MAX_ATTACHMENT_CHARS} characters",
+                f"attachment {doc_idx} exceeds {MAX_ATTACHMENT_CHARS} characters",
                 {"length": len(att.text), "max_length": MAX_ATTACHMENT_CHARS},
             )
-        if att.kind == "doc":
-            doc_idx += 1
-            att_id = f"<doc_{doc_idx}>"
-        else:
-            paste_idx += 1
-            att_id = f"<paste_{paste_idx}>"
-        att_items.append((att_id, att.text))
-
-    marker_positions = [i for i, ch in enumerate(text) if ch == PASTE_MARKER]
-    if len(marker_positions) != paste_idx:
-        raise ModuleError(
-            MOD,
-            "paste_marker_mismatch",
-            f"found {len(marker_positions)} paste markers for {paste_idx} paste attachments",
-            {"markers": len(marker_positions), "pastes": paste_idx},
-        )
-
-    pre_claimed = [
-        (pos, pos + 1, "_paste_marker", f"<paste_{k}>")
-        for k, pos in enumerate(marker_positions, start=1)
-    ]
+        att_items.append((f"<doc_{doc_idx}>", att.text))
 
     currency_re, name_re = _compile_recognisers(address_book)
     claimed = _scan_spans(
         text,
         currency_re,
         name_re,
-        pre_claimed=pre_claimed,
         reject_glued_addresses=True,
     )
 
@@ -352,18 +355,15 @@ def tag_request(
 
     for s, e, ptype, raw in claimed:
         parts.append(text[cursor:s])
-        if ptype == "_paste_marker":
-            parts.append(raw)
-        else:
-            ckey, stored_val = _canon_key(ptype, raw)
-            ph = placeholders.get((ptype, ckey))
-            if ph is None:
-                idx = counters.get(ptype, 0) + 1
-                counters[ptype] = idx
-                ph = f"<{ptype}_{idx}>"
-                placeholders[(ptype, ckey)] = ph
-                entries.append(DictEntry(placeholder=ph, value=stored_val, origins={"user"}))
-            parts.append(ph)
+        ckey, stored_val = _canon_key(ptype, raw)
+        ph = placeholders.get((ptype, ckey))
+        if ph is None:
+            idx = counters.get(ptype, 0) + 1
+            counters[ptype] = idx
+            ph = f"<{ptype}_{idx}>"
+            placeholders[(ptype, ckey)] = ph
+            entries.append(DictEntry(placeholder=ph, value=stored_val, origins={"user"}))
+        parts.append(ph)
         cursor = e
 
     parts.append(text[cursor:])

@@ -241,8 +241,10 @@ def summarize(
         lines = [
             f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
             f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
-            f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
         ]
+        if not v.spender_label:
+            lines.append("Spender is not in the known-contract list")
+        lines.append(f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}")
         _append_sum_line(lines, args.get("amount"))
         lines.extend([f"Expiration: {expiration}", f"Chain ID: {chain_id}"])
         _append_extra_args(lines, {"token", "spender", "amount"}, args, sources)
@@ -258,8 +260,10 @@ def summarize(
         lines = [
             f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
             f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
-            f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
         ]
+        if not v.spender_label:
+            lines.append("Spender is not in the known-contract list")
+        lines.append(f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}")
         _append_sum_line(lines, args.get("amount"))
         lines.append(f"Chain ID: {chain_id}")
         _append_extra_args(lines, {"token", "spender", "amount"}, args, sources)
@@ -274,8 +278,10 @@ def summarize(
     lines = [
         f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
         f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
-        f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
     ]
+    if not v.spender_label:
+        lines.append("Spender is not in the known-contract list")
+    lines.append(f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}")
     _append_sum_line(lines, args.get("amount"))
     if deadline is not None:
         lines.append(f"Deadline: {deadline}")

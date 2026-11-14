@@ -3,7 +3,6 @@ import type {
   AppState,
   DoneRow,
   NodeProgress,
-  PasteAttachment,
   PlannedNode,
   RunPhase,
   StepKind,
@@ -14,13 +13,13 @@ export const EXPECTED_CHAIN_ID = 31337;
 export const MAX_PROMPT_CHARS = 4000;
 export const MAX_ATTACHMENTS = 5;
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
-export const MAX_PASTE_CHARS = 200_000;
 const MAX_LOG_LINES = 200;
 
 const READ_TOOLS = new Set([
   "ask_user",
   "allowance",
   "get_permit2_allowance",
+  "get_permit2_expiry_time",
   "get_bal",
   "get_exchange_Rate",
   "get_exchange_rate",
@@ -62,9 +61,7 @@ export function createInitialState(): AppState {
     },
     composer: {
       text: "",
-      pastes: [],
       docs: [],
-      nextPasteNum: 1,
       nextDocNum: 1,
       error: null,
     },
@@ -74,6 +71,7 @@ export function createInitialState(): AppState {
       phase: "idle",
       lastActivePhase: null,
       manifest: [],
+      warnings: [],
       plannerModel: null,
       complexity: null,
       plannedNodes: [],
@@ -98,6 +96,7 @@ function emptyRunState(): AppState["run"] {
     phase: "idle",
     lastActivePhase: null,
     manifest: [],
+    warnings: [],
     plannerModel: null,
     complexity: null,
     plannedNodes: [],
@@ -106,23 +105,6 @@ function emptyRunState(): AppState["run"] {
     error: null,
     stopRequested: false,
   };
-}
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function removePasteTokenFromText(text: string, num: number): string {
-  const token = `[[paste ${num}]]`;
-  const re = new RegExp(` ?${escapeRegExp(token)} ?`, "g");
-  return text.replace(re, (match, offset: number, full: string) => {
-    const before = offset > 0 ? full[offset - 1] : "";
-    const after = offset + match.length < full.length ? full[offset + match.length] : "";
-    if (match.startsWith(" ") && match.endsWith(" ") && before && after) {
-      return " ";
-    }
-    return "";
-  });
 }
 
 export function reducer(state: AppState, action: AppAction): AppState {
@@ -204,54 +186,13 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
-    case "INSERT_PASTE": {
-      const { occurrenceCount } = getActivePasteTokens(
-        state.composer.text,
-        state.composer.pastes
-      );
-      if (occurrenceCount + state.composer.docs.length >= MAX_ATTACHMENTS) {
-        return {
-          ...state,
-          composer: {
-            ...state.composer,
-            error: `At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`,
-          },
-        };
-      }
-      return {
-        ...state,
-        composer: {
-          ...state.composer,
-          text: action.nextText,
-          pastes: [...state.composer.pastes, action.paste],
-          nextPasteNum: state.composer.nextPasteNum + 1,
-          error: null,
-        },
-      };
-    }
-
-    case "REMOVE_PASTE":
-      return {
-        ...state,
-        composer: {
-          ...state.composer,
-          text: removePasteTokenFromText(state.composer.text, action.num),
-          pastes: state.composer.pastes.filter((p) => p.num !== action.num),
-          error: null,
-        },
-      };
-
     case "ADD_DOC": {
-      const { occurrenceCount } = getActivePasteTokens(
-        state.composer.text,
-        state.composer.pastes
-      );
-      if (occurrenceCount + state.composer.docs.length >= MAX_ATTACHMENTS) {
+      if (state.composer.docs.length >= MAX_ATTACHMENTS) {
         return {
           ...state,
           composer: {
             ...state.composer,
-            error: `At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`,
+            error: `At most ${MAX_ATTACHMENTS} attached files are allowed.`,
           },
         };
       }
@@ -337,6 +278,10 @@ export function reducer(state: AppState, action: AppAction): AppState {
         action.phase !== "error" && action.phase !== "done"
           ? action.phase
           : state.run.lastActivePhase;
+      const nextWarnings =
+        action.warnings && action.warnings.length > 0
+          ? Array.from(new Set([...state.run.warnings, ...action.warnings]))
+          : state.run.warnings;
 
       return {
         ...state,
@@ -346,6 +291,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           phase: action.phase,
           lastActivePhase: trackLastPhase,
           manifest: action.manifest !== undefined ? action.manifest : state.run.manifest,
+          warnings: nextWarnings,
           plannerModel:
             action.plannerModel !== undefined ? action.plannerModel : state.run.plannerModel,
           complexity:
@@ -444,9 +390,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
         ...state,
         composer: {
           text: "",
-          pastes: [],
           docs: [],
-          nextPasteNum: 1,
           nextDocNum: 1,
           error: null,
         },
@@ -546,70 +490,28 @@ export function formatChainName(chainId: number | null): string {
   return String(chainId);
 }
 
-export function getActivePasteTokens(text: string, pastes: PasteAttachment[]): {
-  activePastes: PasteAttachment[];
-  occurrenceCount: number;
-} {
-  const byNum = new Map<number, PasteAttachment>();
-  for (const p of pastes) {
-    byNum.set(p.num, p);
-  }
-  const seen = new Set<number>();
-  const activePastes: PasteAttachment[] = [];
-  let occurrenceCount = 0;
-  const re = /\[\[paste (\d+)\]\]/g;
-  let match: RegExpExecArray | null = null;
-  while ((match = re.exec(text)) !== null) {
-    const num = Number(match[1]);
-    const found = byNum.get(num);
-    if (found) {
-      occurrenceCount += 1;
-      if (!seen.has(num)) {
-        seen.add(num);
-        activePastes.push(found);
-      }
-    }
-  }
-  return { activePastes, occurrenceCount };
+const INVISIBLE_AND_CONTROL_RE =
+  /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u200B-\u200D\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFFFC]/g;
+
+export function cleanPastedText(raw: string): string {
+  const normalizedNewlines = raw.replace(/\r\n/g, "\n");
+  const stripped = normalizedNewlines.replace(INVISIBLE_AND_CONTROL_RE, "");
+  const collapsedSpaces = stripped.replace(/[ \t]+/g, " ");
+  const trimmedLines = collapsedSpaces
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n");
+  return trimmedLines.replace(/\n{3,}/g, "\n\n");
 }
 
-export function getWireTextLength(text: string, pastes: PasteAttachment[]): number {
-  const byNum = new Set(pastes.map((p) => p.num));
-  const sanitized = text.replace(/\uFFFC/g, "");
-  return sanitized.replace(/\[\[paste (\d+)\]\]/g, (full, numStr: string) =>
-    byNum.has(Number(numStr)) ? "\uFFFC" : full
-  ).length;
-}
-
-export function buildWirePrompt(
-  text: string,
-  pastes: PasteAttachment[],
+export function buildDocAttachments(
   docs: AppState["composer"]["docs"]
-): { text: string; attachments: WireAttachment[] } {
-  const byNum = new Map<number, PasteAttachment>();
-  for (const p of pastes) {
-    byNum.set(p.num, p);
-  }
-
-  const pasteAttachments: WireAttachment[] = [];
-  const sanitized = text.replace(/\uFFFC/g, "");
-  const wireText = sanitized.replace(/\[\[paste (\d+)\]\]/g, (full, numStr: string) => {
-    const found = byNum.get(Number(numStr));
-    if (!found) return full;
-    pasteAttachments.push({ kind: "paste", text: found.text });
-    return "\uFFFC";
-  });
-
-  const docAttachments: WireAttachment[] = docs.map((d) => ({
+): WireAttachment[] {
+  return docs.map((d) => ({
     kind: "doc",
     mime: d.mime,
     data_b64: d.dataB64,
   }));
-
-  return {
-    text: wireText,
-    attachments: [...pasteAttachments, ...docAttachments],
-  };
 }
 
 export function nodeSortKey(id: string): [number, number, string] {
@@ -736,7 +638,6 @@ export function getLineProvenanceBadges(text: string): {
   const hasUntrusted = text.includes("[UNTRUSTED]");
   const badges: string[] = [];
   if (/\bfrom(?: a)? document\b/i.test(text)) badges.push("from document");
-  if (/\bfrom pasted text\b/i.test(text)) badges.push("from pasted text");
   if (/\bfrom a web page\b/i.test(text)) badges.push("from web");
   if (/\bfrom an ENS lookup\b/i.test(text)) badges.push("from ENS");
   if (/\bread from the chain\b/i.test(text)) badges.push("from chain");
@@ -745,7 +646,6 @@ export function getLineProvenanceBadges(text: string): {
   const isUntrusted =
     hasUntrusted ||
     badges.includes("from document") ||
-    badges.includes("from pasted text") ||
     badges.includes("from web");
 
   return { isUntrusted, badges };
@@ -753,9 +653,66 @@ export function getLineProvenanceBadges(text: string): {
 
 export function formatOutputSourceBadge(source: string | undefined): string | null {
   if (source === "document") return "from document";
-  if (source === "pasted text") return "from pasted text";
   if (source === "web") return "from the web";
   return source ? `from ${source}` : null;
+}
+
+export function formatRunWarning(code: string): string {
+  if (code === "extractor_not_local") {
+    return "Your model is not running on this computer. Text from your documents and from web pages will be sent to it.";
+  }
+  return `Warning: ${code}`;
+}
+
+const TIME_MARKER_RE = /<:(days_until|date_from_now):(-?[0-9]{1,12})>/g;
+const NEVER_SET_DAYS = 3650;
+
+const TIME_MARKER_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function formatMarkerDate(ms: number): string | null {
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) return null;
+  return TIME_MARKER_DATE_FORMAT.format(new Date(ms));
+}
+
+function formatMarkerUnits(magnitudeSeconds: number): string | null {
+  const days = Math.floor(magnitudeSeconds / 86400);
+  if (days >= 1) return `${days} ${days === 1 ? "day" : "days"}`;
+  const hours = Math.floor(magnitudeSeconds / 3600);
+  if (hours >= 1) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const minutes = Math.floor(magnitudeSeconds / 60);
+  if (minutes >= 1) return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  return null;
+}
+
+/**
+ * Replace well-formed `<:days_until:SECONDS>` / `<:date_from_now:SECONDS>` markers with plain text.
+ * `baseMs` is the time the page received the message that carried `text`. Pure; returns text only.
+ */
+export function renderTimeMarkers(text: string, baseMs: number): string {
+  return text.replace(TIME_MARKER_RE, (whole: string, kind: string, secs: string) => {
+    const seconds = Number(secs) || 0;
+    const date = formatMarkerDate(baseMs + seconds * 1000);
+    if (date === null) return whole;
+    if (kind === "date_from_now") {
+      return seconds <= 0 ? `expired on ${date}` : date;
+    }
+    const magnitude = Math.abs(seconds);
+    const units = formatMarkerUnits(magnitude);
+    if (seconds <= 0) {
+      if (magnitude > NEVER_SET_DAYS * 86400) return "expired (never set)";
+      return units === null
+        ? `expired less than a minute ago (${date})`
+        : `expired ${units} ago (${date})`;
+    }
+    return units === null ? `in less than a minute (${date})` : `in ${units} (${date})`;
+  });
 }
 
 export function formatDetailValue(val: unknown): string {
@@ -783,7 +740,7 @@ export function extractTxHash(val: unknown): string | undefined {
   return undefined;
 }
 
-export function normalizeDoneRows(rows: unknown[]): DoneRow[] {
+export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[] {
   const out: DoneRow[] = [];
   for (const item of rows) {
     if (!item || typeof item !== "object") continue;
@@ -800,6 +757,7 @@ export function normalizeDoneRows(rows: unknown[]): DoneRow[] {
         !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
       error: hasError ? formatDetailValue(r.error) : undefined,
       txHash,
+      receivedAt,
     });
   }
   return out;
@@ -838,13 +796,13 @@ export function explainRunError(moduleName: string, code: string): string {
     return "Your request exceeds the maximum allowed length.";
   }
   if (code === "too_many_attachments") {
-    return "At most 5 attachments (pastes and files combined) are allowed.";
+    return "At most 5 attached files are allowed.";
   }
   if (code === "attachment_too_large") {
-    return "An attached file or paste exceeded the size limit.";
+    return "An attached file exceeded the 2 MB size limit.";
   }
   if (code === "empty_attachment") {
-    return "An empty paste or file cannot be attached.";
+    return "An empty file cannot be attached.";
   }
   if (code === "unsupported_attachment_type") {
     return "Unsupported attachment type. Allowed file types are .txt, .md, .csv, and .pdf.";
@@ -852,17 +810,11 @@ export function explainRunError(moduleName: string, code: string): string {
   if (code === "bad_attachment_encoding") {
     return "An attached text file could not be decoded as valid UTF-8.";
   }
-  if (code === "paste_marker_mismatch") {
-    return "The paste markers in the request did not match the attached pastes.";
-  }
   if (code === "unknown_attachment") {
     return "The plan referenced an attachment that was not included with this request.";
   }
   if (code === "pdf_extractor_missing") {
     return "PDF extraction is not configured on the backend yet. Try a .txt, .md, or .csv file.";
-  }
-  if (code === "extractor_not_local") {
-    return "Refused to send document or web text to a remote LLM because local extraction is required.";
   }
   if (code === "redirect_refused") {
     return "The model endpoint attempted an HTTP redirect, which was refused for security.";
@@ -871,7 +823,7 @@ export function explainRunError(moduleName: string, code: string): string {
     return "The planner requires explicit steps rather than letting a document decide how many actions to take.";
   }
   if (code === "not_in_source") {
-    return "A requested value could not be verified in the attached document or pasted text.";
+    return "A requested value could not be verified in the attached document or web page.";
   }
   if (code === "over_request_cap" || code === "over_recipient_cap" || code === "no_cap_set") {
     return "The spending policy blocked this amount.";

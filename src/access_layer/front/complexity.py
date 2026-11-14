@@ -2,7 +2,7 @@
 
 Purpose:
     Compute `complexity(tagged)` as the number of distinct placeholders in the
-    `<user>` block (attachment ids such as `<paste_1>` count as placeholders)
+    `<user>` block (attachment ids such as `<doc_1>` count as placeholders)
     plus the number of condition-phrase matches in the `<user>` block, using
     the exact phrase list and regex rule from `bench/scripts/extract_complexity.py`.
 

@@ -24,7 +24,7 @@ from typing import Any, Callable, Optional
 
 from pydantic import BaseModel, Field
 
-from ..core import ModuleError, SignRequest, ToolContext, ToolResult
+from ..core import ModuleError, SignRequest, ToolContext, ToolResult, parse_marker
 from ..policy import (
     AutoApprover,
     CapLedger,
@@ -64,6 +64,7 @@ class RunReport(BaseModel):
     cancel_reason: Optional[str] = None
     summaries: dict[str, dict[str, Any]] = Field(default_factory=dict)
     auto_approved: list[str] = Field(default_factory=list)
+    output_meta: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 def _status_sort_key(node_id: str) -> tuple[int, int, str]:
@@ -90,8 +91,8 @@ def _resolve_arg(
         return output_values[pid]
 
     if a.kind == "placeholder":
-        if a.ptype in ("doc", "paste"):
-            return Value(value=a.raw, origins=frozenset({a.ptype}), trusted=False)
+        if a.ptype == "doc":
+            return Value(value=a.raw, origins=frozenset({"doc"}), trusted=False)
         if a.raw not in d:
             raise ModuleError(MOD, "unknown_placeholder", f"{a.raw} not in Dict", {"node_id": node.id})
         return from_dict_entry(d[a.raw])
@@ -123,7 +124,7 @@ def _resolve_arg(
                     )
                 v = from_dict_entry(d[m.group(0)])
             embedded.append(v)
-            if tag_untrusted and not v.trusted:
+            if tag_untrusted and not v.trusted and not _is_chain_marker(v):
                 return f"{v.value} ({source_label(v)})"
             return str(v.value)
 
@@ -134,6 +135,15 @@ def _resolve_arg(
         trusted = all(v.trusted for v in embedded)
         return Value(value=text, origins=origins, trusted=trusted)
     raise ModuleError(MOD, "bad_arg", f"cannot resolve {a.kind}", {"node_id": node.id})
+
+
+def _is_chain_marker(v: Value) -> bool:
+    """A time marker made by a chain-read tool; inserted into a question without a source label."""
+    return (
+        "chain" in v.origins
+        and v.origins <= frozenset({"chain", "user", "address_book"})
+        and parse_marker(v.value) is not None
+    )
 
 
 def _is_sign(node: Node, tools: Any) -> bool:
@@ -500,6 +510,8 @@ def run_dag(
         else:
             output_values[nid] = from_tool_result(result, tool.spec, vals)
             rep.outputs[nid] = result.value
+            if result.meta:
+                rep.output_meta[nid] = dict(result.meta)
             rep.status[nid] = "ok"
             sched.finish(nid, "ok")
 

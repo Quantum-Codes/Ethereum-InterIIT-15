@@ -580,7 +580,7 @@ nodes:
 def test_wp7_doc_search_yes_no_cond_pair(extract_reply, expected_status):
     dag_yaml = """
 nodes:
-  - {id: n1, type: tool, call: "doc_search(<paste_1>, 'yes_no', \\"is invoice approved?\\")", parents: []}
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'yes_no', \\"is invoice approved?\\")", parents: []}
   - {id: n2, type: cond, call: "math(<output_1> == 'yes')", parents: [n1]}
   - {id: n3, type: cond, call: "math(<output_1> == 'no')", parents: [n1]}
   - {id: n4, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: [n2]}
@@ -596,7 +596,7 @@ nodes:
         rpc=rpc,
         account=ACCOUNT,
         run_id=f"wp7-yn-{extract_reply}",
-        attachments={"<paste_1>": "Manager sign-off: yes/no"},
+        attachments={"<doc_1>": "Manager sign-off: yes/no"},
         extract=lambda txt, qt, desc: extract_reply,
         policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
     )

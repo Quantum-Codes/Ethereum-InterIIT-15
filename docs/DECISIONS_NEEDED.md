@@ -121,3 +121,18 @@ when the permit is used on-chain, so there is no fix without a design decision.*
 - Amounts with more decimals than the token has are an error (no rounding down).
 - No gas reserve when sending a whole ETH balance.
 - `approve` and `permit` accept a raw address as spender as well as a table name.
+
+## From the 14 and 15 Nov team-ruling fixes (FIX4A, FIX4B, FIX5B)
+
+| # | Question | Now | Source |
+|---|---|---|---|
+| 32 | Should an ENS name result be allowed as the spender of an approval, permit or Permit2 signature? | Blocked. Approval-type tools accept only a typed address or an address-book entry as spender; an ENS result is rejected by the static check and by policy (`untrusted_spender`). The read-only `allowance` tool still accepts it. | FIX4A.md entry 1 |
+| 33 | Should a DAG be able to compare the Permit2 expiry time with the current time? | No. There is no current-time tool and no `now` value. A DAG can compare the expiry only with a typed Unix timestamp or another expiry output. Expired state appears only in run output as `meta["expired"]`. | FIX4A.md entry 2 |
+| 34 | Should Permit2 expiry checks use the host clock or the latest block timestamp? | Host clock: `ctx.config["now_ts"]`, falling back to `int(time.time())`. The spec says latest block timestamp, so `meta["expired"]` can differ on a time-warped local Anvil. | FIX4A.md entry 3 |
+| 35 | Should a raw `0x` spender show its own address as the approval label, or no label? | The display label is the raw address. The policy summary treats it as unlabelled and says "Spender is not in the known-contract list". Only code that reads `display["spender_label"]` directly sees the address. | FIX4A.md entry 4 |
+| 36 | Who updates the bridge contract test that still checks for "paste" in `web/src/`, once FIX4A removes paste attachments? | Not updated by FIX4B. `tests/test_bridge.py::test_web_page_csp_and_contract` (line 752) checks for "paste", and the note says it "will need updating" alongside FIX4A. | FIX4B.md entry 3 |
+| 37 | Should a positive "days until" value far beyond 3,650 days also be shown as "never set", as a large negative value is? | Shown normally, for example "in 11574074 days (...)". It is plain text only when the resulting date is outside the JavaScript Date range. | FIX5B.md entry 1 |
+| 38 | Should a time of exactly zero seconds from now count as expired? | Yes. Zero is treated as past and shown as "expired on <date>". Confirmation needed. | FIX5B.md entry 2 |
+| 39 | What wording should a "days until" value of zero, or under one minute, use on the negative side? | Negative side: "expired less than a minute ago (date)". Positive side: "in less than a minute (date)". The spec gives only the positive wording, so the negative wording is the implementer's choice. | FIX5B.md entry 3 |
+| 40 | Should dates use the fixed en-GB locale with 24-hour time, or the user's browser locale? | en-GB with `hour12: false`, in the browser's local time zone. The spec fixes the format options but not the locale. | FIX5B.md entry 4 |
+| 41 | Should relative time markers also appear on sourced outputs, errors, approval card text and the activity log? | No. They appear only on plain node output in PlanView, plain output in the ResultPanel table, and the QuestionCard text. | FIX5B.md entry 6 |

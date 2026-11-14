@@ -1,16 +1,16 @@
 """doc_search(source, type, description): extract and validate answers from attached text.
 
 Purpose:
-    Read one attachment from `ToolContext.attachments` (`<doc_i>` or `<paste_i>`), strip
+    Read one document attachment from `ToolContext.attachments` (`<doc_i>`), strip
     delimiter tags to a fixed point, invoke `ToolContext.extract`, and deterministically
     validate the reply via `webfetch.validate_answer` without making any network calls.
 
 Inputs / Outputs:
-    - args: {"source": str (<doc_i> or <paste_i>),
+    - args: {"source": str (<doc_i>),
              "type": "address"|"amount"|"amount_sum"|"currency"|"yes_no"|"text",
              "description": str (1..80 chars after stripping)}
     - ToolResult(tool="doc_search", value=<validated>, trusted=False,
-                 origins={"doc"}|{"paste"},
+                 origins={"doc"},
                  meta={"source", "type", "description", ...optional "items"})
 
 Failure codes:
@@ -35,7 +35,7 @@ from ..webfetch.validate import clean_untrusted_text, validate_answer
 from .base import TOOLS, Tool
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
-_SOURCE_RE = re.compile(r"^<(?:doc|paste)_[1-9][0-9]*>\Z")
+_SOURCE_RE = re.compile(r"^<doc_[1-9][0-9]*>\Z")
 MAX_DESCRIPTION = 80
 VALID_TYPES = frozenset({"address", "amount", "amount_sum", "currency", "yes_no", "text"})
 
@@ -45,9 +45,9 @@ class DocSearchTool(Tool):
         name="doc_search",
         exec_class="read",
         output_trusted=False,
-        description="Extract and validate an answer from an attached document or pasted text.",
+        description="Extract and validate an answer from an attached document.",
         args=[
-            ArgSpec(name="source", accepted=["doc", "paste"], description="Attachment id (<doc_i> or <paste_i>)"),
+            ArgSpec(name="source", accepted=["doc"], description="Document attachment id (<doc_i>)"),
             ArgSpec(
                 name="type",
                 accepted=["string"],
@@ -120,12 +120,11 @@ class DocSearchTool(Tool):
             value = validated["total"]
             meta["items"] = [format(x, "f") for x in validated["items"]]
 
-        origins = {"doc"} if source.startswith("<doc_") else {"paste"}
         return ToolResult(
             tool="doc_search",
             value=value,
             trusted=False,
-            origins=origins,
+            origins={"doc"},
             meta=meta,
         )
 

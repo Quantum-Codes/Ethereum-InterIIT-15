@@ -277,3 +277,59 @@ Waiting for the second review (planner, app, page) before launching one FIX3 age
   fold `docs/surfaced/*` of this round into `docs/DECISIONS_NEEDED.md`; push to GitHub once the repository
   name is confirmed (local commits only so far).
 - 14 Nov: ../READ_FIRST.html regenerated at the end of the round (19 decisions, 17 open questions, 28 review findings with outcomes, 31 items from last round, 6 benchmarks). Rendered once in a browser: no console errors. The error code for the extractor locality rule is extractor_not_local in both the app and the page (FIX3A.md mentions another name in passing; the code is the reference).
+
+## Team rulings, 14 Nov (after the round; READ_FIRST decision numbers)
+- Pushed: remote `origin` is the team's private repository (set by the user in GitHub Desktop).
+- **Decision 7 accepted** (the `websearch` description stays optional). No change.
+- **Decision 3 vetoed.** `approve`, `permit` and `sign_permit2_permit` accept a raw spender address.
+  Orchestrator reading: only when the address was typed by the user or comes from the address book; an
+  address from a document or the web is still refused (rule D17 was not vetoed). The summary says the
+  spender is not in the known-contract list. Spec: FIX4A R1.
+- **Decision 12 changed: warn, do not block.** A non-local model with attachments or web/doc nodes gets
+  a warning (`detail.warnings: ["extractor_not_local"]`) and the run continues. Team reasoning: a user who
+  runs no local model and still attaches documents has chosen that; the QA session said to assume the
+  user is not self-sabotaging. The same reasoning covers a link the user pastes by hand. Spec: FIX4A R2.
+- **Decision 9 vetoed.** A paste is not an attachment. The page intercepts every paste, shows a
+  scrollable confirmation dialog (whitespace collapsed, blinking "scroll down" pointer, must reach the
+  bottom before "Yes, paste it"; "No, do not paste it"), and after Yes the text is ordinary request text
+  that the planner sees (addresses and amounts masked by the tagger as usual). The `paste` attachment
+  kind, `<paste_k>` ids and the "pasted text" source label are removed. Specs: FIX4A R3, FIX4B 1.
+  Consequence to remember: option C's injection protection now covers attached files and web pages only.
+- **Decision 10 vetoed.** `get_permit2_allowance` returns the stored amount even when expired (flag in
+  `meta`). New read tool `get_permit2_expiry_time(token, owner, spender)` returns the expiry in Unix
+  seconds. Spec: FIX4A R4. Open point: whether a DAG has a "now" to compare it with.
+- 14 Nov: FIX4A (Python) and FIX4B (page) launched in parallel, Hydrogen High.
+- 14 Nov: FIX4B accepted (page builds). FIX4A landed with 10 failing tests (mostly old tests still using
+  pastes); output in docs/agent_logs/FIX4A_failures_1.txt, follow-up Hydrogen run launched.
+- **Team ruling, 15 Nov (expiry tool).** `get_permit2_expiry_time` takes a fourth argument `display`
+  (`'no'` / `'yes'`). `'no'`: value is `expiration - now` in seconds, signed, for math and conditions
+  (this gives a DAG its "now" comparison). `'yes'`: value is the marker `<:days_until:SECONDS>`, which the
+  page turns into readable text; `<:date_from_now:SECONDS>` is reserved in the same format. Orchestrator
+  choices: the tool emits `days_until`; markers are stripped from document and web text so they cannot be
+  forged; the page renders markers only in trusted tool outputs and questions. Specs: FIX5A, FIX5B.
+  FIX5B launched now; FIX5A waits for the FIX4A follow-up (same files).
+
+### 15 Nov: team rulings implemented and verified
+- Gemini credits ran out mid-round (`agy`: "AI credits balance is too low"): the FIX4A follow-up and the
+  first FIX5B run did nothing. The user then asked for Claude subagents; the orchestrator writes no code.
+  Sonnet finished FIX4A's failing tests and built FIX5A; Sonnet built FIX5B; Haiku folded
+  `docs/surfaced/FIX4A.md`, `FIX4B.md`, `FIX5B.md` into `docs/DECISIONS_NEEDED.md` (entries 32 to 41).
+- Verified by the orchestrator: **637 passed**; `npm run build` passes; `prompts/one_model.txt` is the
+  exact concatenation of its two parts.
+- State of the rulings: raw user-typed spender accepted (document/web/ENS origin still refused);
+  non-local model warns (`detail.warnings`) and continues; paste attachment kind removed, page shows a
+  scroll-to-the-end confirmation dialog; `get_permit2_allowance` returns the stored amount, "(expired)"
+  in the report; `get_permit2_expiry_time(token, owner, spender, display)`: `'no'` = signed seconds left,
+  `'yes'` = `<:days_until:SECONDS>`; shared marker code in `core/markers.py`; page renders markers
+  (`renderTimeMarkers`) in trusted outputs and questions only.
+- DECISIONS_NEEDED entry 33 is settled by the `display = 'no'` mode.
+- Open, from `docs/surfaced/FIX5A.md`:
+  1. A condition cannot compare with 0 (literals are 2..20 and 'yes'/'no'). "Already expired" needs a
+     zero made by `math(<output_1> - <output_1>)`; `<output_k> < 2` is one second off. Grammar unchanged.
+  2. `display = 'yes'` raises `expiry_out_of_range` when the time left needs more than 12 digits (a
+     never-expiring uint48 expiry). Not clamped.
+  3. The expiry clock is the host clock (`now_ts` or wall clock), not the latest block timestamp.
+  4. `prompts/two_model_*` and `parts/builder_*` still teach the three-argument form (out of scope).
+- Not verified: the paste dialog and marker rendering in a real browser; everything on the earlier
+  unverified list.
+- Owed: `Solution breakdown.md` has the expiry tool and markers but not yet the other three rulings.

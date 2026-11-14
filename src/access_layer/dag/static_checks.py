@@ -18,8 +18,8 @@ Failure codes (ModuleError with module="dag.static_checks"):
       literal_position, literal_bound, arg_count, arg_type, string_placeholder,
       bad_websearch_type, bad_doc_search_type, bad_description, description_too_long,
       untrusted_in_description, unknown_spender, bad_string_argument, untrusted_from,
-      text_output_used, cond_pairing, branch_merge, wallet_to_web,
-      wallet_data_in_query, untrusted_in_query, doc_search_has_parents.
+      untrusted_spender, text_output_used, cond_pairing, branch_merge, wallet_to_web,
+      wallet_data_in_query, untrusted_in_query, doc_search_has_parents, bad_display.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
 DESCRIPTION_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
 MAX_DESCRIPTION = 80
 YES_NO_OUTPUT_KINDS = frozenset({"output:ask_user", "output:websearch:yes_no", "output:doc_search:yes_no"})
-WALLET_READ_TOOLS = frozenset({"get_bal", "allowance", "get_permit2_allowance"})
+WALLET_READ_TOOLS = frozenset({"get_bal", "allowance", "get_permit2_allowance", "get_permit2_expiry_time"})
 SPENDER_STRING_TOOLS = frozenset({
     "approve",
     "permit",
@@ -47,6 +47,7 @@ SPENDER_STRING_TOOLS = frozenset({
     "revoke_allowance",
     "allowance",
     "get_permit2_allowance",
+    "get_permit2_expiry_time",
 })
 _ID = re.compile(r"^n([1-9]\d*)$")
 _INNER_PH = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
@@ -184,7 +185,7 @@ def check_dag(
         pc = parsed[n.id]
         for pos, a in enumerate(pc.args):
             for ptype, idx, raw in _refs(a):
-                if ptype in ("doc", "paste"):
+                if ptype == "doc":
                     if not (n.type == "tool" and pc.tool == "doc_search" and pos == 0 and a.kind == "placeholder"):
                         raise _err(
                             "attachment_position",
@@ -221,6 +222,9 @@ def check_dag(
             src_pc = parsed[src.id]
             if src_pc.tool in ("websearch", "doc_search") and len(src_pc.args) >= 2 and src_pc.args[1].kind == "string":
                 return f"output:{src_pc.tool}:{src_pc.args[1].raw}"
+            if src_pc.tool == "get_permit2_expiry_time" and len(src_pc.args) >= 4:
+                if src_pc.args[3].kind == "string" and src_pc.args[3].raw == "yes":
+                    return f"output:{src_pc.tool}:display"
             return f"output:{src_pc.tool}"
         return a.kind  # string | literal
 
@@ -328,7 +332,7 @@ def check_dag(
                 for leaf_arg, lk in _math_leaf_kinds(a):
                     if (
                         lk.startswith(("output:doc_search:", "output:websearch:"))
-                        or lk in ("output:allowance", "output:get_permit2_allowance")
+                        or lk in ("output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time")
                     ) and lk not in aspec.accepted:
                         raise _err(
                             "arg_type",
@@ -380,6 +384,13 @@ def check_dag(
                                 arg=ph_raw,
                                 ptype=ptype,
                             )
+                if pc.tool == "get_permit2_expiry_time" and aspec.name == "display" and a.raw not in ("no", "yes"):
+                    raise _err(
+                        "bad_display",
+                        f"get_permit2_expiry_time display must be 'no' or 'yes', got {a.raw!r}",
+                        n.id,
+                        arg=a.raw,
+                    )
                 if pc.tool in SPENDER_STRING_TOOLS and aspec.name == "spender":
                     norm_sp = a.raw.strip().lower()
                     if pc.tool == "allowance" and norm_sp == "me":
@@ -402,6 +413,16 @@ def check_dag(
                         n.id,
                         arg=a.raw,
                         origins=sorted(d[a.raw].origins),
+                    )
+            if pc.tool in ("approve", "permit", "sign_permit2_permit") and aspec.name == "spender" and k == "crypto_address":
+                entry = d[a.raw]
+                if not entry.trusted or not entry.origins.issubset({"user", "address_book"}):
+                    raise _err(
+                        "untrusted_spender",
+                        f"{pc.tool}.spender {a.raw} must only have trusted origins (user or address_book)",
+                        n.id,
+                        arg=a.raw,
+                        origins=sorted(entry.origins),
                     )
 
     if any(n.type in ("math", "cond") for n in nodes):

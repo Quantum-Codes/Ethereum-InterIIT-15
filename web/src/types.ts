@@ -10,11 +10,6 @@ export interface DiscoveredWallet {
   name: string;
 }
 
-export interface PasteAttachment {
-  num: number;
-  text: string;
-}
-
 export interface DocAttachment {
   id: string;
   label: string;
@@ -24,9 +19,7 @@ export interface DocAttachment {
   dataB64: string;
 }
 
-export type WireAttachment =
-  | { kind: "paste"; text: string }
-  | { kind: "doc"; mime: string; data_b64: string };
+export type WireAttachment = { kind: "doc"; mime: string; data_b64: string };
 
 export type RunPhase =
   | "idle"
@@ -53,6 +46,7 @@ export interface NodeProgress {
   output?: string;
   source?: string;
   error?: string;
+  receivedAt: number;
 }
 
 export interface DoneRow {
@@ -64,6 +58,7 @@ export interface DoneRow {
   source?: string;
   error?: string;
   txHash?: string;
+  receivedAt: number;
 }
 
 export interface RunError {
@@ -76,6 +71,7 @@ export interface QuestionState {
   id: string;
   text: string;
   options: string[];
+  receivedAt: number;
 }
 
 export interface SummaryPayload {
@@ -115,9 +111,7 @@ export interface AppState {
   };
   composer: {
     text: string;
-    pastes: PasteAttachment[];
     docs: DocAttachment[];
-    nextPasteNum: number;
     nextDocNum: number;
     error: string | null;
   };
@@ -127,6 +121,7 @@ export interface AppState {
     phase: RunPhase;
     lastActivePhase: RunPhase | null;
     manifest: string[];
+    warnings: string[];
     plannerModel: string | null;
     complexity: number | null;
     plannedNodes: PlannedNode[];
@@ -156,8 +151,6 @@ export type AppAction =
     }
   | { type: "SET_WALLET_ERROR"; error: string | null }
   | { type: "SET_COMPOSER_TEXT"; text: string }
-  | { type: "INSERT_PASTE"; nextText: string; paste: PasteAttachment }
-  | { type: "REMOVE_PASTE"; num: number }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
   | { type: "SET_COMPOSER_ERROR"; error: string | null }
@@ -168,6 +161,7 @@ export type AppAction =
       runId: string;
       phase: RunPhase;
       manifest?: string[];
+      warnings?: string[];
       plannerModel?: string;
       complexity?: number;
       plannedNodes?: PlannedNode[];

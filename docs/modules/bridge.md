@@ -3,10 +3,10 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 # Module Documentation: `bridge` (`src/access_layer/bridge` and `web/`)
 
 ## 1. Purpose
-`access_layer.bridge` runs a loopback-only (`127.0.0.1`) WebSocket server (`BridgeServer`) and synchronous thread-backed adapters (`BridgeSubmitter` for single runs and `BridgeSession` for the multi-run app loop) that receive user prompts (with optional paste and document attachments) from the local React browser wallet page (`web/`), relay run status updates, serialize interactive option questions and unsigned `SignRequest` payloads one at a time, send `cancel` messages on timeout/stop/cleanup, and retain non-error late wallet results across timeouts.
+`access_layer.bridge` runs a loopback-only (`127.0.0.1`) WebSocket server (`BridgeServer`) and synchronous thread-backed adapters (`BridgeSubmitter` for single runs and `BridgeSession` for the multi-run app loop) that receive user prompts (with optional document attachments) from the local React browser wallet page (`web/`), relay run status updates, serialize interactive option questions and unsigned `SignRequest` payloads one at a time, send `cancel` messages on timeout/stop/cleanup, and retain non-error late wallet results across timeouts.
 
 ## 2. Files
-- `src/access_layer/bridge/__init__.py`: Re-exports `BridgeAttachment`, `BridgePrompt`, `BridgeResult`, `BridgeServer`, `BridgeSession`, `BridgeSubmitter`, `MAX_ATTACHMENTS`, `MAX_DOC_BYTES`, `MAX_MESSAGE_BYTES`, `MAX_PASTE_CHARS`, `MAX_PROMPT_MESSAGE_BYTES`, and `PROTOCOL_VERSION`.
+- `src/access_layer/bridge/__init__.py`: Re-exports `BridgeAttachment`, `BridgePrompt`, `BridgeResult`, `BridgeServer`, `BridgeSession`, `BridgeSubmitter`, `MAX_ATTACHMENTS`, `MAX_DOC_BYTES`, `MAX_MESSAGE_BYTES`, `MAX_PROMPT_MESSAGE_BYTES`, and `PROTOCOL_VERSION`.
 - `src/access_layer/bridge/server.py`: Implements `BridgeResult`, `BridgeAttachment`, `BridgePrompt`, `BridgeServer`, handshake authentication, strict `hello` validation (`check_address` and positive integer `chainId`), strict `prompt` + attachment validation (`bad_prompt`, `too_many_attachments`, `attachment_too_large`), `answer`/`stop` handling, `status` and `question` dispatch, single-prompt serialization across requests and questions (`_request_lock`), `cancel` notifications, late-result retention (`_timed_out`), thread-safe `forget_run`/`begin_run`/`end_run`, and bounded `(run_id, node_id)` idempotent caching of final results (`success`, `reverted`, `rejected`).
 - `src/access_layer/bridge/adapter.py`: Implements shared `_BridgeLoopRunner`, `BridgeSubmitter` (single-run adapter for `dag.executor.run_dag`), and `BridgeSession` (multi-run adapter for `access_layer.app`), running `BridgeServer`'s asyncio event loop in a daemon thread.
 - `src/access_layer/bridge/__main__.py`: CLI entrypoint (`python -m access_layer.bridge`) that starts `BridgeServer` on `127.0.0.1:8765` and prints `srv.page_url()`.
@@ -17,9 +17,9 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 
 ### `server.py`
 - `PROTOCOL_VERSION: int = 1`
-- `MAX_MESSAGE_BYTES: int = 64 * 1024`, `MAX_ATTACHMENTS: int = 5`, `MAX_PASTE_CHARS: int = 200_000`, `MAX_DOC_BYTES: int = 2 * 1024 * 1024`, `MAX_PROMPT_MESSAGE_BYTES: int = 14_046_556`
+- `MAX_MESSAGE_BYTES: int = 64 * 1024`, `MAX_ATTACHMENTS: int = 5`, `MAX_DOC_BYTES: int = 2 * 1024 * 1024`, `MAX_PROMPT_MESSAGE_BYTES: int = 14_046_556`
 - `BridgeResult(id: str, status: Literal["success", "reverted", "rejected", "error"], hash: Optional[str] = None, receipt: dict[str, Any] = {}, signature: Optional[str] = None, error: Optional[str] = None, account: Optional[str] = None)`
-- `BridgeAttachment(kind: Literal["paste", "doc"], text: Optional[str] = None, mime: Optional[str] = None, data: Optional[bytes] = None)` (`text` and `data` excluded from `repr`)
+- `BridgeAttachment(kind: Literal["doc"], mime: Optional[str] = None, data: Optional[bytes] = None)` (`data` excluded from `repr`)
 - `BridgePrompt(id: str, text: str, account: str, chain_id: int, attachments: list[BridgeAttachment] = [])`
 - `BridgeServer(host: str = "127.0.0.1", port: int = 8765, allowed_origins: tuple[str, ...] = ("http://127.0.0.1:5173", "http://localhost:5173"), token: Optional[str] = None, max_runs: int = 20)`
   - Raises `ModuleError("bridge", "non_loopback_host")`: `host != "127.0.0.1"`.
@@ -73,7 +73,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
     `{"status": "error", "hash": None, "receipt": {}, "signature": None, "error": str}` (5 keys; omits `"id"` and `"account"`).
 - **WebSocket Wire Protocol (`v = 1`, max 64 KiB UTF-8 JSON)**:
   - Page -> Server `hello`: `{"v": 1, "type": "hello", "address": "0x...", "chainId": 31337, "wallet": "MetaMask"}` (`address` must be `0x` + 40 hex chars; `chainId` must be a positive `int`).
-  - Page -> Server `prompt`: `{"v": 1, "type": "prompt", "id": "<client id>", "text": "...", "attachments"?: [...]}` (optional `attachments` list, max 5: `{"kind": "paste", "text": str}` <= 200,000 chars or `{"kind": "doc", "mime": str, "data_b64": str}` <= 2 MiB decoded; rejects extra/invalid fields with `bad_prompt`, >5 with `too_many_attachments`, oversized with `attachment_too_large`; requires current `hello` and no active run else `not_connected` or `busy`).
+  - Page -> Server `prompt`: `{"v": 1, "type": "prompt", "id": "<client id>", "text": "...", "attachments"?: [...]}` (optional `attachments` list, max 5: `{"kind": "doc", "mime": str, "data_b64": str}` <= 2 MiB decoded; rejects `"paste"`, extra/invalid fields with `bad_prompt`, >5 with `too_many_attachments`, oversized with `attachment_too_large`; requires current `hello` and no active run else `not_connected` or `busy`).
   - Page -> Server `answer`: `{"v": 1, "type": "answer", "id": "<run_id>:q<n>", "value": "<option>"}`.
   - Page -> Server `stop`: `{"v": 1, "type": "stop", "id": "<run_id>"}`.
   - Server -> Page `status`: `{"v": 1, "type": "status", "run": "<run_id>", "phase": "tagging|planning|checking|running|done|error", "detail": dict}`.

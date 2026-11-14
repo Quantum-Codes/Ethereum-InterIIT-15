@@ -3,7 +3,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 # Module Documentation: `app` (`src/access_layer/app`)
 
 ## 1. Purpose
-`access_layer.app` runs the interactive, browser-driven application loop (`python -m access_layer.app --settings examples/app_settings.json`). It loads and validates `app_settings.json` (local `llm`, optional `cloud_llm`, `cloud_threshold`, and `allow_remote_extractor`, reusing `access_layer.runner`'s RPC, address-book, and policy loaders, and reading LLM API keys strictly from `os.environ`), starts the local WebSocket bridge (`BridgeSession` / `BridgeServer`), prints the wallet bridge URL, waits for a wallet `hello`, and loops over browser prompts (with optional paste/document attachments) one run at a time: decoding attachments via `doc_text`, tagging and planning via `access_layer.front`, static checking (`check_dag(..., attachments=...)`), enforcing the extractor locality rule, executing `dag.executor.run_dag` with `extract`/`fetch_url`/`search`/`attachments`, page questions, and page-based approvals, logging only placeholder transcripts to the terminal, and reporting live progress, errors, and final tables back to the page.
+`access_layer.app` runs the interactive, browser-driven application loop (`python -m access_layer.app --settings examples/app_settings.json`). It loads and validates `app_settings.json` (local `llm`, optional `cloud_llm`, `cloud_threshold`, and `allow_remote_extractor`, reusing `access_layer.runner`'s RPC, address-book, and policy loaders, and reading LLM API keys strictly from `os.environ`), starts the local WebSocket bridge (`BridgeSession` / `BridgeServer`), prints the wallet bridge URL, waits for a wallet `hello`, and loops over browser prompts (with optional document attachments) one run at a time: decoding attachments via `doc_text`, tagging and planning via `access_layer.front`, static checking (`check_dag(..., attachments=...)`), emitting a non-blocking `extractor_not_local` warning when the extractor uses a remote `llm` unless `allow_remote_extractor` is enabled, executing `dag.executor.run_dag` with `extract`/`fetch_url`/`search`/`attachments`, page questions, and page-based approvals, logging only placeholder transcripts to the terminal, and reporting live progress, errors, and final tables back to the page.
 
 ## 2. Files
 - `src/access_layer/app/__init__.py`: Re-exports `AppSession`, `AppSettings`, `LlmSettings`, `default_doc_text`, and `load_settings`.
@@ -24,7 +24,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - Propagates `ModuleError("runner", "rpc_not_local" | "bad_input_file")` from `access_layer.runner` loaders.
 - `AppSession(*, bridge, tagger, planner, llm, rpc, address_book, policy, cloud_llm=None, cloud_threshold=10, allow_remote_extractor=False, llm_is_local=True, doc_text=None, extractor_factory=None, fetch_url=..., search=..., connect_timeout=300.0, run_id_factory=None, write_line=None, secret_values=())`:
   - `doc_text` defaults to `default_doc_text`, `extractor_factory` defaults to `front.make_extractor`, `fetch_url` defaults to `webfetch.make_fetcher()`, and `search` defaults to `webfetch.SEARCH_PROVIDERS.get("duckduckgo").search` (can also be explicitly overridden or set `None` in tests).
-  - Raises `ModuleError("app", "extractor_not_local")` before sending anything to a remote LLM if `not llm_is_local and not allow_remote_extractor` and the prompt has attachments or the planned DAG contains `websearch` or `doc_search`.
+  - Emits a non-blocking `"extractor_not_local"` warning once per run (on `tagging` when the prompt has attachments, or on `checking` when the DAG contains `websearch` or `doc_search`) and logs a code-only warning locally if `not llm_is_local and not allow_remote_extractor`.
   - `start() -> str`: verifies `eth_chainId` on `rpc`, starts `bridge`, prints `page_url()`, waits for wallet `hello`, and returns the connected address.
   - `run_once(timeout: Optional[float] = None) -> str`: waits for one `prompt` from `bridge`, executes tagging -> planning -> checking -> running -> done/error, forgets and ends the run in `finally`, and returns `run_id`.
   - `run_forever() -> None`: loops `run_once()` until `bridge.next_prompt()` raises `ModuleError("bridge", "stopped")`, and calls `stop()` in `finally`.
@@ -40,10 +40,10 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - `planner(tagged, address_book, llm, choose, *, cloud_llm=..., threshold=...) -> PlanResult` where `choose(question, options)` sends a bridge `question`.
   - `extractor_factory(local_llm) -> Extract` wired into `ToolContext.extract`.
 - **Bridge `status` updates**:
-  - `tagging`: `{}` at start, then `{"manifest": list[str]}` (placeholder descriptions only).
+  - `tagging`: `{}` at start, then `{"manifest": list[str]}` (placeholder descriptions only), optionally including `"warnings": ["extractor_not_local"]`.
   - `planning`: `{}` at start, then `{"nodes": [{"id", "type", "call", "parents"}, ...], "model": "local" | "cloud", "complexity": int}` once planned.
-  - `checking`: `{}`
-  - `running`: `{}` at start, live `{"id", "status", "output"|"error"}` on `submit` returns, and per-node final statuses after `run_dag` completes.
+  - `checking`: `{}`, optionally including `"warnings": ["extractor_not_local"]` if not already warned in `tagging` and the DAG uses `websearch` or `doc_search`.
+  - `running`: `{}` at start, live `{"id", "status", "output"|"error"}` on `submit` returns, and per-node final statuses after `run_dag` completes (`get_permit2_allowance` appends `" (expired)"` when `meta["expired"]` is true).
   - `done`: `{"run_id": str, "rows": [{"id", "tool", "status", "auto_approved", "output"|"error"}, ...]}`.
   - `error`: `{"module": str, "code": str, "message": str}`.
 
@@ -51,7 +51,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 1. Never stores or accepts API keys in `app_settings.json`; reads keys strictly from `os.environ` when `api_key_env` is specified, requiring a key whenever `llm.base_url` or `cloud_llm.base_url` is not loopback.
 2. Never logs, prints, or sends API keys, raw attachment text, or extracted document text to the browser page in logs, `status` messages, or error details (redacts `secret_values` and uses `repr=False` on sensitive attachment fields).
 3. Logs `PlanResult.transcript` (which contains placeholders only) to the terminal log at `INFO`, never logging Dict values or attachment contents at `INFO`.
-4. Enforces the extractor locality rule: if `llm.base_url` is non-loopback and `allow_remote_extractor` is `false`, refuses prompts with attachments before calling `doc_text`/`tagger`/`planner`, and refuses DAGs containing `websearch` or `doc_search` before `run_dag`/`extract`.
+4. Warns without blocking on non-local extractors: if `llm.base_url` is non-loopback and `allow_remote_extractor` is `false`, attaches `"warnings": ["extractor_not_local"]` once per run (on `tagging` for attachments, or on `checking` for `websearch`/`doc_search`) and calls `log.warning` without attachment text.
 5. Snapshots `(prompt.account, prompt.chain_id)` at prompt arrival; cancels the run with `wallet_changed` if `hello` reports a different account or `chainId` mid-run, or `stopped` if the page sends `stop`.
 6. Calls `check_dag(..., enabled_tools=self.policy.enabled_tools, attachments=set(tagged.attachments))`, then runs `run_dag` with `check=True`, `verify_receipt=True`, `ToolContext(attachments=..., extract=..., fetch_url=..., search=...)`, `approve` returning `True` (page Approve click on `request` is the in-app approval unless `display.summary.auto_approved === true`, which skips the in-app click while still requiring wallet confirmation), `submit` wired to `bridge.submit`, `ask_user` wired to `["yes", "no"]` page questions, and `preflight` `choose` wired to page contact questions.
 7. Keeps a session-scoped `AutoApprover(policy)` in `ToolContext.config["auto_approver"]` across runs.

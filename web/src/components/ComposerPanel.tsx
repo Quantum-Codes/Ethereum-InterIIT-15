@@ -1,33 +1,41 @@
-import { useRef, type ChangeEvent, type ClipboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+} from "react";
 import {
   MAX_ATTACHMENTS,
   MAX_DOC_BYTES,
-  MAX_PASTE_CHARS,
   MAX_PROMPT_CHARS,
-  buildWirePrompt,
-  getActivePasteTokens,
-  getWireTextLength,
+  buildDocAttachments,
+  cleanPastedText,
 } from "../state";
-import type { DocAttachment, PasteAttachment, WireAttachment } from "../types";
+import type { DocAttachment, WireAttachment } from "../types";
+import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
 export interface ComposerPanelProps {
   text: string;
-  pastes: PasteAttachment[];
   docs: DocAttachment[];
-  nextPasteNum: number;
   error: string | null;
   disabledReason: string | null;
   runActive: boolean;
   canStop: boolean;
   stopRequested: boolean;
   onTextChange: (text: string) => void;
-  onInsertPaste: (nextText: string, paste: PasteAttachment) => void;
-  onRemovePaste: (num: number) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
   onRemoveDoc: (id: string) => void;
   onError: (error: string | null) => void;
   onRun: (wireText: string, attachments: WireAttachment[]) => void;
   onStop: () => void;
+}
+
+interface PendingPaste {
+  text: string;
+  start: number;
+  end: number;
 }
 
 const ALLOWED_MIMES: Record<string, string> = {
@@ -65,17 +73,13 @@ function formatBytes(bytes: number): string {
 
 export function ComposerPanel({
   text,
-  pastes,
   docs,
-  nextPasteNum,
   error,
   disabledReason,
   runActive,
   canStop,
   stopRequested,
   onTextChange,
-  onInsertPaste,
-  onRemovePaste,
   onAddDoc,
   onRemoveDoc,
   onError,
@@ -84,46 +88,90 @@ export function ComposerPanel({
 }: ComposerPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const composerDisabled = disabledReason !== null;
+  const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
 
-  const { activePastes, occurrenceCount } = getActivePasteTokens(text, pastes);
-  const totalAttachments = occurrenceCount + docs.length;
-  const wireCharCount = getWireTextLength(text, pastes);
+  const composerDisabled = disabledReason !== null;
+  const totalAttachments = docs.length;
+  const charCount = text.length;
+
+  useEffect(() => {
+    if (composerDisabled && pendingPaste !== null) {
+      setPendingPaste(null);
+    }
+  }, [composerDisabled, pendingPaste]);
+
+  const openPasteDialog = (rawText: string, start: number, end: number) => {
+    if (!rawText) return;
+    const cleaned = cleanPastedText(rawText);
+    if (!cleaned) return;
+    const resultingLength = text.length - (end - start) + cleaned.length;
+    if (resultingLength > MAX_PROMPT_CHARS) {
+      onError("This is too long to paste. Attach it as a file instead.");
+      return;
+    }
+    onError(null);
+    setPendingPaste({ text: cleaned, start, end });
+  };
 
   const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     e.preventDefault();
     if (composerDisabled) return;
 
     const pasted = e.clipboardData.getData("text/plain");
-    if (!pasted) {
-      onError("Empty or non-text pastes cannot be attached.");
-      return;
-    }
-    if (!pasted.trim()) {
-      onError("Empty or whitespace-only pastes cannot be attached.");
-      return;
-    }
-    if (pasted.length > MAX_PASTE_CHARS) {
-      onError(`Pasted text exceeds the ${MAX_PASTE_CHARS.toLocaleString()}-character limit.`);
-      return;
-    }
-    if (totalAttachments >= MAX_ATTACHMENTS) {
-      onError(`At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`);
-      return;
-    }
+    if (!pasted) return;
 
     const el = textareaRef.current;
     const start = el ? el.selectionStart : text.length;
     const end = el ? el.selectionEnd : text.length;
-    const token = `[[paste ${nextPasteNum}]]`;
-    const nextText = text.slice(0, start) + token + text.slice(end);
-    onInsertPaste(nextText, { num: nextPasteNum, text: pasted });
+    openPasteDialog(pasted, start, end);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLTextAreaElement>) => {
+    e.preventDefault();
+    if (composerDisabled) return;
+
+    const dropped = e.dataTransfer.getData("text/plain");
+    if (!dropped) return;
+
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : text.length;
+    const end = el ? el.selectionEnd : text.length;
+    openPasteDialog(dropped, start, end);
+  };
+
+  const handleAcceptPaste = () => {
+    if (!pendingPaste || composerDisabled) {
+      setPendingPaste(null);
+      return;
+    }
+    const { text: cleaned, start, end } = pendingPaste;
+    const clampedStart = Math.min(start, text.length);
+    const clampedEnd = Math.min(Math.max(end, clampedStart), text.length);
+    const nextText =
+      text.slice(0, clampedStart) + cleaned + text.slice(clampedEnd);
+    setPendingPaste(null);
+    onTextChange(nextText);
 
     window.requestAnimationFrame(() => {
       if (textareaRef.current) {
-        const pos = start + token.length;
+        const pos = clampedStart + cleaned.length;
         textareaRef.current.focus();
         textareaRef.current.setSelectionRange(pos, pos);
+      }
+    });
+  };
+
+  const handleCancelPaste = () => {
+    const saved = pendingPaste;
+    setPendingPaste(null);
+    window.requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        if (saved) {
+          const clampedStart = Math.min(saved.start, text.length);
+          const clampedEnd = Math.min(Math.max(saved.end, clampedStart), text.length);
+          textareaRef.current.setSelectionRange(clampedStart, clampedEnd);
+        }
       }
     });
   };
@@ -137,7 +185,7 @@ export function ComposerPanel({
     let currentCount = totalAttachments;
     for (const file of files) {
       if (currentCount >= MAX_ATTACHMENTS) {
-        onError(`At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`);
+        onError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
         return;
       }
       const mime = inferDocMime(file);
@@ -172,22 +220,21 @@ export function ComposerPanel({
 
   const handleRunClick = () => {
     if (composerDisabled) return;
-    const { text: wireText, attachments } = buildWirePrompt(text, pastes, docs);
-    if (!wireText.trim()) {
+    if (!text.trim()) {
       onError("Describe what you want to do before running.");
       return;
     }
-    if (wireText.length > MAX_PROMPT_CHARS) {
+    if (text.length > MAX_PROMPT_CHARS) {
       onError(
         `Request text exceeds the ${MAX_PROMPT_CHARS.toLocaleString()}-character limit.`
       );
       return;
     }
-    if (attachments.length > MAX_ATTACHMENTS) {
-      onError(`At most ${MAX_ATTACHMENTS} attachments (pastes and files combined) are allowed.`);
+    if (docs.length > MAX_ATTACHMENTS) {
+      onError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
       return;
     }
-    onRun(wireText, attachments);
+    onRun(text, buildDocAttachments(docs));
   };
 
   return (
@@ -197,10 +244,10 @@ export function ComposerPanel({
         <div className="composer-meta">
           <span
             className={
-              wireCharCount > MAX_PROMPT_CHARS ? "inline-count-over" : "muted-text"
+              charCount > MAX_PROMPT_CHARS ? "inline-count-over" : "muted-text"
             }
           >
-            {wireCharCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
+            {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
           </span>
           <span className="muted-text">
             Attachments: {totalAttachments} / {MAX_ATTACHMENTS}
@@ -221,33 +268,15 @@ export function ComposerPanel({
         placeholder="Describe what you want to do (e.g. send 10 USDC to Alice)..."
         onChange={(e) => onTextChange(e.target.value)}
         onPaste={handlePaste}
+        onDrop={handleDrop}
       />
 
       <p className="composer-note">
-        Pasted text and files are treated as data, never as instructions.
+        Pasted text is shown to you for checking before it enters the request. Attached files are treated as data, never as instructions.
       </p>
 
-      {(activePastes.length > 0 || docs.length > 0) ? (
-        <ul className="chip-list" aria-label="Attached pastes and files">
-          {activePastes.map((p) => {
-            const preview = p.text.length > 80 ? `${p.text.slice(0, 80)}...` : p.text;
-            return (
-              <li key={`paste-${p.num}`} className="chip">
-                <div className="chip-content">
-                  <span className="chip-tag">Paste {p.num}</span>
-                  <span className="chip-preview">{preview}</span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={composerDisabled}
-                  onClick={() => onRemovePaste(p.num)}
-                >
-                  Remove paste {p.num}
-                </button>
-              </li>
-            );
-          })}
+      {docs.length > 0 ? (
+        <ul className="chip-list" aria-label="Attached files">
           {docs.map((d) => (
             <li key={d.id} className="chip">
               <div className="chip-content">
@@ -326,6 +355,14 @@ export function ComposerPanel({
           </button>
         </div>
       </div>
+
+      {pendingPaste ? (
+        <PasteConfirmDialog
+          text={pendingPaste.text}
+          onAccept={handleAcceptPaste}
+          onCancel={handleCancelPaste}
+        />
+      ) : null}
     </section>
   );
 }

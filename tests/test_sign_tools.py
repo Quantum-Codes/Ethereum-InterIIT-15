@@ -303,17 +303,27 @@ def test_sign_tools_accepted_kinds_and_optional_slippage():
 
     app_args = {a.name: a for a in TOOLS.get("approve").spec.args}
     assert app_args["token"].accepted == ["currency"]
-    assert app_args["spender"].accepted == ["string"]
+    assert app_args["spender"].accepted == ["string", "crypto_address"]
     assert "output:websearch:amount" in app_args["amount"].accepted
     assert "output:doc_search:amount" in app_args["amount"].accepted
     assert "output:doc_search:amount_sum" in app_args["amount"].accepted
 
     perm_args = {a.name: a for a in TOOLS.get("permit").spec.args}
     assert perm_args["token"].accepted == ["currency"]
-    assert perm_args["spender"].accepted == ["string"]
+    assert perm_args["spender"].accepted == ["string", "crypto_address"]
     assert "output:websearch:amount" in perm_args["amount"].accepted
     assert "output:doc_search:amount" in perm_args["amount"].accepted
     assert "output:doc_search:amount_sum" in perm_args["amount"].accepted
+
+
+def test_fix4a_permit_accepts_raw_spender():
+    r = TOOLS.get("permit").run({"token": "USDC", "spender": BOB, "amount": 15}, ctx())
+    sr = r.sign_request
+    assert sr.kind == "typed_data"
+    assert sr.typed_data["message"]["spender"] == BOB
+    assert sr.display["spender"] == BOB
+    assert sr.display["spender_label"] == BOB
+    assert BOB in sr.summary
 
 
 def test_f16_no_rounding_in_token_conversions():

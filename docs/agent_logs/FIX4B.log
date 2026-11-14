@@ -1,0 +1,21 @@
+Completed work package **FIX4B**.
+
+### Files changed
+- [types.ts](file:///D:/Code/0 InterIIT Ethereum/code/web/src/types.ts): Removed `PasteAttachment`, `"paste"` from `WireAttachment`, `pastes`/`nextPasteNum` from `AppState["composer"]`, and `INSERT_PASTE`/`REMOVE_PASTE` actions; added `warnings: string[]` to `AppState["run"]` and `warnings?: string[]` to `STATUS_RECEIVED`.
+- [state.ts](file:///D:/Code/0 InterIIT Ethereum/code/web/src/state.ts): Removed paste-token/U+FFFC helpers (`MAX_PASTE_CHARS`, `removePasteTokenFromText`, `getActivePasteTokens`, `getWireTextLength`, `buildWirePrompt`) and `"pasted text"` source badge checks; added `cleanPastedText`, `buildDocAttachments`, `formatRunWarning`, and `get_permit2_expiry_time` in `READ_TOOLS`; updated `STATUS_RECEIVED` to deduplicate `warnings`; removed `paste_marker_mismatch` and `extractor_not_local` from `explainRunError`.
+- [bridge.ts](file:///D:/Code/0 InterIIT Ethereum/code/web/src/bridge.ts): Parsed optional `detail.warnings` string arrays on `status` messages in `handleStatus`, logged them to the activity log, and forwarded them on `STATUS_RECEIVED`.
+- [PasteConfirmDialog.tsx](file:///D:/Code/0 InterIIT Ethereum/code/web/src/components/PasteConfirmDialog.tsx): Added modal confirmation dialog (`role="dialog"`, `aria-modal="true"`, initial focus on the `tabIndex={0}` monospace preview, `Tab`/`Shift+Tab` focus trap, `Escape` mapped to cancel, scroll-to-bottom gate `scrollTop + clientHeight >= scrollHeight - 2` with CSS-drawn downward arrow and `prefers-reduced-motion: reduce` support, `"Yes, paste it"` / `"No, do not paste it"`).
+- [ComposerPanel.tsx](file:///D:/Code/0 InterIIT Ethereum/code/web/src/components/ComposerPanel.tsx): Removed `[[paste N]]` tokens and paste chips; intercepted `paste` and text `drop` (`text/plain` only), cleaned text via `cleanPastedText`, enforced the 4,000-character limit with `"This is too long to paste. Attach it as a file instead."`, held transient paste state only while `PasteConfirmDialog` is open, inserted at the saved selection on accept and restored focus to the textarea on accept/cancel, and updated the note under the box.
+- [App.tsx](file:///D:/Code/0 InterIIT Ethereum/code/web/src/App.tsx): Updated `ComposerPanel` props and rendered a persistent per-run warning banner with a `"Warning"` badge and `formatRunWarning(code)` messages.
+- [styles.css](file:///D:/Code/0 InterIIT Ethereum/code/web/src/styles.css): Added styles for `.warning-notice-*`, `.modal-backdrop`, `.modal-dialog`, `.paste-preview-box`, `.paste-scroll-pointer`, `.paste-scroll-arrow`, `@keyframes paste-pointer-blink`, and `@media (prefers-reduced-motion: reduce)`.
+- [web.md](file:///D:/Code/0 InterIIT Ethereum/code/docs/modules/web.md): Updated files list, page structure, `AppState` shape, `AppAction` list, and documented `PasteConfirmDialog`.
+- [FIX4B.md](file:///D:/Code/0 InterIIT Ethereum/code/docs/surfaced/FIX4B.md): Recorded surfaced notes.
+
+### Entries in surfaced file ([FIX4B.md](file:///D:/Code/0 InterIIT Ethereum/code/docs/surfaced/FIX4B.md))
+1. **Drag-and-drop handling**: Text dropped onto the request textarea calls `preventDefault()`, reads `text/plain` only, and goes through the same cleaning, 4,000-character check, and `PasteConfirmDialog` flow as `paste` (non-text drops are prevented and ignored).
+2. **Paste cleaning edge cases**: `\r\n` is normalized to `\n` before stripping non-tab/non-newline C0/C1 controls (including `\u007F`); non-empty raw pastes that clean to `""` are ignored without opening the dialog; the 4,000-character check evaluates `text.length - (selectionEnd - selectionStart) + cleaned.length`.
+3. **Python bridge contract test**: [test_bridge.py](file:///D:/Code/0 InterIIT Ethereum/code/tests/test_bridge.py#L752) (`test_web_page_csp_and_contract`) is outside FIX4B's owned files and still checks for `"paste"` in `web/src/`.
+4. **Build verification**: `npm run build` was not run.
+
+### Anything not done
+- **Running `npm run build` (`tsc --noEmit && vite build`)**: Not run because shell command execution is disabled for this work package; orchestrator verification is required.

@@ -348,7 +348,13 @@ def _format_step_line(
     elif status == "stray":
         detail = "output=-"
     elif step_id in report.outputs:
-        detail = f"output={report.outputs[step_id]!r}"
+        suffix = (
+            " (expired)"
+            if tool_name == "get_permit2_allowance"
+            and report.output_meta.get(step_id, {}).get("expired") is True
+            else ""
+        )
+        detail = f"output={report.outputs[step_id]!r}{suffix}"
     else:
         detail = "output=-"
 

@@ -1,3 +1,4 @@
+import { renderTimeMarkers } from "../state";
 import type { QuestionState } from "../types";
 
 export interface QuestionCardProps {
@@ -15,7 +16,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
     >
       <h2 id="question-heading">Question</h2>
       <p id="question-text" className="question-text">
-        {question.text}
+        {renderTimeMarkers(question.text, question.receivedAt)}
       </p>
       <div id="question-options" className="question-options">
         {question.options.map((opt) => (

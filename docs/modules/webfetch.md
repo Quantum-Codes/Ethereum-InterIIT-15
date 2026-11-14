@@ -103,7 +103,9 @@ Module `webfetch.validate`.
 - Spec: class `read`, `output_trusted=False`. `source` accepts `url` or `string`. `type` accepts `string`.
 - `strip_tags(text)` removes `<user>`, `<paste>`, `<doc>`, `<web>` and their closing forms. Matching ignores
   case, and whitespace is allowed inside the brackets around the name (`</ user >`). It repeats until nothing
-  changes. Tags with attributes (`<web id=1>`), `< /web>` and `<web/>` are not removed.
+  changes. Since FIX5A it also removes any `<:word:anything>` form (a time marker; `word` is letters, digits
+  and `_`, `anything` is any text up to the next `>`), so document and web text cannot forge a marker
+  (`core/markers.py`). Tags with attributes (`<web id=1>`), `< /web>` and `<web/>` are not removed.
 - Errors (module `tool.websearch` unless noted):
   - `bad_arguments`: missing or extra keys.
   - `bad_type`: `type` is not exactly one of the four strings.

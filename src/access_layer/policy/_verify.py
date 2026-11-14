@@ -10,6 +10,7 @@ Inputs / Outputs:
 
 Failure codes:
     - ModuleError(module, "request_mismatch", ...): SignRequest missing, malformed, or disagrees.
+    - ModuleError(module, "untrusted_spender", ...): spender has untrusted origins.
     - ModuleError(module, "unlimited_rejected", ...): unlimited ERC-20 (>= 2**255) or Permit2 (>= 2**160 - 1) amount.
     - ModuleError(module, "bad_deadline", ...): Permit2 expiration is in the past or > 24 hours ahead.
     - ModuleError(module, "unknown_sign_tool" | "no_template" | ...): unknown tool or invalid args.
@@ -33,7 +34,18 @@ _HEX_RE = re.compile(r"^0x[0-9a-fA-F]*$")
 _ERC20_UNLIMITED = 2**255
 _PERMIT2_UNLIMITED = 2**160 - 1
 _PERMIT2_MAX_EXPIRATION_SECONDS = 24 * 3600
+_TRUSTED_ORIGINS = frozenset({"user", "address_book"})
 _clock: Callable[[], float] = time.time
+
+
+def _check_trusted_spender(module: str, raw_arg: Any) -> None:
+    if isinstance(raw_arg, Value) and (not raw_arg.trusted or not raw_arg.origins.issubset(_TRUSTED_ORIGINS)):
+        raise ModuleError(
+            module,
+            "untrusted_spender",
+            f"spender must only have trusted origins (user or address_book), got {sorted(raw_arg.origins)}",
+            {"origins": sorted(raw_arg.origins)},
+        )
 
 
 @dataclass(frozen=True)
@@ -377,6 +389,7 @@ def _verify_approve_or_permit(
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+    _check_trusted_spender(module, resolved_args.get("spender"))
     raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
     acct = _optional_account(module, account)
 
@@ -633,6 +646,7 @@ def _verify_sign_permit2_permit(
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+    _check_trusted_spender(module, resolved_args.get("spender"))
     raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
     acct = _optional_account(module, account)
 

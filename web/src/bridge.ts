@@ -207,6 +207,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     const phase = rawPhase as RunPhase;
     const runId = typeof msg.run === "string" ? msg.run : "";
     const detail = isPlainRecord(msg.detail) ? msg.detail : {};
+    const warnings = Array.isArray(detail.warnings)
+      ? detail.warnings.filter(
+          (item): item is string => typeof item === "string" && item.length > 0
+        )
+      : undefined;
 
     if (phase === "error") {
       const mod = typeof detail.module === "string" ? detail.module : "error";
@@ -233,6 +238,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      if (warnings && warnings.length > 0) {
+        for (const w of warnings) {
+          logLine(`warning (${phase}): ${w}`);
+        }
+      }
       activeRunId = null;
       activeQuestionId = null;
       if (activeId && !handedToWallet) {
@@ -247,6 +257,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         type: "STATUS_RECEIVED",
         runId,
         phase,
+        warnings,
         error: { module: mod, code, message },
       });
       return;
@@ -255,12 +266,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     if (runId) {
       activeRunId = runId;
     }
+    if (warnings && warnings.length > 0) {
+      for (const w of warnings) {
+        logLine(`warning (${phase}): ${w}`);
+      }
+    }
 
     if (phase === "tagging") {
       const manifest = Array.isArray(detail.manifest)
         ? detail.manifest.map((item) => String(item))
         : undefined;
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, manifest });
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, manifest, warnings });
       return;
     }
 
@@ -290,6 +306,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         type: "STATUS_RECEIVED",
         runId,
         phase,
+        warnings,
         plannerModel,
         complexity,
         plannedNodes,
@@ -298,9 +315,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
 
     if (phase === "running") {
+      const receivedAt = Date.now();
       const nodeProgress =
         typeof detail.id === "string" && detail.id
           ? {
+              receivedAt,
               id: detail.id,
               status: String(detail.status ?? ""),
               output:
@@ -317,20 +336,20 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   : undefined,
             }
           : undefined;
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, nodeProgress });
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, nodeProgress });
       return;
     }
 
     if (phase === "done") {
       const doneRows = Array.isArray(detail.rows)
-        ? normalizeDoneRows(detail.rows)
+        ? normalizeDoneRows(detail.rows, Date.now())
         : undefined;
       activeRunId = null;
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, doneRows });
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows });
       return;
     }
 
-    dispatch({ type: "STATUS_RECEIVED", runId, phase });
+    dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings });
   }
 
   function handleQuestion(msg: Record<string, unknown>) {
@@ -342,7 +361,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     activeQuestionId = qid;
     dispatch({
       type: "QUESTION_RECEIVED",
-      question: { id: qid, text, options },
+      question: { id: qid, text, options, receivedAt: Date.now() },
     });
   }
 

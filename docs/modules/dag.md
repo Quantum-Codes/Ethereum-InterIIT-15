@@ -3,7 +3,7 @@ Reflects the code as of the WP7 round (14 Nov 2026)
 # Module Documentation: `dag` (`src/access_layer/dag`)
 
 ## 1. Purpose
-`access_layer.dag` parses YAML tool-call DAGs, enforces static safety and dataflow checks (including attachment IDs, `doc_search` isolation, description strings, spender names, and `transferfrom.from` trust) before execution, resolves `check_registry` contacts in a pre-flight pass, and schedules and executes nodes deterministically. During execution it enforces `enabled_tools` on every node, resolves `<doc_i>`/`<paste_i>` attachment IDs, propagates provenance via `policy.trust.Value`, inserts exact-amount ERC-20 `approve` steps when swap allowance is insufficient, enforces spending caps and balance pre-checks, attaches deterministic approval summaries (`display["summary"]`) to every `SignRequest`, and cancels the entire run on any failure or denial.
+`access_layer.dag` parses YAML tool-call DAGs, enforces static safety and dataflow checks (including attachment IDs, `doc_search` isolation, description strings, spender names/trust, and `transferfrom.from` trust) before execution, resolves `check_registry` contacts in a pre-flight pass, and schedules and executes nodes deterministically. During execution it enforces `enabled_tools` on every node, resolves `<doc_i>` attachment IDs, propagates provenance via `policy.trust.Value`, inserts exact-amount ERC-20 `approve` steps when swap allowance is insufficient, enforces spending caps and balance pre-checks, attaches deterministic approval summaries (`display["summary"]`) to every `SignRequest`, and cancels the entire run on any failure or denial.
 
 ## 2. Files
 - `src/access_layer/dag/__init__.py`: Re-exports `Arg`, `DictEntry`, `Node`, `ParsedCall`, `parse_call`, `parse_dag`, `check_dag`, `preflight`, `Scheduler`, `RunReport`, and `run_dag`.
@@ -55,10 +55,10 @@ Reflects the code as of the WP7 round (14 Nov 2026)
     - `"math_operator"`: `n.type == "math"` and `pc.op` is not `None` and not in `{"+", "-", "*", "/"}` (Check 2).
     - `"unknown_tool"`: tool name (or `"math"` for `math`/`cond` nodes) is not registered in `tools`, or `math` tool spec has no `args` (Check 2 / Check 4).
     - `"tool_disabled"`: `enabled_tools is not None` and `pc.tool not in enabled_tools` (checked for `tool`, `math`, and `cond` nodes in Check 2).
-    - `"attachment_position"`: `<doc_i>` or `<paste_i>` appears anywhere other than the bare first argument of `doc_search` (including inside a string, in another tool, or in `math`) (Check 3).
-    - `"unknown_attachment"`: `<doc_i>` or `<paste_i>` as first argument of `doc_search` is not in `attachments` (default empty when `None`; never looked up in `dict_entries`) (Check 3).
+    - `"attachment_position"`: `<doc_i>` appears anywhere other than the bare first argument of `doc_search` (including inside a string, in another tool, or in `math`) (Check 3).
+    - `"unknown_attachment"`: `<doc_i>` as first argument of `doc_search` is not in `attachments` (default empty when `None`; never looked up in `dict_entries`) (Check 3).
     - `"output_not_parent"`: `<output_k>` (top-level or inside a string) references `nk` not in `n.parents` (Check 3).
-    - `"unknown_placeholder"`: `<ptype_i>` (top-level or inside a string, other than `doc`/`paste`) is not a key in `dict_entries` (Check 3).
+    - `"unknown_placeholder"`: `<ptype_i>` (top-level or inside a string, other than `doc`) is not a key in `dict_entries` (Check 3).
     - `"literal_position"`: bare literal appears in a call where `pc.tool != "math"` (Check 8).
     - `"literal_bound"`: literal in `math` fails `literal_ok` (Check 8).
     - `"arg_count"`: tool call argument count is outside `req_count .. len(spec.args)` where `req_count = sum(1 for a in spec.args if not a.optional)` (Check 4).
@@ -70,12 +70,14 @@ Reflects the code as of the WP7 round (14 Nov 2026)
     - `"bad_description"`: `description` argument of `doc_search` or optional third argument of `websearch` is empty/whitespace after stripping (Check 4).
     - `"description_too_long"`: `description` argument of `doc_search` or `websearch` exceeds 80 characters after stripping (Check 4).
     - `"untrusted_in_description"`: a placeholder inside a `doc_search` or `websearch` `description` is not a Dict entry of type `{"name", "number", "url", "currency"}` whose origins include `"user"` (Check 4).
-    - `"unknown_spender"`: a quoted string passed as `spender` to `approve`, `permit`, `sign_permit2_permit`, `revoke_allowance`, `allowance` (unless `'me'` case-insensitively), or `get_permit2_allowance` is not in `known_spenders` (case-insensitive; defaults to `tools.base.DEFAULT_SPENDERS` keys) (Check 4).
+    - `"unknown_spender"`: a quoted string passed as `spender` to `approve`, `permit`, `sign_permit2_permit`, `revoke_allowance`, `allowance` (unless `'me'` case-insensitively), `get_permit2_allowance`, or `get_permit2_expiry_time` is not in `known_spenders` (case-insensitive; defaults to `tools.base.DEFAULT_SPENDERS` keys) (Check 4).
+    - `"bad_display"`: the `display` argument of `get_permit2_expiry_time` is a quoted string other than `'no'` or `'yes'` (Check 4). A placeholder or `<output_k>` in that position is `arg_type`.
+    - `"untrusted_spender"`: `spender` on `approve`, `permit`, or `sign_permit2_permit` is a `<crypto_address_i>` placeholder whose Dict entry is not trusted or whose origins are not a non-empty subset of `{"user", "address_book"}` (Check 4).
     - `"bad_string_argument"`: a quoted string in an `owner` or `to` position is not `'me'` (case-insensitive) (Check 4).
     - `"untrusted_from"`: `transferfrom.from` is a `<crypto_address_i>` placeholder whose Dict entry is not trusted (origins lack `"user"` and `"address_book"`) (Check 4).
     - `"cond_pairing"`: a `cond` node does not have exactly one complementary partner sharing the same sorted `parents` and operands (Check 5).
     - `"branch_merge"`: a node descends from both members of a complementary `cond` pair (Check 6).
-    - `"wallet_to_web"`: a `websearch` node has an ancestor `get_bal`, `allowance`, or `get_permit2_allowance` node (Check 7).
+    - `"wallet_to_web"`: a `websearch` node has an ancestor `get_bal`, `allowance`, `get_permit2_allowance`, or `get_permit2_expiry_time` node (Check 7).
     - `"wallet_data_in_query"`: a `websearch` `source` contains `<output_k>` or a placeholder whose type is not in `{"name", "number", "url", "currency"}`, a `websearch` `description` contains `<output_k>`, or any argument of a `doc_search` node contains `<output_k>` (Check 7).
     - `"doc_search_has_parents"`: a `doc_search` node has non-empty `parents` (Check 7).
 
@@ -139,7 +141,7 @@ Reflects the code as of the WP7 round (14 Nov 2026)
 ## 5. Behaviour Rules
 1. `parse_call` accepts omitted trailing optional arguments and tokenizes `<number_i>`, `<url_i>`, `<doc_i>`, and `<paste_i>` placeholders generically alongside `<name_i>`, `<crypto_address_i>`, `<amount_i>`, `<currency_i>`, and `<ens_i>`. Single- and double-quoted strings parse identically as `kind="string"` in tool calls and `kind="literal"` inside `math(...)`.
 2. `check_dag` enforces `req_count <= len(pc.args) <= len(spec.args)` for every `tool` node based on `ArgSpec.optional`, and checks `<doc_i>`/`<paste_i>` placeholders strictly against `attachments` (only valid as bare `doc_search` arg 0; `unknown_attachment` / `attachment_position`).
-3. `check_dag` assigns output kind `f"output:{tool}:{type_arg}"` to `websearch` and `doc_search` nodes, validates their `type` against `{address, amount, yes_no, text}` (`bad_websearch_type`) and `{address, amount, amount_sum, currency, yes_no, text}` (`bad_doc_search_type`), and requires `doc_search` nodes to have no parents (`doc_search_has_parents`) and no `<output_k>` in any argument (`wallet_data_in_query`).
+3. `check_dag` assigns output kind `output:get_permit2_expiry_time:display` to a `get_permit2_expiry_time` node whose `display` is `'yes'` (otherwise `output:get_permit2_expiry_time`). The display kind is in no `accepted` list, so `math`, conditions and every tool argument reject it (`arg_type`); only an `ask_user` question (a string reference) and a final output can use it. `check_dag` also assigns output kind `f"output:{tool}:{type_arg}"` to `websearch` and `doc_search` nodes, validates their `type` against `{address, amount, yes_no, text}` (`bad_websearch_type`) and `{address, amount, amount_sum, currency, yes_no, text}` (`bad_doc_search_type`), and requires `doc_search` nodes to have no parents (`doc_search_has_parents`) and no `<output_k>` in any argument (`wallet_data_in_query`).
 4. `check_dag` rejects any node that lists a `websearch(..., "text")` or `doc_search(..., "text", ...)` node in `parents` or references its `<output_k>` with `text_output_used`.
 5. `check_dag` validates `description` strings (3rd arg of `doc_search` and optional 3rd arg of `websearch`) as non-empty (`bad_description`), `<= 80` chars (`description_too_long`), and containing only user-origin `name`, `number`, `url`, or `currency` placeholders (`untrusted_in_description`).
 6. `check_dag` validates every `math` and `cond` operand against `math.spec.args[0].accepted` (including `output:doc_search:amount`, `output:doc_search:amount_sum`, `output:doc_search:yes_no`, `output:allowance`, and `output:get_permit2_allowance`), forbids `yes`/`no` operands in arithmetic (`+ - * /`), single-operand `math`, and ordering comparisons (`> >= < <=`), and allows `==`/`!=` only between two numeric operands or between one `yes`/`no` tool output and one `'yes'`/`'no'` literal.

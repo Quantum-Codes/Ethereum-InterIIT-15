@@ -1,9 +1,9 @@
 """get_permit2_allowance(token, owner, spender): read Permit2 allowance(owner, token, spender).
 
 Purpose:
-    Query Permit2 `allowance(owner, token, spender)` on-chain at the latest block, returning `Decimal(0)`
-    when expired (with the stored figure preserved in `meta["stored_amount"]`) plus expiration,
-    expired flag, and nonce in `meta`. Read-only and untrusted (origins={"chain"}).
+    Query Permit2 `allowance(owner, token, spender)` on-chain at the latest block, returning the
+    stored human-unit allowance whether expired or not, plus `expiration`, `expired` flag, and
+    `nonce` in `meta`. Read-only and untrusted (origins={"chain"}).
 
 Inputs / Outputs:
     - args: {"token": str, "owner": 'me' or 0x address, "spender": table name or 0x address}
@@ -65,10 +65,9 @@ class GetPermit2AllowanceTool(Tool):
         now_ts = int(raw_now) if raw_now is not None else int(time.time())
         stored = ctx.tokens.from_base_units(raw_amount, token)
         expired = expiration <= now_ts
-        value = Decimal(0) if expired else stored
         return ToolResult(
             tool=self.spec.name,
-            value=value,
+            value=stored,
             trusted=False,
             origins={"chain"},
             meta={
@@ -78,7 +77,6 @@ class GetPermit2AllowanceTool(Tool):
                 "owner": owner,
                 "spender": spender,
                 "spender_label": label,
-                "stored_amount": stored,
             },
         )
 

@@ -28,7 +28,7 @@ Reflects the code as of the WP8 round (14 Nov 2026)
   - Raises `ModuleError("policy.trust", "bad_spec")`: `spec` lacks `output_trusted`.
   - Raises `ModuleError("policy.trust", "bad_input")`: any item in `inputs` is not a `Value`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `result.origins` is malformed or contains an unknown origin.
-- `source_label(v: Value) -> str`: joins origin phrases in fixed order `("user", "address_book", "doc", "web", "paste", "ens", "chain")`; returns `"literal"` if `v.origins` is empty and `v.trusted` is `True`.
+- `source_label(v: Value) -> str`: joins origin phrases in fixed order `("user", "address_book", "doc", "web", "ens", "chain")`; returns `"literal"` if `v.origins` is empty and `v.trusted` is `True`.
   - Raises `ModuleError("policy.trust", "bad_value")`: `v` is not a `Value`.
   - Raises `ModuleError("policy.trust", "bad_origin")`: `v.origins` contains an unknown origin, or `v.origins` is empty and `v.trusted` is `False`.
 
@@ -48,6 +48,7 @@ Reflects the code as of the WP8 round (14 Nov 2026)
   - Raises `ModuleError("policy.caps", "bad_token" | "bad_amount" | "bad_recipient")`: token symbol, amount, or recipient/from/to/spender in `resolved_args` is missing or malformed (including when `to`, `to_address`, `from`, or a `0x`-prefixed `spender` fails `check_address`).
   - Raises `ModuleError("policy.caps", "unlimited_rejected")`: base-unit amount is `>= 2**255` for ERC-20 (`approve`, `permit`, `approve_permit2`, `transferfrom`) or `>= 2**160 - 1` for Permit2 (`sign_permit2_permit`).
   - Raises `ModuleError("policy.caps", "bad_deadline")`: `sign_permit2_permit` expiration is in the past (`< int(now)`) or more than 24 hours ahead (`> int(now) + 86400`), using injectable `_verify._clock` (`time.time` by default).
+  - Raises `ModuleError("policy.caps", "untrusted_spender")`: `approve`, `permit`, or `sign_permit2_permit` has a raw `0x` `spender` whose `Value` is untrusted (`origins` not a non-empty subset of `{"user", "address_book"}` or `trusted=False`).
   - Raises `ModuleError("policy.caps", "request_mismatch")`: `sign_request` is `None`, has the wrong `kind`, lacks a valid `tx` or `typed_data` dict, uses a token/chain unknown to `default_token_list()` or an amount with too many decimals, or has decoded `tx` (`to`, `value`, `data` selector/arguments/path, including non-zero `revoke_allowance` or non-`PERMIT2` `approve_permit2`), `typed_data` (`primaryType`, `domain.name`, `domain.verifyingContract`, `domain.chainId`, `message.details.*`, `message.spender`, `message.value`, `message.deadline`, `message.sigDeadline`), or `display` fields that disagree with `resolved_args`.
 
 ### `auto_approve.py`
@@ -95,7 +96,7 @@ Reflects the code as of the WP8 round (14 Nov 2026)
   - Propagates `ModuleError("policy.allowance", ...)` from `current_allowance` or `ctx.tokens.from_base_units`.
 
 ## 4. Data That Crosses the Boundary
-- **`Value`**: `Value(value: Any, origins: frozenset[str], trusted: bool)` where `origins` is a subset of `{"user", "address_book", "doc", "web", "paste", "ens", "chain"}`.
+- **`Value`**: `Value(value: Any, origins: frozenset[str], trusted: bool)` where `origins` is a subset of `{"user", "address_book", "doc", "web", "ens", "chain"}`.
 - **Amounts and units**:
   - `CapLedger`, `spend_of`, `AutoApprover`, and `approval_needed` return/accept token amounts in **human units** as `Decimal` (for example `Decimal("250")` for 250 USDC).
   - `summarize` formats all human-unit amounts with `core.tokens.format_amount` (plain decimal string, no scientific notation, trailing fractional zeros stripped).

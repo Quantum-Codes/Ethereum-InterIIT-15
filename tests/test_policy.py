@@ -58,7 +58,6 @@ class _Entry:
     [
         ("user", True),
         ("address_book", True),
-        ("paste", False),
         ("doc", False),
         ("web", False),
         ("ens", False),
@@ -119,11 +118,11 @@ def test_trust_source_labels():
         "address_book": "from your address book",
         "doc": "from document",
         "web": "from a web page",
-        "paste": "from pasted text",
         "ens": "from an ENS lookup",
         "chain": "read from the chain",
     }
     assert set(expected) == ALLOWED_ORIGINS
+    assert "paste" not in ALLOWED_ORIGINS
     for origin, phrase in expected.items():
         assert source_label(Value(value="x", origins=frozenset({origin}), trusted=origin in {"user", "address_book"})) == phrase
 
@@ -909,6 +908,8 @@ def _tool_rpc(erc20_allowance: int = 10**12, permit2_nonce: int = 3) -> FakeRpc:
                 return "0x" + enc_uint(erc20_allowance)
             if data.startswith(SELECTORS["allowance(address,address,address)"]):
                 return "0x" + enc_uint(0) + enc_uint(0) + enc_uint(permit2_nonce)
+            if data.startswith(SELECTORS["nonces(address)"]):
+                return "0x" + enc_uint(7)
         raise AssertionError(f"unexpected RPC {method}: {params}")
 
     return FakeRpc(handler)
@@ -1258,7 +1259,7 @@ def test_wp8_doc_label_and_amount_sum_line():
     assert s["lines"][amt_idx + 1] == "Sum of: 4 + 6 + 5"
 
 
-def test_wp8_auto_approve_rejects_new_tools_and_doc_paste_origins():
+def test_wp8_auto_approve_rejects_new_tools_and_untrusted_origins():
     approver = AutoApprover(_policy_with_caps())
     ab_to = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
 
@@ -1271,7 +1272,7 @@ def test_wp8_auto_approve_rejects_new_tools_and_doc_paste_origins():
         ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
         assert ok is False and "rule 1" in reason
 
-    for origin in ("doc", "paste"):
+    for origin in ("doc", "web"):
         ok_rec, _ = approver.eligible(
             "send",
             _send_args(Value(value=BOB, origins=frozenset({origin}), trusted=False)),
@@ -1549,5 +1550,63 @@ def test_fix3a_permit_owner_and_deadline_bounds(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(ModuleError) as e_p2:
         spend_of("sign_permit2_permit", {"token": "USDC", "spender": "uniswap", "amount": "5"}, sr_p2_bad, account=ACCOUNT)
     assert e_p2.value.module == "policy.caps" and e_p2.value.code == "request_mismatch"
+
+
+def test_fix4a_raw_spender_trust_and_unknown_contract_warning(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: float(fixed_now))
+
+    rpc = _tool_rpc(permit2_nonce=3)
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": fixed_now + 600})
+
+    sr_app_raw = TOOLS.get("approve").run({"token": "USDC", "spender": BOB, "amount": "5"}, ctx).sign_request
+    sr_perm_raw = TOOLS.get("permit").run({"token": "USDC", "spender": BOB, "amount": "5"}, ctx).sign_request
+    sr_p2_raw = TOOLS.get("sign_permit2_permit").run({"token": "USDC", "spender": BOB, "amount": "5"}, ctx).sign_request
+
+    for tool_name, sr in [
+        ("approve", sr_app_raw),
+        ("permit", sr_perm_raw),
+        ("sign_permit2_permit", sr_p2_raw),
+    ]:
+        # Trusted origins (user, address_book, or user+address_book) pass and include raw-spender warning line
+        for ok_origins in (frozenset({"user"}), frozenset({"address_book"}), frozenset({"user", "address_book"})):
+            args = {
+                "token": _u("USDC"),
+                "spender": Value(value=BOB, origins=ok_origins, trusted=True),
+                "amount": _u("5"),
+            }
+            assert spend_of(tool_name, args, sr, account=ACCOUNT) == ("USDC", Decimal("5"), BOB)
+            s = summarize(tool_name, args, sr, account=ACCOUNT)
+            joined = "\n".join(s["lines"])
+            assert BOB in joined
+            assert "Spender is not in the known-contract list" in s["lines"]
+
+        # Pure untrusted or mixed (user + doc) spender rejected by both spend_of and summarize
+        for bad_val in (
+            Value(value=BOB, origins=frozenset({"doc"}), trusted=False),
+            Value(value=BOB, origins=frozenset({"web"}), trusted=False),
+            Value(value=BOB, origins=frozenset({"ens"}), trusted=False),
+            Value(value=BOB, origins=frozenset({"user", "doc"}), trusted=True),
+        ):
+            bad_args = {"token": _u("USDC"), "spender": bad_val, "amount": _u("5")}
+            with pytest.raises(ModuleError) as e_cap:
+                spend_of(tool_name, bad_args, sr, account=ACCOUNT)
+            assert e_cap.value.module == "policy.caps" and e_cap.value.code == "untrusted_spender"
+            with pytest.raises(ModuleError) as e_sum:
+                summarize(tool_name, bad_args, sr, account=ACCOUNT)
+            assert e_sum.value.module == "policy.summaries" and e_sum.value.code == "untrusted_spender"
+
+    # Known table spender omits "Spender is not in the known-contract list"
+    sr_app_tbl = TOOLS.get("approve").run({"token": "USDC", "spender": "aave", "amount": "5"}, ctx).sign_request
+    s_tbl = summarize(
+        "approve",
+        {"token": _u("USDC"), "spender": _u("aave"), "amount": _u("5")},
+        sr_app_tbl,
+        account=ACCOUNT,
+    )
+    assert "Spender is not in the known-contract list" not in s_tbl["lines"]
+
 
 

@@ -25,12 +25,12 @@ from .tokens import TokenList, default_token_list
 
 ExecClass = Literal["read", "compute", "sign"]
 ALLOWED_ORIGINS: frozenset[str] = frozenset(
-    {"user", "paste", "doc", "web", "address_book", "ens", "chain"}
+    {"user", "doc", "web", "address_book", "ens", "chain"}
 )
 
 # Accepted-kind vocabulary for an argument position (addendum 7.3):
-#   "currency" "name" "ens" "crypto_address" "amount" "number" "url" "doc" "paste"
-#                     -> placeholder types <currency_i>, <number_i>, <url_i>, <doc_i>, <paste_i> etc.
+#   "currency" "name" "ens" "crypto_address" "amount" "number" "url" "doc"
+#                     -> placeholder types <currency_i>, <number_i>, <url_i>, <doc_i> etc.
 #   "output:<tool>"   -> an <output_k> produced by that tool ("output:math" = a type: math node)
 #   "output:<tool>:<type>" -> typed output from websearch or doc_search (e.g. "output:doc_search:amount")
 #   "string"          -> quoted free string (websearch / doc_search / ask_user / protocol name)

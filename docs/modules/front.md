@@ -1,8 +1,8 @@
 # Module: `front` (`src/access_layer/front`)
 
 ## 1. Purpose
-`front` turns a user's plain-text request (plus optional document/pasted attachments) into a statically validated tool-call DAG without letting sensitive values or untrusted attachment contents leave local execution or reach a cloud planner. It holds five pieces:
-- `tagger.py`: a deterministic, code-only **STAND-IN** for the teammate's real anonymizer (no model, no network), replacing recognized spans in typed text with numbered placeholders, substituting Unicode U+FFFC paste markers with `<paste_k>`, wrapping the user text in `<user>...</user>`, and appending attachment manifest lines containing distinct-value counts only.
+`front` turns a user's plain-text request (plus optional document attachments) into a statically validated tool-call DAG without letting sensitive values or untrusted attachment contents leave local execution or reach a cloud planner. It holds five pieces:
+- `tagger.py`: a deterministic, code-only **STAND-IN** for the teammate's real anonymizer (no model, no network), stripping invisible formatting/control chars and `U+FFFC` from typed text, replacing recognized spans with numbered placeholders, wrapping the user text in `<user>...</user>`, and appending document manifest lines containing distinct-value counts only.
 - `llm.py`: a standard-library OpenAI-compatible chat-completions HTTP client (`POST {base_url}/chat/completions`) enforcing HTTPS for remote hosts and keeping `api_key` strictly in the `Authorization: Bearer` header.
 - `complexity.py`: computes `complexity(tagged)` (distinct placeholders in the `<user>` block plus condition-phrase matches matching `bench/scripts/extract_complexity.py`) for local-vs-cloud planner routing.
 - `extractor.py`: wraps a local `LlmCall` into `extract(text, type, description) -> str` for `doc_search` / `websearch`, enclosing untrusted text in delimiters with strict length and formatting safeguards.
@@ -21,20 +21,19 @@
 ## 3. Public interface
 
 ### `tagger.py` (STAND-IN for the anonymizer)
-- `Attachment(kind: Literal["doc", "paste"], text: str)`: Pydantic model for an attached document or pasted text.
-- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [])`: Pydantic model holding `<user>...</user>` (plus manifest lines), user-text `DictEntry` entries with `origins={"user"}`, raw attachment map keyed by `<doc_i>` / `<paste_i>`, and manifest lines.
+- `Attachment(kind: Literal["doc"], text: str)`: Pydantic model for an attached document.
+- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [])`: Pydantic model holding `<user>...</user>` (plus manifest lines), user-text `DictEntry` entries with `origins={"user"}`, raw attachment map keyed by `<doc_i>`, and manifest lines.
 - `tag_request(text: str, address_book: dict[str, str], attachments: Sequence[Attachment] = ()) -> TaggedRequest`:
   - Raises `ModuleError("front.tagger", ...)`:
     - `bad_request`: `text` is not a `str`.
     - `bad_address_book`: `address_book` is not a `dict` or contains non-string/blank keys.
     - `bad_attachments`: `attachments` is not a sequence of `Attachment` objects.
-    - `empty_request`: `text` is empty or whitespace-only.
-    - `request_too_long`: `len(text) > 4000`.
+    - `empty_request`: `text` is empty or whitespace-only (including after stripping `U+FFFC` and invisible control/format chars).
+    - `request_too_long`: `len(text) > 4000` (after stripping `U+FFFC` and invisible control/format chars).
     - `angle_bracket_in_input`: typed `text` contains `<` or `>`. (Allowed inside attachments.)
     - `too_many_attachments`: `len(attachments) > 5`.
     - `empty_attachment`: an attachment's text is empty or whitespace-only.
     - `attachment_too_long`: an attachment's text exceeds `200,000` characters.
-    - `paste_marker_mismatch`: count of U+FFFC (`\ufffc`) markers in typed `text` does not equal number of `"paste"` attachments.
 
 ### `llm.py`
 - `LlmCall = Callable[[list[dict[str, str]]], str]`
@@ -85,13 +84,13 @@
 ## 4. Data that crosses the boundary
 - **Into `tag_request`**: raw user string, `address_book: dict[str, str]`, and `Sequence[Attachment]`.
 - **Out of `tag_request` / into `plan`**: `TaggedRequest` with `<user>...</user>` + manifest lines, user `DictEntry` list, and raw `attachments` map.
-- **To/from planner `llm` / `cloud_llm`**: `list[dict[str, str]]` (`role`, `content`) containing only `prompts/one_model.txt`, `tagged.text` (`<user>...</user>` and `[attached: <doc_i|paste_i> contains ...]`), `<registry>...</registry>`, `<choice>...</choice>`, retry error hints, and YAML replies. No `DictEntry.value`, raw address, account, balance, or attachment text/labels/values is ever sent.
+- **To/from planner `llm` / `cloud_llm`**: `list[dict[str, str]]` (`role`, `content`) containing only `prompts/one_model.txt`, `tagged.text` (`<user>...</user>` and `[attached: <doc_i> contains ...]`), `<registry>...</registry>`, `<choice>...</choice>`, retry error hints, and YAML replies. No `DictEntry.value`, raw address, account, balance, or attachment text/labels/values is ever sent.
 - **To/from extractor `llm` (local only)**: `EXTRACTOR_SYSTEM_PROMPT` and raw untrusted `text` wrapped in delimiters with `type` and `description` before the text; returns stripped raw value or `not_found`.
 - **To `choose(question, options)`**: rendered question string and list of contact-name strings from `address_book` (never `<option_i>` placeholders).
 - **Out of `plan`**: `PlanResult` with validated `list[Node]`, combined `entries` (`{"user"}` plus `{"address_book"}`), `dag_text`, `transcript`, `used` (`"local"` or `"cloud"`), and `complexity`.
 
 ## 5. Behaviour rules
-1. `tag_request` matches spans in priority order (`_paste_marker` pre-claimed at U+FFFC, then `<url_i>`, `<crypto_address_i>`, `<ens_i>`, `<currency_i>`, `<name_i>`, then numbers as `<amount_i>` if adjacent across whitespace to `<currency_i>`, else `<number_i>`).
+1. `tag_request` strips `U+FFFC` and Unicode format/control chars (except `\t\n\r`) from typed text, then matches spans in priority order (`<url_i>`, `<crypto_address_i>`, `<ens_i>`, `<currency_i>`, `<name_i>`, then numbers as `<amount_i>` if adjacent across whitespace to `<currency_i>`, else `<number_i>`).
 2. Manifest lines list distinct-value counts in canonical order (`crypto_address, ens, amount, number, currency, url, name`), omitting zero counts, capping counts >20 at `20+`, and printing `"no values"` if none match. Attachment text never enters `TaggedRequest.text` or `TaggedRequest.entries`.
 3. `complexity` counts distinct placeholders and `CONDITION_PHRASES` matches inside `<user>...</user>`.
 4. `plan` enforces `check_registry` exact `.strip().lower()` matching against `address_book` in code (`NONE`, single `<crypto_address_i>`, or `MULTIPLE`).

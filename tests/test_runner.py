@@ -712,3 +712,66 @@ def test_doc_search_without_extract_fails_missing_context(tmp_path: Path) -> Non
     assert res.exit_code == 1
     assert res.report.errors
     assert res.report.errors[0]["code"] == "missing_context"
+
+
+def test_fix4a_runner_marks_expired_permit2_allowance() -> None:
+    nodes = parse_dag(
+        "nodes:\n"
+        '  - {id: n1, type: tool, call: "get_permit2_allowance(<currency_1>, \'me\', \'uniswap\')", parents: []}\n'
+    )
+    entries = [DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"})]
+
+    def rpc_handler(method: str, params: list[Any]) -> Any:
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_call":
+            return "0x" + enc_uint(5_000_000) + enc_uint(1) + enc_uint(2)
+        raise AssertionError(f"unexpected {method}")
+
+    from access_layer.core.abi import enc_uint
+
+    out: list[str] = []
+    res = run_flow(
+        nodes,
+        entries,
+        {},
+        PolicyConfig(),
+        rpc=FakeRpc(rpc_handler),
+        bridge=_FakeBridge(),
+        read_line=lambda: "",
+        write_line=out.append,
+    )
+    assert res.exit_code == 0
+    assert any("output=Decimal('5') (expired)" in line for line in out), chr(10).join(out)
+
+
+
+def test_fix5a_runner_shows_display_marker_as_final_output() -> None:
+    nodes = parse_dag(
+        "nodes:\n"
+        '  - {id: n1, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\', \'yes\')", parents: []}\n'
+    )
+    entries = [DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"})]
+
+    def rpc_handler(method: str, params: list[Any]) -> Any:
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_call":
+            return "0x" + enc_uint(5_000_000) + enc_uint(2_000_000_000) + enc_uint(2)
+        raise AssertionError(f"unexpected {method}")
+
+    from access_layer.core.abi import enc_uint
+
+    out: list[str] = []
+    res = run_flow(
+        nodes,
+        entries,
+        {},
+        PolicyConfig(),
+        rpc=FakeRpc(rpc_handler),
+        bridge=_FakeBridge(),
+        read_line=lambda: "",
+        write_line=out.append,
+    )
+    assert res.exit_code == 0
+    assert any(line.startswith("n1 | get_permit2_expiry_time | ok | output='<:days_until:") for line in out), "\n".join(out)

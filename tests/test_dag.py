@@ -238,14 +238,14 @@ def make_tools(
         Fake(
             "approve",
             "sign",
-            [("token", ["currency"]), ("spender", ["string"]), ("amount", amt)],
+            [("token", ["currency"]), ("spender", ["string", "crypto_address"]), ("amount", amt)],
             None,
             sign_fn=_delegate_sign("approve"),
         ),
         Fake(
             "permit",
             "sign",
-            [("token", ["currency"]), ("spender", ["string"]), ("amount", amt)],
+            [("token", ["currency"]), ("spender", ["string", "crypto_address"]), ("amount", amt)],
             None,
             sign_fn=_delegate_sign("permit"),
         ),
@@ -1534,11 +1534,6 @@ def test_wp7_parser_attachments_and_quote_styles():
     assert pc_doc.args[1].kind == "string" and pc_doc.args[1].raw == "address"
     assert pc_doc.args[2].kind == "string" and pc_doc.args[2].raw == "payee address"
 
-    pc_paste = parse_call('doc_search(<paste_2>, "amount", \'invoice total\')')
-    assert pc_paste.args[0].kind == "placeholder" and pc_paste.args[0].ptype == "paste" and pc_paste.args[0].index == 2
-    assert pc_paste.args[1].kind == "string" and pc_paste.args[1].raw == "amount"
-    assert pc_paste.args[2].kind == "string" and pc_paste.args[2].raw == "invoice total"
-
     pc_math_dq = parse_call('math(<output_1> == "yes")')
     pc_math_sq = parse_call("math(<output_1> == 'yes')")
     assert pc_math_dq.args[1].kind == "literal" and pc_math_dq.args[1].raw == "yes"
@@ -1550,12 +1545,12 @@ def test_wp7_static_rule1_attachment_ids():
         parse_dag(
             y(
                 '{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee\\")", parents: []}',
-                '{id: n2, type: tool, call: "doc_search(<paste_1>, \'amount\', \\"total\\")", parents: []}',
+                '{id: n2, type: tool, call: "doc_search(<doc_2>, \'amount\', \\"total\\")", parents: []}',
             )
         ),
         D,
         REAL_TOOLS,
-        attachments={"<doc_1>", "<paste_1>"},
+        attachments={"<doc_1>", "<doc_2>"},
     )
 
     # unknown attachment (missing, None, or only in Dict)
@@ -1574,18 +1569,24 @@ def test_wp7_static_rule1_attachment_ids():
         attachments=None,
     ) == ("unknown_attachment", "n1")
 
+    # <paste_1> is no longer an attachment kind (rejected as unknown_placeholder or arg_type)
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "doc_search(<paste_1>, \'address\', \\"payee\\")", parents: []}'),
+        attachments={"<paste_1>"},
+    ) == ("unknown_placeholder", "n1")
+
     # attachment_position: wrong tool, math, inside string, or quoted in doc_search
     for bad_call in (
         'send(<doc_1>, <amount_1>, <currency_1>)',
-        'math(<paste_1> + 2)',
-        'doc_search(<doc_1>, \'address\', "see <paste_1>")',
+        'math(<doc_1> + 2)',
+        'doc_search(<doc_1>, \'address\', "see <doc_2>")',
         'websearch("read <doc_1>", \'text\')',
         'doc_search("<doc_1>", \'address\', "payee")',
     ):
         assert _real_code_of(
             y(f'{{id: n1, type: tool, call: {json.dumps(bad_call)}, parents: []}}' if "math(" not in bad_call
               else f'{{id: n1, type: math, call: {json.dumps(bad_call)}, parents: []}}'),
-            attachments={"<doc_1>", "<paste_1>"},
+            attachments={"<doc_1>", "<doc_2>"},
         ) == ("attachment_position", "n1")
 
 
@@ -1606,13 +1607,13 @@ def test_wp7_static_rule2_and_rule3_doc_search_types_and_text_isolation():
     check_dag(
         parse_dag(
             y(
-                '{id: n1, type: tool, call: "doc_search(<paste_1>, \'amount_sum\', \\"line items\\")", parents: []}',
+                '{id: n1, type: tool, call: "doc_search(<doc_1>, \'amount_sum\', \\"line items\\")", parents: []}',
                 '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
             )
         ),
         D,
         REAL_TOOLS,
-        attachments={"<paste_1>"},
+        attachments={"<doc_1>"},
     )
     check_dag(
         parse_dag(
@@ -1802,15 +1803,32 @@ def test_wp7_static_rule7_spenders_and_me_strings():
             "n1",
         )
 
-    # Raw placeholder spender rejected by arg_type on approve, permit, sign_permit2_permit
+    # R1: raw <crypto_address_1> spender accepted on approve, permit, sign_permit2_permit
+    # ONLY when trusted with origins subset of {"user", "address_book"}.
     for tool_name in ("approve", "permit", "sign_permit2_permit"):
+        for ok_origins in ({"user"}, {"address_book"}, {"user", "address_book"}):
+            d_ok = [e for e in D if e.placeholder != "<crypto_address_1>"] + [
+                DictEntry(placeholder="<crypto_address_1>", value=BOB, origins=ok_origins)
+            ]
+            check_dag(
+                parse_dag(y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')),
+                d_ok,
+                REAL_TOOLS,
+            )
+        for bad_origins in ({"doc"}, {"web"}, {"ens"}, {"user", "doc"}):
+            d_bad = [e for e in D if e.placeholder != "<crypto_address_1>"] + [
+                DictEntry(placeholder="<crypto_address_1>", value=BOB, origins=bad_origins)
+            ]
+            assert _real_code_of(
+                y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}'),
+                dict_entries=d_bad,
+            ) == ("untrusted_spender", "n1")
         assert _real_code_of(
-            y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')
-        ) == ("arg_type", "n1")
-        if tool_name != "sign_permit2_permit":
-            assert code_of(
-                y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')
-            ) == ("arg_type", "n1")
+            y(
+                '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
+                f'{{id: n2, type: tool, call: "{tool_name}(<currency_1>, <output_1>, <amount_1>)", parents: [n1]}}',
+            )
+        ) == ("arg_type", "n2")
 
 
 def test_wp7_static_rule8_transferfrom_from_trusted():
@@ -1893,18 +1911,18 @@ def test_wp7_executor_attachments_provenance_and_cancel_on_not_in_source(monkeyp
 
     monkeypatch.setattr(ex_mod, "check_dag", spy_check_dag)
 
-    # <paste_1> recipient -> never auto-approved, summary marks "from pasted text" + [UNTRUSTED]
+    # <doc_1> recipient -> never auto-approved, summary marks "from document" + [UNTRUSTED]
     nodes = parse_dag(
         y(
-            '{id: n1, type: tool, call: "doc_search(<paste_1>, \'address\', \\"payee address\\")", parents: []}',
+            '{id: n1, type: tool, call: "doc_search(<doc_1>, \'address\', \\"payee address\\")", parents: []}',
             '{id: n2, type: tool, call: "send(<output_1>, <amount_2>, <currency_1>)", parents: [n1]}',
         )
     )
     policy = _caps_policy(auto_approve_limit={"USDC": Decimal(100)})
     ctx_ok = ToolContext(
-        run_id="wp7-paste-ok",
+        run_id="wp7-doc-ok",
         account=ACCOUNT,
-        attachments={"<paste_1>": f"Please remit to {BOB} immediately."},
+        attachments={"<doc_1>": f"Please remit to {BOB} immediately."},
         extract=lambda txt, qt, desc: BOB,
         policy=policy,
     )
@@ -1922,11 +1940,11 @@ def test_wp7_executor_attachments_provenance_and_cancel_on_not_in_source(monkeyp
         submit=lambda nid, sr: {"status": "success"},
         verify_receipt=False,
     )
-    assert seen_attachments == [{"<paste_1>"}]
+    assert seen_attachments == [{"<doc_1>"}]
     assert rep.cancelled is False and rep.status == {"n1": "ok", "n2": "ok"}
     assert rep.auto_approved == [] and approve_calls == ["n2"]
     recip_line = next(line for line in rep.summaries["n2"]["lines"] if line.startswith("Recipient:"))
-    assert "from pasted text" in recip_line and "[UNTRUSTED]" in recip_line
+    assert "from document" in recip_line and "[UNTRUSTED]" in recip_line
 
     # Failed doc_search (not_in_source) cancels before send runs
     submitted = []
@@ -1934,8 +1952,8 @@ def test_wp7_executor_attachments_provenance_and_cancel_on_not_in_source(monkeyp
         run_id="wp7-doc-fail",
         account=ACCOUNT,
         rpc=rpc_bal,
-        attachments={"<paste_1>": f"Pay {ALICE}."},
-        extract=lambda txt, qt, desc: BOB,  # BOB is not in <paste_1>
+        attachments={"<doc_1>": f"Pay {ALICE}."},
+        extract=lambda txt, qt, desc: BOB,  # BOB is not in <doc_1>
         policy=policy,
     )
     rep_fail = run_dag(
@@ -2087,7 +2105,7 @@ def test_fix2_static_checks_websearch_and_description_hygiene():
     ) == ("wallet_data_in_query", "n1")
 
     # Fix 11: placeholder in websearch source must have 'user' in origins (else untrusted_in_query)
-    for bad_origin in ({"doc"}, {"paste"}, {"address_book"}):
+    for bad_origin in ({"doc"}, {"web"}, {"address_book"}):
         d_custom = [e for e in D if e.placeholder != "<name_2>"] + [
             DictEntry(placeholder="<name_2>", value="Acme", origins=bad_origin)
         ]
@@ -2166,7 +2184,7 @@ def test_fix2_ask_user_placeholders_and_untrusted_labels():
         exec_class="read",
         output_trusted=False,
         args=[
-            ArgSpec(name="source", accepted=["doc", "paste"]),
+            ArgSpec(name="source", accepted=["doc"]),
             ArgSpec(name="type", accepted=["string"]),
             ArgSpec(name="description", accepted=["string"]),
         ],
@@ -2351,4 +2369,257 @@ nodes:
     assert "Sum of: 10 + 20" in joined_approve_lines
 
 
+def test_fix4a_get_permit2_expiry_time_static_checks_and_output_meta():
+    # Allowed in math, cond, and ask_user
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\', \'no\')", parents: []}',
+                '{id: n2, type: math, call: "math(<output_1> + 2)", parents: [n1]}',
+                '{id: n3, type: tool, call: "ask_user(\'Expiry <output_1>?\')", parents: [n1]}',
+                '{id: n4, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}',
+                '{id: n5, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
 
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'unknown_proto\', \'no\')", parents: []}')
+    ) == ("unknown_spender", "n1")
+
+    # Blocked from websearch (wallet_to_web) and blocked from sign/other tools even after math
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\', \'no\')", parents: []}',
+            '{id: n2, type: tool, call: "websearch(<url_1>, \'text\')", parents: [n1]}',
+        )
+    ) == ("wallet_to_web", "n2")
+
+    for consumer in (
+        'send(<crypto_address_1>, <output_1>, <currency_1>)',
+        'approve(<currency_1>, \'uniswap\', <output_1>)',
+        'send(<output_1>, <amount_1>, <currency_1>)',
+    ):
+        assert _real_code_of(
+            y(
+                '{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\', \'no\')", parents: []}',
+                f'{{id: n2, type: tool, call: "{consumer}", parents: [n1]}}',
+            )
+        ) == ("arg_type", "n2")
+
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\', \'no\')", parents: []}',
+            '{id: n2, type: math, call: "math(<output_1> + 2)", parents: [n1]}',
+            '{id: n3, type: tool, call: "approve(<currency_1>, \'uniswap\', <output_2>)", parents: [n2]}',
+        )
+    ) == ("arg_type", "n3")
+
+    # Executor records output_meta so callers can detect expired get_permit2_allowance
+    rpc_p2 = FakeRpc(lambda m, p: "0x" + enc_uint(35 * 10**17) + enc_uint(1_699_999_999) + enc_uint(2))
+    ctx = ToolContext(
+        run_id="fix4a-p2-meta",
+        account=ACCOUNT,
+        rpc=rpc_p2,
+        config={"now_ts": 1_700_000_000},
+    )
+    rep = run_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "get_permit2_allowance(<currency_2>, \'me\', \'uniswap\')", parents: []}',
+                '{id: n2, type: tool, call: "get_permit2_expiry_time(<currency_2>, \'me\', \'uniswap\', \'no\')", parents: []}',
+            )
+        ),
+        [DictEntry(placeholder="<currency_2>", value="DAI", origins={"user"})],
+        ctx,
+        REAL_TOOLS,
+    )
+    assert rep.errors == [] and rep.cancelled is False
+    assert rep.outputs["n1"] == Decimal("3.5")
+    assert rep.output_meta["n1"]["expired"] is True
+    assert rep.outputs["n2"] == -1
+    assert rep.output_meta["n2"]["expired"] is True
+
+
+
+
+
+
+def _expiry_call(display: str, node: str = "n1") -> str:
+    return (
+        f'{{id: {node}, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\', {display})", '
+        "parents: []}"
+    )
+
+
+def test_fix5a_display_no_accepted_in_math_cond_and_ask_user():
+    check_dag(
+        parse_dag(
+            y(
+                _expiry_call("'no'"),
+                '{id: n2, type: math, call: "math(<output_1> + 2)", parents: [n1]}',
+                '{id: n3, type: tool, call: "ask_user(\'Seconds left <output_1>?\')", parents: [n1]}',
+                '{id: n4, type: cond, call: "math(<output_1> < <number_1>)", parents: [n1]}',
+                '{id: n5, type: cond, call: "math(<output_1> >= <number_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
+
+
+def test_fix5a_display_yes_only_in_ask_user_or_final_output():
+    check_dag(parse_dag(y(_expiry_call("'yes'"))), D, REAL_TOOLS)
+    check_dag(
+        parse_dag(
+            y(
+                _expiry_call("'yes'"),
+                '{id: n2, type: tool, call: "ask_user(\'Time left: <output_1>. Go on?\')", parents: [n1]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
+    for consumer in (
+        '{id: n2, type: math, call: "math(<output_1> + 2)", parents: [n1]}',
+        '{id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}',
+        '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+        '{id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}',
+        '{id: n2, type: tool, call: "approve(<currency_1>, \'uniswap\', <output_1>)", parents: [n1]}',
+        '{id: n2, type: tool, call: "get_bal(<output_1>)", parents: [n1]}',
+        '{id: n2, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\', <output_1>)", parents: [n1]}',
+    ):
+        assert _real_code_of(y(_expiry_call("'yes'"), consumer)) == ("arg_type", "n2"), consumer
+    assert _real_code_of(
+        y(
+            _expiry_call("'yes'"),
+            '{id: n2, type: math, call: "math(<output_1> + 2)", parents: [n1]}',
+            '{id: n3, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n2]}',
+        )
+    ) == ("arg_type", "n2")
+    # it never reaches a websearch description
+    assert _real_code_of(
+        y(
+            _expiry_call("'yes'"),
+            '{id: n2, type: tool, call: "websearch(<url_1>, \'text\', \'x <output_1>\')", parents: [n1]}',
+        )
+    )[1] == "n2"
+
+
+def test_fix5a_display_argument_rules():
+    for bad in ("'maybe'", "'YES'", "''", "'true'"):
+        assert _real_code_of(y(_expiry_call(bad))) == ("bad_display", "n1"), bad
+    assert _real_code_of(y(_expiry_call("<currency_1>"))) == ("arg_type", "n1")
+    assert _real_code_of(
+        y(
+            '{id: n1, type: tool, call: "ask_user(\'ok?\')", parents: []}',
+            _expiry_call("<output_1>", "n2").replace("parents: []", "parents: [n1]"),
+        )
+    ) == ("arg_type", "n2")
+    assert _real_code_of(
+        y('{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_1>, \'me\', \'uniswap\')", parents: []}')
+    ) == ("arg_count", "n1")
+
+
+def test_fix5a_condition_grammar_facts_for_already_expired():
+    # 0 is not a literal (int 2..20 only) and -1 is not in the grammar
+    for rhs, code in (("0", "literal_bound"), ("1", "literal_bound"), ("-1", "grammar")):
+        got = _real_code_of(
+            y(
+                _expiry_call("'no'"),
+                f'{{id: n2, type: cond, call: "math(<output_1> <= {rhs})", parents: [n1]}}',
+                f'{{id: n3, type: cond, call: "math(<output_1> > {rhs})", parents: [n1]}}',
+            )
+        )
+        assert got[0] == code, rhs
+    # a zero made by a math node compares exactly with "<= 0"
+    check_dag(
+        parse_dag(
+            y(
+                _expiry_call("'no'"),
+                '{id: n2, type: math, call: "math(<output_1> - <output_1>)", parents: [n1]}',
+                '{id: n3, type: cond, call: "math(<output_1> <= <output_2>)", parents: [n1, n2]}',
+                '{id: n4, type: cond, call: "math(<output_1> > <output_2>)", parents: [n1, n2]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
+
+
+@pytest.mark.parametrize(
+    "expiration,expect_true",
+    [(1_699_999_999, True), (1_700_000_000, True), (1_700_000_001, False), (0, True)],
+)
+def test_fix5a_expired_condition_runs_with_signed_seconds(expiration, expect_true):
+    rpc = FakeRpc(lambda m, p: "0x" + enc_uint(35 * 10**17) + enc_uint(expiration) + enc_uint(2))
+    asked: list[str] = []
+    ctx = ToolContext(
+        run_id="fix5a-cond",
+        account=ACCOUNT,
+        rpc=rpc,
+        config={"now_ts": 1_700_000_000},
+        ask_user=lambda q: asked.append(q) or "yes",
+    )
+    rep = run_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_2>, \'me\', \'uniswap\', \'no\')", parents: []}',
+                '{id: n2, type: math, call: "math(<output_1> - <output_1>)", parents: [n1]}',
+                '{id: n3, type: cond, call: "math(<output_1> <= <output_2>)", parents: [n1, n2]}',
+                '{id: n4, type: cond, call: "math(<output_1> > <output_2>)", parents: [n1, n2]}',
+                '{id: n5, type: tool, call: "ask_user(\'expired\')", parents: [n3]}',
+                '{id: n6, type: tool, call: "ask_user(\'active\')", parents: [n4]}',
+            )
+        ),
+        [DictEntry(placeholder="<currency_2>", value="DAI", origins={"user"})],
+        ctx,
+        REAL_TOOLS,
+    )
+    assert rep.errors == []
+    assert rep.outputs["n1"] == expiration - 1_700_000_000
+    assert rep.status["n3"] == ("true" if expect_true else "false")
+    assert asked == (["expired"] if expect_true else ["active"])
+
+
+def test_fix5a_marker_inserted_into_question_without_source_label():
+    rpc = FakeRpc(lambda m, p: "0x" + enc_uint(35 * 10**17) + enc_uint(1_700_000_000 + 259_200) + enc_uint(2))
+    asked: list[str] = []
+    ctx = ToolContext(
+        run_id="fix5a-marker",
+        account=ACCOUNT,
+        rpc=rpc,
+        config={"now_ts": 1_700_000_000},
+        ask_user=lambda q: asked.append(q) or "yes",
+    )
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_permit2_expiry_time(<currency_2>, \'me\', \'uniswap\', \'yes\')", parents: []}',
+            '{id: n2, type: tool, call: "get_permit2_expiry_time(<currency_2>, \'me\', \'uniswap\', \'no\')", parents: []}',
+            '{id: n3, type: tool, call: "ask_user(\'Left: <output_1>\')", parents: [n1]}',
+            '{id: n4, type: tool, call: "ask_user(\'Seconds: <output_2>\')", parents: [n2]}',
+        )
+    )
+    rep = run_dag(nodes, [DictEntry(placeholder="<currency_2>", value="DAI", origins={"user"})], ctx, REAL_TOOLS)
+    assert rep.errors == []
+    assert rep.outputs["n1"] == "<:days_until:259200>"
+    assert asked[0] == "Left: <:days_until:259200>"
+    # the plain-seconds output keeps today's source label
+    assert asked[1].startswith("Seconds: 259200 (")
+
+
+def test_fix5a_forged_marker_from_untrusted_source_keeps_its_label():
+    entries = [DictEntry(placeholder="<name_9>", value="<:days_until:99999>", origins={"doc"})]
+    asked: list[str] = []
+    ctx = ToolContext(run_id="fix5a-forge", ask_user=lambda q: asked.append(q) or "yes")
+    rep = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "ask_user(\'Who is <name_9>?\')", parents: []}')),
+        entries,
+        ctx,
+        REAL_TOOLS,
+    )
+    assert rep.errors == []
+    assert asked[0] != "Who is <:days_until:99999>?"
+    assert "(" in asked[0]

@@ -1,7 +1,7 @@
 """Validate untrusted extractor answers against fetched page or attachment text in Python code.
 
 Purpose:
-    Strip delimiter tags to a fixed point (`strip_tags`) and enforce deterministic format
+    Strip delimiter tags and `<:word:...>` time markers to a fixed point (`strip_tags`) and enforce deterministic format
     and verbatim-presence checks on the local extractor model's answer before it can become
     the output of `websearch` or `doc_search`.
 
@@ -36,6 +36,7 @@ _TAG = re.compile(
     r"</?\s*(?:user|paste|doc|web|registry|choice|(?:doc|paste|option)_[0-9]+)\s*>",
     re.IGNORECASE,
 )
+_MARKER_FORM = re.compile(r"<:[A-Za-z0-9_]+:[^>]*>")
 _VALID_TYPES = ("address", "amount", "amount_sum", "currency", "yes_no", "text")
 _GROUP_SEPS = " \u00a0\u2009'"
 _UNICODE_DASHES = "\u2212\u2010\u2011\u2012\u2013\u2014\u2015\uff0d\ufe63"
@@ -50,10 +51,10 @@ _STANDALONE_NUM_SPAN_RE = re.compile(
 
 
 def strip_tags(text: str) -> str:
-    """Strip delimiter tags repeatedly until a fixed point is reached."""
+    """Strip delimiter tags and `<:word:...>` time-marker forms repeatedly until a fixed point is reached."""
     prev = None
     while prev != text:
-        prev, text = text, _TAG.sub("", text)
+        prev, text = text, _MARKER_FORM.sub("", _TAG.sub("", text))
     return text
 
 

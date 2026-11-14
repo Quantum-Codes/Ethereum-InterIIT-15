@@ -18,7 +18,7 @@ def ctx(handler=None, **kw):
 def test_registry_has_the_read_and_compute_tools():
     for name in [
         "get_bal", "get_exchange_Rate", "check_registry", "ens_resolve", "math",
-        "websearch", "ask_user", "allowance", "get_permit2_allowance",
+        "websearch", "ask_user", "allowance", "get_permit2_allowance", "get_permit2_expiry_time",
     ]:
         assert name in TOOLS
         assert TOOLS.get(name).spec.name == name

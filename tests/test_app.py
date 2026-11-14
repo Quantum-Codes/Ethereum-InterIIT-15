@@ -919,38 +919,19 @@ def test_pdf_attachment_fails_without_doc_text_and_succeeds_when_injected():
     session2.run_forever()
     assert seen_docs == [pdf_bytes]
     assert captured_attachments == [{"<doc_1>": "Extracted invoice text for Alice"}]
-    assert bridge2.statuses[-1][1] == "done"
+    assert bridge2.statuses[-1][1] == "done", bridge2.statuses[-1]
 
 
-def test_marker_count_mismatch_surfaces_tagger_error():
-    rpc = _make_rpc({})
-    bridge = _FakeAppBridge(
-        [
-            BridgePrompt(
-                id="p-mismatch",
-                text="pay \ufffc and \ufffc",
-                account=ACCOUNT,
-                chain_id=31337,
-                attachments=[BridgeAttachment(kind="paste", text="only one paste")],
-            )
-        ]
-    )
-    session = AppSession(
-        bridge=bridge,
-        tagger=tag_request,
-        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
-        llm=lambda msgs: "",
-        rpc=rpc,
-        address_book={},
-        policy=_send_policy(),
-        llm_is_local=True,
-        run_id_factory=lambda: "run-mm",
-    )
-    session.run_forever()
-    errors = [d for _, p, d in bridge.statuses if p == "error"]
-    assert len(errors) == 1
-    assert errors[0]["module"] == "front.tagger"
-    assert errors[0]["code"] == "paste_marker_mismatch"
+def test_paste_attachment_kind_is_gone_and_marker_is_plain_text():
+    # Team ruling 14 Nov: a paste is ordinary request text; the attachment kind no longer exists.
+    import pydantic
+
+    with pytest.raises(pydantic.ValidationError):
+        BridgeAttachment(kind="paste", text="only one paste")  # type: ignore[arg-type]
+    # U+FFFC in the request is stripped like any invisible character, with no marker error.
+    tagged = tag_request("pay ￼ and ￼ 5 USDC", {})
+    assert "￼" not in tagged.text
+    assert tagged.attachments == {}
 
 
 def test_tool_context_receives_attachments_extract_fetch_url_search(monkeypatch: pytest.MonkeyPatch):
@@ -978,7 +959,6 @@ def test_tool_context_receives_attachments_extract_fetch_url_search(monkeypatch:
                 account=ACCOUNT,
                 chain_id=31337,
                 attachments=[
-                    BridgeAttachment(kind="paste", text=ALICE),
                     BridgeAttachment(kind="doc", mime="text/plain", data=b"invoice note"),
                 ],
             )
@@ -1005,7 +985,7 @@ def test_tool_context_receives_attachments_extract_fetch_url_search(monkeypatch:
     assert bridge.statuses[-1][1] == "done"
     assert len(captured) == 1
     ctx = captured[0]
-    assert ctx.attachments == {"<paste_1>": ALICE, "<doc_1>": "invoice note"}
+    assert ctx.attachments == {"<doc_1>": "invoice note"}
     assert callable(ctx.extract)
     assert callable(ctx.fetch_url)
     assert callable(ctx.search)
@@ -1053,24 +1033,18 @@ def test_cloud_llm_and_threshold_passed_to_planner_and_status():
     assert bridge.statuses[-1][1] == "done"
 
 
-def test_extractor_locality_rule_combinations():
+def test_extractor_locality_rule_combinations(caplog: pytest.LogCaptureFixture):
     rpc = _make_rpc({})
     extractor_calls: list[str] = []
-    planner_calls = 0
 
     def spy_extractor_factory(_llm):
         def _extract(text: str, qtype: str, desc: str) -> str:
             extractor_calls.append(desc)
-            return "not_found"
+            return "42" if qtype == "amount" else "SUMMARY"
 
         return _extract
 
-    # 1. Remote llm + allow_remote_extractor=False + prompt with attachments -> refused BEFORE tagger/planner
-    def spy_planner(tagged, book, llm, choose, **kwargs):
-        nonlocal planner_calls
-        planner_calls += 1
-        return _FakePlan(nodes=[], entries=tagged.entries, dag_text="", transcript=[])
-
+    # 1. Remote llm + allow_remote_extractor=False + doc attachment -> warns ONCE on tagging + local log, does not block
     bridge1 = _FakeAppBridge(
         [
             BridgePrompt(
@@ -1078,14 +1052,21 @@ def test_extractor_locality_rule_combinations():
                 text="check doc",
                 account=ACCOUNT,
                 chain_id=31337,
-                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=b"invoice")],
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=b"SECRET_INVOICE_999")],
             )
         ]
     )
+    caplog.set_level(logging.WARNING)
+    caplog.clear()
     session1 = AppSession(
         bridge=bridge1,
         tagger=tag_request,
-        planner=spy_planner,
+        planner=lambda tagged, book, llm, choose, **kwargs: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='doc_search(<doc_1>, "text", "summary")', parents=[])],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        ),
         llm=lambda msgs: "",
         rpc=rpc,
         address_book={},
@@ -1096,10 +1077,16 @@ def test_extractor_locality_rule_combinations():
         run_id_factory=lambda: "run-loc-1",
     )
     session1.run_forever()
-    assert planner_calls == 0 and extractor_calls == []
-    assert [d["code"] for _, p, d in bridge1.statuses if p == "error"] == ["extractor_not_local"]
+    assert bridge1.statuses[-1][1] == "done"
+    assert extractor_calls == ["summary"]
+    warn_phases1 = [(p, d.get("warnings")) for _, p, d in bridge1.statuses if d.get("warnings")]
+    assert warn_phases1 == [("tagging", ["extractor_not_local"])]
+    assert any(rec.levelno == logging.WARNING and "extractor_not_local" in rec.getMessage() for rec in caplog.records)
+    assert "SECRET_INVOICE_999" not in "\n".join(r.getMessage() for r in caplog.records)
 
-    # 2. Remote llm + allow_remote_extractor=False + no attachments + websearch node -> refused before run_dag
+    # 2. Remote llm + allow_remote_extractor=False + no attachments + websearch node -> warns on checking, does not block
+    extractor_calls.clear()
+    caplog.clear()
     bridge2 = _FakeAppBridge(
         [BridgePrompt(id="p-rem-web", text="look up something", account=ACCOUNT, chain_id=31337)]
     )
@@ -1119,15 +1106,20 @@ def test_extractor_locality_rule_combinations():
         llm_is_local=False,
         allow_remote_extractor=False,
         extractor_factory=spy_extractor_factory,
-        search=lambda q: "https://example.com",
-        fetch_url=lambda u: "price 2000",
+        search=lambda q: "price 42 USD",
+        fetch_url=lambda u: "price 42 USD",
         run_id_factory=lambda: "run-loc-2",
     )
     session2.run_forever()
-    assert extractor_calls == []
-    assert [d["code"] for _, p, d in bridge2.statuses if p == "error"] == ["extractor_not_local"]
+    assert bridge2.statuses[-1][1] == "done", bridge2.statuses[-1]
+    assert extractor_calls == ["eth price"]
+    warn_phases2 = [(p, d.get("warnings")) for _, p, d in bridge2.statuses if d.get("warnings")]
+    assert warn_phases2 == [("checking", ["extractor_not_local"])]
+    assert any(rec.levelno == logging.WARNING and "extractor_not_local" in rec.getMessage() for rec in caplog.records)
 
-    # 3. Remote llm + allow_remote_extractor=False + doc_search node (via tagger attachment) -> refused before run_dag
+    # 3. Remote llm + allow_remote_extractor=False + doc_search node (via tagger attachment) -> warns on checking
+    extractor_calls.clear()
+    caplog.clear()
     bridge3 = _FakeAppBridge(
         [BridgePrompt(id="p-rem-doc", text="read", account=ACCOUNT, chain_id=31337)]
     )
@@ -1154,10 +1146,14 @@ def test_extractor_locality_rule_combinations():
         run_id_factory=lambda: "run-loc-3",
     )
     session3.run_forever()
-    assert extractor_calls == []
-    assert [d["code"] for _, p, d in bridge3.statuses if p == "error"] == ["extractor_not_local"]
+    assert bridge3.statuses[-1][1] == "done"
+    assert extractor_calls == ["summary"]
+    assert [(p, d.get("warnings")) for _, p, d in bridge3.statuses if d.get("warnings")] == [
+        ("checking", ["extractor_not_local"])
+    ]
 
-    # 4. Remote llm + allow_remote_extractor=True + attachment + doc_search -> allowed
+    # 4. Remote llm + allow_remote_extractor=True + attachment + doc_search -> allowed with NO warning
+    caplog.clear()
     bridge4 = _FakeAppBridge(
         [
             BridgePrompt(
@@ -1189,8 +1185,11 @@ def test_extractor_locality_rule_combinations():
     )
     session4.run_forever()
     assert bridge4.statuses[-1][1] == "done"
+    assert [d for _, _, d in bridge4.statuses if "warnings" in d] == []
+    assert not any("extractor_not_local" in r.getMessage() for r in caplog.records)
 
-    # 5. Local llm + allow_remote_extractor=False + attachment -> allowed
+    # 5. Local llm + allow_remote_extractor=False + attachment -> allowed with NO warning
+    caplog.clear()
     bridge5 = _FakeAppBridge(
         [
             BridgePrompt(
@@ -1222,6 +1221,8 @@ def test_extractor_locality_rule_combinations():
     )
     session5.run_forever()
     assert bridge5.statuses[-1][1] == "done"
+    assert [d for _, _, d in bridge5.statuses if "warnings" in d] == []
+    assert not any("extractor_not_local" in r.getMessage() for r in caplog.records)
 
 
 def test_settings_old_and_new_cloud_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1297,7 +1298,6 @@ def test_settings_old_and_new_cloud_keys(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_attachment_text_never_in_status_logs_or_errors(caplog: pytest.LogCaptureFixture):
-    secret_paste = "SUPER_SECRET_PASTE_PAYLOAD_444"
     secret_doc = "CONFIDENTIAL_DOCUMENT_BODY_555 pay Alice 0.1 ETH"
     txs: dict[str, dict[str, Any]] = {}
     rpc = _make_rpc(txs)
@@ -1306,11 +1306,10 @@ def test_attachment_text_never_in_status_logs_or_errors(caplog: pytest.LogCaptur
         [
             BridgePrompt(
                 id="p-sec-ok",
-                text="check \ufffc and document",
+                text="check document",
                 account=ACCOUNT,
                 chain_id=31337,
                 attachments=[
-                    BridgeAttachment(kind="paste", text=secret_paste),
                     BridgeAttachment(kind="doc", mime="text/plain", data=secret_doc.encode("utf-8")),
                 ],
             ),
@@ -1355,11 +1354,9 @@ def test_attachment_text_never_in_status_logs_or_errors(caplog: pytest.LogCaptur
 
     all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
     wire = json.dumps(bridge.statuses) + json.dumps(bridge.questions)
-    assert secret_paste not in all_logs
     assert secret_doc not in all_logs
-    assert secret_paste not in wire
     assert secret_doc not in wire
-    assert "<paste_1>" in all_logs and "<doc_1>" in all_logs
+    assert "<doc_1>" in all_logs
 
 
 def test_invoice_document_end_to_end_marks_summary_untrusted():
@@ -1457,18 +1454,18 @@ def test_fix2_default_doc_text_strips_invisible_and_control_characters():
     assert cleaned == "Pay 10 USDCABC\t\n\rOK"
 
 
-def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_paste_and_custom_doc_text():
+def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_request_and_doc_text():
     rpc = _make_rpc({})
 
-    # F1: omitting llm_is_local fails closed with extractor_not_local
+    # Omitting llm_is_local defaults False and emits non-blocking extractor_not_local warning
     bridge_default = _FakeAppBridge(
         [
             BridgePrompt(
                 id="p-def",
-                text="check \ufffc",
+                text="check doc",
                 account=ACCOUNT,
                 chain_id=31337,
-                attachments=[BridgeAttachment(kind="paste", text="10 USDC")],
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=b"10 USDC")],
             )
         ]
     )
@@ -1483,20 +1480,22 @@ def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_paste
         run_id_factory=lambda: "run-def",
     )
     session_default.run_forever()
-    errs = [d for _, p, d in bridge_default.statuses if p == "error"]
-    assert len(errs) == 1 and errs[0]["code"] == "extractor_not_local"
+    assert bridge_default.statuses[-1][1] == "done"
+    assert [(p, d.get("warnings")) for _, p, d in bridge_default.statuses if d.get("warnings")] == [
+        ("tagging", ["extractor_not_local"])
+    ]
 
-    # F6: paste and custom doc_text outputs go through invisible/bidi/control stripping
+    # Request U+FFFC / invisible chars and custom doc_text outputs go through invisible/bidi/control stripping
     seen_att: list[dict[str, str]] = []
+    seen_req: list[str] = []
     bridge_clean = _FakeAppBridge(
         [
             BridgePrompt(
                 id="p-clean",
-                text="use \ufffc and doc",
+                text="use \ufffc\u200b doc\u202e\x07\t\n",
                 account=ACCOUNT,
                 chain_id=31337,
                 attachments=[
-                    BridgeAttachment(kind="paste", text="Pay\u200b 10\u202e USDC\x07\t\n"),
                     BridgeAttachment(kind="doc", mime="text/plain", data=b"raw"),
                 ],
             )
@@ -1505,8 +1504,9 @@ def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_paste
 
     def cap_planner(tagged, book, llm, choose):
         seen_att.append(dict(tagged.attachments))
+        seen_req.append(tagged.text.split("\n[attached:")[0])
         return _FakePlan(
-            nodes=[Node(id="n1", type="tool", call='doc_search(<paste_1>, "amount", "amt")', parents=[])],
+            nodes=[Node(id="n1", type="tool", call='doc_search(<doc_1>, "amount", "amt")', parents=[])],
             entries=tagged.entries,
             dag_text="",
             transcript=[],
@@ -1522,29 +1522,28 @@ def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_paste
         policy=_send_policy(),
         llm_is_local=True,
         doc_text=lambda data, mime: "Doc\ufeff\u200e 5\x00 USDC\r\n",
-        extractor_factory=lambda _llm: (lambda txt, qt, desc: "10"),
+        extractor_factory=lambda _llm: (lambda txt, qt, desc: "5"),
         run_id_factory=lambda: "run-clean",
     )
     session_clean.run_forever()
     assert bridge_clean.statuses[-1][1] == "done"
-    assert seen_att == [{"<paste_1>": "Pay 10 USDC\t\n", "<doc_1>": "Doc 5 USDC\r\n"}]
+    assert seen_att == [{"<doc_1>": "Doc 5 USDC\r\n"}]
+    assert seen_req == ["<user>use  doc\t\n</user>"]
 
 
 def test_fix3a_doc_search_and_websearch_sources_and_no_leakage(caplog: pytest.LogCaptureFixture):
     txs: dict[str, dict[str, Any]] = {}
     rpc = _make_rpc(txs)
     secret_doc = f"SECRET_DOC_TOKEN Pay 0.25 ETH to {ALICE} RefNote"
-    secret_paste = "SECRET_PASTE_TOKEN 42"
 
     bridge = _FakeAppBridge(
         [
             BridgePrompt(
                 id="p-src",
-                text="read \ufffc and doc and web and send",
+                text="read doc and web and send",
                 account=ACCOUNT,
                 chain_id=31337,
                 attachments=[
-                    BridgeAttachment(kind="paste", text=secret_paste),
                     BridgeAttachment(kind="doc", mime="text/plain", data=secret_doc.encode("utf-8")),
                 ],
             )
@@ -1554,10 +1553,9 @@ def test_fix3a_doc_search_and_websearch_sources_and_no_leakage(caplog: pytest.Lo
 
     nodes = [
         Node(id="n1", type="tool", call='doc_search(<doc_1>, "text", "summary")', parents=[]),
-        Node(id="n2", type="tool", call='doc_search(<paste_1>, "amount", "pasted num")', parents=[]),
-        Node(id="n3", type="tool", call='websearch("https://example.com/inv", "text")', parents=[]),
-        Node(id="n4", type="tool", call='doc_search(<doc_1>, "amount", "amt")', parents=[]),
-        Node(id="n5", type="tool", call="send(<crypto_address_1>, <output_4>, <currency_1>)", parents=["n4"]),
+        Node(id="n2", type="tool", call='websearch("https://example.com/inv", "text")', parents=[]),
+        Node(id="n3", type="tool", call='doc_search(<doc_1>, "amount", "amt")', parents=[]),
+        Node(id="n4", type="tool", call="send(<crypto_address_1>, <output_3>, <currency_1>)", parents=["n3"]),
     ]
 
     def fake_extract(text: str, qtype: str, desc: str) -> str:
@@ -1565,8 +1563,6 @@ def test_fix3a_doc_search_and_websearch_sources_and_no_leakage(caplog: pytest.Lo
             return "PUBLIC_DOC_SUMMARY"
         if qtype == "text":
             return "PUBLIC_WEB_SUMMARY"
-        if "SECRET_PASTE_TOKEN" in text:
-            return "42"
         return "0.25"
 
     caplog.set_level(logging.DEBUG)
@@ -1598,20 +1594,82 @@ def test_fix3a_doc_search_and_websearch_sources_and_no_leakage(caplog: pytest.Lo
     assert bridge.statuses[-1][1] == "done"
     running_by_id = {d["id"]: d for _, p, d in bridge.statuses if p == "running" and "id" in d}
     assert running_by_id["n1"]["output"] == "PUBLIC_DOC_SUMMARY" and running_by_id["n1"]["source"] == "document"
-    assert running_by_id["n2"]["output"] == "42" and running_by_id["n2"]["source"] == "pasted text"
-    assert running_by_id["n3"]["output"] == "PUBLIC_WEB_SUMMARY" and running_by_id["n3"]["source"] == "web"
-    assert "source" not in running_by_id["n5"]
+    assert running_by_id["n2"]["output"] == "PUBLIC_WEB_SUMMARY" and running_by_id["n2"]["source"] == "web"
+    assert "source" not in running_by_id["n4"]
 
     done_rows = {r["id"]: r for r in bridge.statuses[-1][2]["rows"]}
     assert done_rows["n1"]["source"] == "document"
-    assert done_rows["n2"]["source"] == "pasted text"
-    assert done_rows["n3"]["source"] == "web"
-    assert "source" not in done_rows["n5"]
+    assert done_rows["n2"]["source"] == "web"
+    assert "source" not in done_rows["n4"]
 
     all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
     wire = json.dumps(bridge.statuses) + json.dumps(bridge.questions)
-    assert secret_doc not in all_logs and secret_paste not in all_logs
-    assert secret_doc not in wire and secret_paste not in wire
+    assert secret_doc not in all_logs
+    assert secret_doc not in wire
+
+
+def test_fix4a_permit2_allowance_expired_annotation_and_paste_rejection():
+    from access_layer.core.abi import enc_uint
+
+    def rpc_p2(method: str, params: list[Any]) -> Any:
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_call":
+            # amount=5 USDC, expiration=1 (expired), nonce=2
+            return "0x" + enc_uint(5_000_000) + enc_uint(1) + enc_uint(2)
+        raise AssertionError(f"unexpected {method}")
+
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt.model_construct(
+                id="p-paste-bad",
+                text="ignore",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment.model_construct(kind="paste", mime=None, data=b"x")],
+            ),
+            BridgePrompt(
+                id="p-exp",
+                text="check permit2",
+                account=ACCOUNT,
+                chain_id=31337,
+            ),
+        ]
+    )
+    ids = iter(["run-paste-bad", "run-exp"])
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[
+                Node(
+                    id="n1",
+                    type="tool",
+                    call="get_permit2_allowance(<currency_1>, 'me', 'uniswap')",
+                    parents=[],
+                )
+            ],
+            entries=[DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"})],
+            dag_text="nodes: []",
+            transcript=[],
+        ),
+        llm=lambda msgs: "",
+        rpc=FakeRpc(rpc_p2),
+        address_book={},
+        policy=_send_policy(),
+        llm_is_local=True,
+        run_id_factory=lambda: next(ids),
+    )
+    session.run_forever()
+
+    err_paste = [d for rid, p, d in bridge.statuses if rid == "run-paste-bad" and p == "error"]
+    assert len(err_paste) == 1 and err_paste[0]["code"] == "bad_prompt"
+
+    done_exp = [d for rid, p, d in bridge.statuses if rid == "run-exp" and p == "done"]
+    assert len(done_exp) == 1
+    assert done_exp[0]["rows"][0]["output"] == "5 (expired)"
+    run_exp = [d for rid, p, d in bridge.statuses if rid == "run-exp" and p == "running" and d.get("id") == "n1"]
+    assert run_exp[0]["output"] == "5 (expired)"
 
 
 def test_fix3a_insufficient_balance_and_allowance_omit_details_on_wire(caplog: pytest.LogCaptureFixture):

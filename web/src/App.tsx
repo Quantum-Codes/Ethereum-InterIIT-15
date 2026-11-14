@@ -11,6 +11,7 @@ import { RunTimeline } from "./components/RunTimeline";
 import {
   createInitialState,
   explainRunError,
+  formatRunWarning,
   getComposerDisabledReason,
   getNextStepHint,
   reducer,
@@ -58,19 +59,13 @@ export function App() {
 
         <ComposerPanel
           text={state.composer.text}
-          pastes={state.composer.pastes}
           docs={state.composer.docs}
-          nextPasteNum={state.composer.nextPasteNum}
           error={state.composer.error}
           disabledReason={composerDisabledReason}
           runActive={state.run.active}
           canStop={state.run.runId !== null}
           stopRequested={state.run.stopRequested}
           onTextChange={(text) => dispatch({ type: "SET_COMPOSER_TEXT", text })}
-          onInsertPaste={(nextText, paste) =>
-            dispatch({ type: "INSERT_PASTE", nextText, paste })
-          }
-          onRemovePaste={(num) => dispatch({ type: "REMOVE_PASTE", num })}
           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
           onError={(error) => dispatch({ type: "SET_COMPOSER_ERROR", error })}
@@ -97,6 +92,26 @@ export function App() {
               <code>{state.notice.module}.{state.notice.code}</code>
               {state.notice.message ? `: ${state.notice.message}` : ""}
             </p>
+          </section>
+        ) : null}
+
+        {state.run.warnings.length > 0 ? (
+          <section
+            className="card warning-notice-card"
+            role="status"
+            aria-live="polite"
+            aria-label="Run warnings"
+          >
+            <ul className="warning-notice-list">
+              {state.run.warnings.map((code) => (
+                <li key={code} className="warning-notice-item">
+                  <span className="badge badge-warn">Warning</span>
+                  <span className="warning-notice-text">
+                    {formatRunWarning(code)}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </section>
         ) : null}
 

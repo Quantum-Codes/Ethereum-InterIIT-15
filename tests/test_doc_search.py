@@ -20,7 +20,7 @@ def test_doc_search_spec():
     assert t.spec.exec_class == "read"
     assert t.spec.output_trusted is False
     assert [(a.name, a.accepted, a.optional) for a in t.spec.args] == [
-        ("source", ["doc", "paste"], False),
+        ("source", ["doc"], False),
         ("type", ["string"], False),
         ("description", ["string"], False),
     ]
@@ -41,14 +41,13 @@ def test_doc_search_six_types_passing():
 
     for qtype, reply in replies.items():
         ctx = _ctx(
-            attachments={"<doc_1>": doc_text, "<paste_1>": doc_text},
+            attachments={"<doc_1>": doc_text},
             extract=lambda txt, qt, desc, r=reply: r,
         )
-        src = "<paste_1>" if qtype == "currency" else "<doc_1>"
-        res = t.run({"source": src, "type": qtype, "description": "extract field"}, ctx)
+        res = t.run({"source": "<doc_1>", "type": qtype, "description": "extract field"}, ctx)
         assert res.tool == "doc_search"
         assert res.trusted is False
-        assert res.origins == ({"doc"} if src == "<doc_1>" else {"paste"})
+        assert res.origins == {"doc"}
 
         if qtype == "address":
             assert res.value == ADDR
@@ -65,16 +64,17 @@ def test_doc_search_six_types_passing():
             assert res.value == "Pay 12.50 usdc"
 
 
-def test_doc_search_origins_doc_vs_paste():
+def test_doc_search_origins_doc_and_rejects_paste_id():
     t = TOOLS.get("doc_search")
     ctx = _ctx(
         attachments={"<doc_1>": "Token USDC", "<paste_1>": "Token ETH"},
         extract=lambda txt, qt, desc: "USDC" if "USDC" in txt else "ETH",
     )
     r_doc = t.run({"source": "<doc_1>", "type": "currency", "description": "token"}, ctx)
-    r_paste = t.run({"source": "<paste_1>", "type": "currency", "description": "token"}, ctx)
     assert r_doc.origins == {"doc"}
-    assert r_paste.origins == {"paste"}
+    with pytest.raises(ModuleError) as exc:
+        t.run({"source": "<paste_1>", "type": "currency", "description": "token"}, ctx)
+    assert exc.value.module == "tool.doc_search" and exc.value.code == "unknown_attachment"
 
 
 def test_doc_search_not_found_and_not_in_attachment():
@@ -277,7 +277,7 @@ def test_fix2_doc_search_attachment_id_regex_and_amount_sum_formatting_and_group
     t = TOOLS.get("doc_search")
 
     # Fix 5: invalid attachment ids rejected even if present in ctx.attachments
-    for bad_src in ("<doc_0>", "<doc_01>", "<paste_0>", "<other_1>", "doc_1", "<doc_1>\n"):
+    for bad_src in ("<doc_0>", "<doc_01>", "<paste_1>", "<paste_0>", "<other_1>", "doc_1", "<doc_1>\n"):
         with pytest.raises(ModuleError) as e_src:
             t.run(
                 {"source": bad_src, "type": "amount", "description": "amt"},

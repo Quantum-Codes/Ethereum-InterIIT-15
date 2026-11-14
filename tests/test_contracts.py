@@ -204,7 +204,6 @@ def test_dict_entry_bad_origin(kwargs):
     [
         ("user", True),
         ("address_book", True),
-        ("paste", False),
         ("doc", False),
         ("web", False),
         ("ens", False),
@@ -216,13 +215,20 @@ def test_dict_entry_trusted_each_origin(origin, expected_trusted):
     assert entry.trusted is expected_trusted
 
 
+def test_dict_entry_paste_origin_rejected():
+    with pytest.raises(ModuleError) as exc:
+        DictEntry(placeholder="<x_1>", value="v", origins={"paste"})
+    assert exc.value.module == "dag.models"
+    assert exc.value.code == "bad_origin"
+
+
 @pytest.mark.parametrize(
     "origins,expected_trusted",
     [
         ({"user", "web"}, True),
         ({"address_book", "doc"}, True),
         ({"user", "address_book"}, True),
-        ({"paste", "doc", "web", "ens", "chain"}, False),
+        ({"doc", "web", "ens", "chain"}, False),
     ],
 )
 def test_dict_entry_trusted_mixed_sets(origins, expected_trusted):

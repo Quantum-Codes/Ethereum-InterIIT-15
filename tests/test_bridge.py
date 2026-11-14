@@ -17,7 +17,6 @@ from access_layer.bridge import (
     MAX_ATTACHMENTS,
     MAX_DOC_BYTES,
     MAX_MESSAGE_BYTES,
-    MAX_PASTE_CHARS,
 )
 from access_layer.core.contracts import SignRequest
 from access_layer.core.errors import ModuleError
@@ -749,7 +748,7 @@ def test_web_page_csp_and_contract():
         "pong",
     ):
         assert re.search(rf"""['"]{msg_type}['"]""", all_src), f"protocol message type {msg_type!r} missing in web/src"
-    for att_kind in ("paste", "doc"):
+    for att_kind in ("doc",):
         assert re.search(rf"""['"]{att_kind}['"]""", all_src), f"attachment kind {att_kind!r} missing in web/src"
 
 
@@ -965,16 +964,14 @@ async def test_prompt_accepts_paste_and_doc_attachments(server):
     server.end_run("run-a1")
 
     doc_bytes = b"Invoice #104\nPay 2 ETH to 0x1111111111111111111111111111111111111111"
-    paste_secret = "PASTE_SECRET_TOKEN_XYZ"
     await ws.send(
         json.dumps(
             {
                 "v": 1,
                 "type": "prompt",
                 "id": "p-att",
-                "text": "pay \ufffc from this doc",
+                "text": "pay from this doc",
                 "attachments": [
-                    {"kind": "paste", "text": paste_secret},
                     {
                         "kind": "doc",
                         "mime": "text/plain",
@@ -985,12 +982,10 @@ async def test_prompt_accepts_paste_and_doc_attachments(server):
         )
     )
     p2 = await asyncio.wait_for(server.next_prompt(), 2)
-    assert len(p2.attachments) == 2
-    assert p2.attachments[0].kind == "paste" and p2.attachments[0].text == paste_secret
-    assert p2.attachments[1].kind == "doc"
-    assert p2.attachments[1].mime == "text/plain"
-    assert p2.attachments[1].data == doc_bytes
-    assert paste_secret not in repr(p2)
+    assert len(p2.attachments) == 1
+    assert p2.attachments[0].kind == "doc"
+    assert p2.attachments[0].mime == "text/plain"
+    assert p2.attachments[0].data == doc_bytes
     assert "Invoice #104" not in repr(p2)
 
     server.begin_run("run-a2", account=p2.account, chain_id=p2.chain_id)
@@ -1046,14 +1041,14 @@ async def test_prompt_rejects_bad_attachments_and_limits(server):
         "bad_prompt",
         forbidden="evil_invoice_name.txt",
     )
-    # Extra field on paste attachment
+    # Legacy paste attachment kind is rejected with bad_prompt (never echoing its text)
     await send_and_expect_error(
         {
             "v": 1,
             "type": "prompt",
             "id": "p4",
             "text": "hi",
-            "attachments": [{"kind": "paste", "text": "secret_paste_body", "extra": True}],
+            "attachments": [{"kind": "paste", "text": "secret_paste_body"}],
         },
         "bad_prompt",
         forbidden="secret_paste_body",
@@ -1076,13 +1071,14 @@ async def test_prompt_rejects_bad_attachments_and_limits(server):
         "bad_prompt",
     )
     # Too many attachments (> 5)
+    ok_b64 = base64.b64encode(b"x").decode("ascii")
     await send_and_expect_error(
         {
             "v": 1,
             "type": "prompt",
             "id": "p7",
-            "text": "\ufffc" * (MAX_ATTACHMENTS + 1),
-            "attachments": [{"kind": "paste", "text": "x"} for _ in range(MAX_ATTACHMENTS + 1)],
+            "text": "read docs",
+            "attachments": [{"kind": "doc", "mime": "text/plain", "data_b64": ok_b64} for _ in range(MAX_ATTACHMENTS + 1)],
         },
         "too_many_attachments",
     )
@@ -1097,18 +1093,6 @@ async def test_prompt_rejects_bad_attachments_and_limits(server):
             "attachments": [{"kind": "doc", "mime": "text/plain", "data_b64": oversized_b64}],
         },
         "attachment_too_large",
-    )
-    # Paste text > 200,000 chars
-    await send_and_expect_error(
-        {
-            "v": 1,
-            "type": "prompt",
-            "id": "p9",
-            "text": "\ufffc",
-            "attachments": [{"kind": "paste", "text": "B" * (MAX_PASTE_CHARS + 1)}],
-        },
-        "attachment_too_large",
-        forbidden="BBBBBB",
     )
     await ws.close()
 
@@ -1172,17 +1156,6 @@ async def test_fix2_prompt_text_length_and_empty_attachments_rejected(server):
     await expect_bad_prompt(
         {"v": 1, "type": "prompt", "id": "p-long", "text": "x" * (MAX_PROMPT_CHARS + 1)}
     )
-    # Empty or whitespace-only paste -> bad_prompt
-    for empty_paste in ("", "   \n\t "):
-        await expect_bad_prompt(
-            {
-                "v": 1,
-                "type": "prompt",
-                "id": "p-empty-paste",
-                "text": "use \ufffc",
-                "attachments": [{"kind": "paste", "text": empty_paste}],
-            }
-        )
     # Empty doc bytes -> bad_prompt
     await expect_bad_prompt(
         {

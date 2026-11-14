@@ -181,10 +181,10 @@ def test_deadline_default_30min_override_and_swap_10min():
     [
         # Section 3 & 6: approve, permit
         ("approve", "token", ["currency"]),
-        ("approve", "spender", ["string"]),
+        ("approve", "spender", ["string", "crypto_address"]),
         ("approve", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]),
         ("permit", "token", ["currency"]),
-        ("permit", "spender", ["string"]),
+        ("permit", "spender", ["string", "crypto_address"]),
         ("permit", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]),
         # Section 6: send, swap, swap_and_send, get_bal, get_exchange_Rate, math
         ("send", "to", ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address", "output:doc_search:address"]),
@@ -204,7 +204,7 @@ def test_deadline_default_30min_override_and_swap_10min():
             "amount", "number", "literal", "output:get_bal", "output:get_exchange_Rate",
             "output:math", "output:ask_user", "output:websearch:yes_no", "output:websearch:amount",
             "output:doc_search:amount", "output:doc_search:amount_sum", "output:doc_search:yes_no",
-            "output:allowance", "output:get_permit2_allowance",
+            "output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time",
         ]),
         # Section 5: new tools
         ("allowance", "token", ["currency"]),
@@ -219,11 +219,15 @@ def test_deadline_default_30min_override_and_swap_10min():
         ("approve_permit2", "token", ["currency"]),
         ("approve_permit2", "amount", ["amount", "output:math"]),
         ("sign_permit2_permit", "token", ["currency"]),
-        ("sign_permit2_permit", "spender", ["string"]),
+        ("sign_permit2_permit", "spender", ["string", "crypto_address"]),
         ("sign_permit2_permit", "amount", ["amount", "output:math"]),
         ("get_permit2_allowance", "token", ["currency"]),
         ("get_permit2_allowance", "owner", ["string", "crypto_address", "output:check_registry", "output:ens_resolve"]),
         ("get_permit2_allowance", "spender", ["string", "crypto_address"]),
+        ("get_permit2_expiry_time", "token", ["currency"]),
+        ("get_permit2_expiry_time", "owner", ["string", "crypto_address", "output:check_registry", "output:ens_resolve"]),
+        ("get_permit2_expiry_time", "spender", ["string", "crypto_address"]),
+        ("get_permit2_expiry_time", "display", ["string"]),
     ],
 )
 def test_accepted_kinds_table(tool_name: str, arg_name: str, expected_accepted: list[str]):
@@ -527,9 +531,15 @@ def test_sign_permit2_permit_rejections_and_nonce_failed():
         TOOLS.get("sign_permit2_permit").run({"token": "ETH", "spender": "uniswap", "amount": 1}, ctx(_permit2_rpc()))
     assert e_eth.value.module == "tool.sign_permit2_permit" and e_eth.value.code == "native_not_approvable"
 
-    with pytest.raises(ModuleError) as e_raw:
-        TOOLS.get("sign_permit2_permit").run({"token": "USDC", "spender": BOB, "amount": 1}, ctx(_permit2_rpc()))
-    assert e_raw.value.code == "raw_spender_rejected"
+    # R1: raw 0x spender now accepted directly on sign_permit2_permit
+    r_raw = TOOLS.get("sign_permit2_permit").run({"token": "USDC", "spender": BOB, "amount": 1}, ctx(_permit2_rpc(nonce=9)))
+    assert r_raw.sign_request.typed_data["message"]["spender"] == BOB
+    assert r_raw.sign_request.display["spender"] == BOB
+    assert r_raw.sign_request.display["spender_label"] == BOB
+
+    with pytest.raises(ModuleError) as e_unk:
+        TOOLS.get("sign_permit2_permit").run({"token": "USDC", "spender": "compound", "amount": 1}, ctx(_permit2_rpc()))
+    assert e_unk.value.module == "tool.sign_permit2_permit" and e_unk.value.code == "unknown_spender"
 
     with pytest.raises(ModuleError) as e_2160:
         TOOLS.get("sign_permit2_permit").run(
@@ -575,7 +585,7 @@ def test_sign_permit2_permit_rejections_and_nonce_failed():
 
 # ---- get_permit2_allowance(token, owner, spender) ----
 
-def test_get_permit2_allowance_active_and_expired_zeroed():
+def test_get_permit2_allowance_active_and_expired_keeps_stored_amount():
     # Active (expiration > now_ts), 6-decimal USDC, owner='me', table spender
     c_ok = ctx(_permit2_rpc(amount=12_500_000, expiration=1_700_001_000, nonce=5))
     r_ok = TOOLS.get("get_permit2_allowance").run(
@@ -591,27 +601,26 @@ def test_get_permit2_allowance_active_and_expired_zeroed():
         "owner": ACCOUNT,
         "spender": UNIVERSAL_ROUTER,
         "spender_label": "uniswap_universal_router",
-        "stored_amount": Decimal("12.5"),
     }
 
-    # Expired (expiration < now_ts), 18-decimal DAI -> value zeroed, stored_amount retained
+    # Expired (expiration < now_ts), 18-decimal DAI -> returns stored amount, meta["expired"] is True
     c_exp = ctx(_permit2_rpc(amount=35 * 10**17, expiration=1_699_999_999, nonce=11))
     r_exp = TOOLS.get("get_permit2_allowance").run(
         {"token": "DAI", "owner": ALICE, "spender": BOB},
         c_exp,
     )
-    assert r_exp.value == Decimal(0)
+    assert r_exp.value == Decimal("3.5")
     assert r_exp.meta["expired"] is True
-    assert r_exp.meta["stored_amount"] == Decimal("3.5")
+    assert "stored_amount" not in r_exp.meta
     assert r_exp.meta["expiration"] == 1_699_999_999
     assert r_exp.meta["nonce"] == 11
 
-    # Boundary (expiration == now_ts) -> conservatively expired and zeroed
+    # Boundary (expiration == now_ts) -> expired is True, stored amount still returned
     c_eq = ctx(_permit2_rpc(amount=1_000_000, expiration=1_700_000_000, nonce=1))
     r_eq = TOOLS.get("get_permit2_allowance").run({"token": "USDC", "owner": "me", "spender": "permit2"}, c_eq)
-    assert r_eq.value == Decimal(0)
+    assert r_eq.value == Decimal("1")
     assert r_eq.meta["expired"] is True
-    assert r_eq.meta["stored_amount"] == Decimal("1")
+    assert "stored_amount" not in r_eq.meta
 
 
 def test_get_permit2_allowance_errors():
@@ -632,3 +641,119 @@ def test_get_permit2_allowance_errors():
             ctx(_permit2_rpc(fail=True)),
         )
     assert e_rpc.value.code == "allowance_failed"
+
+
+# ---- get_permit2_expiry_time(token, owner, spender, display) ----
+
+def test_get_permit2_expiry_time_and_errors():
+    tool = TOOLS.get("get_permit2_expiry_time")
+    assert tool.spec.exec_class == "read"
+    assert tool.spec.output_trusted is False
+    assert [a.name for a in tool.spec.args] == ["token", "owner", "spender", "display"]
+    assert tool.spec.args[3].accepted == ["string"]
+
+    # Active (expiration > now_ts): value is signed seconds left
+    r_ok = tool.run(
+        {"token": "USDC", "owner": "me", "spender": "uniswap_universal_router", "display": "no"},
+        ctx(_permit2_rpc(amount=12_500_000, expiration=1_700_001_000, nonce=5)),
+    )
+    assert r_ok.value == 1_000
+    assert isinstance(r_ok.value, int)
+    assert r_ok.trusted is False and r_ok.origins == {"chain"}
+    assert r_ok.meta == {
+        "expiration": 1_700_001_000,
+        "expired": False,
+        "seconds_left": 1_000,
+        "nonce": 5,
+        "owner": ACCOUNT,
+        "spender": UNIVERSAL_ROUTER,
+        "spender_label": "uniswap_universal_router",
+    }
+
+    # Expired (expiration < now_ts), raw spender: negative value, signed seconds_left
+    r_exp = tool.run(
+        {"token": "DAI", "owner": ALICE, "spender": BOB, "display": "no"},
+        ctx(_permit2_rpc(amount=35 * 10**17, expiration=1_699_999_500, nonce=11)),
+    )
+    assert r_exp.value == -500
+    assert r_exp.meta["expired"] is True
+    assert r_exp.meta["seconds_left"] == -500
+    assert r_exp.meta["spender"] == BOB and r_exp.meta["spender_label"] == BOB
+
+    # Boundary (expiration == now_ts): zero means expired
+    r_eq = tool.run(
+        {"token": "USDC", "owner": "me", "spender": "permit2", "display": "no"},
+        ctx(_permit2_rpc(amount=1_000_000, expiration=1_700_000_000, nonce=1)),
+    )
+    assert r_eq.value == 0
+    assert r_eq.meta["expired"] is True
+    assert r_eq.meta["seconds_left"] == 0
+
+    # Unset (expiration == 0): large negative number, not clamped
+    r_zero = tool.run(
+        {"token": "USDC", "owner": "me", "spender": "aave", "display": "no"},
+        ctx(_permit2_rpc(amount=0, expiration=0, nonce=0)),
+    )
+    assert r_zero.value == -1_700_000_000
+    assert r_zero.meta["expired"] is True
+    assert r_zero.meta["seconds_left"] == -1_700_000_000
+
+    # Errors
+    with pytest.raises(ModuleError) as e_eth:
+        tool.run({"token": "ETH", "owner": "me", "spender": "uniswap", "display": "no"}, ctx(_permit2_rpc()))
+    assert e_eth.value.module == "tool.get_permit2_expiry_time" and e_eth.value.code == "native_not_approvable"
+
+    with pytest.raises(ModuleError) as e_acct:
+        tool.run(
+            {"token": "USDC", "owner": "me", "spender": "uniswap", "display": "no"},
+            ctx(_permit2_rpc(), account=None),
+        )
+    assert e_acct.value.module == "tool.get_permit2_expiry_time" and e_acct.value.code == "missing_context"
+
+    with pytest.raises(ModuleError) as e_rpc:
+        tool.run(
+            {"token": "USDC", "owner": "me", "spender": "uniswap", "display": "no"},
+            ctx(_permit2_rpc(fail=True)),
+        )
+    assert e_rpc.value.module == "tool.get_permit2_expiry_time" and e_rpc.value.code == "allowance_failed"
+
+    with pytest.raises(ModuleError) as e_missing:
+        tool.run({"token": "USDC", "owner": "me", "spender": "uniswap"}, ctx(_permit2_rpc()))
+    assert e_missing.value.code == "bad_arguments"
+
+
+def test_fix5a_expiry_time_display_yes_returns_marker():
+    tool = TOOLS.get("get_permit2_expiry_time")
+    base = {"token": "USDC", "owner": "me", "spender": "uniswap"}
+
+    r_pos = tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=1_700_000_000 + 259_200)))
+    assert r_pos.value == "<:days_until:259200>"
+    assert r_pos.trusted is False and r_pos.origins == {"chain"}
+    assert r_pos.meta["seconds_left"] == 259_200 and r_pos.meta["expired"] is False
+
+    r_neg = tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=1_700_000_000 - 45)))
+    assert r_neg.value == "<:days_until:-45>"
+    assert r_neg.meta["seconds_left"] == -45 and r_neg.meta["expired"] is True
+
+    r_zero = tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=0)))
+    assert r_zero.value == "<:days_until:-1700000000>"
+
+    # Same value as display 'no', only the form differs
+    r_no = tool.run({**base, "display": "no"}, ctx(_permit2_rpc(expiration=1_700_000_000 - 45)))
+    assert r_no.value == -45
+
+    # The marker cannot hold more than 12 digits: fail closed, never clamp
+    with pytest.raises(ModuleError) as e_big:
+        tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=2**48 - 1)))
+    assert e_big.value.module == "tool.get_permit2_expiry_time" and e_big.value.code == "expiry_out_of_range"
+    big_no = tool.run({**base, "display": "no"}, ctx(_permit2_rpc(expiration=2**48 - 1)))
+    assert big_no.value == 2**48 - 1 - 1_700_000_000
+
+
+@pytest.mark.parametrize("bad", ["", "YES", "No", "true", "maybe", " no", None, True, 1])
+def test_fix5a_expiry_time_bad_display(bad):
+    tool = TOOLS.get("get_permit2_expiry_time")
+    with pytest.raises(ModuleError) as exc:
+        tool.run({"token": "USDC", "owner": "me", "spender": "uniswap", "display": bad}, ctx(_permit2_rpc()))
+    assert exc.value.module == "tool.get_permit2_expiry_time" and exc.value.code == "bad_display"
+

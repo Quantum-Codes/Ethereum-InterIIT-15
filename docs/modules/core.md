@@ -18,6 +18,7 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
 | `tokens.py` | `Token`, `TokenList`, `default_token_list()`, the mainnet token table, and `format_amount`. |
 | `abi.py` | `SELECTORS`, `MAX_UINT256`, `check_address`, `enc_address`, `enc_uint`, `enc_address_array`, `dec_uint`. |
 | `rpc.py` | `RpcClient` protocol, `HttpRpcClient`, `FakeRpc`, `DEFAULT_RPC_URL`. |
+| `markers.py` | `MARKER_KINDS`, `MARKER_RE`, `build_marker`, `parse_marker` (FIX5A time markers). |
 
 ## 3. Public interface
 
@@ -37,7 +38,7 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
 
 ### `contracts.py`
 - `ExecClass = Literal["read", "compute", "sign"]`.
-- `ALLOWED_ORIGINS = frozenset({"user","paste","doc","web","address_book","ens","chain"})`.
+- `ALLOWED_ORIGINS = frozenset({"user","doc","web","address_book","ens","chain"})`.
 - `ArgSpec(name: str, accepted: list[str], description: str = "", optional: bool = False)`. Accepted-kind
   vocabulary (comment in the file): `currency`, `name`, `ens`, `crypto_address`, `amount` (placeholder
   types), `output:<tool>` (and `output:websearch:<type>`, built by `dag/static_checks.py`), `string`,
@@ -134,6 +135,17 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
   `ValueError`. `None` or `""` counts as `"0x"`.
 - `SELECTORS`: `balanceOf`, `transfer`, `approve`, `allowance`, `nonces`, `getAmountsOut`,
   `swapExactETHForTokens`, `swapExactTokensForETH`, `swapExactTokensForTokens`.
+
+### `markers.py`
+- A time marker is the string `<:days_until:LEFT>` or `<:date_from_now:LEFT>`, `LEFT` a signed whole number of
+  seconds in plain digits. `MARKER_RE` is `^<:(days_until|date_from_now):(-?[0-9]{1,12})>$`. A tool that wants
+  the page to show a readable time returns a marker; the page renders it. Only `days_until` is emitted today
+  (`get_permit2_expiry_time` with `display='yes'`); `date_from_now` is reserved.
+- `build_marker(kind, left) -> str` raises `ModuleError("core.markers", "bad_marker_kind")` for an unknown kind
+  and `bad_marker_value` for a non-`int` (a `bool` included) or a value with more than 12 digits.
+- `parse_marker(text) -> (kind, left) | None` returns a result only when the whole string is one marker.
+- `webfetch.validate.strip_tags` removes every `<:word:...>` form from document and web text so untrusted text
+  cannot forge a marker.
 
 ### `rpc.py`
 - `RpcClient` protocol: `call(method: str, params: list) -> Any`.
