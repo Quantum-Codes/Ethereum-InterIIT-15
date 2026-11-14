@@ -1,34 +1,34 @@
-"""Two-model planner driver: tagged request -> planner turns -> DAG builder -> validated DAG.
+"""One-model planner driver: tagged request (+ manifest) -> turns -> validated DAG.
 
 Purpose:
-    Orchestrate the two-prompt planning pipeline (`prompts/two_model_1_planner.txt`
-    and `prompts/two_model_2_dag_builder.txt`) over an injected `LlmCall`, resolving
-    contact lookups from `address_book` in code (`check_registry` exact
-    case-insensitive matching) and disambiguating multiple matches via `choose`.
-    Only placeholders and the tagged user text ever reach the model. Every reply
-    is parsed with `yaml.safe_load` and validated; failed turns or DAGs retry once
-    before raising `plan_failed`.
+    Orchestrate the single-model planning protocol (`prompts/one_model.txt`) over
+    local and optional cloud `LlmCall` callables, routing by `complexity(tagged)`
+    against `threshold` and escalating once from local to cloud on `plan_failed`
+    or `too_many_turns` (never on `planner_error`). Resolves `check_registry`
+    lookups from `address_book` in code and disambiguates multiple matches via
+    `choose`. Only placeholders, manifest lines, and tagged `<user>` text ever
+    reach either model; attachment contents and Dict values never leave local
+    execution.
 
 Inputs / Outputs:
-    - PlanResult(nodes, entries, dag_text, transcript)
-    - plan(tagged, address_book, llm, choose) -> PlanResult
+    - PlanResult(nodes, entries, dag_text, transcript, used, complexity)
+    - plan(tagged, address_book, llm, choose, *, cloud_llm=None, threshold=10) -> PlanResult
 
 Failure codes (ModuleError with module="front.planner"):
-    - bad_input: invalid tagged request, address_book, duplicate entry, or missing callback.
-    - missing_prompt: prompt file could not be read from prompts/.
-    - bad_address: address_book contains an invalid 0x address on lookup.
+    - bad_input: invalid arguments, non-callable callbacks, or duplicate entry placeholder.
+    - missing_prompt: `prompts/one_model.txt` could not be read from disk.
+    - bad_address: matched `address_book` entry fails `check_address`.
     - no_choice: `choose` returned None or raised a non-ModuleError exception.
     - invalid_choice: `choose` returned an option that was not offered.
-    - planner_error: model returned `action: error`.
-    - too_many_turns: planner exceeded the 6-turn limit without a plan or error.
-    - plan_failed: a planner turn or DAG builder turn failed twice.
+    - planner_error: model returned `action: error` with a known error code.
+    - too_many_turns: planner exceeded 6 turns without a DAG or error.
+    - plan_failed: a planner turn or DAG failed validation twice.
 """
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -36,27 +36,21 @@ from pydantic import BaseModel, Field
 from ..core import ModuleError
 from ..core.abi import check_address
 from ..dag import DictEntry, Node, check_dag, parse_call, parse_dag
+from .complexity import complexity as compute_complexity
 from .llm import LlmCall
 from .tagger import TaggedRequest
 
 MOD = "front.planner"
 MAX_PLANNER_TURNS = 6
-PLANNER_TOOLS = frozenset({
-    "get_bal",
-    "get_exchange_Rate",
-    "ens_resolve",
-    "websearch",
-    "ask_user",
-    "send",
-    "swap",
-    "swap_and_send",
-    "approve",
-    "permit",
+ALLOWED_ERROR_CODES = frozenset({
+    "ambiguous_prompt",
+    "unknown_contact",
+    "forbidden_flow",
+    "needs_explicit_steps",
 })
 _PROMPTS_DIR = Path(__file__).resolve().parents[3] / "prompts"
 _PH_RE = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
 _ADDR_PH_RE = re.compile(r"^<crypto_address_(\d+)>$")
-_NAME_PH_RE = re.compile(r"^<name_\d+>$")
 _FENCE_OPEN_RE = re.compile(r"^```(?:ya?ml)?[ \t]*$", re.IGNORECASE)
 
 
@@ -65,6 +59,8 @@ class PlanResult(BaseModel):
     entries: list[DictEntry]
     dag_text: str
     transcript: list[dict[str, str]] = Field(default_factory=list)
+    used: Literal["local", "cloud"] = "local"
+    complexity: int = 0
 
 
 class _TurnError(Exception):
@@ -114,14 +110,21 @@ def _iter_strings(obj: Any):
             yield from _iter_strings(item)
 
 
-def _check_known_placeholders(obj: Any, entries_by_ph: dict[str, DictEntry], *, allow_output: bool = False) -> None:
+def _check_known_placeholders(
+    obj: Any,
+    entries_by_ph: dict[str, DictEntry],
+    *,
+    allow_output: bool = False,
+    attachment_ids: set[str] | frozenset[str] = frozenset(),
+) -> None:
     for s in _iter_strings(obj):
         for m in _PH_RE.finditer(s):
             ph = m.group(0)
             if allow_output and m.group(1) == "output":
                 continue
-            if ph not in entries_by_ph:
-                raise _TurnError(f"unknown placeholder {ph}")
+            if ph in entries_by_ph or ph in attachment_ids:
+                continue
+            raise _TurnError(f"unknown placeholder {ph}")
 
 
 def _next_address_placeholder(entries_by_ph: dict[str, DictEntry]) -> str:
@@ -143,7 +146,9 @@ def _add_resolved_address(
     try:
         checked = check_address(addr, f"address book entry for {name_ph}")
     except ModuleError as exc:
-        raise ModuleError(MOD, "bad_address", f"invalid address in address_book for {name_ph}", {"placeholder": name_ph}) from exc
+        raise ModuleError(
+            MOD, "bad_address", f"invalid address in address_book for {name_ph}", {"placeholder": name_ph}
+        ) from exc
     ph = _next_address_placeholder(entries_by_ph)
     entry = DictEntry(placeholder=ph, value=checked, origins={"address_book"})
     entries.append(entry)
@@ -153,7 +158,10 @@ def _add_resolved_address(
 
 
 def _render_question_for_user(question: str, entries_by_ph: dict[str, DictEntry]) -> str:
-    return _PH_RE.sub(lambda m: str(entries_by_ph[m.group(0)].value) if m.group(0) in entries_by_ph else m.group(0), question)
+    return _PH_RE.sub(
+        lambda m: str(entries_by_ph[m.group(0)].value) if m.group(0) in entries_by_ph else m.group(0),
+        question,
+    )
 
 
 def _call_with_retry(
@@ -202,14 +210,16 @@ def _call_with_retry(
     raise AssertionError("unreachable")
 
 
-def _validate_planner_turn(
+def _validate_turn(
     raw_reply: str,
+    entries: list[DictEntry],
     entries_by_ph: dict[str, DictEntry],
     pending_options: dict[str, dict[str, tuple[str, str]]],
-    resolved_by_name: dict[str, str],
-) -> tuple[str, dict[str, Any]]:
-    doc, _ = _parse_yaml_dict(raw_reply)
+    attachment_ids: set[str],
+) -> tuple[str, Any]:
+    doc, yaml_text = _parse_yaml_dict(raw_reply)
     action = doc.get("action")
+
     if action == "lookup":
         if set(doc) - {"action", "calls"}:
             raise _TurnError("unexpected keys in lookup")
@@ -225,7 +235,12 @@ def _validate_planner_turn(
                 pc = parse_call(item)
             except ModuleError as exc:
                 raise _TurnError(f"invalid lookup call {item!r}: {exc.message}") from exc
-            if pc.tool != "check_registry" or len(pc.args) != 1 or pc.args[0].kind != "placeholder" or pc.args[0].ptype != "name":
+            if (
+                pc.tool != "check_registry"
+                or len(pc.args) != 1
+                or pc.args[0].kind != "placeholder"
+                or pc.args[0].ptype != "name"
+            ):
                 raise _TurnError(f"lookup call must be check_registry(<name_i>), got {item!r}")
             ph = pc.args[0].raw
             if ph not in entries_by_ph:
@@ -275,51 +290,41 @@ def _validate_planner_turn(
         missing = doc.get("missing", "")
         if not isinstance(err_code, str) or not err_code.strip():
             raise _TurnError("error requires a non-empty error code")
+        code = err_code.strip()
+        if code not in ALLOWED_ERROR_CODES:
+            raise _TurnError(f"unsupported error code {code!r}")
         if not isinstance(missing, str):
             raise _TurnError("missing must be a string")
-        _check_known_placeholders(missing, entries_by_ph)
-        return "error", {"error": err_code.strip(), "missing": missing}
+        _check_known_placeholders(missing, entries_by_ph, attachment_ids=attachment_ids)
+        return "error", {"error": code, "missing": missing}
 
-    if action == "plan":
-        if set(doc) - {"action", "thought", "resolved", "tasks"}:
-            raise _TurnError("unexpected keys in plan")
+    if action == "dag":
+        if set(doc) - {"action", "thought", "nodes"}:
+            raise _TurnError("unexpected keys in dag")
+        if pending_options:
+            raise _TurnError("cannot output dag while MULTIPLE contacts remain unresolved")
         thought = doc.get("thought", "")
         if not isinstance(thought, str):
             raise _TurnError("thought must be a string")
-        _check_known_placeholders(thought, entries_by_ph)
-        if pending_options:
-            raise _TurnError("cannot output plan while MULTIPLE contacts remain unresolved")
-        resolved = doc.get("resolved")
-        if not isinstance(resolved, dict):
-            raise _TurnError("resolved must be a mapping")
-        for k, v in resolved.items():
-            if not isinstance(k, str) or not _NAME_PH_RE.match(k) or k not in entries_by_ph:
-                raise _TurnError(f"invalid resolved key {k!r}")
-            if not isinstance(v, str) or not _ADDR_PH_RE.match(v) or v not in entries_by_ph:
-                raise _TurnError(f"invalid resolved value {v!r}")
-            if resolved_by_name.get(k) != v:
-                raise _TurnError(f"resolved entry {k}: {v} was not returned by registry")
-        if resolved != resolved_by_name:
-            raise _TurnError("resolved map does not match looked-up contacts")
-        tasks = doc.get("tasks")
-        if not isinstance(tasks, list) or not tasks:
-            raise _TurnError("tasks must be a non-empty list")
-        seen_ids: set[str] = set()
-        norm_tasks: list[dict[str, str]] = []
-        for t in tasks:
-            if not isinstance(t, dict) or set(t) != {"id", "tool", "task"}:
-                raise _TurnError("each task must have keys id, tool, task")
-            tid, tool, desc = t["id"], t["tool"], t["task"]
-            if not isinstance(tid, str) or not tid.strip() or tid in seen_ids:
-                raise _TurnError(f"invalid or duplicate task id {tid!r}")
-            if not isinstance(tool, str) or tool not in PLANNER_TOOLS:
-                raise _TurnError(f"unsupported planner tool {tool!r}")
-            if not isinstance(desc, str) or not desc.strip():
-                raise _TurnError(f"task {tid} description must be a non-empty string")
-            _check_known_placeholders(desc, entries_by_ph)
-            seen_ids.add(tid)
-            norm_tasks.append({"id": tid, "tool": tool, "task": desc})
-        return "plan", {"resolved": dict(resolved), "tasks": norm_tasks}
+        _check_known_placeholders(doc, entries_by_ph, allow_output=True, attachment_ids=attachment_ids)
+
+        try:
+            nodes = parse_dag(yaml_text)
+        except ModuleError as exc:
+            raise _TurnError(f"[{exc.module}] {exc.code}: {exc.message}") from exc
+
+        for n in nodes:
+            if n.type == "tool":
+                pc = parse_call(n.call)
+                if pc.tool == "check_registry":
+                    raise _TurnError(f"{n.id} must not call check_registry; use resolved address placeholder")
+
+        try:
+            check_dag(nodes, entries, attachments=attachment_ids)
+        except ModuleError as exc:
+            raise _TurnError(f"[{exc.module}] {exc.code}: {exc.message}") from exc
+
+        return "dag", nodes
 
     raise _TurnError(f"unknown action {action!r}")
 
@@ -408,78 +413,14 @@ def _handle_ask_user(
     return "<choice>\n" + "\n".join(choice_lines) + "\n</choice>"
 
 
-def _format_builder_input(tagged_text: str, resolved: dict[str, str], tasks: list[dict[str, str]]) -> str:
-    resolved_lines = [f"{k}: {v}" for k, v in resolved.items()]
-    task_lines = [
-        f"- {{id: {t['id']}, tool: {t['tool']}, task: {json.dumps(t['task'])}}}"
-        for t in tasks
-    ]
-    resolved_block = "<resolved>\n" + ("\n".join(resolved_lines) + "\n" if resolved_lines else "") + "</resolved>"
-    tasks_block = "<tasks>\n" + "\n".join(task_lines) + "\n</tasks>"
-    return f"{tagged_text}\n{resolved_block}\n{tasks_block}"
-
-
-def _validate_builder_reply(
-    raw_reply: str,
-    entries: list[DictEntry],
-    entries_by_ph: dict[str, DictEntry],
-) -> tuple[str, Any]:
-    doc, yaml_text = _parse_yaml_dict(raw_reply)
-    action = doc.get("action")
-    if action == "error":
-        if set(doc) - {"action", "error", "missing"}:
-            raise _TurnError("unexpected keys in builder error")
-        err_code = doc.get("error")
-        missing = doc.get("missing", "")
-        if not isinstance(err_code, str) or not err_code.strip():
-            raise _TurnError("error requires a non-empty error code")
-        if not isinstance(missing, str):
-            raise _TurnError("missing must be a string")
-        _check_known_placeholders(missing, entries_by_ph)
-        return "error", {"error": err_code.strip(), "missing": missing}
-
-    if action != "dag":
-        raise _TurnError(f"builder action must be 'dag' or 'error', got {action!r}")
-    if set(doc) - {"action", "thought", "nodes"}:
-        raise _TurnError("unexpected keys in dag")
-    thought = doc.get("thought", "")
-    if not isinstance(thought, str):
-        raise _TurnError("thought must be a string")
-    _check_known_placeholders(doc, entries_by_ph, allow_output=True)
-
-    try:
-        nodes = parse_dag(yaml_text)
-    except ModuleError as exc:
-        raise _TurnError(f"[{exc.module}] {exc.code}: {exc.message}") from exc
-
-    for n in nodes:
-        if n.type == "tool":
-            pc = parse_call(n.call)
-            if pc.tool == "check_registry":
-                raise _TurnError(f"{n.id} must not call check_registry; use resolved address placeholder")
-
-    try:
-        check_dag(nodes, entries)
-    except ModuleError as exc:
-        raise _TurnError(f"[{exc.module}] {exc.code}: {exc.message}") from exc
-
-    return "dag", nodes
-
-
-def plan(
+def _run_attempt(
     tagged: TaggedRequest,
     address_book: dict[str, str],
-    llm: LlmCall,
+    model_llm: LlmCall,
     choose: Callable[[str, list[str]], str | None],
-) -> PlanResult:
-    """Run the two-model planner + DAG builder and return a statically checked PlanResult."""
-    if not isinstance(tagged, TaggedRequest):
-        raise ModuleError(MOD, "bad_input", "tagged must be a TaggedRequest")
-    if not isinstance(address_book, dict):
-        raise ModuleError(MOD, "bad_input", "address_book must be a dict")
-    if not callable(llm) or not callable(choose):
-        raise ModuleError(MOD, "bad_input", "llm and choose must be callable")
-
+    prompt: str,
+    transcript: list[dict[str, str]],
+) -> tuple[list[Node], list[DictEntry], str]:
     entries = list(tagged.entries)
     entries_by_ph: dict[str, DictEntry] = {}
     for entry in entries:
@@ -487,25 +428,22 @@ def plan(
             raise ModuleError(MOD, "bad_input", f"duplicate entry placeholder {entry.placeholder}")
         entries_by_ph[entry.placeholder] = entry
 
-    prompt_1 = _load_prompt("two_model_1_planner.txt")
-    prompt_2 = _load_prompt("two_model_2_dag_builder.txt")
-
-    transcript: list[dict[str, str]] = [
-        {"role": "system", "content": prompt_1},
-        {"role": "user", "content": tagged.text},
-    ]
-    planner_messages: list[dict[str, str]] = list(transcript)
-
+    attachment_ids = set(tagged.attachments)
     resolved_by_name: dict[str, str] = {}
     pending_options: dict[str, dict[str, tuple[str, str]]] = {}
-    plan_payload: dict[str, Any] | None = None
+
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": tagged.text},
+    ]
+    transcript.extend(dict(m) for m in messages)
 
     for _turn in range(MAX_PLANNER_TURNS):
         kind, payload = _call_with_retry(
-            llm,
-            planner_messages,
+            model_llm,
+            messages,
             transcript,
-            lambda r: _validate_planner_turn(r, entries_by_ph, pending_options, resolved_by_name),
+            lambda r: _validate_turn(r, entries, entries_by_ph, pending_options, attachment_ids),
             "Output EXACTLY ONE valid YAML document matching one of the four protocol shapes.",
         )
         if kind == "error":
@@ -515,6 +453,9 @@ def plan(
                 f"{payload['error']}: {payload['missing']}" if payload["missing"] else payload["error"],
                 {"error": payload["error"], "missing": payload["missing"]},
             )
+        if kind == "dag":
+            raw_dag_text = messages[-1]["content"]
+            return payload, entries, raw_dag_text
         if kind == "lookup":
             reply_block = _handle_lookup(
                 payload["names"],
@@ -524,7 +465,7 @@ def plan(
                 resolved_by_name,
                 pending_options,
             )
-        elif kind == "ask_user":
+        else:  # kind == "ask_user"
             reply_block = _handle_ask_user(
                 payload["questions"],
                 entries,
@@ -533,48 +474,78 @@ def plan(
                 pending_options,
                 choose,
             )
-        else:  # kind == "plan"
-            plan_payload = payload
-            break
 
         user_msg = {"role": "user", "content": reply_block}
-        planner_messages.append(user_msg)
+        messages.append(user_msg)
         transcript.append(user_msg)
 
-    if plan_payload is None:
-        raise ModuleError(
-            MOD,
-            "too_many_turns",
-            f"planner did not produce a plan or error within {MAX_PLANNER_TURNS} turns",
-            {"max_turns": MAX_PLANNER_TURNS},
-        )
-
-    builder_user = _format_builder_input(tagged.text, plan_payload["resolved"], plan_payload["tasks"])
-    builder_messages: list[dict[str, str]] = [
-        {"role": "system", "content": prompt_2},
-        {"role": "user", "content": builder_user},
-    ]
-    transcript.extend(builder_messages)
-
-    builder_kind, builder_out = _call_with_retry(
-        llm,
-        builder_messages,
-        transcript,
-        lambda r: _validate_builder_reply(r, entries, entries_by_ph),
-        "Fix the error and output EXACTLY ONE valid YAML DAG document.",
+    raise ModuleError(
+        MOD,
+        "too_many_turns",
+        f"planner did not produce a DAG or error within {MAX_PLANNER_TURNS} turns",
+        {"max_turns": MAX_PLANNER_TURNS},
     )
-    if builder_kind == "error":
-        raise ModuleError(
-            MOD,
-            "planner_error",
-            f"{builder_out['error']}: {builder_out['missing']}" if builder_out["missing"] else builder_out["error"],
-            {"error": builder_out["error"], "missing": builder_out["missing"]},
-        )
 
-    raw_dag_text = builder_messages[-1]["content"]
+
+def plan(
+    tagged: TaggedRequest,
+    address_book: dict[str, str],
+    llm: LlmCall,
+    choose: Callable[[str, list[str]], str | None],
+    *,
+    cloud_llm: LlmCall | None = None,
+    threshold: int = 10,
+) -> PlanResult:
+    """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG."""
+    if not isinstance(tagged, TaggedRequest):
+        raise ModuleError(MOD, "bad_input", "tagged must be a TaggedRequest")
+    if not isinstance(address_book, dict):
+        raise ModuleError(MOD, "bad_input", "address_book must be a dict")
+    if not callable(llm) or not callable(choose):
+        raise ModuleError(MOD, "bad_input", "llm and choose must be callable")
+    if cloud_llm is not None and not callable(cloud_llm):
+        raise ModuleError(MOD, "bad_input", "cloud_llm must be callable or None")
+    if isinstance(threshold, bool) or not isinstance(threshold, int):
+        raise ModuleError(MOD, "bad_input", "threshold must be an integer")
+
+    # Validate duplicate entry placeholders up front before loading prompts or calling models.
+    seen_phs: set[str] = set()
+    for entry in tagged.entries:
+        if entry.placeholder in seen_phs:
+            raise ModuleError(MOD, "bad_input", f"duplicate entry placeholder {entry.placeholder}")
+        seen_phs.add(entry.placeholder)
+
+    c = compute_complexity(tagged)
+    prompt = _load_prompt("one_model.txt")
+    transcript: list[dict[str, str]] = []
+
+    use_cloud_first = cloud_llm is not None and c >= threshold
+    active_llm = cloud_llm if use_cloud_first else llm
+    used: Literal["local", "cloud"] = "cloud" if use_cloud_first else "local"
+
+    try:
+        nodes, entries, dag_text = _run_attempt(
+            tagged, address_book, active_llm, choose, prompt, transcript
+        )
+    except ModuleError as exc:
+        if (
+            not use_cloud_first
+            and cloud_llm is not None
+            and exc.module == MOD
+            and exc.code in ("plan_failed", "too_many_turns")
+        ):
+            used = "cloud"
+            nodes, entries, dag_text = _run_attempt(
+                tagged, address_book, cloud_llm, choose, prompt, transcript
+            )
+        else:
+            raise
+
     return PlanResult(
-        nodes=builder_out,
+        nodes=nodes,
         entries=entries,
-        dag_text=raw_dag_text,
+        dag_text=dag_text,
         transcript=transcript,
+        used=used,
+        complexity=c,
     )

@@ -159,3 +159,22 @@ These were not in the team's sheets. Each is written into the spec named.
   11. `websearch.source` may contain a placeholder whose origin is not `user`.
 - Local git repository created in `code/` (`main`): baseline commit = the pre-round backup. Nothing pushed.
 - Table status: WP7 = DONE, WP8 = DONE. Running: FRONT2, UI1. Next: APP2 when FRONT2 reports.
+
+### 14 Nov: FRONT2 finished and accepted
+- `tests/test_front.py`: 25 passed, after the orchestrator changed `Attachment("doc", x)` to keyword
+  arguments in the tests (pydantic models take no positional arguments).
+- New: `front/extractor.py`, `front/complexity.py`, `prompts/parts/one_dag_rules.txt` (a copy of the shared
+  rules so the two-model builder prompt used by the benchmark is untouched). `prompts/one_model.txt` is the
+  concatenation of `parts/one_head.txt` and `parts/one_dag_rules.txt`: edit the parts, then rebuild it.
+- Escalation to the cloud model happens only on `plan_failed` or `too_many_turns`. A local model that is
+  down fails loudly; it does not silently send the request to the cloud.
+- Added to the FIX2 queue (`docs/surfaced/FRONT2.md`):
+  12. Example 6 in the prompt teaches `ask_user("The price is <output_1>. Approve <amount_1> ...?")`, which
+      `check_dag` rejects (`string_placeholder`). This predates the round. Either allow placeholders in an
+      `ask_user` question (useful: the user sees real values) or change the example. Orchestrator
+      recommends allowing it, with the executor substituting values before the question is shown.
+  13. `prompts/TEST_CASES.md` still describes the two-model flow and inline `<doc>` blocks. Rewrite.
+  14. An attachment containing the extractor's closing delimiter text can visually close the block. The
+      verbatim check still applies. Consider a random delimiter per call.
+  15. The manifest's `name` count tells a cloud model how many of the user's contacts appear in a document.
+- Table status: FRONT2 = DONE. Launched APP2. UI1 still running.

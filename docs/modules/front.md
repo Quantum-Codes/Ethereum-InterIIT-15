@@ -1,30 +1,40 @@
 # Module: `front` (`src/access_layer/front`)
 
 ## 1. Purpose
-`front` turns a user's plain-text request into a statically validated tool-call DAG without letting sensitive values (addresses, amounts, token symbols, contact names, URLs, ENS names) reach the language model. It holds three pieces:
-- `tagger.py`: a deterministic, code-only **STAND-IN** for the teammate's real anonymizer (no model, no network), replacing recognized spans with numbered placeholders and wrapping the text in `<user>...</user>`.
+`front` turns a user's plain-text request (plus optional document/pasted attachments) into a statically validated tool-call DAG without letting sensitive values or untrusted attachment contents leave local execution or reach a cloud planner. It holds five pieces:
+- `tagger.py`: a deterministic, code-only **STAND-IN** for the teammate's real anonymizer (no model, no network), replacing recognized spans in typed text with numbered placeholders, substituting Unicode U+FFFC paste markers with `<paste_k>`, wrapping the user text in `<user>...</user>`, and appending attachment manifest lines containing distinct-value counts only.
 - `llm.py`: a standard-library OpenAI-compatible chat-completions HTTP client (`POST {base_url}/chat/completions`) enforcing HTTPS for remote hosts and keeping `api_key` strictly in the `Authorization: Bearer` header.
-- `planner.py`: drives the two-model prompt protocol (`prompts/two_model_1_planner.txt` and `prompts/two_model_2_dag_builder.txt`), resolves `check_registry` lookups from `address_book` in code, disambiguates multiple matches via `choose`, parses YAML safely, retries once on a bad turn or invalid DAG, and validates the final DAG through `parse_dag` and `check_dag`.
+- `complexity.py`: computes `complexity(tagged)` (distinct placeholders in the `<user>` block plus condition-phrase matches matching `bench/scripts/extract_complexity.py`) for local-vs-cloud planner routing.
+- `extractor.py`: wraps a local `LlmCall` into `extract(text, type, description) -> str` for `doc_search` / `websearch`, enclosing untrusted text in delimiters with strict length and formatting safeguards.
+- `planner.py`: drives the one-model prompt protocol (`prompts/one_model.txt`), routes between local and optional cloud models by `complexity >= threshold`, escalates once to cloud on local `plan_failed` / `too_many_turns` (never on `planner_error`), resolves `check_registry` lookups from `address_book` in code, disambiguates multiple matches via `choose`, parses YAML safely, retries once on a bad turn or invalid DAG, and validates the final DAG through `parse_dag` and `check_dag`.
 
 ## 2. Files
 | File | Holds |
 |---|---|
-| `front/__init__.py` | Re-exports `TaggedRequest`, `tag_request`, `LlmCall`, `make_llm`, `PlanResult`, `plan`. |
-| `front/tagger.py` | Stand-in anonymizing tagger: `TaggedRequest`, `tag_request`, `MAX_REQUEST_CHARS = 4000`. |
+| `front/__init__.py` | Re-exports `Attachment`, `TaggedRequest`, `tag_request`, `LlmCall`, `make_llm`, `complexity`, `Extract`, `make_extractor`, `PlanResult`, `plan`. |
+| `front/tagger.py` | Stand-in anonymizing tagger and manifest builder: `Attachment`, `TaggedRequest`, `tag_request`, `MAX_REQUEST_CHARS = 4000`, `MAX_ATTACHMENTS = 5`, `MAX_ATTACHMENT_CHARS = 200_000`. |
 | `front/llm.py` | Standard-library `urllib` client: `LlmCall`, `make_llm`. |
-| `front/planner.py` | Two-model planner loop and DAG validation: `PlanResult`, `plan`, `MAX_PLANNER_TURNS = 6`, `PLANNER_TOOLS`. |
+| `front/complexity.py` | Complexity scorer: `CONDITION_PHRASES`, `complexity`. |
+| `front/extractor.py` | Local-model value extractor wrapper: `Extract`, `make_extractor`, `MAX_EXTRACT_CHARS = 24_000`. |
+| `front/planner.py` | One-model planner loop, routing/escalation, and DAG validation: `PlanResult`, `plan`, `MAX_PLANNER_TURNS = 6`, `ALLOWED_ERROR_CODES`. |
 
 ## 3. Public interface
 
 ### `tagger.py` (STAND-IN for the anonymizer)
-- `TaggedRequest(text: str, entries: list[DictEntry] = [])`: Pydantic model holding `<user>...</user>` tagged text and `DictEntry` list with `origins={"user"}`.
-- `tag_request(text: str, address_book: dict[str, str]) -> TaggedRequest`:
+- `Attachment(kind: Literal["doc", "paste"], text: str)`: Pydantic model for an attached document or pasted text.
+- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [])`: Pydantic model holding `<user>...</user>` (plus manifest lines), user-text `DictEntry` entries with `origins={"user"}`, raw attachment map keyed by `<doc_i>` / `<paste_i>`, and manifest lines.
+- `tag_request(text: str, address_book: dict[str, str], attachments: Sequence[Attachment] = ()) -> TaggedRequest`:
   - Raises `ModuleError("front.tagger", ...)`:
     - `bad_request`: `text` is not a `str`.
     - `bad_address_book`: `address_book` is not a `dict` or contains non-string/blank keys.
+    - `bad_attachments`: `attachments` is not a sequence of `Attachment` objects.
     - `empty_request`: `text` is empty or whitespace-only.
     - `request_too_long`: `len(text) > 4000`.
-    - `angle_bracket_in_input`: `text` contains `<` or `>`.
+    - `angle_bracket_in_input`: typed `text` contains `<` or `>`. (Allowed inside attachments.)
+    - `too_many_attachments`: `len(attachments) > 5`.
+    - `empty_attachment`: an attachment's text is empty or whitespace-only.
+    - `attachment_too_long`: an attachment's text exceeds `200,000` characters.
+    - `paste_marker_mismatch`: count of U+FFFC (`\ufffc`) markers in typed `text` does not equal number of `"paste"` attachments.
 
 ### `llm.py`
 - `LlmCall = Callable[[list[dict[str, str]]], str]`
@@ -41,35 +51,52 @@
     - `request_failed`: `URLError`/`OSError`/`HTTPException`.
     - `bad_response`: invalid UTF-8/JSON or missing `choices[0].message.content` (`details={"status": int}`).
 
+### `complexity.py`
+- `complexity(tagged: TaggedRequest) -> int`:
+  - Counts distinct placeholders matching `<[a-zA-Z][a-zA-Z0-9_]*_\d+>` inside the `<user>...</user>` block plus case-insensitive longest-first matches of `CONDITION_PHRASES` in `<user>...</user>`.
+  - Raises `ModuleError("front.complexity", "bad_input")` if `tagged` is not a `TaggedRequest`.
+
+### `extractor.py`
+- `Extract = Callable[[str, str, str], str]`
+- `make_extractor(llm: LlmCall) -> Extract`:
+  - **Local model only**: callers must pass a local `LlmCall` so untrusted attachment or web text never leaves the machine (`make_extractor` cannot inspect endpoint URLs).
+  - Returns `extract(text, type, description) -> str`, putting `Type` and `Description` before `<<<UNTRUSTED_TEXT>>>\n...\n<<<END_UNTRUSTED_TEXT>>>`, stripping whitespace, and removing at most one surrounding code fence or pair of quotes.
+  - Raises `ModuleError("front.extractor", ...)`:
+    - `bad_input`: `llm` is not callable or any `extract` argument is not a `str`.
+    - `text_too_long`: `len(text) > 24_000` (no silent truncation).
+    - `bad_response`: `llm` returned a non-string reply.
+
 ### `planner.py`
-- `PlanResult(nodes: list[Node], entries: list[DictEntry], dag_text: str, transcript: list[dict[str, str]] = [])`
-- `plan(tagged: TaggedRequest, address_book: dict[str, str], llm: LlmCall, choose: Callable[[str, list[str]], str | None]) -> PlanResult`:
-  - Loads `prompts/two_model_1_planner.txt` and `prompts/two_model_2_dag_builder.txt` from disk on each call.
+- `PlanResult(nodes: list[Node], entries: list[DictEntry], dag_text: str, transcript: list[dict[str, str]] = [], used: Literal["local", "cloud"] = "local", complexity: int = 0)`
+- `plan(tagged: TaggedRequest, address_book: dict[str, str], llm: LlmCall, choose: Callable[[str, list[str]], str | None], *, cloud_llm: LlmCall | None = None, threshold: int = 10) -> PlanResult`:
+  - Loads `prompts/one_model.txt` from disk on each call.
+  - Routes initially to `cloud_llm` if `cloud_llm is not None` and `complexity(tagged) >= threshold`, else local `llm`.
+  - On local `plan_failed` or `too_many_turns`, if `cloud_llm is not None`, runs the protocol once more from the start with `cloud_llm` and retains both attempts in `PlanResult.transcript`.
   - Raises `ModuleError("front.planner", ...)`:
-    - `bad_input`: invalid arguments or duplicate placeholder in `tagged.entries`.
+    - `bad_input`: invalid arguments, non-integer `threshold`, or duplicate placeholder in `tagged.entries`.
     - `missing_prompt`: prompt file unreadable.
     - `bad_address`: matched `address_book` entry fails `check_address`.
     - `no_choice`: `choose` returned `None` or raised a non-`ModuleError` exception.
     - `invalid_choice`: `choose` returned a string not matching any offered contact name.
-    - `planner_error`: model returned `action: error` (`details={"error", "missing"}`).
-    - `too_many_turns`: Model 1 exceeded 6 turns without `plan` or `error`.
-    - `plan_failed`: a Model 1 turn or Model 2 DAG build failed twice (`details={"errors": [err1, err2]}`).
+    - `planner_error`: model returned `action: error` with an allowed code (`ambiguous_prompt`, `unknown_contact`, `forbidden_flow`, `needs_explicit_steps`). Never escalates.
+    - `too_many_turns`: exceeded 6 turns without `dag` or `error` (and did not succeed on cloud escalation).
+    - `plan_failed`: a turn or DAG failed validation twice (and did not succeed on cloud escalation).
 
 ## 4. Data that crosses the boundary
-- **Into `tag_request`**: raw user string and `address_book: dict[str, str]`.
-- **Out of `tag_request` / into `plan`**: `TaggedRequest` containing `<user>...</user>` and `DictEntry` entries with `origins={"user"}`.
-- **To/from `llm`**: `list[dict[str, str]]` (`role`, `content`) containing only system prompts, `<user>...</user>`, `<registry>...</registry>`, `<choice>...</choice>`, `<resolved>...</resolved>`, `<tasks>...</tasks>`, retry error hints, and YAML replies. No `DictEntry.value`, raw address, account, or balance is ever sent.
+- **Into `tag_request`**: raw user string, `address_book: dict[str, str]`, and `Sequence[Attachment]`.
+- **Out of `tag_request` / into `plan`**: `TaggedRequest` with `<user>...</user>` + manifest lines, user `DictEntry` list, and raw `attachments` map.
+- **To/from planner `llm` / `cloud_llm`**: `list[dict[str, str]]` (`role`, `content`) containing only `prompts/one_model.txt`, `tagged.text` (`<user>...</user>` and `[attached: <doc_i|paste_i> contains ...]`), `<registry>...</registry>`, `<choice>...</choice>`, retry error hints, and YAML replies. No `DictEntry.value`, raw address, account, balance, or attachment text/labels/values is ever sent.
+- **To/from extractor `llm` (local only)**: `EXTRACTOR_SYSTEM_PROMPT` and raw untrusted `text` wrapped in delimiters with `type` and `description` before the text; returns stripped raw value or `not_found`.
 - **To `choose(question, options)`**: rendered question string and list of contact-name strings from `address_book` (never `<option_i>` placeholders).
-- **Out of `plan`**: `PlanResult` with validated `list[Node]`, combined `entries` (tagger `{"user"}` entries plus lookup `{"address_book"}` entries), `dag_text` (builder's raw reply), and `transcript` (all messages sent and received across both models).
+- **Out of `plan`**: `PlanResult` with validated `list[Node]`, combined `entries` (`{"user"}` plus `{"address_book"}`), `dag_text`, `transcript`, `used` (`"local"` or `"cloud"`), and `complexity`.
 
 ## 5. Behaviour rules
-1. `tag_request` matches spans in priority order: `<url_i>`, `<crypto_address_i>`, `<ens_i>`, `<currency_i>`, `<name_i>`, then numbers (`<amount_i>` if separated from a `<currency_i>` span only by whitespace, else `<number_i>`).
-2. Placeholders are numbered from 1 per type in left-to-right order of appearance; repeated identical values (case-insensitive for addresses, ENS, currencies, and contact names; exact for URLs and numbers) reuse the same placeholder.
-3. `<name_i>` matches whole-word, case-insensitive keys from `address_book` (longest key first); capitalized words not in `address_book` remain plain text.
-4. `make_llm` never makes network requests at import or construction time; `api_key` is sent only in `Authorization: Bearer` and never appears in URLs, `repr(llm)`, `ModuleError` messages/details, or transcripts.
-5. `plan` enforces `check_registry` exact `.strip().lower()` matching against `address_book` in code: 0 matches -> `NONE`; 1 match -> new `<crypto_address_i>` (`origins={"address_book"}`); >1 matching keys -> `MULTIPLE <option_1> | <option_2> ...`.
-6. Every model reply must parse via `yaml.safe_load` as a single YAML mapping of a valid protocol shape, referencing only known placeholders and offered options, and (for Model 2) passing `parse_dag`, no-`check_registry`, and `check_dag(nodes, entries)`.
-7. A single invalid turn or invalid DAG triggers one retry appending the error message to the same model conversation; a second failure raises `plan_failed` with both errors.
+1. `tag_request` matches spans in priority order (`_paste_marker` pre-claimed at U+FFFC, then `<url_i>`, `<crypto_address_i>`, `<ens_i>`, `<currency_i>`, `<name_i>`, then numbers as `<amount_i>` if adjacent across whitespace to `<currency_i>`, else `<number_i>`).
+2. Manifest lines list distinct-value counts in canonical order (`crypto_address, ens, amount, number, currency, url, name`), omitting zero counts, capping counts >20 at `20+`, and printing `"no values"` if none match. Attachment text never enters `TaggedRequest.text` or `TaggedRequest.entries`.
+3. `complexity` counts distinct placeholders and `CONDITION_PHRASES` matches inside `<user>...</user>`.
+4. `plan` enforces `check_registry` exact `.strip().lower()` matching against `address_book` in code (`NONE`, single `<crypto_address_i>`, or `MULTIPLE`).
+5. Every model reply must parse via `yaml.safe_load` as a single YAML mapping of one of the four shapes (`lookup`, `ask_user`, `error` with an `ALLOWED_ERROR_CODES` code, or `dag`), referencing only known input/registry placeholders and attachment ids, and passing `parse_dag`, no-`check_registry`, and `check_dag(nodes, entries, attachments=set(tagged.attachments))`.
+6. A single invalid turn or invalid DAG triggers one retry appending the error message; a second failure raises `plan_failed` (which escalates once to `cloud_llm` if running locally and `cloud_llm` was provided). DAGs are never repaired in code.
 
 ## 6. Dependencies
 - **Depends on**:
@@ -77,18 +104,18 @@
   - `access_layer.dag`: `DictEntry`, `Node`, `parse_call`, `parse_dag`, `check_dag`.
   - Standard library (`re`, `json`, `ipaddress`, `socket`, `http.client`, `urllib.*`, `pathlib`) + `pydantic` v2, `pyyaml`.
 - **Depended on by**:
-  - `app/` / `APP1` (caller of `tag_request`, `make_llm`, `plan`).
+  - `app/` / `APP1` (caller of `tag_request`, `make_llm`, `make_extractor`, `plan`).
 
 ## 7. Configuration it reads
 - `make_llm`: `base_url`, `model`, `api_key`, `timeout`.
-- `plan`: reads `prompts/two_model_1_planner.txt` and `prompts/two_model_2_dag_builder.txt` from disk at call time; reads `address_book` passed in by caller.
+- `plan`: reads `prompts/one_model.txt` from disk at call time; reads `address_book` and routing `threshold` (`10` default) passed by caller.
 
 ## 8. Known limits and open questions
-- `tagger.py` is a stand-in regex tagger: capitalized names not in `address_book`, non-default token symbols, non-`.eth` domains, comma-grouped numbers (`1,000`), and numbers attached without space (`100USDC`) are left untagged (see [`docs/surfaced/FRONT1.md`](../surfaced/FRONT1.md)).
-- `tag_request` wraps a single `<user>...</user>` string and does not accept `<paste>`, `<doc>`, or `<web>` segments.
-- Prompt vs. code mismatches (e.g., `ask_user` Example 6 failing `static_checks.string_placeholder`, `check_registry` exact match vs. `dag.preflight` prefix match for `MULTIPLE`) are surfaced in [`docs/surfaced/FRONT1.md`](../surfaced/FRONT1.md).
+- `tagger.py` remains a stand-in regex tagger (see [`docs/surfaced/FRONT1.md`](../surfaced/FRONT1.md)).
+- `make_extractor` cannot programmatically enforce that its `llm` is local rather than cloud; callers must pass a local `LlmCall`.
+- `prompts/one_model.txt` Example 6 (`ask_user` with `<output_1>`) fails `dag.static_checks.check_dag` with `string_placeholder`, and several design/routing details are surfaced in [`docs/surfaced/FRONT2.md`](../surfaced/FRONT2.md).
 
 ## 9. How to test it alone
 - Test file: `tests/test_front.py`.
-- Uses a local `http.server.ThreadingHTTPServer` on `127.0.0.1` for `llm.py` and in-memory fake `LlmCall` callables for `planner.py` (no external network, real model, chain, or wallet).
+- Uses a local `http.server.ThreadingHTTPServer` on `127.0.0.1` for `llm.py` and in-memory fake `LlmCall` callables for `planner.py` and `extractor.py` (no external network, real model, chain, or wallet). Also reads `bench/scripts/extract_complexity.py`, `bench/dataset/cases.jsonl`, `bench/dataset/prompt_complexity.json`, and `prompts/one_model.txt`.
 - Run: `.venv/Scripts/python.exe -m pytest -q tests/test_front.py` from `code/`.
