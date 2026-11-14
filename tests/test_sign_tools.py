@@ -1,0 +1,328 @@
+"""Sign tools only BUILD unsigned requests. No keys anywhere: account is Anvil test account #0 address only."""
+from decimal import Decimal
+
+import pytest
+
+from access_layer.core import FakeRpc, ModuleError, PolicyConfig, ToolContext
+from access_layer.tools import TOOLS
+
+ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
+AAVE = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"
+
+
+def w(n: int) -> str:
+    return format(n, "064x")
+
+
+def a(addr: str) -> str:
+    return addr[2:].lower().rjust(64, "0")
+
+
+def make_rpc(quote_out=10**18, nonce=3):
+    def handler(method, params):
+        data = params[0]["data"]
+        if data.startswith("0xd06ca61f"):  # getAmountsOut -> uint[] [in, out]
+            n = int(data[138:202], 16)
+            mids = [w(1)] * (n - 2)
+            return "0x" + w(0x20) + w(n) + w(int(data[10:74], 16)) + "".join(mids) + w(quote_out)
+        if data.startswith("0x7ecebe00"):  # nonces(owner)
+            return "0x" + w(nonce)
+        raise AssertionError(f"unexpected call {data}")
+    return FakeRpc(handler)
+
+
+def ctx(**kw):
+    base = dict(rpc=make_rpc(), chain_id=1, account=ACCOUNT, config={"deadline_ts": 2_000_000_000})
+    base.update(kw)
+    return ToolContext(**base)
+
+
+def test_registered():
+    for n in ("send", "swap", "swap_and_send", "approve", "permit"):
+        assert TOOLS.get(n).spec.exec_class == "sign"
+
+
+def test_send_eth():
+    r = TOOLS.get("send").run({"to": BOB, "amount": "1.5", "token": "ETH"}, ctx())
+    sr = r.sign_request
+    assert sr.kind == "transaction" and sr.chain_id == 1
+    assert sr.tx == {"to": BOB, "value": hex(15 * 10**17), "data": "0x"}
+    assert sr.display["recipient"] == BOB
+
+
+def test_send_usdc_calldata():
+    r = TOOLS.get("send").run({"to": BOB, "amount": 25, "token": "usdc"}, ctx())
+    assert r.sign_request.tx == {
+        "to": USDC, "value": "0x0",
+        "data": "0xa9059cbb" + "00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8"
+                + "00000000000000000000000000000000000000000000000000000000017d7840",
+    }
+
+
+def test_send_unknown_token():
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("send").run({"to": BOB, "amount": 1, "token": "PEPE"}, ctx())
+    assert e.value.module == "tool.send" and e.value.code == "unknown_token"
+
+
+def test_send_bad_address():
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("send").run({"to": "0x1234", "amount": 1, "token": "ETH"}, ctx())
+    assert e.value.code == "bad_address" and e.value.module == "tool.send"
+
+
+def test_send_too_many_decimals():
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("send").run({"to": BOB, "amount": "1.0000001", "token": "USDC"}, ctx())
+    assert e.value.code == "too_many_decimals"
+
+
+@pytest.mark.parametrize("amt", [True, 0, -1, "abc"])
+def test_send_bad_amounts(amt):
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("send").run({"to": BOB, "amount": amt, "token": "ETH"}, ctx())
+    assert e.value.module == "tool.send" and e.value.code == "bad_amount"
+
+
+def test_approve_aave_calldata():
+    r = TOOLS.get("approve").run({"token": "USDC", "spender": "Aave", "amount": 100}, ctx())
+    assert r.sign_request.tx == {"to": USDC, "value": "0x0",
+                                 "data": "0x095ea7b3" + a(AAVE) + w(100 * 10**6)}
+
+
+@pytest.mark.parametrize("amt", ["unlimited", "max", str(2**256 - 1), str((2**255) // 10**18 + 1)])
+def test_approve_unlimited_rejected(amt):
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("approve").run({"token": "DAI", "spender": "aave", "amount": amt},
+                                 ctx(tokens=ctx().tokens))
+    assert e.value.module == "tool.approve" and e.value.code == "unlimited_rejected"
+
+
+def test_approve_eth_and_unknown_spender():
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("approve").run({"token": "ETH", "spender": "aave", "amount": 1}, ctx())
+    assert e.value.code == "native_not_approvable"
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("approve").run({"token": "USDC", "spender": "compound", "amount": 1}, ctx())
+    assert e.value.code == "unknown_spender"
+
+
+def test_permit_typed_data():
+    r = TOOLS.get("permit").run({"token": "USDC", "spender": "aave", "amount": 20}, ctx())
+    sr = r.sign_request
+    assert sr.kind == "typed_data" and sr.tx is None
+    td = sr.typed_data
+    assert td["primaryType"] == "Permit"
+    assert td["domain"] == {"name": "USD Coin", "version": "2", "chainId": 1, "verifyingContract": USDC}
+    assert [f["name"] for f in td["types"]["Permit"]] == ["owner", "spender", "value", "nonce", "deadline"]
+    assert td["message"] == {"owner": ACCOUNT, "spender": AAVE, "value": "20000000", "nonce": "3",
+                             "deadline": "2000000000"}
+
+
+def test_permit_unsupported():
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("permit").run({"token": "USDT", "spender": "aave", "amount": 1}, ctx())
+    assert e.value.code == "permit_unsupported"
+
+
+def test_swap_usdc_to_eth():
+    c = ctx()
+    r = TOOLS.get("swap").run({"from": "USDC", "to": "ETH", "amount": 3000}, c)
+    tx = r.sign_request.tx
+    assert tx["to"] == ROUTER and tx["value"] == "0x0"
+    d = tx["data"]
+    assert d.startswith("0x18cbafe5")
+    words = [d[10 + i * 64: 10 + (i + 1) * 64] for i in range((len(d) - 10) // 64)]
+    min_out = 10**18 * (10000 - 50) // 10000
+    assert words == [w(3000 * 10**6), w(min_out), w(0xa0), a(ACCOUNT), w(2_000_000_000), w(2), a(USDC), a(WETH)]
+    assert r.meta["needs_allowance"] == {"token": "USDC", "token_address": USDC, "spender": ROUTER,
+                                         "amount": str(3000 * 10**6)}
+    assert c.rpc.calls[0][1][0]["to"] == ROUTER
+
+
+def test_swap_eth_to_token_value():
+    r = TOOLS.get("swap").run({"from": "ETH", "to": "USDC", "amount": "0.5"}, ctx())
+    tx = r.sign_request.tx
+    assert tx["data"].startswith("0x7ff36ab5") and tx["value"] == hex(5 * 10**17)
+    assert "needs_allowance" not in r.meta
+
+
+def test_swap_missing_rpc():
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("swap").run({"from": "USDC", "to": "ETH", "amount": 1}, ctx(rpc=None))
+    assert e.value.module == "tool.swap" and e.value.code == "missing_context"
+
+
+def test_swap_and_send_recipient():
+    r = TOOLS.get("swap_and_send").run({"from": "USDC", "to": "DAI", "amount": 10, "to_address": BOB}, ctx())
+    d = r.sign_request.tx["data"]
+    assert d.startswith("0x38ed1739")
+    assert d[10 + 3 * 64: 10 + 4 * 64] == a(BOB)
+    assert r.sign_request.display["recipient"] == BOB
+
+
+def test_swap_slippage_default_from_policy_ignores_config():
+    c = ctx(
+        config={"deadline_ts": 2_000_000_000, "slippage_bps": 999},
+        policy=PolicyConfig(slippage_default_bps=75, slippage_max_bps=200),
+    )
+    r = TOOLS.get("swap").run({"from": "USDC", "to": "ETH", "amount": 3000}, c)
+    sr = r.sign_request
+    assert sr.display["slippage_used_bps"] == 75
+    assert sr.display["slippage_bps"] == 75
+    assert sr.display["slippage_source"] == "settings"
+    assert sr.display["slippage_clamped"] is False
+    assert "slippage_requested_bps" not in sr.display
+    assert "75 bps" in sr.summary and "from settings" in sr.summary
+    min_out = 10**18 * (10000 - 75) // 10000
+    d = sr.tx["data"]
+    assert d[10 + 1 * 64: 10 + 2 * 64] == w(min_out)
+
+
+@pytest.mark.parametrize("slippage,expected_bps", [
+    (0.5, 50),
+    ("0.25", 25),
+    (Decimal("0.01"), 1),
+    (1, 100),
+])
+def test_swap_slippage_given_within_max(slippage, expected_bps):
+    c = ctx(policy=PolicyConfig(slippage_default_bps=50, slippage_max_bps=150))
+    r = TOOLS.get("swap").run({"from": "USDC", "to": "ETH", "amount": 3000, "slippage": slippage}, c)
+    sr = r.sign_request
+    assert sr.display["slippage_used_bps"] == expected_bps
+    assert sr.display["slippage_requested_bps"] == expected_bps
+    assert sr.display["slippage_source"] == "prompt"
+    assert sr.display["slippage_clamped"] is False
+    assert f"{expected_bps} bps" in sr.summary and "from prompt" in sr.summary
+    min_out = 10**18 * (10000 - expected_bps) // 10000
+    d = sr.tx["data"]
+    assert d[10 + 1 * 64: 10 + 2 * 64] == w(min_out)
+
+
+def test_swap_and_swap_and_send_slippage_clamped():
+    c = ctx(policy=PolicyConfig(slippage_default_bps=50, slippage_max_bps=100))
+    for tool_name, extra in [("swap", {}), ("swap_and_send", {"to_address": BOB})]:
+        r = TOOLS.get(tool_name).run({"from": "USDC", "to": "ETH", "amount": 3000, "slippage": 2.5, **extra}, c)
+        sr = r.sign_request
+        assert sr.display["slippage_requested_bps"] == 250
+        assert sr.display["slippage_used_bps"] == 100
+        assert sr.display["slippage_bps"] == 100
+        assert sr.display["slippage_clamped"] is True
+        assert sr.display["slippage_source"] == "prompt"
+        assert "reduced" in sr.summary.lower()
+        assert "100 bps" in sr.summary and "250 bps" in sr.summary and "from prompt" in sr.summary
+        min_out = 10**18 * (10000 - 100) // 10000
+        d = sr.tx["data"]
+        assert d[10 + 1 * 64: 10 + 2 * 64] == w(min_out)
+
+
+@pytest.mark.parametrize("bad_slippage", [
+    0, 0.0, "0", -0.5, -1, "-0.01", True, False, None, "abc", "",
+    Decimal("NaN"), Decimal("Infinity"), 0.125, "0.001", Decimal("1.234"),
+])
+def test_swap_bad_slippage(bad_slippage):
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("swap").run({"from": "USDC", "to": "ETH", "amount": 100, "slippage": bad_slippage}, ctx())
+    assert e.value.module == "tool.swap" and e.value.code == "bad_slippage"
+
+
+def test_sign_tools_leave_origins_empty():
+    c = ctx()
+    assert TOOLS.get("send").run({"to": BOB, "amount": 1, "token": "ETH"}, c).origins == set()
+    assert TOOLS.get("swap").run({"from": "USDC", "to": "ETH", "amount": 100}, c).origins == set()
+    assert TOOLS.get("swap_and_send").run(
+        {"from": "USDC", "to": "DAI", "amount": 10, "to_address": BOB}, c
+    ).origins == set()
+    assert TOOLS.get("approve").run({"token": "USDC", "spender": "aave", "amount": 10}, c).origins == set()
+    assert TOOLS.get("permit").run({"token": "USDC", "spender": "aave", "amount": 10}, c).origins == set()
+
+
+def test_sign_tools_accepted_kinds_and_optional_slippage():
+    send_args = {a.name: a for a in TOOLS.get("send").spec.args}
+    assert "output:websearch:address" in send_args["to"].accepted
+    assert "output:websearch:amount" in send_args["amount"].accepted
+
+    swap_args = TOOLS.get("swap").spec.args
+    assert [a.name for a in swap_args] == ["from", "to", "amount", "slippage"]
+    assert "output:websearch:amount" in swap_args[2].accepted
+    assert swap_args[3].optional is True and swap_args[3].accepted == ["number"]
+
+    sas_args = TOOLS.get("swap_and_send").spec.args
+    assert [a.name for a in sas_args] == ["from", "to", "amount", "to_address", "slippage"]
+    assert "output:websearch:amount" in sas_args[2].accepted
+    assert "output:websearch:address" in sas_args[3].accepted
+    assert sas_args[4].optional is True and sas_args[4].accepted == ["number"]
+
+    app_args = {a.name: a for a in TOOLS.get("approve").spec.args}
+    assert "output:websearch:amount" in app_args["amount"].accepted
+
+    perm_args = {a.name: a for a in TOOLS.get("permit").spec.args}
+    assert "output:websearch:amount" in perm_args["amount"].accepted
+
+
+def test_f16_no_rounding_in_token_conversions():
+    c = ctx()
+    dai = c.tokens.get("DAI", 1)
+
+    # 30-digit input with 19 decimal places (1 more than DAI's 18) must raise too_many_decimals, never round
+    with pytest.raises(ModuleError) as e:
+        TOOLS.get("send").run({"to": BOB, "amount": "12345678901.1234567890123456789", "token": "DAI"}, c)
+    assert e.value.module == "tool.send" and e.value.code == "too_many_decimals"
+
+    # 29-digit input with exactly 18 decimal places converts without rounding
+    r = TOOLS.get("send").run({"to": BOB, "amount": "12345678901.123456789012345678", "token": "DAI"}, c)
+    expected_raw = 12345678901123456789012345678
+    assert r.sign_request.display["amount_base_units"] == str(expected_raw)
+    assert r.sign_request.display["amount"] == "12345678901.123456789012345678"
+
+    # from_base_units also never rounds >28 digits
+    exact_back = c.tokens.from_base_units(123456789011234567890123456789, dai)
+    assert exact_back == Decimal("123456789011.234567890123456789")
+    assert str(exact_back) == "123456789011.234567890123456789"
+
+
+def test_f7_sign_tools_never_emit_scientific_notation():
+    c = ctx()
+
+    r_dust = TOOLS.get("send").run({"to": BOB, "amount": "0.0000001", "token": "ETH"}, c)
+    assert r_dust.sign_request.display["amount"] == "0.0000001"
+    assert r_dust.value["amount"] == "0.0000001"
+    assert "0.0000001 ETH" in r_dust.sign_request.summary
+    assert "1e-7" not in r_dust.sign_request.summary.lower()
+
+    r_trim = TOOLS.get("send").run({"to": BOB, "amount": "10.5000", "token": "USDC"}, c)
+    assert r_trim.sign_request.display["amount"] == "10.5"
+    assert "10.5 USDC" in r_trim.sign_request.summary
+
+    r_big = TOOLS.get("send").run({"to": BOB, "amount": "10000000000", "token": "ETH"}, c)
+    assert r_big.sign_request.display["amount"] == "10000000000"
+    assert "10000000000 ETH" in r_big.sign_request.summary
+    assert "1e+10" not in r_big.sign_request.summary.lower()
+
+    r_app = TOOLS.get("approve").run({"token": "USDC", "spender": "aave", "amount": "0.000001"}, c)
+    assert r_app.sign_request.display["amount"] == "0.000001"
+    assert "0.000001 USDC" in r_app.sign_request.summary
+
+    r_perm = TOOLS.get("permit").run({"token": "USDC", "spender": "aave", "amount": "0.000001"}, c)
+    assert r_perm.sign_request.display["amount"] == "0.000001"
+    assert "0.000001 USDC" in r_perm.sign_request.summary
+
+    c_small_quote = ctx(rpc=make_rpc(quote_out=100_000_000_000))  # 1e-7 ETH quoted
+    r_swap = TOOLS.get("swap").run({"from": "USDC", "to": "ETH", "amount": "10000000000"}, c_small_quote)
+    assert r_swap.sign_request.display["amount_in"] == "10000000000"
+    assert r_swap.sign_request.display["quoted_amount_out"] == "0.0000001"
+    assert r_swap.sign_request.display["min_amount_out"] == "0.0000000995"
+    assert "e-" not in r_swap.sign_request.summary.lower()
+    assert "e+" not in r_swap.sign_request.summary.lower()
+
+    r_sas = TOOLS.get("swap_and_send").run(
+        {"from": "ETH", "to": "USDC", "amount": "0.0000001", "to_address": BOB},
+        ctx(rpc=make_rpc(quote_out=100)),
+    )
+    assert r_sas.sign_request.display["amount_in"] == "0.0000001"
+    assert "0.0000001 ETH" in r_sas.sign_request.summary
+    assert "1e-7" not in r_sas.sign_request.summary.lower()

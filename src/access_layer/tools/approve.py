@@ -1,0 +1,43 @@
+"""approve(token, spender, amount): builds an UNSIGNED exact-amount ERC-20 approve. Never unlimited."""
+from __future__ import annotations
+from typing import Any
+
+from ..core import ArgSpec, SignRequest, ToolContext, ToolResult, ToolSpec
+from ..core.abi import SELECTORS, enc_address, enc_uint
+from .base import TOOLS, Tool, exact_approval_amount, format_amount, resolve_spender, resolve_token
+
+
+class ApproveTool(Tool):
+    spec = ToolSpec(
+        name="approve",
+        description="Build an unsigned ERC-20 approve for an exact amount (never unlimited).",
+        exec_class="sign",
+        args=[
+            ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
+            ArgSpec(name="spender", accepted=["crypto_address", "string"],
+                    description="spender address or protocol name (aave, uniswap, uniswap_v2_router)"),
+            ArgSpec(name="amount",
+                    accepted=["amount", "output:math", "output:websearch:amount"],
+                    description="exact human-unit amount"),
+        ],
+    )
+
+    def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        self.check_args(args)
+        token = resolve_token(self, args["token"], ctx)
+        spender, label = resolve_spender(self, args["spender"], ctx)
+        raw = exact_approval_amount(self, token, args["amount"], ctx)
+        human = format_amount(ctx.tokens.from_base_units(raw, token))
+        data = SELECTORS["approve(address,uint256)"] + enc_address(spender) + enc_uint(raw)
+        display = {"action": "approve", "token": token.symbol, "token_address": token.address,
+                   "spender": spender, "spender_label": label, "amount": human, "amount_base_units": str(raw)}
+        return ToolResult(
+            tool=self.spec.name,
+            value={"token": token.symbol, "spender": spender, "amount": human},
+            sign_request=SignRequest(kind="transaction", chain_id=ctx.chain_id,
+                                     summary=f"Allow {label} ({spender}) to spend up to {human} {token.symbol}",
+                                     tx={"to": token.address, "value": "0x0", "data": data}, display=display),
+        )
+
+
+TOOLS.register("approve")(ApproveTool())

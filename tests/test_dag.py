@@ -1,0 +1,1511 @@
+"""Unit tests for WP4: parser, static_checks, scheduler, preflight, and executor."""
+from __future__ import annotations
+
+from dataclasses import replace
+from decimal import Decimal
+
+import pytest
+
+from access_layer.core import (
+    ArgSpec,
+    FakeRpc,
+    ModuleError,
+    PolicyConfig,
+    Registry,
+    SignRequest,
+    TokenCap,
+    ToolContext,
+    ToolResult,
+    ToolSpec,
+)
+from access_layer.core.abi import SELECTORS, enc_address, enc_uint
+from access_layer.dag import (
+    DictEntry,
+    Node,
+    Scheduler,
+    check_dag,
+    parse_call,
+    parse_dag,
+    preflight,
+    run_dag,
+)
+from access_layer.policy import AutoApprover, CapLedger
+from access_layer.tools import TOOLS as REAL_TOOLS
+from access_layer.tools.math import MathTool
+
+ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+CAROL = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
+USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+
+OPS = {
+    ">": lambda a, b: a > b,
+    "<=": lambda a, b: a <= b,
+    ">=": lambda a, b: a >= b,
+    "<": lambda a, b: a < b,
+    "==": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+    "+": lambda a, b: a + b,
+    "-": lambda a, b: a - b,
+    "*": lambda a, b: a * b,
+    "/": lambda a, b: a / b,
+}
+
+
+class Fake:
+    def __init__(
+        self,
+        name: str,
+        exec_class: str,
+        args: list[tuple],
+        fn,
+        *,
+        output_trusted: bool = False,
+        origins: set[str] | None = None,
+        sign_fn=None,
+    ):
+        arg_specs = []
+        for item in args:
+            if len(item) == 3:
+                arg_specs.append(ArgSpec(name=item[0], accepted=item[1], optional=item[2]))
+            else:
+                arg_specs.append(ArgSpec(name=item[0], accepted=item[1]))
+        self.spec = ToolSpec(
+            name=name,
+            description="",
+            exec_class=exec_class,
+            args=arg_specs,
+            output_trusted=output_trusted,
+        )
+        self.fn = fn
+        self.origins = set(origins) if origins is not None else set()
+        self.sign_fn = sign_fn
+
+    def run(self, args: dict, ctx: ToolContext) -> ToolResult:
+        if self.spec.exec_class == "sign":
+            assert self.sign_fn is not None
+            return self.sign_fn(args, ctx)
+        v = self.fn(args, ctx)
+        return ToolResult(
+            tool=self.spec.name,
+            value=v,
+            trusted=self.spec.output_trusted,
+            origins=set(self.origins),
+        )
+
+
+def make_tools(
+    balance: Decimal = Decimal(10),
+    *,
+    swap_needs_allowance: bool = False,
+    ask_answer: str = "yes",
+    web_value: object = "yes",
+    fail_tool: str | None = None,
+) -> Registry:
+    reg: Registry = Registry("tool")
+    amt = ["amount", "output:math", "output:websearch:amount"]
+    to = ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address"]
+
+    def check_fail(name: str):
+        if fail_tool == name:
+            raise ModuleError(f"tool.{name}", f"{name}_failed", f"simulated failure in {name}")
+
+    def fake_check_reg(a, ctx):
+        check_fail("check_registry")
+        key = a["name"].strip().lower()
+        book = {k.strip().lower(): v for k, v in ctx.address_book.items()}
+        return book.get(key, "0x" + key)
+
+    def fake_get_bal(a, ctx):
+        check_fail("get_bal")
+        return balance
+
+    def _make_sign_rpc(inner_rpc):
+        def handler(method, params):
+            if method == "eth_call":
+                data = (params[0].get("data") or "").lower()
+                if data.startswith(SELECTORS["getAmountsOut(uint256,address[])"]):
+                    amount_in = int(data[10:74], 16)
+                    path_len = int(data[138:202], 16)
+                    quoted_out = max(10**6, amount_in)
+                    return (
+                        "0x"
+                        + enc_uint(32)
+                        + enc_uint(path_len)
+                        + "".join(enc_uint(quoted_out) for _ in range(path_len))
+                    )
+                if data.startswith(SELECTORS["nonces(address)"]):
+                    return "0x" + enc_uint(0)
+            if inner_rpc is not None:
+                return inner_rpc.call(method, params)
+            raise AssertionError(f"unexpected {method}")
+
+        return FakeRpc(handler)
+
+    def _delegate_sign(name: str):
+        def _run_sign(a: dict, ctx: ToolContext) -> ToolResult:
+            check_fail(name)
+            sign_ctx = replace(
+                ctx,
+                account=ctx.account or ACCOUNT,
+                rpc=_make_sign_rpc(ctx.rpc),
+            )
+            res = REAL_TOOLS.get(name).run(a, sign_ctx)
+            if name in ("swap", "swap_and_send") and not swap_needs_allowance and "needs_allowance" in res.meta:
+                meta = dict(res.meta)
+                meta.pop("needs_allowance", None)
+                res = res.model_copy(update={"meta": meta})
+            return res
+
+        return _run_sign
+
+    math_accepted = list(MathTool.spec.args[0].accepted)
+    for t in [
+        Fake("get_bal", "read", [("token", ["currency"])], fake_get_bal, origins={"chain"}),
+        Fake(
+            "get_exchange_Rate",
+            "read",
+            [("base", ["currency"]), ("quote", ["currency"])],
+            lambda a, ctx: Decimal(3000),
+            origins={"chain"},
+        ),
+        Fake(
+            "check_registry",
+            "read",
+            [("name", ["name"])],
+            fake_check_reg,
+            output_trusted=True,
+            origins={"address_book"},
+        ),
+        Fake(
+            "ens_resolve",
+            "read",
+            [("ens", ["ens"])],
+            lambda a, ctx: BOB,
+            origins={"ens"},
+        ),
+        Fake(
+            "ask_user",
+            "read",
+            [("question", ["string"])],
+            lambda a, ctx: ctx.ask_user(a["question"]) if ctx.ask_user else ask_answer,
+            output_trusted=True,
+            origins={"user"},
+        ),
+        Fake(
+            "websearch",
+            "read",
+            [("source", ["url", "string"]), ("type", ["string"])],
+            lambda a, ctx: web_value,
+            origins={"web"},
+        ),
+        Fake(
+            "send",
+            "sign",
+            [("to", to), ("amount", amt), ("token", ["currency"])],
+            None,
+            sign_fn=_delegate_sign("send"),
+        ),
+        Fake(
+            "swap",
+            "sign",
+            [
+                ("from", ["currency"]),
+                ("to", ["currency"]),
+                ("amount", amt),
+                ("slippage", ["number"], True),
+            ],
+            None,
+            sign_fn=_delegate_sign("swap"),
+        ),
+        Fake(
+            "swap_and_send",
+            "sign",
+            [
+                ("from", ["currency"]),
+                ("to", ["currency"]),
+                ("amount", amt),
+                ("to_address", to),
+                ("slippage", ["number"], True),
+            ],
+            None,
+            sign_fn=_delegate_sign("swap_and_send"),
+        ),
+        Fake(
+            "approve",
+            "sign",
+            [("token", ["currency"]), ("spender", ["crypto_address", "string"]), ("amount", amt)],
+            None,
+            sign_fn=_delegate_sign("approve"),
+        ),
+        Fake(
+            "permit",
+            "sign",
+            [("token", ["currency"]), ("spender", ["crypto_address", "string"]), ("amount", amt)],
+            None,
+            sign_fn=_delegate_sign("permit"),
+        ),
+        Fake(
+            "math",
+            "compute",
+            [("expression", math_accepted)],
+            lambda a, ctx: a["left"] if a["op"] is None else OPS[a["op"]](a["left"], a["right"]),
+            output_trusted=True,
+        ),
+    ]:
+        reg.register(t.spec.name)(t)
+    return reg
+
+
+EX1 = """
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
+  - {id: n2, type: tool, call: "check_registry(<name_1>)", parents: []}
+  - {id: n3, type: tool, call: "check_registry(<name_2>)", parents: []}
+  - {id: n4, type: cond, call: "math(<output_1> > <amount_1>)", parents: [n1]}
+  - {id: n5, type: cond, call: "math(<output_1> <= <amount_1>)", parents: [n1]}
+  - {id: n6, type: tool, call: "send(<output_2>, <amount_2>, <currency_1>)", parents: [n4, n2]}
+  - {id: n7, type: tool, call: "send(<output_3>, <amount_3>, <currency_1>)", parents: [n5, n3]}
+"""
+EX2 = """
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
+  - {id: n2, type: tool, call: "check_registry(<name_1>)", parents: []}
+  - {id: n3, type: cond, call: "math(<output_1> > <amount_1>)", parents: [n1]}
+  - {id: n4, type: cond, call: "math(<output_1> <= <amount_1>)", parents: [n1]}
+  - {id: n5, type: tool, call: "send(<output_2>, <amount_2>, <currency_1>)", parents: [n3, n2]}
+  - {id: n6, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: [n5]}
+  - {id: n7, type: cond, call: "math(<output_1> > <amount_3>)", parents: [n4, n1]}
+  - {id: n8, type: cond, call: "math(<output_1> <= <amount_3>)", parents: [n4, n1]}
+  - {id: n9, type: tool, call: "send(<output_2>, <amount_4>, <currency_1>)", parents: [n7, n2]}
+  - {id: n10, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: [n9]}
+  - {id: n11, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: [n8]}
+"""
+D = [
+    DictEntry(placeholder=p, value=v)
+    for p, v in {
+        "<currency_1>": "USDC",
+        "<currency_2>": "ETH",
+        "<name_1>": "alice",
+        "<name_2>": "bob",
+        "<amount_1>": Decimal(5),
+        "<amount_2>": Decimal(2),
+        "<amount_3>": Decimal(1),
+        "<amount_4>": Decimal(25),
+        "<amount_5>": Decimal(10),
+        "<number_1>": Decimal("0.5"),
+        "<url_1>": "https://docs.uniswap.org/contracts",
+        "<crypto_address_1>": BOB,
+        "<ens_1>": "dave.eth",
+    }.items()
+]
+
+
+def y(*lines: str) -> str:
+    return "nodes:\n" + "\n".join(f"  - {l}" for l in lines)
+
+
+def code_of(yaml_text: str, dict_entries=D, **kw) -> tuple[str, str | None]:
+    with pytest.raises(ModuleError) as e:
+        check_dag(parse_dag(yaml_text), dict_entries, make_tools(), **kw)
+    return e.value.code, e.value.details.get("node_id")
+
+
+B = '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}'
+R = '{id: n2, type: tool, call: "check_registry(<name_1>)", parents: []}'
+
+
+# ---- Parser tests ----
+
+def test_reference_examples_pass():
+    for ex in (EX1, EX2):
+        check_dag(parse_dag(ex), D, make_tools())
+
+
+def test_block_style():
+    nodes = parse_dag(
+        'thought: x\nnodes:\n  - id: n1\n    type: tool\n    call: "get_bal(<currency_1>)"\n    parents: []\n'
+    )
+    assert nodes[0].call == "get_bal(<currency_1>)"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "get_bal(<currency_1>) x",
+        "send(get_bal(<currency_1>))",
+        "f(a)",
+        "math(<output_1> > <amount_1> + 2)",
+        "f(<a_1>,)",
+        "f(<a_1> <b_1>)",
+        "math(1, 2)",
+    ],
+)
+def test_parser_rejects(call):
+    with pytest.raises(ModuleError) as e:
+        parse_call(call)
+    assert e.value.module == "dag.parser"
+
+
+def test_parse_math():
+    pc = parse_call("math(<output_1> <= <amount_1>)")
+    assert pc.op == "<=" and [a.raw for a in pc.args] == ["<output_1>", "<amount_1>"]
+    assert parse_call("math(<output_1>)").op is None
+
+
+def test_parse_number_url_placeholders_and_optional_args():
+    pc_swap_opt = parse_call("swap(<currency_1>, <currency_2>, <amount_1>)")
+    assert pc_swap_opt.tool == "swap" and len(pc_swap_opt.args) == 3
+
+    pc_swap_full = parse_call("swap(<currency_1>, <currency_2>, <amount_1>, <number_1>)")
+    assert len(pc_swap_full.args) == 4
+    assert pc_swap_full.args[3].kind == "placeholder" and pc_swap_full.args[3].ptype == "number"
+
+    pc_web = parse_call("websearch(<url_1>, 'address')")
+    assert pc_web.args[0].kind == "placeholder" and pc_web.args[0].ptype == "url"
+    assert pc_web.args[1].kind == "string" and pc_web.args[1].raw == "address"
+
+
+# ---- Existing & WP4 static checks ----
+
+def test_check1_ids():
+    assert code_of(y(B, R.replace("n2", "n3"))) == ("bad_id", "n3")
+    assert code_of(y(B, '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: [n2]}')) == ("bad_parent", "n2")
+
+
+def test_check2_grammar():
+    assert code_of(y('{id: n1, type: tool, call: "get_bal(<currency_1>) extra", parents: []}')) == ("grammar", "n1")
+
+
+def test_check3_refs():
+    assert code_of(y('{id: n1, type: tool, call: "get_bal(<currency_9>)", parents: []}')) == (
+        "unknown_placeholder",
+        "n1",
+    )
+    assert code_of(
+        y(B, R, '{id: n3, type: tool, call: "send(<output_2>, <amount_1>, <currency_1>)", parents: [n1]}')
+    ) == ("output_not_parent", "n3")
+
+
+def test_check4_types():
+    assert code_of(y('{id: n1, type: tool, call: "send(<name_1>, <amount_1>, <currency_1>)", parents: []}')) == (
+        "arg_type",
+        "n1",
+    )
+    assert code_of(y(B, '{id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}')) == (
+        "arg_type",
+        "n2",
+    )
+
+
+def test_check4_optional_slippage_and_arg_counts():
+    check_dag(
+        parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>)", parents: []}')),
+        D,
+        make_tools(),
+    )
+    check_dag(
+        parse_dag(
+            y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>, <number_1>)", parents: []}')
+        ),
+        D,
+        make_tools(),
+    )
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "swap_and_send(<currency_1>, <currency_2>, <amount_1>, <crypto_address_1>)", parents: []}'
+            )
+        ),
+        D,
+        make_tools(),
+    )
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "swap_and_send(<currency_1>, <currency_2>, <amount_1>, <crypto_address_1>, <number_1>)", parents: []}'
+            )
+        ),
+        D,
+        make_tools(),
+    )
+
+    assert code_of(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>)", parents: []}')) == (
+        "arg_count",
+        "n1",
+    )
+    assert code_of(
+        y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>, <number_1>, <number_1>)", parents: []}')
+    ) == ("arg_count", "n1")
+    assert code_of(
+        y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>, <amount_2>)", parents: []}')
+    ) == ("arg_type", "n1")
+
+
+def test_check4_websearch_typed_outputs_and_text_isolation():
+    # websearch address -> send.to
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "websearch(<url_1>, \'address\')", parents: []}',
+                '{id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        make_tools(),
+    )
+    # websearch amount -> send.amount
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "websearch(\'fee in USDC?\', \'amount\')", parents: []}',
+                '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        make_tools(),
+    )
+    # websearch yes_no -> cond
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "websearch(\'is pool active?\', \'yes_no\')", parents: []}',
+                '{id: n2, type: cond, call: "math(<output_1> == \'yes\')", parents: [n1]}',
+                '{id: n3, type: cond, call: "math(<output_1> == \'no\')", parents: [n1]}',
+            )
+        ),
+        D,
+        make_tools(),
+    )
+    # mismatched websearch output kind
+    assert code_of(
+        y(
+            '{id: n1, type: tool, call: "websearch(<url_1>, \'address\')", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+        )
+    ) == ("arg_type", "n2")
+    assert code_of(
+        y(
+            '{id: n1, type: tool, call: "websearch(\'ok?\', \'yes_no\')", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+        )
+    ) == ("arg_type", "n2")
+
+    # standalone websearch(..., 'text') passes
+    check_dag(
+        parse_dag(y('{id: n1, type: tool, call: "websearch(\'summarize gas\', \'text\')", parents: []}')),
+        D,
+        make_tools(),
+    )
+    # websearch(..., 'text') with any child (using output or only listing as parent) fails text_output_used
+    assert code_of(
+        y(
+            '{id: n1, type: tool, call: "websearch(\'info\', \'text\')", parents: []}',
+            '{id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}',
+        )
+    ) == ("text_output_used", "n2")
+    assert code_of(
+        y(
+            '{id: n1, type: tool, call: "websearch(\'info\', \'text\')", parents: []}',
+            '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: [n1]}',
+        )
+    ) == ("text_output_used", "n2")
+
+
+def test_check4_math_and_cond_operands():
+    assert code_of(y('{id: n1, type: math, call: "math(<name_1> / 2)", parents: []}')) == ("arg_type", "n1")
+    assert code_of(y('{id: n1, type: math, call: "math(<currency_1> + 2)", parents: []}')) == ("arg_type", "n1")
+
+    ask = '{id: n1, type: tool, call: "ask_user(\'Proceed?\')", parents: []}'
+    web_yn = '{id: n1, type: tool, call: "websearch(\'ok?\', \'yes_no\')", parents: []}'
+    assert code_of(y(ask, '{id: n2, type: math, call: "math(<output_1> + 2)", parents: [n1]}')) == ("arg_type", "n2")
+    assert code_of(y(web_yn, '{id: n2, type: math, call: "math(<output_1> * 2)", parents: [n1]}')) == ("arg_type", "n2")
+    assert code_of(y('{id: n1, type: math, call: "math(\'yes\' + 2)", parents: []}')) == ("arg_type", "n1")
+    assert code_of(y('{id: n1, type: math, call: "math(\'yes\')", parents: []}')) == ("arg_type", "n1")
+
+    # ordering with yes/no fails
+    assert code_of(
+        y(
+            ask,
+            '{id: n2, type: cond, call: "math(<output_1> > 2)", parents: [n1]}',
+            '{id: n3, type: cond, call: "math(<output_1> <= 2)", parents: [n1]}',
+        )
+    ) == ("arg_type", "n2")
+    assert code_of(
+        y(
+            web_yn,
+            '{id: n2, type: cond, call: "math(<output_1> < \'yes\')", parents: [n1]}',
+            '{id: n3, type: cond, call: "math(<output_1> >= \'yes\')", parents: [n1]}',
+        )
+    ) == ("arg_type", "n2")
+
+    # mixed == / != fails
+    assert code_of(
+        y(
+            B,
+            '{id: n2, type: cond, call: "math(<output_1> == \'yes\')", parents: [n1]}',
+            '{id: n3, type: cond, call: "math(<output_1> == \'no\')", parents: [n1]}',
+        )
+    ) == ("arg_type", "n2")
+    assert code_of(
+        y(
+            ask,
+            '{id: n2, type: cond, call: "math(<output_1> == 2)", parents: [n1]}',
+            '{id: n3, type: cond, call: "math(<output_1> != 2)", parents: [n1]}',
+        )
+    ) == ("arg_type", "n2")
+
+    # valid yes/no == 'yes' / == 'no' and numeric == / !=
+    check_dag(
+        parse_dag(
+            y(
+                ask,
+                '{id: n2, type: cond, call: "math(<output_1> == \'yes\')", parents: [n1]}',
+                '{id: n3, type: cond, call: "math(<output_1> == \'no\')", parents: [n1]}',
+            )
+        ),
+        D,
+        make_tools(),
+    )
+    check_dag(
+        parse_dag(
+            y(
+                B,
+                '{id: n2, type: cond, call: "math(<output_1> == <amount_1>)", parents: [n1]}',
+                '{id: n3, type: cond, call: "math(<output_1> != <amount_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        make_tools(),
+    )
+
+
+def test_check4_strings_websearch_type_and_spenders():
+    assert code_of(y('{id: n1, type: tool, call: "websearch(\'price\', \'float\')", parents: []}')) == (
+        "bad_websearch_type",
+        "n1",
+    )
+    assert code_of(y('{id: n1, type: tool, call: "websearch(\'price\', <name_1>)", parents: []}')) == (
+        "arg_type",
+        "n1",
+    )
+    assert code_of(y('{id: n1, type: tool, call: "ask_user(\'Pay <name_1>?\')", parents: []}')) == (
+        "string_placeholder",
+        "n1",
+    )
+    check_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
+        D,
+        make_tools(),
+    )
+    check_dag(
+        parse_dag(y('{id: n1, type: tool, call: "permit(<currency_1>, \'uniswap\', <amount_1>)", parents: []}')),
+        D,
+        make_tools(),
+    )
+    assert code_of(
+        y('{id: n1, type: tool, call: "approve(<currency_1>, \'unknown_proto\', <amount_1>)", parents: []}')
+    ) == ("unknown_spender", "n1")
+    assert code_of(
+        y(f'{{id: n1, type: tool, call: "permit(<currency_1>, \'{ROUTER}\', <amount_1>)", parents: []}}')
+    ) == ("unknown_spender", "n1")
+    check_dag(
+        parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'compound\', <amount_1>)", parents: []}')),
+        D,
+        make_tools(),
+        known_spenders={"compound"},
+    )
+    assert code_of(
+        y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}'),
+        known_spenders={"compound"},
+    ) == ("unknown_spender", "n1")
+
+
+def test_check5_pairing():
+    assert code_of(y(B, '{id: n2, type: cond, call: "math(<output_1> > <amount_1>)", parents: [n1]}')) == (
+        "cond_pairing",
+        "n2",
+    )
+    assert code_of(
+        y(
+            B,
+            '{id: n2, type: cond, call: "math(<output_1> > <amount_1>)", parents: [n1]}',
+            '{id: n3, type: cond, call: "math(<output_1> < <amount_1>)", parents: [n1]}',
+        )
+    ) == ("cond_pairing", "n2")
+
+
+def test_check6_merge():
+    assert code_of(
+        EX1 + '  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: [n6, n7]}\n'
+    ) == ("branch_merge", "n8")
+
+
+def test_check7_wallet_to_web_and_source_hygiene():
+    assert code_of(
+        y(B, '{id: n2, type: tool, call: "websearch(\'price of <currency_1>\', \'amount\')", parents: [n1]}')
+    ) == ("wallet_to_web", "n2")
+
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "websearch(\'info <name_1> <number_1> <url_1> <currency_1>\', \'text\')", parents: []}'
+            )
+        ),
+        D,
+        make_tools(),
+    )
+    for bad_ph in ("<crypto_address_1>", "<amount_1>", "<ens_1>"):
+        assert code_of(
+            y(f'{{id: n1, type: tool, call: "websearch(\'check {bad_ph}\', \'text\')", parents: []}}')
+        ) == ("wallet_data_in_query", "n1")
+
+    assert code_of(
+        y(
+            '{id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}',
+            '{id: n2, type: tool, call: "websearch(\'who owns <output_1>\', \'text\')", parents: [n1]}',
+        )
+    ) == ("wallet_data_in_query", "n2")
+
+
+def test_check8_literals():
+    assert code_of(y(B, '{id: n2, type: math, call: "math(<output_1> / 1000)", parents: [n1]}')) == (
+        "literal_bound",
+        "n2",
+    )
+    assert code_of(y('{id: n1, type: tool, call: "get_bal(3)", parents: []}')) == ("literal_position", "n1")
+    check_dag(parse_dag(y(B, '{id: n2, type: math, call: "math(<output_1> / 2)", parents: [n1]}')), D, make_tools())
+
+
+def test_check9_caps_and_enabled_tools():
+    assert code_of(EX2, max_nodes=10)[0] == "too_many_nodes"
+
+    # Signing node limit removed: 8 signing nodes passes
+    many_sends = [f'{{id: n{i}, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}}' for i in range(1, 9)]
+    check_dag(parse_dag(y(*many_sends)), D, make_tools())
+
+    # enabled_tools checks
+    assert code_of(
+        y('{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+          '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: [n1]}'),
+        enabled_tools={"get_bal"},
+    ) == ("tool_disabled", "n2")
+    assert code_of(EX1, enabled_tools={"get_bal", "check_registry", "send"}) == ("tool_disabled", "n4")
+    check_dag(parse_dag(EX1), D, make_tools(), enabled_tools={"get_bal", "check_registry", "send", "math"})
+
+
+def test_plain_dict_accepted_in_check_dag_and_untrusted_in_run_dag():
+    plain = {"<crypto_address_1>": BOB, "<amount_2>": Decimal(2), "<currency_1>": "USDC"}
+    nodes = parse_dag(y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}'))
+    check_dag(nodes, plain, make_tools())
+
+    seen_summaries = []
+
+    def approve(node, summary, sr):
+        seen_summaries.append(summary)
+        return True
+
+    ctx = ToolContext(
+        run_id="plain-doc-run",
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal(100), per_recipient=Decimal(100))}),
+    )
+    rep = run_dag(
+        nodes,
+        plain,
+        ctx,
+        make_tools(Decimal(10)),
+        approve=approve,
+        submit=lambda nid, sr: {"status": "success"},
+    )
+    assert rep.status == {"n1": "ok"}
+    recip_line = next(line for line in seen_summaries[0]["lines"] if line.startswith("Recipient:"))
+    assert "from a document" in recip_line and "[UNTRUSTED]" in recip_line
+
+
+# ---- Scheduler tests ----
+
+def test_scheduler_true_branch():
+    s = Scheduler(parse_dag(EX1))
+    assert s.ready() == ["n1", "n2", "n3"]
+    for n in ("n1", "n2", "n3"):
+        s.finish(n, "ok")
+    assert s.ready() == ["n4", "n5"]
+    s.finish("n4", "true")
+    s.finish("n5", "false")
+    assert s.ready() == ["n6"]
+    s.finish("n6", "ok")
+    assert s.ready() == [] and s.strays() == ["n7"]
+
+
+def test_scheduler_cancel():
+    s = Scheduler(parse_dag(EX1))
+    assert s.ready() == ["n1", "n2", "n3"]
+    s.finish("n1", "ok")
+    s.finish("n2", "cancel")
+    assert s.ready() == []
+    assert s.done() is True
+    assert s.strays() == ["n3", "n4", "n5", "n6", "n7"]
+    with pytest.raises(ModuleError) as e:
+        s.finish("n3", "ok")
+    assert e.value.module == "dag.scheduler" and e.value.code == "not_ready"
+
+
+# ---- Pre-flight tests ----
+
+def test_preflight_unique_missing_and_several_matches():
+    nodes = parse_dag(y('{id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}'))
+    tools = make_tools()
+
+    # Unique prefix match ("ali" -> "Alice")
+    ctx_unique = ToolContext(address_book={"Alice": ALICE, "Bob": BOB})
+    out = preflight(nodes, [DictEntry(placeholder="<name_1>", value="ali", origins={"user"})], ctx_unique, tools)
+    assert out["n1"].value == ALICE and out["n1"].trusted is True and out["n1"].origins == frozenset({"address_book", "user"})
+
+    # Missing match without choose -> unresolved_contact
+    ctx_missing = ToolContext(address_book={"Bob": BOB})
+    with pytest.raises(ModuleError) as e_miss:
+        preflight(nodes, D, ctx_missing, tools)
+    assert e_miss.value.module == "dag.preflight" and e_miss.value.code == "unresolved_contact"
+
+    # Missing match with choose returning None -> unresolved_contact
+    seen_choices = []
+    with pytest.raises(ModuleError) as e_miss_none:
+        preflight(nodes, D, ctx_missing, tools, choose=lambda n, c: seen_choices.append((n, c)) or None)
+    assert e_miss_none.value.code == "unresolved_contact" and seen_choices == [("alice", [])]
+
+    # Several matches without choose -> unresolved_contact
+    ctx_multi = ToolContext(address_book={"Alice Work": ALICE, "Alice Home": CAROL, "Bob": BOB})
+    with pytest.raises(ModuleError) as e_multi:
+        preflight(nodes, D, ctx_multi, tools)
+    assert e_multi.value.module == "dag.preflight" and e_multi.value.code == "unresolved_contact"
+
+    # Several matches with choose returning None -> unresolved_contact
+    with pytest.raises(ModuleError) as e_multi_none:
+        preflight(nodes, D, ctx_multi, tools, choose=lambda n, c: None)
+    assert e_multi_none.value.code == "unresolved_contact"
+
+    # Several matches with choose returning address OR label
+    seen_cands = []
+    out_by_addr = preflight(
+        nodes,
+        D,
+        ctx_multi,
+        tools,
+        choose=lambda n, c: seen_cands.append(c) or CAROL,
+    )
+    assert seen_cands[0] == [("Alice Work", ALICE), ("Alice Home", CAROL)]
+    assert out_by_addr["n1"].value == CAROL
+
+    out_by_label = preflight(nodes, D, ctx_multi, tools, choose=lambda n, c: "Alice Work")
+    assert out_by_label["n1"].value == ALICE
+
+    # check_registry with parents fails registry_has_parents
+    parented = parse_dag(y(B, '{id: n2, type: tool, call: "check_registry(<name_1>)", parents: [n1]}'))
+    with pytest.raises(ModuleError) as e_par:
+        preflight(parented, D, ctx_unique, tools)
+    assert e_par.value.module == "dag.preflight" and e_par.value.code == "registry_has_parents"
+
+
+# ---- Executor tests ----
+
+def _caps_policy(**extra) -> PolicyConfig:
+    return PolicyConfig(
+        caps={
+            "USDC": TokenCap(per_request=Decimal(1000), per_recipient=Decimal(1000)),
+            "ETH": TokenCap(per_request=Decimal(100), per_recipient=Decimal(100)),
+        },
+        **extra,
+    )
+
+
+def _run(balance: Decimal, approve=lambda n, s, r: True, ex: str = EX1, check: bool = True):
+    sent = []
+
+    def submit(nid, req):
+        sent.append(nid)
+        return {"status": "success"}
+
+    ctx = ToolContext(
+        run_id="test-run",
+        address_book={"alice": ALICE, "bob": BOB},
+        policy=_caps_policy(),
+    )
+    rep = run_dag(parse_dag(ex), D, ctx, make_tools(balance), approve=approve, submit=submit, check=check)
+    return rep, sent
+
+
+def test_executor_requires_run_id():
+    with pytest.raises(ModuleError) as e:
+        run_dag(parse_dag(EX1), D, ToolContext(address_book={"alice": ALICE, "bob": BOB}), make_tools())
+    assert e.value.module == "dag.executor" and e.value.code == "missing_run_id"
+
+
+def test_executor_high_balance():
+    rep, sent = _run(Decimal(10))
+    assert rep.run_id == "test-run" and rep.cancelled is False and rep.cancel_reason is None
+    assert sent == ["n6"] and rep.status["n4"] == "true" and rep.status["n5"] == "false"
+    assert rep.status["n7"] == "stray" and rep.outputs["n2"] == ALICE
+
+
+def test_executor_low_balance():
+    rep, sent = _run(Decimal(3))
+    assert sent == ["n7"] and rep.status["n6"] == "stray"
+
+
+def test_executor_denied_cancels_all_including_independent_branches():
+    independent = y(
+        '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+        '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: []}',
+        '{id: n3, type: tool, call: "get_bal(<currency_1>)", parents: [n2]}',
+    )
+    ctx = ToolContext(run_id="deny-all", policy=_caps_policy())
+    submitted = []
+    rep = run_dag(
+        parse_dag(independent),
+        D,
+        ctx,
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: False,
+        submit=lambda nid, sr: submitted.append(nid) or {"status": "success"},
+    )
+    assert submitted == []
+    assert rep.cancelled is True and rep.cancel_reason == "denied"
+    assert rep.status == {"n1": "denied", "n2": "stray", "n3": "stray"}
+
+
+def test_executor_denied_strays_downstream_keeps_earlier_ok():
+    rep, sent = _run(Decimal(1000), approve=lambda n, s, r: False, ex=EX2)
+    assert sent == [] and rep.status["n5"] == "denied" and rep.status["n6"] == "stray"
+    assert rep.cancelled is True and rep.cancel_reason == "denied"
+    assert rep.status["n2"] == "ok" and rep.status["n1"] == "ok"
+    assert any(e["code"] == "denied" for e in rep.errors)
+
+
+def test_executor_output_from_non_parent_rejected():
+    ex = y(B, R, '{id: n3, type: tool, call: "send(<output_2>, <amount_1>, <currency_1>)", parents: [n1]}')
+    rep, sent = _run(Decimal(1), ex=ex, check=False)
+    assert sent == [] and rep.status["n3"] == "failed"
+    assert rep.cancelled is True and rep.cancel_reason == "output_not_parent"
+
+
+def test_executor_cap_violation_cancels():
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_4>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+        )
+    )
+    approve_called = False
+
+    def approve(n, s, r):
+        nonlocal approve_called
+        approve_called = True
+        return True
+
+    ctx = ToolContext(
+        run_id="cap-fail",
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal(10), per_recipient=Decimal(10))}),
+    )
+    rep = run_dag(nodes, D, ctx, make_tools(Decimal(100)), approve=approve, submit=lambda i, r: {"status": "success"})
+    assert rep.cancelled is True and rep.cancel_reason == "over_request_cap"
+    assert rep.status == {"n1": "failed", "n2": "ok"}  # n2 is non-sign so ran before n1
+    assert approve_called is False
+
+
+def test_executor_tool_failure_cancels():
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+        )
+    )
+    ctx = ToolContext(run_id="tool-fail", policy=_caps_policy())
+    rep = run_dag(
+        nodes,
+        D,
+        ctx,
+        make_tools(Decimal(100), fail_tool="get_bal"),
+        approve=lambda n, s, r: True,
+        submit=lambda i, r: {"status": "success"},
+    )
+    assert rep.cancelled is True and rep.cancel_reason == "get_bal_failed"
+    assert rep.status == {"n1": "failed", "n2": "stray"}
+
+
+def test_executor_swap_inserts_approve_when_allowance_low_and_skips_when_enough():
+    nodes = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: []}'))
+
+    def rpc_with_allowance(raw_allowance: int) -> FakeRpc:
+        def handler(method, params):
+            if method == "eth_call" and params[0]["data"].startswith("0xdd62ed3e"):
+                return "0x" + format(raw_allowance, "064x")
+            raise AssertionError(f"unexpected {method}")
+
+        return FakeRpc(handler)
+
+    # Allowance low (0 < 10e6) -> inserts n1.approve
+    submitted_low = []
+    ctx_low = ToolContext(
+        run_id="swap-low",
+        rpc=rpc_with_allowance(0),
+        account=ACCOUNT,
+        policy=_caps_policy(),
+    )
+    rep_low = run_dag(
+        nodes,
+        D,
+        ctx_low,
+        make_tools(Decimal(100), swap_needs_allowance=True),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: submitted_low.append(nid) or {"status": "success"},
+        verify_receipt=False,
+    )
+    assert submitted_low == ["n1.approve", "n1"]
+    assert rep_low.status == {"n1": "ok", "n1.approve": "ok"}
+    assert "n1.approve" in rep_low.summaries and "n1" in rep_low.summaries
+
+    # Allowance enough (20e6 >= 10e6) -> no n1.approve
+    submitted_ok = []
+    ctx_ok = ToolContext(
+        run_id="swap-ok",
+        rpc=rpc_with_allowance(20 * 10**6),
+        account=ACCOUNT,
+        policy=_caps_policy(),
+    )
+    rep_ok = run_dag(
+        nodes,
+        D,
+        ctx_ok,
+        make_tools(Decimal(100), swap_needs_allowance=True),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: submitted_ok.append(nid) or {"status": "success"},
+        verify_receipt=False,
+    )
+    assert submitted_ok == ["n1"]
+    assert rep_ok.status == {"n1": "ok"}
+
+
+def test_executor_balance_precheck_blocks_before_approve():
+    nodes = parse_dag(y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_4>, <currency_1>)", parents: []}'))
+    approve_called = False
+
+    def approve(n, s, r):
+        nonlocal approve_called
+        approve_called = True
+        return True
+
+    ctx = ToolContext(run_id="bal-check", policy=_caps_policy())
+    rep = run_dag(nodes, D, ctx, make_tools(Decimal(10)), approve=approve, submit=lambda i, r: {"status": "success"})
+    assert rep.cancelled is True and rep.cancel_reason == "insufficient_balance"
+    assert rep.status == {"n1": "failed"} and approve_called is False
+
+
+def test_executor_auto_approve_only_eligible_send():
+    nodes = parse_dag(y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}'))
+    policy = PolicyConfig(
+        caps={"USDC": TokenCap(per_request=Decimal(100), per_recipient=Decimal(100))},
+        auto_approve_limit={"USDC": Decimal(3)},
+    )
+    approver = AutoApprover(policy)
+
+    # Eligible: address_book recipient, user amount/token, amount 2 <= 3
+    d_ab = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    callbacks = []
+    rep1 = run_dag(
+        nodes,
+        d_ab,
+        ToolContext(run_id="auto-1", policy=policy, config={"auto_approver": approver}),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: callbacks.append(n.id) or True,
+        submit=lambda i, r: {"status": "success"},
+    )
+    assert rep1.status == {"n1": "ok"} and rep1.auto_approved == ["n1"] and callbacks == []
+
+    # Second run pushes session total 2 + 2 = 4 > 3 -> falls back to approve callback
+    rep2 = run_dag(
+        nodes,
+        d_ab,
+        ToolContext(run_id="auto-2", policy=policy, config={"auto_approver": approver}),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: callbacks.append(n.id) or True,
+        submit=lambda i, r: {"status": "success"},
+    )
+    assert rep2.status == {"n1": "ok"} and rep2.auto_approved == [] and callbacks == ["n1"]
+
+    # Ineligible: user-origin recipient (not address_book) -> calls approve callback
+    d_user = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    callbacks_user = []
+    rep3 = run_dag(
+        nodes,
+        d_user,
+        ToolContext(run_id="auto-3", policy=policy),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: callbacks_user.append(n.id) or True,
+        submit=lambda i, r: {"status": "success"},
+    )
+    assert rep3.auto_approved == [] and callbacks_user == ["n1"]
+
+    # Ineligible: swap -> never auto-approved
+    swap_nodes = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_2>)", parents: []}'))
+    callbacks_swap = []
+    rep4 = run_dag(
+        swap_nodes,
+        [
+            DictEntry(placeholder="<currency_1>", value="USDC", origins={"address_book"}),
+            DictEntry(placeholder="<currency_2>", value="ETH", origins={"address_book"}),
+            DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"address_book"}),
+        ],
+        ToolContext(run_id="auto-4", policy=policy),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: callbacks_swap.append(n.id) or True,
+        submit=lambda i, r: {"status": "success"},
+    )
+    assert rep4.auto_approved == [] and callbacks_swap == ["n1"]
+
+
+def test_executor_receipt_mismatch_cancels():
+    tx_hash = "0x" + "aa" * 32
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: [n1]}',
+        )
+    )
+
+    def bad_receipt_rpc(method, params):
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "to": CAROL, "value": "0x0", "input": "0x"}  # wrong 'to' (CAROL != USDC)
+        if method == "eth_getTransactionReceipt":
+            return {"status": "0x1"}
+        raise AssertionError(f"unexpected {method}")
+
+    ctx = ToolContext(run_id="bad-rcpt", rpc=FakeRpc(bad_receipt_rpc), account=ACCOUNT, policy=_caps_policy())
+    rep = run_dag(
+        nodes,
+        D,
+        ctx,
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda i, sr: {"status": "success", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep.cancelled is True and rep.cancel_reason == "wrong_to"
+    assert rep.status == {"n1": "failed", "n2": "stray"}
+
+
+def test_executor_document_origin_recipient_flagged_untrusted_in_summary():
+    nodes = parse_dag(y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}'))
+    doc_dict = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"doc"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    seen = []
+    ctx = ToolContext(run_id="doc-recip", policy=_caps_policy())
+    rep = run_dag(
+        nodes,
+        doc_dict,
+        ctx,
+        make_tools(Decimal(100)),
+        approve=lambda n, summary, r: seen.append(summary) or True,
+        submit=lambda i, r: {"status": "success"},
+    )
+    assert rep.status == {"n1": "ok"}
+    recip_line = next(line for line in seen[0]["lines"] if line.startswith("Recipient:"))
+    assert BOB in recip_line and "from a document" in recip_line and "[UNTRUSTED]" in recip_line
+    assert rep.summaries["n1"] == seen[0]
+
+
+def test_executor_attaches_summary_copy_to_sign_request_f1(monkeypatch):
+    nodes = parse_dag(y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}'))
+    doc_dict = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"doc"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tools = make_tools(Decimal(100))
+    orig_send = tools.get("send")
+    raw_requests: list[SignRequest] = []
+    orig_run = orig_send.run
+
+    def capture_raw(args, ctx):
+        res = orig_run(args, ctx)
+        raw_requests.append(res.sign_request)
+        return res
+
+    monkeypatch.setattr(orig_send, "run", capture_raw)
+
+    verified_reqs: list[SignRequest] = []
+    monkeypatch.setattr(
+        "access_layer.dag.executor.verify_mined",
+        lambda rpc, tx_hash, sr, account: verified_reqs.append(sr),
+    )
+
+    approved_reqs: list[SignRequest] = []
+    submitted_reqs: list[SignRequest] = []
+
+    def approve(node, summary, sr):
+        approved_reqs.append(sr)
+        return True
+
+    def submit(nid, sr):
+        submitted_reqs.append(sr)
+        return {"status": "success", "hash": "0x" + "11" * 32}
+
+    ctx = ToolContext(run_id="f1-copy", rpc=FakeRpc(lambda m, p: {}), account=ACCOUNT, policy=_caps_policy())
+    rep = run_dag(nodes, doc_dict, ctx, tools, approve=approve, submit=submit, verify_receipt=True)
+
+    assert rep.status == {"n1": "ok"}
+    assert len(approved_reqs) == 1 and len(submitted_reqs) == 1 and len(verified_reqs) == 1
+    assert approved_reqs[0] is submitted_reqs[0] is verified_reqs[0]
+    assert approved_reqs[0] is not raw_requests[0]
+    assert "summary" not in raw_requests[0].display
+
+    attached = submitted_reqs[0].display["summary"]
+    assert attached == {**rep.summaries["n1"], "auto_approved": False}
+    assert any("[UNTRUSTED]" in line for line in attached["lines"])
+    assert submitted_reqs[0].display["recipient"] == BOB
+    assert submitted_reqs[0].display["amount"] == "2"
+    assert submitted_reqs[0].display["token"] == "USDC"
+
+    # Auto-approved send attaches auto_approved=True on the submitted SignRequest copy
+    auto_policy = _caps_policy(auto_approve_limit={"USDC": Decimal(10)})
+    auto_dict = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    auto_submitted: list[SignRequest] = []
+    auto_approved_cb = []
+    rep_auto = run_dag(
+        nodes,
+        auto_dict,
+        ToolContext(run_id="f1-auto", policy=auto_policy),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: auto_approved_cb.append(n.id) or True,
+        submit=lambda nid, sr: auto_submitted.append(sr) or {"status": "success"},
+    )
+    assert rep_auto.auto_approved == ["n1"] and auto_approved_cb == []
+    assert auto_submitted[0].display["summary"] == {**rep_auto.summaries["n1"], "auto_approved": True}
+
+
+def test_disabled_tools_not_skippable_in_run_dag_and_preflight_f13():
+    # run_dag(check=False) still enforces ctx.policy.enabled_tools for tool and math/cond nodes
+    send_nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}')
+    )
+    ctx_no_send = ToolContext(run_id="f13-send", policy=_caps_policy(enabled_tools={"get_bal"}))
+    rep_send = run_dag(
+        send_nodes,
+        D,
+        ctx_no_send,
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda i, r: {"status": "success"},
+        check=False,
+    )
+    assert rep_send.cancelled is True and rep_send.cancel_reason == "tool_disabled"
+    assert rep_send.status == {"n1": "failed"}
+
+    # math/cond node disabled in run_dag(check=False)
+    rep_cond = run_dag(
+        parse_dag(EX1),
+        D,
+        ToolContext(
+            run_id="f13-cond",
+            address_book={"alice": ALICE, "bob": BOB},
+            policy=_caps_policy(enabled_tools={"get_bal", "check_registry", "send"}),
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda i, r: {"status": "success"},
+        check=False,
+    )
+    assert rep_cond.cancelled is True and rep_cond.cancel_reason == "tool_disabled"
+    assert rep_cond.status["n4"] == "failed"
+
+    # Direct preflight enforces enabled_tools for check_registry
+    reg_and_send = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<output_1>, <amount_2>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    ctx_no_reg = ToolContext(
+        run_id="f13-pre",
+        address_book={"alice": ALICE},
+        policy=_caps_policy(enabled_tools={"send"}),
+    )
+    with pytest.raises(ModuleError) as exc_pre:
+        preflight(reg_and_send, D, ctx_no_reg, make_tools(Decimal(100)))
+    assert exc_pre.value.module == "dag.preflight" and exc_pre.value.code == "tool_disabled"
+
+    with pytest.raises(ModuleError) as exc_run_pre:
+        run_dag(
+            reg_and_send,
+            D,
+            ctx_no_reg,
+            make_tools(Decimal(100)),
+            approve=lambda n, s, r: True,
+            submit=lambda i, r: {"status": "success"},
+            check=False,
+        )
+    assert exc_run_pre.value.module == "dag.preflight" and exc_run_pre.value.code == "tool_disabled"
+
+    # preflight only runs check_registry, so disabling non-preflight tools still allows preflight
+    ctx_only_reg = ToolContext(
+        address_book={"alice": ALICE},
+        policy=_caps_policy(enabled_tools={"check_registry"}),
+    )
+    out = preflight(reg_and_send, D, ctx_only_reg, make_tools(Decimal(100)))
+    assert out["n1"].value == ALICE
+
+
+def test_executor_no_submit_configured_fails_before_approve():
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}')
+    )
+    approve_called = []
+    rep = run_dag(
+        nodes,
+        D,
+        ToolContext(run_id="no-submit", policy=_caps_policy()),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: approve_called.append(n.id) or True,
+    )
+    assert approve_called == []
+    assert rep.cancelled is True and rep.cancel_reason == "no_submit_configured"
+    assert rep.status == {"n1": "failed"}
+    assert "n1" not in rep.outputs
+    assert rep.auto_approved == []
+
+    # Non-signing DAG still succeeds when submit=None
+    read_nodes = parse_dag(y(B))
+    rep_read = run_dag(read_nodes, D, ToolContext(run_id="no-submit-read", policy=_caps_policy()), make_tools(Decimal(7)))
+    assert rep_read.cancelled is False and rep_read.status == {"n1": "ok"} and rep_read.outputs["n1"] == Decimal(7)
+
+
+def test_executor_request_mismatch_from_policy_cancels_run(monkeypatch):
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: [n1]}',
+        )
+    )
+
+    def raise_mismatch(*args, **kwargs):
+        raise ModuleError("policy.caps", "request_mismatch", "sign request does not match args")
+
+    monkeypatch.setattr("access_layer.dag.executor.spend_of", raise_mismatch)
+    called = []
+    rep = run_dag(
+        nodes,
+        D,
+        ToolContext(run_id="req-mismatch", policy=_caps_policy()),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: called.append("approve") or True,
+        submit=lambda i, r: called.append("submit") or {"status": "success"},
+    )
+    assert called == []
+    assert rep.cancelled is True and rep.cancel_reason == "request_mismatch"
+    assert rep.status == {"n1": "failed", "n2": "stray"}
+
+
+def test_executor_real_request_mismatch_cancels_run():
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    tools = make_tools(Decimal(100))
+    send_tool = tools.get("send")
+    orig_sign_fn = send_tool.sign_fn
+
+    def tampered_send(args, ctx):
+        res = orig_sign_fn(args, ctx)
+        bad_data = SELECTORS["transfer(address,uint256)"] + enc_address(CAROL) + enc_uint(2_000_000)
+        bad_sr = res.sign_request.model_copy(
+            update={"tx": {"to": USDC, "value": "0x0", "data": bad_data}}
+        )
+        return res.model_copy(update={"sign_request": bad_sr})
+
+    send_tool.sign_fn = tampered_send
+    called = []
+    rep = run_dag(
+        nodes,
+        D,
+        ToolContext(run_id="real-req-mismatch", policy=_caps_policy()),
+        tools,
+        approve=lambda n, s, r: called.append("approve") or True,
+        submit=lambda i, r: called.append("submit") or {"status": "success"},
+    )
+    assert called == []
+    assert rep.cancelled is True and rep.cancel_reason == "request_mismatch"
+    assert rep.status == {"n1": "failed", "n2": "stray"}
+    assert any(e["module"] == "policy.caps" and e["code"] == "request_mismatch" for e in rep.errors)
+
+
+def test_executor_bad_allowance_meta_cancels_run():
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: []}')
+    )
+    tools = make_tools(Decimal(100), swap_needs_allowance=True)
+    swap_tool = tools.get("swap")
+    orig_sign_fn = swap_tool.sign_fn
+
+    def incomplete_meta_swap(args, ctx):
+        res = orig_sign_fn(args, ctx)
+        return res.model_copy(update={"meta": {"needs_allowance": {"token": "USDC"}}})
+
+    swap_tool.sign_fn = incomplete_meta_swap
+    called = []
+    rep = run_dag(
+        nodes,
+        D,
+        ToolContext(run_id="bad-allow-meta", account=ACCOUNT, rpc=FakeRpc(lambda m, p: "0x"), policy=_caps_policy()),
+        tools,
+        approve=lambda n, s, r: called.append("approve") or True,
+        submit=lambda i, r: called.append("submit") or {"status": "success"},
+    )
+    assert called == []
+    assert rep.cancelled is True and rep.cancel_reason == "bad_allowance_meta"
+    assert rep.status == {"n1": "failed"}
+    assert any(e["module"] == "policy.allowance" and e["code"] == "bad_allowance_meta" for e in rep.errors)
+
+
+def test_executor_submit_rejected_cancels_as_denied_without_commits(monkeypatch):
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: []}',
+        )
+    )
+    policy = PolicyConfig(
+        caps={"USDC": TokenCap(per_request=Decimal(2), per_recipient=Decimal(2))},
+        auto_approve_limit={"USDC": Decimal(2)},
+    )
+    approver = AutoApprover(policy)
+    auto_dict = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<amount_3>", value=Decimal(1), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+
+    cap_commits = []
+    orig_cap_commit = CapLedger.commit
+
+    def spy_cap_commit(self, token_symbol, amount, recipient):
+        cap_commits.append((token_symbol, amount, recipient))
+        return orig_cap_commit(self, token_symbol, amount, recipient)
+
+    monkeypatch.setattr(CapLedger, "commit", spy_cap_commit)
+
+    submitted_1 = []
+    rep1 = run_dag(
+        nodes,
+        auto_dict,
+        ToolContext(run_id="rej-1", policy=policy, config={"auto_approver": approver}),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: submitted_1.append(nid) or {"status": "rejected", "error": "user denied"},
+    )
+    assert submitted_1 == ["n1"]
+    assert rep1.status == {"n1": "denied", "n2": "stray"}
+    assert rep1.cancelled is True and rep1.cancel_reason == "denied"
+    assert any(e["module"] == "dag.executor" and e["code"] == "denied" for e in rep1.errors)
+    assert cap_commits == []
+
+    # AutoApprover session total was not committed for the rejected step, so a second 2 USDC send still auto-approves.
+    single = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}')
+    )
+    approve_cb = []
+    rep2 = run_dag(
+        single,
+        auto_dict,
+        ToolContext(run_id="rej-2", policy=policy, config={"auto_approver": approver}),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: approve_cb.append(n.id) or True,
+        submit=lambda nid, sr: {"status": "success"},
+    )
+    assert approve_cb == []
+    assert rep2.status == {"n1": "ok"} and rep2.auto_approved == ["n1"]
+    assert len(cap_commits) == 1
+
+
+def test_executor_submit_rejected_on_auto_inserted_approve_cancels_as_denied():
+    nodes = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: []}'))
+
+    def rpc_low_allowance(method, params):
+        if method == "eth_call" and params[0]["data"].startswith("0xdd62ed3e"):
+            return "0x" + format(0, "064x")
+        raise AssertionError(f"unexpected {method}")
+
+    submitted = []
+    ctx = ToolContext(
+        run_id="rej-approve",
+        rpc=FakeRpc(rpc_low_allowance),
+        account=ACCOUNT,
+        policy=_caps_policy(),
+    )
+    rep = run_dag(
+        nodes,
+        D,
+        ctx,
+        make_tools(Decimal(100), swap_needs_allowance=True),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: submitted.append(nid) or {"status": "rejected", "error": "user denied"},
+        verify_receipt=False,
+    )
+    assert submitted == ["n1.approve"]
+    assert rep.status == {"n1.approve": "denied", "n1": "denied"}
+    assert rep.cancelled is True and rep.cancel_reason == "denied"
+    assert any(e["module"] == "dag.executor" and e["code"] == "denied" for e in rep.errors)
+
+
+@pytest.mark.parametrize("bad_status", ["reverted", "error"])
+def test_executor_submit_reverted_and_error_stay_tx_failed(bad_status, monkeypatch):
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    auto_dict = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<amount_3>", value=Decimal(1), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    submitted = []
+    rep = run_dag(
+        nodes,
+        auto_dict,
+        ToolContext(run_id=f"fail-{bad_status}", policy=policy),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: submitted.append(nid) or {"status": bad_status, "error": bad_status},
+    )
+    assert submitted == ["n1"]
+    assert rep.status == {"n1": "failed", "n2": "stray"}
+    assert rep.cancelled is True and rep.cancel_reason == "tx_failed"
+    assert any(e["module"] == "dag.executor" and e["code"] == "tx_failed" for e in rep.errors)
+    assert cap_commits == [] and aa_commits == []

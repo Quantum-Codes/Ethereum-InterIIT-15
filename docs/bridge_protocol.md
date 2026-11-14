@@ -1,0 +1,58 @@
+# Bridge protocol (v=1)
+
+Python never holds keys or signs. The bridge (`access_layer.bridge.BridgeServer`,
+`access_layer.bridge.BridgeSubmitter`, and `access_layer.bridge.BridgeSession`) forwards unsigned
+`SignRequest`s, questions, and run status updates to a local browser page (`web/`), which accepts user
+prompts and asks the user's extension wallet to sign.
+
+## Transport and security
+- WebSocket server bound to `127.0.0.1` only (any other host raises `ModuleError(module="bridge", code="non_loopback_host")`).
+- URL: `ws://127.0.0.1:8765/?token=<token>`; token is `secrets.token_urlsafe(32)` per session, printed by `python -m access_layer.bridge` or `python -m access_layer.app` as `http://127.0.0.1:5173/#token=...&port=8765`.
+- Handshake checks token (`hmac.compare_digest`) and `Origin` header against the allowlist (`http://127.0.0.1:5173`, `http://localhost:5173`). Any failure, or a second page while one is connected, gets the same `HTTP 403 Forbidden`.
+- Max message 64 KiB (`64 * 1024` UTF-8 bytes). Malformed, wrong-version, unknown-type, unknown-id, invalid-answer, inactive-stop, or bad-status messages are dropped and logged.
+
+## Messages (JSON, all carry `"v": 1`)
+page -> server, after connecting (and again whenever wallet account or `chainId` changes):
+```json
+{"v":1,"type":"hello","address":"0x..","chainId":31337,"wallet":"MetaMask"}
+```
+`hello` must carry a valid `0x` + 40 hex character `address` and a positive integer `chainId`; otherwise it is dropped and the page is not considered connected. A `hello` with a different `address` (case-insensitive) or `chainId` while a run is active cancels the active run (`wallet_changed`).
+
+page -> server, user prompt, question answer, and run cancellation:
+```json
+{"v":1,"type":"prompt","id":"p-1","text":"send 0.1 ETH to Alice"}
+{"v":1,"type":"answer","id":"run-1:q1","value":"yes"}
+{"v":1,"type":"stop","id":"run-1"}
+```
+- `prompt` is accepted only when a wallet `hello` is current and no run is active; otherwise the server replies with `status` phase `"error"` (`"not_connected"` or `"busy"`).
+- `answer` is accepted only when `id` matches the currently pending question and `value` is strictly one of its offered `options`; otherwise (unknown id, already answered, or invalid option) it is dropped.
+- `stop` cancels the active question/request for `id` (sending `cancel` on the wire) and terminates the active run; `stop` for an unknown or inactive run id is dropped.
+
+server -> page (`id` is `"<run_id>:<node_id>"` for requests and `"<run_id>:q<n>"` for questions):
+```json
+{"v":1,"type":"status","run":"run-1","phase":"tagging|planning|checking|running|done|error","detail":{...}}
+{"v":1,"type":"question","id":"run-1:q1","text":"...","options":["yes","no"]}
+{"v":1,"type":"request","id":"run-1:n6","kind":"transaction","chain_id":31337,"summary":"...","display":{"summary":{"title":"...","lines":["..."],"sources":{},"authorises":"...","auto_approved":false}},"tx":{"to":"0x..","value":"0x..","data":"0x"}}
+{"v":1,"type":"request","id":"run-1:n7","kind":"typed_data","chain_id":31337,"summary":"...","display":{},"typed_data":{"domain":{},"types":{},"primaryType":"...","message":{}}}
+{"v":1,"type":"cancel","id":"run-1:n6"}
+```
+- `status` `detail`: `{"nodes": [{"id", "type", "call", "parents"}, ...]}` when planning completes; `{"id", "status", "output"|"error"}` for node progress during `running`; `{"run_id", "rows": [...]}` for `done`; `{"module", "code", "message"}` for `error` (`run` is `""` if a prompt was rejected before a run started).
+
+page -> server (signing result):
+```json
+{"v":1,"type":"result","id":"run-1:n6","status":"success|reverted|rejected|error","hash":"0x..","receipt":{"status":"success","blockNumber":"1","gasUsed":"21000","to":"0x..","from":"0x.."},"signature":"0x..","error":"..."}
+```
+Keepalive: server may send `{"v":1,"type":"ping"}`; page answers `{"v":1,"type":"pong"}` (optional; WebSocket-level pings are also used).
+
+## Semantics
+- Every request takes `(sign_request, node_id, run_id, timeout)`; both `run_id` and `node_id` must be non-empty strings (`bad_run_id` / `bad_node_id`). On the wire, `id` is `"<run_id>:<node_id>"`.
+- Idempotency is keyed by `(run_id, node_id)` and bound to the full `SignRequest`: repeating a completed `(run_id, node_id)` with an identical `SignRequest` returns the stored `BridgeResult` without re-sending; repeating it with a different `SignRequest` raises `ModuleError(module="bridge", code="request_changed")`.
+- Only final statuses (`success`, `reverted`, `rejected`) are cached in `_results`; results with `status="error"` are not cached so transient errors can be retried.
+- Stored results are bounded to at most the 20 most recent runs (LRU eviction). `forget_run(run_id)` is thread-safe (dispatched through the server's event loop when running), drops stored results and timed-out entries for that run, and cancels any active pending request or question for that run (`cancel` to page, `run_forgotten` to caller).
+- Questions and requests are serialised with each other via `_request_lock`: at most one `request` or `question` is active on screen at a time; concurrent calls wait for the active one to finish.
+- Timeout and `cancel`:
+  - When `BridgeServer.request()` times out after sending a request, it clears `_pending`, records the timed-out `(run_id, node_id, SignRequest)`, sends `{"v":1,"type":"cancel","id":"<run_id>:<node_id>"}` to the page, and raises `ModuleError("bridge", "timeout")` (`BridgeSubmitter.submit()` / `BridgeSession.submit()` returns `{"status": "error", "hash": None, "receipt": {}, "signature": None, "error": "timeout"}`). On receiving `cancel`, if the page has not yet handed the request to the wallet, it closes the prompt, clears `busy`, and sends nothing further for that `id`. If the page already handed the request to the wallet, it still sends the final `result` when ready, and the server keeps non-`error` late results in `_results` so a retry returns them without sending a second transaction.
+  - When `BridgeServer.question()` times out after sending a question, it clears `_pending_questions`, sends `{"v":1,"type":"cancel","id":"<run_id>:q<n>"}` to the page, and raises `ModuleError("bridge", "timeout")` (`BridgeSession.ask_question()` returns `None`, treated as no answer). On receiving `cancel`, the page closes the question prompt.
+- `BridgeSubmitter(server, run_id, timeout=300)` runs `BridgeServer` in a daemon thread for the synchronous DAG executor (`start()`, `wait_connected(timeout) -> address`, `submit(node_id, sign_request) -> dict`, `stop()`, and `chain_id` property). `BridgeSession(server, timeout=300)` provides the multi-run synchronous interface for `access_layer.app` (`next_prompt()`, `begin_run()`, `end_run()`, `cancel_reason()`, `send_status()`, `ask_question()`, `submit()`, `forget_run()`). Both return an error dict without sending on `submit` if `chain_id` is `None` or differs from `sign_request.chain_id`.
+- The page (`web/index.html`, `web/src/main.ts`) enforces CSP `connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:* http://localhost:*`, renders a prompt box + Run/Stop controls, a view-only run panel (phase, planned DAG, live node status, final table), a button-only question card, and `display.summary` (`title`, `lines` with `[UNTRUSTED]` visually marked, `authorises`, `sources`, `auto_approved`) or a `"No summary supplied"` warning above the raw request (`textContent` only, never `innerHTML`, nothing typed stored in `localStorage` or the URL), requires an Approve/Deny click unless `display.summary.auto_approved === true` (strictly boolean `true`, in which case it displays the `"Auto-approved by session policy"` badge, hides the Approve/Deny buttons, keeps the summary visible while the wallet prompt is open, and hands the request straight to the wallet while `cancel` still works before hand-off), watches wallet account/chain changes to send updated `hello` messages, checks `getChainId(config) === msg.chain_id`, and maps wallet rejections to `rejected`.
+- `BridgeResult`: `id, status, hash, receipt, signature, error, account`. `BridgePrompt`: `id, text, account, chain_id`.

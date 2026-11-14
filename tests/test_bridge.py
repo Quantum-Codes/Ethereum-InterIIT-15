@@ -1,0 +1,930 @@
+import asyncio
+import json
+from pathlib import Path
+import re
+import threading
+
+import pytest
+import pytest_asyncio
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
+from access_layer.bridge import BridgeServer, BridgeSession, BridgeSubmitter
+from access_layer.core.contracts import SignRequest
+from access_layer.core.errors import ModuleError
+
+ORIGIN = "http://127.0.0.1:5173"
+ADDR = "0x" + "ab" * 20
+TX = SignRequest(
+    kind="transaction",
+    chain_id=31337,
+    summary="send 1 ETH",
+    tx={"to": "0x" + "11" * 20, "value": "0xde0b6b3a7640000", "data": "0x"},
+)
+TYPED_DATA = SignRequest(
+    kind="typed_data",
+    chain_id=31337,
+    summary="permit 10 USDC",
+    typed_data={
+        "domain": {"name": "USDC", "chainId": 31337},
+        "types": {"Permit": [{"name": "value", "type": "uint256"}]},
+        "primaryType": "Permit",
+        "message": {"value": "10000000"},
+    },
+)
+
+
+@pytest_asyncio.fixture
+async def server():
+    s = BridgeServer(port=0, token="t" * 43)
+    await s.start()
+    yield s
+    await s.stop()
+
+
+def url(s: BridgeServer, token: str | None = None) -> str:
+    return f"ws://127.0.0.1:{s.port}/?token={token or s.token}"
+
+
+async def page(s: BridgeServer, token: str | None = None, origin: str = ORIGIN, chain_id: int = 31337):
+    ws = await connect(url(s, token), origin=origin)
+    await ws.send(json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": chain_id, "wallet": "Fake"}))
+    await s.wait_connected(2)
+    return ws
+
+
+def _start_fake_page(port: int, token: str, chain_id: int, on_ws):
+    errors: list[BaseException] = []
+
+    def runner() -> None:
+        async def main() -> None:
+            async with connect(f"ws://127.0.0.1:{port}/?token={token}", origin=ORIGIN) as ws:
+                await ws.send(
+                    json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": chain_id, "wallet": "Fake"})
+                )
+                await on_ws(ws)
+
+        try:
+            asyncio.run(main())
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    thread = threading.Thread(target=runner, daemon=True)
+    thread.start()
+    return thread, errors
+
+
+@pytest.mark.asyncio
+async def test_roundtrip(server):
+    ws = await page(server)
+    task = asyncio.create_task(server.request(TX, "n6", "run-1", timeout=5))
+    msg = json.loads(await ws.recv())
+    assert msg["type"] == "request" and msg["id"] == "run-1:n6" and msg["tx"]["to"] == TX.tx["to"]
+    await ws.send(
+        json.dumps(
+            {
+                "v": 1,
+                "type": "result",
+                "id": "run-1:n6",
+                "status": "success",
+                "hash": "0x" + "cd" * 32,
+                "receipt": {"status": "success", "blockNumber": 1},
+            }
+        )
+    )
+    res = await task
+    assert res.status == "success" and res.hash == "0x" + "cd" * 32 and res.account == ADDR
+    assert res.id == "run-1:n6"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_typed_data_roundtrip(server):
+    ws = await page(server)
+    task = asyncio.create_task(server.request(TYPED_DATA, "n7", "run-1", timeout=5))
+    msg = json.loads(await ws.recv())
+    assert msg["id"] == "run-1:n7" and msg["kind"] == "typed_data"
+    assert msg["typed_data"]["primaryType"] == "Permit"
+    await ws.send(
+        json.dumps({"v": 1, "type": "result", "id": "run-1:n7", "status": "success", "signature": "0x" + "aa" * 65})
+    )
+    res = await task
+    assert res.status == "success" and res.signature == "0x" + "aa" * 65
+    await ws.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token,origin", [("wrong", ORIGIN), (None, "http://evil.example")])
+async def test_rejected(server, token, origin):
+    with pytest.raises(InvalidStatus) as e:
+        await connect(url(server, token), origin=origin)
+    assert e.value.response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_second_page_rejected(server):
+    ws = await page(server)
+    with pytest.raises(InvalidStatus) as e:
+        await connect(url(server), origin=ORIGIN)
+    assert e.value.response.status_code == 403
+    await ws.close()
+
+
+def test_non_loopback_refused():
+    with pytest.raises(ModuleError) as e:
+        BridgeServer(host="0.0.0.0")
+    assert e.value.module == "bridge" and e.value.code == "non_loopback_host"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_run", ["", "   ", None, 123])
+async def test_bad_run_id_rejected(server, bad_run):
+    with pytest.raises(ModuleError) as e:
+        await server.request(TX, "n1", bad_run)  # type: ignore[arg-type]
+    assert e.value.module == "bridge" and e.value.code == "bad_run_id"
+
+
+def test_bad_run_id_in_forget_and_adapter():
+    s = BridgeServer(port=0, token="t" * 43)
+    with pytest.raises(ModuleError) as e1:
+        s.forget_run("")
+    assert e1.value.module == "bridge" and e1.value.code == "bad_run_id"
+    with pytest.raises(ModuleError) as e2:
+        BridgeSubmitter(s, run_id="   ")
+    assert e2.value.module == "bridge" and e2.value.code == "bad_run_id"
+
+
+@pytest.mark.asyncio
+async def test_bad_request_rejected(server):
+    bad_tx = SignRequest(kind="transaction", chain_id=31337, summary="missing tx")
+    with pytest.raises(ModuleError) as e:
+        await server.request(bad_tx, "n1", "run-1")
+    assert e.value.module == "bridge" and e.value.code == "bad_request"
+
+
+@pytest.mark.asyncio
+async def test_run_id_keying(server):
+    ws = await page(server)
+
+    t1 = asyncio.create_task(server.request(TX, "n6", "run-1", timeout=5))
+    m1 = json.loads(await ws.recv())
+    assert m1["id"] == "run-1:n6"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n6", "status": "success", "hash": "0x" + "11" * 32}))
+    r1 = await t1
+
+    t2 = asyncio.create_task(server.request(TX, "n6", "run-2", timeout=5))
+    m2 = json.loads(await ws.recv())
+    assert m2["id"] == "run-2:n6"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-2:n6", "status": "reverted", "hash": "0x" + "22" * 32}))
+    r2 = await t2
+
+    assert r1.status == "success" and r1.hash == "0x" + "11" * 32
+    assert r2.status == "reverted" and r2.hash == "0x" + "22" * 32
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_idempotent_replay(server):
+    ws = await page(server)
+    task = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=5))
+    await ws.recv()
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "rejected"}))
+    first = await task
+    again = await server.request(TX.model_copy(deep=True), "n1", "run-1", timeout=1)
+    assert again == first and again.status == "rejected"
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.2)
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_changed_request_raises(server):
+    ws = await page(server)
+    mutable_tx = TX.model_copy(deep=True)
+    task = asyncio.create_task(server.request(mutable_tx, "n1", "run-1", timeout=5))
+    await ws.recv()
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "success"}))
+    await task
+
+    other_summary = TX.model_copy(update={"summary": "send 2 ETH"})
+    with pytest.raises(ModuleError) as e1:
+        await server.request(other_summary, "n1", "run-1", timeout=1)
+    assert e1.value.module == "bridge" and e1.value.code == "request_changed"
+
+    # Mutating the caller's original dict after completion must also be caught.
+    mutable_tx.tx["value"] = "0x1"
+    with pytest.raises(ModuleError) as e2:
+        await server.request(mutable_tx, "n1", "run-1", timeout=1)
+    assert e2.value.module == "bridge" and e2.value.code == "request_changed"
+
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.2)
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_forget_run(server):
+    ws = await page(server)
+    for rid in ("run-1", "run-2"):
+        task = asyncio.create_task(server.request(TX, "n1", rid, timeout=5))
+        await ws.recv()
+        await ws.send(json.dumps({"v": 1, "type": "result", "id": f"{rid}:n1", "status": "success"}))
+        await task
+
+    server.forget_run("nonexistent")
+    server.forget_run("run-1")
+
+    # run-2 remains cached
+    cached = await server.request(TX, "n1", "run-2", timeout=1)
+    assert cached.status == "success"
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.15)
+
+    # run-1 was forgotten, so it goes to the page again
+    new_tx = TX.model_copy(update={"summary": "new send"})
+    task2 = asyncio.create_task(server.request(new_tx, "n1", "run-1", timeout=5))
+    msg = json.loads(await ws.recv())
+    assert msg["id"] == "run-1:n1" and msg["summary"] == "new send"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "rejected"}))
+    res = await task2
+    assert res.status == "rejected"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_stored_runs_bounded_to_20(server):
+    ws = await page(server)
+    for i in range(21):
+        rid = f"run-{i}"
+        task = asyncio.create_task(server.request(TX, "n1", rid, timeout=5))
+        msg = json.loads(await ws.recv())
+        assert msg["id"] == f"{rid}:n1"
+        await ws.send(json.dumps({"v": 1, "type": "result", "id": f"{rid}:n1", "status": "success", "hash": f"0x{i:064x}"}))
+        await task
+
+    # Most recent 20 runs (run-1 .. run-20) are still cached.
+    for i in range(1, 21):
+        res = await server.request(TX, "n1", f"run-{i}", timeout=1)
+        assert res.hash == f"0x{i:064x}"
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.15)
+
+    # Oldest run (run-0) was evicted and must re-send to the page.
+    task0 = asyncio.create_task(server.request(TX, "n1", "run-0", timeout=5))
+    m0 = json.loads(await ws.recv())
+    assert m0["id"] == "run-0:n1"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-0:n1", "status": "success"}))
+    await task0
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_requests_serialised(server):
+    ws = await page(server)
+    t1 = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=5))
+    t2 = asyncio.create_task(server.request(TX, "n2", "run-1", timeout=5))
+
+    m1 = json.loads(await ws.recv())
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.2)
+
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": m1["id"], "status": "success", "hash": "0x" + "11" * 32}))
+    m2 = json.loads(await ws.recv())
+    assert {m1["id"], m2["id"]} == {"run-1:n1", "run-1:n2"}
+
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": m2["id"], "status": "success", "hash": "0x" + "22" * 32}))
+    r1, r2 = await asyncio.gather(t1, t2)
+    assert r1.status == "success" and r2.status == "success"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_malformed_ignored(server):
+    ws = await page(server)
+    task = asyncio.create_task(server.request(TX, "n2", "run-1", timeout=5))
+    await ws.recv()
+    for bad in [
+        "not json",
+        "[]",
+        json.dumps({"v": 2, "type": "result"}),
+        json.dumps({"v": 1, "type": "result", "id": "zzz", "status": "success"}),
+        json.dumps({"v": 1, "type": "result", "id": "run-1:n2", "status": "weird"}),
+    ]:
+        await ws.send(bad)
+    await ws.send(
+        json.dumps({"v": 1, "type": "result", "id": "run-1:n2", "status": "error", "error": "chain mismatch"})
+    )
+    res = await task
+    assert res.status == "error" and res.error == "chain mismatch"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_timeout_clears_pending(server):
+    ws = await page(server)
+    with pytest.raises(ModuleError) as e:
+        await server.request(TX, "n1", "run-1", timeout=0.1)
+    assert e.value.module == "bridge" and e.value.code == "timeout"
+    assert server._pending == {}
+    req_msg = json.loads(await ws.recv())
+    cancel_msg = json.loads(await ws.recv())
+    assert req_msg["type"] == "request" and req_msg["id"] == "run-1:n1"
+    assert cancel_msg == {"v": 1, "type": "cancel", "id": "run-1:n1"}
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_timeout_late_result_kept_and_returned_on_retry(server):
+    ws = await page(server)
+    with pytest.raises(ModuleError) as e:
+        await server.request(TX, "n1", "run-1", timeout=0.1)
+    assert e.value.code == "timeout"
+    assert json.loads(await ws.recv())["type"] == "request"
+    assert json.loads(await ws.recv()) == {"v": 1, "type": "cancel", "id": "run-1:n1"}
+
+    # Wallet was already executing and returns the late result after timeout.
+    tx_hash = "0x" + "ef" * 32
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "success", "hash": tx_hash}))
+    await asyncio.sleep(0.05)
+
+    # Retrying the exact same request returns the kept late result without re-sending.
+    res = await server.request(TX.model_copy(deep=True), "n1", "run-1", timeout=1)
+    assert res.status == "success" and res.hash == tx_hash
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.15)
+
+    # Different SignRequest for the same (run_id, node_id) raises request_changed.
+    with pytest.raises(ModuleError) as e2:
+        await server.request(TX.model_copy(update={"summary": "different"}), "n1", "run-1", timeout=1)
+    assert e2.value.code == "request_changed"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_timeout_late_error_result_not_cached(server):
+    ws = await page(server)
+    with pytest.raises(ModuleError) as e:
+        await server.request(TX, "n1", "run-1", timeout=0.1)
+    assert e.value.code == "timeout"
+    assert json.loads(await ws.recv())["type"] == "request"
+    assert json.loads(await ws.recv())["type"] == "cancel"
+
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "error", "error": "rpc failed"}))
+    await asyncio.sleep(0.05)
+
+    task = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=2))
+    msg = json.loads(await ws.recv())
+    assert msg["type"] == "request" and msg["id"] == "run-1:n1"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "success", "hash": "0x" + "aa" * 32}))
+    res = await task
+    assert res.status == "success"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_error_result_not_cached_while_final_statuses_cached(server):
+    ws = await page(server)
+    t1 = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=5))
+    await ws.recv()
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "error", "error": "page busy"}))
+    r1 = await t1
+    assert r1.status == "error"
+
+    # Transient error must not be cached: retry reaches page again.
+    t2 = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=5))
+    m2 = json.loads(await ws.recv())
+    assert m2["id"] == "run-1:n1"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "reverted", "hash": "0x" + "12" * 32}))
+    r2 = await t2
+    assert r2.status == "reverted"
+
+    # Final status ("reverted") IS cached.
+    r3 = await server.request(TX, "n1", "run-1", timeout=1)
+    assert r3.status == "reverted" and r3.hash == "0x" + "12" * 32
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.15)
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_forget_run_cancels_active_request(server):
+    ws = await page(server)
+    task = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=5))
+    req_msg = json.loads(await ws.recv())
+    assert req_msg["id"] == "run-1:n1"
+
+    server.forget_run("run-1")
+    cancel_msg = json.loads(await ws.recv())
+    assert cancel_msg == {"v": 1, "type": "cancel", "id": "run-1:n1"}
+
+    with pytest.raises(ModuleError) as e:
+        await task
+    assert e.value.module == "bridge" and e.value.code == "run_forgotten"
+
+    # Late result for forgotten run is dropped and does not repopulate cache.
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "success"}))
+    await asyncio.sleep(0.05)
+
+    task2 = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=5))
+    assert json.loads(await ws.recv())["id"] == "run-1:n1"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "success"}))
+    assert (await task2).status == "success"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_hello_validation_and_reconnect_update(server):
+    ws = await connect(url(server), origin=ORIGIN)
+    bad_hellos = [
+        {"v": 1, "type": "hello", "address": "0x" + "zz" * 20, "chainId": 31337},
+        {"v": 1, "type": "hello", "address": ADDR},
+        {"v": 1, "type": "hello", "address": ADDR, "chainId": "31337"},
+        {"v": 1, "type": "hello", "address": ADDR, "chainId": 0},
+        {"v": 1, "type": "hello", "address": ADDR, "chainId": -1},
+        {"v": 1, "type": "hello", "address": ADDR, "chainId": True},
+    ]
+    for msg in bad_hellos:
+        await ws.send(json.dumps(msg))
+    with pytest.raises(ModuleError) as e:
+        await server.wait_connected(0.15)
+    assert e.value.code == "not_connected"
+    assert server.account is None and server.chain_id is None
+
+    await ws.send(json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": 31337, "wallet": "MetaMask"}))
+    await server.wait_connected(2)
+    assert server.account == ADDR and server.chain_id == 31337 and server.wallet == "MetaMask"
+
+    # Account / chain change on the same socket updates server state.
+    addr2 = "0x" + "cd" * 20
+    await ws.send(json.dumps({"v": 1, "type": "hello", "address": addr2, "chainId": 1, "wallet": "MetaMask"}))
+    await asyncio.sleep(0.05)
+    assert server.account == addr2 and server.chain_id == 1
+    await ws.close()
+
+
+def test_adapter_roundtrip():
+    srv = BridgeServer(port=0, token="t" * 43)
+    sub = BridgeSubmitter(srv, run_id="run-a", timeout=5)
+    sub.start()
+    sub.start()  # idempotent
+
+    async def on_ws(ws) -> None:
+        msg = json.loads(await ws.recv())
+        assert msg["id"] == "run-a:n6"
+        await ws.send(
+            json.dumps(
+                {
+                    "v": 1,
+                    "type": "result",
+                    "id": "run-a:n6",
+                    "status": "success",
+                    "hash": "0x" + "cd" * 32,
+                    "receipt": {"status": "success", "blockNumber": "1"},
+                }
+            )
+        )
+
+    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    try:
+        acct = sub.wait_connected(2)
+        assert acct == ADDR
+        assert sub.chain_id == 31337
+        res = sub.submit("n6", TX)
+        assert res["status"] == "success"
+        assert res["hash"] == "0x" + "cd" * 32
+        for key in ("status", "hash", "receipt", "signature", "error"):
+            assert key in res
+        thread.join(timeout=5)
+        assert not errors
+    finally:
+        sub.stop()
+        sub.stop()  # idempotent
+
+
+def test_adapter_timeout():
+    srv = BridgeServer(port=0, token="t" * 43)
+    sub = BridgeSubmitter(srv, run_id="run-t", timeout=0.15)
+    sub.start()
+
+    async def on_ws(ws) -> None:
+        await ws.recv()
+        await asyncio.sleep(0.4)
+
+    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    try:
+        assert sub.wait_connected(2) == ADDR
+        res = sub.submit("n1", TX)
+        assert res["status"] == "error" and res["error"] == "timeout"
+        assert srv._pending == {}
+        thread.join(timeout=5)
+        assert not errors
+    finally:
+        sub.stop()
+
+
+def test_adapter_chain_mismatch():
+    srv = BridgeServer(port=0, token="t" * 43)
+    sub = BridgeSubmitter(srv, run_id="run-c", timeout=1)
+    sub.start()
+    done_submit = threading.Event()
+
+    async def on_ws(ws) -> None:
+        while not done_submit.is_set():
+            await asyncio.sleep(0.05)
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(ws.recv(), 0.15)
+
+    thread, errors = _start_fake_page(srv.port, srv.token, 1, on_ws)
+    try:
+        assert sub.wait_connected(2) == ADDR
+        assert sub.chain_id == 1
+        res = sub.submit("n1", TX)
+        done_submit.set()
+        assert res["status"] == "error" and "chain" in res["error"].lower()
+        thread.join(timeout=5)
+        assert not errors
+    finally:
+        done_submit.set()
+        sub.stop()
+
+
+def test_adapter_unknown_chain_id_fails_closed():
+    srv = BridgeServer(port=0, token="t" * 43)
+    sub = BridgeSubmitter(srv, run_id="run-nc", timeout=1)
+    sub.start()
+    done_submit = threading.Event()
+
+    async def on_ws(ws) -> None:
+        while not done_submit.is_set():
+            await asyncio.sleep(0.05)
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(ws.recv(), 0.15)
+
+    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    try:
+        assert sub.wait_connected(2) == ADDR
+        # Force chain_id to None to verify adapter fails closed rather than bypassing check.
+        srv.chain_id = None
+        res = sub.submit("n1", TX)
+        done_submit.set()
+        assert res["status"] == "error" and "chain" in res["error"].lower()
+        thread.join(timeout=5)
+        assert not errors
+    finally:
+        done_submit.set()
+        sub.stop()
+
+
+def test_adapter_not_started():
+    sub = BridgeSubmitter(BridgeServer(port=0, token="t" * 43), run_id="run-x")
+    with pytest.raises(ModuleError) as e1:
+        sub.wait_connected(1)
+    assert e1.value.module == "bridge" and e1.value.code == "not_started"
+    with pytest.raises(ModuleError) as e2:
+        sub.submit("n1", TX)
+    assert e2.value.module == "bridge" and e2.value.code == "not_started"
+    sub.stop()
+
+
+def test_adapter_forget_run_threadsafe():
+    srv = BridgeServer(port=0, token="t" * 43)
+    sub = BridgeSubmitter(srv, run_id="run-ts", timeout=5)
+    sub.start()
+    seen_ids: list[str] = []
+
+    async def on_ws(ws) -> None:
+        for _ in range(2):
+            msg = json.loads(await ws.recv())
+            seen_ids.append(msg["id"])
+            await ws.send(json.dumps({"v": 1, "type": "result", "id": msg["id"], "status": "success"}))
+
+    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    try:
+        assert sub.wait_connected(2) == ADDR
+        r1 = sub.submit("n1", TX)
+        assert r1["status"] == "success"
+        # Called from caller thread while BridgeSubmitter's event loop runs in its daemon thread.
+        srv.forget_run("run-ts")
+        r2 = sub.submit("n1", TX)
+        assert r2["status"] == "success"
+        assert seen_ids == ["run-ts:n1", "run-ts:n1"]
+        thread.join(timeout=5)
+        assert not errors
+    finally:
+        sub.stop()
+
+
+def test_adapter_forget_run_cancels_inflight_from_caller_thread():
+    srv = BridgeServer(port=0, token="t" * 43)
+    sub = BridgeSubmitter(srv, run_id="run-fc", timeout=5)
+    sub.start()
+    got_request = threading.Event()
+    got_cancel: list[dict] = []
+
+    async def on_ws(ws) -> None:
+        req = json.loads(await ws.recv())
+        assert req["id"] == "run-fc:n1"
+        got_request.set()
+        cancel = json.loads(await ws.recv())
+        got_cancel.append(cancel)
+
+    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    try:
+        assert sub.wait_connected(2) == ADDR
+        submit_exc: list[BaseException] = []
+
+        def call_submit() -> None:
+            try:
+                sub.submit("n1", TX)
+            except BaseException as exc:  # noqa: BLE001
+                submit_exc.append(exc)
+
+        t_sub = threading.Thread(target=call_submit, daemon=True)
+        t_sub.start()
+        assert got_request.wait(2)
+        srv.forget_run("run-fc")
+        t_sub.join(timeout=5)
+        thread.join(timeout=5)
+        assert not errors
+        assert len(submit_exc) == 1
+        assert isinstance(submit_exc[0], ModuleError) and submit_exc[0].code == "run_forgotten"
+        assert got_cancel == [{"v": 1, "type": "cancel", "id": "run-fc:n1"}]
+    finally:
+        sub.stop()
+
+
+_TS_COMMENT_OR_STRING_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"'
+    r"|'(?:\\.|[^'\\])*'"
+    r"|`(?:\\.|[^`\\])*`"
+    r"|/\*[\s\S]*?\*/"
+    r"|//[^\n]*",
+)
+
+_DOM_HTML_SINK_PATTERNS = (
+    re.compile(r"\b(?:innerHTML|outerHTML)\s*\+?=(?!=)"),
+    re.compile(r"\[\s*(['\"])(?:innerHTML|outerHTML)\1\s*\]\s*\+?=(?!=)"),
+    re.compile(r"\binsertAdjacentHTML\s*\("),
+    re.compile(r"\[\s*(['\"])insertAdjacentHTML\1\s*\]\s*\("),
+    re.compile(r"\bdocument\s*\??\.\s*write(?:ln)?\s*\("),
+    re.compile(r"\bdocument\s*\[\s*(['\"])write(?:ln)?\1\s*\]\s*\("),
+)
+
+
+def _strip_ts_comments(source: str) -> str:
+    return _TS_COMMENT_OR_STRING_RE.sub(
+        lambda m: " " if m.group(0).startswith(("//", "/*")) else m.group(0),
+        source,
+    )
+
+
+def _find_dom_html_sinks(source: str) -> list[str]:
+    code = _strip_ts_comments(source)
+    return [m.group(0) for pat in _DOM_HTML_SINK_PATTERNS for m in pat.finditer(code)]
+
+
+def test_dom_html_sink_checker():
+    ignored = (
+        '// never innerHTML = "x"\n'
+        '/* el.outerHTML = "y"; el.insertAdjacentHTML("beforeend", z); document.write(w); */\n'
+        'const wsUrl = "ws://127.0.0.1:8765";\n'
+        'const check = prop === "innerHTML";\n'
+    )
+    assert _find_dom_html_sinks(ignored) == []
+    assert _find_dom_html_sinks("el.innerHTML = v;")
+    assert _find_dom_html_sinks("el.outerHTML += v;")
+    assert _find_dom_html_sinks('el.insertAdjacentHTML("beforeend", v);')
+    assert _find_dom_html_sinks("document.write(v);")
+    assert _find_dom_html_sinks('el["innerHTML"] = v;')
+    assert _find_dom_html_sinks('document["write"](v);')
+
+
+def test_web_page_csp_and_contract():
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    main_ts = (root / "web" / "src" / "main.ts").read_text(encoding="utf-8")
+
+    assert "ws://127.0.0.1:*" in html
+    assert "http://127.0.0.1:*" in html
+    assert "http://localhost:*" in html
+    assert "https://" not in html
+    for elem_id in ("prompt-input", "run-btn", "stop-btn", "run-panel", "run-dag", "run-nodes", "question"):
+        assert f'id="{elem_id}"' in html
+
+    assert _find_dom_html_sinks(main_ts) == []
+    assert "localStorage" not in main_ts
+    assert "sessionStorage" not in main_ts
+    assert "No summary supplied" in main_ts
+    assert "Auto-approved by session policy" in main_ts
+    assert "auto_approved === true" in main_ts
+    assert "!autoApproved" in main_ts
+    assert "!handedToWallet" in main_ts
+    assert "[UNTRUSTED]" in main_ts
+    assert '"cancel"' in main_ts
+    assert '"prompt"' in main_ts
+    assert '"answer"' in main_ts
+    assert '"stop"' in main_ts
+    assert '"status"' in main_ts
+    assert '"question"' in main_ts
+    assert "watchAccount" in main_ts
+    assert "watchChainId" in main_ts
+
+
+@pytest.mark.asyncio
+async def test_prompt_rejected_when_not_connected(server):
+    ws = await connect(url(server), origin=ORIGIN)
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-1", "text": "send 1 ETH to Alice"}))
+    msg = json.loads(await ws.recv())
+    assert msg["v"] == 1 and msg["type"] == "status" and msg["phase"] == "error"
+    assert msg["detail"]["code"] == "not_connected"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_prompt_accepted_and_second_prompt_rejected_busy(server):
+    ws = await page(server)
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-1", "text": "send 1 ETH to Alice"}))
+    p1 = await asyncio.wait_for(server.next_prompt(), 2)
+    assert p1.id == "p-1" and p1.text == "send 1 ETH to Alice"
+    assert p1.account == ADDR and p1.chain_id == 31337
+    server.begin_run("run-1", account=p1.account, chain_id=p1.chain_id)
+
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-2", "text": "send 2 ETH to Bob"}))
+    err_msg = json.loads(await ws.recv())
+    assert err_msg["type"] == "status" and err_msg["phase"] == "error"
+    assert err_msg["detail"]["code"] == "busy"
+
+    server.end_run("run-1")
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-3", "text": "send 3 ETH to Bob"}))
+    p3 = await asyncio.wait_for(server.next_prompt(), 2)
+    assert p3.id == "p-3"
+    server.end_run("run-2")
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_question_answer_roundtrip_and_id_sequence(server):
+    ws = await page(server)
+    t1 = asyncio.create_task(server.question("Proceed?", ["yes", "no"], "run-1", timeout=5))
+    q1 = json.loads(await ws.recv())
+    assert q1 == {"v": 1, "type": "question", "id": "run-1:q1", "text": "Proceed?", "options": ["yes", "no"]}
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-1:q1", "value": "yes"}))
+    assert await t1 == "yes"
+
+    t2 = asyncio.create_task(server.question("Which Alice?", ["Alice", "Alice B"], "run-1", timeout=5))
+    q2 = json.loads(await ws.recv())
+    assert q2["id"] == "run-1:q2" and q2["options"] == ["Alice", "Alice B"]
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-1:q2", "value": "Alice B"}))
+    assert await t2 == "Alice B"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_answer_drop_rules(server):
+    ws = await page(server)
+    task = asyncio.create_task(server.question("Proceed?", ["yes", "no"], "run-1", timeout=5))
+    q = json.loads(await ws.recv())
+    assert q["id"] == "run-1:q1"
+
+    # Unknown id and invalid option must be dropped without resolving the question.
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-1:q99", "value": "yes"}))
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-1:q1", "value": "maybe"}))
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-1:q1", "value": 123}))
+    await asyncio.sleep(0.05)
+    assert not task.done()
+
+    # Valid answer resolves once; duplicate second answer is dropped.
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-1:q1", "value": "no"}))
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-1:q1", "value": "yes"}))
+    assert await task == "no"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_question_timeout_sends_cancel(server):
+    ws = await page(server)
+    with pytest.raises(ModuleError) as exc:
+        await server.question("Proceed?", ["yes", "no"], "run-1", timeout=0.1)
+    assert exc.value.module == "bridge" and exc.value.code == "timeout"
+    q = json.loads(await ws.recv())
+    c = json.loads(await ws.recv())
+    assert q["type"] == "question" and q["id"] == "run-1:q1"
+    assert c == {"v": 1, "type": "cancel", "id": "run-1:q1"}
+    await ws.close()
+
+
+def test_session_ask_question_timeout_returns_none():
+    srv = BridgeServer(port=0, token="t" * 43)
+    sess = BridgeSession(srv, timeout=0.15)
+    sess.start()
+    cancels: list[dict] = []
+
+    async def on_ws(ws) -> None:
+        q = json.loads(await ws.recv())
+        assert q["type"] == "question"
+        cancels.append(json.loads(await ws.recv()))
+
+    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    try:
+        assert sess.wait_connected(2) == ADDR
+        sess.begin_run("run-qt", account=ADDR, chain_id=31337)
+        assert sess.ask_question("run-qt", "Continue?", ["yes", "no"]) is None
+        sess.end_run("run-qt")
+        thread.join(timeout=5)
+        assert not errors
+        assert cancels == [{"v": 1, "type": "cancel", "id": "run-qt:q1"}]
+    finally:
+        sess.stop()
+
+
+@pytest.mark.asyncio
+async def test_question_and_request_serialised(server):
+    ws = await page(server)
+    tq = asyncio.create_task(server.question("Proceed?", ["yes", "no"], "run-1", timeout=5))
+    tr = asyncio.create_task(server.request(TX, "n1", "run-1", timeout=5))
+
+    m1 = json.loads(await ws.recv())
+    assert m1["type"] == "question"
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(ws.recv(), 0.15)
+
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": m1["id"], "value": "yes"}))
+    m2 = json.loads(await ws.recv())
+    assert m2["type"] == "request" and m2["id"] == "run-1:n1"
+
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-1:n1", "status": "success"}))
+    assert await tq == "yes"
+    assert (await tr).status == "success"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_stop_cancels_active_question_and_ignores_unknown(server):
+    ws = await page(server)
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-1", "text": "check"}))
+    await server.next_prompt()
+    server.begin_run("run-stop", account=ADDR, chain_id=31337)
+
+    tq = asyncio.create_task(server.question("Proceed?", ["yes", "no"], "run-stop", timeout=5))
+    q = json.loads(await ws.recv())
+    assert q["id"] == "run-stop:q1"
+
+    # Unknown run id must be dropped.
+    await ws.send(json.dumps({"v": 1, "type": "stop", "id": "run-other"}))
+    await asyncio.sleep(0.05)
+    assert not tq.done()
+
+    # Active run id cancels question and sends cancel on the wire.
+    await ws.send(json.dumps({"v": 1, "type": "stop", "id": "run-stop"}))
+    cancel_msg = json.loads(await ws.recv())
+    assert cancel_msg == {"v": 1, "type": "cancel", "id": "run-stop:q1"}
+    with pytest.raises(ModuleError) as exc:
+        await tq
+    assert exc.value.module == "bridge" and exc.value.code == "run_stopped"
+    assert server.run_cancel_reason("run-stop") == ("stopped", "run stopped by user")
+    server.end_run("run-stop")
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_wallet_change_mid_run_cancels_active_request(server):
+    ws = await page(server)
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-1", "text": "send"}))
+    await server.next_prompt()
+    server.begin_run("run-wc", account=ADDR, chain_id=31337)
+
+    tr = asyncio.create_task(server.request(TX, "n1", "run-wc", timeout=5))
+    req = json.loads(await ws.recv())
+    assert req["id"] == "run-wc:n1"
+
+    # Identical hello does not cancel.
+    await ws.send(json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": 31337, "wallet": "Fake"}))
+    await asyncio.sleep(0.05)
+    assert not tr.done()
+
+    # Chain change cancels active request with wallet_changed.
+    await ws.send(json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": 1, "wallet": "Fake"}))
+    cancel_msg = json.loads(await ws.recv())
+    assert cancel_msg == {"v": 1, "type": "cancel", "id": "run-wc:n1"}
+    with pytest.raises(ModuleError) as exc:
+        await tr
+    assert exc.value.module == "bridge" and exc.value.code == "wallet_changed"
+    assert server.run_cancel_reason("run-wc") is not None
+    server.end_run("run-wc")
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_forget_run_cancels_active_question(server):
+    ws = await page(server)
+    tq = asyncio.create_task(server.question("Proceed?", ["yes", "no"], "run-fq", timeout=5))
+    q = json.loads(await ws.recv())
+    assert q["id"] == "run-fq:q1"
+
+    server.forget_run("run-fq")
+    cancel_msg = json.loads(await ws.recv())
+    assert cancel_msg == {"v": 1, "type": "cancel", "id": "run-fq:q1"}
+    with pytest.raises(ModuleError) as exc:
+        await tq
+    assert exc.value.module == "bridge" and exc.value.code == "run_forgotten"
+    await ws.close()

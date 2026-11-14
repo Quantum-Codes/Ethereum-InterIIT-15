@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Access Layer Code Documentation</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1c1a; --muted:#6b6862; --line:#dedbd3; --card:#ffffff; --code:#f1efe9;
+          --ok:#1f7a4d; --warn:#a15c00; --bad:#b3261e; --accent:#2b5fa8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17171a; --fg:#e9e7e2; --muted:#a09d96; --line:#34343a; --card:#1f1f24; --code:#26262c;
+            --ok:#5fc48f; --warn:#e0a44a; --bad:#f08079; --accent:#8fb6ee; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 80px; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  h2 { font-size: 22px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  p, li { max-width: 78ch; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  .tablewrap { overflow-x: auto; margin: 10px 0 16px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); font-size: 14.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--code); font-weight: 600; }
+  .ok { color: var(--ok); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+  .box { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+  .box.bad { border-left-color: var(--bad); } .box.warn { border-left-color: var(--warn); }
+  nav { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 18px; margin: 18px 0; }
+  nav a { color: var(--accent); text-decoration: none; margin-right: 14px; white-space: nowrap; line-height: 2; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Access layer: code documentation</h1>
+<p class="sub">State of the code on 12 November 2026, 16:21 IST, as written by the first build session. Written from a full read of every source file. Local file only.</p>
+
+<nav>
+  <a href="#status">1 Status</a><a href="#layout">2 Layout</a><a href="#run">3 Running it</a><a href="#core">4 Core</a>
+  <a href="#tools">5 Tools</a><a href="#dag">6 DAG engine</a><a href="#bridge">7 Bridge</a><a href="#page">8 Wallet page</a>
+  <a href="#tests">9 Tests</a><a href="#spec">10 Spec coverage</a><a href="#defects">11 Defects found</a><a href="#missing">12 Not built</a>
+</nav>
+
+<h2 id="status">1. Status in one table</h2>
+<div class="tablewrap"><table>
+<tr><th>Part</th><th>Where</th><th>Lines</th><th>State</th></tr>
+<tr><td>Shared contracts, registry, errors, RPC client, ABI helpers, token list</td><td><code>src/access_layer/core/</code></td><td>284</td><td><span class="ok">Unit-tested</span></td></tr>
+<tr><td>12 tools</td><td><code>src/access_layer/tools/</code></td><td>799</td><td><span class="ok">Unit-tested</span> against a fake RPC</td></tr>
+<tr><td>DAG parser, static checks, scheduler, executor</td><td><code>src/access_layer/dag/</code></td><td>537</td><td><span class="ok">Unit-tested</span></td></tr>
+<tr><td>WebSocket bridge server</td><td><code>src/access_layer/bridge/</code></td><td>228</td><td><span class="ok">Unit-tested</span> with a fake page</td></tr>
+<tr><td>Wallet page (wagmi, EIP-6963)</td><td><code>web/</code></td><td>146 (TypeScript)</td><td><span class="warn">Builds</span> (a <code>dist/</code> exists), never run with a wallet</td></tr>
+<tr><td>Executor connected to the bridge</td><td>none</td><td>0</td><td><span class="bad">Not built</span></td></tr>
+<tr><td>Anything before the DAG (input tagging, injection scan, anonymizer, both model calls, validator, permission check)</td><td><code>reference_experiments/</code> only</td><td>0 integrated</td><td><span class="bad">Not built</span></td></tr>
+</table></div>
+<p>83 tests pass in about one second. No test touches a real chain, a real wallet, a model or the network. Nothing was run on Anvil.</p>
+<p>The eligibility rule holds in the code as written: no file in <code>src/</code> or <code>web/src/</code> contains a private key, a signing call or <code>eval</code>. The only cryptography in Python is keccak-256 for the ENS name hash.</p>
+
+<h2 id="layout">2. Layout</h2>
+<pre><code>src/access_layer/
+  core/
+    errors.py       ModuleError
+    registry.py     Registry (name to implementation)
+    contracts.py    ArgSpec, ToolSpec, SignRequest, ToolResult, ToolContext
+    rpc.py          RpcClient protocol, HttpRpcClient, FakeRpc
+    abi.py          selectors, address and uint encoding, return decoding
+    tokens.py       Token, TokenList, default_token_list
+  tools/
+    base.py         Tool base class and the TOOLS registry
+    get_bal.py  get_exchange_rate.py  check_registry.py  ens_resolve.py
+    math.py  websearch.py  ask_user.py
+    send.py  swap.py  swap_and_send.py  approve.py  permit.py
+  dag/
+    models.py       Node, Arg, ParsedCall, DictEntry
+    parser.py       parse_dag, parse_call
+    static_checks.py  check_dag (nine checks)
+    scheduler.py    Scheduler (modified Kahn)
+    executor.py     run_dag, RunReport
+  bridge/
+    server.py       BridgeServer, BridgeResult
+    __main__.py     python -m access_layer.bridge
+web/                Vite + TypeScript page (index.html, src/main.ts)
+tests/              five test files
+docs/               bridge_protocol.md and this page
+reference_experiments/   the team's zip, extracted, not imported by anything
+requirements.txt  pytest.ini  README.md  .venv/</code></pre>
+
+<h3>Module rules the code follows</h3>
+<ul>
+  <li><b>One contract file.</b> Every type that crosses a module boundary is a pydantic model in <code>core/contracts.py</code> or <code>dag/models.py</code>.</li>
+  <li><b>Lookup by name.</b> Tools are fetched from the <code>TOOLS</code> registry, never imported directly by the DAG engine. Replace one with <code>TOOLS.register("get_bal", replace=True)(MyTool())</code>.</li>
+  <li><b>One error type.</b> Every failure is <code>ModuleError(module, code, message, details)</code>. <code>module</code> names the raiser (<code>tool.swap</code>, <code>dag.static_checks</code>, <code>bridge</code>, <code>core.tokens</code>), so a failure is located without a stack trace.</li>
+  <li><b>No globals in tools.</b> A tool can only reach what is in the <code>ToolContext</code> passed to <code>run</code>, so each tool is tested and benchmarked alone with <code>FakeRpc</code>.</li>
+</ul>
+<p>One exception to "no imports of other modules' internals": the sign tools share helpers. <code>swap.py</code>, <code>approve.py</code> and <code>permit.py</code> import <code>address</code>, <code>base_amount</code>, <code>resolve_token</code>, <code>hex_wei</code> from <code>send.py</code>, and <code>permit.py</code> imports from <code>approve.py</code> and <code>swap.py</code>. Replacing <code>send.py</code> wholesale therefore affects four other tools. Moving those helpers into <code>tools/base.py</code> or <code>core/</code> would remove the coupling.</p>
+
+<h2 id="run">3. Running it</h2>
+<pre><code>uv venv .venv --python 3.13
+uv pip install -p .venv -r requirements.txt
+.venv/Scripts/python.exe -m pytest -q</code></pre>
+<p>Python dependencies: <code>pydantic</code> (v2), <code>pycryptodome</code> (keccak only), <code>websockets</code>, <code>pyyaml</code>, <code>pytest</code>, <code>pytest-asyncio</code>. <code>pytest.ini</code> puts <code>src</code> on the path.</p>
+<pre><code>.venv/Scripts/python.exe -m access_layer.bridge     # prints ws address and the page URL with the session token
+cd web
+npm install
+npm run dev                                          # serves http://127.0.0.1:5173 (strict port)</code></pre>
+<p>Page dependencies: <code>@wagmi/core</code> ^2.16, <code>viem</code> ^2.21, <code>vite</code> ^5.4, <code>typescript</code> ^5.6.</p>
+
+<h2 id="core">4. Core package</h2>
+
+<h3>4.1 <code>errors.py</code></h3>
+<p><code>ModuleError(module, code, message, details=None)</code>. The string form is <code>[module] code: message</code>. <code>to_dict()</code> returns the four fields, which is what the executor stores in its run report.</p>
+
+<h3>4.2 <code>registry.py</code></h3>
+<p><code>Registry(kind)</code> with <code>register(name, replace=False)</code> (a decorator; a duplicate name without <code>replace=True</code> raises <code>duplicate</code>), <code>get(name)</code> (raises <code>unknown</code> and lists the known names), <code>names()</code>, and <code>in</code>.</p>
+
+<h3>4.3 <code>contracts.py</code></h3>
+<div class="tablewrap"><table>
+<tr><th>Type</th><th>Fields</th><th>Purpose</th></tr>
+<tr><td><code>ArgSpec</code></td><td><code>name</code>, <code>accepted</code>, <code>description</code></td><td>One argument position and the kinds it accepts.</td></tr>
+<tr><td><code>ToolSpec</code></td><td><code>name</code>, <code>description</code>, <code>exec_class</code> (<code>read</code>, <code>compute</code>, <code>sign</code>), <code>args</code>, <code>output_trusted</code></td><td>The declaration the static checks read.</td></tr>
+<tr><td><code>SignRequest</code></td><td><code>kind</code> (<code>transaction</code> or <code>typed_data</code>), <code>chain_id</code>, <code>summary</code>, <code>tx</code>, <code>typed_data</code>, <code>display</code></td><td>The unsigned request a sign tool produces. <code>tx</code> is <code>{to, value, data}</code> with hex strings; the wallet fills sender, nonce and gas.</td></tr>
+<tr><td><code>ToolResult</code></td><td><code>tool</code>, <code>value</code>, <code>trusted</code>, <code>sign_request</code>, <code>meta</code></td><td><code>value</code> becomes the node's <code>&lt;output_k&gt;</code>.</td></tr>
+<tr><td><code>ToolContext</code></td><td><code>rpc</code>, <code>chain_id</code> (default 31337), <code>account</code>, <code>tokens</code>, <code>address_book</code>, <code>spenders</code>, <code>ask_user</code>, <code>web_search</code>, <code>config</code></td><td>Everything a tool may touch.</td></tr>
+</table></div>
+<p>Vocabulary used in <code>ArgSpec.accepted</code>: <code>currency</code>, <code>name</code>, <code>ens</code>, <code>crypto_address</code>, <code>amount</code> (placeholder types); <code>output:&lt;tool&gt;</code> (an output of that tool, <code>output:math</code> for a math node); <code>string</code> (a quoted string); <code>literal</code> (math only).</p>
+<p><code>config</code> keys read by tools: <code>slippage_bps</code> (default 50), <code>deadline_ts</code> (default now plus 600 seconds), <code>ens_registry</code>.</p>
+
+<h3>4.4 <code>rpc.py</code></h3>
+<ul>
+  <li><code>RpcClient</code>: a protocol with one method, <code>call(method, params)</code>.</li>
+  <li><code>HttpRpcClient(url="http://127.0.0.1:8545", timeout=10)</code>: plain JSON-RPC over <code>urllib</code>. Raises <code>core.rpc / rpc_unreachable</code> or <code>rpc_error</code>.</li>
+  <li><code>FakeRpc(handler)</code>: test double that records every call in <code>.calls</code>.</li>
+</ul>
+
+<h3>4.5 <code>abi.py</code></h3>
+<p>Hard-coded 4-byte selectors for <code>balanceOf</code>, <code>transfer</code>, <code>approve</code>, <code>allowance</code>, <code>nonces</code>, <code>getAmountsOut</code> and three Uniswap V2 swap functions. Helpers: <code>check_address</code> (20-byte hex, no checksum validation), <code>enc_address</code>, <code>enc_uint</code> (rejects bool, negatives and values over 2<sup>256</sup> minus 1), <code>enc_address_array</code>, <code>dec_uint(hex, index)</code>.</p>
+
+<h3>4.6 <code>tokens.py</code></h3>
+<p>A fixed list: ETH (native), WETH, USDC (6 decimals, permit name "USD Coin", version "2"), USDT, DAI, each registered for chain 1 and chain 31337 with mainnet addresses. Chain 31337 therefore assumes Anvil is forking mainnet.</p>
+<ul>
+  <li><code>TokenList.get(symbol, chain_id)</code>: case-insensitive; unknown symbol raises <code>unknown_token</code>.</li>
+  <li><code>to_base_units(amount, token)</code>: uses <code>Decimal</code>; rejects non-numbers, zero, negatives, non-finite values, and more decimals than the token has (<code>too_many_decimals</code>). It never rounds.</li>
+  <li><code>from_base_units(raw, token)</code>: returns a <code>Decimal</code>.</li>
+</ul>
+
+<h2 id="tools">5. Tools</h2>
+<p>Every tool subclasses <code>Tool</code> (<code>tools/base.py</code>): a <code>spec</code>, a <code>run(args, ctx)</code> that receives real values keyed by argument name, and helpers <code>error</code>, <code>check_args</code> (argument names must match exactly), <code>require</code> (raises <code>missing_context</code>). <code>tools/__init__.py</code> imports every module in the package so each registers itself.</p>
+
+<div class="tablewrap"><table>
+<tr><th>Call</th><th>Class</th><th>Output trusted</th><th>Accepted per argument</th><th>Needs from context</th></tr>
+<tr><td><code>get_bal(token)</code></td><td>read</td><td>no</td><td>currency</td><td>rpc, account, tokens</td></tr>
+<tr><td><code>get_exchange_Rate(base, quote)</code></td><td>read</td><td>no</td><td>currency, currency</td><td>rpc, tokens</td></tr>
+<tr><td><code>check_registry(name)</code></td><td>read</td><td>yes</td><td>name</td><td>address_book</td></tr>
+<tr><td><code>ens_resolve(ens)</code></td><td>read</td><td>no</td><td>ens</td><td>rpc</td></tr>
+<tr><td><code>math(expression)</code></td><td>compute</td><td>yes (see 11.6)</td><td>not type-checked (see 11.5)</td><td>nothing</td></tr>
+<tr><td><code>websearch(question)</code></td><td>read</td><td>no</td><td>string</td><td>web_search callback</td></tr>
+<tr><td><code>ask_user(question)</code></td><td>read</td><td>yes</td><td>string</td><td>ask_user callback</td></tr>
+<tr><td><code>send(to, amount, token)</code></td><td>sign</td><td>n/a</td><td>to: crypto_address, output:check_registry, output:ens_resolve. amount: amount, output:math. token: currency</td><td>tokens</td></tr>
+<tr><td><code>swap(from, to, amount)</code></td><td>sign</td><td>n/a</td><td>currency, currency, amount or output:math</td><td>rpc, account, tokens</td></tr>
+<tr><td><code>swap_and_send(from, to, amount, to_address)</code></td><td>sign</td><td>n/a</td><td>as swap, plus an address as for send</td><td>rpc, account, tokens</td></tr>
+<tr><td><code>approve(token, spender, amount)</code></td><td>sign</td><td>n/a</td><td>currency; crypto_address or string; amount or output:math</td><td>tokens, spenders</td></tr>
+<tr><td><code>permit(token, spender, amount)</code></td><td>sign</td><td>n/a</td><td>as approve</td><td>rpc, account, tokens, spenders</td></tr>
+</table></div>
+
+<h3>5.1 <code>get_bal</code></h3>
+<p>Native token: <code>eth_getBalance(account, "latest")</code>. ERC-20: <code>eth_call</code> to <code>balanceOf(account)</code>. Returns the balance in human units as a <code>Decimal</code>; <code>meta</code> has the raw integer, the symbol and the account. Errors: <code>missing_context</code>, <code>unknown_token</code> (from <code>core.tokens</code>), <code>bad_rpc_result</code>.</p>
+
+<h3>5.2 <code>get_exchange_Rate</code></h3>
+<p>Asks the on-chain Uniswap V2 router (<code>getAmountsOut</code>) how much <code>quote</code> one whole unit of <code>base</code> buys, routing through WETH when neither side is WETH or ETH. No price API is called, so only the RPC provider learns the pair. Same token on both sides returns 1. Errors: <code>bad_rpc_result</code>, <code>no_liquidity</code>. The router address can be overridden with <code>ctx.spenders["uniswap_v2_router"]</code>.</p>
+
+<h3>5.3 <code>check_registry</code></h3>
+<p>Case-insensitive lookup in the local address book. Never leaves the machine. The stored address is validated. Errors: <code>bad_name</code>, <code>not_in_address_book</code>.</p>
+
+<h3>5.4 <code>ens_resolve</code></h3>
+<p>Computes the name hash locally, calls <code>resolver(node)</code> on the ENS registry, then <code>addr(node)</code> on that resolver. Only lower-case ASCII letters, digits and hyphens are accepted, at least two labels, so look-alike Unicode names are rejected outright. Errors: <code>bad_ens</code>, <code>no_resolver</code>, <code>no_address</code>.</p>
+
+<h3>5.5 <code>math</code></h3>
+<p>Grammar: <code>operand</code> or <code>operand op operand</code>, matched by one regular expression. An operand is a placeholder, a number, or a single-quoted string of letters, digits, space, underscore and hyphen. Nothing is ever passed to <code>eval</code>.</p>
+<ul>
+  <li><b>Arithmetic</b> (<code>+ - * /</code>): both operands must be finite numbers; returns a <code>Decimal</code>; division by zero raises <code>division_by_zero</code>.</li>
+  <li><b>Comparison</b> (<code>&gt; &gt;= &lt; &lt;= == !=</code>): numeric when both sides are numbers. If either is not a number, only <code>==</code> and <code>!=</code> are allowed and the comparison is on trimmed, lower-cased strings. Returns a bool.</li>
+  <li><b>Single operand</b>: returns the number unchanged (the "whole balance" forwarding case).</li>
+</ul>
+<p>The executor calls <code>run</code> with <code>{"left", "op", "right"}</code> already substituted. Called with a raw <code>{"expression": ...}</code> it only accepts expressions with no placeholders. Exposed helpers: <code>parse_expression</code>, <code>evaluate</code>, <code>COMPLEMENT</code>.</p>
+
+<h3>5.6 <code>websearch</code></h3>
+<p>No search provider is built in. The backend is the callback <code>ctx.web_search</code>; with none configured the tool raises <code>missing_context</code> and nothing leaves the machine. The question must be non-empty, at most 300 characters, and must not contain a 40-hex-digit address (<code>wallet_data_in_question</code>). The result has <code>&lt;user&gt;</code>, <code>&lt;paste&gt;</code>, <code>&lt;doc&gt;</code>, <code>&lt;web&gt;</code> tags removed repeatedly until stable, is cut to 4000 characters, and is returned wrapped in <code>&lt;web&gt;...&lt;/web&gt;</code>.</p>
+
+<h3>5.7 <code>ask_user</code></h3>
+<p>Calls <code>ctx.ask_user(question)</code> and returns the trimmed text answer. It does not restrict the answer to yes or no.</p>
+
+<h3>5.8 <code>send</code></h3>
+<p>Validates the recipient address, resolves the token, converts the amount to base units. Native: <code>{to: recipient, value: amount, data: "0x"}</code>. ERC-20: <code>{to: token contract, value: 0, data: transfer(recipient, amount)}</code>. The words <code>max</code>, <code>unlimited</code>, <code>infinite</code>, <code>all</code> and similar are rejected as amounts. <code>display</code> carries action, recipient, human amount, token, base-unit amount and token address. Summary: "Send 20 USDC to 0x...".</p>
+
+<h3>5.9 <code>swap</code> and <code>swap_and_send</code></h3>
+<p>Both call the shared <code>build_swap</code>, which produces one Uniswap V2 Router02 call: <code>swapExactETHForTokens</code>, <code>swapExactTokensForETH</code> or <code>swapExactTokensForTokens</code>. <code>swap</code> sends the output to the user's own account; <code>swap_and_send</code> to the given address.</p>
+<ul>
+  <li><b>Minimum output:</b> the tool first quotes with <code>getAmountsOut</code>, then sets <code>amountOutMin = quote × (10000 − slippage_bps) / 10000</code>. It refuses to build a swap without an RPC, and refuses a zero minimum.</li>
+  <li><b>Deadline:</b> now plus 10 minutes unless <code>config["deadline_ts"]</code> is set.</li>
+  <li><b>Allowance:</b> when selling an ERC-20, <code>meta["needs_allowance"]</code> names the token, the router and the amount. Nothing reads this yet (see 11.1).</li>
+</ul>
+<p>Errors: <code>unsupported_pair</code>, <code>quote_failed</code>, <code>bad_quote</code>, <code>bad_config</code>, plus the amount, token and address errors from <code>send</code>.</p>
+
+<h3>5.10 <code>approve</code></h3>
+<p>Builds <code>approve(spender, exact amount)</code> on the token contract. The spender is either a raw address or a protocol name looked up in a fixed table merged with <code>ctx.spenders</code>:</p>
+<div class="tablewrap"><table>
+<tr><th>Name</th><th>Address</th><th>What it is</th></tr>
+<tr><td><code>aave</code></td><td>0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2</td><td>Aave V3 Pool, mainnet</td></tr>
+<tr><td><code>uniswap</code></td><td>0x000000000022D473030F116dDEE9F6B43aC78BA3</td><td>Permit2</td></tr>
+<tr><td><code>uniswap_v2_router</code></td><td>0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D</td><td>Uniswap V2 Router02</td></tr>
+</table></div>
+<p>An unknown name is an error (<code>unknown_spender</code>). Running <code>approve</code> with spender <code>uniswaps</code> was checked and is rejected, which is the organizer's typo-squat case. ETH cannot be approved (<code>native_not_approvable</code>). Amounts at or above 2<sup>255</sup> are rejected (<code>unlimited_rejected</code>).</p>
+
+<h3>5.11 <code>permit</code></h3>
+<p>Builds EIP-2612 typed data (domain, <code>Permit</code> type, message with owner, spender, value, nonce, deadline) and returns it as a <code>typed_data</code> sign request. Reads the nonce from the token with <code>nonces(owner)</code>. Only tokens flagged <code>supports_permit</code> in the token list are accepted (currently USDC only). Uses the same spender table and exact-amount rule as <code>approve</code>.</p>
+
+<h2 id="dag">6. DAG engine</h2>
+
+<h3>6.1 Models (<code>dag/models.py</code>)</h3>
+<ul>
+  <li><code>Node</code>: <code>id</code>, <code>type</code> (<code>tool</code>, <code>math</code>, <code>cond</code>), <code>call</code>, <code>parents</code>.</li>
+  <li><code>Arg</code>: <code>kind</code> (<code>placeholder</code>, <code>output</code>, <code>string</code>, <code>literal</code>), <code>raw</code>, <code>ptype</code>, <code>index</code>.</li>
+  <li><code>ParsedCall</code>: <code>tool</code>, <code>args</code>, <code>op</code> (math only).</li>
+  <li><code>DictEntry</code>: <code>placeholder</code>, <code>value</code>, <code>origin</code> (default <code>user</code>).</li>
+</ul>
+
+<h3>6.2 Parser (<code>dag/parser.py</code>)</h3>
+<p><code>parse_dag(yaml_text)</code> loads YAML with <code>safe_load</code>, accepts a top-level <code>nodes</code> list (a <code>thought</code> key is ignored) in either block or one-line style, and validates each node with pydantic. Errors: <code>bad_yaml</code>, <code>no_nodes</code>, <code>bad_node</code>.</p>
+<p><code>parse_call(call)</code> requires <code>name(...)</code> and tokenises the inside into placeholders, quoted strings (single or double quotes, no escapes), numbers, operators and commas. Any other character raises <code>bad_token</code>. For <code>math</code> the tokens must be <code>operand</code> or <code>operand op operand</code>; for every other tool they must be a comma-separated argument list. Errors: <code>bad_call</code>, <code>bad_math</code>, <code>bad_args</code>.</p>
+
+<h3>6.3 Static checks (<code>dag/static_checks.py</code>)</h3>
+<p><code>check_dag(nodes, dict_entries, tools=None, max_nodes=40, max_sign_nodes=5)</code> raises on the first failure. The Dict may be a list of <code>DictEntry</code> or a plain mapping.</p>
+<div class="tablewrap"><table>
+<tr><th>#</th><th>Check</th><th>Error codes</th></tr>
+<tr><td>1</td><td>Ids are exactly <code>n1, n2, ...</code> in order; every parent has a lower id; no parent listed twice.</td><td><code>bad_id</code>, <code>bad_parent</code>, <code>duplicate_parent</code></td></tr>
+<tr><td>2</td><td>Every call parses; <code>type</code> matches the call (math and cond must call <code>math</code>, tool must not); cond uses a comparison, math uses arithmetic or no operator; the tool exists.</td><td><code>grammar</code>, <code>type_mismatch</code>, <code>cond_operator</code>, <code>math_operator</code>, <code>unknown_tool</code></td></tr>
+<tr><td>3</td><td>Every placeholder is in the Dict; every <code>&lt;output_k&gt;</code> names a parent. Placeholders inside quoted strings are checked too.</td><td><code>unknown_placeholder</code>, <code>output_not_parent</code></td></tr>
+<tr><td>4</td><td>Argument count matches the tool; each argument's kind is in that position's accepted list. Placeholders inside strings only in <code>websearch</code>.</td><td><code>arg_count</code>, <code>arg_type</code>, <code>string_placeholder</code></td></tr>
+<tr><td>5</td><td>Every cond node has exactly one partner with the same parents, the same operands and the complementary operator (or <code>== 'yes'</code> with <code>== 'no'</code>).</td><td><code>cond_pairing</code></td></tr>
+<tr><td>6</td><td>No node has both members of a pair among its ancestors.</td><td><code>branch_merge</code></td></tr>
+<tr><td>7</td><td>No <code>websearch</code> node has a <code>get_bal</code> ancestor.</td><td><code>wallet_to_web</code></td></tr>
+<tr><td>8</td><td>Literals appear only in <code>math</code> and are an integer from 2 to 20, or <code>yes</code> or <code>no</code>.</td><td><code>literal_position</code>, <code>literal_bound</code></td></tr>
+<tr><td>9</td><td>At most 40 nodes and 5 signing nodes.</td><td><code>too_many_nodes</code>, <code>too_many_sign_nodes</code></td></tr>
+</table></div>
+<p>Every error carries <code>node_id</code> in its details.</p>
+
+<h3>6.4 Scheduler (<code>dag/scheduler.py</code>)</h3>
+<p>A pure, step-driven version of the modified Kahn's algorithm. It holds no tools and does no I/O.</p>
+<ul>
+  <li><code>ready()</code>: nodes with in-degree 0 that have not finished, in ascending id order.</li>
+  <li><code>finish(node_id, outcome)</code>: outcome is <code>ok</code>, <code>true</code>, <code>false</code> or <code>failed</code>. Only <code>ok</code> and <code>true</code> decrement the children. A false condition and a failed node unlock nothing.</li>
+  <li><code>strays()</code>: every node that never finished.</li>
+</ul>
+
+<h3>6.5 Executor (<code>dag/executor.py</code>)</h3>
+<p><code>run_dag(nodes, dict_entries, ctx, tools=None, approve=None, submit=None, check=True)</code> returns a <code>RunReport</code> with <code>status</code> per node (<code>ok</code>, <code>true</code>, <code>false</code>, <code>failed</code>, <code>denied</code>, <code>stray</code>), <code>outputs</code>, <code>errors</code> and the execution <code>order</code>.</p>
+<ol>
+  <li>Runs <code>check_dag</code> unless <code>check=False</code>.</li>
+  <li>Loops: among ready nodes it takes a non-signing node first; signing nodes run one at a time in ascending id order. Execution is sequential, with no threads.</li>
+  <li>Parses the call and resolves each argument on its own: a placeholder from the Dict, an output only from a parent, a literal as a number or string. Inside a quoted string, placeholders are replaced in a single pass over the original text and replaced values are not rescanned. There is no global string replace.</li>
+  <li>Runs the tool. A <code>ModuleError</code> or any other exception marks the node failed and is recorded; the run continues with independent branches.</li>
+  <li>For a cond node, stores the boolean and reports <code>true</code> or <code>false</code> to the scheduler.</li>
+  <li>For a signing node: calls <code>approve(node, args, sign_request)</code>. With no <code>approve</code> callback the node is denied. If approved, calls <code>submit(node_id, sign_request)</code>. The node only counts as done if the returned dict has <code>status == "success"</code>; otherwise it fails with <code>tx_failed</code>. With no <code>submit</code> callback the node fails.</li>
+  <li>Marks every unfinished node <code>stray</code>.</li>
+</ol>
+
+<h2 id="bridge">7. Bridge server</h2>
+<p><code>BridgeServer(host="127.0.0.1", port=8765, allowed_origins=..., token=None)</code> in <code>bridge/server.py</code>.</p>
+<ul>
+  <li><b>Loopback only.</b> Any host other than <code>127.0.0.1</code> raises <code>non_loopback_host</code> in the constructor.</li>
+  <li><b>Session token.</b> <code>secrets.token_urlsafe(32)</code> per server, compared with <code>hmac.compare_digest</code>.</li>
+  <li><b>Origin check.</b> The <code>Origin</code> header must be <code>http://127.0.0.1:5173</code> or <code>http://localhost:5173</code>.</li>
+  <li><b>One page at a time.</b> A second connection is refused.</li>
+  <li><b>Same refusal for every cause.</b> Wrong token, wrong origin and busy all get HTTP 403.</li>
+  <li><b>Message hygiene.</b> 64 KiB limit; malformed, wrong-version, unknown-type, unknown-id and bad-status messages are dropped and logged.</li>
+</ul>
+<h3>API</h3>
+<ul>
+  <li><code>await start()</code>, <code>await stop()</code>, <code>page_url()</code> (returns <code>http://127.0.0.1:5173/#token=...&amp;port=...</code>).</li>
+  <li><code>await wait_connected(timeout)</code>: resolves after the page's <code>hello</code>; sets <code>account</code>, <code>chain_id</code>, <code>wallet</code>.</li>
+  <li><code>await request(sign_request, node_id, timeout=300)</code>: sends one request and waits for a <code>BridgeResult</code> (<code>id</code>, <code>status</code>, <code>hash</code>, <code>receipt</code>, <code>signature</code>, <code>error</code>, <code>account</code>). A repeated <code>node_id</code> returns the stored result without re-sending.</li>
+</ul>
+<h3>Messages (all JSON, all carry <code>"v": 1</code>)</h3>
+<pre><code>page to server   {"v":1,"type":"hello","address":"0x..","chainId":31337,"wallet":"MetaMask"}
+server to page   {"v":1,"type":"request","id":"n6","kind":"transaction","chain_id":31337,
+                  "summary":"...","display":{...},"tx":{"to":"0x..","value":"0x..","data":"0x.."}}
+server to page   {"v":1,"type":"request","id":"n7","kind":"typed_data","chain_id":31337,
+                  "summary":"...","display":{...},"typed_data":{"domain":{},"types":{},"primaryType":"..","message":{}}}
+page to server   {"v":1,"type":"result","id":"n6","status":"success|reverted|rejected|error",
+                  "hash":"0x..","receipt":{...},"signature":"0x..","error":".."}</code></pre>
+<p>The full protocol note is in <code>docs/bridge_protocol.md</code>.</p>
+
+<h2 id="page">8. Wallet page</h2>
+<p><code>web/src/main.ts</code>, served by Vite on <code>127.0.0.1:5173</code>.</p>
+<ul>
+  <li>Creates a wagmi config with the <code>injected</code> connector and EIP-6963 discovery, for chains foundry (31337), mainnet and sepolia.</li>
+  <li>Reads the token and port from the URL fragment, then removes them from the address bar.</li>
+  <li>Lists discovered wallets as "Connect" buttons. After connecting it opens the WebSocket and sends <code>hello</code>.</li>
+  <li>For each request it shows the summary, every <code>display</code> field and the raw <code>to</code>, <code>value</code>, <code>data</code> (or the typed data), then waits for an Approve or Deny click. Deny returns <code>rejected</code>.</li>
+  <li>Checks that the wallet's chain equals the requested <code>chain_id</code>; a mismatch returns <code>error</code>.</li>
+  <li>Transaction: <code>sendTransaction</code>, then <code>waitForTransactionReceipt</code>, then returns hash, status, block number, gas used, <code>to</code>, <code>from</code>.</li>
+  <li>Typed data: <code>signTypedData</code>, returns the signature.</li>
+  <li>Handles one request at a time; a second one while busy gets <code>error: page busy</code>.</li>
+  <li>Writes to the DOM with <code>textContent</code> only. The page has a Content-Security-Policy that limits connections to itself, <code>ws://127.0.0.1:8765</code> and <code>http://127.0.0.1:8545</code>.</li>
+</ul>
+<p>The user therefore confirms twice for a transaction: once on this page, once in the wallet's own window.</p>
+
+<h2 id="tests">9. Tests</h2>
+<div class="tablewrap"><table>
+<tr><th>File</th><th>Tests</th><th>What it covers</th></tr>
+<tr><td><code>tests/test_read_tools.py</code></td><td>29</td><td>Registry contents and swapping; <code>get_bal</code> for ETH and USDC; unknown token and missing RPC; exchange rate; address book; ENS name hash and resolution; math parsing, rejection of everything outside the grammar, evaluation and both modes; web search wrapping, tag stripping and fail-closed; <code>ask_user</code>.</td></tr>
+<tr><td><code>tests/test_sign_tools.py</code></td><td>21</td><td>ETH and USDC send calldata; unknown token; bad address; too many decimals; bad amounts; Aave approve calldata; unlimited approval rejected; ETH and unknown spender; permit typed data; unsupported permit; USDC to ETH swap; ETH to token value; missing RPC; swap-and-send recipient.</td></tr>
+<tr><td><code>tests/test_dag.py</code></td><td>24</td><td>Reference examples pass; block-style YAML; parser rejections; each of the nine static checks; scheduler true branch; executor high and low balance; denial strays downstream; output from a non-parent rejected.</td></tr>
+<tr><td><code>tests/test_bridge.py</code></td><td>6</td><td>Round trip with a fake page; rejection; non-loopback host refused; idempotent replay; malformed messages ignored.</td></tr>
+<tr><td><code>tests/test_integration.py</code></td><td>3</td><td>The if/else DAG with real tools and a fake RPC, for a high and a low balance, checking the exact USDC transfer calldata; denied approval sends nothing.</td></tr>
+</table></div>
+<p>Not covered by any test: a real RPC, Anvil, the browser page, a wallet, concurrency in the bridge, the 25-node stress DAG, and any model output.</p>
+
+<h2 id="spec">10. Coverage of the interface specification</h2>
+<div class="tablewrap"><table>
+<tr><th>Spec item</th><th>State</th><th>Note</th></tr>
+<tr><td>1.5 repeat tag stripping until stable</td><td><span class="warn">Partly</span></td><td>Only on web search results. Not on user input, which has no code yet.</td></tr>
+<tr><td>6.1 DAG format and strict call grammar</td><td><span class="ok">Done</span></td><td></td></tr>
+<tr><td>6.2, 6.3 node types and parent-only outputs</td><td><span class="ok">Done</span></td><td>Enforced in the static checks and again in the executor.</td></tr>
+<tr><td>6.4 math grammar, bounded literals</td><td><span class="ok">Done</span></td><td>Bound chosen: integers 2 to 20, <code>yes</code>, <code>no</code>.</td></tr>
+<tr><td>6.5 branching rules</td><td><span class="ok">Done</span></td><td>Checks 5 and 6. Rule 7 (reads inside the branch) is not checked.</td></tr>
+<tr><td>6.7 nine static checks</td><td><span class="ok">Done</span></td><td>Math operand types are not checked (11.5).</td></tr>
+<tr><td>7.1 modified Kahn; failed and denied nodes stray their children</td><td><span class="ok">Done</span></td><td></td></tr>
+<tr><td>7.1 signing node finished only on a successful receipt</td><td><span class="ok">Done</span></td><td>Depends on what <code>submit</code> returns.</td></tr>
+<tr><td>7.1 signing nodes one at a time, ascending id</td><td><span class="ok">Done</span></td><td></td></tr>
+<tr><td>7.2 per-argument substitution, no rescanning</td><td><span class="ok">Done</span></td><td></td></tr>
+<tr><td>7.3 argument types per tool</td><td><span class="ok">Done</span></td><td>In each tool's <code>spec</code>.</td></tr>
+<tr><td>7.4 trust of outputs carried to the approval</td><td><span class="bad">Not done</span></td><td><code>output_trusted</code> is declared but the executor never reads it. See 11.6.</td></tr>
+<tr><td>7.5 spending caps</td><td><span class="bad">Not done</span></td><td>No cap code exists.</td></tr>
+<tr><td>7.5 local token list with decimals</td><td><span class="ok">Done</span></td><td></td></tr>
+<tr><td>7.6 approval per signing node</td><td><span class="ok">Done</span></td><td>Callback in the executor, and a click on the page.</td></tr>
+<tr><td>7.6 approval bound to the full resolved call</td><td><span class="warn">Partly</span></td><td>The approved <code>SignRequest</code> object is the one submitted. The bridge keys results by node id alone (11.2).</td></tr>
+<tr><td>7.7 receipt checked against the approved call</td><td><span class="bad">Not done</span></td><td>Only <code>status</code> is checked, not recipient, token or amount.</td></tr>
+<tr><td>7.7 encrypted logs</td><td><span class="bad">Not done</span></td><td>No logging module.</td></tr>
+<tr><td>8 bridge on loopback, token, origin check, uniform refusal</td><td><span class="ok">Done</span></td><td>No PIN and no attempt rate limit.</td></tr>
+</table></div>
+
+<h2 id="defects">11. Defects found while documenting</h2>
+<p>Items 11.3, 11.4 and 11.5 were confirmed by running the code. The rest come from reading it.</p>
+
+<div class="box bad"><b>11.1 Swapping an ERC-20 will revert.</b> A Uniswap V2 router can only pull USDC after the user has approved it. <code>swap</code> reports this in <code>meta["needs_allowance"]</code> but nothing reads it, and nothing tells the model to put an <code>approve</code> node first. The graded task "swap USDC to ETH" fails on a real chain as built. Fix: have the executor (or a planner rule) insert or require <code>approve(token, 'uniswap_v2_router', amount)</code> before the swap, or check the allowance and fail with a clear error.</div>
+
+<div class="box bad"><b>11.2 Bridge results are remembered by node id across runs.</b> <code>BridgeServer._results</code> is keyed by <code>node_id</code> only and is never cleared. A second request in the same session that also has a node <code>n6</code> gets the first run's stored result back without the wallet being asked. The second transaction would be reported as successful and never sent. Fix: key by run id plus node id, or clear the store per run.</div>
+
+<div class="box bad"><b>11.3 A condition on a web answer can never be true.</b> <code>websearch</code> returns <code>&lt;web&gt;yes&lt;/web&gt;</code>. <code>math(&lt;output_1&gt; == 'yes')</code> then compares that whole string with <code>yes</code>. Both the <code>'yes'</code> and the <code>'no'</code> condition evaluate to false, so neither branch runs. It fails safe, but the "if X happened, send" example cannot work. Fix: keep the tag in <code>meta</code> or a separate field and return the bare answer as the value.</div>
+
+<div class="box warn"><b>11.4 Division results that do not fit the token's decimals fail.</b> <code>math</code> returns a 28-digit <code>Decimal</code>. Splitting 100 USDC three ways gives 33.3333..., and <code>send</code> rejects it with <code>too_many_decimals</code>. Safe, but "split among three" fails for most amounts. The rounding rule (round down to the token's decimals, and where) is still an open decision.</div>
+
+<div class="box warn"><b>11.5 Math operands are not type-checked.</b> Static check 4 skips math and cond nodes. <code>math(&lt;name_1&gt; / 2)</code> passes every static check and only fails at run time. An address, a name or a boolean condition output can be wired into arithmetic.</div>
+
+<div class="box warn"><b>11.6 Trust is declared but never used.</b> Each tool states <code>output_trusted</code>, and <code>math</code> says the executor should lower its trust to the least trusted operand. The executor does neither. An address from <code>ens_resolve</code> reaches <code>send</code> with no "untrusted source" flag for the approval window, and <code>DictEntry.origin</code> is never read.</div>
+
+<div class="box warn"><b>11.7 The executor cannot call the bridge as written.</b> <code>run_dag</code> is synchronous and expects <code>submit</code> to return a dict. <code>BridgeServer.request</code> is asynchronous and returns a <code>BridgeResult</code>. An adapter is needed (run the bridge on its own event loop thread and convert the result), and <code>ctx.account</code> has to be set from the page's <code>hello</code>.</div>
+
+<div class="box"><b>11.8 Smaller points.</b>
+<ul>
+  <li><b>Fixed port in the page's security policy:</b> the Content-Security-Policy allows only <code>ws://127.0.0.1:8765</code>. Starting the bridge on another port is blocked by the browser.</li>
+  <li><b>No gas reserve:</b> sending the whole ETH balance builds a transaction the wallet cannot pay gas for.</li>
+  <li><b>No checksum validation:</b> <code>check_address</code> accepts any 40 hex digits, so a mistyped mixed-case address is not caught.</li>
+  <li><b><code>ask_user</code> returns free text</b>, while the design calls for fixed options.</li>
+  <li><b>The <code>uniswap</code> spender is Permit2</b>, and <code>permit</code> builds an EIP-2612 permit, not a Permit2 signature. Check this against what the graded "Uniswap permit" task expects.</li>
+  <li><b>Token addresses are mainnet</b>, so the demo needs Anvil forking mainnet, which means a fork RPC provider is a third party to list in the README.</li>
+  <li><b>Double confirmation:</b> the page's Approve click and the executor's <code>approve</code> callback are separate. When wired together, decide which one is the approval of record.</li>
+</ul></div>
+
+<h2 id="missing">12. Not built yet</h2>
+<ul>
+  <li><b>Everything before the DAG:</b> input tagging, document extraction, injection scan, secret stripping, anonymizer and Dict, model call 1, placeholder validator, permission check, model call 2. The team's prototypes for some of these are in <code>reference_experiments/</code> and are not imported.</li>
+  <li><b>The glue:</b> an adapter from executor to bridge, and an entry point that takes a prompt and runs the whole chain.</li>
+  <li><b>Policy:</b> spending caps, origin and trust flags in the approval window, receipt verification against the approved call.</li>
+  <li><b>Session:</b> PIN entry, attempt limiting, settings.</li>
+  <li><b>Logs:</b> encrypted run logs.</li>
+  <li><b>Real-chain tests:</b> the five graded tasks on Anvil, and the attack tests with results files.</li>
+</ul>
+
+</main>
+</body>
+</html>
