@@ -1,4 +1,4 @@
-Reflects the code as of the FIX1 round (13 Nov 2026)
+Reflects the code as of FIX20 (15 Nov 2026)
 
 # Module: `webfetch` (`src/access_layer/webfetch`) and `tools/websearch.py`
 
@@ -13,8 +13,8 @@ delimiter tags, asks `ctx.extract`, validates the answer, and returns it as untr
 |---|---|
 | `webfetch/__init__.py` | Re-exports `make_fetcher`, `visible_text`, `SearchProvider`, `SEARCH_PROVIDERS`, `DuckDuckGoHtmlProvider`, `validate_answer`. |
 | `webfetch/fetch.py` | `make_fetcher`, plus private host checks, the redirect handler, proxy checks, the content-type check, the deadline helpers and the limited reader. |
-| `webfetch/visible_text.py` | `visible_text`, its `HTMLParser` subclass with browser-like end-tag rules, inline-CSS parsing (comments, escapes, `!important`), hiding rules, and invisible-Unicode removal. The module docstring lists what it does not catch. |
-| `webfetch/search.py` | `SearchProvider` protocol, `SEARCH_PROVIDERS` registry, `DuckDuckGoHtmlProvider`. |
+| `webfetch/visible_text.py` | `visible_text` (delegating to `access_layer.visibility.html_visible_text` / `filter_html` and returning `_HtmlVisibleText` with hidden/unresolved counts), plus `non_html_visible_text` strictly for non-HTML responses. |
+| `webfetch/search.py` | `SearchProvider` protocol, `SEARCH_PROVIDERS` registry, `DuckDuckGoHtmlProvider` (preserving `_HtmlVisibleText` warning metadata across `.strip()`). |
 | `webfetch/validate.py` | `validate_answer`, `validate_yes_no_with_quote`, `MAX_TEXT_CHARS = 2000`, `MIN_QUOTE_CHARS = 10`, `MAX_QUOTE_CHARS = 300`. |
 | `tools/websearch.py` | `WebSearchTool` (registered as `websearch`), `strip_tags`, `MAX_QUESTION = 300`, `VALID_TYPES`. |
 

@@ -107,9 +107,11 @@ Reflects the code as of the WP8 round (14 Nov 2026)
   ```python
   {
       "title": str,
-      "lines": list[str],          # each arg line ends with " (<source_label>)" and optional " [UNTRUSTED]"
+      "lines": list[str],          # each arg line ends with " (<source_label>)" and optional " [UNTRUSTED]" / " [CALCULATED]"
       "sources": dict[str, str],   # arg_name -> source_label(val)
       "authorises": str,           # one-sentence explanation of what signing grants
+      # Optional, included only when at least one line has multi-step (>= 2) math_trace:
+      "line_math": dict[str, list[str]],  # str(line_index) -> ordered steps (capped at 12 entries total)
   }
   ```
 - **Allowance request (`approval_needed`)**: `{"token": str, "spender": str, "amount": Decimal}` ready to pass directly to `ApproveTool.run(needed, ctx)`.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getLineProvenanceBadges } from "../state";
 import type { PendingRequestState } from "../types";
 
@@ -6,6 +6,89 @@ export interface ApprovalCardProps {
   request: PendingRequestState;
   onApprove: () => void;
   onDeny: () => void;
+}
+
+function MathNodeControl({
+  steps,
+  resetKey,
+}: {
+  steps: string[];
+  resetKey: string;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const wasPinnedRef = useRef(false);
+
+  useEffect(() => {
+    setHovered(false);
+    setFocused(false);
+    setPinned(false);
+  }, [resetKey]);
+
+  const isOpen = hovered || focused || pinned;
+
+  return (
+    <span
+      className="math-node-wrap"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setFocused(false);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          setHovered(false);
+          setFocused(false);
+          setPinned(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="math-node-trigger"
+        aria-expanded={isOpen}
+        onFocus={() => setFocused(true)}
+        onPointerDown={() => {
+          wasPinnedRef.current = pinned;
+        }}
+        onClick={(e) => {
+          if (e.detail === 0) {
+            if (pinned) {
+              setPinned(false);
+              setFocused(false);
+              setHovered(false);
+            } else {
+              setPinned(true);
+            }
+            return;
+          }
+          if (wasPinnedRef.current) {
+            setPinned(false);
+            setFocused(false);
+            setHovered(false);
+          } else {
+            setPinned(true);
+          }
+        }}
+      >
+        math node
+      </button>
+      {isOpen ? (
+        <div className="math-node-popover" role="region" aria-label="Math steps">
+          <ul className="math-node-steps">
+            {steps.map((step, stepIdx) => (
+              <li key={`${stepIdx}-${step}`} className="math-node-step">
+                {step}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </span>
+  );
 }
 
 export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) {
@@ -55,12 +138,21 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
             <ul className="summary-lines">
               {summary.lines.map((line, idx) => {
                 const { isUntrusted, badges } = getLineProvenanceBadges(line);
+                const mathSteps = summary.lineMath?.[String(idx)];
                 return (
                   <li
                     key={`${idx}-${line.slice(0, 24)}`}
                     className={isUntrusted ? "summary-line untrusted" : "summary-line"}
                   >
-                    <span className="summary-line-text">{line}</span>
+                    <span className="summary-line-main">
+                      <span className="summary-line-text">{line}</span>
+                      {mathSteps && mathSteps.length > 0 ? (
+                        <MathNodeControl
+                          steps={mathSteps}
+                          resetKey={`${request.id}:${idx}`}
+                        />
+                      ) : null}
+                    </span>
                     {badges.length > 0 ? (
                       <span className="provenance-badges">
                         {badges.map((b) => (

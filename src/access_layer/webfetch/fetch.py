@@ -32,35 +32,13 @@ import urllib.request
 
 from ..core import ModuleError
 from .. import visibility
-from .visible_text import visible_text
+from .visible_text import _HtmlVisibleText, non_html_visible_text, visible_text
 
 MODULE = "webfetch.fetch"
 DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; AccessLayer/1.0)"
 _TEXT_APPLICATION_TYPES = frozenset({"application/xhtml+xml", "application/xml", "application/json"})
 _HTML_MIME_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _CHARSET_RE = re.compile(r"charset\s*=\s*['\"]?([A-Za-z0-9._-]+)['\"]?", re.I)
-
-
-class _HtmlVisibleText(str):
-    """String subtype carrying HTML visibility filter counts without exposing hidden text."""
-
-    hidden_count: int
-    unresolved_count: int
-    flags: tuple[str, ...]
-
-    def __new__(
-        cls,
-        text: str,
-        *,
-        hidden_count: int = 0,
-        unresolved_count: int = 0,
-        flags: tuple[str, ...] = (),
-    ) -> _HtmlVisibleText:
-        obj = super().__new__(cls, text)
-        obj.hidden_count = hidden_count
-        obj.unresolved_count = unresolved_count
-        obj.flags = tuple(flags)
-        return obj
 
 
 def _default_resolver(host: str) -> list[str]:
@@ -410,13 +388,17 @@ def make_fetcher(
         except LookupError:
             decoded = raw_bytes.decode("utf-8", errors="replace")
         if mime in _HTML_MIME_TYPES:
+            if time.monotonic() >= deadline:
+                raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
             res = visibility.html_visible_text(decoded)
+            if time.monotonic() >= deadline:
+                raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
             return _HtmlVisibleText(
                 res.text,
                 hidden_count=res.hidden_count,
                 unresolved_count=res.unresolved_count,
                 flags=res.flags,
             )
-        return visible_text(decoded)
+        return non_html_visible_text(decoded)
 
     return fetch

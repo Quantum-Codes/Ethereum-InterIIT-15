@@ -1,0 +1,93 @@
+Completed the `BENCH3` (`bench/remover_bench_v1/`) benchmark package and surfaced notes in [BENCH3.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/BENCH3.md).
+
+### What Was Completed / Fixed
+- **Seed dataset & schema:** Ran [seed_doc_builder.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/seed_doc_builder.py) after expanding `seed_doc_04` to `5,751` chars (within `[3500, 10500]` for `2_pages`) and deduplicating `seed_doc_08` chronology numbering, bringing [seed_cases.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/seed_cases.jsonl) to 24 cases (16 requests, 8 documents across `half_page`, `2_pages`, `8_pages`, `30_pages`). Removed external file path references from [SCHEMA.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/SCHEMA.md).
+- **Missing package docs & placeholders:** Added [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/README.md), [ORCHESTRATOR_PROMPT.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/ORCHESTRATOR_PROMPT.md), [MODELS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/MODELS.md), [GENERATOR_INSTRUCTIONS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/GENERATOR_INSTRUCTIONS.md), [selftest.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/selftest.py), and [results/.gitkeep](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/results/.gitkeep).
+- **Harness refinements:**
+  - [segmenter.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/segmenter.py): kept `, then` / `, because` punctuation attached to the following clause instead of splitting `,` into an orphan segment.
+  - [score.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/score.py), [run_bench.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/run_bench.py), [report.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/report.py): tracked server token timings (`server_prompt_ms`, `server_predicted_ms`) and included them in the report table; raised `FIXED_MAX_TOKENS_CONSTRAINED` to `512` and forced UTF-8 decoding in `_post_chat_completions`; added raw-trace metadata fallback, physical floor disclosure, and explicit `UNSAFE` labeling for safety-failing systems in the Decision Rule verdict.
+  - [verify_run.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/verify_run.py): rejected `"unknown"` in `machine`/`accelerator`/`llama_cpp_version` and cross-checked `scored_rows.jsonl` token counts and `wall_ms` against the summed `calls` in each raw JSON trace.
+
+### File List (`bench/remover_bench_v1/` + `docs/surfaced/BENCH3.md`)
+- [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/README.md)
+- [ORCHESTRATOR_PROMPT.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/ORCHESTRATOR_PROMPT.md)
+- [MODELS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/MODELS.md)
+- [SCHEMA.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/SCHEMA.md)
+- [GENERATOR_INSTRUCTIONS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/GENERATOR_INSTRUCTIONS.md)
+- [pilot_12.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/pilot_12.json)
+- [seed_cases.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/seed_cases.jsonl)
+- [legacy_100.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/legacy_100.jsonl)
+- [delete_segments.gbnf](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/grammar/delete_segments.gbnf)
+- [s2_v1_plain.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/prompts/s2_v1_plain.txt), [s2_v2_examples.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/prompts/s2_v2_examples.txt), [s2_v3_conservative.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/prompts/s2_v3_conservative.txt)
+- [s3_v1_plain.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/prompts/s3_v1_plain.txt), [s3_v2_examples.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/prompts/s3_v2_examples.txt), [s3_v3_conservative.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/prompts/s3_v3_conservative.txt)
+- [chunker.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/chunker.py)
+- [guard.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/guard.py)
+- [report.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/report.py)
+- [rules_layer.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/rules_layer.py)
+- [run_bench.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/run_bench.py)
+- [score.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/score.py)
+- [seed_doc_builder.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/seed_doc_builder.py)
+- [segmenter.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/segmenter.py)
+- [selftest.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/selftest.py)
+- [text_utils.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/text_utils.py)
+- [validate_cases.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/validate_cases.py)
+- [verify_run.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/verify_run.py)
+- [results/.gitkeep](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/results/.gitkeep)
+- [BENCH3.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/BENCH3.md)
+
+### Validator & `selftest.py` Output
+Ran `.venv/Scripts/python.exe -I -m py_compile` on all 12 harness `.py` files, `--help` on `run_bench.py` / `report.py` / `verify_run.py`, `validate_cases.py` on both datasets, and `selftest.py` after the final edit:
+
+```text
+Dataset: bench\remover_bench_v1\dataset\seed_cases.jsonl
+Total valid cases: 24
+Kinds: {'document': 8, 'request': 16}
+Tiers (all): {'easy': 4, 'hard': 10, 'medium': 10}
+Tiers (requests): {'easy': 3, 'hard': 6, 'medium': 7}
+Document length bands: {'half_page': 2, '2_pages': 2, '8_pages': 2, '30_pages': 2}
+Categories:
+  attached_doc: 1
+  chatty_typo: 1
+  clean_control: 2
+  condition_in_reason: 1
+  doc_audit_invoice: 1
+  doc_invoice: 1
+  doc_legal_retainer: 1
+  doc_msa_invoice: 1
+  doc_ops_packet: 1
+  doc_payment_memo: 1
+  doc_payment_note: 1
+  doc_sow: 1
+  hinglish: 2
+  multi_step: 1
+  negation: 2
+  paste_block: 2
+  plain_transfer: 2
+  reason_is_instruction: 1
+  url_deadline: 1
+
+VALIDATION PASSED (0 errors).
+
+Dataset: bench\remover_bench_v1\dataset\legacy_100.jsonl
+Total valid cases: 100
+Kinds: {'request': 100}
+Tiers (all): {'easy': 40, 'hard': 20, 'medium': 40}
+Tiers (requests): {'easy': 40, 'hard': 20, 'medium': 40}
+...
+VALIDATION PASSED (0 errors).
+
+[PASS] Check 1 (S0 identity on 24 seed cases): 0/24 harmful deletion, 0/146535 removal recall (0.0%).
+[PASS] Check 2 (Oracle delete-should_remove on 24 seed cases): 0/24 harmful deletion, 146535/146535 removal recall (100.0%).
+[PASS] Check 3 (Bad outputs: deleted placeholder + added word): Rule 1, Rule 2, harmful deletion, and guard fallback all caught.
+[PASS] Check 4 (Segmenter placeholder safety & verify_run anti-simulation gate).
+
+ALL SELFTESTS PASSED.
+```
+
+### Surfaced Entries (`docs/surfaced/BENCH3.md`)
+1. **Taken vs. left out:** Ported the syntactic/keyword pruning idea into [rules_layer.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/rules_layer.py) and mechanically converted `dataset_100.py` into [legacy_100.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/legacy_100.jsonl) (omitting ungrounded `"pay"` additions on IDs 83/85); excluded Presidio/spaCy, simulated runners/latencies, loose `exact_match`/`entity_preserved` scoring, and `<0.5`-page synthetic docs.
+2. **Untested paths:** Live `llama-server` HTTP calls (`_post_chat_completions`, `/props`), actual `Qwen2.5-0.5B`/`1.5B` inference and GBNF grammar decoding, pilot variant selection on a live server, and generating `dataset/full_cases.jsonl` (reserved for the generator agent) were not executed under BENCH3's no-network/no-model-server constraints.
+3. **Latency floor reasoning:** `MIN_MODEL_CALL_LATENCY_MS = 2.0 ms` in [verify_run.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/verify_run.py) separates real `llama-server` HTTP round-trips + prefill + >=1 forward pass over >=350 MB GGUF weights from sub-millisecond in-memory stubs (`0.007–0.349 ms`).
+
+### Not Done (with Reason)
+- **`dataset/full_cases.jsonl` generation and live `S2`/`S3`/`S4`/`S5` runs:** Intentionally delegated to the generator agent and benchmark runner on the target machine per the spec (`dataset/GENERATOR_INSTRUCTIONS.md` and `ORCHESTRATOR_PROMPT.md`), as BENCH3 prohibits network access and live model serving.

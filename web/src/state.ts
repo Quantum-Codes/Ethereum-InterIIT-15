@@ -1393,9 +1393,6 @@ export function explainRunError(moduleName: string, code: string): string {
   if (code === "pdf_no_visible_text") {
     return "No readable text was found in this PDF. Scanned documents are not supported.";
   }
-  if (code === "pdf_extractor_missing") {
-    return "PDF extraction is not configured on the backend yet. Try a .txt, .md, or .csv file.";
-  }
   if (code === "redirect_refused") {
     return "The model endpoint attempted an HTTP redirect, which was refused for security.";
   }

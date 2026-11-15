@@ -717,3 +717,71 @@ nodes:
         check_dag(allow_web, [DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"})], TOOLS)
     assert e_web.value.code == "wallet_to_web"
 
+
+def test_fix20_multi_step_math_chain_and_12_step_cap_end_to_end():
+    rpc, state = _make_sim_env(usdc_raw=100_000_000, eth_wei=10 * 10**18)
+    policy = PolicyConfig(
+        caps={
+            "ETH": TokenCap(per_request=Decimal("10"), per_recipient=Decimal("10")),
+            "USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100")),
+        }
+    )
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, address_book={"Alice": ALICE}, policy=policy, run_id="run-math-multi")
+
+    # 2-step chain from balance -> line_math has n2 then n3, display.summary carries it cleanly
+    nodes_2 = parse_dag(
+        """
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_2>)", parents: []}
+  - {id: n2, type: math, call: "math(<output_1> / 10)", parents: [n1]}
+  - {id: n3, type: math, call: "math(<output_2> * 2)", parents: [n2]}
+  - {id: n4, type: tool, call: "send(<crypto_address_1>, <output_3>, <currency_2>)", parents: [n3]}
+"""
+    )
+    submitted_2: list[tuple[str, Any]] = []
+    rep_2 = run_dag(
+        nodes_2,
+        [
+            DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+            DictEntry(placeholder="<currency_2>", value="ETH", origins={"user"}),
+        ],
+        ctx,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state, submitted_2),
+    )
+    assert rep_2.errors == [] and rep_2.cancelled is False
+    assert len(submitted_2) == 1
+    disp_sum = submitted_2[0][1].display["summary"]
+    assert disp_sum["lines"][0] == "Amount: 2 ETH (calculated from your ETH balance) [CALCULATED]"
+    assert disp_sum["line_math"] == {"0": ["n2: 10 / 10", "n3: 1 * 2"]}
+
+    # 14-step math chain -> capped at 12 entries (11 steps + "3 more math steps left out")
+    node_lines = ['  - {id: n1, type: math, call: "math(<amount_1> + 1)", parents: []}']
+    for i in range(2, 15):
+        node_lines.append(f'  - {{id: n{i}, type: math, call: "math(<output_{i - 1}> + 1)", parents: [n{i - 1}]}}')
+    node_lines.append('  - {id: n15, type: tool, call: "send(<crypto_address_1>, <output_14>, <currency_1>)", parents: [n14]}')
+    nodes_14 = parse_dag("nodes:\n" + "\n".join(node_lines))
+
+    rpc2, state2 = _make_sim_env(usdc_raw=100_000_000, eth_wei=10 * 10**18)
+    ctx2 = ToolContext(rpc=rpc2, chain_id=1, account=ACCOUNT, address_book={"Alice": ALICE}, policy=policy, run_id="run-math-cap12")
+    submitted_14: list[tuple[str, Any]] = []
+    rep_14 = run_dag(
+        nodes_14,
+        [
+            DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+            DictEntry(placeholder="<amount_1>", value="1", origins={"user"}),
+            DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        ],
+        ctx2,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state2, submitted_14),
+    )
+    assert rep_14.errors == [] and rep_14.cancelled is False
+    capped = submitted_14[0][1].display["summary"]["line_math"]["0"]
+    assert len(capped) == 12
+    assert capped[0] == "n1: 1 + 1"
+    assert capped[10] == "n11: 11 + 1"
+    assert "3" in capped[11] and "left out" in capped[11]
+

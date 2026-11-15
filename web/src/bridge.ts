@@ -77,6 +77,21 @@ function parseSummaryPayload(display: Record<string, unknown>): SummaryPayload |
   if (!isPlainRecord(raw)) return null;
 
   const lines = Array.isArray(raw.lines) ? raw.lines.map((line) => String(line)) : [];
+  let lineMath: Record<string, string[]> | undefined;
+  if (isPlainRecord(raw.line_math)) {
+    const parsedMath: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(raw.line_math)) {
+      if (/^\d+$/.test(k) && Array.isArray(v)) {
+        const steps = v.map((item) => String(item)).filter((s) => s.length > 0);
+        if (steps.length > 0) {
+          parsedMath[k] = steps;
+        }
+      }
+    }
+    if (Object.keys(parsedMath).length > 0) {
+      lineMath = parsedMath;
+    }
+  }
   const sources: Record<string, string> = {};
   if (isPlainRecord(raw.sources)) {
     for (const [k, v] of Object.entries(raw.sources)) {
@@ -87,6 +102,7 @@ function parseSummaryPayload(display: Record<string, unknown>): SummaryPayload |
   return {
     title: String(raw.title ?? ""),
     lines,
+    ...(lineMath ? { lineMath } : {}),
     authorises:
       raw.authorises !== undefined && raw.authorises !== null
         ? String(raw.authorises)

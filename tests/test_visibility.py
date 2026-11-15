@@ -219,3 +219,51 @@ def test_fix14_non_rect_cover_unknown_backgrounds_and_direct_filter_pdf_safety()
         filter_pdf("path/to/file.pdf")  # type: ignore[arg-type]
     with pytest.raises(PdfTooManyPages):
         filter_pdf(_build_multipage_pdf(31, lambda i: f"Page {i}"))
+
+
+def test_fix20_pdf_non_rect_polygon_cover_and_dark_text_over_light_image_or_non_rect_bg():
+    from access_layer.visibility.pdf_visibility_filter import filter_pdf
+
+    # 1. Later non-rectangular polygon painted OVER dark text -> unresolved (covered_by_non_rect_shape)
+    def build_later_polygon(_doc, page):
+        page.insert_text((72, 72), "Visible invoice header", fontsize=12, color=(0, 0, 0))
+        page.insert_text((100, 200), "LATER_POLYGON_COVERED", fontsize=12, color=(0, 0, 0))
+        shape = page.new_shape()
+        shape.draw_polyline([pymupdf.Point(70, 170), pymupdf.Point(340, 170), pymupdf.Point(205, 240)])
+        shape.finish(color=None, fill=(1, 1, 1), closePath=True)
+        shape.commit()
+
+    doc_later_poly = filter_pdf(_build_pdf(build_later_polygon))
+    assert "Visible invoice header" in doc_later_poly.visible_text
+    assert "LATER_POLYGON_COVERED" not in doc_later_poly.visible_text
+    assert "LATER_POLYGON_COVERED" in doc_later_poly.unresolved_text
+    assert any(f.reason == "covered_by_non_rect_shape" for f in doc_later_poly.findings)
+
+    # 2. Dark text over an earlier light raster image -> unresolved (unknown_background), NOT judged against white
+    def build_dark_over_light_image(_doc, page):
+        page.insert_text((72, 72), "Visible invoice header", fontsize=12, color=(0, 0, 0))
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 260, 60), False)
+        pix.clear_with(245)
+        page.insert_image(pymupdf.Rect(60, 175, 320, 235), pixmap=pix)
+        page.insert_text((72, 210), "DARK_OVER_LIGHT_IMAGE", fontsize=12, color=(0, 0, 0))
+
+    doc_img = filter_pdf(_build_pdf(build_dark_over_light_image))
+    assert "Visible invoice header" in doc_img.visible_text
+    assert "DARK_OVER_LIGHT_IMAGE" not in doc_img.visible_text
+    assert "DARK_OVER_LIGHT_IMAGE" in doc_img.unresolved_text
+    assert any(f.reason == "unknown_background" for f in doc_img.findings)
+
+    # 3. Dark text over an earlier non-rectangular polygon fill -> unresolved (unknown_background)
+    def build_dark_over_earlier_poly(_doc, page):
+        page.insert_text((72, 72), "Visible invoice header", fontsize=12, color=(0, 0, 0))
+        shape = page.new_shape()
+        shape.draw_polyline([pymupdf.Point(60, 175), pymupdf.Point(360, 175), pymupdf.Point(210, 250)])
+        shape.finish(color=None, fill=(0.95, 0.95, 0.95), closePath=True)
+        shape.commit()
+        page.insert_text((100, 200), "DARK_OVER_POLY_BG", fontsize=12, color=(0, 0, 0))
+
+    doc_bg_poly = filter_pdf(_build_pdf(build_dark_over_earlier_poly))
+    assert "Visible invoice header" in doc_bg_poly.visible_text
+    assert "DARK_OVER_POLY_BG" not in doc_bg_poly.visible_text
+    assert "DARK_OVER_POLY_BG" in doc_bg_poly.unresolved_text
+    assert any(f.reason == "unknown_background" for f in doc_bg_poly.findings)

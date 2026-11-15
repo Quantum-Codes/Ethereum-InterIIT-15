@@ -1,4 +1,4 @@
-Reflects the code as of FIX14 (15 Nov 2026)
+Reflects the code as of FIX20 (15 Nov 2026)
 
 # `access_layer.visibility` — Static Visibility Filter
 
@@ -10,12 +10,12 @@ Reflects the code as of FIX14 (15 Nov 2026)
   - `unresolved_count: int` — number of `severity == "unresolved"` findings.
   - `flags: tuple[str, ...]` — deduplicated, sorted finding reason codes for `suspicious` and `unresolved` findings (audit-only `"info"` findings such as `pdf_metadata`, `html_comment`, or `non_rendered_tag` are excluded).
 - `pdf_visible_text(data: bytes) -> PdfText`: accepts raw PDF bytes (`bytes` or `bytearray`, raising `TypeError` otherwise), invokes `filter_pdf(bytes(data), max_pages=MAX_PDF_PAGES)`, and returns `PdfText`. Encrypted PDFs raise `PdfRejected("encrypted_pdf")`; PDFs exceeding `30` pages raise `PdfTooManyPages`.
-- `html_visible_text(html: str) -> HtmlText`: accepts an HTML string (raising `TypeError` otherwise), invokes `filter_html(html)`, and returns `HtmlText` with visible text and `suspicious` / `unresolved` counts and flags. Used by `webfetch.fetch.make_fetcher()` for `text/html` and `application/xhtml+xml` responses.
+- `html_visible_text(html: str) -> HtmlText`: accepts an HTML string (raising `TypeError` otherwise), invokes `filter_html(html)`, and returns `HtmlText` with visible text and `suspicious` / `unresolved` counts and flags. Used by `webfetch.fetch.make_fetcher()` (for `text/html` and `application/xhtml+xml`) and `webfetch.visible_text()`.
 - `PdfRejected(ValueError)`: re-exported from `pdf_visibility_filter.py`; raised for encrypted (`encrypted_pdf`), oversized (`pdf_too_large`), or unreadable (`unreadable_pdf:<ExcName>`) PDFs.
 - `PdfTooManyPages(PdfRejected)`: re-exported from `pdf_visibility_filter.py`; raised when `doc.page_count > MAX_PAGES`; carries `.pages` and `.max_pages` (`30`).
 
 ## Files
-- `hidden_text_filter.py`: HTML filter (`filter_html`), shared types (`FilteredPage`, `HiddenFinding`, `WebExtraction`), and Unicode hygiene helpers. Wired into `webfetch/fetch.py` for HTML MIME types (`text/html`, `application/xhtml+xml`).
+- `hidden_text_filter.py`: HTML filter (`filter_html`), shared types (`FilteredPage`, `HiddenFinding`, `WebExtraction`), and Unicode hygiene helpers (pre-normalizes duplicate attributes, non-void `/>`, and scope barriers; decodes CSS escapes and enforces `!important`; checks positive/negative offscreen transforms). Wired into `webfetch/fetch.py` and `webfetch/visible_text.py`.
 - `pdf_visibility_filter.py`: PDF filter (`filter_pdf`) owned and hardened in FIX14 (`MAX_PAGES = 30`, `PdfTooManyPages`, bytes-only input with `try...finally: doc.close()`, strict 4-edge `"l"` quad check in `_is_axis_aligned_rect`, semi-transparent later rectangle veils, non-rectangular cover detection, and fail-closed `unknown_background` handling).
 
 ## What the PDF filter covers

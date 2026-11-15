@@ -1595,3 +1595,23 @@ def test_fix16_web_ui_contracts():
     assert ".result-table" in styles_css and "overflow-wrap: anywhere" in styles_css
 
 
+def test_fix20_web_multi_step_math_and_removed_pdf_extractor_missing():
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
+    bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
+    types_ts = (web_src / "types.ts").read_text(encoding="utf-8")
+    approval_tsx = (web_src / "components" / "ApprovalCard.tsx").read_text(encoding="utf-8")
+    styles_css = (web_src / "styles.css").read_text(encoding="utf-8")
+
+    # pdf_extractor_missing removed from page strings
+    assert "pdf_extractor_missing" not in state_ts
+
+    # Multi-step math support across types, parser, ApprovalCard React elements, and styles
+    assert "lineMath?: Record<string, string[]>;" in types_ts
+    assert "raw.line_math" in bridge_ts
+    assert "math node" in approval_tsx
+    assert "onFocus" in approval_tsx and "onClick" in approval_tsx and "onMouseEnter" in approval_tsx
+    assert "dangerouslySetInnerHTML" not in approval_tsx and "innerHTML" not in approval_tsx
+    assert ".math-node-trigger" in styles_css and ".math-node-popover" in styles_css
+
+

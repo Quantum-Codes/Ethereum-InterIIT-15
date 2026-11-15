@@ -86,6 +86,7 @@ export interface QuestionState {
 export interface SummaryPayload {
   title: string;
   lines: string[];
+  lineMath?: Record<string, string[]>;
   authorises?: string;
   sources: Record<string, string>;
   autoApproved: boolean;

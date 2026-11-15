@@ -2141,3 +2141,78 @@ def test_fix18_ens_spender_policy_verification_and_summaries(monkeypatch: pytest
             with pytest.raises(ModuleError) as e_sum:
                 summarize(tool_name, bad_args, sr, account=ACCOUNT)
             assert e_sum.value.module == "policy.summaries" and e_sum.value.code == "untrusted_spender"
+
+
+def test_fix20_multi_step_math_summary_and_12_step_cap():
+    ctx = ToolContext(rpc=FakeRpc(lambda *_: "0x0"), chain_id=1, account=ACCOUNT)
+
+    # 1. Single math step keeps inline expression and omits line_math
+    sr_one = TOOLS.get("send").run({"to": BOB, "amount": "0.1", "token": "ETH"}, ctx).sign_request
+    val_one = Value(
+        value=Decimal("0.1"),
+        origins=frozenset({"chain", "planner"}),
+        trusted=True,
+        meta={
+            "calculated": True,
+            "balance_tokens": ("ETH",),
+            "math_expr": "1 / 10",
+            "math_trace": ("n2: 1 / 10",),
+        },
+    )
+    s_one = summarize("send", {"to": _u(BOB), "amount": val_one, "token": _u("ETH")}, sr_one, account=ACCOUNT)
+    assert "(1 / 10)" in s_one["lines"][0]
+    assert "line_math" not in s_one
+
+    # 2. Multi-step math attaches ordered steps to line_math and keeps line clean without inline expr
+    steps_two = ("n2: 9999.989958 / 100000", "n4: 0.09999989958 * 2")
+    amt_two = Decimal("0.19999979916")
+    sr_two = TOOLS.get("send").run({"to": BOB, "amount": str(amt_two), "token": "ETH"}, ctx).sign_request
+    val_two = Value(
+        value=amt_two,
+        origins=frozenset({"chain", "planner"}),
+        trusted=True,
+        meta={
+            "calculated": True,
+            "balance_tokens": ("ETH",),
+            "math_trace": steps_two,
+        },
+    )
+    s_two = summarize("send", {"to": _u(BOB), "amount": val_two, "token": _u("ETH")}, sr_two, account=ACCOUNT)
+    assert s_two["lines"][0] == "Amount: 0.19999979916 ETH (calculated from your ETH balance) [CALCULATED]"
+    assert s_two["line_math"] == {"0": list(steps_two)}
+
+    # 3. Non-balance chain origin keeps "calculated from your request" wording
+    val_chain = Value(
+        value=amt_two,
+        origins=frozenset({"chain", "planner"}),
+        trusted=True,
+        meta={"calculated": True, "math_trace": steps_two},
+    )
+    s_chain = summarize("send", {"to": _u(BOB), "amount": val_chain, "token": _u("ETH")}, sr_two, account=ACCOUNT)
+    assert s_chain["lines"][0] == "Amount: 0.19999979916 ETH (calculated from your request) [CALCULATED]"
+    assert s_chain["line_math"] == {"0": list(steps_two)}
+
+    # 4. Exactly 12 steps keeps all 12 without an omission entry
+    steps_12 = tuple(f"n{i + 2}: {i + 1} + 1" for i in range(12))
+    val_12 = Value(
+        value=amt_two,
+        origins=frozenset({"user", "planner"}),
+        trusted=True,
+        meta={"calculated": True, "math_trace": steps_12},
+    )
+    s_12 = summarize("send", {"to": _u(BOB), "amount": val_12, "token": _u("ETH")}, sr_two, account=ACCOUNT)
+    assert s_12["line_math"]["0"] == list(steps_12)
+
+    # 5. > 12 steps caps at 12 entries total with the last entry stating how many were left out
+    steps_15 = tuple(f"n{i + 2}: {i + 1} + 1" for i in range(15))
+    val_15 = Value(
+        value=amt_two,
+        origins=frozenset({"user", "planner"}),
+        trusted=True,
+        meta={"calculated": True, "math_trace": steps_15},
+    )
+    s_15 = summarize("send", {"to": _u(BOB), "amount": val_15, "token": _u("ETH")}, sr_two, account=ACCOUNT)
+    capped = s_15["line_math"]["0"]
+    assert len(capped) == 12
+    assert capped[:11] == list(steps_15[:11])
+    assert "4" in capped[-1] and "left out" in capped[-1]

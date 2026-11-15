@@ -372,6 +372,21 @@ def _collect_branch_causes(
     return _merge_tuple_items(*(cond_branch_causes[cid] for cid in cond_ancestors))
 
 
+def _merge_math_trace(*seqs: Any, current_step: Optional[str] = None) -> tuple[str, ...]:
+    merged = list(_merge_tuple_items(*seqs))
+    if current_step and current_step not in merged:
+        merged.append(current_step)
+
+    def _order_key(item: tuple[int, str]) -> tuple[int, int, int]:
+        idx, entry = item
+        head = entry.split(":", 1)[0].strip()
+        if head.startswith("n") and head[1:].isdigit():
+            return (0, int(head[1:]), idx)
+        return (1, 0, idx)
+
+    return tuple(entry for _, entry in sorted(enumerate(merged), key=_order_key))
+
+
 def _with_calc_provenance(
     out_val: Value,
     *,
@@ -380,6 +395,7 @@ def _with_calc_provenance(
     vals: list[Value],
     result_meta: dict[str, Any],
     raw_args: dict[str, Any],
+    node_id: Optional[str] = None,
 ) -> Value:
     meta = dict(out_val.meta)
     parent_bal_tokens = _merge_tuple_items(*(v.meta.get("balance_tokens") for v in vals))
@@ -400,17 +416,26 @@ def _with_calc_provenance(
         meta["doc_web_causes"] = (cause,)
     elif node_type == "math":
         meta["calculated"] = True
+        step_expr: Optional[str] = None
+        current_step: Optional[str] = None
+        if pc.op is not None and len(vals) >= 2:
+            step_expr = f"{_format_calc_operand(vals[0].value)} {pc.op} {_format_calc_operand(vals[1].value)}"
+            current_step = f"{node_id}: {step_expr}" if node_id else step_expr
+        trace = _merge_math_trace(*(v.meta.get("math_trace") for v in vals), current_step=current_step)
         child_steps = sum(int(v.meta.get("math_steps", 0)) for v in vals)
-        math_steps = (1 if pc.op is not None else 0) + child_steps
+        math_steps = len(trace) if trace else (1 if pc.op is not None else 0) + child_steps
         meta["math_steps"] = math_steps
+        if trace:
+            meta["math_trace"] = trace
         if parent_bal_tokens:
             meta["balance_tokens"] = parent_bal_tokens
         if parent_causes:
             meta["doc_web_causes"] = parent_causes
-        if math_steps == 1 and pc.op is not None and len(vals) >= 2:
-            meta["math_expr"] = (
-                f"{_format_calc_operand(vals[0].value)} {pc.op} {_format_calc_operand(vals[1].value)}"
-            )
+        if math_steps == 1:
+            if step_expr is not None:
+                meta["math_expr"] = step_expr
+            elif len(vals) == 1 and isinstance(vals[0].meta.get("math_expr"), str):
+                meta["math_expr"] = vals[0].meta["math_expr"]
     else:
         if parent_bal_tokens:
             meta["balance_tokens"] = parent_bal_tokens
@@ -477,12 +502,15 @@ def _run_signing_step(
         branch_causes=branch_causes or None,
     )
     step_sr_copy = step_sr.model_copy(deep=True)
-    step_sr_copy.display["summary"] = {
+    summary_copy: dict[str, Any] = {
         **summary,
         "lines": list(summary["lines"]),
         "sources": dict(summary["sources"]),
         "auto_approved": bool(is_auto),
     }
+    if "line_math" in summary:
+        summary_copy["line_math"] = {k: list(v) for k, v in summary["line_math"].items()}
+    step_sr_copy.display["summary"] = summary_copy
 
     if is_auto:
         rep.auto_approved.append(step_id)
@@ -812,6 +840,7 @@ def run_dag(
                 vals=vals,
                 result_meta=result.meta if isinstance(result.meta, dict) else {},
                 raw_args=raw_args,
+                node_id=nid,
             )
             rep.outputs[nid] = result.value
             if result.meta:

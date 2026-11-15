@@ -10,9 +10,9 @@ untouched), so everything downstream
   HIDDEN      confidently not visible: invisible render mode (Tr 3), transparent,
               tiny font, off the page, fully covered by a later opaque rectangle,
               foreground ~ background colour, document metadata
-  UNRESOLVED  can't be decided statically: text over images / non-rectangular
-              shapes with a low-contrast guess, text partly covered by a shape, annotations,
-              form-field values, embedded files, image-only pages (no text layer)
+  UNRESOLVED  can't be decided statically: text over images or earlier non-rectangular
+              shapes (unknown_background), text covered or partly covered by a shape,
+              annotations, form-field values, embedded files, image-only pages (no text layer)
 
 PDF paint order is deterministic, so "covered by a later opaque rectangle" is a
 confident HIDDEN, unlike the HTML sibling-overlay heuristic.

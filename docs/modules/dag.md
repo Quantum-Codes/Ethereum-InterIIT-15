@@ -126,6 +126,8 @@ Reflects the code as of the WP7 round (14 Nov 2026)
       "sources": dict[str, str],
       "authorises": str,
       "auto_approved": bool,
+      # Optional: included only when at least one line came from 2+ math nodes:
+      # "line_math": dict[str, list[str]],  # 0-based line index -> ordered node trace (<= 12 entries)
   }
   ```
   All other keys in `step_sr_copy.display` and `step_sr_copy.summary` remain unchanged.

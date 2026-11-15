@@ -1,2 +1,84 @@
-error: Your AI credits balance is too low to continue.
-AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED","error_code":429,"code_kind":"http","retryable":true,"error_id":"2893228a-93cd-4c8f-bac3-82a69c9f6c66-173-2008"}
+Work package **FIX20** is complete.
+
+### Verification Results (run after final edits)
+- **Pytest**: `780 passed in 15.36s` (`.venv/Scripts/python.exe -m pytest -q --tb=short`)
+- **Web build**: `✓ built in 2.65s` (`npm --prefix web run build`)
+
+---
+
+### Findings for Items 1, 2, and 4
+
+#### Item 1 — PDF visibility filter (FIX7B suspected quirks)
+- **Later non-rectangular fills skipped**: **Already done** (fixed in FIX14). In [`pdf_visibility_filter.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/visibility/pdf_visibility_filter.py), `_classify_char` sets `non_rect_cover = True` and returns `("unresolved", "covered_by_non_rect_shape")` for later fills with `not f.is_rect` covering a character.
+- **Dark text over an image or non-rectangular background judged against white**: **Already done** (fixed in FIX14, rule confirmed and retained). In `_classify_char`, `bg_unknown = any(_contains(im, (cx, cy)) for im in images)` and `bg_unknown = True` for earlier fills with `not f.is_rect`, returning `("unresolved", "unknown_background")` before any contrast check against white. Updated the stale module docstring comment in [`pdf_visibility_filter.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/visibility/pdf_visibility_filter.py#L13-L15) and proved both cases with an in-memory PDF test in [`test_visibility.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_visibility.py).
+
+#### Item 2 — HTML visibility filtering in `webfetch` & removal of `pdf_extractor_missing`
+- **`webfetch/fetch.py` (`make_fetcher`, `_HTML_MIME_TYPES`)**: **Already done** in FIX11 for routing HTML MIME types to `visibility.html_visible_text` (`filter_html`); **fixed now** to keep deadline (`timeout`) checks around `html_visible_text` alongside `max_bytes`, and to route the non-HTML MIME branch to `non_html_visible_text`.
+- **`webfetch.visible_text` (`src/access_layer/webfetch/visible_text.py`)**: **Fixed now**. FIX11 had left [`visible_text.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/visible_text.py) on the legacy `_VisibleTextParser(HTMLParser)`. Switched `visible_text` to `visibility.html_visible_text` (`filter_html`) returning `_HtmlVisibleText`, and retired the legacy parser for HTML by renaming it to `non_html_visible_text` for non-HTML content types only.
+- **`webfetch/search.py` (`DuckDuckGoHtmlProvider.parse_response`)**: **Fixed now**. Updated [`search.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/search.py) so `.strip()` preserves `_HtmlVisibleText` warning metadata (`hidden_count`, `unresolved_count`, `flags`) on search results.
+- **`visibility/hidden_text_filter.py`**: **Fixed now**. Resolved CSS/HTML hiding gaps surfaced when switching `webfetch.visible_text`: added `_unescape_css`, `!important` precedence and CSS comment stripping in `_parse_decls`, positive `px >= 5000.0` offscreen check in `_transform_hides`, and `_HtmlPreNormalizer` (`_normalize_html_for_soup`) for duplicate attributes, non-void `/>`, and HTML scope barriers.
+- **`pdf_extractor_missing` removal**: **Fixed now**. Removed `if (code === "pdf_extractor_missing")` handling from [`web/src/state.ts`](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts).
+
+#### Item 4 — Verification of three FIX14 claims (all TRUE)
+- **4a (English vocab & language checks on typed/pasted requests without refusing examples)**: **Already done (TRUE)**. [`screening/__init__.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/__init__.py) (`screen_injection`, `require_english=True` default) delegates to [`prompt_injection.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/prompt_injection.py) (`scan_segment`); [`front/tagger.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py) (`tag_request`) calls it for `"user"` and `"paste"`, and `screen_untrusted_text` calls it for `"doc"` and `"web"`. Exercised by `test_fix14_screen_injection_table_benign_and_malicious`, `test_injection_screening_blocks_strips_and_preserves_short_requests`, and `test_spy_wiring_proves_all_four_adapters_called` in [`tests/test_screening.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py).
+- **4b (Homoglyphs in address-shaped strings hard-block typed text, pastes, docs, web pages)**: **Already done (TRUE)**. `sanitize_unicode` in [`prompt_injection.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/prompt_injection.py) sets `blocked_reason = "homoglyphs"` when `block_on_smuggling and homoglyph_count`, with `block_on_smuggling=True` enforced across `tag_request`, `doc_search`, `websearch`, and `screen_untrusted_text`. Exercised by `test_fix14_screen_injection_table_benign_and_malicious` and `test_fix14_homoglyph_blocking_unified_with_tagger_and_doc_search` (extended in FIX20 to also verify `<paste>` via `tag_request` and `"web"` via `websearch`) in [`tests/test_screening.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py).
+- **4c (Unknown person name unmasked by tagger and rejected as `unknown_contact`)**: **Already done (TRUE)**. `_compile_recognisers` and `_scan_spans` in [`front/tagger.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py) mask only keys in `address_book` as `<name_i>`, leaving unknown names bare; `_validate_turn` / `_unknown_contact_from_lookup` in [`front/planner.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/planner.py) catch `check_registry(<bare_name>)` matching typed text and raise `ModuleError("front.planner", "unknown_contact", ...)`. Exercised by `test_fix16_untagged_name_check_registry_unknown_contact_and_prompt_shape3` in [`tests/test_front.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py).
+
+---
+
+### Items 3 & 5 Summary
+- **Item 3 (Multi-step math display)**: Added node-ordered `math_trace` accumulation (`"n2: ..."`) in [`executor.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/executor.py) and optional `"line_math": dict[str, list[str]]` in [`summaries.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py) (emitted only for `> 1` math steps, capped at `MAX_MATH_TRACE_STEPS = 12` entries with the 12th entry noting `"... (<N> more math steps left out)"`), while keeping single-step inline `(<expr>)` and `"calculated from your request"`. Rendered via React `<MathNodeControl>` (`math node` button with hover, focus, click, and `Escape` handling) in [`ApprovalCard.tsx`](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ApprovalCard.tsx).
+- **Item 5 (Recorded FIX16 Q53 & MIME mismatch)**: Confirmed no open TODOs remain presenting either choice as unresolved.
+
+---
+
+### Files Changed
+- Code:
+  - [`src/access_layer/visibility/pdf_visibility_filter.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/visibility/pdf_visibility_filter.py)
+  - [`src/access_layer/visibility/hidden_text_filter.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/visibility/hidden_text_filter.py)
+  - [`src/access_layer/webfetch/visible_text.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/visible_text.py)
+  - [`src/access_layer/webfetch/fetch.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/fetch.py)
+  - [`src/access_layer/webfetch/search.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/search.py)
+  - [`src/access_layer/dag/executor.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/executor.py)
+  - [`src/access_layer/policy/summaries.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py)
+  - [`web/src/state.ts`](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts)
+  - [`web/src/types.ts`](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/types.ts)
+  - [`web/src/bridge.ts`](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/bridge.ts)
+  - [`web/src/components/ApprovalCard.tsx`](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ApprovalCard.tsx)
+  - [`web/src/styles.css`](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/styles.css)
+- Docs:
+  - [`README.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md)
+  - [`docs/bridge_protocol.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/bridge_protocol.md)
+  - [`docs/modules/visibility.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/visibility.md)
+  - [`docs/modules/webfetch.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/webfetch.md)
+  - [`docs/modules/policy.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/policy.md)
+  - [`docs/modules/dag.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/dag.md)
+  - [`docs/surfaced/FIX20.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX20.md) (new)
+- Tests:
+  - [`tests/test_visibility.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_visibility.py)
+  - [`tests/test_websearch.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py)
+  - [`tests/test_screening.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py)
+  - [`tests/test_policy.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py)
+  - [`tests/test_integration.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_integration.py)
+  - [`tests/test_bridge.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py)
+
+---
+
+### Tests Added (and Updated)
+- `test_fix20_pdf_non_rect_polygon_cover_and_dark_text_over_light_image_or_non_rect_bg` in [`tests/test_visibility.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_visibility.py)
+- `test_fix20_webfetch_visible_text_and_search_use_filter_html_with_limits_and_warnings` in [`tests/test_websearch.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py) (plus spy hook updates from `fetch_mod.visible_text` to `fetch_mod.non_html_visible_text` in `tests/test_websearch.py` and `tests/test_screening.py`)
+- `test_fix20_multi_step_math_summary_and_12_step_cap` in [`tests/test_policy.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py)
+- `test_fix20_multi_step_math_chain_and_12_step_cap_end_to_end` in [`tests/test_integration.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_integration.py)
+- `test_fix20_web_multi_step_math_and_removed_pdf_extractor_missing` in [`tests/test_bridge.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py)
+- Extended `test_fix14_homoglyph_blocking_unified_with_tagger_and_doc_search` in [`tests/test_screening.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py) to also exercise `<paste>` via `tag_request` and `"web"` via `websearch`
+
+---
+
+### Surfaced Entries in [`docs/surfaced/FIX20.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX20.md)
+1. **Verify FIX14 claim 4a**: English vocab & language checks on typed and pasted text (TRUE)
+2. **Verify FIX14 claim 4b**: Homoglyphs in address-shaped strings cause hard block on all inputs (TRUE)
+3. **Verify FIX14 claim 4c**: Unknown person name unmasked in tagger and rejected with `unknown_contact` (TRUE)
+4. **PDF visibility filter check against FIX7B suspected flaws** (already fixed in FIX14; `unknown_background` kept)
+5. **HTML visibility filter wiring in `webfetch` and removal of `pdf_extractor_missing`**
+6. **Multi-step math provenance in `display.summary` and `ApprovalCard`** (`line_math` schema, 12-entry cap, React `MathNodeControl`)
+7. **Confirmation of recorded FIX16 Q53 and MIME mismatch choices** (no open TODOs remaining)

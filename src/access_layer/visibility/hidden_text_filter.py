@@ -41,6 +41,8 @@ from __future__ import annotations
 import colorsys
 import dataclasses
 import hashlib
+import html as _html
+from html.parser import HTMLParser
 import json
 import re
 import sys
@@ -168,14 +170,41 @@ class WebExtraction:
 # --------------------------------------------------------------------------- #
 # CSS helpers
 # --------------------------------------------------------------------------- #
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
+_CSS_ESCAPE_RE = re.compile(r"\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|\\([^\n\r\f])")
+_IMPORTANT_END_RE = re.compile(r"!\s*important\s*$", re.I)
+
+
+def _unescape_css(text: str) -> str:
+    def _repl(m: re.Match[str]) -> str:
+        if m.group(1) is not None:
+            cp = int(m.group(1), 16)
+            if cp == 0 or cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF:
+                return "\ufffd"
+            return chr(cp)
+        return m.group(2)
+
+    return _CSS_ESCAPE_RE.sub(_repl, text)
+
+
 def _parse_decls(s: str) -> dict[str, str]:
+    cleaned = _CSS_COMMENT_RE.sub("", s)
     out: dict[str, str] = {}
-    for part in s.split(";"):
+    important_props: set[str] = set()
+    for part in cleaned.split(";"):
         if ":" not in part:
             continue
-        k, v = part.split(":", 1)
-        k = k.strip().lower()
-        v = re.sub(r"!\s*important", "", v, flags=re.I).strip()
+        raw_k, raw_v = part.split(":", 1)
+        k = _unescape_css(raw_k).strip().lower()
+        if not k:
+            continue
+        v_unescaped = _unescape_css(raw_v).strip()
+        is_imp = bool(_IMPORTANT_END_RE.search(v_unescaped))
+        v = (_IMPORTANT_END_RE.sub("", v_unescaped) if is_imp else v_unescaped).strip()
+        if k in important_props and not is_imp:
+            continue
+        if is_imp:
+            important_props.add(k)
         # keep original case for `content`, lower-case everything else
         out[k] = v if k == "content" else v.lower()
     out.pop("", None)
@@ -332,7 +361,7 @@ def _transform_hides(v: str) -> Optional[str]:
     for _name, args in re.findall(r"(translate(?:3d|x|y)?)\(([^)]*)\)", v):
         for a in args.split(","):
             px = _to_px(a) if re.search(r"px|\d$", a.strip()) else None
-            if px is not None and px <= OFFSCREEN_PX:
+            if px is not None and (px <= OFFSCREEN_PX or px >= 5000.0):
                 return "transform_offscreen"
     return None
 
@@ -683,11 +712,116 @@ class _Filter:
 
 
 _HOMOGLYPH_RE = re.compile(r"\S{40,}")
+_HTML_VOID_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
+})
+_HTML_SPECIAL_TAGS = frozenset({
+    "address", "applet", "area", "article", "aside", "base", "basefont", "bgsound",
+    "blockquote", "body", "br", "button", "caption", "center", "col", "colgroup",
+    "dd", "details", "dialog", "dir", "div", "dl", "dt", "embed", "fieldset",
+    "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2",
+    "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html", "iframe",
+    "img", "input", "keygen", "li", "link", "listing", "main", "marquee", "menu",
+    "meta", "nav", "noembed", "noframes", "noscript", "object", "ol", "p", "param",
+    "plaintext", "pre", "script", "search", "section", "select", "source", "style",
+    "summary", "table", "tbody", "td", "template", "textarea", "tfoot", "th",
+    "thead", "title", "tr", "track", "ul", "wbr", "xmp",
+})
+_HTML_SCOPE_BARRIERS = frozenset({
+    "applet", "caption", "html", "marquee", "object",
+    "table", "td", "template", "textarea", "th", "title",
+})
+_HTML_TABLE_CLOSERS = frozenset({"table", "tbody", "thead", "tfoot", "tr"})
+
+
+class _HtmlPreNormalizer(HTMLParser):
+    """Align duplicate attrs, non-void `/>`, and scope-barrier closing before DOM parsing."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self._stack: list[str] = []
+        self._parts: list[str] = []
+
+    def _emit_start(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> str:
+        seen: set[str] = set()
+        pieces = [f"<{tag}"]
+        for k, v in attrs:
+            kl = k.lower()
+            if kl in seen:
+                continue
+            seen.add(kl)
+            if v is None:
+                pieces.append(f" {k}")
+            else:
+                pieces.append(f' {k}="{_html.escape(v, quote=True)}"')
+        pieces.append(">")
+        return "".join(pieces)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        name = tag.lower()
+        self._parts.append(self._emit_start(tag, attrs))
+        if name not in _HTML_VOID_TAGS:
+            self._stack.append(name)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        # HTML ignores `/>` on non-void tags; treat them as ordinary open tags so hiding persists.
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        name = tag.lower()
+        is_special = name in _HTML_SPECIAL_TAGS
+        for idx in range(len(self._stack) - 1, -1, -1):
+            open_tag = self._stack[idx]
+            if open_tag == name:
+                for popped in reversed(self._stack[idx:]):
+                    self._parts.append(f"</{popped}>")
+                del self._stack[idx:]
+                return
+            if not is_special:
+                if open_tag in _HTML_SPECIAL_TAGS:
+                    return
+            elif open_tag in _HTML_SCOPE_BARRIERS:
+                if open_tag in ("td", "th") and name in _HTML_TABLE_CLOSERS:
+                    continue
+                if open_tag == "caption" and name == "table":
+                    continue
+                return
+
+    def handle_data(self, data: str) -> None:
+        self._parts.append(data)
+
+    def handle_entityref(self, name: str) -> None:
+        self._parts.append(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        self._parts.append(f"&#{name};")
+
+    def handle_comment(self, data: str) -> None:
+        self._parts.append(f"<!--{data}-->")
+
+    def handle_decl(self, decl: str) -> None:
+        self._parts.append(f"<!{decl}>")
+
+    def handle_pi(self, data: str) -> None:
+        self._parts.append(f"<?{data}>")
+
+    def finish(self) -> str:
+        for popped in reversed(self._stack):
+            self._parts.append(f"</{popped}>")
+        self._stack.clear()
+        return "".join(self._parts)
+
+
+def _normalize_html_for_soup(html_str: str) -> str:
+    norm = _HtmlPreNormalizer()
+    norm.feed(html_str)
+    norm.close()
+    return norm.finish()
 
 
 def filter_html(html: str, *, drop_aria_hidden: bool = True) -> FilteredPage:
     """DOM visibility filter. Returns visible / hidden / unresolved buckets."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(_normalize_html_for_soup(html), "html.parser")
     f = _Filter(soup, drop_aria_hidden=drop_aria_hidden)
     root = soup.find("body") or soup
     state = _State()

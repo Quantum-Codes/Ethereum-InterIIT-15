@@ -623,6 +623,66 @@ pre {
   font-weight: 600;
 }
 
+.summary-line-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+}
+
+.math-node-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.math-node-trigger {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.math-node-trigger:hover,
+.math-node-trigger:focus-visible {
+  color: var(--text);
+  border-color: var(--focus-ring);
+}
+
+.math-node-popover {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.math-node-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.math-node-step {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .provenance-badges {
   display: inline-flex;
   gap: 6px;

@@ -1052,7 +1052,7 @@ def test_fix11_html_uses_hidden_text_filter_and_screens_secrets(monkeypatch: pyt
     html_calls = 0
     plain_calls = 0
     orig_html = visibility_mod.html_visible_text
-    orig_plain = fetch_mod.visible_text
+    orig_plain = fetch_mod.non_html_visible_text
 
     def spy_html(html: str):
         nonlocal html_calls
@@ -1065,7 +1065,7 @@ def test_fix11_html_uses_hidden_text_filter_and_screens_secrets(monkeypatch: pyt
         return orig_plain(text)
 
     monkeypatch.setattr(visibility_mod, "html_visible_text", spy_html)
-    monkeypatch.setattr(fetch_mod, "visible_text", spy_plain)
+    monkeypatch.setattr(fetch_mod, "non_html_visible_text", spy_plain)
 
     priv_key = "0x4f3edf983ac636a65a842ce7c78d9aa706d3b113bce9c46f30d7d21715b23b1d"
     html_body = (
@@ -1176,3 +1176,83 @@ def test_fix16_websearch_yes_no_quote_enforcement_and_source_name():
     assert res.value == "yes"
     assert res.meta["source_name"] == "gov.example.org"
     assert res.meta["quote"] == "Treasury reserves are sufficient for Q4 disbursements."
+
+
+def test_fix20_webfetch_visible_text_and_search_use_filter_html_with_limits_and_warnings():
+    from access_layer.webfetch import DuckDuckGoHtmlProvider
+
+    # 1. Direct webfetch.visible_text routes through visibility.html_visible_text / filter_html
+    #    catching CSS class hiding, white-on-white contrast, closed <details>, and overlays
+    html = (
+        "<style>.cloak{display:none}</style>"
+        "<p class='cloak'>HIDDEN_BY_CSS_CLASS</p>"
+        "<p style='color:#ffffff;background:#ffffff'>WHITE_ON_WHITE</p>"
+        "<details><summary>Open summary</summary><span>CLOSED_DETAILS_SECRET</span></details>"
+        "<div style='position:relative'>"
+        "<div>COVERED_BY_OVERLAY</div>"
+        "<div style='position:absolute;inset:0;background:#ffffff;z-index:2'>Top notice</div>"
+        "</div>"
+        "<p>Visible payout amount 15 USDC</p>"
+    )
+    filtered = visible_text(html)
+    assert "Visible payout amount 15 USDC" in filtered
+    assert "Top notice" in filtered
+    assert "Open summary" in filtered
+    assert "HIDDEN_BY_CSS_CLASS" not in filtered
+    assert "WHITE_ON_WHITE" not in filtered
+    assert "CLOSED_DETAILS_SECRET" not in filtered
+    assert "COVERED_BY_OVERLAY" not in filtered
+    assert getattr(filtered, "hidden_count", 0) > 0
+    assert getattr(filtered, "unresolved_count", 0) > 0
+
+    # 2. make_fetcher preserves max_bytes and timeout limits around HTML filtering,
+    #    never lets hidden/unresolved text reach extract, and emits both warnings
+    html_bytes = html.encode("utf-8")
+
+    class _Opener:
+        def open(self, req, timeout=None):
+            return _FakeResponse(html_bytes, content_type="text/html; charset=utf-8")
+
+    too_small_fetcher = make_fetcher(max_bytes=40, resolver=lambda h: ["93.184.216.34"], opener=_Opener())
+    with pytest.raises(ModuleError) as exc_sz:
+        too_small_fetcher("https://example.com/big")
+    assert exc_sz.value.code == "too_large"
+
+    ok_fetcher = make_fetcher(resolver=lambda h: ["93.184.216.34"], opener=_Opener())
+    seen_extract: list[str] = []
+    warnings: list[str] = []
+    res = TOOLS.get("websearch").run(
+        {"source": "https://example.com/page", "type": "amount", "description": "payout amount"},
+        _ctx(
+            fetch_url=ok_fetcher,
+            extract=lambda txt, qt, desc: (seen_extract.append(txt), "15")[1],
+            config={"_screening_warn": warnings.append},
+        ),
+    )
+    assert res.value == Decimal("15")
+    assert len(seen_extract) == 1
+    assert "HIDDEN_BY_CSS_CLASS" not in seen_extract[0]
+    assert "WHITE_ON_WHITE" not in seen_extract[0]
+    assert "CLOSED_DETAILS_SECRET" not in seen_extract[0]
+    assert "COVERED_BY_OVERLAY" not in seen_extract[0]
+    assert "hidden_text_ignored" in warnings
+    assert "unclear_text_ignored" in warnings
+
+    # 3. DuckDuckGoHtmlProvider preserves hidden/unresolved counts across parse_response
+    provider = DuckDuckGoHtmlProvider(fetcher=ok_fetcher)
+    search_warnings: list[str] = []
+    search_extract: list[str] = []
+    search_res = TOOLS.get("websearch").run(
+        {"source": "payout amount", "type": "amount", "description": "payout amount"},
+        _ctx(
+            search=provider.search,
+            extract=lambda txt, qt, desc: (search_extract.append(txt), "15")[1],
+            config={"_screening_warn": search_warnings.append},
+        ),
+    )
+    assert search_res.value == Decimal("15")
+    assert len(search_extract) == 1
+    assert "HIDDEN_BY_CSS_CLASS" not in search_extract[0]
+    assert "COVERED_BY_OVERLAY" not in search_extract[0]
+    assert "hidden_text_ignored" in search_warnings
+    assert "unclear_text_ignored" in search_warnings

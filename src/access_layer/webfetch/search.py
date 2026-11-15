@@ -17,7 +17,7 @@ from typing import Callable, Optional, Protocol
 import urllib.parse
 
 from ..core import ModuleError, Registry
-from .fetch import make_fetcher
+from .fetch import _HtmlVisibleText, make_fetcher
 
 MODULE = "webfetch.search"
 
@@ -45,7 +45,18 @@ class DuckDuckGoHtmlProvider:
         return f"{self.endpoint}?q={urllib.parse.quote_plus(query)}"
 
     def parse_response(self, text: str) -> str:
-        return text.strip()
+        stripped = text.strip()
+        hidden_count = int(getattr(text, "hidden_count", 0) or 0)
+        unresolved_count = int(getattr(text, "unresolved_count", 0) or 0)
+        flags = tuple(getattr(text, "flags", ()) or ())
+        if hidden_count or unresolved_count or flags or isinstance(text, _HtmlVisibleText):
+            return _HtmlVisibleText(
+                stripped,
+                hidden_count=hidden_count,
+                unresolved_count=unresolved_count,
+                flags=flags,
+            )
+        return stripped
 
     def search(self, query: str) -> str:
         if not isinstance(query, str) or not query.strip():

@@ -1,30 +1,17 @@
 """Strip non-visible HTML and invisible Unicode so only text a reader sees remains.
 
 Purpose:
-    Convert untrusted HTML into normalized visible plain text using Python's standard-library
-    HTMLParser. Drops non-rendered elements, comments, hidden attributes, and common inline-style
-    hiding techniques.
+    Convert untrusted HTML into normalized visible plain text via
+    `access_layer.visibility.html_visible_text` (backed by
+    `access_layer.visibility.hidden_text_filter.filter_html`). Retains the legacy
+    parser helper strictly for non-HTML content types (`non_html_visible_text`).
 
 Inputs / Outputs:
-    - visible_text(html: str) -> str
+    - visible_text(html: str) -> str (`_HtmlVisibleText` carrying hidden/unresolved counts)
+    - non_html_visible_text(text: str) -> str (for non-HTML responses)
 
 Failure codes:
     - ModuleError("webfetch.visible_text", "bad_html", ...): input is not a string.
-
-What this filter does NOT catch:
-    - External stylesheets (<link rel="stylesheet">).
-    - Class-based, ID-based, or selector-based hiding in <style> blocks or CSS classes (e.g. .sr-only, .d-none).
-    - Same-colour, `color: transparent`, or low-contrast text (e.g. white text on a white background).
-    - JavaScript-driven DOM hiding/injection or sibling z-index / positioned overlays.
-    - Element-specific default hiding or fallback content: `<dialog>` without `open`, closed `<details>`
-      body, `<iframe>`, `<canvas>`, `<object>`, `<video>`, `<audio>`, `<noembed>`, `<noframes>`, and
-      `<title>` inside `<body>`.
-    - Inline CSS properties and expressions not modelled here: `content-visibility: hidden`, standalone
-      `scale: 0`, `filter: opacity(0)` / `blur()`, `clip: rect(1px,1px,1px,1px)`, `overflow: clip` with
-      tiny dimensions, `margin` shorthands (e.g. `margin: 0 0 0 -9999px`), CSS `calc()`, and CSS
-      custom properties (`var(...)`).
-    - Implicit HTML tag auto-closing (e.g. `<head>` without `</head>` before `<body>`, or unclosed `<p>`
-      before `<p>`); these fail closed by keeping hiding active.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -34,6 +21,7 @@ import unicodedata
 from typing import Optional
 
 from ..core import ModuleError
+from .. import visibility
 
 MODULE = "webfetch.visible_text"
 
@@ -294,6 +282,28 @@ def _strip_invisible_unicode(text: str) -> str:
     return "".join(out)
 
 
+class _HtmlVisibleText(str):
+    """String subtype carrying HTML visibility filter counts without exposing hidden text."""
+
+    hidden_count: int
+    unresolved_count: int
+    flags: tuple[str, ...]
+
+    def __new__(
+        cls,
+        text: str,
+        *,
+        hidden_count: int = 0,
+        unresolved_count: int = 0,
+        flags: tuple[str, ...] = (),
+    ) -> _HtmlVisibleText:
+        obj = super().__new__(cls, text)
+        obj.hidden_count = hidden_count
+        obj.unresolved_count = unresolved_count
+        obj.flags = tuple(flags)
+        return obj
+
+
 def _normalize_ws(text: str) -> str:
     text = re.sub(r"[ \t\r\f\v\u00a0]+", " ", text)
     text = re.sub(r" ?\n ?", "\n", text)
@@ -301,12 +311,25 @@ def _normalize_ws(text: str) -> str:
     return text.strip()
 
 
-def visible_text(html: str) -> str:
-    """Return only the text a human reader would see in `html`, normalized."""
-    if not isinstance(html, str):
-        raise ModuleError(MODULE, "bad_html", f"html must be a string, got {type(html).__name__}")
+def non_html_visible_text(text: str) -> str:
+    """Normalize non-HTML text responses (`text/plain`, `application/json`, `application/xml`)."""
+    if not isinstance(text, str):
+        raise ModuleError(MODULE, "bad_html", f"html must be a string, got {type(text).__name__}")
     parser = _VisibleTextParser()
-    parser.feed(html)
+    parser.feed(text)
     parser.close()
     raw = unicodedata.normalize("NFKC", parser.text())
     return _normalize_ws(_strip_invisible_unicode(raw))
+
+
+def visible_text(html: str) -> str:
+    """Return only the text a human reader would see in `html`, filtered via `filter_html`."""
+    if not isinstance(html, str):
+        raise ModuleError(MODULE, "bad_html", f"html must be a string, got {type(html).__name__}")
+    res = visibility.html_visible_text(html)
+    return _HtmlVisibleText(
+        res.text,
+        hidden_count=res.hidden_count,
+        unresolved_count=res.unresolved_count,
+        flags=res.flags,
+    )

@@ -26,6 +26,7 @@ from ._verify import verify_and_extract
 from .trust import Value, source_label
 
 MODULE = "policy.summaries"
+MAX_MATH_TRACE_STEPS = 12
 _OUTSIDE_ORIGINS = frozenset({"doc", "web", "ens"})
 _TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
 
@@ -83,12 +84,42 @@ def _provenance_tag(arg_name: str, args: dict[str, Value], sources: dict[str, st
     return f" ({src}){mark}"
 
 
+def _format_math_trace(val: Value) -> Optional[list[str]]:
+    raw = val.meta.get("math_trace")
+    if not isinstance(raw, (list, tuple)):
+        return None
+    steps = [str(s).strip() for s in raw if isinstance(s, str) and s.strip()]
+    if len(steps) <= 1:
+        return None
+    if len(steps) > MAX_MATH_TRACE_STEPS:
+        keep = MAX_MATH_TRACE_STEPS - 1
+        omitted = len(steps) - keep
+        return [*steps[:keep], f"... ({omitted} more math steps left out)"]
+    return steps
+
+
+def _append_arg_line(
+    lines: list[str],
+    line_math: dict[str, list[str]],
+    text: str,
+    arg_name: Optional[str],
+    args: dict[str, Value],
+) -> None:
+    idx = len(lines)
+    lines.append(text)
+    if arg_name and arg_name in args:
+        trace = _format_math_trace(args[arg_name])
+        if trace:
+            line_math[str(idx)] = trace
+
+
 def _finalize_summary(
     title: str,
     lines: list[str],
     sources: dict[str, str],
     authorises: str,
     branch_causes: Optional[Sequence[dict[str, Any]]],
+    line_math: Optional[dict[str, list[str]]] = None,
 ) -> dict[str, Any]:
     if branch_causes:
         for cause in branch_causes:
@@ -99,7 +130,10 @@ def _finalize_summary(
             quote = cause.get("quote")
             if isinstance(quote, str) and quote.strip():
                 lines.append(f'Quoted from the document: "{quote}" [UNTRUSTED]')
-    return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+    out: dict[str, Any] = {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+    if line_math:
+        out["line_math"] = line_math
+    return out
 
 
 def _append_extra_args(
@@ -107,11 +141,16 @@ def _append_extra_args(
     rendered: set[str],
     args: dict[str, Value],
     sources: dict[str, str],
+    line_math: Optional[dict[str, list[str]]] = None,
 ) -> None:
     for name, val in args.items():
         if name not in rendered:
             rendered_val = format_amount(val.value) if isinstance(val.value, Decimal) else val.value
-            lines.append(f"{name}: {rendered_val}{_provenance_tag(name, args, sources)}")
+            line_txt = f"{name}: {rendered_val}{_provenance_tag(name, args, sources)}"
+            if line_math is not None:
+                _append_arg_line(lines, line_math, line_txt, name, args)
+            else:
+                lines.append(line_txt)
 
 
 def summarize(
@@ -160,6 +199,7 @@ def summarize(
 
     display = sign_request.display if (sign_request is not None and sign_request.display) else {}
     chain_id = sign_request.chain_id if sign_request is not None else "unknown"
+    line_math: dict[str, list[str]] = {}
 
     if tool_name == "send":
         recipient = v.recipient
@@ -167,15 +207,14 @@ def summarize(
         token = v.token
         tok_detail = f" ({v.token_address})" if v.token_address else " (native)"
         title = f"Send {amount} {token}"
-        lines = [
-            f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
-            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-            f"Recipient: {recipient}{_provenance_tag('to', args, sources)}",
-            f"Chain ID: {chain_id}",
-        ]
-        _append_extra_args(lines, {"to", "amount", "token"}, args, sources)
+        lines: list[str] = []
+        _append_arg_line(lines, line_math, f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"Recipient: {recipient}{_provenance_tag('to', args, sources)}", "to", args)
+        lines.append(f"Chain ID: {chain_id}")
+        _append_extra_args(lines, {"to", "amount", "token"}, args, sources, line_math)
         authorises = f"This transaction transfers {amount} {token} from your wallet to {recipient}."
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     if tool_name in ("swap", "swap_and_send"):
         from_tok = v.token
@@ -190,6 +229,7 @@ def summarize(
         if tool_name == "swap_and_send":
             recipient = v.recipient
             recip_line = f"Recipient: {recipient}{_provenance_tag('to_address', args, sources)}"
+            recip_arg: Optional[str] = "to_address"
             rendered.add("to_address")
             title = f"Swap {amt_in} {from_tok} for {to_tok} and send"
             authorises = (
@@ -199,6 +239,7 @@ def summarize(
         else:
             recipient = v.tx_recipient or "your account"
             recip_line = f"Recipient: {recipient}"
+            recip_arg = None
             title = f"Swap {amt_in} {from_tok} for {to_tok}"
             authorises = (
                 f"This transaction swaps {amt_in} {from_tok} through router {router} "
@@ -206,23 +247,24 @@ def summarize(
             )
 
         quote_suffix = f" (quoted {quoted_out} {to_tok})" if quoted_out is not None else ""
-        lines = [
-            f"Sell token: {from_tok}{_provenance_tag('from', args, sources)}",
-            f"Buy token: {to_tok}{_provenance_tag('to', args, sources)}",
-            f"Amount sold: {amt_in} {from_tok}{_provenance_tag('amount', args, sources)}",
-            f"Minimum received: {min_out} {to_tok}{quote_suffix}",
-        ]
+        lines = []
+        _append_arg_line(lines, line_math, f"Sell token: {from_tok}{_provenance_tag('from', args, sources)}", "from", args)
+        _append_arg_line(lines, line_math, f"Buy token: {to_tok}{_provenance_tag('to', args, sources)}", "to", args)
+        _append_arg_line(lines, line_math, f"Amount sold: {amt_in} {from_tok}{_provenance_tag('amount', args, sources)}", "amount", args)
+        lines.append(f"Minimum received: {min_out} {to_tok}{quote_suffix}")
         if "slippage" in args:
             rendered.add("slippage")
             raw_slip = args["slippage"].value
             slip_str = format_amount(raw_slip) if isinstance(raw_slip, (Decimal, int)) and not isinstance(raw_slip, bool) else str(raw_slip)
             slip_val = f"{slippage_bps} bps" if slippage_bps is not None else f"{slip_str}%"
-            lines.append(f"Slippage: {slip_val}{_provenance_tag('slippage', args, sources)}")
+            _append_arg_line(lines, line_math, f"Slippage: {slip_val}{_provenance_tag('slippage', args, sources)}", "slippage", args)
         elif slippage_bps is not None:
             lines.append(f"Slippage: {slippage_bps} bps")
-        lines.extend([f"Router: {router}", recip_line, f"Chain ID: {chain_id}"])
-        _append_extra_args(lines, rendered, args, sources)
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        lines.append(f"Router: {router}")
+        _append_arg_line(lines, line_math, recip_line, recip_arg, args)
+        lines.append(f"Chain ID: {chain_id}")
+        _append_extra_args(lines, rendered, args, sources, line_math)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     token = v.token
     spender = v.recipient
@@ -234,120 +276,113 @@ def summarize(
         from_addr = v.from_address or ""
         to_display = f"your account ({v.recipient})" if v.to_is_self else v.recipient
         title = f"Pull {amount} {token} from {from_addr}"
-        lines = [
-            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-            f"From: {from_addr}{_provenance_tag('from', args, sources)}",
-            f"To: {to_display}{_provenance_tag('to', args, sources)}",
-            f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
-            f"Chain ID: {chain_id}",
-        ]
-        _append_extra_args(lines, {"token", "from", "to", "amount"}, args, sources)
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"From: {from_addr}{_provenance_tag('from', args, sources)}", "from", args)
+        _append_arg_line(lines, line_math, f"To: {to_display}{_provenance_tag('to', args, sources)}", "to", args)
+        _append_arg_line(lines, line_math, f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        lines.append(f"Chain ID: {chain_id}")
+        _append_extra_args(lines, {"token", "from", "to", "amount"}, args, sources, line_math)
         authorises = (
             f"This transaction moves {amount} {token} out of {from_addr}'s wallet to {to_display}, "
             f"using an allowance {from_addr} gave you."
         )
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     if tool_name == "revoke_allowance":
         title = f"Revoke {token} allowance"
-        lines = [
-            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-            f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
-            f"Chain ID: {chain_id}",
-        ]
-        _append_extra_args(lines, {"token", "spender"}, args, sources)
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
+        lines.append(f"Chain ID: {chain_id}")
+        _append_extra_args(lines, {"token", "spender"}, args, sources, line_math)
         authorises = (
             f"This transaction sets {spender}'s allowance for your {token} to zero. "
             f"It cannot move funds."
         )
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     if tool_name == "reset_allowance":
         title = f"Reset {token} allowance to zero first"
-        lines = [
-            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-            f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
+        lines.extend([
             "This token requires the old allowance to be cleared before a new one is set",
             f"Chain ID: {chain_id}",
-        ]
-        _append_extra_args(lines, {"token", "spender"}, args, sources)
+        ])
+        _append_extra_args(lines, {"token", "spender"}, args, sources, line_math)
         authorises = (
             f"This on-chain transaction resets {spender}'s existing allowance for your {token} "
             f"to zero before setting a new allowance."
         )
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     if tool_name == "approve_permit2":
         title = f"Approve {amount} {token} to Permit2"
-        lines = [
-            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-            f"Spender: {spender}{label_detail}",
-            f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
-            f"Chain ID: {chain_id}",
-        ]
-        _append_extra_args(lines, {"token", "amount"}, args, sources)
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        lines.append(f"Spender: {spender}{label_detail}")
+        _append_arg_line(lines, line_math, f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        lines.append(f"Chain ID: {chain_id}")
+        _append_extra_args(lines, {"token", "amount"}, args, sources, line_math)
         authorises = (
             f"This on-chain transaction lets the Permit2 contract move up to {amount} {token}. "
             f"Nothing can use it until you also sign a Permit2 permit for a specific spender."
         )
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     if tool_name == "sign_permit2_permit":
         expiration = v.deadline
         title = f"Permit2 permit: {amount} {token}"
-        lines = [
-            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-            f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
-        ]
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
         if not v.spender_label:
             lines.append("Spender is not in the known-contract list")
+        _append_arg_line(lines, line_math, f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
         lines.extend([
-            f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
             f"Expiration: {expiration}",
             f"Chain ID: {chain_id}",
         ])
-        _append_extra_args(lines, {"token", "spender", "amount"}, args, sources)
+        _append_extra_args(lines, {"token", "spender", "amount"}, args, sources, line_math)
         exp_phrase = str(expiration) if expiration is not None else "the expiration"
         authorises = (
             f"This off-chain signature lets {spender} move up to {amount} {token} "
             f"through Permit2 until {exp_phrase}."
         )
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     if tool_name == "approve":
         title = f"Approve {amount} {token}"
-        lines = [
-            f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-            f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
-        ]
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
         if not v.spender_label:
             lines.append("Spender is not in the known-contract list")
-        lines.extend([
-            f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
-            f"Chain ID: {chain_id}",
-        ])
-        _append_extra_args(lines, {"token", "spender", "amount"}, args, sources)
+        _append_arg_line(lines, line_math, f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        lines.append(f"Chain ID: {chain_id}")
+        _append_extra_args(lines, {"token", "spender", "amount"}, args, sources, line_math)
         authorises = (
             f"This on-chain transaction grants {spender} an ongoing allowance to spend up to "
             f"{amount} {token} until you change or revoke it."
         )
-        return _finalize_summary(title, lines, sources, authorises, branch_causes)
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     deadline = v.deadline
     title = f"Permit {amount} {token}"
-    lines = [
-        f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}",
-        f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}",
-    ]
+    lines = []
+    _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+    _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
     if not v.spender_label:
         lines.append("Spender is not in the known-contract list")
-    lines.append(f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}")
+    _append_arg_line(lines, line_math, f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
     if deadline is not None:
         lines.append(f"Deadline: {deadline}")
     lines.append(f"Chain ID: {chain_id}")
-    _append_extra_args(lines, {"token", "spender", "amount"}, args, sources)
+    _append_extra_args(lines, {"token", "spender", "amount"}, args, sources, line_math)
     dl_phrase = f"deadline {deadline}" if deadline is not None else "the deadline"
     authorises = (
         f"This off-chain signature lets {spender} move up to {amount} {token} until {dl_phrase}."
     )
-    return _finalize_summary(title, lines, sources, authorises, branch_causes)
+    return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
