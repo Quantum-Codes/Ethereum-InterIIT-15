@@ -619,3 +619,19 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   (duplicate "Allow a user-supplied ENS name" commits, FIX19.log overwritten by a failed second
   start). No orphan process remains. Before launching a detached chain, check for and stop old ones.
 - FIX19.log and FIX20.log now hold only the credit error; the real FIX19 report was overwritten.
+
+### 15 Nov, night: work split into two sessions
+- At the user's request a second session (Opus 5.5, medium effort) takes the evidence and submission
+  work: the five-category test suite with result files, the measured comparison of designs, the
+  remaining benchmarks, the per-run record specification, the public-data table, the zk-API analysis,
+  the written deliverables. Its brief and the boundaries are in docs/HANDOVER_evidence_session.md.
+- This session keeps the product code and architecture. The evidence session never edits src/, web/,
+  tests/, prompts/ or examples/; it asks for product changes in
+  docs/submission/REQUESTS_TO_CODE_SESSION.md. It works in evidence/, bench/ and docs/submission/.
+- From now on this session commits with explicit paths or excludes evidence/ and docs/submission/, so
+  it does not sweep up the other session's files.
+- A fresh reading of the problem statement by the orchestrator found these gaps in the planned
+  submission: no measured comparison of alternative designs; tests not organised in the statement's
+  five categories and no result files; no single per-run record of proposed / authorised / signed /
+  what left; no statement of what each task makes public; no explicit explain / prepare / sign
+  distinction in the product; nothing on the zk-API hint; resource usage not measured.
