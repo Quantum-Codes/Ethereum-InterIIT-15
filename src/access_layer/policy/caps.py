@@ -15,7 +15,7 @@ Failure codes:
     - ModuleError("policy.caps", "unknown_sign_tool", ...): unrecognized signing tool name.
     - ModuleError("policy.caps", "request_mismatch", ...): SignRequest missing, malformed, or disagrees with args.
     - ModuleError("policy.caps", "unlimited_rejected", ...): unlimited ERC-20 or Permit2 approval/transfer amount.
-    - ModuleError("policy.caps", "bad_deadline", ...): Permit2 expiration in the past or > 24h ahead.
+    - ModuleError("policy.caps", "bad_deadline", ...): permit deadline or Permit2 expiration in the past or > max_permit_deadline_seconds ahead.
     - ModuleError("policy.caps", "bad_token" | "bad_amount" | "bad_recipient", ...): invalid inputs.
 """
 from __future__ import annotations
@@ -112,7 +112,16 @@ def spend_of(
     *,
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
+    max_permit_deadline_seconds: Optional[int] = None,
 ) -> tuple[str, Decimal, str]:
     """Return (symbol, Decimal amount, recipient) from resolved_args after verifying sign_request agrees."""
-    v = verify_and_extract(MODULE, tool_name, resolved_args, sign_request, account=account, tokens=tokens)
+    v = verify_and_extract(
+        MODULE,
+        tool_name,
+        resolved_args,
+        sign_request,
+        account=account,
+        tokens=tokens,
+        max_permit_deadline_seconds=max_permit_deadline_seconds,
+    )
     return v.token, (Decimal(0) if v.charge_zero else v.amount), v.recipient

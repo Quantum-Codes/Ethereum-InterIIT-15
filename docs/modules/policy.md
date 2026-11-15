@@ -42,12 +42,12 @@ Reflects the code as of the WP8 round (14 Nov 2026)
   - Raises `ModuleError("policy.caps", "no_cap_set")`: `token_symbol.strip().upper()` has no entry in `policy.caps` (when `amount > 0`).
   - Raises `ModuleError("policy.caps", "over_request_cap")`: cumulative run total for the token plus `amount` exceeds `cap.per_request`.
   - Raises `ModuleError("policy.caps", "over_recipient_cap")`: cumulative run total for `(token, recipient.lower())` plus `amount` exceeds `cap.per_recipient`.
-- `spend_of(tool_name: str, resolved_args: dict[str, Any], sign_request: Optional[SignRequest]) -> tuple[str, Decimal, str]`
+- `spend_of(tool_name: str, resolved_args: dict[str, Any], sign_request: Optional[SignRequest], *, account: Optional[str] = None, tokens: Optional[TokenList] = None, max_permit_deadline_seconds: Optional[int] = None) -> tuple[str, Decimal, str]`
   - Unwraps `Value` or raw entries in `resolved_args`, verifies `sign_request` via `_verify.verify_and_extract`, and returns `(UPPER_SYMBOL, Decimal_amount, recipient_str)` for `"send"`, `"swap"`, `"swap_and_send"`, `"approve"`, `"permit"`, `"transferfrom"`, `"revoke_allowance"`, `"approve_permit2"`, and `"sign_permit2_permit"` (returning `Decimal(0)` for `"revoke_allowance"` and for `"transferfrom"` when `to == "me"`).
   - Raises `ModuleError("policy.caps", "unknown_sign_tool")`: `tool_name` is not one of the nine signing tools.
   - Raises `ModuleError("policy.caps", "bad_token" | "bad_amount" | "bad_recipient")`: token symbol, amount, or recipient/from/to/spender in `resolved_args` is missing or malformed (including when `to`, `to_address`, `from`, or a `0x`-prefixed `spender` fails `check_address`).
   - Raises `ModuleError("policy.caps", "unlimited_rejected")`: base-unit amount is `>= 2**255` for ERC-20 (`approve`, `permit`, `approve_permit2`, `transferfrom`) or `>= 2**160 - 1` for Permit2 (`sign_permit2_permit`).
-  - Raises `ModuleError("policy.caps", "bad_deadline")`: `sign_permit2_permit` expiration is in the past (`< int(now)`) or more than 24 hours ahead (`> int(now) + 86400`), using injectable `_verify._clock` (`time.time` by default).
+  - Raises `ModuleError("policy.caps", "bad_deadline")`: `permit` deadline or `sign_permit2_permit` expiration/sigDeadline is in the past (`< int(now)`) or more than `max_permit_deadline_seconds` ahead (`> int(now) + max_permit_deadline_seconds`, default `86400`), using injectable `_verify._clock` (`time.time` by default).
   - Raises `ModuleError("policy.caps", "untrusted_spender")`: `approve`, `permit`, or `sign_permit2_permit` has a raw `0x` `spender` whose `Value` is untrusted (`origins` not a non-empty subset of `{"user", "paste", "address_book"}` or `trusted=False`).
   - Raises `ModuleError("policy.caps", "request_mismatch")`: `sign_request` is `None`, has the wrong `kind`, lacks a valid `tx` or `typed_data` dict, uses a token/chain unknown to `default_token_list()` or an amount with too many decimals, or has decoded `tx` (`to`, `value`, `data` selector/arguments/path, including non-zero `revoke_allowance` or non-`PERMIT2` `approve_permit2`), `typed_data` (`primaryType`, `domain.name`, `domain.verifyingContract`, `domain.chainId`, `message.details.*`, `message.spender`, `message.value`, `message.deadline`, `message.sigDeadline`), or `display` fields that disagree with `resolved_args`.
 
@@ -60,7 +60,7 @@ Reflects the code as of the WP8 round (14 Nov 2026)
     - Raises `ModuleError("policy.auto_approve", "over_auto_approve_limit")`: session total plus `amount` exceeds `policy.auto_approve_limit[sym]`.
 
 ### `summaries.py`
-- `summarize(tool_name: str, args: dict[str, Value], sign_request: Optional[SignRequest]) -> dict[str, Any]`
+- `summarize(tool_name: str, args: dict[str, Value], sign_request: Optional[SignRequest], *, account: Optional[str] = None, tokens: Optional[TokenList] = None, max_permit_deadline_seconds: Optional[int] = None) -> dict[str, Any]`
   - Returns `{"title": str, "lines": list[str], "sources": dict[str, str], "authorises": str}`.
   - Raises `ModuleError("policy.summaries", "no_template")`: `tool_name` is not in `{"send", "swap", "swap_and_send", "approve", "permit", "transferfrom", "revoke_allowance", "reset_allowance", "approve_permit2", "sign_permit2_permit"}`.
   - `"reset_allowance"` renders title `"Reset {TOKEN} allowance to zero first"` and explains `"This token requires the old allowance to be cleared before a new one is set"`, charging `0` to caps and never eligible for auto-approval.
@@ -139,9 +139,10 @@ Reflects the code as of the WP8 round (14 Nov 2026)
 ## 7. Configuration Read
 - `PolicyConfig.caps`: `dict[str, TokenCap]` (`per_request: Decimal`, `per_recipient: Decimal`) read by `CapLedger`.
 - `PolicyConfig.auto_approve_limit`: `dict[str, Decimal]` read by `AutoApprover`.
+- `PolicyConfig.max_permit_deadline_seconds`: `int = 86400` (whole seconds in `60..31536000`), passed by `dag.executor` to `spend_of` and `summarize` (and forwarded to `_verify.verify_and_extract`, defaulting to `86400` when omitted) to bound EIP-2612 `permit` deadlines and Permit2 `expiration`/`sigDeadline`. `access_layer.app` rejects values below `PERMIT_DEADLINE_SECONDS` (`1800`) at start-up with `ModuleError("app", "bad_settings")`.
 - `ToolContext.rpc`: `Optional[RpcClient]` read by `approval_needed` (and passed to `current_allowance` and `verify_mined`).
 - `ToolContext.account`: `Optional[str]` read by `approval_needed` (and passed to `verify_mined`).
-- `ToolContext.tokens` and `ToolContext.chain_id`: read by `approval_needed` to resolve the token and convert base units to human units. (Note: `spend_of` and `summarize` do not receive `ToolContext` and instead resolve tokens against `default_token_list()` using `sign_request.chain_id`.)
+- `ToolContext.tokens` and `ToolContext.chain_id`: read by `approval_needed` to resolve the token and convert base units to human units. (Note: `spend_of` and `summarize` pass `tokens` and `account` from `ToolContext` when called by `dag.executor`; direct callers that omit `tokens` fall back to `default_token_list()`.)
 
 ## 8. Known Limits and Open Questions
 

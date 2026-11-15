@@ -2,7 +2,7 @@
 
 Purpose:
     Typed configuration for token caps, session auto-approve limits, slippage bounds,
-    and enabled tool allow-lists. No policy enforcement logic lives here.
+    enabled tool allow-lists, and permit deadline upper bound. No policy enforcement logic lives here.
 
 Inputs / Outputs:
     - TokenCap(per_request, per_recipient): positive finite Decimal limits per token.
@@ -10,7 +10,7 @@ Inputs / Outputs:
 
 Failure codes:
     - ModuleError("core.policy_config", "bad_policy", ...): invalid symbols, non-finite
-      or non-positive Decimals, invalid slippage bounds/types, or malformed containers.
+      or non-positive Decimals, invalid slippage or permit deadline bounds/types, or malformed containers.
 """
 from __future__ import annotations
 
@@ -62,6 +62,7 @@ class PolicyConfig(BaseModel):
     slippage_default_bps: int = 50
     slippage_max_bps: int = 100
     enabled_tools: Optional[set[str]] = None
+    max_permit_deadline_seconds: int = 86400
 
     @field_validator("caps", mode="before")
     @classmethod
@@ -106,6 +107,24 @@ class PolicyConfig(BaseModel):
     def _validate_bps_int(cls, v: Any, info: ValidationInfo) -> int:
         if isinstance(v, bool) or not isinstance(v, int):
             raise ModuleError(MOD, "bad_policy", f"{info.field_name} must be an integer, got {v!r}")
+        return v
+
+    @field_validator("max_permit_deadline_seconds", mode="before")
+    @classmethod
+    def _validate_max_permit_deadline_seconds(cls, v: Any) -> int:
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ModuleError(
+                MOD,
+                "bad_policy",
+                f"max_permit_deadline_seconds must be an integer, got {v!r}",
+            )
+        if not (60 <= v <= 31536000):
+            raise ModuleError(
+                MOD,
+                "bad_policy",
+                f"max_permit_deadline_seconds must be between 60 and 31536000, got {v}",
+                {"max_permit_deadline_seconds": v},
+            )
         return v
 
     @field_validator("enabled_tools", mode="before")

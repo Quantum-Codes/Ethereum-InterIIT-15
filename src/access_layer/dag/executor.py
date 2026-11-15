@@ -242,7 +242,12 @@ def _run_signing_step(
         )
 
     sym, spend_amt, spend_rec = spend_of(
-        step_tool_name, step_arg_values, step_sr, account=ctx.account, tokens=ctx.tokens
+        step_tool_name,
+        step_arg_values,
+        step_sr,
+        account=ctx.account,
+        tokens=ctx.tokens,
+        max_permit_deadline_seconds=ctx.policy.max_permit_deadline_seconds,
     )
     cap_ledger.check(sym, spend_amt, spend_rec)
 
@@ -250,7 +255,12 @@ def _run_signing_step(
         _balance_check(step_id, sym, spend_amt, ctx, tools)
 
     summary = summarize(
-        step_tool_name, step_arg_values, step_sr, account=ctx.account, tokens=ctx.tokens
+        step_tool_name,
+        step_arg_values,
+        step_sr,
+        account=ctx.account,
+        tokens=ctx.tokens,
+        max_permit_deadline_seconds=ctx.policy.max_permit_deadline_seconds,
     )
     rep.summaries[step_id] = summary
 

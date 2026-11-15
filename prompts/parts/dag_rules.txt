@@ -19,16 +19,20 @@ All sensitive values are already replaced by placeholders. You never see real va
 
 ## D2. Literals
 Literal values are allowed only in these places:
-- inside math: small whole numbers that come from counting words ("half" -> 2, "among A, B and C" -> 3),
-  and the strings 'yes' and 'no';
+- inside math and conditions: whole numbers may be written directly (plain digits, no sign, no decimal point, at most
+  30 digits), for counting words ("half" -> 2, "among A, B and C" -> 3) and for comparisons such as `<= 0`;
+  and the strings 'yes' and 'no'. An amount, price or threshold the user typed is always its placeholder, never
+  retyped as a number. A number you write can never be the whole amount of a transfer, swap or approval;
 - the second argument of websearch: 'address', 'amount', 'yes_no' or 'text';
-- the spender of approve or permit: a protocol name in quotes, exactly one of 'aave', 'uniswap',
-  'uniswap_v2_router';
+- 'me' (the user's own wallet address) as a string where accepted for owner (get_permit2_expiry_time);
+- the spender of approve, permit or get_permit2_expiry_time: a protocol name in quotes, exactly one of 'aave',
+  'uniswap', 'uniswap_v2_router', 'permit2', 'uniswap_universal_router';
 - the question of ask_user and a websearch question: a quoted sentence.
 A literal is never an amount, a recipient or a token.
 
 ## D3. Tools (one node = exactly one call)
   get_bal(token)                                   read      returns a number
+  get_permit2_expiry_time(token, owner, spender, display)   read   seconds left ('no') or display string ('yes')
   get_exchange_Rate(base_token, quote_token)       read      price of 1 base in quote, a number
   ens_resolve(ens_name)                            read      returns an address
   websearch(source, type)                          read      source = <url_i> or a quoted question;
@@ -46,6 +50,8 @@ Argument sources:
   type 'address'. A <name_i> is never an address. An <ens_i> must go through ens_resolve first.
 - amount: an <amount_i>, or the <output_k> of a type: math node, or of a websearch node of type 'amount'.
 - token: a <currency_i>.
+- get_permit2_expiry_time(token, owner, spender, display): owner accepts 'me', <crypto_address_i>, or output:ens_resolve; spender accepts a quoted protocol name or <crypto_address_i>.
+- get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
 - "My whole balance": get_bal -> math(<output_k>) -> the signing tool. Never get_bal straight into it.
 - A websearch node of type 'text' is only shown to the user. No node may use its output or list it as a parent.
 - A websearch source may contain <name_i>, <number_i>, <url_i>, <currency_i> only.

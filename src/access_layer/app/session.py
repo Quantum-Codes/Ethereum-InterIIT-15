@@ -55,6 +55,7 @@ from ..runner import (
     load_policy_file,
     validate_local_rpc_url,
 )
+from ..tools import PERMIT_DEADLINE_SECONDS
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 
@@ -90,6 +91,19 @@ _SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
 
 def _err(code: str, message: str, **details: Any) -> ModuleError:
     return ModuleError(MOD, code, message, details)
+
+
+def _validate_policy_deadline(policy: PolicyConfig) -> None:
+    if policy.max_permit_deadline_seconds < PERMIT_DEADLINE_SECONDS:
+        raise _err(
+            "bad_settings",
+            (
+                f"policy.max_permit_deadline_seconds ({policy.max_permit_deadline_seconds}) "
+                f"must be >= PERMIT_DEADLINE_SECONDS ({PERMIT_DEADLINE_SECONDS})"
+            ),
+            max_permit_deadline_seconds=policy.max_permit_deadline_seconds,
+            permit_deadline_seconds=PERMIT_DEADLINE_SECONDS,
+        )
 
 
 def _scrub(text: str, secrets: tuple[str, ...]) -> str:
@@ -357,6 +371,7 @@ def load_settings(path: str | Path) -> AppSettings:
     settings_dir = p.resolve().parent
     address_book = load_address_book_file(_resolve_rel_path(settings_dir, ab_raw))
     policy = load_policy_file(_resolve_rel_path(settings_dir, pol_raw))
+    _validate_policy_deadline(policy)
 
     llm_settings, api_key = _parse_llm_entry(data["llm"], "llm")
 
@@ -526,6 +541,7 @@ class AppSession:
     ) -> None:
         if isinstance(cloud_threshold, bool) or not isinstance(cloud_threshold, int) or cloud_threshold < 1:
             raise _err("bad_settings", "cloud_threshold must be an integer >= 1")
+        _validate_policy_deadline(policy)
         self.bridge = bridge
         self.tagger = tagger
         self.planner = planner

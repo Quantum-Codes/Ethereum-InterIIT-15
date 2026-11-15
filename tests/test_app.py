@@ -2252,5 +2252,69 @@ def test_fix9_web_explain_run_error_has_friendly_messages():
             assert msg == expected_exact[code]
 
 
+def test_fix10_app_startup_rejects_max_permit_deadline_below_tool_default(tmp_path: Path):
+    from access_layer.tools import PERMIT_DEADLINE_SECONDS
+
+    assert PERMIT_DEADLINE_SECONDS == 1800
+
+    # Example policy includes the default 86400
+    ex_policy = json.loads((REPO_ROOT / "examples" / "send_eth" / "policy.json").read_text(encoding="utf-8"))
+    assert ex_policy["max_permit_deadline_seconds"] == 86400
+
+    book_p = tmp_path / "address_book.json"
+    policy_p = tmp_path / "policy.json"
+    settings_p = tmp_path / "app_settings.json"
+    book_p.write_text(json.dumps({"Alice": ALICE}), encoding="utf-8")
+    settings_p.write_text(
+        json.dumps(
+            {
+                "rpc": "http://127.0.0.1:8545",
+                "address_book": "address_book.json",
+                "policy": "policy.json",
+                "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    policy_p.write_text(json.dumps({"max_permit_deadline_seconds": PERMIT_DEADLINE_SECONDS - 1}), encoding="utf-8")
+    with pytest.raises(ModuleError) as exc_ls:
+        load_settings(settings_p)
+    assert exc_ls.value.module == "app"
+    assert exc_ls.value.code == "bad_settings"
+
+    with pytest.raises(ModuleError) as exc_sess:
+        AppSession(
+            bridge=_FakeAppBridge([]),
+            tagger=lambda text, book: _FakeTagged(text=text, entries=[]),
+            planner=lambda tagged, book, llm, choose: _FakePlan(
+                nodes=[], entries=[], dag_text="", transcript=[]
+            ),
+            llm=lambda msgs: "",
+            rpc=_make_rpc({}),
+            address_book={"Alice": ALICE},
+            policy=PolicyConfig(max_permit_deadline_seconds=PERMIT_DEADLINE_SECONDS - 1),
+        )
+    assert exc_sess.value.module == "app"
+    assert exc_sess.value.code == "bad_settings"
+
+    # Boundary value equal to PERMIT_DEADLINE_SECONDS succeeds
+    policy_p.write_text(json.dumps({"max_permit_deadline_seconds": PERMIT_DEADLINE_SECONDS}), encoding="utf-8")
+    loaded = load_settings(settings_p)
+    assert loaded.policy.max_permit_deadline_seconds == PERMIT_DEADLINE_SECONDS
+    sess = AppSession(
+        bridge=_FakeAppBridge([]),
+        tagger=lambda text, book: _FakeTagged(text=text, entries=[]),
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[], entries=[], dag_text="", transcript=[]
+        ),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=loaded.policy,
+    )
+    assert sess.policy.max_permit_deadline_seconds == PERMIT_DEADLINE_SECONDS
+
+
 
 

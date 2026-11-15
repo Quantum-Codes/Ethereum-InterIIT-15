@@ -434,3 +434,20 @@ Hydrogen credits are back; the user asked for Hydrogen agents again and no more 
   schema, the driver against any model. To rebuild the zip after a prompt or code change: copy
   `prompts/one_model.txt` to `prompts/v0_baseline.txt`, `src/access_layer` to `vendor/access_layer`,
   rerun the validator, zip the folder. `bench/` is not tracked by git.
+
+### 15 Nov (evening): team answers, FIX10 and benchmark pilot size
+- Pilot raised from 3 to 9 cases per model (3 easy, 3 medium, 3 hard) in bench/planner_bench_v2.
+- Placeholders inside an ask_user question: accepted by the team as implemented. No change.
+- Permit deadline bound becomes the policy setting max_permit_deadline_seconds (READ_FIRST question 12).
+- The older two-model and builder prompts are updated to the four-argument get_permit2_expiry_time
+  (question 21). Specs: docs/specs/FIX10_deadline_setting_old_prompts.md, BENCH2_pilot9.md.
+- Team idea, NOT implemented, answer pending: send the attached file name to the planner so it passes
+  through the injection filter. Orchestrator view given to the user: the name is attacker-chosen text
+  and the team prompt_injection.py is not wired into the flow; recommend keeping it out, or a cleaned
+  name in the manifest line only.
+- This chain is docs/agent_logs/run_fix10_chain.sh (a first attempt failed on shell quoting before
+  anything ran).
+- 15 Nov (evening), verified by the orchestrator: **708 passed** (FIX10 needed one follow-up run for one
+  failing test), page builds, one-model prompt concatenation intact, benchmark validator 0 errors, zip
+  rebuilt with the 9-case pilot, `../READ_FIRST.html` updated by Hydrogen (parses, no broken links; new
+  question 29 on the file name).

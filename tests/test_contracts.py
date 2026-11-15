@@ -301,3 +301,17 @@ def test_fix7a_token_approve_zero_first_and_tool_result_sign_requests():
 
     res_none = ToolResult(tool="get_bal", value=1)
     assert res_none.sign_requests == []
+
+
+def test_fix10_policy_config_max_permit_deadline_seconds():
+    default_pol = PolicyConfig()
+    assert default_pol.max_permit_deadline_seconds == 86400
+
+    assert PolicyConfig(max_permit_deadline_seconds=60).max_permit_deadline_seconds == 60
+    assert PolicyConfig(max_permit_deadline_seconds=31536000).max_permit_deadline_seconds == 31536000
+
+    for bad in (59, 0, -1, 31536001, True, False, 86400.0, "86400", None, []):
+        with pytest.raises(ModuleError) as exc:
+            PolicyConfig(max_permit_deadline_seconds=bad)
+        assert exc.value.module == "core.policy_config"
+        assert exc.value.code == "bad_policy"

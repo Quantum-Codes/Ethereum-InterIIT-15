@@ -8,5 +8,6 @@
   "auto_approve_limit": {},
   "slippage_default_bps": 50,
   "slippage_max_bps": 100,
+  "max_permit_deadline_seconds": 86400,
   "enabled_tools": null
 }

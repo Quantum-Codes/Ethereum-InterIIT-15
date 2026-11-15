@@ -1975,7 +1975,15 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
     verified_calls: list[str] = []
     bal_calls: list[str] = []
 
-    def fake_spend_of(tool_name, arg_values, sr, *, account=None, tokens=None):
+    def fake_spend_of(
+        tool_name,
+        arg_values,
+        sr,
+        *,
+        account=None,
+        tokens=None,
+        max_permit_deadline_seconds=None,
+    ):
         amt = arg_values["amount"].value if "amount" in arg_values else Decimal(1)
         recip = (
             arg_values["to"].value
@@ -1984,7 +1992,15 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
         )
         return ("USDC", Decimal(amt), str(recip))
 
-    def fake_summarize(tool_name, arg_values, sr, *, account=None, tokens=None):
+    def fake_summarize(
+        tool_name,
+        arg_values,
+        sr,
+        *,
+        account=None,
+        tokens=None,
+        max_permit_deadline_seconds=None,
+    ):
         return {
             "title": f"{tool_name}",
             "lines": [f"Action: {tool_name}"],

@@ -1,0 +1,21 @@
+........................................................................ [ 10%]
+........................................................................ [ 20%]
+........................................................................ [ 30%]
+..........................................................F............. [ 40%]
+........................................................................ [ 50%]
+........................................................................ [ 61%]
+........................................................................ [ 71%]
+........................................................................ [ 81%]
+........................................................................ [ 91%]
+............................................................             [100%]
+================================== FAILURES ===================================
+____________ test_wp7_executor_new_sign_tools_with_patched_policy _____________
+tests\test_dag.py:2040: in test_wp7_executor_new_sign_tools_with_patched_policy
+    assert rep.errors == [] and rep.cancelled is False
+E   assert ([{'module': '...e_id': 'n1'}}] == []
+E     
+E     Left contains one more item: {'module': 'dag.executor', 'code': 'tool_exception', 'message': 'TypeError("test_wp7_executor_new_sign_tools_with_patc...s>.fake_spend_of() got an unexpected keyword argument \'max_permit_deadline_seconds\'")', 'details': {'node_id': 'n1'}}
+E     Use -v to get more diff)
+=========================== short test summary info ===========================
+FAILED tests/test_dag.py::test_wp7_executor_new_sign_tools_with_patched_policy
+1 failed, 707 passed in 10.13s

@@ -99,3 +99,9 @@ $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings
 - `examples/app_settings.local.json` uses only a local model at `http://127.0.0.1:8080/v1`.
   `examples/app_settings.json` also has a `cloud_llm` block: with it, the app refuses to start
   (`missing_api_key`) unless the environment variable `ACCESS_LAYER_LLM_API_KEY` is set.
+- Policy files (`examples/send_eth/policy.json`) support `max_permit_deadline_seconds` (integer in
+  `60..31536000`, default `86400` = 24 hours). Policy rejects EIP-2612 `permit` deadlines and
+  Permit2 `expiration`/`sigDeadline` values in the past or more than `max_permit_deadline_seconds`
+  ahead (`bad_deadline`). The tools themselves build permits with `PERMIT_DEADLINE_SECONDS` (`1800`
+  seconds = 30 minutes), so the app refuses to start (`bad_settings`) if `max_permit_deadline_seconds`
+  is configured below `1800`.

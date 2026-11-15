@@ -1744,3 +1744,107 @@ def test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary():
     s_send = summarize("send", {"to": paste_spender, "amount": paste_amt, "token": paste_tok}, sr_send)
     assert s_send["sources"] == {"to": "pasted by you", "amount": "pasted by you", "token": "pasted by you"}
     assert all("[UNTRUSTED]" not in line for line in s_send["lines"])
+
+
+def test_fix10_max_permit_deadline_seconds_bounds_permit_and_permit2(monkeypatch):
+    from access_layer.dag import DictEntry, Node, run_dag
+
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr("access_layer.policy._verify._clock", lambda: fixed_now)
+    rpc = _tool_rpc(permit2_nonce=9)
+
+    def _build_requests(deadline_ts: int) -> tuple[SignRequest, SignRequest]:
+        ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": deadline_ts})
+        sr_p = TOOLS.get("permit").run({"token": "USDC", "spender": "uniswap", "amount": "10"}, ctx).sign_request
+        sr_p2 = TOOLS.get("sign_permit2_permit").run(
+            {"token": "USDC", "spender": "uniswap", "amount": "10"}, ctx
+        ).sign_request
+        assert sr_p is not None and sr_p2 is not None
+        return sr_p, sr_p2
+
+    raw_args = {"token": "USDC", "spender": "uniswap", "amount": "10"}
+    val_args = {"token": _u("USDC"), "spender": _u("uniswap"), "amount": _u("10")}
+
+    # 1) Default (86400) behaves as before: accepts 24h, rejects 24h + 1s and past
+    sr_at_24h, sr_p2_at_24h = _build_requests(fixed_now + 86400)
+    assert spend_of("permit", raw_args, sr_at_24h)[1] == Decimal("10")
+    assert spend_of("sign_permit2_permit", raw_args, sr_p2_at_24h)[1] == Decimal("10")
+
+    sr_over_24h, sr_p2_over_24h = _build_requests(fixed_now + 86400 + 1)
+    sr_past, sr_p2_past = _build_requests(fixed_now - 1)
+    for tname, bad_sr in (
+        ("permit", sr_over_24h),
+        ("sign_permit2_permit", sr_p2_over_24h),
+        ("permit", sr_past),
+        ("sign_permit2_permit", sr_p2_past),
+    ):
+        with pytest.raises(ModuleError) as exc_cap:
+            spend_of(tname, raw_args, bad_sr)
+        assert exc_cap.value.code == "bad_deadline"
+        with pytest.raises(ModuleError) as exc_sum:
+            summarize(tname, val_args, bad_sr)
+        assert exc_sum.value.code == "bad_deadline"
+
+    # 2) Larger setting (4 days) admits 3 days ahead, still rejects past
+    three_days = 3 * 86400
+    four_days = 4 * 86400
+    sr_3d, sr_p2_3d = _build_requests(fixed_now + three_days)
+    for tname, ok_sr in (("permit", sr_3d), ("sign_permit2_permit", sr_p2_3d)):
+        assert spend_of(tname, raw_args, ok_sr, max_permit_deadline_seconds=four_days)[1] == Decimal("10")
+        assert summarize(tname, val_args, ok_sr, max_permit_deadline_seconds=four_days)["title"]
+    for tname, bad_sr in (("permit", sr_past), ("sign_permit2_permit", sr_p2_past)):
+        with pytest.raises(ModuleError) as exc_past:
+            spend_of(tname, raw_args, bad_sr, max_permit_deadline_seconds=four_days)
+        assert exc_past.value.code == "bad_deadline"
+
+    # 3) Smaller setting (1 hour = 3600s) refuses 2 hours (7200s) ahead
+    sr_2h, sr_p2_2h = _build_requests(fixed_now + 7200)
+    for tname, bad_sr in (("permit", sr_2h), ("sign_permit2_permit", sr_p2_2h)):
+        with pytest.raises(ModuleError) as exc_short_cap:
+            spend_of(tname, raw_args, bad_sr, max_permit_deadline_seconds=3600)
+        assert exc_short_cap.value.code == "bad_deadline"
+        with pytest.raises(ModuleError) as exc_short_sum:
+            summarize(tname, val_args, bad_sr, max_permit_deadline_seconds=3600)
+        assert exc_short_sum.value.code == "bad_deadline"
+
+    # 4) PolicyConfig.max_permit_deadline_seconds flows through dag.executor (run_dag)
+    entries = [
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value="10", origins={"user"}),
+    ]
+    caps = {"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}
+    for tname in ("permit", "sign_permit2_permit"):
+        nodes = [Node(id="n1", type="tool", call=f"{tname}(<currency_1>, 'uniswap', <amount_1>)", parents=[])]
+        rep_ok = run_dag(
+            nodes,
+            entries,
+            ToolContext(
+                rpc=rpc,
+                chain_id=1,
+                account=ACCOUNT,
+                run_id=f"run-ok-{tname}",
+                policy=PolicyConfig(caps=caps, max_permit_deadline_seconds=four_days),
+                config={"deadline_ts": fixed_now + three_days},
+            ),
+            verify_receipt=False,
+            approve=lambda *_args: True,
+            submit=lambda _nid, _sr: {"status": "success", "signature": "0x" + "11" * 65},
+        )
+        assert rep_ok.status["n1"] == "ok"
+
+        rep_bad = run_dag(
+            nodes,
+            entries,
+            ToolContext(
+                rpc=rpc,
+                chain_id=1,
+                account=ACCOUNT,
+                run_id=f"run-bad-{tname}",
+                policy=PolicyConfig(caps=caps, max_permit_deadline_seconds=3600),
+                config={"deadline_ts": fixed_now + 7200},
+            ),
+            verify_receipt=False,
+            approve=lambda *_args: True,
+            submit=lambda _nid, _sr: {"status": "success", "signature": "0x" + "11" * 65},
+        )
+        assert rep_bad.errors and rep_bad.errors[0]["code"] == "bad_deadline"

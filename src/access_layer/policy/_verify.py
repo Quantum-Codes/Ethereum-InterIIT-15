@@ -13,7 +13,7 @@ Failure codes:
     - ModuleError(module, "untrusted_spender", ...): spender has untrusted origins.
     - ModuleError(module, "planner_only_amount", ...): amount whose origins are only {"planner"}.
     - ModuleError(module, "unlimited_rejected", ...): unlimited ERC-20 (>= 2**255) or Permit2 (>= 2**160 - 1) amount.
-    - ModuleError(module, "bad_deadline", ...): Permit2 expiration is in the past or > 24 hours ahead.
+    - ModuleError(module, "bad_deadline", ...): permit deadline or Permit2 expiration/sigDeadline is in the past or exceeds max_permit_deadline_seconds ahead.
     - ModuleError(module, "unknown_sign_tool" | "no_template" | ...): unknown tool or invalid args.
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ _DEFAULT_TOKENS = default_token_list()
 _HEX_RE = re.compile(r"^0x[0-9a-fA-F]*$")
 _ERC20_UNLIMITED = 2**255
 _PERMIT2_UNLIMITED = 2**160 - 1
-_PERMIT2_MAX_EXPIRATION_SECONDS = 24 * 3600
+_DEFAULT_MAX_PERMIT_DEADLINE_SECONDS = 86400
 _TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
 _clock: Callable[[], float] = time.time
 
@@ -377,6 +377,26 @@ def _optional_account(module: str, account: Optional[str], code: str = "request_
     return _check_addr(module, account, "account", code=code)
 
 
+def _check_deadline_window(
+    module: str,
+    ts: int,
+    *,
+    label: str,
+    detail_key: str,
+    now: Optional[float],
+    max_permit_deadline_seconds: int,
+) -> None:
+    now_ts = int(_clock() if now is None else now)
+    max_ts = now_ts + max_permit_deadline_seconds
+    if ts < now_ts or ts > max_ts:
+        raise ModuleError(
+            module,
+            "bad_deadline",
+            f"{label} {ts} must be within [now, now + {max_permit_deadline_seconds}s] ([{now_ts}, {max_ts}])",
+            {detail_key: ts, "now": now_ts, "max_deadline": max_ts},
+        )
+
+
 def _verify_approve_or_permit(
     module: str,
     tool_name: str,
@@ -389,6 +409,7 @@ def _verify_approve_or_permit(
     now: Optional[float] = None,
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
+    max_permit_deadline_seconds: int = _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS,
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
@@ -436,14 +457,14 @@ def _verify_approve_or_permit(
         decoded_spender = _check_addr(module, msg.get("spender"), "message.spender")
         decoded_raw = _parse_uint_value(module, msg.get("value"), "message.value")
         deadline = _parse_uint_value(module, msg.get("deadline"), "message.deadline")
-        now_ts = int(_clock() if now is None else now)
-        if deadline < now_ts or deadline > now_ts + _PERMIT2_MAX_EXPIRATION_SECONDS:
-            raise ModuleError(
-                module,
-                "bad_deadline",
-                f"permit deadline {deadline} must be within [now, now + 24h] ([{now_ts}, {now_ts + _PERMIT2_MAX_EXPIRATION_SECONDS}])",
-                {"deadline": deadline, "now": now_ts},
-            )
+        _check_deadline_window(
+            module,
+            deadline,
+            label="permit deadline",
+            detail_key="deadline",
+            now=now,
+            max_permit_deadline_seconds=max_permit_deadline_seconds,
+        )
 
     _reject_unlimited(module, decoded_raw, _ERC20_UNLIMITED, tool_name)
     if decoded_raw != expected_raw:
@@ -646,6 +667,7 @@ def _verify_sign_permit2_permit(
     now: Optional[float] = None,
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
+    max_permit_deadline_seconds: int = _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS,
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
@@ -699,14 +721,14 @@ def _verify_sign_permit2_permit(
             f"message.details.expiration ({expiration}) != message.sigDeadline ({sig_deadline})",
         )
 
-    now_ts = int(_clock() if now is None else now)
-    if expiration < now_ts or expiration > now_ts + _PERMIT2_MAX_EXPIRATION_SECONDS:
-        raise ModuleError(
-            module,
-            "bad_deadline",
-            f"Permit2 expiration {expiration} must be within [now, now + 24h] ([{now_ts}, {now_ts + _PERMIT2_MAX_EXPIRATION_SECONDS}])",
-            {"expiration": expiration, "now": now_ts},
-        )
+    _check_deadline_window(
+        module,
+        expiration,
+        label="Permit2 expiration",
+        detail_key="expiration",
+        now=now,
+        max_permit_deadline_seconds=max_permit_deadline_seconds,
+    )
 
     canonical_spender, spender_label = _verify_spender(
         module, raw_spender, decoded_spender, display, arg_recip_code=arg_recip_code
@@ -881,8 +903,21 @@ def verify_and_extract(
     now: Optional[float] = None,
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
+    max_permit_deadline_seconds: Optional[int] = None,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
+    max_dl = (
+        _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS
+        if max_permit_deadline_seconds is None
+        else max_permit_deadline_seconds
+    )
+    if isinstance(max_dl, bool) or not isinstance(max_dl, int) or max_dl <= 0:
+        raise ModuleError(
+            module,
+            "bad_deadline",
+            f"max_permit_deadline_seconds must be a positive integer, got {max_dl!r}",
+            {"max_permit_deadline_seconds": max_dl},
+        )
     amount_arg = resolved_args.get("amount")
     if isinstance(amount_arg, Value) and amount_arg.origins == frozenset({"planner"}):
         raise ModuleError(
@@ -924,6 +959,7 @@ def verify_and_extract(
             now=now,
             account=account,
             tokens=tokens,
+            max_permit_deadline_seconds=max_dl,
         )
     if tool_name == "transferfrom":
         return _verify_transferfrom(
@@ -965,5 +1001,6 @@ def verify_and_extract(
             now=now,
             account=account,
             tokens=tokens,
+            max_permit_deadline_seconds=max_dl,
         )
     raise ModuleError(module, unknown_code, f"unknown signing tool {tool_name!r}", {"tool": tool_name})

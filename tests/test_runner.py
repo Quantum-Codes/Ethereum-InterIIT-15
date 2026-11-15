@@ -775,3 +775,25 @@ def test_fix5a_runner_shows_display_marker_as_final_output() -> None:
     )
     assert res.exit_code == 0
     assert any(line.startswith("n1 | get_permit2_expiry_time | ok | output='<:days_until:") for line in out), "\n".join(out)
+
+
+def test_fix10_load_policy_file_max_permit_deadline_seconds(tmp_path: Path) -> None:
+    dag_p, dict_p, book_p, policy_p = _write_valid_bundle(tmp_path)
+
+    # Default when omitted is 86400
+    loaded_default = load_inputs(dag_p, dict_p, book_p, policy_p)
+    assert loaded_default.policy.max_permit_deadline_seconds == 86400
+
+    # Valid explicit values in 60..31536000
+    for val in (60, 86400, 259200, 31536000):
+        policy_p.write_text(json.dumps({"max_permit_deadline_seconds": val}), encoding="utf-8")
+        loaded = load_inputs(dag_p, dict_p, book_p, policy_p)
+        assert loaded.policy.max_permit_deadline_seconds == val
+
+    # Out-of-range and non-integer values fail with bad_input_file
+    for bad in (59, 0, -5, 31536001, True, False, 86400.5, "86400", None):
+        policy_p.write_text(json.dumps({"max_permit_deadline_seconds": bad}), encoding="utf-8")
+        with pytest.raises(ModuleError) as exc:
+            load_inputs(dag_p, dict_p, book_p, policy_p)
+        assert exc.value.module == "runner"
+        assert exc.value.code == "bad_input_file"
