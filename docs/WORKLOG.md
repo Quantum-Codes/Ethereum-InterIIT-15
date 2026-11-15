@@ -407,3 +407,8 @@ Hydrogen credits are back; the user asked for Hydrogen agents again and no more 
   fixed in README "Run": `PYTHONPATH=src` is required; the example settings with `cloud_llm` refuse to
   start without the key variable (added `examples/app_settings.local.json`); the page must be opened at
   the tokenised URL the app prints. Nothing past "connect a wallet" was exercised.
+- 15 Nov: `../Solution breakdown.md` (local copy of the team's Google Doc) updated with the major
+  decisions of 14 and 15 Nov only: a "Changes decided" list at the top of the option C section, and
+  edits to the literal rule, the spender rule (note 17), USDT (note 31), PDF hidden text (2.5) and the
+  `amount_sum` table row. `../READ_FIRST.html` now flags decisions that are "In the doc" and open
+  questions that are "For the doc, once decided". The Google Doc itself was not touched.
