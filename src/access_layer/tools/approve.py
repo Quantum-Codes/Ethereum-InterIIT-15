@@ -1,7 +1,7 @@
 """approve(token, spender, amount): builds an UNSIGNED exact-amount ERC-20 approve. Never unlimited.
 
-Spender accepts a spender table name (`string`) or a trusted `crypto_address` (`user` or
-`address_book` origin, enforced by `dag.static_checks` and `policy._verify`).
+Spender accepts a spender table name (`string`), a trusted `crypto_address` (`user` or
+`address_book` origin), or `output:ens_resolve` (enforced by `dag.static_checks` and `policy._verify`).
 """
 from __future__ import annotations
 from typing import Any
@@ -26,7 +26,7 @@ class ApproveTool(Tool):
         exec_class="sign",
         args=[
             ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
-            ArgSpec(name="spender", accepted=["string", "crypto_address"],
+            ArgSpec(name="spender", accepted=["string", "crypto_address", "output:ens_resolve"],
                     description="protocol name from the spender table or 0x address"),
             ArgSpec(name="amount",
                     accepted=["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"],

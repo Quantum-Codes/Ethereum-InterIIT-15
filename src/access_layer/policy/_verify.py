@@ -108,15 +108,24 @@ def _verify_typed_data_types(
 
 
 def _check_trusted_spender(module: str, raw_arg: Any) -> None:
-    if isinstance(raw_arg, Value) and (
-        not raw_arg.trusted or not (raw_arg.origins - {"planner"}).issubset(_TRUSTED_ORIGINS)
-    ):
-        raise ModuleError(
-            module,
-            "untrusted_spender",
-            f"spender must only have trusted origins (user, paste, or address_book), got {sorted(raw_arg.origins)}",
-            {"origins": sorted(raw_arg.origins)},
-        )
+    if isinstance(raw_arg, Value):
+        if "ens" in raw_arg.origins:
+            ens_name_origins = raw_arg.origins - {"planner", "ens"}
+            if not ens_name_origins or not ens_name_origins.issubset(_TRUSTED_ORIGINS):
+                raise ModuleError(
+                    module,
+                    "untrusted_spender",
+                    f"spender ENS name must only have trusted origins (user, paste, or address_book), got {sorted(raw_arg.origins)}",
+                    {"origins": sorted(raw_arg.origins)},
+                )
+        else:
+            if not raw_arg.trusted or not (raw_arg.origins - {"planner"}).issubset(_TRUSTED_ORIGINS):
+                raise ModuleError(
+                    module,
+                    "untrusted_spender",
+                    f"spender must only have trusted origins (user, paste, or address_book), got {sorted(raw_arg.origins)}",
+                    {"origins": sorted(raw_arg.origins)},
+                )
 
 
 @dataclass(frozen=True)

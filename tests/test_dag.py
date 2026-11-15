@@ -1804,12 +1804,17 @@ def test_wp7_static_rule7_spenders_and_me_strings():
                 y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}'),
                 dict_entries=d_bad,
             ) == ("untrusted_spender", "n1")
-        assert _real_code_of(
-            y(
-                '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
-                f'{{id: n2, type: tool, call: "{tool_name}(<currency_1>, <output_1>, <amount_1>)", parents: [n1]}}',
-            )
-        ) == ("arg_type", "n2")
+        # FIX18: output:ens_resolve accepted statically as spender for approve, permit, sign_permit2_permit
+        check_dag(
+            parse_dag(
+                y(
+                    '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
+                    f'{{id: n2, type: tool, call: "{tool_name}(<currency_1>, <output_1>, <amount_1>)", parents: [n1]}}',
+                )
+            ),
+            D,
+            REAL_TOOLS,
+        )
 
 
 def test_wp7_static_rule8_transferfrom_from_trusted():
@@ -3409,3 +3414,89 @@ def test_fix16_timeout_approval_timeout_vs_wallet_no_answer(monkeypatch):
     )
     assert rep_wallet.cancelled is True and rep_wallet.cancel_reason == "wallet_no_answer"
     assert rep_wallet.errors[0]["code"] == "wallet_no_answer"
+
+
+def test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: float(fixed_now))
+
+    resolver = "0x" + "11" * 20
+    target = BOB
+
+    def rpc_handler(method, params):
+        if method == "eth_call":
+            data = params[0].get("data", "")
+            if data.startswith("0x0178b8bf"):  # resolver(bytes32)
+                return "0x" + resolver[2:].rjust(64, "0")
+            if data.startswith("0x3b3b57de"):  # addr(bytes32)
+                return "0x" + target[2:].rjust(64, "0")
+            if data.startswith("0x7ecebe00"):  # nonces(address)
+                return "0x" + "0" * 64
+            if data.startswith("0xdd62ed3e"):  # allowance(owner, spender)
+                return "0x" + "0" * 64
+            if data.startswith("0x70a08231"):  # balanceOf(address)
+                return "0x" + enc_uint(1000 * 10**6)
+            if data.startswith("0xd06ca61f"):  # Permit2 allowance
+                return "0x" + enc_uint(0) + enc_uint(0) + enc_uint(0)
+            return "0x" + "0" * 64
+        if method == "eth_getTransactionReceipt":
+            return {"status": "0x1", "blockNumber": "0x1", "gasUsed": "0x5208"}
+        if method == "eth_getTransactionByHash":
+            return {"hash": params[0], "blockNumber": "0x1"}
+        raise AssertionError(f"unexpected RPC {method}: {params}")
+
+    rpc = FakeRpc(rpc_handler)
+    policy = PolicyConfig(
+        caps={"USDC": TokenCap(per_request=Decimal(1000), per_recipient=Decimal(1000))},
+        auto_approve_limit={"USDC": Decimal(1000)},
+    )
+    approver = AutoApprover(policy)
+    ctx = ToolContext(
+        run_id="fix18-test",
+        account=ACCOUNT,
+        policy=policy,
+        rpc=rpc,
+        config={"deadline_ts": fixed_now + 600, "auto_approver": approver},
+    )
+
+    # 1. User-typed ENS name feeding approve: accepted in run_dag, never auto-approved
+    dag_approve = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
+            '{id: n2, type: tool, call: "approve(<currency_1>, <output_1>, <amount_1>)", parents: [n1]}',
+        )
+    )
+    approved_steps = []
+    rep_app = run_dag(
+        dag_approve,
+        D,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda n, s, r: approved_steps.append(n.id) or True,
+        submit=lambda nid, sr: {"status": "ok", "hash": "0x" + "aa" * 32},
+        verify_receipt=False,
+    )
+    assert rep_app.status == {"n1": "ok", "n2": "ok"}
+    assert rep_app.auto_approved == []
+    assert approved_steps == ["n2"]
+    sp_line = next(line for line in rep_app.summaries["n2"]["lines"] if line.startswith("Spender:"))
+    assert BOB in sp_line and "(resolved from the ENS name dave.eth)" in sp_line and "[CALCULATED]" in sp_line
+    assert "Spender is not in the known-contract list" in rep_app.summaries["n2"]["lines"]
+
+    # 2. Document ENS name feeding approve: refused at policy runtime with untrusted_spender
+    d_doc = [e for e in D if e.placeholder != "<ens_1>"] + [
+        DictEntry(placeholder="<ens_1>", value="dave.eth", origins={"doc"})
+    ]
+    rep_doc = run_dag(
+        dag_approve,
+        d_doc,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: {"status": "ok", "hash": "0x" + "bb" * 32},
+        verify_receipt=False,
+    )
+    assert rep_doc.cancelled is True and rep_doc.cancel_reason == "untrusted_spender"
+    assert rep_doc.errors[0]["code"] == "untrusted_spender"

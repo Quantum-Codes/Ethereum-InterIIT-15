@@ -181,10 +181,10 @@ def test_deadline_default_30min_override_and_swap_10min():
     [
         # Section 3 & 6: approve, permit
         ("approve", "token", ["currency"]),
-        ("approve", "spender", ["string", "crypto_address"]),
+        ("approve", "spender", ["string", "crypto_address", "output:ens_resolve"]),
         ("approve", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
         ("permit", "token", ["currency"]),
-        ("permit", "spender", ["string", "crypto_address"]),
+        ("permit", "spender", ["string", "crypto_address", "output:ens_resolve"]),
         ("permit", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
         # Section 6: send, swap, swap_and_send, get_bal, get_exchange_Rate, math
         ("send", "to", ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address", "output:doc_search:address"]),
@@ -219,7 +219,7 @@ def test_deadline_default_30min_override_and_swap_10min():
         ("approve_permit2", "token", ["currency"]),
         ("approve_permit2", "amount", ["amount", "output:math"]),
         ("sign_permit2_permit", "token", ["currency"]),
-        ("sign_permit2_permit", "spender", ["string", "crypto_address"]),
+        ("sign_permit2_permit", "spender", ["string", "crypto_address", "output:ens_resolve"]),
         ("sign_permit2_permit", "amount", ["amount", "output:math"]),
         ("get_permit2_allowance", "token", ["currency"]),
         ("get_permit2_allowance", "owner", ["string", "crypto_address", "output:check_registry", "output:ens_resolve"]),

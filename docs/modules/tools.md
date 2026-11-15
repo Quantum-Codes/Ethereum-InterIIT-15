@@ -220,6 +220,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 
 #### `approve(token, spender, amount)`
 - Class `sign`.
+- `spender` accepts `string`, `crypto_address`, or `output:ens_resolve`.
 - `amount` accepts `amount`, `output:math`, `output:websearch:amount`, `output:doc_search:amount`.
 - Reads `ctx.tokens`, `ctx.chain_id`, `ctx.spenders` (and `ctx.account`, `ctx.rpc` when `token.approve_zero_first`
   and `amount > 0`). When `token.approve_zero_first` is `True`, `amount > 0`, and current ERC-20 allowance `!= 0`,
@@ -230,8 +231,8 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
   - `native_not_approvable`, `unlimited_rejected`, `bad_amount`, `too_many_decimals`.
 
 #### `permit(token, spender, amount)`
-- Class `sign`. Same accepted kinds as `approve` (`spender` accepts `string` or `crypto_address`; `run`
-  passes `allow_raw=True`, with static/policy checks enforcing trusted `user`/`address_book` origins).
+- Class `sign`. Same accepted kinds as `approve` (`spender` accepts `string`, `crypto_address`, or `output:ens_resolve`; `run`
+  passes `allow_raw=True`, with static/policy checks enforcing trusted `user`/`paste`/`address_book` origins).
 - Reads `ctx.tokens`, `ctx.chain_id`, `ctx.account`, `ctx.spenders`, `ctx.rpc`, `ctx.config["deadline_ts"]`
   (default 30 minutes via `PERMIT_DEADLINE_SECONDS = 1800`).
 - Checks run in order: token and permit support, account, spender, amount, rpc, nonce.
@@ -312,8 +313,8 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 
 #### `sign_permit2_permit(token, spender, amount)`
 - Class `sign`.
-- `token` accepts `currency`. `spender` accepts `string` (table name) or `crypto_address` (`run` calls
-  `resolve_spender(..., allow_raw=True)`, with static/policy checks enforcing trusted `user`/`address_book`
+- `token` accepts `currency`. `spender` accepts `string` (table name), `crypto_address`, or `output:ens_resolve` (`run` calls
+  `resolve_spender(..., allow_raw=True)`, with static/policy checks enforcing trusted `user`/`paste`/`address_book`
   origins). `amount` accepts `amount`, `output:math`.
 - Rejects ETH (`native_not_approvable`) and amounts `>= 2**160 - 1` (`unlimited_rejected`). Reads Permit2
   `allowance(owner, token, spender)` for `nonce` (`nonce_failed` on error). `expiration` and

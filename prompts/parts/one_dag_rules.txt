@@ -52,17 +52,17 @@ Tool table (`tool(params) [class]: param=kind1|kind2, ...`; `?` = optional):
   send(to, amount, token) [sign]: to=crypto_address|output:ens_resolve|output:websearch:address|output:doc_search:address, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, token=currency|output:doc_search:currency
   swap(from, to, amount, slippage?) [sign]: from=currency|output:doc_search:currency, to=currency|output:doc_search:currency, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, slippage=number
   swap_and_send(from, to, amount, to_address, slippage?) [sign]: from=currency|output:doc_search:currency, to=currency|output:doc_search:currency, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, to_address=crypto_address|output:ens_resolve|output:websearch:address|output:doc_search:address, slippage=number
-  approve(token, spender, amount) [sign]: token=currency, spender=string|crypto_address, amount=amount|output:math|output:websearch:amount|output:doc_search:amount
-  permit(token, spender, amount) [sign]: token=currency, spender=string|crypto_address, amount=amount|output:math|output:websearch:amount|output:doc_search:amount
+  approve(token, spender, amount) [sign]: token=currency, spender=string|crypto_address|output:ens_resolve, amount=amount|output:math|output:websearch:amount|output:doc_search:amount
+  permit(token, spender, amount) [sign]: token=currency, spender=string|crypto_address|output:ens_resolve, amount=amount|output:math|output:websearch:amount|output:doc_search:amount
   revoke_allowance(token, spender) [sign]: token=currency, spender=string|crypto_address
   approve_permit2(token, amount) [sign]: token=currency, amount=amount|output:math
-  sign_permit2_permit(token, spender, amount) [sign]: token=currency, spender=string|crypto_address, amount=amount|output:math
+  sign_permit2_permit(token, spender, amount) [sign]: token=currency, spender=string|crypto_address|output:ens_resolve, amount=amount|output:math
   transferfrom(token, from, to, amount) [sign]: token=currency, from=crypto_address, to=string|crypto_address|output:ens_resolve, amount=amount|output:math|output:allowance
 
 Argument sources and constraints:
 - Do not put check_registry in the DAG; resolve contacts via shape 1/2 lookup first so every contact becomes a <crypto_address_i>.
 - to / to_address: for send and swap_and_send, <crypto_address_i>, output:ens_resolve, output:websearch:address, or output:doc_search:address. For transferfrom, from must be a trusted <crypto_address_i> (from <user> or contact lookup), never from websearch or doc_search; to may be 'me', <crypto_address_i>, or output:ens_resolve (never websearch or doc_search).
-- owner / spender: allowance.owner, get_permit2_allowance.owner, and get_permit2_expiry_time.owner accept 'me', <crypto_address_i>, or output:ens_resolve. Spender of approve, permit, and sign_permit2_permit accepts a quoted protocol name or a trusted <crypto_address_i> (from <user> or contact lookup, never websearch, doc_search, or ens_resolve). Spender of revoke_allowance, get_permit2_allowance, and get_permit2_expiry_time accepts a protocol name or <crypto_address_i>. Spender of allowance accepts a protocol name, 'me', <crypto_address_i>, or output:ens_resolve.
+- owner / spender: allowance.owner, get_permit2_allowance.owner, and get_permit2_expiry_time.owner accept 'me', <crypto_address_i>, or output:ens_resolve. Spender of approve, permit, and sign_permit2_permit accepts a quoted protocol name, a trusted <crypto_address_i> (from <user> or contact lookup), or output:ens_resolve (where the ENS name was typed, pasted, or from contact lookup; never websearch or doc_search). Spender of revoke_allowance, get_permit2_allowance, and get_permit2_expiry_time accepts a protocol name or <crypto_address_i>. Spender of allowance accepts a protocol name, 'me', <crypto_address_i>, or output:ens_resolve.
 - token: get_bal, get_exchange_Rate, send, swap, and swap_and_send accept <currency_i> or output:doc_search:currency. All nine allowance/permit/transferfrom tools (allowance, get_permit2_allowance, get_permit2_expiry_time, approve, permit, revoke_allowance, approve_permit2, sign_permit2_permit, transferfrom) require <currency_i> only.
 - amount: send, swap, swap_and_send, approve, and permit accept <amount_i>, output:math, output:websearch:amount, or output:doc_search:amount. approve_permit2 and sign_permit2_permit accept only <amount_i> or output:math. transferfrom accepts <amount_i>, output:math, or output:allowance. A math node cannot launder a leaf of kind output:doc_search:*, output:websearch:*, output:allowance, output:get_permit2_allowance, or output:get_permit2_expiry_time into a tool parameter that does not accept that leaf kind.
 - get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
@@ -218,3 +218,9 @@ nodes:
   - {id: n2, type: cond, call: "math(<output_1> <= 0)", parents: [n1]}
   - {id: n3, type: cond, call: "math(<output_1> > 0)", parents: [n1]}
   - {id: n4, type: tool, call: "sign_permit2_permit(<currency_1>, <crypto_address_1>, <amount_1>)", parents: [n2]}
+
+Example 12. Resolving an ENS name to permit a spender.
+<user>Permit <ens_1> to spend <amount_1> of my <currency_1>.</user>
+nodes:
+  - {id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}
+  - {id: n2, type: tool, call: "permit(<currency_1>, <output_1>, <amount_1>)", parents: [n1]}

@@ -560,3 +560,30 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   recommends it; not in FIX16).
 - Team, 15 Nov: READ_FIRST question 19 settled. The time marker widens to 15 digits and the page shows
   "does not expire" for anything more than 100 years ahead. Spec docs/specs/FIX17_never_expiring_allowance.md.
+
+### 15 Nov: more team answers; first Gemini 3.8 Flash package (FIX18)
+- Question 20 settled: expiry and deadline checks use the host clock. No chain call is added (the team:
+  no security cost here and no marks to gain).
+- Question 22 settled: an address resolved from an ENS name the user supplied may be the spender of a
+  permit or approval, never auto-approved. Spec docs/specs/FIX18_ens_spender.md.
+- The team asked to use Gemini 3.8 Flash agents as well (never on low except trivial edits), and to
+  have them do the whole write, test, edit, test loop. Found on the same day: agy agents CAN run
+  commands in the default mode; the earlier "--mode accept-edits" runs could not, which is why every
+  Hydrogen package needed orchestrator-driven fix-up rounds. From now on launch without --mode and
+  tell the agent to run the tests itself. FIX18 is the first Flash (High) package and the first run in
+  that style.
+
+### 15 Nov, night: session restart, relaunch (chain docs/agent_logs/run_night_chain.sh, detached)
+- The orchestrator's session ended while the FIX18 and FIX19 chains were running; both were killed.
+  State found: FIX18 (ENS spender, first Gemini 3.8 Flash package) had finished its first run leaving
+  2 failing tests; FIX19 had not started. The benchmark review had finished.
+- Lesson: background jobs die with the session. Long chains are now started detached and write a
+  progress file and a done marker.
+- Review of the teammate's benchmark of the personal-information remover (Qwen2.5 0.5B):
+  docs/review/PII_REMOVER_BENCH_REVIEW.md. Main findings, spot-checked by the orchestrator against
+  the raw files: the summary itself labels the small-model latency "0.019 ms (sim)", so the 100-prompt
+  results are not evidence of a real model run; the documents in the document run are 367 to 1,684
+  characters, not 30 to 50 pages; the inputs are raw text, not our placeholder form. The model is NOT
+  wired in.
+- Team answers to READ_FIRST questions 25, 26, 47, 48, 49, 50, 52, 53: spec
+  docs/specs/FIX20_team_answers_15nov_night.md.

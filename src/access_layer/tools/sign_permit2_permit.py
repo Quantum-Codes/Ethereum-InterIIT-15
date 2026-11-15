@@ -4,8 +4,8 @@ Purpose:
     Read the current Permit2 nonce for (owner, token, spender) and build an unsigned EIP-712
     PermitSingle SignRequest for an exact amount below 2**160 - 1. Python never signs.
 
-    Spender accepts a spender table name (`string`) or a trusted `crypto_address` (`user` or
-    `address_book` origin, enforced by `dag.static_checks` and `policy._verify`).
+    Spender accepts a spender table name (`string`), a trusted `crypto_address` (`user` or
+    `address_book` origin), or `output:ens_resolve` (enforced by `dag.static_checks` and `policy._verify`).
 
 Inputs / Outputs:
     - args: {"token": str, "spender": table name or 0x address, "amount": human amount}
@@ -61,7 +61,7 @@ class SignPermit2PermitTool(Tool):
             ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="spender",
-                accepted=["string", "crypto_address"],
+                accepted=["string", "crypto_address", "output:ens_resolve"],
                 description="protocol name from the spender table or 0x address",
             ),
             ArgSpec(

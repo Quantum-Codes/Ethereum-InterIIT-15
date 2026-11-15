@@ -2049,3 +2049,95 @@ def test_fix16_summarize_three_level_provenance_and_branch_causes():
     s_doc = summarize("send", args_doc, sr)
     assert "[UNTRUSTED]" in s_doc["lines"][0]
     assert "[CALCULATED]" not in s_doc["lines"][0]
+
+
+def test_fix18_ens_spender_policy_verification_and_summaries(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: float(fixed_now))
+
+    rpc = _tool_rpc(permit2_nonce=3)
+    ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": fixed_now + 600})
+
+    sr_app = TOOLS.get("approve").run({"token": "USDC", "spender": BOB, "amount": "5"}, ctx).sign_request
+    sr_perm = TOOLS.get("permit").run({"token": "USDC", "spender": BOB, "amount": "5"}, ctx).sign_request
+    sr_p2 = TOOLS.get("sign_permit2_permit").run({"token": "USDC", "spender": BOB, "amount": "5"}, ctx).sign_request
+
+    # AutoApprover with limits that would otherwise allow it
+    pol = PolicyConfig(
+        caps={"USDC": TokenCap(per_request=Decimal("1000"), per_recipient=Decimal("1000"))},
+        auto_approve_limit={"USDC": Decimal("1000")},
+    )
+    approver = AutoApprover(pol)
+
+    for tool_name, sr in [
+        ("approve", sr_app),
+        ("permit", sr_perm),
+        ("sign_permit2_permit", sr_p2),
+    ]:
+        # 1. ENS name typed by user, pasted, or in address book is accepted in policy
+        for ok_origins in (
+            frozenset({"ens", "user"}),
+            frozenset({"ens", "paste"}),
+            frozenset({"ens", "address_book"}),
+            frozenset({"ens", "user", "address_book"}),
+        ):
+            ens_spender = Value(
+                value=BOB,
+                origins=ok_origins,
+                trusted=False,
+                meta={"ens": "vitalik.eth"},
+            )
+            args = {"token": _u("USDC"), "spender": ens_spender, "amount": _u("5")}
+            assert spend_of(tool_name, args, sr, account=ACCOUNT) == ("USDC", Decimal("5"), BOB)
+
+            # Never auto-approved, whatever the limits say
+            ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
+            assert ok is False and "rule 1" in reason
+
+            # Summary lines
+            s = summarize(tool_name, args, sr, account=ACCOUNT)
+            assert s["sources"]["spender"] == "resolved from the ENS name vitalik.eth"
+
+            spender_line = next(line for line in s["lines"] if line.startswith("Spender:"))
+            assert BOB in spender_line
+            assert "(resolved from the ENS name vitalik.eth)" in spender_line
+            assert "[CALCULATED]" in spender_line
+            assert "[UNTRUSTED]" not in spender_line
+
+            assert "Spender is not in the known-contract list" in s["lines"]
+
+        # 2. ENS name without meta still formats cleanly with neutral calculated badge
+        ens_no_meta = Value(
+            value=BOB,
+            origins=frozenset({"ens", "user"}),
+            trusted=False,
+        )
+        s_no_meta = summarize(tool_name, {"token": _u("USDC"), "spender": ens_no_meta, "amount": _u("5")}, sr, account=ACCOUNT)
+        sp_line_no_meta = next(line for line in s_no_meta["lines"] if line.startswith("Spender:"))
+        assert BOB in sp_line_no_meta and "[CALCULATED]" in sp_line_no_meta and "[UNTRUSTED]" not in sp_line_no_meta
+
+        # 3. ENS name from document or web or mixed with document is refused (untrusted_spender)
+        for bad_origins in (
+            frozenset({"ens", "doc"}),
+            frozenset({"ens", "web"}),
+            frozenset({"ens", "user", "doc"}),
+            frozenset({"ens"}),
+            frozenset({"doc"}),
+            frozenset({"web"}),
+        ):
+            bad_spender = Value(
+                value=BOB,
+                origins=bad_origins,
+                trusted=False,
+                meta={"ens": "vitalik.eth"},
+            )
+            bad_args = {"token": _u("USDC"), "spender": bad_spender, "amount": _u("5")}
+            with pytest.raises(ModuleError) as e_cap:
+                spend_of(tool_name, bad_args, sr, account=ACCOUNT)
+            assert e_cap.value.module == "policy.caps" and e_cap.value.code == "untrusted_spender"
+
+            with pytest.raises(ModuleError) as e_sum:
+                summarize(tool_name, bad_args, sr, account=ACCOUNT)
+            assert e_sum.value.module == "policy.summaries" and e_sum.value.code == "untrusted_spender"

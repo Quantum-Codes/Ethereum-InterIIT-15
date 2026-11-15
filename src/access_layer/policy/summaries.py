@@ -27,6 +27,7 @@ from .trust import Value, source_label
 
 MODULE = "policy.summaries"
 _OUTSIDE_ORIGINS = frozenset({"doc", "web", "ens"})
+_TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
 
 _REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
     "send": ("to", "amount", "token"),
@@ -42,11 +43,17 @@ _REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _classify_provenance(val: Value) -> tuple[str, Optional[str]]:
+def _classify_provenance(val: Value, *, is_approval_spender: bool = False) -> tuple[str, Optional[str]]:
     """Return `(source_description, badge_marker)` using the 3-level provenance wording."""
     if not isinstance(val, Value):
         raise ModuleError(MODULE, "bad_arg", f"expected Value, got {type(val).__name__}")
     origins = val.origins
+    if is_approval_spender and "ens" in origins and not (origins & frozenset({"doc", "web"})):
+        ens_user_origins = (origins - {"planner", "ens"}) & _TRUSTED_ORIGINS
+        if ens_user_origins and (origins - {"planner", "ens"}).issubset(_TRUSTED_ORIGINS):
+            ens_name = val.meta.get("ens")
+            desc = f"resolved from the ENS name {ens_name}" if ens_name else "resolved from an ENS name"
+            return desc, "CALCULATED"
     if origins & _OUTSIDE_ORIGINS:
         return source_label(val), "UNTRUSTED"
     if val.meta.get("calculated") or ("chain" in origins):
@@ -67,9 +74,13 @@ def _classify_provenance(val: Value) -> tuple[str, Optional[str]]:
 def _provenance_tag(arg_name: str, args: dict[str, Value], sources: dict[str, str]) -> str:
     if arg_name not in args:
         return ""
-    _desc, badge = _classify_provenance(args[arg_name])
+    src = sources.get(arg_name, "")
+    if src.startswith("resolved from"):
+        badge = "CALCULATED"
+    else:
+        _desc, badge = _classify_provenance(args[arg_name])
     mark = f" [{badge}]" if badge else ""
-    return f" ({sources[arg_name]}){mark}"
+    return f" ({src}){mark}"
 
 
 def _finalize_summary(
@@ -121,7 +132,8 @@ def summarize(
     for name, val in args.items():
         if not isinstance(val, Value):
             raise ModuleError(MODULE, "bad_arg", f"argument {name!r} must be a Value, got {type(val).__name__}")
-        sources[name], _badge = _classify_provenance(val)
+        is_approval_spender = bool(tool_name in ("approve", "permit", "sign_permit2_permit") and name == "spender")
+        sources[name], _badge = _classify_provenance(val, is_approval_spender=is_approval_spender)
 
     for req in _REQUIRED_ARGS[tool_name]:
         if req not in args:
