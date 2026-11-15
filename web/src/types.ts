@@ -151,6 +151,7 @@ export interface AppState {
     nodeStatuses: Record<string, NodeProgress>;
     doneRows: DoneRow[];
     error: RunError | null;
+    egress: EgressSummary | null;
     stopRequested: boolean;
   };
   pending: {
@@ -160,6 +161,22 @@ export interface AppState {
   notice: RunError | null;
   staleTxNotices: string[];
   logs: string[];
+}
+
+export type EgressKind = "cloud_model" | "search" | "web_page" | "rpc";
+
+export interface EgressRecord {
+  kind: EgressKind | string;
+  host: string;
+  purpose: string;
+  sent: string;
+  truncated?: boolean;
+  original_length?: number;
+}
+
+export interface EgressSummary {
+  records: EgressRecord[];
+  local_model_calls: number;
 }
 
 export type AppAction =
@@ -196,6 +213,7 @@ export type AppAction =
       nodeProgress?: NodeProgress;
       doneRows?: DoneRow[];
       error?: RunError;
+      egress?: EgressSummary;
     }
   | { type: "QUESTION_RECEIVED"; question: QuestionState }
   | { type: "QUESTION_CLEARED" }

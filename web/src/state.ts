@@ -2,6 +2,8 @@ import type {
   AppAction,
   AppState,
   DoneRow,
+  EgressRecord,
+  EgressSummary,
   NodeProgress,
   PasteRange,
   PendingRequestState,
@@ -72,21 +74,7 @@ export function createInitialState(): AppState {
       reader: "local",
       error: null,
     },
-    run: {
-      active: false,
-      runId: null,
-      phase: "idle",
-      lastActivePhase: null,
-      manifest: [],
-      warnings: [],
-      plannerModel: null,
-      complexity: null,
-      plannedNodes: [],
-      nodeStatuses: {},
-      doneRows: [],
-      error: null,
-      stopRequested: false,
-    },
+    run: emptyRunState(),
     pending: {
       question: null,
       request: null,
@@ -111,6 +99,7 @@ function emptyRunState(): AppState["run"] {
     nodeStatuses: {},
     doneRows: [],
     error: null,
+    egress: null,
     stopRequested: false,
   };
 }
@@ -386,6 +375,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           nodeStatuses: nextNodeStatuses,
           doneRows: action.doneRows !== undefined ? action.doneRows : state.run.doneRows,
           error: action.error !== undefined ? action.error : state.run.error,
+          egress: action.egress !== undefined ? action.egress : state.run.egress,
           stopRequested: terminal ? false : state.run.stopRequested,
         },
         pending: terminal
@@ -1494,4 +1484,102 @@ export function explainRunError(moduleName: string, code: string): string {
     return "The approval or question timed out before receiving a response.";
   }
   return "The run could not complete.";
+}
+
+export function normalizeEgress(raw: unknown): EgressSummary | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  const records: EgressRecord[] = [];
+  if (Array.isArray(raw.records)) {
+    for (const item of raw.records) {
+      if (!isPlainRecord(item)) continue;
+      const kind = typeof item.kind === "string" ? item.kind : "";
+      const host = typeof item.host === "string" ? item.host : "";
+      const purpose = typeof item.purpose === "string" ? item.purpose : "";
+      const sent = typeof item.sent === "string" ? item.sent : "";
+      if (!kind || !host) continue;
+      const rec: EgressRecord = { kind, host, purpose, sent };
+      if (item.truncated === true) {
+        rec.truncated = true;
+        if (typeof item.original_length === "number" && Number.isFinite(item.original_length)) {
+          rec.original_length = item.original_length;
+        }
+      }
+      records.push(rec);
+    }
+  }
+  const localCalls =
+    typeof raw.local_model_calls === "number" &&
+    Number.isFinite(raw.local_model_calls) &&
+    raw.local_model_calls >= 0
+      ? Math.floor(raw.local_model_calls)
+      : 0;
+  return { records, local_model_calls: localCalls };
+}
+
+function egressDisplayHost(rec: EgressRecord): string {
+  if (rec.kind === "web_page") {
+    try {
+      return new URL(rec.host).hostname || rec.host;
+    } catch {
+      return rec.host;
+    }
+  }
+  return rec.host;
+}
+
+export function formatEgressKindLabel(kind: string): string {
+  if (kind === "cloud_model") return "cloud model";
+  if (kind === "search") return "web search";
+  if (kind === "web_page") return "web page";
+  if (kind === "rpc") return "chain RPC";
+  return kind;
+}
+
+export function formatEgressSummaryLine(
+  phase: RunPhase,
+  egress: EgressSummary | null
+): string {
+  if (phase !== "done" && phase !== "error") {
+    return "Available when the run finishes.";
+  }
+  if (!egress || egress.records.length === 0) {
+    const calls = egress ? egress.local_model_calls : 0;
+    const noun = calls === 1 ? "call" : "calls";
+    return `Nothing left this computer. Planning ran on this computer's model (${calls} ${noun}).`;
+  }
+
+  const groups: Array<{ kind: string; host: string; count: number }> = [];
+  const indexByKey = new Map<string, number>();
+  for (const rec of egress.records) {
+    const summaryHost = egressDisplayHost(rec);
+    const key = `${rec.kind}\u0000${summaryHost}`;
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx !== undefined) {
+      groups[existingIdx].count += 1;
+    } else {
+      indexByKey.set(key, groups.length);
+      groups.push({ kind: rec.kind, host: summaryHost, count: 1 });
+    }
+  }
+
+  const parts = groups.map((g) => {
+    if (g.kind === "cloud_model") {
+      return `cloud model (${g.host})`;
+    }
+    if (g.kind === "web_page") {
+      const noun = g.count === 1 ? "web page" : "web pages";
+      return `${g.count} ${noun} (${g.host})`;
+    }
+    if (g.kind === "search") {
+      return `web search (${g.host})`;
+    }
+    if (g.kind === "rpc") {
+      return `chain RPC (${g.host})`;
+    }
+    return `${g.kind} (${g.host})`;
+  });
+
+  return `Sent to: ${parts.join(", ")}`;
 }

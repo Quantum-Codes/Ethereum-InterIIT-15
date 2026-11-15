@@ -50,7 +50,7 @@ from ..core import ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContex
 from ..core.abi import check_address
 from ..core.tokens import format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
-from ..front import Attachment, make_extractor
+from ..front import Attachment, make_extractor, observe_llm_calls, suppress_llm_observer
 from ..policy import AutoApprover
 from ..runner import (
     check_rpc_chain_id,
@@ -61,6 +61,7 @@ from ..runner import (
 from ..tools import PERMIT_DEADLINE_SECONDS
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
+from .egress import EgressRecorder
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
@@ -560,6 +561,70 @@ def _default_search() -> Optional[Callable[[str], str]]:
     return provider.search
 
 
+def _search_endpoint_url(search_fn: Any) -> str:
+    endpoint = getattr(search_fn, "endpoint", None)
+    if isinstance(endpoint, str) and endpoint.strip():
+        return endpoint.strip()
+    owner = getattr(search_fn, "__self__", None)
+    owner_endpoint = getattr(owner, "endpoint", None)
+    if isinstance(owner_endpoint, str) and owner_endpoint.strip():
+        return owner_endpoint.strip()
+    provider = SEARCH_PROVIDERS.get("duckduckgo")
+    if provider is not None and isinstance(getattr(provider, "endpoint", None), str):
+        return provider.endpoint
+    return "https://html.duckduckgo.com/html/"
+
+
+class _RecordedLlm:
+    """Equality-preserving LLM wrapper that records reader egress once per call."""
+
+    def __init__(
+        self,
+        inner: Any,
+        *,
+        recorder: EgressRecorder,
+        url: str | None,
+        is_local: bool,
+        get_purpose: Callable[[], str],
+    ) -> None:
+        self._inner = inner
+        self._recorder = recorder
+        self._url = getattr(inner, "base_url", None) or url
+        self._is_local = is_local
+        self._get_purpose = get_purpose
+
+    def __call__(self, messages: list[dict[str, str]]) -> str:
+        self._recorder.record_model(
+            url=self._url,
+            is_local=self._is_local,
+            purpose=self._get_purpose(),
+            messages=messages,
+        )
+        with suppress_llm_observer():
+            return self._inner(messages)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _RecordedLlm):
+            return self._inner == other._inner
+        return self._inner == other
+
+
+class _RecordedRpc:
+    """Delegates RpcClient calls while recording non-loopback JSON-RPC egress."""
+
+    def __init__(self, inner: RpcClient, *, url: str | None, recorder: EgressRecorder) -> None:
+        self._inner = inner
+        self._url = getattr(inner, "url", None) or url
+        self._recorder = recorder
+
+    def call(self, method: str, params: list[Any]) -> Any:
+        self._recorder.record_rpc(url=self._url, method=method)
+        return self._inner.call(method, params)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
 def _node_output_sources(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> dict[str, str]:
     sources: dict[str, str] = {}
     for node in nodes:
@@ -610,6 +675,9 @@ class AppSession:
         cloud_planner_ask: bool = True,
         allow_remote_extractor: bool = False,
         llm_is_local: bool = False,
+        llm_url: Optional[str] = None,
+        cloud_llm_url: Optional[str] = None,
+        rpc_url: Optional[str] = None,
         doc_text: Optional[Callable[[bytes, str], str]] = None,
         extractor_factory: Optional[Callable[[Any], Any]] = None,
         fetch_url: Any = _UNSET,
@@ -638,6 +706,9 @@ class AppSession:
         self.cloud_planner_ask = bool(cloud_planner_ask)
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self._llm_is_local = bool(llm_is_local)
+        self._llm_url = llm_url or getattr(llm, "base_url", None)
+        self._cloud_llm_url = cloud_llm_url or getattr(cloud_llm, "base_url", None)
+        self._rpc_url = rpc_url or getattr(rpc, "url", None)
         self._doc_text = doc_text if doc_text is not None else default_doc_text
         self._extractor_factory = extractor_factory if extractor_factory is not None else make_extractor
         self._fetch_url = make_fetcher() if fetch_url is _UNSET else fetch_url
@@ -728,6 +799,7 @@ class AppSession:
         report: RunReport,
         *,
         node_sources: Optional[dict[str, str]] = None,
+        recorder: Optional[EgressRecorder] = None,
     ) -> dict[str, Any]:
         tool_by_id = _node_tools(nodes)
         sources = _node_output_sources(nodes) if node_sources is None else node_sources
@@ -754,15 +826,30 @@ class AppSession:
                 if sid in sources:
                     row["source"] = sources[sid]
             rows.append(row)
-        return {"run_id": run_id, "rows": rows}
+        out: dict[str, Any] = {"run_id": run_id, "rows": rows}
+        if recorder is not None:
+            out["egress"] = recorder.to_dict()
+        return out
+
+    def _log_egress_summary(self, run_id: str, phase: str, recorder: EgressRecorder) -> None:
+        summary = recorder.log_summary()
+        log.info(
+            "Run %s %s egress: records=%d local_model_calls=%d hosts=%s",
+            run_id,
+            phase,
+            summary["record_count"],
+            summary["local_model_calls"],
+            summary["hosts"],
+        )
 
     def run_once(self, timeout: Optional[float] = None) -> str:
         """Wait for one prompt from the page and execute it end-to-end."""
         prompt = self.bridge.next_prompt(timeout=timeout)
         run_id = self._run_id_factory()
+        recorder = EgressRecorder(secrets=self._secret_values)
         self.bridge.begin_run(run_id, account=prompt.account, chain_id=prompt.chain_id)
         try:
-            self._execute_prompt(run_id, prompt)
+            self._execute_prompt(run_id, prompt, recorder=recorder)
         except ModuleError as exc:
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None:
@@ -798,6 +885,9 @@ class AppSession:
                     tx_hash = exc.details.get("hash") or exc.details.get("tx_hash")
                     if isinstance(tx_hash, str) and tx_hash.strip():
                         detail["hash"] = _scrub(tx_hash.strip(), self._secret_values)
+            if recorder.has_activity():
+                detail["egress"] = recorder.to_dict()
+                self._log_egress_summary(run_id, "error", recorder)
             self.bridge.send_status(run_id, "error", detail)
         except Exception as exc:  # noqa: BLE001
             reason = self.bridge.cancel_reason(run_id)
@@ -810,6 +900,9 @@ class AppSession:
                     "code": "internal_error",
                     "message": _scrub(str(exc), self._secret_values),
                 }
+            if recorder.has_activity():
+                detail["egress"] = recorder.to_dict()
+                self._log_egress_summary(run_id, "error", recorder)
             self.bridge.send_status(run_id, "error", detail)
         finally:
             try:
@@ -818,10 +911,19 @@ class AppSession:
                 self.bridge.end_run(run_id)
         return run_id
 
-    def _execute_prompt(self, run_id: str, prompt: Any) -> None:
+    def _execute_prompt(
+        self,
+        run_id: str,
+        prompt: Any,
+        *,
+        recorder: Optional[EgressRecorder] = None,
+    ) -> None:
+        if recorder is None:
+            recorder = EgressRecorder(secrets=self._secret_values)
+        rpc = _RecordedRpc(self.rpc, url=self._rpc_url, recorder=recorder)
         self._check_cancelled(run_id)
         account = check_address(prompt.account, "wallet account")
-        rpc_chain_id = check_rpc_chain_id(self.rpc)
+        rpc_chain_id = check_rpc_chain_id(rpc)
         if prompt.chain_id != rpc_chain_id:
             raise _err(
                 "chain_mismatch",
@@ -937,16 +1039,40 @@ class AppSession:
             self._check_cancelled(run_id)
             return ans == "Approve"
 
-        plan_res = _call_planner(
-            self.planner,
-            tagged,
-            self.address_book,
-            self.llm,
-            _plan_choose,
-            cloud_llm=self.cloud_llm,
-            threshold=self.cloud_threshold,
-            confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
-        )
+        def _on_planner_llm_call(
+            *,
+            url: str | None,
+            messages: list[dict[str, Any]],
+            slot: str | None = None,
+            purpose: str | None = None,
+        ) -> None:
+            if slot == "cloud":
+                is_local: bool | None = False
+                resolved_url = url or self._cloud_llm_url
+            elif slot == "local":
+                is_local = self._llm_is_local
+                resolved_url = url or self._llm_url
+            else:
+                is_local = None
+                resolved_url = url
+            recorder.record_model(
+                url=resolved_url,
+                is_local=is_local,
+                purpose=purpose or "planning",
+                messages=messages,
+            )
+
+        with observe_llm_calls(_on_planner_llm_call):
+            plan_res = _call_planner(
+                self.planner,
+                tagged,
+                self.address_book,
+                self.llm,
+                _plan_choose,
+                cloud_llm=self.cloud_llm,
+                threshold=self.cloud_threshold,
+                confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
+            )
         self._log_transcript(run_id, getattr(plan_res, "transcript", []))
         self._check_cancelled(run_id)
 
@@ -1046,10 +1172,49 @@ class AppSession:
                 log.warning("Run %s warning: %s", run_id, code)
                 self.bridge.send_status(run_id, "running", {"warnings": [code]})
 
-        extractor_llm = self.cloud_llm if reader == "cloud" else self.llm
-        extract_cb = self._extractor_factory(extractor_llm)
+        pending_extract_purpose: list[Optional[str]] = [None]
+        active_extract_purpose: list[Optional[str]] = [None]
+        raw_extractor_llm = self.cloud_llm if reader == "cloud" else self.llm
+        recorded_extractor_llm = _RecordedLlm(
+            raw_extractor_llm,
+            recorder=recorder,
+            url=self._cloud_llm_url if reader == "cloud" else self._llm_url,
+            is_local=False if reader == "cloud" else self._llm_is_local,
+            get_purpose=lambda: active_extract_purpose[0] or "reading a document",
+        )
+        inner_extract_cb = self._extractor_factory(recorded_extractor_llm)
+
+        def _recorded_extract(*args: Any, **kwargs: Any) -> Any:
+            purpose = pending_extract_purpose[0] or "reading a document"
+            pending_extract_purpose[0] = None
+            active_extract_purpose[0] = purpose
+            try:
+                return inner_extract_cb(*args, **kwargs)
+            finally:
+                active_extract_purpose[0] = None
+
+        if self._fetch_url is None:
+            fetch_url_cb = None
+        else:
+            def _recorded_fetch_url(url: str) -> str:
+                recorder.record_web_page(url=url)
+                pending_extract_purpose[0] = "reading a web page"
+                return self._fetch_url(url)
+            fetch_url_cb = _recorded_fetch_url
+
+        if self._search is None:
+            search_cb = None
+        else:
+            search_endpoint = _search_endpoint_url(self._search)
+
+            def _recorded_search(query: str) -> str:
+                recorder.record_search(url=search_endpoint, query=query)
+                pending_extract_purpose[0] = "reading a web page"
+                return self._search(query)
+            search_cb = _recorded_search
+
         ctx = ToolContext(
-            rpc=self.rpc,
+            rpc=rpc,
             chain_id=prompt.chain_id,
             account=account,
             tokens=default_token_list(),
@@ -1059,9 +1224,9 @@ class AppSession:
             policy=self.policy,
             attachments=tagged_attachments,
             attachment_names=tagged_attachment_names,
-            extract=extract_cb,
-            fetch_url=self._fetch_url,
-            search=self._search,
+            extract=_recorded_extract,
+            fetch_url=fetch_url_cb,
+            search=search_cb,
             config={
                 "auto_approver": self._auto_approver,
                 "_injection_classifier": self._injection_classifier,
@@ -1093,10 +1258,17 @@ class AppSession:
                 )
             raise _err(report.cancel_reason or "run_cancelled", "run cancelled", run_id=run_id)
 
+        self._log_egress_summary(run_id, "done", recorder)
         self.bridge.send_status(
             run_id,
             "done",
-            self._build_done_detail(run_id, plan_res.nodes, report, node_sources=node_sources),
+            self._build_done_detail(
+                run_id,
+                plan_res.nodes,
+                report,
+                node_sources=node_sources,
+                recorder=recorder,
+            ),
         )
 
     def run_forever(self) -> None:

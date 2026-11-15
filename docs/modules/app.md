@@ -6,7 +6,8 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 `access_layer.app` runs the interactive, browser-driven application loop (`python -m access_layer.app --settings examples/app_settings.json`). It loads and validates `app_settings.json` (local `llm`, optional `cloud_llm`, `cloud_threshold`, and `allow_remote_extractor`, reusing `access_layer.runner`'s RPC, address-book, and policy loaders, and reading LLM API keys strictly from `os.environ`), starts the local WebSocket bridge (`BridgeSession` / `BridgeServer`), prints the wallet bridge URL, waits for a wallet `hello`, and loops over browser prompts (with optional document attachments) one run at a time: decoding attachments via `doc_text`, tagging and planning via `access_layer.front`, static checking (`check_dag(..., attachments=...)`), emitting a non-blocking `extractor_not_local` warning when the extractor uses a remote `llm` unless `allow_remote_extractor` is enabled, executing `dag.executor.run_dag` with `extract`/`fetch_url`/`search`/`attachments`, page questions, and page-based approvals, logging only placeholder transcripts to the terminal, and reporting live progress, errors, and final tables back to the page.
 
 ## 2. Files
-- `src/access_layer/app/__init__.py`: Re-exports `AppSession`, `AppSettings`, `LlmSettings`, `default_doc_text`, and `load_settings`.
+- `src/access_layer/app/__init__.py`: Re-exports `AppSession`, `AppSettings`, `EgressRecorder`, `LlmSettings`, `MAX_RECORDS`, `MAX_SENT_CHARS`, `default_doc_text`, `extract_host`, `is_loopback_host`, `is_loopback_url`, and `load_settings`.
+- `src/access_layer/app/egress.py`: Per-run outbound call recorder (`EgressRecorder`) recording non-loopback `cloud_model`, `search`, `web_page`, and summarised `rpc` entries (capped at `50` records and `20,000` chars per `sent` with `truncated`/`original_length`, never including API keys/headers or resolving placeholders), counting local loopback model calls (`local_model_calls`), and producing safe log summaries (`record_count`, `local_model_calls`, hostnames only).
 - `src/access_layer/app/session.py`: Implements `default_doc_text`, `LlmSettings`, `AppSettings`, `load_settings`, and `AppSession` (`start`, `run_once`, `run_forever`, `stop`).
 - `src/access_layer/app/__main__.py`: CLI entrypoint parsing `--settings`, `--connect-timeout`, and `--request-timeout`, wiring `access_layer.front` (`make_llm`, `tag_request`, `plan`), `HttpRpcClient`, `BridgeServer`/`BridgeSession`, and `AppSession`.
 - `examples/app_settings.json`: Default local-only example settings pointing to `http://127.0.0.1:8545`, `send_eth/address_book.json`, `send_eth/policy.json`, loopback local `llm` (`http://127.0.0.1:8080/v1`, `local-model`), `allow_remote_extractor: false`, and no `cloud_llm`.
@@ -50,8 +51,8 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - `planning`: `{}` at start, then `{"nodes": [{"id", "type", "call", "parents"}, ...], "model": "local" | "cloud", "complexity": int}` once planned.
   - `checking`: `{}`, optionally including `"warnings": ["extractor_not_local"]` if `prompt.reader == "local"`, not already warned in `tagging`, and the DAG uses `websearch` or `doc_search`.
   - `running`: `{}` at start, live `{"id", "status", "output"|"error"}` on `submit` returns, and per-node final statuses after `run_dag` completes (`get_permit2_allowance` appends `" (expired)"` when `meta["expired"]` is true).
-  - `done`: `{"run_id": str, "rows": [{"id", "tool", "status", "auto_approved", "output"|"error"}, ...]}`.
-  - `error`: `{"module": str, "code": str, "message": str}`.
+  - `done`: `{"run_id": str, "rows": [{"id", "tool", "status", "auto_approved", "output"|"error"}, ...], "egress": {"records": [...], "local_model_calls": int}}`.
+  - `error`: `{"module": str, "code": str, "message": str}`, plus optional `"hash"` and optional `"egress"` (whenever outbound or local model calls ran before failure).
 
 ## 5. Behaviour Rules
 1. Never stores or accepts API keys in `app_settings.json`; reads keys strictly from `os.environ` when `api_key_env` is specified, requiring a key whenever `llm.base_url` or `cloud_llm.base_url` is not loopback.

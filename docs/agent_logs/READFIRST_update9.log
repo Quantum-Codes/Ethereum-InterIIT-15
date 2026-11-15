@@ -1,0 +1,42 @@
+Each requested change has been made directly in [../READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html) without running any commands:
+
+### 1. Test and Build Results Updated (`STATUS_latest.txt`)
+Every location quoting test suite and page build results has been updated to quote `docs/agent_logs/STATUS_latest.txt` exactly:
+* **Test Suite:** `Test suite, final run: 767 passed in 17.22s`
+* **Page Build:** `Page build, last line: ✓ built in 4.24s`
+* **Before FIX18 Baseline:** `Test suite, final run: 765 passed in 12.51s`
+* **Updated locations:**
+  - Section 0 ("Hand tests, 15 Nov" card)
+  - Section 0 ("Changed since this morning" card)
+  - Section 1 ("Status at a glance" lead paragraph and packages table rows for FIX11, FIX13, FIX16, FIX14, and FIX17)
+  - Section 2 ("What nobody has verified yet" introductory note and first card)
+  - Section 4 (Question 19 sources citation and the terminal run note)
+
+---
+
+### 2. Question 20 Settled (Host Clock or Block Time)
+* Marked [Question 20](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#q20) as `<span class="tag ok">Settled</span>` with card class `plain` (collapsed).
+* Recorded the team ruling from `docs/WORKLOG.md`: expiry and deadline checks use the host clock with no chain call added, as there is no security cost and no marks to gain.
+
+---
+
+### 3. Question 22 Settled (ENS Name as Spender) & FIX18 Built Report
+* Marked [Question 22](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#q22) as `<span class="tag ok">Settled</span>` with card class `plain` (collapsed).
+* Stated the settlement: an address resolved from an ENS name is allowed as the spender of an `approve`, `permit`, or `sign_permit2_permit` when the user supplied the name (typed, pasted, or from the address book); it is never auto-approved regardless of limits; and the approval summary displays the name and address together with the neutral calculated/resolved badge alongside `Spender is not in the known-contract list`. ENS names originating from documents or web pages remain strictly refused.
+* Reported what [FIX18.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX18.md) built: static checks, tool specs, and policy checks updated to accept `output:ens_resolve` for the three tools; summary styling in `policy/summaries.py` scoped specifically to approval spenders (preserving untrusted formatting for non-approval tools like `send` recipients) with safe fallback if metadata lacks the ENS name; non-auto-approval verified via Rule 1 of `AutoApprover.eligible`; prompt Example 12 added to `prompts/parts/one_dag_rules.txt`; and test assertions updated to achieve 767 passing tests.
+
+---
+
+### 4. Status Section Agent Sentence Added
+* Added the requested sentence to Section 1 ("Status at a glance"):
+  > *"Agents from now on run the tests themselves, and Gemini 3.8 Flash is used for smaller packages."*
+
+---
+
+### 5. Question Counts and Links Fixed
+* **TOC Contents List:** Updated to `(26 open, 27 settled)`.
+* **Last-Updated Line:** Updated to `after FIX18 (questions 20 and 22 settled; tests and page build updated from STATUS_latest.txt)`.
+* **Section 0 Header:** Updated to `(updated 15 Nov, after FIX18)`.
+* **Section 1 Note:** Updated prompt to answer the 26 open questions.
+* **Section 4 Lead & Note:** Updated open count to 26 (3 from earlier: questions 4, 5, and 7; questions 20 and 22 moved to settled) and settled count to 27, listing questions 20 and 22.
+* **Link Validation:** Every `href="#x"` anchor continues to match its corresponding `id="x"`.

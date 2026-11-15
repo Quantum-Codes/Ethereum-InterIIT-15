@@ -1,0 +1,117 @@
+import { useEffect, useState } from "react";
+import { formatEgressKindLabel, formatEgressSummaryLine } from "../state";
+import type { EgressRecord, EgressSummary, RunPhase } from "../types";
+
+export interface WhatLeftPanelProps {
+  phase: RunPhase;
+  egress: EgressSummary | null;
+}
+
+function isCloudReaderRecord(rec: EgressRecord): boolean {
+  return (
+    rec.kind === "cloud_model" &&
+    (rec.purpose === "reading a document" || rec.purpose === "reading a web page")
+  );
+}
+
+export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
+  const [open, setOpen] = useState(false);
+  const finished = phase === "done" || phase === "error";
+
+  useEffect(() => {
+    if (!finished) {
+      setOpen(false);
+    }
+  }, [finished]);
+
+  if (phase === "idle") {
+    return null;
+  }
+
+  const records = egress?.records ?? [];
+  const hasCloudReader = records.some(isCloudReaderRecord);
+  const summaryLine = formatEgressSummaryLine(phase, egress);
+
+  return (
+    <section className="card what-left-card" aria-labelledby="what-left-heading">
+      <div className="section-header">
+        <h2 id="what-left-heading">What left this computer</h2>
+        <button
+          type="button"
+          className="btn btn-secondary what-left-toggle"
+          aria-expanded={open}
+          aria-controls="what-left-details"
+          onClick={() => setOpen((prev) => !prev)}
+        >
+          {open ? "Hide details" : "Show details"}
+        </button>
+      </div>
+
+      <p className="what-left-summary">{summaryLine}</p>
+
+      {open ? (
+        <div id="what-left-details" className="what-left-details">
+          {!finished ? (
+            <p className="muted">Outbound records will appear here when the run finishes.</p>
+          ) : (
+            <>
+              <p className="what-left-note">
+                This is exactly what was sent. Addresses, amounts and names appear as placeholders
+                because that is how they were sent.
+              </p>
+
+              {hasCloudReader ? (
+                <p className="what-left-reader-note">
+                  This includes the text of your document or the web page.
+                </p>
+              ) : null}
+
+              {records.length === 0 ? (
+                <p className="muted">No outbound requests left this computer during this run.</p>
+              ) : (
+                <div className="egress-record-list">
+                  {records.map((rec, index) => (
+                    <article className="egress-record" key={`${rec.kind}-${index}`}>
+                      <dl className="kv-grid egress-record-meta">
+                        <div className="kv-row">
+                          <dt>Recipient</dt>
+                          <dd className="egress-recipient-cell">
+                            <span className="egress-kind-pill">
+                              {formatEgressKindLabel(rec.kind)}
+                            </span>
+                            <code>{rec.host}</code>
+                          </dd>
+                        </div>
+                        <div className="kv-row">
+                          <dt>Why</dt>
+                          <dd>{rec.purpose}</dd>
+                        </div>
+                      </dl>
+
+                      {isCloudReaderRecord(rec) ? (
+                        <p className="what-left-reader-note">
+                          This includes the text of your document or the web page.
+                        </p>
+                      ) : null}
+
+                      {rec.truncated ? (
+                        <p className="egress-truncated">
+                          Truncated to {rec.sent.length.toLocaleString()} of{" "}
+                          {(rec.original_length ?? rec.sent.length).toLocaleString()} characters.
+                        </p>
+                      ) : null}
+
+                      <pre className="egress-sent-box" aria-label={`Exact text sent to ${rec.host}`}>
+                        <code>{rec.sent}</code>
+                      </pre>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}

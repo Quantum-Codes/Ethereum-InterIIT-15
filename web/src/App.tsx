@@ -8,6 +8,7 @@ import { PlanView } from "./components/PlanView";
 import { QuestionCard } from "./components/QuestionCard";
 import { ResultPanel } from "./components/ResultPanel";
 import { RunTimeline } from "./components/RunTimeline";
+import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   createInitialState,
   explainRunError,
@@ -207,6 +208,11 @@ export function App() {
           doneRows={state.run.doneRows}
           error={state.run.error}
           onStartOver={() => ctrl.resetRun()}
+        />
+
+        <WhatLeftPanel
+          phase={state.run.phase}
+          egress={state.run.egress}
         />
 
         <ActivityLog logs={state.logs} />

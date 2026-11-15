@@ -18,6 +18,7 @@ import {
   formatDetailValue,
   isPlainRecord,
   normalizeDoneRows,
+  normalizeEgress,
 } from "./state";
 import type {
   AppAction,
@@ -235,6 +236,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     const phase = rawPhase as RunPhase;
     const runId = typeof msg.run === "string" ? msg.run : "";
     const detail = isPlainRecord(msg.detail) ? msg.detail : {};
+    const egress = normalizeEgress(detail.egress);
     const warnings = Array.isArray(detail.warnings)
       ? detail.warnings.filter(
           (item): item is string => typeof item === "string" && item.length > 0
@@ -295,6 +297,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         phase,
         warnings,
         error: runError,
+        egress,
       });
       return;
     }
@@ -383,7 +386,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       activeRunId = null;
       activeQuestionId = null;
       abandonActiveRequest("run done");
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows });
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows, egress });
       return;
     }
 

@@ -1516,3 +1516,101 @@ pre {
 .stale-tx-notice-text {
   margin: 0 0 8px;
 }
+
+.what-left-summary {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--text);
+}
+
+.what-left-toggle:focus-visible,
+.egress-sent-box:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.what-left-details {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.what-left-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+  color: var(--info-text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.what-left-reader-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.egress-record-list {
+  display: grid;
+  gap: 12px;
+}
+
+.egress-record {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--surface-subtle);
+  display: grid;
+  gap: 10px;
+}
+
+.egress-record-meta {
+  margin: 0;
+}
+
+.egress-recipient-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.egress-kind-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--code-bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+
+.egress-truncated {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--warn-text);
+}
+
+.egress-sent-box {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

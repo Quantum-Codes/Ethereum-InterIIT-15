@@ -23,6 +23,7 @@ Failure codes (ModuleError with module="front.llm"):
 """
 from __future__ import annotations
 
+import contextvars
 import http.client
 import ipaddress
 import json
@@ -31,12 +32,53 @@ import socket
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 from ..core import ModuleError
 
 MOD = "front.llm"
 LlmCall = Callable[[list[dict[str, str]]], str]
+
+_LLM_OBSERVER: contextvars.ContextVar[Callable[..., None] | None] = contextvars.ContextVar(
+    "front_llm_observer", default=None
+)
+_LLM_OBSERVER_SUPPRESSED: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "front_llm_observer_suppressed", default=False
+)
+
+
+@contextmanager
+def observe_llm_calls(observer: Callable[..., None]) -> Iterator[None]:
+    """Install a per-context observer notified on outbound LLM calls."""
+    token = _LLM_OBSERVER.set(observer)
+    try:
+        yield
+    finally:
+        _LLM_OBSERVER.reset(token)
+
+
+@contextmanager
+def suppress_llm_observer() -> Iterator[None]:
+    """Suppress implicit `make_llm` observer firing when an outer caller already recorded."""
+    token = _LLM_OBSERVER_SUPPRESSED.set(True)
+    try:
+        yield
+    finally:
+        _LLM_OBSERVER_SUPPRESSED.reset(token)
+
+
+def notify_llm_call(
+    *,
+    url: str | None,
+    messages: list[dict[str, Any]],
+    slot: str | None = None,
+    purpose: str | None = None,
+) -> None:
+    """Notify any active LLM observer of a model call."""
+    observer = _LLM_OBSERVER.get()
+    if observer is not None:
+        observer(url=url, messages=messages, slot=slot, purpose=purpose)
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -134,6 +176,8 @@ def make_llm(
 
     def call(messages: list[dict[str, str]]) -> str:
         _validate_messages(messages)
+        if not _LLM_OBSERVER_SUPPRESSED.get():
+            notify_llm_call(url=trimmed, messages=[dict(m) for m in messages])
         payload = json.dumps(
             {"model": model_name, "messages": messages, "temperature": 0}
         ).encode("utf-8")
@@ -198,4 +242,5 @@ def make_llm(
             )
         return message["content"]
 
+    call.base_url = trimmed  # type: ignore[attr-defined]
     return call

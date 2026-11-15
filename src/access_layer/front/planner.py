@@ -42,7 +42,7 @@ from ..core import ModuleError
 from ..core.abi import check_address
 from ..dag import DictEntry, Node, check_dag, parse_call, parse_dag
 from .complexity import complexity as compute_complexity
-from .llm import LlmCall
+from .llm import LlmCall, notify_llm_call, suppress_llm_observer
 from .tagger import TaggedRequest
 
 log = logging.getLogger("access_layer.front.planner")
@@ -180,10 +180,20 @@ def _call_with_retry(
     transcript: list[dict[str, str]],
     validator: Callable[[str], Any],
     retry_hint: str,
+    *,
+    slot: str | None = None,
 ) -> Any:
     first_err: str | None = None
     for attempt in range(2):
-        reply = llm(list(messages))
+        call_messages = [dict(m) for m in messages]
+        notify_llm_call(
+            url=getattr(llm, "base_url", None),
+            messages=call_messages,
+            slot=slot,
+            purpose="planning",
+        )
+        with suppress_llm_observer():
+            reply = llm(call_messages)
         if not isinstance(reply, str):
             err_msg = "LLM returned non-string reply"
             reply_for_log = repr(reply)
@@ -448,6 +458,8 @@ def _run_attempt(
     model_llm: LlmCall,
     prompt: str,
     transcript: list[dict[str, str]],
+    *,
+    slot: str = "local",
 ) -> tuple[list[Node], list[DictEntry], str]:
     entries = list(tagged.entries)
     entries_by_ph: dict[str, DictEntry] = {}
@@ -476,6 +488,7 @@ def _run_attempt(
                 r, entries, entries_by_ph, pending_options, attachment_ids, typed_text
             ),
             "Output EXACTLY ONE valid YAML document matching the protocol.",
+            slot=slot,
         )
         if kind == "error":
             if payload["error"] == "unknown_contact":
@@ -587,7 +600,7 @@ def plan(
 
     try:
         nodes, entries, dag_text = _run_attempt(
-            tagged, exact_book, active_llm, prompt, transcript
+            tagged, exact_book, active_llm, prompt, transcript, slot=used
         )
     except ModuleError as exc:
         if (
@@ -599,7 +612,7 @@ def plan(
             _ensure_cloud_approved("local_failed")
             used = "cloud"
             nodes, entries, dag_text = _run_attempt(
-                tagged, exact_book, cloud_llm, prompt, transcript
+                tagged, exact_book, cloud_llm, prompt, transcript, slot="cloud"
             )
         else:
             raise
