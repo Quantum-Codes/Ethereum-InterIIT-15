@@ -1,0 +1,66 @@
+# Todo list: product changes the evidence work would use
+
+Kept by the evidence session. This is a list, not a set of requests: the user decides if and when any of
+it is built. Every evidence package works with the product as it is today; each item says what it would
+add if built. Last updated 15 Nov 2026.
+
+## Not needed
+
+- **A headless run mode.** `AppSession` already takes its bridge, tagger, planner, model, RPC, document
+  reader, fetcher and search as constructor arguments. The attack-suite package drives the real
+  `AppSession` path with a scripted user in place of the page (same pattern as `_FakeAppBridge` in
+  `tests/test_app.py`). Nothing in `src/` has to change for that.
+
+## Todo
+
+### T1. Protection switches (for the measured comparison of designs)
+
+Statement, criterion 5: "compare alternative access-layer designs or fixes under the same conditions".
+Today the attack-suite package can turn off only what `AppSession` already lets a caller replace:
+- the PDF visibility filter (by passing a plain-text reader as `doc_text`): measurable now;
+- the model-based injection classifier (by not configuring it): measurable now, but it is off by default
+  anyway.
+
+Everything else needs a switch in the product. A single settings block, all `true` by default, with a
+warning `protection_off:<name>` on every run while any is off, would cover it:
+
+| Priority | Switch | Off means | Comparison it would enable |
+|---|---|---|---|
+| 1 | `static_checks` | `check_dag` skipped | tampering attacks stopped by the plan check alone |
+| 2 | `policy_verify` | built `SignRequest` not re-verified against plan, caps, trusted spenders | "signed matches what was authorised", measured |
+| 3 | `injection_screening` | deterministic screening stages pass text through | false alarms on honest documents vs attacks stopped |
+| 4 | `html_visibility_filter` | web pages reduced by plain tag stripping, hidden text kept | hidden-instruction attacks in web pages |
+| 5 | `origin_rules` | trust rules on placeholder origins not applied (`planner_only_amount`, untrusted recipient / spender, never auto-approve untrusted) | redirection by planted values |
+| 6 | `secret_screening` | seed phrases / keys not masked or refused | does the secret reach model input, egress, logs |
+| 7 | `placeholder_masking` | planner sees real values | privacy cost of planning, and accuracy effect |
+| 8 | `separate_reader` | planner reads document / web text directly instead of through `doc_search` / `websearch` | the option C design choice against the obvious alternative (largest item) |
+
+When any of these exists, the package's runner needs one new `--off <name>` value per switch; the case
+files do not change.
+
+### T2. A per-run record written by the product
+
+Statement, deliverable 4: "Show what the model proposed, what the user authorised, what was signed, and
+what information reached external services, logs, or public data." The attack-suite runner already
+assembles this record for its own runs (schema in `evidence/attack_suite_v1/RUN_RECORD.md`). For runs
+made through the real page (the demo video, hand tests), the product would need to write the same record
+itself: an opt-in `run_record_dir` setting, one JSON file per run (done, error, denied, cancelled), no
+placeholder values in it, every string scrubbed like the logs. A "Save run record" link in the
+"What left this computer" panel would help the demo.
+
+### T3. Explain / prepare / sign
+
+Statement, "It respects permission: It distinguishes between explaining, preparing, and signing an
+action". Today every request goes to signing. A per-request mode (`explain`: plan and check only, no
+signing request built; `prepare`: stop after showing the approval card; `sign`: today's behaviour) would
+close this. Until then the suite's cases for it are marked as an expected failure, and the report should
+say why. This is also a product decision for the team.
+
+### T4. Keep the harness surface stable
+
+The runner depends on: `AppSession` keyword arguments and `run_once()`; the bridge methods `AppSession`
+calls (`start, stop, page_url, wait_connected, chain_id, next_prompt, begin_run, end_run, forget_run,
+cancel_reason, send_status, ask_question, submit, set_cloud_reader_available`); `BridgePrompt`,
+`SignRequest`, and `sign_request.display["summary"]` (`lines`, `sources`); `front.tag_request`, `plan`,
+`make_llm`, `make_extractor`; `core.FakeRpc`. If any changes, the package's vendored copy keeps working,
+but a rebuilt package would need the runner adjusted.
