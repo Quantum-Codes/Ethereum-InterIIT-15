@@ -521,3 +521,20 @@ Hydrogen credits are back; the user asked for Hydrogen agents again and no more 
   `examples/app_settings.local.json` deleted by the orchestrator (it was superseded by
   `examples/app_settings.json`, now local-only; the cloud variant is `app_settings.cloud.json`).
   NOT yet re-tested by hand: none of these fixes has been seen working with the real wallet.
+
+### 15 Nov: team answers after the first hand test. NO CODE EDITS until their second test is done.
+Spec written and waiting: docs/specs/FIX16_team_answers_16nov.md. Also waiting:
+docs/specs/FIX14_own_the_team_modules.md (module clean-up).
+- Document yes/no (question 3): show the cause and the evidence quote on the approval card (options 1
+  and 2), do not forbid.
+- Document address (question 2): keep as is, no checksum.
+- Attachments: at most 2; types txt, md, csv, pdf only.
+- Contact names (question 6): exact match, case-insensitive; no prefix match, no candidate list.
+- Cloud planner (question 8): when planning would switch to the cloud model automatically (too complex
+  or local failure), ask the user to approve or deny first. Open: whether the page should also show,
+  for every run, exactly what left the computer (the team asked the orchestrator's opinion).
+- Address in a URL path (question 9): keep allowed.
+- Permit checks (question 10): do option a if simple.
+- Loose currency match (question 13): accepted; the approval card is the check.
+- Fail-closed number rules (question 14): fine as they are.
+- Web settings (question 16): none.
