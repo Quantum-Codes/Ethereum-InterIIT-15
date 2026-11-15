@@ -402,3 +402,8 @@ Hydrogen credits are back; the user asked for Hydrogen agents again and no more 
   computed amount such as `<amount_1> * 1000` should keep the label "typed by you".
 - NOT verified: anything in a real browser with a real wallet, a real model, or a real PDF from outside
   the tests. The user is about to test by hand.
+- 15 Nov: start-up smoke test by the orchestrator (no model, no wallet). Anvil, the app and the page dev
+  server all start; the page loads with no console errors. Three faults in the documented run steps,
+  fixed in README "Run": `PYTHONPATH=src` is required; the example settings with `cloud_llm` refuse to
+  start without the key variable (added `examples/app_settings.local.json`); the page must be opened at
+  the tokenised URL the app prints. Nothing past "connect a wallet" was exercised.

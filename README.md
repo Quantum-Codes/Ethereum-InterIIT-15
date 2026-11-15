@@ -83,7 +83,19 @@ uv pip install -p .venv -r requirements.txt
 
 App, bridge, and page (needs Anvil and a browser wallet; see `docs/bridge_protocol.md`):
 
+Start these in order, each in its own terminal, from this folder (PowerShell):
+
 ```
-.venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.json
-cd web && npm install && npm run dev                 # http://127.0.0.1:5173
+~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545
+npm --prefix web install; npm --prefix web run dev         # 2. page dev server on 127.0.0.1:5173
+$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.local.json   # 3. app
 ```
+
+- The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get
+  this from `pytest.ini`). Without it the app fails with "No module named 'access_layer'".
+- The app prints `Open wallet bridge page: http://...:5173/#token=...&port=...`. Open THAT address. The
+  bare `http://127.0.0.1:5173` shows "Missing token in URL" and stays disabled. The token changes on
+  every start, and the app waits 300 seconds for the wallet to connect before giving up.
+- `examples/app_settings.local.json` uses only a local model at `http://127.0.0.1:8080/v1`.
+  `examples/app_settings.json` also has a `cloud_llm` block: with it, the app refuses to start
+  (`missing_api_key`) unless the environment variable `ACCESS_LAYER_LLM_API_KEY` is set.
