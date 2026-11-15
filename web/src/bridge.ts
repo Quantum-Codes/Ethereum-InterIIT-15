@@ -24,6 +24,7 @@ import type {
   DiscoveredWallet,
   PendingRequestState,
   PlannedNode,
+  ReaderChoice,
   RunPhase,
   SummaryPayload,
   WireAttachment,
@@ -135,7 +136,7 @@ export interface BridgeController {
   refreshWallets: () => void;
   connectWallet: (connectorId: string) => Promise<void>;
   reconnectSocket: () => void;
-  sendPrompt: (text: string, attachments: WireAttachment[]) => void;
+  sendPrompt: (text: string, attachments: WireAttachment[], reader?: ReaderChoice) => void;
   sendStop: () => void;
   answerQuestion: (id: string, value: string) => void;
   decideRequest: (decision: "approved" | "denied") => void;
@@ -572,6 +573,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      if (parsed.type === "hello") {
+        if (typeof parsed.cloud_reader_available === "boolean") {
+          dispatch({
+            type: "SET_CLOUD_READER_AVAILABLE",
+            available: parsed.cloud_reader_available,
+          });
+        }
+        return;
+      }
+
       if (parsed.type === "cancel" && typeof parsed.id === "string") {
         if (parsed.id === activeQuestionId) {
           activeQuestionId = null;
@@ -729,7 +740,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       openSocket();
     },
 
-    sendPrompt(text: string, attachments: WireAttachment[]) {
+    sendPrompt(text: string, attachments: WireAttachment[], reader: ReaderChoice = "local") {
       const acct = getAccount(config);
       const cid = getChainId(config);
       if (
@@ -749,6 +760,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         type: "prompt",
         id: `p-${++promptSeq}`,
         text,
+        reader: reader === "cloud" ? "cloud" : "local",
       };
       if (attachments.length > 0) {
         payload.attachments = attachments;

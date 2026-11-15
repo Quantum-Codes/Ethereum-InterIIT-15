@@ -20,10 +20,11 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 - `MAX_MESSAGE_BYTES: int = 64 * 1024`, `MAX_ATTACHMENTS: int = 5`, `MAX_DOC_BYTES: int = 2 * 1024 * 1024`, `MAX_PROMPT_MESSAGE_BYTES: int = 14_046_556`
 - `BridgeResult(id: str, status: Literal["success", "reverted", "rejected", "error"], hash: Optional[str] = None, receipt: dict[str, Any] = {}, signature: Optional[str] = None, error: Optional[str] = None, account: Optional[str] = None)`
 - `BridgeAttachment(kind: Literal["doc"], mime: Optional[str] = None, data: Optional[bytes] = None)` (`data` excluded from `repr`)
-- `BridgePrompt(id: str, text: str, account: str, chain_id: int, attachments: list[BridgeAttachment] = [])`
-- `BridgeServer(host: str = "127.0.0.1", port: int = 8765, allowed_origins: tuple[str, ...] = ("http://127.0.0.1:5173", "http://localhost:5173"), token: Optional[str] = None, max_runs: int = 20)`
+- `BridgePrompt(id: str, text: str, account: str, chain_id: int, attachments: list[BridgeAttachment] = [], reader: Literal["local", "cloud"] = "local")`
+- `BridgeServer(host: str = "127.0.0.1", port: int = 8765, allowed_origins: tuple[str, ...] = ("http://127.0.0.1:5173", "http://localhost:5173"), token: Optional[str] = None, max_runs: int = 20, cloud_reader_available: Optional[bool] = None)`
   - Raises `ModuleError("bridge", "non_loopback_host")`: `host != "127.0.0.1"`.
   - Raises `ModuleError("bridge", "bad_config")`: `max_runs < 1`.
+  - `set_cloud_reader_available(available: bool) -> None`: sets whether cloud reading is configured and notifies any connected page (`{"v": 1, "type": "hello", "cloud_reader_available": bool}`). When `cloud_reader_available` is not `None`, every accepted page `hello` also receives this reply.
   - Attributes updated on valid page `hello` (and updated on subsequent `hello` messages when the wallet account or chain changes) and cleared to `None` on disconnect: `account: Optional[str]`, `chain_id: Optional[int]`, `wallet: Optional[str]`.
   - `page_url(page_origin: str | None = None) -> str`: returns `f"{origin}/#token={self.token}&port={self.port}"`.
   - `async start() -> None`: records the running event loop and thread ID and starts the WebSocket server (if `port == 0`, updates `self.port` to the bound ephemeral port).
@@ -51,7 +52,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 
 ### `adapter.py`
 - `BridgeSubmitter(server: BridgeServer, run_id: str, timeout: float = 300)`: single-run synchronous adapter for `dag.executor.run_dag` (`start`, `wait_connected`, `submit`, `stop`, `chain_id`).
-- `BridgeSession(server: BridgeServer, timeout: float = 300)`: multi-run synchronous adapter for `access_layer.app` exposing `account`, `chain_id`, `page_url()`, `start()`, `wait_connected()`, `next_prompt()`, `begin_run()`, `end_run()`, `cancel_reason()`, `send_status()`, `ask_question()` (returns `None` on `timeout`), `submit()`, `forget_run()`, and `stop()`.
+- `BridgeSession(server: BridgeServer, timeout: float = 300)`: multi-run synchronous adapter for `access_layer.app` exposing `account`, `chain_id`, `page_url()`, `set_cloud_reader_available()`, `start()`, `wait_connected()`, `next_prompt()`, `begin_run()`, `end_run()`, `cancel_reason()`, `send_status()`, `ask_question()` (returns `None` on `timeout`), `submit()`, `forget_run()`, and `stop()`.
   - Both return `_error_dict` (`status: "error"`) on chain mismatch or `timeout` in `submit()`, and propagate `not_connected`, `request_changed`, `bad_request`, `run_forgotten`, `run_stopped`, `wallet_changed`, `stopped`.
 
 ## 4. Data That Crosses the Boundary
@@ -73,7 +74,8 @@ Reflects the code as of the APP2 round (14 Nov 2026)
     `{"status": "error", "hash": None, "receipt": {}, "signature": None, "error": str}` (5 keys; omits `"id"` and `"account"`).
 - **WebSocket Wire Protocol (`v = 1`, max 64 KiB UTF-8 JSON)**:
   - Page -> Server `hello`: `{"v": 1, "type": "hello", "address": "0x...", "chainId": 31337, "wallet": "MetaMask"}` (`address` must be `0x` + 40 hex chars; `chainId` must be a positive `int`).
-  - Page -> Server `prompt`: `{"v": 1, "type": "prompt", "id": "<client id>", "text": "...", "attachments"?: [...]}` (optional `attachments` list, max 5: `{"kind": "doc", "mime": str, "data_b64": str}` <= 2 MiB decoded; rejects `"paste"`, extra/invalid fields with `bad_prompt`, >5 with `too_many_attachments`, oversized with `attachment_too_large`; requires current `hello` and no active run else `not_connected` or `busy`).
+  - Server -> Page `hello` (when `cloud_reader_available` is configured): `{"v": 1, "type": "hello", "cloud_reader_available": true | false}`.
+  - Page -> Server `prompt`: `{"v": 1, "type": "prompt", "id": "<client id>", "text": "...", "attachments"?: [...], "reader"?: "local" | "cloud"}` (optional `reader` defaults to `"local"`, invalid values rejected with `bad_prompt`; optional `attachments` list, max 5: `{"kind": "doc", "mime": str, "data_b64": str}` <= 2 MiB decoded; rejects `"paste"`, extra/invalid fields with `bad_prompt`, >5 with `too_many_attachments`, oversized with `attachment_too_large`; requires current `hello` and no active run else `not_connected` or `busy`).
   - Page -> Server `answer`: `{"v": 1, "type": "answer", "id": "<run_id>:q<n>", "value": "<option>"}`.
   - Page -> Server `stop`: `{"v": 1, "type": "stop", "id": "<run_id>"}`.
   - Server -> Page `status`: `{"v": 1, "type": "status", "run": "<run_id>", "phase": "tagging|planning|checking|running|done|error", "detail": dict}`.

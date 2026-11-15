@@ -17,22 +17,25 @@ import {
   getPastePositionError,
   parsePasteBlocks,
 } from "../state";
-import type { DocAttachment, WireAttachment } from "../types";
+import type { DocAttachment, ReaderChoice, WireAttachment } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
 export interface ComposerPanelProps {
   text: string;
   docs: DocAttachment[];
+  reader: ReaderChoice;
+  cloudReaderAvailable: boolean;
   error: string | null;
   disabledReason: string | null;
   runActive: boolean;
   canStop: boolean;
   stopRequested: boolean;
   onTextChange: (text: string) => void;
+  onReaderChange: (reader: ReaderChoice) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
   onRemoveDoc: (id: string) => void;
   onError: (error: string | null) => void;
-  onRun: (wireText: string, attachments: WireAttachment[]) => void;
+  onRun: (wireText: string, attachments: WireAttachment[], reader: ReaderChoice) => void;
   onStop: () => void;
 }
 
@@ -78,12 +81,15 @@ function formatBytes(bytes: number): string {
 export function ComposerPanel({
   text,
   docs,
+  reader,
+  cloudReaderAvailable,
   error,
   disabledReason,
   runActive,
   canStop,
   stopRequested,
   onTextChange,
+  onReaderChange,
   onAddDoc,
   onRemoveDoc,
   onError,
@@ -272,7 +278,7 @@ export function ComposerPanel({
       onError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
       return;
     }
-    onRun(text, buildDocAttachments(docs));
+    onRun(text, buildDocAttachments(docs), cloudReaderAvailable ? reader : "local");
   };
 
   return (
@@ -353,7 +359,7 @@ export function ComposerPanel({
         </p>
       ) : null}
 
-      <div className="composer-actions">
+      <div className="composer-controls-row">
         <div className="composer-left-actions">
           <input
             ref={fileInputRef}
@@ -377,6 +383,54 @@ export function ComposerPanel({
           </button>
         </div>
 
+        {cloudReaderAvailable ? (
+          <div
+            className="reader-switch-group"
+            role="group"
+            aria-labelledby="reader-switch-label"
+          >
+            <span id="reader-switch-label" className="reader-switch-label">
+              Read documents and web pages with:
+            </span>
+            <div className="reader-switch">
+              <button
+                type="button"
+                className={
+                  reader === "local" ? "reader-option reader-option-active" : "reader-option"
+                }
+                aria-pressed={reader === "local"}
+                disabled={composerDisabled}
+                onClick={() => onReaderChange("local")}
+              >
+                This computer&apos;s model
+              </button>
+              <button
+                type="button"
+                className={
+                  reader === "cloud" ? "reader-option reader-option-active" : "reader-option"
+                }
+                aria-pressed={reader === "cloud"}
+                disabled={composerDisabled}
+                onClick={() => onReaderChange("cloud")}
+              >
+                Cloud model
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {cloudReaderAvailable && reader === "cloud" ? (
+        <div className="reader-cloud-warning" role="note">
+          <span className="badge badge-warn">Warning</span>
+          <span>
+            The full text of your documents and of any web page this request reads will be sent to
+            the cloud model. Choose this only if you accept that.
+          </span>
+        </div>
+      ) : null}
+
+      <div className="composer-actions">
         <div className="composer-right-actions">
           <button
             id="run-btn"

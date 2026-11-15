@@ -224,6 +224,9 @@ class BridgeSession:
     def page_url(self, page_origin: str | None = None) -> str:
         return self.server.page_url(page_origin)
 
+    def set_cloud_reader_available(self, available: bool) -> None:
+        self.server.set_cloud_reader_available(available)
+
     def start(self) -> None:
         self._runner.start()
 

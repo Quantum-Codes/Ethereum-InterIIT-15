@@ -52,6 +52,7 @@ export function createInitialState(): AppState {
       port: "8765",
       bridgeStatus: "disconnected",
       statusMessage: "Starting...",
+      cloudReaderAvailable: false,
     },
     wallet: {
       connectors: [],
@@ -65,6 +66,7 @@ export function createInitialState(): AppState {
       text: "",
       docs: [],
       nextDocNum: 1,
+      reader: "local",
       error: null,
     },
     run: {
@@ -127,6 +129,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           port: action.port,
           bridgeStatus: action.tokenPresent ? "disconnected" : "missing_token",
           statusMessage: action.statusMessage,
+          cloudReaderAvailable: false,
         },
       };
 
@@ -141,7 +144,11 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ...state.connection,
           bridgeStatus: action.status,
           statusMessage: action.message,
+          cloudReaderAvailable: disconnected ? false : state.connection.cloudReaderAvailable,
         },
+        composer: disconnected
+          ? { ...state.composer, reader: "local" }
+          : state.composer,
         run: disconnected
           ? { ...state.run, active: false, runId: null, stopRequested: false }
           : state.run,
@@ -150,6 +157,18 @@ export function reducer(state: AppState, action: AppAction): AppState {
           : state.pending,
       };
     }
+
+    case "SET_CLOUD_READER_AVAILABLE":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          cloudReaderAvailable: action.available,
+        },
+        composer: action.available
+          ? state.composer
+          : { ...state.composer, reader: "local" },
+      };
 
     case "SET_CONNECTORS":
       return {
@@ -193,6 +212,16 @@ export function reducer(state: AppState, action: AppAction): AppState {
         composer: {
           ...state.composer,
           text: action.text,
+          error: null,
+        },
+      };
+
+    case "SET_COMPOSER_READER":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          reader: state.connection.cloudReaderAvailable && action.reader === "cloud" ? "cloud" : "local",
           error: null,
         },
       };
@@ -295,6 +324,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
       return {
         ...state,
+        composer: terminal
+          ? { ...state.composer, reader: "local" }
+          : state.composer,
         run: {
           active: !terminal,
           runId: terminal ? null : action.runId || state.run.runId,
@@ -383,21 +415,26 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
-    case "NOTICE_RECEIVED":
+    case "NOTICE_RECEIVED": {
+      const endSub =
+        action.endSubmitting && state.run.runId === null && state.run.phase === "submitting";
       return {
         ...state,
         notice: action.notice,
-        run:
-          action.endSubmitting && state.run.runId === null && state.run.phase === "submitting"
-            ? {
-                ...state.run,
-                active: false,
-                phase: "idle",
-                lastActivePhase: null,
-                stopRequested: false,
-              }
-            : state.run,
+        composer: endSub
+          ? { ...state.composer, reader: "local" }
+          : state.composer,
+        run: endSub
+          ? {
+              ...state.run,
+              active: false,
+              phase: "idle",
+              lastActivePhase: null,
+              stopRequested: false,
+            }
+          : state.run,
       };
+    }
 
     case "DISMISS_NOTICE":
       return {
@@ -412,6 +449,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           text: "",
           docs: [],
           nextDocNum: 1,
+          reader: "local",
           error: null,
         },
         run: emptyRunState(),
@@ -774,6 +812,9 @@ export function formatOutputSourceBadge(source: string | undefined): string | nu
 }
 
 export function formatRunWarning(code: string): string {
+  if (code === "reader_cloud") {
+    return "Documents and web pages for this request were read by the cloud model.";
+  }
   if (code === "extractor_not_local") {
     return "Your model is not running on this computer. Text from your documents and from web pages will be sent to it.";
   }
@@ -1133,6 +1174,9 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "placeholder_malformed") {
     return "The planner produced a malformed or unknown placeholder reference. Please try again.";
+  }
+  if (code === "cloud_reader_unavailable") {
+    return "Cloud document and web reading was requested, but no cloud model is configured on this computer.";
   }
   if (key === "bridge:timeout" || code === "timeout") {
     return "The approval or question timed out before receiving a response.";

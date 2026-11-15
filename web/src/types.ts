@@ -21,6 +21,8 @@ export interface DocAttachment {
 
 export type WireAttachment = { kind: "doc"; mime: string; data_b64: string };
 
+export type ReaderChoice = "local" | "cloud";
+
 export type RunPhase =
   | "idle"
   | "submitting"
@@ -110,6 +112,7 @@ export interface AppState {
     port: string;
     bridgeStatus: BridgeConnectionState;
     statusMessage: string;
+    cloudReaderAvailable: boolean;
   };
   wallet: {
     connectors: DiscoveredWallet[];
@@ -123,6 +126,7 @@ export interface AppState {
     text: string;
     docs: DocAttachment[];
     nextDocNum: number;
+    reader: ReaderChoice;
     error: string | null;
   };
   run: {
@@ -151,6 +155,7 @@ export interface AppState {
 export type AppAction =
   | { type: "INIT_CONNECTION"; tokenPresent: boolean; port: string; statusMessage: string }
   | { type: "SET_BRIDGE_STATUS"; status: BridgeConnectionState; message: string }
+  | { type: "SET_CLOUD_READER_AVAILABLE"; available: boolean }
   | { type: "SET_CONNECTORS"; connectors: DiscoveredWallet[] }
   | {
       type: "SET_WALLET";
@@ -161,6 +166,7 @@ export type AppAction =
     }
   | { type: "SET_WALLET_ERROR"; error: string | null }
   | { type: "SET_COMPOSER_TEXT"; text: string }
+  | { type: "SET_COMPOSER_READER"; reader: ReaderChoice }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
   | { type: "SET_COMPOSER_ERROR"; error: string | null }

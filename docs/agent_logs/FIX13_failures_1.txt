@@ -1,0 +1,27 @@
+........................................................................ [  9%]
+...............................F........................................ [ 19%]
+........................................................................ [ 29%]
+........................................................................ [ 39%]
+........................................................................ [ 49%]
+........................................................................ [ 59%]
+........................................................................ [ 69%]
+........................................................................ [ 79%]
+........................................................................ [ 88%]
+........................................................................ [ 98%]
+.........                                                                [100%]
+================================== FAILURES ===================================
+_________ test_fix13_cloud_reader_unavailable_and_cloud_run_lifecycle _________
+tests\test_app.py:2585: in test_fix13_cloud_reader_unavailable_and_cloud_run_lifecycle
+    assert extractor_llms == [cloud_llm, local_llm]
+E   assert [] == [<function te...0204773380E0>]
+E     
+E     Right contains 2 more items, first extra item: <function test_fix13_cloud_reader_unavailable_and_cloud_run_lifecycle.<locals>.cloud_llm at 0x0000020477338360>
+E     Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  access_layer.app:session.py:803 Run run-fix13-cloud warning: injection_classifier_off
+WARNING  access_layer.app:session.py:807 Run run-fix13-cloud warning: reader_cloud
+WARNING  access_layer.app:session.py:803 Run run-fix13-local warning: injection_classifier_off
+WARNING  access_layer.app:session.py:811 Run run-fix13-local warning: extractor_not_local
+=========================== short test summary info ===========================
+FAILED tests/test_app.py::test_fix13_cloud_reader_unavailable_and_cloud_run_lifecycle
+1 failed, 728 passed in 23.34s

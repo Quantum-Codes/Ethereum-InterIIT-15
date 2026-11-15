@@ -60,16 +60,21 @@ export function App() {
         <ComposerPanel
           text={state.composer.text}
           docs={state.composer.docs}
+          reader={state.composer.reader}
+          cloudReaderAvailable={state.connection.cloudReaderAvailable}
           error={state.composer.error}
           disabledReason={composerDisabledReason}
           runActive={state.run.active}
           canStop={state.run.runId !== null}
           stopRequested={state.run.stopRequested}
           onTextChange={(text) => dispatch({ type: "SET_COMPOSER_TEXT", text })}
+          onReaderChange={(reader) => dispatch({ type: "SET_COMPOSER_READER", reader })}
           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
           onError={(error) => dispatch({ type: "SET_COMPOSER_ERROR", error })}
-          onRun={(wireText, attachments) => ctrl.sendPrompt(wireText, attachments)}
+          onRun={(wireText, attachments, reader) =>
+            ctrl.sendPrompt(wireText, attachments, reader)
+          }
           onStop={() => ctrl.sendStop()}
         />
 

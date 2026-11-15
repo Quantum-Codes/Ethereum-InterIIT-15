@@ -15,7 +15,7 @@ Inputs:
 Outputs:
     - BridgeResult containing id, status, hash, receipt, signature, error, account.
     - BridgeAttachment containing decoded doc bytes (`kind="doc"`).
-    - BridgePrompt containing id, text, account, chain_id, attachments.
+    - BridgePrompt containing id, text, account, chain_id, attachments, reader.
     - str answer from BridgeServer.question().
 
 Failure codes (ModuleError with module="bridge"):
@@ -70,7 +70,7 @@ MAX_STORED_RUNS = 20
 DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "error")
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
-_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments"})
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
@@ -96,6 +96,7 @@ class BridgePrompt(BaseModel):
     account: str
     chain_id: int
     attachments: list[BridgeAttachment] = Field(default_factory=list)
+    reader: Literal["local", "cloud"] = "local"
 
 
 @dataclass
@@ -129,6 +130,7 @@ class BridgeServer:
         allowed_origins: tuple[str, ...] = DEFAULT_ORIGINS,
         token: Optional[str] = None,
         max_runs: int = MAX_STORED_RUNS,
+        cloud_reader_available: Optional[bool] = None,
     ):
         if host != "127.0.0.1":
             raise _err("non_loopback_host", "bridge only binds to 127.0.0.1", host=host)
@@ -162,6 +164,9 @@ class BridgeServer:
         self.account: Optional[str] = None
         self.chain_id: Optional[int] = None
         self.wallet: Optional[str] = None
+        self._cloud_reader_available: Optional[bool] = (
+            bool(cloud_reader_available) if cloud_reader_available is not None else None
+        )
 
     # ---------- lifecycle ----------
     def page_url(self, page_origin: str | None = None) -> str:
@@ -279,6 +284,34 @@ class BridgeServer:
             self._loop.create_task(self._send_json(payload))
         except RuntimeError:
             pass
+
+    def _hello_reply_payload(self) -> Optional[dict[str, Any]]:
+        if self._cloud_reader_available is None:
+            return None
+        return {
+            "v": PROTOCOL_VERSION,
+            "type": "hello",
+            "cloud_reader_available": self._cloud_reader_available,
+        }
+
+    def _send_hello_reply(self) -> None:
+        payload = self._hello_reply_payload()
+        if payload is not None:
+            self._schedule_send(payload)
+
+    def set_cloud_reader_available(self, available: bool) -> None:
+        """Record whether cloud reading is configured and notify a connected page."""
+        self._cloud_reader_available = bool(available)
+        payload = self._hello_reply_payload()
+        if payload is None or self._conn is None or self._loop is None or self._loop.is_closed():
+            return
+        if self._loop_thread_id == threading.get_ident():
+            self._schedule_send(payload)
+        else:
+            try:
+                self._loop.call_soon_threadsafe(self._schedule_send, payload)
+            except RuntimeError:
+                pass
 
     def _cancel_active_run(self, bridge_code: str, message: str, *, send_cancel: bool) -> None:
         reason_code = "stopped" if bridge_code == "run_stopped" else bridge_code
@@ -405,6 +438,7 @@ class BridgeServer:
                         self._run_chain_id = None
                         self._run_cancel_reason = None
                         self._drain_pending_prompts()
+                    self._send_hello_reply()
                     return
                 try:
                     check_address(addr, "hello.address")
@@ -426,6 +460,7 @@ class BridgeServer:
                 w = msg.get("wallet")
                 self.wallet = str(w)[:64] if w is not None else None
                 self._connected.set()
+                self._send_hello_reply()
                 if changed:
                     self._cancel_active_run(
                         "wallet_changed",
@@ -450,6 +485,12 @@ class BridgeServer:
                         f"prompt text exceeds maximum length ({MAX_PROMPT_CHARS} characters)",
                     )
                     return
+                raw_reader = msg.get("reader", "local")
+                if "reader" in msg and (not isinstance(raw_reader, str) or raw_reader not in ("local", "cloud")):
+                    log.warning("bridge: prompt with invalid reader rejected")
+                    self._send_prompt_error("bad_prompt", "prompt reader must be 'local' or 'cloud'")
+                    return
+                reader_val: Literal["local", "cloud"] = "cloud" if raw_reader == "cloud" else "local"
                 if not self._connected.is_set() or self.account is None or self.chain_id is None:
                     self._send_prompt_error("not_connected", "wallet is not connected")
                     return
@@ -484,6 +525,7 @@ class BridgeServer:
                         account=self.account,
                         chain_id=self.chain_id,
                         attachments=attachments,
+                        reader=reader_val,
                     )
                 )
             elif t == "answer":

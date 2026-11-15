@@ -51,7 +51,10 @@ def main(argv: list[str] | None = None) -> int:
             else None
         )
         rpc = HttpRpcClient(settings.rpc)
-        bridge = BridgeSession(BridgeServer(), timeout=args.request_timeout)
+        bridge = BridgeSession(
+            BridgeServer(cloud_reader_available=cloud_llm is not None),
+            timeout=args.request_timeout,
+        )
         session = AppSession(
             bridge=bridge,
             tagger=tag_request,

@@ -1242,3 +1242,104 @@ async def test_fix3a_bridge_disconnect_hello_pre_begin_disconnect_and_busy_run_e
     await ws3.close()
 
 
+@pytest.mark.asyncio
+async def test_fix13_hello_cloud_reader_available_and_prompt_reader_validation():
+    srv = BridgeServer(port=0, token="t" * 43, cloud_reader_available=True)
+    await srv.start()
+    try:
+        ws = await connect(url(srv), origin=ORIGIN)
+
+        # Unconnected hello (address=None) still receives cloud_reader_available
+        await ws.send(json.dumps({"v": 1, "type": "hello", "address": None}))
+        hello_unconn = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert hello_unconn == {"v": 1, "type": "hello", "cloud_reader_available": True}
+
+        # Connected hello receives cloud_reader_available
+        await ws.send(
+            json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": 31337, "wallet": "Fake"})
+        )
+        hello_conn = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert hello_conn == {"v": 1, "type": "hello", "cloud_reader_available": True}
+
+        # Updating availability pushes fresh hello to connected page
+        srv.set_cloud_reader_available(False)
+        hello_updated = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert hello_updated == {"v": 1, "type": "hello", "cloud_reader_available": False}
+
+        # Absent reader defaults to "local"
+        await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-default", "text": "send 1 ETH"}))
+        p_default = await asyncio.wait_for(srv.next_prompt(), 2)
+        assert p_default.reader == "local"
+        srv.begin_run("run-default", account=p_default.account, chain_id=p_default.chain_id)
+        srv.end_run("run-default")
+
+        # Explicit "local" and "cloud" accepted
+        for reader_val in ("local", "cloud"):
+            await ws.send(
+                json.dumps(
+                    {
+                        "v": 1,
+                        "type": "prompt",
+                        "id": f"p-{reader_val}",
+                        "text": "send 1 ETH",
+                        "reader": reader_val,
+                    }
+                )
+            )
+            p_item = await asyncio.wait_for(srv.next_prompt(), 2)
+            assert p_item.reader == reader_val
+            srv.begin_run(f"run-{reader_val}", account=p_item.account, chain_id=p_item.chain_id)
+            srv.end_run(f"run-{reader_val}")
+
+        # Invalid reader values rejected with bad_prompt
+        for bad_reader in ("remote", "CLOUD", "", None, 123, True):
+            await ws.send(
+                json.dumps(
+                    {
+                        "v": 1,
+                        "type": "prompt",
+                        "id": "p-bad-reader",
+                        "text": "send 1 ETH",
+                        "reader": bad_reader,
+                    }
+                )
+            )
+            err = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert err["phase"] == "error"
+            assert err["detail"]["module"] == "bridge"
+            assert err["detail"]["code"] == "bad_prompt"
+
+        await ws.close()
+    finally:
+        await srv.stop()
+
+
+def test_fix13_web_ui_reader_toggle_contract():
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
+    state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
+    bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
+
+    # Labelled switch & exact warning text positioned before Run
+    assert "Read documents and web pages with:" in composer_tsx
+    assert "This computer&apos;s model" in composer_tsx or "This computer's model" in composer_tsx
+    assert "Cloud model" in composer_tsx
+    warn_text = (
+        "The full text of your documents and of any web page this request reads will be sent to"
+    )
+    assert warn_text in composer_tsx
+    assert "Choose this only if you accept that." in composer_tsx
+    assert '<span className="badge badge-warn">Warning</span>' in composer_tsx
+    assert composer_tsx.index("reader-cloud-warning") < composer_tsx.index('id="run-btn"')
+    assert "cloudReaderAvailable ?" in composer_tsx
+
+    # Wire protocol handling + resets + warnings/errors
+    assert 'parsed.type === "hello"' in bridge_ts
+    assert "cloud_reader_available" in bridge_ts
+    assert 'code === "reader_cloud"' in state_ts
+    assert "Documents and web pages for this request were read by the cloud model." in state_ts
+    assert 'code === "cloud_reader_unavailable"' in state_ts
+    assert 'reader: "local"' in state_ts
+
+
+

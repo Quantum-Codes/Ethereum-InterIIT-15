@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from dataclasses import dataclass, field
 import json
 import logging
@@ -2459,6 +2460,316 @@ def test_fix11_settings_warnings_no_leak_and_log_redaction(tmp_path: Path, caplo
     wire_dump = json.dumps(bridge.statuses)
     assert "abandon" not in wire_dump
     assert "abandon" not in caplog.text
+
+
+def test_fix13_cloud_reader_unavailable_and_cloud_run_lifecycle(caplog: pytest.LogCaptureFixture):
+    # 1. Requesting reader="cloud" when cloud_llm is None fails with cloud_reader_unavailable
+    bridge_unavail = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-unavail",
+                text="send 1 ETH to Alice",
+                account=ACCOUNT,
+                chain_id=31337,
+                reader="cloud",
+            )
+        ]
+    )
+    tagger_called = False
+
+    def _fail_if_tagger(*_args, **_kwargs):
+        nonlocal tagger_called
+        tagger_called = True
+        raise AssertionError("tagger should not run when cloud reader is unavailable")
+
+    sess_unavail = AppSession(
+        bridge=bridge_unavail,
+        tagger=_fail_if_tagger,
+        planner=lambda *_a, **_kw: _FakePlan(nodes=[], entries=[], dag_text="", transcript=[]),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        cloud_llm=None,
+        llm_is_local=True,
+        run_id_factory=lambda: "run-fix13-unavail",
+    )
+    sess_unavail.run_forever()
+    assert not tagger_called
+    assert bridge_unavail.statuses[-1][1] == "error"
+    assert bridge_unavail.statuses[-1][2]["module"] == "app"
+    assert bridge_unavail.statuses[-1][2]["code"] == "cloud_reader_unavailable"
+
+    # 2. reader="cloud" uses cloud_llm as extractor, emits reader_cloud once, suppresses extractor_not_local,
+    # leaves planner selection unchanged, and resets back to local extractor on the next reader="local" run.
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    local_extract_calls: list[Any] = []
+    cloud_extract_calls: list[Any] = []
+    planner_calls: list[dict[str, Any]] = []
+
+    def local_llm(msgs):
+        local_extract_calls.append(msgs)
+        return "0.25"
+
+    def cloud_llm(msgs):
+        cloud_extract_calls.append(msgs)
+        return "0.25"
+
+    extractor_llms: list[Any] = []
+
+    def fake_extractor_factory(selected_llm):
+        extractor_llms.append(selected_llm)
+
+        def _extract(text: str, qtype: str, desc: str) -> str:
+            return selected_llm([{"role": "user", "content": text}])
+
+        return _extract
+
+    def fake_planner(tagged, book, llm_arg, choose, *, cloud_llm=None, threshold=10):
+        planner_calls.append({"llm": llm_arg, "cloud_llm": cloud_llm, "threshold": threshold})
+        return _FakePlan(
+            nodes=[
+                Node(id="n1", type="tool", call='doc_search(<doc_1>, "amount", "amt")', parents=[]),
+                Node(id="n2", type="tool", call="send(<crypto_address_1>, <output_1>, <currency_1>)", parents=["n1"]),
+            ],
+            entries=tagged.entries
+            + [
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="nodes: ...",
+            transcript=[],
+        )
+
+    doc_bytes = b"Invoice body 948271: please pay 0.25 ETH to Alice for the work done this week."
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-cloud",
+                text="pay document 1",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=doc_bytes)],
+                reader="cloud",
+            ),
+            BridgePrompt(
+                id="p-local",
+                text="pay document 1",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=doc_bytes)],
+                reader="local",
+            ),
+        ],
+        on_submit=_record_success_submit(txs),
+    )
+    run_ids = iter(["run-fix13-cloud", "run-fix13-local"])
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=fake_planner,
+        llm=local_llm,
+        cloud_llm=cloud_llm,
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        allow_remote_extractor=False,
+        llm_is_local=False,
+        extractor_factory=fake_extractor_factory,
+        run_id_factory=lambda: next(run_ids),
+    )
+    with caplog.at_level(logging.WARNING):
+        sess.run_forever()
+
+    assert extractor_llms == [cloud_llm, local_llm]
+    assert len(cloud_extract_calls) == 1
+    assert len(local_extract_calls) == 1
+    assert all(p["llm"] is local_llm and p["cloud_llm"] is cloud_llm for p in planner_calls)
+
+    cloud_warnings = [
+        w
+        for rid, _phase, d in bridge.statuses
+        if rid == "run-fix13-cloud"
+        for w in d.get("warnings", [])
+    ]
+    assert cloud_warnings.count("reader_cloud") == 1
+    assert "extractor_not_local" not in cloud_warnings
+
+    local_warnings = [
+        w
+        for rid, _phase, d in bridge.statuses
+        if rid == "run-fix13-local"
+        for w in d.get("warnings", [])
+    ]
+    assert local_warnings.count("extractor_not_local") == 1
+    assert "reader_cloud" not in local_warnings
+
+    assert "reader_cloud" in caplog.text
+    assert "948271" not in caplog.text
+    assert "work done this week" not in caplog.text
+
+
+def test_fix13_private_key_masked_before_cloud_reader_and_no_leak(caplog: pytest.LogCaptureFixture):
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    priv_key = "0x4f3edf983ac636a65a842ce7c78d9aa706d3b113bce9c46f30d7d21715b23b1d"
+    doc_payload = f"Invoice body: pay 0.25 ETH to Alice\nBackup key: {priv_key}".encode("utf-8")
+
+    cloud_seen: list[str] = []
+
+    def cloud_llm(msgs):
+        for m in msgs:
+            cloud_seen.append(str(m.get("content", "")))
+        return "0.25"
+
+    def local_llm(_msgs):
+        raise AssertionError("local llm must not extract on reader='cloud' run")
+
+    def fake_extractor_factory(selected_llm):
+        def _extract(text: str, qtype: str, desc: str) -> str:
+            return selected_llm([{"role": "user", "content": text}])
+
+        return _extract
+
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-mask",
+                text="pay document 1",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=doc_payload)],
+                reader="cloud",
+            )
+        ],
+        on_submit=_record_success_submit(txs),
+    )
+
+    def _plan(tagged, book, llm, choose, **_kw):
+        return _FakePlan(
+            nodes=[
+                Node(id="n1", type="tool", call='doc_search(<doc_1>, "amount", "amt")', parents=[]),
+                Node(id="n2", type="tool", call="send(<crypto_address_1>, <output_1>, <currency_1>)", parents=["n1"]),
+            ],
+            entries=tagged.entries
+            + [
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="nodes: ...",
+            transcript=[],
+        )
+
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=_plan,
+        llm=local_llm,
+        cloud_llm=cloud_llm,
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        llm_is_local=True,
+        extractor_factory=fake_extractor_factory,
+        run_id_factory=lambda: "run-fix13-mask",
+    )
+    with caplog.at_level(logging.DEBUG):
+        sess.run_forever()
+
+    assert bridge.statuses[-1][1] == "done"
+    assert len(cloud_seen) == 1
+    assert priv_key not in cloud_seen[0]
+    assert "[REDACTED:" in cloud_seen[0]
+    warnings = [w for _, _, d in bridge.statuses for w in d.get("warnings", [])]
+    assert "reader_cloud" in warnings
+    assert "secret_removed" in warnings
+    assert priv_key not in json.dumps(bridge.statuses)
+    assert priv_key not in caplog.text
+
+
+def test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip():
+    token = "f" * 43
+    srv = BridgeServer(port=0, token=token, cloud_reader_available=True)
+    bridge = BridgeSession(srv, timeout=5.0)
+    seen_extractor_llms: list[Any] = []
+    local_llm = lambda msgs: "local"
+    cloud_llm = lambda msgs: "cloud"
+
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose, **_kw: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='doc_search(<doc_1>, "text", "summary")', parents=[])],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        ),
+        llm=local_llm,
+        cloud_llm=cloud_llm,
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        extractor_factory=lambda chosen: (seen_extractor_llms.append(chosen) or (lambda *_a: "summary ok")),
+        run_id_factory=lambda: "run-fix13-ws",
+    )
+    bridge.start()
+    received: list[dict[str, Any]] = []
+    doc_b64 = base64.b64encode(b"Sample invoice summary").decode("ascii")
+
+    async def _fake_client():
+        uri = f"ws://127.0.0.1:{srv.port}/?token={token}"
+        async with connect(uri, origin=ORIGIN) as ws:
+            await ws.send(json.dumps({"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 31337}))
+            hello_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            received.append(hello_msg)
+            await ws.send(
+                json.dumps(
+                    {
+                        "v": 1,
+                        "type": "prompt",
+                        "id": "p-ws-cloud",
+                        "text": "summarize document 1",
+                        "reader": "cloud",
+                        "attachments": [{"kind": "doc", "mime": "text/plain", "data_b64": doc_b64}],
+                    }
+                )
+            )
+            while True:
+                msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                received.append(msg)
+                if msg.get("type") == "status" and msg.get("phase") in ("done", "error"):
+                    break
+
+    def _run_client():
+        asyncio.run(_fake_client())
+
+    t = threading.Thread(target=_run_client, daemon=True)
+    try:
+        t.start()
+        bridge.wait_connected(5.0)
+        sess.run_once(timeout=5.0)
+        t.join(timeout=5.0)
+    finally:
+        bridge.stop()
+
+    assert received[0] == {"v": 1, "type": "hello", "cloud_reader_available": True}
+    assert seen_extractor_llms == [cloud_llm]
+    assert received[-1]["phase"] == "done"
+    tagging_msgs = [m for m in received if m.get("type") == "status" and m.get("phase") == "tagging"]
+    assert any("reader_cloud" in m.get("detail", {}).get("warnings", []) for m in tagging_msgs)
+
+
+def test_fix13_web_explain_run_error_has_cloud_reader_unavailable():
+    import re
+
+    state_ts = (REPO_ROOT / "web" / "src" / "state.ts").read_text(encoding="utf-8")
+    m = re.search(
+        r'code === "cloud_reader_unavailable"\)\s*\{\s*return\s+"([^"]+)";',
+        state_ts,
+    )
+    assert m is not None and len(m.group(1).strip()) > 10
+
 
 
 

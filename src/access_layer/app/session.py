@@ -23,6 +23,8 @@ Failure codes (ModuleError with module="app"):
     - pdf_no_visible_text: application/pdf attachment had no visible text after filtering.
     - unsupported_attachment_type: attachment MIME type is not supported by default_doc_text.
     - chain_mismatch: wallet chain_id does not match local RPC eth_chainId.
+    - bad_prompt: prompt failed validation (e.g. invalid reader field).
+    - cloud_reader_unavailable: prompt requested cloud reader without cloud_llm configured.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
     - run_cancelled: run cancelled without a detailed error record.
@@ -591,6 +593,8 @@ class AppSession:
         else:
             self._injection_classifier = injection_classifier
             self._injection_classifier_active = True
+        if hasattr(self.bridge, "set_cloud_reader_available"):
+            self.bridge.set_cloud_reader_available(self.cloud_llm is not None)
 
     def start(self) -> str:
         """Verify local RPC, start the bridge, print the page URL, and wait for hello."""
@@ -748,6 +752,14 @@ class AppSession:
                 wallet_chain_id=prompt.chain_id,
                 rpc_chain_id=rpc_chain_id,
             )
+        reader = getattr(prompt, "reader", "local")
+        if not isinstance(reader, str) or reader not in ("local", "cloud"):
+            raise _err("bad_prompt", "prompt reader must be 'local' or 'cloud'")
+        if reader == "cloud" and self.cloud_llm is None:
+            raise _err(
+                "cloud_reader_unavailable",
+                "cloud reader requested, but cloud_llm is not configured",
+            )
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
@@ -790,7 +802,11 @@ class AppSession:
         if not self._injection_classifier_active and "injection_classifier_off" not in run_warnings:
             log.warning("Run %s warning: injection_classifier_off", run_id)
             run_warnings.append("injection_classifier_off")
-        if raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
+        if reader == "cloud":
+            if "reader_cloud" not in run_warnings:
+                log.warning("Run %s warning: reader_cloud", run_id)
+                run_warnings.append("reader_cloud")
+        elif raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
             warned_remote_extractor = True
             log.warning("Run %s warning: extractor_not_local", run_id)
             run_warnings.append("extractor_not_local")
@@ -863,7 +879,8 @@ class AppSession:
         )
         tool_by_id = _node_tools(plan_res.nodes)
         if (
-            not warned_remote_extractor
+            reader == "local"
+            and not warned_remote_extractor
             and not self._llm_is_local
             and not self.allow_remote_extractor
             and any(tool in _EXTRACTOR_TOOLS for tool in tool_by_id.values())
@@ -924,7 +941,8 @@ class AppSession:
                 log.warning("Run %s warning: %s", run_id, code)
                 self.bridge.send_status(run_id, "running", {"warnings": [code]})
 
-        extract_cb = self._extractor_factory(self.llm)
+        extractor_llm = self.cloud_llm if reader == "cloud" else self.llm
+        extract_cb = self._extractor_factory(extractor_llm)
         ctx = ToolContext(
             rpc=self.rpc,
             chain_id=prompt.chain_id,

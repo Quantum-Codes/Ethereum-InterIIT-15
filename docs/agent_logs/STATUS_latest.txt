@@ -1,50 +1,24 @@
-Test suite, final run: 3 failed, 719 passed in 12.61s
-Page build, last line: [32m✓ built in 1.91s[39m
+Test suite, final run: 729 passed in 11.56s
+Page build, last line: [32m✓ built in 1.88s[39m
 one_model.txt concatenation: ok
-Benchmark validator: ALL CHECKS PASSED (0 errors).
---- FIX12 agent report (tail)
-hereum/code/tests/test_front.py#L1543-L1622).
-- Added `test_fix12_doc_search_generated_name_fails_unknown_attachment` in [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py#L3105-L3114).
-- Added `test_fix12_doc_search_rejects_generated_filename_source` in [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py#L287-L294).
-- Added `test_fix12_app_manifest_mime_names_document_needs_explanation_and_web_contract` in [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2320-L2393).
+Benchmark zip: rebuilt with portable paths, 18 seed cases, validator 0 errors on a fresh extract
+--- FIX13 agent report (tail)
+validation`: Verifies `hello` `cloud_reader_available` replies (for unconnected `address=None`, connected wallet, and live updates), default/explicit `"local"` and `"cloud"` prompts, and `bad_prompt` rejection of invalid `"reader"` values.
+  - `test_fix13_web_ui_reader_toggle_contract`: Verifies the web UI switch labels, `"Warning"` block text and placement before `Run`, `hello`/`reader` wire handling, `reader_cloud` warning, `cloud_reader_unavailable` error text, and `"local"` resets.
+- [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py):
+  - `test_fix13_cloud_reader_unavailable_and_cloud_run_lifecycle`: Verifies `ModuleError("app", "cloud_reader_unavailable")` when `cloud_llm=None`, `cloud_llm` extractor selection on `"cloud"` runs switching back to `llm` on `"local"` runs, `"reader_cloud"` warning/logging without attachment text, suppression of `"extractor_not_local"` on `"cloud"` runs, and unchanged planner arguments.
+  - `test_fix13_private_key_masked_before_cloud_reader_and_no_leak`: Verifies a high-entropy hex private key in an attached document is redacted before reaching the `cloud_llm` extractor fake and never appears in `cloud_llm` messages, `status` messages, or logs.
+  - `test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip`: Verifies real WebSocket `hello` -> `cloud_reader_available` -> `prompt` (`"reader": "cloud"`) -> `cloud_llm` extractor + `"reader_cloud"` warning.
+  - `test_fix13_web_explain_run_error_has_cloud_reader_unavailable`: Verifies `explainRunError` handles `"cloud_reader_unavailable"`.
 
-### Surfaced Entries (`docs/surfaced/FIX12.md`: 5 entries)
-1. **Default MIME when `Attachment.mime` is omitted** (`mime: str | None = None` defaults to `.txt`; explicit unknown MIME raises `unsupported_attachment_type`).
-2. **Precedence between `document_needs_explanation` and attachment validation** (`bad_paste_block` / `request_too_long` / `angle_bracket_in_input` / `too_many_attachments` checked before `document_needs_explanation`).
-3. **`doc_search` passed a generated filename (`document1.pdf`) in a DAG** (mapped both unquoted `documentN[.ext]` and string arg-0 to `unknown_attachment` in `check_dag`, and guarded `parse_call` in `front/planner.py`).
-4. **Two-model prompt files not updated** (`prompts/two_model_1_planner.txt`, `prompts/two_model_2_dag_builder.txt`, `prompts/parts/dag_rules.txt` left untouched as outside FIX12 scope).
-5. **Tests could not be executed in this agent run**.
+### Surfaced entries
 
-### Not Done / Next Step
-- **Test & build execution not run**: Shell commands are forbidden in this work-package environment, so `pytest` and frontend build/checks were not executed here. Run `.venv/Scripts/python.exe -m pytest -q` (and `npm --prefix web run build` / frontend checks) from `code/` to verify all 708+ tests pass.
---- FIX11 agent report (tail)
-`hidden_text_filter.filter_html`.
-  - Updated `webfetch.fetch.make_fetcher()` to route `text/html` and `application/xhtml+xml` through `html_visible_text` (returning `_HtmlVisibleText(str)` with `hidden_count`/`unresolved_count`/`flags` inside existing timeout/size limits) while keeping `webfetch.visible_text` for non-HTML text types.
+Recorded in [FIX13.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX13.md):
+1. `BridgeServer(..., cloud_reader_available=None)` defaults to `None` so standalone `BridgeServer`/`BridgeSubmitter` callers do not receive unexpected `hello` frames, while `access_layer.app` explicitly sets `bool` availability.
+2. Planner routing remains unchanged on `reader="cloud"` runs (only the extractor LLM switches to `cloud_llm`).
+3. Explicit per-request `reader="cloud"` opt-in emits `"reader_cloud"` and suppresses `"extractor_not_local"` (and is not blocked by `allow_remote_extractor: false` or a loopback check on `cloud_llm`).
+4. Automated checks could not be executed here.
 
-### UI Strings, Examples, Docs, Surfaced Items, and Tests
-- **[web/src/state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts)**: Updated only `formatRunWarning` (`secret_removed`, `suspicious_text_removed`, `injection_classifier_off`) and `explainRunError` (`secret_in_request`, `injection_blocked`, `placeholder_malformed`).
-- **[examples/app_settings.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.json)** & **[examples/app_settings.local.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.local.json)**: Added `"injection_classifier": null`.
-- Documentation updated: [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md), [bridge_protocol.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/bridge_protocol.md), [screening.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/screening.md), [visibility.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/visibility.md), [front.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/front.md), [app.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/app.md), [webfetch.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/webfetch.md).
-- Surfaced design decisions, import fixes, and team-module quirks in **[docs/surfaced/FIX11.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX11.md)**.
-- Added spy, positive/negative, no-leak, retry/escalation, and HTML/app integration tests in **[test_screening.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py)**, **[test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py#L1023-L1077)**, and **[test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2395-L2458)**.
+### Not done / unexecuted here
 
----
-
-## 2. Non-Wired Team Reference Files
-
-- **`module_contracts_v2.py` vs. [core/contracts.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/core/contracts.py)**: Compared to `core/contracts.py`, `module_contracts_v2.py` additionally defines span-level `InjectionFinding` records (`char_start`/`char_end` offsets), nonce-bound `ClarificationRequest`/`ClarificationReply` schemas with `slice_planning_context`, PIN-derived encrypted `AuditLogEntry` envelopes (`scrypt` + HMAC + AES-256-GCM), `ErrorReport`/`RecoveryDirective` recovery instructions, `SpendLedger` / `ToolSensitivity` capability tracking, and `compute_args_digest` (`StageError`). None of the wired screening modules import it.
-- **`PrescidioTrial.py`**: Not wired; adding it would introduce spaCy/Presidio NER-based masking and provenance tracking for arbitrary `PERSON` names outside the address book, `EMAIL_ADDRESS`, `PHONE_NUMBER`, `PERCENT`, and Bitcoin/generic `CRYPTO` entities.
-- **`LLMGuardTrial.py`**: Not wired; adding it would introduce `llm_guard`’s `InvisibleText` scanner (and optionally its commented-out `Code` scanner) as an extra library-backed pass on prompts/segments.
-
----
-
-## 3. Next Verification Command
-
-Install updated lightweight dependencies and run the suite locally:
-
-```powershell
-uv pip install -p .venv -r requirements.txt
-.venv/Scripts/python.exe -m pytest -q
-```
---- benchmark sync report (tail)
-l_model.txt), [v2_reasoning_first.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v2_reasoning_first.txt), [v3_layered.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v3_layered.txt), [v4_small_model_reasoning.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v4_small_model_reasoning.txt), and [VARIANTS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/VARIANTS.md): All include the new attachment manifest format, the rule against passing generated filenames to `doc_search`, and the unexplained-attachment `ambiguous_prompt` refusal rule + worked examples consistent with [validate_cases.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/validate_cases.py) (note: `validate_cases.py` was not executed because shell commands are disabled).
+- Did not run `pytest` or `npm run build` (`tsc --noEmit && vite build`) because shell command execution is disallowed in this work package. Run in `code/` and `code/web/` before accepting.
