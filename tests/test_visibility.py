@@ -7,7 +7,7 @@ from typing import Any, Callable
 import pymupdf
 import pytest
 
-from access_layer.visibility import PdfRejected, PdfText, pdf_visible_text
+from access_layer.visibility import MAX_PDF_PAGES, PdfRejected, PdfText, PdfTooManyPages, pdf_visible_text
 
 
 def _build_pdf(builder: Callable[[Any, Any], None], *, width: float = 595, height: float = 842) -> bytes:
@@ -113,3 +113,35 @@ def test_pdf_rejected_on_garbage_encrypted_and_non_bytes_rejected():
 
     with pytest.raises(TypeError):
         pdf_visible_text("not/allowed/as/path.pdf")  # type: ignore[arg-type]
+
+
+def _build_multipage_pdf(page_count: int, text_for_page: Callable[[int], str]) -> bytes:
+    """Create an in-memory multi-page PDF using PyMuPDF and return its raw bytes."""
+    doc = pymupdf.open()
+    try:
+        for i in range(1, page_count + 1):
+            page = doc.new_page(width=595, height=842)
+            page.insert_text((72, 72), text_for_page(i), fontsize=12, color=(0, 0, 0))
+        return doc.tobytes()
+    finally:
+        doc.close()
+
+
+def test_pdf_page_cap_accepts_30_pages_and_refuses_31_pages():
+    assert MAX_PDF_PAGES == 30
+
+    pdf_30 = _build_multipage_pdf(30, lambda i: f"Visible line page {i}")
+    res_30 = pdf_visible_text(pdf_30)
+    assert isinstance(res_30, PdfText)
+    assert "Visible line page 1" in res_30.text
+    assert "Visible line page 30" in res_30.text
+    assert res_30.hidden_count == 0
+    assert res_30.unresolved_count == 0
+
+    pdf_31 = _build_multipage_pdf(31, lambda i: f"SECRET_PDF_TEXT_PAGE_{i}")
+    with pytest.raises(PdfTooManyPages) as exc_info:
+        pdf_visible_text(pdf_31)
+    assert isinstance(exc_info.value, PdfRejected)
+    assert exc_info.value.pages == 31
+    assert exc_info.value.max_pages == 30
+    assert "SECRET_PDF_TEXT_PAGE" not in str(exc_info.value)

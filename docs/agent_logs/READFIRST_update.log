@@ -1,0 +1,44 @@
+Updated [READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html) only (not published or uploaded), preserving its structure, CSS classes, tag styles, and plain writing style.
+
+### Changes by section
+
+- **Navigation, header, and legend** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L117-L143))
+  - Updated the Section 4 count in the table of contents to `(22 open, 6 settled)`.
+  - Updated the subtitle to note `Last updated 15 Nov 2026, after FIX6 to FIX8 (the team's answers and later rulings) were implemented.`
+  - Added `<span class="tag ok">Settled</span>` to the legend alongside `<span class="tag ok">Accepted by team</span>`.
+
+- **1. Status at a glance** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L146-L198))
+  - Updated the lead paragraphs for 700 passing tests (451 → 595 → 637 → 666 → 700), `npm run build` passing, `prompts/one_model.txt` matching its two parts, `<paste>` tags for accepted pastes, PDFs accepted through the visibility filter, and the FIX6–FIX8 agent runs (Sonnet for FIX6; Hydrogen High for FIX7A, FIX7B, FIX7C, FIX8A, FIX8B), noting that whether FIX6–FIX8 commits are pushed to `origin` is unconfirmed in the work log.
+  - Added package rows for `FIX6`, `FIX7A`, `FIX7B`, `FIX7C`, and `FIX8 (FIX8A, FIX8B)` summarizing what each delivered and its result.
+  - Updated "Owed next, from the work log" and the glossary definition of "Untrusted value" (to exclude accepted pastes as well as typed text).
+
+- **2. What nobody has verified yet** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L201-L250))
+  - Updated the note for 700 tests and synthetic PyMuPDF test PDFs.
+  - Updated the browser/Anvil card to reflect that the page has not been opened in a browser since FIX4B, FIX5B, FIX7C, and FIX8B.
+  - Updated the local-model card for the prompt updates through FIX8.
+  - Updated the **PDF input** card: PDF input is now implemented in `src/access_layer/visibility/` (FIX7B) and tested with synthetic PyMuPDF PDFs, but no real external PDF has been tried.
+  - Updated the browser UI card to cover the paste dialog, `<paste>` tags, time markers, `"What your wallet will show"` preview block, and wallet-extension pointer as built across FIX4B, FIX5B, FIX7C, and FIX8B, and untried in a real browser.
+
+- **3. Decisions made for you** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L255-L385))
+  - Updated the section lead to reflect the FIX7–FIX8 changes to decisions 5, 9, and 13.
+  - **Decision 13** (`#d13`): Changed to `"PDFs accepted through the team's visibility filter"` (`Changed by team`), detailing what `src/access_layer/visibility/` covers (VISIBLE vs HIDDEN vs UNRESOLVED rules, `hidden_text_ignored` / `unclear_text_ignored`, fail-closed errors `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`) and does not cover (no OCR, clipping paths/soft masks/blend modes/patterns/gradients, text covered by a later image, approximate multi-column reading order, `Tr 3` OCR layers by default, markdown/CSV hidden text, `filter_html` in `webfetch`, and the two untouched PDF filter quirks).
+  - **Decision 9** (`#d9`): Updated to describe wrapping accepted pastes (and dropped text) in `<paste>` ... `</paste>` tags, stripping paste tags inside pasted/document/web text, client checks (no pasting inside an existing block, no Run with broken marks), server validation (`bad_paste_block`, max 10 blocks), origin `paste` (trusted like `user`, still not auto-approved as recipient, labelled `"pasted by you"`), and the prompt rule on paste blocks.
+  - **Decision 5** (`#d5`): Marked `Changed by team` noting `amount_sum` was deleted in FIX7A (answering question 1).
+
+- **4. Questions that need your answer** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L428-L705))
+  - Updated the lead and Settled note to reflect 22 open questions (17 remaining from 1–23 plus 5 new in 24–28) and 6 settled/accepted questions.
+  - Tagged **Questions 1, 11, 15, and 18** with `<span class="tag ok">Settled</span>` (collapsed `card plain`) with 1–2 sentence outcomes (`amount_sum` deleted; `approve_zero_first` zero-reset pre-step inside the same node; page as readable view with `"What your wallet will show"` plus extension pointer; unbounded `math`/condition literals comparing directly with `0` and `planner_only_amount`).
+  - Tagged **Questions 17 and 23** with `<span class="tag ok">Accepted by team</span>` (`accepted by the team without review`), and marked the two explicitly answered points inside **Question 17** (attribute/self-closing tag stripping in FIX7A A2; no placeholders in `doc_search`/`websearch` descriptions in FIX7A A3) as `<span class="tag ok">Settled</span>`.
+  - Updated **Question 13** with `<span class="tag ok">Currency accepted</span>` (the loose currency match is accepted by the team; the amount-context part remains open).
+  - Updated **Question 7** to state that the team leans to option (b) (chain-dependent spender table, refuse on unknown chain) and asked for an explanation before deciding, so it is not confirmed or implemented yet.
+  - Updated **Questions 2 and 4** to remove stale statements about unlabelled pastes and refused PDFs.
+  - Added five new open questions from the FIX6–FIX8 surfaced files:
+    - **24 (`#q24`)**: Planner can still inflate a mixed amount (`<amount_1> * 1000`, `<bal> - <bal> + 5000`), and whether a computed amount should keep the label `"typed by you"` (`FIX6.md`, `WORKLOG.md`).
+    - **25 (`#q25`)**: Two suspected quirks in `pdf_visibility_filter.py` left untouched (non-rectangular later shapes covering text; dark text over unknown image/non-rect background evaluated against white) (`FIX7B.md`).
+    - **26 (`#q26`)**: Whether `hidden_text_filter.filter_html` should replace `webfetch.visible_text`'s HTML parser, plus untouched `explainRunError` in `web/src/state.ts` missing messages for the new PDF error codes (`FIX7B.md`).
+    - **27 (`#q27`)**: Whether USDT should trigger a zero reset when `current == raw_target > 0` (`FIX7A.md`).
+    - **28 (`#q28`)**: Small implementation choices from `FIX6.md`, `FIX7A.md`, `FIX7C.md`, `FIX8A.md`, and `FIX8B.md` (`from_literal` on quoted strings, Example 11 vs 10, `.reset` step naming, wallet preview domain prefix / timestamp anchoring / `"Show all"` / pointer hiding before receipt, `paste` origin ordering / `angle_bracket_in_input` on non-exact paste tags / unnumbered `Paste example:`, and client 10-block check / drop caret behavior).
+
+- **5. Reviews, 6. Open from last round, 7. Benchmarks, 8. Where everything is** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L708-L866))
+  - Updated review findings 6, 10, and 11 (Section 5), open item 31 for USDT (Section 6), benchmark rows 1 and 3 (Section 7), and the git history note in Section 8 so cross-references match FIX6–FIX8 without altering counts.
+  - Verified by inspection across the edited file that every `href="#x"` target has a matching `id`.

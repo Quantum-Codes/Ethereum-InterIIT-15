@@ -18,6 +18,7 @@ Failure codes (ModuleError with module="app"):
     - missing_api_key: non-loopback LLM base_url without a populated API key env var.
     - bad_attachment_encoding: text attachment failed strict UTF-8 decoding.
     - pdf_rejected: application/pdf attachment was rejected by the visibility filter (encrypted, too large, or unreadable PDF).
+    - pdf_too_many_pages: application/pdf attachment exceeded the 30-page limit.
     - pdf_unreadable: application/pdf attachment raised an unexpected error while extracting visible text.
     - pdf_no_visible_text: application/pdf attachment had no visible text after filtering.
     - unsupported_attachment_type: attachment MIME type is not supported by default_doc_text.
@@ -54,7 +55,7 @@ from ..runner import (
     load_policy_file,
     validate_local_rpc_url,
 )
-from ..visibility import PdfRejected, pdf_visible_text
+from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 
 MOD = "app"
@@ -209,6 +210,13 @@ def default_doc_text(data: bytes, mime: str) -> str:
     if base_mime == "application/pdf":
         try:
             pdf_res = pdf_visible_text(bytes(data))
+        except PdfTooManyPages as exc:
+            raise _err(
+                "pdf_too_many_pages",
+                f"PDF document exceeds the {exc.max_pages}-page limit",
+                pages=exc.pages,
+                max_pages=exc.max_pages,
+            ) from exc
         except PdfRejected as exc:
             reason = str(exc) or "rejected"
             raise _err("pdf_rejected", "PDF document was rejected", reason=reason) from exc

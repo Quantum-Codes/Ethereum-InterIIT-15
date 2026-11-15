@@ -2142,5 +2142,115 @@ def test_fix7b_pdf_errors_image_only_garbage_encrypted_and_unexpected_exception(
     assert "LEAKED_INTERNAL_PDF_TEXT" not in json.dumps(exc_info.value.details)
 
 
+def _make_multipage_pdf(page_count: int, text_for_page: Callable[[int], str]) -> bytes:
+    doc = pymupdf.open()
+    try:
+        for i in range(1, page_count + 1):
+            page = doc.new_page(width=595, height=842)
+            page.insert_text((72, 72), text_for_page(i), fontsize=12, color=(0, 0, 0))
+        return doc.tobytes()
+    finally:
+        doc.close()
+
+
+def test_fix9_pdf_page_cap_30_accepted_and_31_refused(caplog: pytest.LogCaptureFixture):
+    pdf_30 = _make_multipage_pdf(30, lambda i: f"Page {i} PAY_ALICE_MARKER_{i}")
+    text_30 = default_doc_text(pdf_30, "application/pdf")
+    assert "Page 1 PAY_ALICE_MARKER_1" in text_30
+    assert "Page 30 PAY_ALICE_MARKER_30" in text_30
+
+    pdf_31 = _make_multipage_pdf(31, lambda i: f"SECRET_OVER_CAP_PAGE_{i}")
+    with pytest.raises(ModuleError) as exc_info:
+        default_doc_text(pdf_31, "application/pdf")
+    assert exc_info.value.module == "app"
+    assert exc_info.value.code == "pdf_too_many_pages"
+    assert exc_info.value.details == {"pages": 31, "max_pages": 30}
+    assert "SECRET_OVER_CAP_PAGE" not in exc_info.value.message
+    assert "SECRET_OVER_CAP_PAGE" not in json.dumps(exc_info.value.details)
+
+    rpc = _make_rpc({})
+    captured: list[dict[str, str]] = []
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-30",
+                text="check 30-page doc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="application/pdf", data=pdf_30)],
+            ),
+            BridgePrompt(
+                id="p-31",
+                text="check 31-page doc",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="application/pdf", data=pdf_31)],
+            ),
+        ]
+    )
+
+    def _planner(tagged, book, llm, choose):
+        captured.append(dict(tagged.attachments))
+        return _FakePlan(nodes=[], entries=tagged.entries, dag_text="", transcript=[])
+
+    caplog.set_level(logging.DEBUG)
+    ids = iter(["run-pdf-30", "run-pdf-31"])
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=_planner,
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        llm_is_local=True,
+        run_id_factory=lambda: next(ids),
+    )
+    session.run_forever()
+
+    assert len(captured) == 1
+    assert "Page 30 PAY_ALICE_MARKER_30" in captured[0]["<doc_1>"]
+    assert [p for rid, p, _ in bridge.statuses if rid == "run-pdf-31"] == ["error"]
+    err_31 = [d for rid, p, d in bridge.statuses if rid == "run-pdf-31" and p == "error"][0]
+    assert err_31["module"] == "app"
+    assert err_31["code"] == "pdf_too_many_pages"
+
+    all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    wire = json.dumps(bridge.statuses) + json.dumps(bridge.questions)
+    assert "SECRET_OVER_CAP_PAGE" not in all_logs
+    assert "SECRET_OVER_CAP_PAGE" not in wire
+
+
+def test_fix9_web_explain_run_error_has_friendly_messages():
+    import re
+
+    state_ts = (REPO_ROOT / "web" / "src" / "state.ts").read_text(encoding="utf-8")
+    start = state_ts.index("export function explainRunError(")
+    body = state_ts[start:]
+    expected_exact = {
+        "pdf_too_many_pages": "This PDF has more than 30 pages. Attach a shorter document, or type the values yourself.",
+        "pdf_no_visible_text": "No readable text was found in this PDF. Scanned documents are not supported.",
+    }
+    expected_codes = (
+        "pdf_too_many_pages",
+        "pdf_rejected",
+        "pdf_unreadable",
+        "pdf_no_visible_text",
+        "bad_paste_block",
+        "placeholder_in_description",
+        "planner_only_amount",
+    )
+    for code in expected_codes:
+        m = re.search(
+            rf'code === "{re.escape(code)}"\)\s*\{{\s*return\s+"([^"]+)";',
+            body,
+        )
+        assert m is not None, f"missing explainRunError branch for {code}"
+        msg = m.group(1)
+        assert len(msg.strip()) > 10
+        if code in expected_exact:
+            assert msg == expected_exact[code]
+
+
 
 

@@ -1062,6 +1062,18 @@ export function explainRunError(moduleName: string, code: string): string {
   if (code === "unknown_attachment") {
     return "The plan referenced an attachment that was not included with this request.";
   }
+  if (code === "pdf_too_many_pages") {
+    return "This PDF has more than 30 pages. Attach a shorter document, or type the values yourself.";
+  }
+  if (code === "pdf_rejected") {
+    return "This PDF could not be accepted because it is password-protected, damaged, or too large. Try another file or type the values yourself.";
+  }
+  if (code === "pdf_unreadable") {
+    return "This PDF could not be read. Try exporting it again or type the values yourself.";
+  }
+  if (code === "pdf_no_visible_text") {
+    return "No readable text was found in this PDF. Scanned documents are not supported.";
+  }
   if (code === "pdf_extractor_missing") {
     return "PDF extraction is not configured on the backend yet. Try a .txt, .md, or .csv file.";
   }
@@ -1070,6 +1082,12 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "needs_explicit_steps") {
     return "The planner requires explicit steps rather than letting a document decide how many actions to take.";
+  }
+  if (code === "placeholder_in_description") {
+    return "The plan used a masked placeholder in a search description instead of plain words. Try rephrasing your request.";
+  }
+  if (code === "planner_only_amount") {
+    return "The plan used an amount written by the model instead of an amount from your request or documents. State the amount explicitly and try again.";
   }
   if (code === "not_in_source") {
     return "A requested value could not be verified in the attached document or web page.";

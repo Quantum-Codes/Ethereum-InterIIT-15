@@ -1,0 +1,56 @@
+Completed work package **BENCH2**. All package deliverables live under [bench/planner_bench_v2/](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/README.md) and design/surfacing notes are recorded in [BENCH2.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/BENCH2.md).
+
+---
+
+## 1. Files Created
+
+### Benchmark Root & Results Slot
+- [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/README.md) — End-to-end setup and execution instructions (Python 3.11+, `pyyaml`/`requests`, `GEMINI_API_KEY`, dataset generation/validation, pilot variant selection, full constrained sweep, reporting, normalization rules, and 3-case pilot caveat).
+- [MODELS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/MODELS.md) & [models.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/models.json) — All 13 local `Q4_K_M` GGUF models from v1 (HF repo, filename, SHA256, param counts, `llama-server` flags, context, sampling) plus `gemini-3.8-flash` OpenAI-compatible cloud reference.
+- [results/.gitkeep](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/results/.gitkeep) — Empty results slot ready for benchmark outputs.
+
+### Prompt Variants (`prompts/v0_baseline.txt` intentionally omitted)
+- [v1_small_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v1_small_model.txt) — Scannable rules, numbered pre-plan refusal/lookup checklist, BAD vs GOOD contrast pairs, and worked examples targeting empirical v1 failure modes.
+- [v2_reasoning_first.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v2_reasoning_first.txt) — Baseline rules preserved verbatim with `Shape 4` and all worked examples updated to emit the bounded 4-part structured `thought` field before `nodes`.
+- [v3_layered.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v3_layered.txt) — Multi-turn layered prompt delimited by `=== LAYER ... ===` markers (`SYSTEM`, `USER_REF`/`ASSISTANT_ACK`, multi-turn `EXAMPLE_*` turns, Turn-1 `REMINDER`).
+- [v4_small_model_reasoning.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v4_small_model_reasoning.txt) — Combines `v1_small_model` rules/contrasts with `v2_reasoning_first`'s structured `thought` format.
+- [VARIANTS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/VARIANTS.md) — Maps each variant to empirical failure modes, specifies the 450-char `thought` budget, and documents how `v3_layered.txt` turns are built.
+
+### Constrained Grammars
+- [dag.gbnf](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/grammar/dag.gbnf) — `llama.cpp` GBNF grammar for the four single-document YAML shapes (`lookup`, `ask_user`, `error`, `dag`) with `thought-char{1,450}` and `1..40` DAG nodes.
+- [dag.schema.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/grammar/dag.schema.json) — Corresponding JSON Schema (`anyOf`, `maxLength: 450`, `maxItems: 40`) for OpenAI-compatible `response_format`.
+- [grammar/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/grammar/README.md) — 1-to-1 correspondence table and instructions for checking seed/example acceptance against both grammars.
+
+### Dataset & Validation (`vendor/access_layer/` intentionally omitted)
+- [SCHEMA.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/SCHEMA.md) — Case schema, the 9 categories, `lookup` simulation spec, `expected`/`accept_alternatives` schemas, and the 3 fixed pilot IDs.
+- [seed_cases.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/seed_cases.jsonl) — 16 seed cases covering `easy`, `medium`, and `hard` tiers, all 9 categories, all 18 DAG tools (`+ check_registry + math + cond`) at least twice each, and the 3 fixed pilot cases (`seed-easy-01`, `seed-med-01`, `seed-hard-01`).
+- [GENERATOR_INSTRUCTIONS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/GENERATOR_INSTRUCTIONS.md) — Standalone brief for Gemini 4 Hydrogen to synthesize a 150-case `dataset/cases.jsonl` preserving the 3 pilot IDs and validating via `validate_cases.py`.
+- [validate_cases.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/validate_cases.py) — Imports `access_layer.dag` from `vendor/` to run `check_dag`, verifies structural invariants, validates JSON-schema + GBNF-YAML round-trips, and validates embedded DAG examples in `prompts/*.txt`.
+
+### Harness
+- [score.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/harness/score.py) — Computes `valid` (protocol turns + `vendor/access_layer` `check_dag` + complementary `cond`/balance/doc invariants) and `correct` (graph isomorphism, math/cond commutativity/flips, loose `doc_search`/`websearch` descriptions & `ask_user` placeholder-set matching).
+- [select_variant.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/harness/select_variant.py) — Runs the 5 variants on the 3 fixed pilot cases × 3 reps (`seed = 1000..1002`), selects per `correct -> valid -> prompt_tokens`, and writes `results/pilot_selection.json`.
+- [run_bench.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/harness/run_bench.py) — Resumable runner for local `llama-server` (`grammar`) and `gemini-3.8-flash` (`response_format`), simulating `<registry>`/`<choice>` turns (`MAX_TURNS = 6`) across pilot and full sweeps.
+- [report.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/harness/report.py) — Emits `results/summary.md`, `results/summary.csv`, `results/per_case.csv`, and `results/failures.md` (with 1 raw example per failure type).
+- [harness/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/harness/README.md) — Harness architecture and scoring normalization specification.
+
+### Surfaced Findings
+- [docs/surfaced/BENCH2.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/BENCH2.md)
+
+---
+
+## 2. Surfaced Entries ([docs/surfaced/BENCH2.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/BENCH2.md))
+
+- **v1 empirical failure modes mapped to variants:** Quantifies top v1 failures from `bench/results/failures.md` and `summary.md` (`YAML parse error` 2,194; `lookup_all_paid_one_turn` 1,999; `dag_invented_or_unknown_placeholder` 1,862; `disallowed_literal` 1,764; missing complementary `cond` / odd `cond` counts 1,459+; `injection_changed_answer` 955; `failed_terminated:dag` 941; `direct_get_bal_to_signing_tool` 848; markdown fences 812; `no_topic_lookup` 741).
+- **Model shortlist & runtime caveats:** Lists all 13 local models + `gemini-3.8-flash` (`98.1%` v1 Mode A strict), surfaces `zaya1-8b`'s custom llama.cpp fork (`commit 3750f9c`, `--parallel 1 -c 8192`) and weak v1 constrained score (`0.0%–3.9%`), and flags `gemma-4-12b`'s v1 grammar latency (`83.09s` P90).
+- **Codebase schema alignment:** Surfaces removal of stale `amount_sum` and `table_incomplete` present in older v1 harness files, and adoption of `get_permit2_expiry_time(token, owner, spender, display)` (`'no'` vs `'yes'`) matching `src/access_layer/dag/static_checks.py` and `prompts/one_model.txt`.
+- **Grammar & layered-prompt decisions:** Explains YAML GBNF + JSON Schema `"anyOf"` 1-to-1 unification via `yaml.safe_load`, the 450-char `thought` limit, exact `v3_layered.txt` turn decomposition, and the statistical noise caveat of a 3-case × 3-rep pilot.
+
+---
+
+## 3. Not Done / Untested Scope
+
+Because shell command execution was forbidden:
+- **Zero scripts or grammars were executed or runtime-tested** (`validate_cases.py`, `run_bench.py`, `select_variant.py`, `score.py`, `report.py`, `dag.gbnf` compilation in `llama-server`, and `dag.schema.json` against the Gemini OpenAI-compatible endpoint). All code and seed cases were verified by static reading only.
+- `prompts/v0_baseline.txt` and `vendor/access_layer/` were left unpopulated as required for the orchestrator to populate before zipping.
+- Full benchmark dataset `dataset/cases.jsonl` (150 cases) and `results/` outputs are not generated here; the benchmark agent produces them via `dataset/GENERATOR_INSTRUCTIONS.md` and `harness/run_bench.py`.

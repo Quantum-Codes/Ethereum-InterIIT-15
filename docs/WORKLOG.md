@@ -412,3 +412,25 @@ Hydrogen credits are back; the user asked for Hydrogen agents again and no more 
   edits to the literal rule, the spender rule (note 17), USDT (note 31), PDF hidden text (2.5) and the
   `amount_sum` table row. `../READ_FIRST.html` now flags decisions that are "In the doc" and open
   questions that are "For the doc, once decided". The Google Doc itself was not touched.
+
+### 15 Nov: BENCH2 and FIX9 launched (Hydrogen High)
+- The user reads only `../Solution breakdown.md` and `../READ_FIRST.html`. Anything they must know goes
+  into the HTML; every other file under `docs/` is for agents.
+- BENCH2 (`docs/specs/BENCH2_planner_package.md`): a self-contained planner benchmark package under
+  `bench/planner_bench_v2/`, to be zipped for a separate benchmark agent. One planner only, constrained
+  decoding only, five prompt variants (baseline, small-model, reasoning-first, layered, combined), a pilot
+  on 3 cases per model to pick the variant, then the full run. The dataset is written later by a
+  Hydrogen generator agent from seed cases. The orchestrator copies `prompts/one_model.txt` to
+  `prompts/v0_baseline.txt` and `src/access_layer` to `vendor/access_layer` before zipping.
+- FIX9 (`docs/specs/FIX9_pdf_page_cap.md`): PDFs over 30 pages are refused (team measurement: accuracy
+  80 to 90% under 50 pages, about 70% above); friendly page wording for the PDF and other new errors.
+- 15 Nov: FIX9 accepted (703 passed, page builds): PDFs over 30 pages refused (`pdf_too_many_pages`),
+  friendly page wording for the PDF and other new error codes.
+- 15 Nov: BENCH2 built under `bench/planner_bench_v2/` and zipped to `../planner_bench_v2.zip` (94
+  files, about 240 KB). Orchestrator checks: all 16 seed cases and every prompt example pass the real
+  plan check (`dataset/validate_cases.py`: 0 errors, after one follow-up run), scripts compile,
+  `run_bench.py --help` works, `v0_baseline.txt` is byte-identical to `prompts/one_model.txt`, no path
+  outside the folder is referenced. NOT tested: the GBNF grammar on a llama.cpp server, the Gemini JSON
+  schema, the driver against any model. To rebuild the zip after a prompt or code change: copy
+  `prompts/one_model.txt` to `prompts/v0_baseline.txt`, `src/access_layer` to `vendor/access_layer`,
+  rerun the validator, zip the folder. `bench/` is not tracked by git.

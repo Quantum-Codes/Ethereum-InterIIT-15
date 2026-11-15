@@ -1,0 +1,24 @@
+### Root Cause & Decision
+
+- **Example extractor vs. prompt file:** The bug is in the example extractor (`extract_prompt_dag_blocks` in [validate_cases.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/validate_cases.py#L382-L418)), not in [v2_reasoning_first.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v2_reasoning_first.txt#L241-L246).
+  - Under `## D9. DAG format` in [v2_reasoning_first.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v2_reasoning_first.txt#L241-L246), lines 242–245 form a valid single-node `action: dag` snippet (`get_bal(<currency_1>)` with `thought` and `nodes`), followed immediately without a blank line by the format explanation line `type is tool, math or cond...` (matching the layout of [v0_baseline.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v0_baseline.txt#L238-L241)).
+  - `extract_prompt_dag_blocks` previously stopped only on blank lines or a hardcoded prefix list (`===`, `#`, `Turn `, `Example `, `User:`, `Out:`), so it absorbed line 246 into the YAML block and failed `yaml.safe_load`.
+
+### Changes Made
+
+1. **[validate_cases.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/validate_cases.py#L382-L418)**
+   - Updated `extract_prompt_dag_blocks` to track `base_indent` and `saw_nodes`: once `nodes:` has been seen, any line at `indent <= base_indent` that is not a YAML list item (`- ...`) or `thought:` stops block extraction (and before `nodes:`, any unindented line other than `thought:`/`nodes:` stops extraction).
+   - Preserves extraction and validation of the `D9` snippet at [v2_reasoning_first.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v2_reasoning_first.txt#L242-L245) and all real `action: dag` examples across all five prompt files without swallowing trailing prose.
+
+2. **[run_bench.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/harness/run_bench.py#L102-L173)**
+   - Removed the top-level `import requests`.
+   - Imported `requests` lazily inside `_call_chat_completion`, so `--help` (and callers such as `report.py` and `select_variant.py --from-raw`) do not fail with `ModuleNotFoundError` when `requests` is absent.
+
+3. **[README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/README.md#L11-L17)**
+   - Updated the `Prerequisites` section to specify the exact `pip install` command including `pydantic>=2` (required by `vendor/access_layer` models/validators):
+     `pip install pyyaml requests "pydantic>=2"`
+   - Noted that `requests` is only required when running model inference (not for `dataset/validate_cases.py`, `harness/report.py`, `harness/select_variant.py --from-raw`, or `harness/run_bench.py --help`).
+
+### Verification Status
+
+- **Untested at runtime:** Shell commands are disabled in this run, so `python dataset/validate_cases.py --cases dataset/seed_cases.jsonl --check-grammar` and `python harness/run_bench.py --help` (without `requests`) were not executed after these edits.
