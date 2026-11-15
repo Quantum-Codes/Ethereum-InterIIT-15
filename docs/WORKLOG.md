@@ -587,3 +587,14 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   wired in.
 - Team answers to READ_FIRST questions 25, 26, 47, 48, 49, 50, 52, 53: spec
   docs/specs/FIX20_team_answers_15nov_night.md.
+
+### 15 Nov: "What left this computer" panel (FIX19) and the personal-info-remover benchmark
+- Team: add a passive panel to the run view listing every outbound call of a run and exactly what
+  was sent. Spec docs/specs/FIX19_what_left_panel.md. Hydrogen High, default agy mode, runs pytest and the page build itself.
+- The teammate's benchmark of the small local model that deletes text useless for the transaction
+  (Qwen2.5 0.5B) is in reference_experiments/personal_info_remover/. A Hydrogen review of how it was
+  measured is written to docs/review/PII_REMOVER_BENCH_REVIEW.md (brief:
+  docs/specs/REVIEW_pii_remover_bench.md). The model is local. Proposed wiring, not built: after the
+  tagger and before the planner for requests, with a code check that the model only deleted text and
+  kept every placeholder, paste mark and attached-document line; for documents only when the cloud
+  reader is selected.
