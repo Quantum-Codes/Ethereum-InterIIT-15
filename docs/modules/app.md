@@ -9,7 +9,8 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 - `src/access_layer/app/__init__.py`: Re-exports `AppSession`, `AppSettings`, `LlmSettings`, `default_doc_text`, and `load_settings`.
 - `src/access_layer/app/session.py`: Implements `default_doc_text`, `LlmSettings`, `AppSettings`, `load_settings`, and `AppSession` (`start`, `run_once`, `run_forever`, `stop`).
 - `src/access_layer/app/__main__.py`: CLI entrypoint parsing `--settings`, `--connect-timeout`, and `--request-timeout`, wiring `access_layer.front` (`make_llm`, `tag_request`, `plan`), `HttpRpcClient`, `BridgeServer`/`BridgeSession`, and `AppSession`.
-- `examples/app_settings.json`: Example settings pointing to `http://127.0.0.1:8545`, `send_eth/address_book.json`, `send_eth/policy.json`, loopback local `llm` (`http://127.0.0.1:8080/v1`, `local-model`), and Gemini `cloud_llm` (`gemini-flash-latest` via `ACCESS_LAYER_LLM_API_KEY`) with `cloud_threshold: 10` and `allow_remote_extractor: false`.
+- `examples/app_settings.json`: Default local-only example settings pointing to `http://127.0.0.1:8545`, `send_eth/address_book.json`, `send_eth/policy.json`, loopback local `llm` (`http://127.0.0.1:8080/v1`, `local-model`), `allow_remote_extractor: false`, and no `cloud_llm`.
+- `examples/app_settings.cloud.json`: Optional cloud-enabled example settings adding Gemini `cloud_llm` (`gemini-flash-latest` via `ACCESS_LAYER_LLM_API_KEY`) and `cloud_threshold: 10`.
 
 ## 3. Public Interface
 
@@ -76,7 +77,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 ## 7. Configuration Read
 - `--settings` JSON file: `rpc`, `address_book` (relative to settings file directory or CWD), `policy`, `llm.{base_url, model, api_key_env}`, optional `cloud_llm.{base_url, model, api_key_env}`, optional `cloud_threshold` (default `10`, min `1`), optional `allow_remote_extractor` (default `false`).
 - Environment variables named by `llm.api_key_env` and `cloud_llm.api_key_env` (e.g. `ACCESS_LAYER_LLM_API_KEY`).
-- CLI flags `--connect-timeout` and `--request-timeout` (default `300.0`).
+- CLI flags `--connect-timeout` and `--request-timeout` (default `DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0`).
 
 ## 8. Known Limits and Open Questions
 - See [`docs/surfaced/APP1.md`](../surfaced/APP1.md) and [`docs/surfaced/APP2.md`](../surfaced/APP2.md) for surfaced items, including missing `webfetch` settings on `PolicyConfig` (proxy/provider/timeout/max_bytes), default plain-text decoder risks without a visibility filter, and untested live PDF extractor / LLM / browser wallet integration.

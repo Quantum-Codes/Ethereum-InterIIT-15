@@ -30,6 +30,8 @@ import type {
   WireAttachment,
 } from "./types";
 
+export const RECEIPT_WAIT_TIMEOUT_MS = 60_000;
+
 type Dispatch = (action: AppAction) => void;
 type PromptOutcome = "approved" | "denied" | "cancelled";
 
@@ -138,6 +140,7 @@ export interface BridgeController {
   reconnectSocket: () => void;
   sendPrompt: (text: string, attachments: WireAttachment[], reader?: ReaderChoice) => void;
   sendStop: () => void;
+  resetRun: () => void;
   answerQuestion: (id: string, value: string) => void;
   decideRequest: (decision: "approved" | "denied") => void;
 }
@@ -149,19 +152,34 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   let busy = false;
   let activeId: string | null = null;
   let activeSeq = 0;
-  let handedToWallet = false;
   let cancelPrompt: (() => void) | null = null;
   let resolvePromptDecision: ((outcome: PromptOutcome) => void) | null = null;
 
   let activeRunId: string | null = null;
   let activeQuestionId: string | null = null;
   let promptSeq = 0;
+  const abandonedRunIds = new Set<string>();
 
   function logLine(text: string) {
     dispatch({
       type: "LOG",
       entry: `${new Date().toISOString()} ${text}`,
     });
+  }
+
+  function abandonActiveRequest(reason: string) {
+    const cancelledId = activeId;
+    const cancelFn = cancelPrompt;
+    activeSeq++;
+    activeId = null;
+    busy = false;
+    cancelPrompt = null;
+    resolvePromptDecision = null;
+    if (cancelledId) {
+      logLine(`abandoned request ${cancelledId} (${reason})`);
+    }
+    dispatch({ type: "REQUEST_CLEARED" });
+    if (cancelFn) cancelFn();
   }
 
   function send(obj: Record<string, unknown>) {
@@ -223,16 +241,31 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         )
       : undefined;
 
+    if (runId && abandonedRunIds.has(runId)) {
+      if (phase === "done" || phase === "error") {
+        abandonedRunIds.delete(runId);
+      }
+      logLine(`ignored status (${phase}) for abandoned run ${runId}`);
+      return;
+    }
+
     if (phase === "error") {
       const mod = typeof detail.module === "string" ? detail.module : "error";
       const code = typeof detail.code === "string" ? detail.code : "error";
       const message = typeof detail.message === "string" ? detail.message : "";
+      const hash =
+        typeof detail.hash === "string" && detail.hash.trim()
+          ? detail.hash.trim()
+          : undefined;
+      const runError = hash
+        ? { module: mod, code, message, hash }
+        : { module: mod, code, message };
 
       if (runId === "") {
         logLine(`prompt rejected (${mod}.${code}): ${message}`);
         dispatch({
           type: "NOTICE_RECEIVED",
-          notice: { module: mod, code, message },
+          notice: runError,
           endSubmitting: activeRunId === null,
         });
         return;
@@ -242,7 +275,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         logLine(`stray error for ${runId} (${mod}.${code}): ${message}`);
         dispatch({
           type: "NOTICE_RECEIVED",
-          notice: { module: mod, code, message },
+          notice: runError,
           endSubmitting: false,
         });
         return;
@@ -255,20 +288,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       activeRunId = null;
       activeQuestionId = null;
-      if (activeId && !handedToWallet) {
-        const cancelFn = cancelPrompt;
-        cancelPrompt = null;
-        resolvePromptDecision = null;
-        activeId = null;
-        busy = false;
-        if (cancelFn) cancelFn();
-      }
+      abandonActiveRequest("run error");
       dispatch({
         type: "STATUS_RECEIVED",
         runId,
         phase,
         warnings,
-        error: { module: mod, code, message },
+        error: runError,
       });
       return;
     }
@@ -355,6 +381,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         ? normalizeDoneRows(detail.rows, Date.now())
         : undefined;
       activeRunId = null;
+      activeQuestionId = null;
+      abandonActiveRequest("run done");
       dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows });
       return;
     }
@@ -400,9 +428,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
 
     const seq = ++activeSeq;
+    const isCurrent = () => activeSeq === seq && activeId === id;
     busy = true;
     activeId = id;
-    handedToWallet = false;
     let txHash: string | undefined;
 
     try {
@@ -412,18 +440,22 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (!pending.autoApproved) {
         const outcome = await waitForPromptDecision();
         if (outcome === "cancelled") return;
+        if (!isCurrent()) {
+          logLine(`ignored late prompt decision for abandoned request ${id}`);
+          return;
+        }
         if (outcome === "denied") {
           dispatch({ type: "REQUEST_CLEARED" });
           send({ type: "result", id, status: "rejected", error: "user denied" });
           return;
         }
-        handedToWallet = true;
         dispatch({ type: "REQUEST_HANDED_TO_WALLET" });
-      } else {
-        handedToWallet = true;
       }
 
-      if (activeSeq !== seq || activeId !== id) return;
+      if (!isCurrent()) {
+        logLine(`ignored abandoned request ${id} before wallet call`);
+        return;
+      }
 
       const chainId = getChainId(config);
       if (chainId !== msg.chain_id) {
@@ -442,22 +474,30 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         const valueRaw = typeof tx.value === "string" || typeof tx.value === "number" ? tx.value : undefined;
         const dataRaw = typeof tx.data === "string" ? tx.data : undefined;
 
-        handedToWallet = true;
-        txHash = await sendTransaction(config, {
+        const sentHash = await sendTransaction(config, {
           to,
           value: valueRaw ? BigInt(valueRaw) : 0n,
           data: dataRaw && dataRaw !== "0x" ? (dataRaw as `0x${string}`) : undefined,
           chainId,
         });
-        logLine(`sent ${txHash}`);
-        if (activeSeq === seq && activeId === id) {
-          dispatch({ type: "REQUEST_WALLET_SETTLED" });
+        if (!isCurrent()) {
+          logLine(`stale wallet transaction sent after request ${id} ended: ${sentHash}`);
+          dispatch({ type: "STALE_TX_NOTICE", hash: sentHash });
+          return;
         }
+        txHash = sentHash;
+        logLine(`sent ${txHash}`);
+        dispatch({ type: "REQUEST_WALLET_SETTLED" });
 
         const r = await waitForTransactionReceipt(config, {
           hash: txHash as `0x${string}`,
           chainId,
+          timeout: RECEIPT_WAIT_TIMEOUT_MS,
         });
+        if (!isCurrent()) {
+          logLine(`ignored late receipt for abandoned request ${id} (${txHash})`);
+          return;
+        }
         send({
           type: "result",
           id,
@@ -473,7 +513,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         });
       } else if (msg.kind === "typed_data") {
         const td = isPlainRecord(msg.typed_data) ? msg.typed_data : {};
-        handedToWallet = true;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const signature = await signTypedData(config, {
           domain: td.domain,
@@ -481,28 +520,48 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           primaryType: td.primaryType,
           message: td.message,
         } as any);
+        if (!isCurrent()) {
+          logLine(`ignored late signature for abandoned request ${id}`);
+          return;
+        }
         send({ type: "result", id, status: "success", signature });
       } else {
         send({ type: "result", id, status: "error", error: "unknown kind" });
       }
     } catch (e) {
       const err = e as { name?: string; message?: string };
-      const rejected = /reject|denied/i.test(`${err.name ?? ""} ${err.message ?? ""}`);
-      send({
-        type: "result",
-        id,
-        status: rejected ? "rejected" : "error",
-        ...(txHash ? { hash: txHash } : {}),
-        error: String(err.message ?? e).slice(0, 500),
-      });
+      if (!isCurrent()) {
+        logLine(
+          `ignored late wallet result for abandoned request ${id}: ${String(err.message ?? e).slice(0, 200)}`
+        );
+        return;
+      }
+      if (txHash) {
+        logLine(
+          `receipt wait ended without final receipt for ${txHash}: ${String(err.message ?? e).slice(0, 200)}`
+        );
+        send({
+          type: "result",
+          id,
+          status: "pending",
+          hash: txHash,
+        });
+      } else {
+        const rejected = /reject|denied/i.test(`${err.name ?? ""} ${err.message ?? ""}`);
+        send({
+          type: "result",
+          id,
+          status: rejected ? "rejected" : "error",
+          error: String(err.message ?? e).slice(0, 500),
+        });
+      }
     } finally {
-      if (activeSeq === seq && activeId === id) {
+      if (isCurrent()) {
         dispatch({ type: "REQUEST_CLEARED" });
         busy = false;
         activeId = null;
         cancelPrompt = null;
         resolvePromptDecision = null;
-        handedToWallet = false;
       }
     }
   }
@@ -543,14 +602,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       ws = null;
       activeRunId = null;
       activeQuestionId = null;
-      if (activeId && !handedToWallet) {
-        const cancelFn = cancelPrompt;
-        cancelPrompt = null;
-        resolvePromptDecision = null;
-        activeId = null;
-        busy = false;
-        if (cancelFn) cancelFn();
-      }
+      abandonActiveRequest("bridge disconnected");
       dispatch({
         type: "SET_BRIDGE_STATUS",
         status: "disconnected",
@@ -590,15 +642,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           logLine(`cancelled ${parsed.id}`);
           return;
         }
-        if (parsed.id === activeId && !handedToWallet) {
-          const cancelFn = cancelPrompt;
-          cancelPrompt = null;
-          resolvePromptDecision = null;
-          activeId = null;
-          busy = false;
-          dispatch({ type: "REQUEST_CLEARED" });
-          logLine(`cancelled ${parsed.id}`);
-          if (cancelFn) cancelFn();
+        if (parsed.id === activeId) {
+          abandonActiveRequest("cancelled");
         }
         return;
       }
@@ -745,7 +790,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const cid = getChainId(config);
       if (
         busy ||
-        handedToWallet ||
         !ws ||
         ws.readyState !== WebSocket.OPEN ||
         !acct.address ||
@@ -772,6 +816,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (!activeRunId) return;
       send({ type: "stop", id: activeRunId });
       dispatch({ type: "STOP_REQUESTED" });
+    },
+
+    resetRun() {
+      if (activeRunId) {
+        abandonedRunIds.add(activeRunId);
+        send({ type: "stop", id: activeRunId });
+        logLine(`start over; stopped run ${activeRunId}`);
+      }
+      activeRunId = null;
+      activeQuestionId = null;
+      abandonActiveRequest("start over");
+      dispatch({ type: "RESET_RUN" });
     },
 
     answerQuestion(id: string, value: string) {

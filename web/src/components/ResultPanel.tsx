@@ -60,6 +60,23 @@ export function ResultPanel({
                 <dd>{error.message}</dd>
               </div>
             ) : null}
+            {error.hash ? (
+              <div className="kv-row">
+                <dt>Transaction hash</dt>
+                <dd>
+                  <div className="tx-hash-row">
+                    <code className="tx-hash">{error.hash}</code>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => handleCopyHash(`error-${error.hash}`, error.hash!)}
+                    >
+                      {copiedHashKey === `error-${error.hash}` ? "Copied" : "Copy hash"}
+                    </button>
+                  </div>
+                </dd>
+              </div>
+            ) : null}
           </dl>
         </div>
       ) : null}

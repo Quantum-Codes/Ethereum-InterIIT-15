@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import inspect
 import json
 from pathlib import Path
 import re
@@ -14,6 +15,7 @@ from access_layer.bridge import (
     BridgeServer,
     BridgeSession,
     BridgeSubmitter,
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
     MAX_ATTACHMENTS,
     MAX_DOC_BYTES,
     MAX_MESSAGE_BYTES,
@@ -1341,5 +1343,125 @@ def test_fix13_web_ui_reader_toggle_contract():
     assert 'code === "cloud_reader_unavailable"' in state_ts
     assert 'reader: "local"' in state_ts
 
+
+@pytest.mark.asyncio
+async def test_fix15_pending_result_roundtrip_and_not_cached(server):
+    ws = await page(server)
+    tx_hash = "0x" + "55" * 32
+
+    t1 = asyncio.create_task(server.request(TX, "n1", "run-p", timeout=5))
+    m1 = json.loads(await ws.recv())
+    assert m1["id"] == "run-p:n1"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-p:n1", "status": "pending", "hash": tx_hash}))
+    r1 = await t1
+    assert r1.status == "pending" and r1.hash == tx_hash
+
+    # Pending status is non-final and must not be cached: repeating the request goes to the page again.
+    t2 = asyncio.create_task(server.request(TX, "n1", "run-p", timeout=5))
+    m2 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert m2["id"] == "run-p:n1"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-p:n1", "status": "success", "hash": tx_hash}))
+    r2 = await t2
+    assert r2.status == "success" and r2.hash == tx_hash
+
+    # Late pending result after timeout must also not be cached.
+    with pytest.raises(ModuleError) as exc:
+        await server.request(TX, "n2", "run-p", timeout=0.1)
+    assert exc.value.code == "timeout"
+    assert json.loads(await ws.recv())["id"] == "run-p:n2"
+    assert json.loads(await ws.recv()) == {"v": 1, "type": "cancel", "id": "run-p:n2"}
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-p:n2", "status": "pending", "hash": tx_hash}))
+    await asyncio.sleep(0.05)
+
+    t3 = asyncio.create_task(server.request(TX, "n2", "run-p", timeout=5))
+    m3 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert m3["id"] == "run-p:n2"
+    await ws.send(json.dumps({"v": 1, "type": "result", "id": "run-p:n2", "status": "reverted", "hash": tx_hash}))
+    assert (await t3).status == "reverted"
+    await ws.close()
+
+
+def test_fix15_web_ui_pending_and_hidden_paste_contract():
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
+    state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
+    composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
+    result_tsx = (web_src / "components" / "ResultPanel.tsx").read_text(encoding="utf-8")
+
+    # Part A: 60s timeout, pending status on failure after hash, copyable error hash
+    assert "60_000" in bridge_ts
+    assert 'status: "pending"' in bridge_ts
+    assert "detail.hash" in bridge_ts
+    assert "error.hash" in result_tsx and "Copy hash" in result_tsx
+    for code in ("tx_reverted", "tx_stuck_nonce_gap", "tx_pending", "tx_not_found", "tx_failed"):
+        assert f'code === "{code}"' in state_ts
+
+    # Part B: hidden paste ranges, chip list, React preview, literal <paste> refusal
+    assert "updatePasteRangesForEdit" in state_ts
+    assert "buildWireTextWithPastes" in state_ts
+    assert "hasLiteralPasteTag" in state_ts
+    assert "A <paste> mark is broken" not in composer_tsx
+    assert "A <paste> mark is broken" not in state_ts
+    assert "Remove the text <paste> from your request." in composer_tsx
+    assert "What will be sent:" in composer_tsx
+    assert "Pasted text" in composer_tsx
+    assert (
+        "Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions."
+        in composer_tsx
+    )
+
+
+def test_fix15b_server_wait_exceeds_page_receipt_wait():
+    from access_layer.app.__main__ import _build_parser
+
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
+    m = re.search(r"export const RECEIPT_WAIT_TIMEOUT_MS = (\d[\d_]*);", bridge_ts)
+    assert m is not None
+    page_receipt_wait_seconds = int(m.group(1).replace("_", "")) / 1000.0
+
+    # Server/bridge request timeout must strictly exceed the page's receipt wait plus margin.
+    assert DEFAULT_REQUEST_TIMEOUT_SECONDS > page_receipt_wait_seconds + 60.0
+    assert inspect.signature(BridgeServer.request).parameters["timeout"].default == DEFAULT_REQUEST_TIMEOUT_SECONDS
+    assert inspect.signature(BridgeServer.question).parameters["timeout"].default == DEFAULT_REQUEST_TIMEOUT_SECONDS
+    assert inspect.signature(BridgeSubmitter.__init__).parameters["timeout"].default == DEFAULT_REQUEST_TIMEOUT_SECONDS
+    assert inspect.signature(BridgeSession.__init__).parameters["timeout"].default == DEFAULT_REQUEST_TIMEOUT_SECONDS
+    assert _build_parser().get_default("request_timeout") == DEFAULT_REQUEST_TIMEOUT_SECONDS
+
+
+def test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract():
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    types_ts = (web_src / "types.ts").read_text(encoding="utf-8")
+    bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
+    state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
+    app_tsx = (web_src / "App.tsx").read_text(encoding="utf-8")
+    timeline_tsx = (web_src / "components" / "RunTimeline.tsx").read_text(encoding="utf-8")
+
+    # Lock is never kept across ended/cancelled/disconnected runs or Start over
+    assert "handedToWallet" not in bridge_ts
+    assert "keepAwaitingWallet" not in state_ts
+    assert "abandonActiveRequest" in bridge_ts
+    for reason in ('"run error"', '"run done"', '"cancelled"', '"bridge disconnected"', '"start over"'):
+        assert f"abandonActiveRequest({reason})" in bridge_ts
+    assert "activeSeq" in bridge_ts and "isCurrent()" in bridge_ts
+    assert "RECEIPT_WAIT_TIMEOUT_MS" in bridge_ts
+
+    # Start over works even during active runs and sends stop for active run
+    assert "resetRun()" in bridge_ts
+    assert 'send({ type: "stop", id: activeRunId })' in bridge_ts
+    assert "abandonedRunIds" in bridge_ts
+    assert "ctrl.resetRun()" in app_tsx
+    assert "Start over" in timeline_tsx
+
+    # Stale wallet transaction notice persists across Run / Start over until dismissed
+    assert "staleTxNotices: string[]" in types_ts
+    assert 'type: "STALE_TX_NOTICE"' in types_ts and 'type: "DISMISS_STALE_TX_NOTICE"' in types_ts
+    assert "staleTxNotices: []" in state_ts
+    assert '<span className="badge badge-warn">Notice</span>' in app_tsx
+    assert "A transaction you approved in the wallet after this run had ended was still sent:" in app_tsx
+    assert "It is not part of any current run." in app_tsx
+    assert "Copy hash" in app_tsx
+    assert 'code === "wallet_no_answer"' in state_ts
+    assert "The wallet did not answer in time. Check the wallet window before trying again." in state_ts
 
 

@@ -3,6 +3,7 @@ import type {
   AppState,
   DoneRow,
   NodeProgress,
+  PasteRange,
   PendingRequestState,
   PlannedNode,
   RunPhase,
@@ -64,6 +65,8 @@ export function createInitialState(): AppState {
     },
     composer: {
       text: "",
+      pastes: [],
+      nextPasteNum: 1,
       docs: [],
       nextDocNum: 1,
       reader: "local",
@@ -89,6 +92,7 @@ export function createInitialState(): AppState {
       request: null,
     },
     notice: null,
+    staleTxNotices: [],
     logs: [],
   };
 }
@@ -135,9 +139,6 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
     case "SET_BRIDGE_STATUS": {
       const disconnected = action.status === "disconnected" || action.status === "missing_token";
-      const keepAwaitingWallet = isRequestActiveInWallet(state.pending.request)
-        ? state.pending.request
-        : null;
       return {
         ...state,
         connection: {
@@ -153,7 +154,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ? { ...state.run, active: false, runId: null, stopRequested: false }
           : state.run,
         pending: disconnected
-          ? { question: null, request: keepAwaitingWallet }
+          ? { question: null, request: null }
           : state.pending,
       };
     }
@@ -212,9 +213,53 @@ export function reducer(state: AppState, action: AppAction): AppState {
         composer: {
           ...state.composer,
           text: action.text,
+          pastes: updatePasteRangesForEdit(
+            state.composer.text,
+            action.text,
+            state.composer.pastes
+          ),
           error: null,
         },
       };
+
+    case "ACCEPT_PASTE": {
+      const id = String(state.composer.nextPasteNum);
+      const inserted = insertPasteRange(
+        state.composer.text,
+        state.composer.pastes,
+        id,
+        action.text,
+        action.start,
+        action.end
+      );
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          text: inserted.text,
+          pastes: inserted.pastes,
+          nextPasteNum: state.composer.nextPasteNum + 1,
+          error: null,
+        },
+      };
+    }
+
+    case "REMOVE_PASTE": {
+      const removed = removePasteRange(
+        state.composer.text,
+        state.composer.pastes,
+        action.id
+      );
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          text: removed.text,
+          pastes: removed.pastes,
+          error: null,
+        },
+      };
+    }
 
     case "SET_COMPOSER_READER":
       return {
@@ -289,9 +334,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
         pending: {
           question: null,
-          request: isRequestActiveInWallet(state.pending.request)
-            ? state.pending.request
-            : null,
+          request: null,
         },
         notice: null,
       };
@@ -345,15 +388,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
           error: action.error !== undefined ? action.error : state.run.error,
           stopRequested: terminal ? false : state.run.stopRequested,
         },
-        pending:
-          action.phase === "error"
-            ? {
-                question: null,
-                request: isRequestActiveInWallet(state.pending.request)
-                  ? state.pending.request
-                  : null,
-              }
-            : state.pending,
+        pending: terminal
+          ? {
+              question: null,
+              request: null,
+            }
+          : state.pending,
       };
     }
 
@@ -442,17 +482,38 @@ export function reducer(state: AppState, action: AppAction): AppState {
         notice: null,
       };
 
+    case "STALE_TX_NOTICE": {
+      const hash = action.hash.trim();
+      if (!hash || state.staleTxNotices.includes(hash)) return state;
+      return {
+        ...state,
+        staleTxNotices: [hash, ...state.staleTxNotices],
+      };
+    }
+
+    case "DISMISS_STALE_TX_NOTICE":
+      return {
+        ...state,
+        staleTxNotices: state.staleTxNotices.filter((h) => h !== action.hash),
+      };
+
     case "RESET_RUN":
       return {
         ...state,
         composer: {
           text: "",
+          pastes: [],
+          nextPasteNum: 1,
           docs: [],
           nextDocNum: 1,
           reader: "local",
           error: null,
         },
         run: emptyRunState(),
+        pending: {
+          question: null,
+          request: null,
+        },
         notice: null,
       };
 
@@ -550,90 +611,239 @@ export function formatChainName(chainId: number | null): string {
 
 export const PASTE_OPEN_TAG = "<paste>";
 export const PASTE_CLOSE_TAG = "</paste>";
-
-export interface PasteBlockSpan {
-  start: number;
-  end: number;
-  contentStart: number;
-  contentEnd: number;
-}
-
-export type PasteBlocksResult =
-  | { ok: true; blocks: PasteBlockSpan[] }
-  | { ok: false; reason: "nested" | "unmatched_close" | "unclosed" | "empty" };
+const LITERAL_PASTE_TAG_RE = /<\s*\/?\s*paste(?:(?=\s|\/|>)[^>]*)?>/i;
 
 /**
- * Validate `<paste>...</paste>` blocks in request text (pairs match, no nesting, non-empty after trim).
+ * Update recorded paste ranges after a plain-text edit from `oldText` to `newText`.
+ * Finds the common prefix and common suffix to isolate the replaced span and shifts,
+ * shrinks, or drops affected ranges while keeping the list ordered and non-overlapping.
  */
-export function parsePasteBlocks(text: string): PasteBlocksResult {
-  const blocks: PasteBlockSpan[] = [];
-  let idx = 0;
-  let openStart: number | null = null;
+export function updatePasteRangesForEdit(
+  oldText: string,
+  newText: string,
+  pastes: PasteRange[]
+): PasteRange[] {
+  if (pastes.length === 0 || oldText === newText) {
+    return pastes;
+  }
 
-  while (idx < text.length) {
-    const openIdx = text.indexOf(PASTE_OPEN_TAG, idx);
-    const closeIdx = text.indexOf(PASTE_CLOSE_TAG, idx);
-    if (openIdx === -1 && closeIdx === -1) break;
+  const oldLen = oldText.length;
+  const newLen = newText.length;
 
-    const nextIsOpen = openIdx !== -1 && (closeIdx === -1 || openIdx < closeIdx);
-    if (nextIsOpen) {
-      if (openStart !== null) {
-        return { ok: false, reason: "nested" };
-      }
-      openStart = openIdx;
-      idx = openIdx + PASTE_OPEN_TAG.length;
+  let prefix = 0;
+  while (prefix < oldLen && prefix < newLen && oldText[prefix] === newText[prefix]) {
+    prefix += 1;
+  }
+
+  const maxSuffix = Math.min(oldLen - prefix, newLen - prefix);
+  let suffix = 0;
+  while (
+    suffix < maxSuffix &&
+    oldText[oldLen - 1 - suffix] === newText[newLen - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
+  const editStart = prefix;
+  const editEndOld = oldLen - suffix;
+  const editEndNew = newLen - suffix;
+  const delta = editEndNew - editEndOld;
+
+  const updated: PasteRange[] = [];
+  let prevEnd = 0;
+
+  for (const paste of pastes) {
+    const start = Math.max(0, Math.min(paste.start, oldLen));
+    const end = Math.max(start, Math.min(paste.end, oldLen));
+    if (end <= start) {
+      // Empty drop: skip any zero-length range.
+      continue;
+    }
+
+    let nextStart: number;
+    let nextEnd: number;
+
+    if (editEndOld <= start) {
+      // Edit before: the replaced span ends at or before `start`, so shift both ends by delta.
+      nextStart = start + delta;
+      nextEnd = end + delta;
+    } else if (editStart >= end) {
+      // Edit after: the replaced span starts at or after `end`, so this range is unchanged.
+      nextStart = start;
+      nextEnd = end;
+    } else if (editStart <= start && editEndOld >= end) {
+      // Empty drop: the replaced span covers the entire pasted range, leaving nothing.
+      continue;
+    } else if (editStart >= start && editEndOld <= end) {
+      // Edit inside: the replaced span sits inside `[start, end]`, so adjust `end` by delta.
+      nextStart = start;
+      nextEnd = end + delta;
+    } else if (editStart < start) {
+      // Crossing left boundary: `editStart < start < editEndOld < end`. Shrink the left edge
+      // to `editEndNew` so only the untouched tail `[editEndOld, end)` remains marked as pasted.
+      nextStart = editEndNew;
+      nextEnd = end + delta;
     } else {
-      if (openStart === null) {
-        return { ok: false, reason: "unmatched_close" };
+      // Crossing right boundary: `start < editStart < end < editEndOld`. Shrink the right edge
+      // to `editStart` so only the untouched head `[start, editStart)` remains marked as pasted.
+      nextStart = start;
+      nextEnd = editStart;
+    }
+
+    nextStart = Math.max(prevEnd, Math.min(nextStart, newLen));
+    nextEnd = Math.max(nextStart, Math.min(nextEnd, newLen));
+    if (nextEnd <= nextStart) {
+      // Empty drop: discard any range whose updated length reached zero.
+      continue;
+    }
+
+    updated.push({ id: paste.id, start: nextStart, end: nextEnd });
+    prevEnd = nextEnd;
+  }
+
+  return updated;
+}
+
+/**
+ * Insert accepted cleaned paste text at `[start, end)` and record its sorted range.
+ */
+export function insertPasteRange(
+  oldText: string,
+  pastes: PasteRange[],
+  id: string,
+  inserted: string,
+  start: number,
+  end: number
+): { text: string; pastes: PasteRange[] } {
+  const selStart = Math.max(0, Math.min(start, end, oldText.length));
+  const selEnd = Math.max(selStart, Math.min(Math.max(start, end), oldText.length));
+  const nextText = oldText.slice(0, selStart) + inserted + oldText.slice(selEnd);
+  const delta = inserted.length - (selEnd - selStart);
+  const newPaste: PasteRange = {
+    id,
+    start: selStart,
+    end: selStart + inserted.length,
+  };
+
+  const nextPastes: PasteRange[] = [];
+  let insertedNew = false;
+
+  for (const paste of pastes) {
+    if (paste.end <= selStart) {
+      nextPastes.push(paste);
+    } else if (paste.start >= selEnd) {
+      if (!insertedNew) {
+        if (newPaste.end > newPaste.start) nextPastes.push(newPaste);
+        insertedNew = true;
       }
-      const contentStart = openStart + PASTE_OPEN_TAG.length;
-      if (text.slice(contentStart, closeIdx).trim().length === 0) {
-        return { ok: false, reason: "empty" };
-      }
-      blocks.push({
-        start: openStart,
-        end: closeIdx + PASTE_CLOSE_TAG.length,
-        contentStart,
-        contentEnd: closeIdx,
+      nextPastes.push({
+        id: paste.id,
+        start: paste.start + delta,
+        end: paste.end + delta,
       });
-      openStart = null;
-      idx = closeIdx + PASTE_CLOSE_TAG.length;
+    }
+    // Any existing range strictly inside `[selStart, selEnd)` was replaced by the selection.
+  }
+
+  if (!insertedNew && newPaste.end > newPaste.start) {
+    nextPastes.push(newPaste);
+  }
+
+  return { text: nextText, pastes: nextPastes };
+}
+
+/**
+ * Remove a paste chip by deleting its span from `text` and dropping/shifting ranges.
+ */
+export function removePasteRange(
+  text: string,
+  pastes: PasteRange[],
+  id: string
+): { text: string; pastes: PasteRange[] } {
+  const target = pastes.find((p) => p.id === id);
+  if (!target) {
+    return { text, pastes };
+  }
+  const start = Math.max(0, Math.min(target.start, text.length));
+  const end = Math.max(start, Math.min(target.end, text.length));
+  const removedLen = end - start;
+  const nextText = text.slice(0, start) + text.slice(end);
+  const nextPastes: PasteRange[] = [];
+  for (const paste of pastes) {
+    if (paste.id === id) continue;
+    if (paste.start >= end) {
+      nextPastes.push({
+        id: paste.id,
+        start: paste.start - removedLen,
+        end: paste.end - removedLen,
+      });
+    } else {
+      nextPastes.push(paste);
     }
   }
-
-  if (openStart !== null) {
-    return { ok: false, reason: "unclosed" };
-  }
-  return { ok: true, blocks };
+  return { text: nextText, pastes: nextPastes };
 }
 
 /**
- * Return an error message if pasting at `[start, end)` would fall inside a paste block or leave broken marks.
+ * Return an error message if pasting at `[start, end)` would fall inside an existing paste range.
  */
 export function getPastePositionError(
-  text: string,
+  pastes: PasteRange[],
+  textLength: number,
   start: number,
   end: number
 ): string | null {
-  const selStart = Math.max(0, Math.min(start, end, text.length));
-  const selEnd = Math.max(selStart, Math.min(Math.max(start, end), text.length));
-  const parsed = parsePasteBlocks(text);
-  if (parsed.ok) {
-    const insideBlock = parsed.blocks.some(
-      (b) =>
-        (selStart > b.start && selStart < b.end) ||
-        (selEnd > b.start && selEnd < b.end)
-    );
-    if (insideBlock) {
-      return "Cannot paste inside existing pasted text. Move the cursor outside the pasted text and try again.";
-    }
-    return null;
-  }
-  const remaining = text.slice(0, selStart) + text.slice(selEnd);
-  if (!parsePasteBlocks(remaining).ok) {
-    return "A <paste> mark is broken. Delete the leftover mark or paste again.";
+  const selStart = Math.max(0, Math.min(start, end, textLength));
+  const selEnd = Math.max(selStart, Math.min(Math.max(start, end), textLength));
+  const insideBlock = pastes.some(
+    (b) =>
+      (selStart > b.start && selStart < b.end) ||
+      (selEnd > b.start && selEnd < b.end)
+  );
+  if (insideBlock) {
+    return "Cannot paste inside existing pasted text. Move the cursor outside the pasted text and try again.";
   }
   return null;
+}
+
+export function hasLiteralPasteTag(text: string): boolean {
+  return LITERAL_PASTE_TAG_RE.test(text);
+}
+
+export function getTypedTextOutsidePastes(text: string, pastes: PasteRange[]): string {
+  let out = "";
+  let cursor = 0;
+  for (const paste of pastes) {
+    const start = Math.max(cursor, Math.min(paste.start, text.length));
+    const end = Math.max(start, Math.min(paste.end, text.length));
+    out += text.slice(cursor, start);
+    cursor = end;
+  }
+  out += text.slice(cursor);
+  return out;
+}
+
+/**
+ * Build the wire request text by wrapping each recorded paste range in `<paste>...</paste>`,
+ * working from the last range to the first so earlier offsets stay valid.
+ */
+export function buildWireTextWithPastes(text: string, pastes: PasteRange[]): string {
+  const ordered = [...pastes].sort((a, b) => a.start - b.start);
+  let out = text;
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    const paste = ordered[i];
+    const start = Math.max(0, Math.min(paste.start, out.length));
+    const end = Math.max(start, Math.min(paste.end, out.length));
+    if (end > start) {
+      out =
+        out.slice(0, start) +
+        PASTE_OPEN_TAG +
+        out.slice(start, end) +
+        PASTE_CLOSE_TAG +
+        out.slice(end);
+    }
+  }
+  return out;
 }
 
 const INVISIBLE_AND_CONTROL_RE =
@@ -1177,6 +1387,24 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "cloud_reader_unavailable") {
     return "Cloud document and web reading was requested, but no cloud model is configured on this computer.";
+  }
+  if (code === "tx_reverted") {
+    return "The transaction was mined but reverted. Nothing was transferred.";
+  }
+  if (code === "tx_stuck_nonce_gap") {
+    return "The wallet sent this transaction with a higher nonce than the chain expects, so it will wait for ever. Clear MetaMask activity tab data and try again.";
+  }
+  if (code === "tx_pending") {
+    return "The transaction was sent and is still waiting to be mined. Check your wallet before sending it again.";
+  }
+  if (code === "tx_not_found") {
+    return "The wallet reported a transaction that this chain does not know. Check that the wallet is on the same network as the app.";
+  }
+  if (code === "tx_failed") {
+    return "The wallet could not send the transaction.";
+  }
+  if (code === "wallet_no_answer") {
+    return "The wallet did not answer in time. Check the wallet window before trying again.";
   }
   if (key === "bridge:timeout" || code === "timeout") {
     return "The approval or question timed out before receiving a response.";

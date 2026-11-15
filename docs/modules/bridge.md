@@ -18,7 +18,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 ### `server.py`
 - `PROTOCOL_VERSION: int = 1`
 - `MAX_MESSAGE_BYTES: int = 64 * 1024`, `MAX_ATTACHMENTS: int = 5`, `MAX_DOC_BYTES: int = 2 * 1024 * 1024`, `MAX_PROMPT_MESSAGE_BYTES: int = 14_046_556`
-- `BridgeResult(id: str, status: Literal["success", "reverted", "rejected", "error"], hash: Optional[str] = None, receipt: dict[str, Any] = {}, signature: Optional[str] = None, error: Optional[str] = None, account: Optional[str] = None)`
+- `BridgeResult(id: str, status: Literal["success", "reverted", "rejected", "pending", "error"], hash: Optional[str] = None, receipt: dict[str, Any] = {}, signature: Optional[str] = None, error: Optional[str] = None, account: Optional[str] = None)`
 - `BridgeAttachment(kind: Literal["doc"], mime: Optional[str] = None, data: Optional[bytes] = None)` (`data` excluded from `repr`)
 - `BridgePrompt(id: str, text: str, account: str, chain_id: int, attachments: list[BridgeAttachment] = [], reader: Literal["local", "cloud"] = "local")`
 - `BridgeServer(host: str = "127.0.0.1", port: int = 8765, allowed_origins: tuple[str, ...] = ("http://127.0.0.1:5173", "http://localhost:5173"), token: Optional[str] = None, max_runs: int = 20, cloud_reader_available: Optional[bool] = None)`
@@ -62,7 +62,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
     ```python
     {
         "id": "<run_id>:<node_id>",
-        "status": "success" | "reverted" | "rejected" | "error",
+        "status": "success" | "reverted" | "rejected" | "pending" | "error",
         "hash": Optional[str],        # 0x-prefixed 32-byte tx hash for transactions
         "receipt": dict[str, Any],    # {"status", "blockNumber", "gasUsed", "to", "from"}
         "signature": Optional[str],   # 0x-prefixed hex signature for typed_data
@@ -84,7 +84,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
     - Transaction: `{"v": 1, "type": "request", "id": "<run_id>:<node_id>", "kind": "transaction", "chain_id": int, "summary": str, "display": dict, "tx": {"to": "0x...", "value": "0x..." (hex wei), "data": "0x..."}}`.
     - Typed data: `{"v": 1, "type": "request", "id": "<run_id>:<node_id>", "kind": "typed_data", "chain_id": int, "summary": str, "display": dict, "typed_data": {"domain": dict, "types": dict, "primaryType": str, "message": dict}}`.
   - Server -> Page `cancel`: `{"v": 1, "type": "cancel", "id": "<run_id>:<node_id|q<n>>"}`.
-  - Page -> Server `result`: `{"v": 1, "type": "result", "id": "<run_id>:<node_id>", "status": "success" | "reverted" | "rejected" | "error", "hash"?: str, "receipt"?: dict, "signature"?: str, "error"?: str}` (includes `"hash"` on `"error"` if `sendTransaction` already succeeded before an error).
+  - Page -> Server `result`: `{"v": 1, "type": "result", "id": "<run_id>:<node_id>", "status": "success" | "reverted" | "rejected" | "pending" | "error", "hash"?: str, "receipt"?: dict, "signature"?: str, "error"?: str}` (sends `"status": "pending"` with `"hash"` if `waitForTransactionReceipt` times out after `RECEIPT_WAIT_TIMEOUT_MS = 60_000` ms or fails after `sendTransaction` returned a hash).
   - Keepalive: `{"v": 1, "type": "ping"}` / `{"v": 1, "type": "pong"}`.
 
 ## 5. Behaviour Rules
@@ -94,7 +94,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 4. `prompt` checks top-level fields and `id`/`text` (`bad_prompt`), then requires current `hello` (`not_connected`) and no active run (`busy`), then validates `attachments` (`bad_prompt`, `too_many_attachments`, `attachment_too_large`) without echoing attachment content. When accepted, `BridgeServer` snapshots `(account, chain_id)` and marks a run active immediately.
 5. When a page disconnects, `BridgeServer` clears `self._conn`, `self._connected`, `self.account`, `self.chain_id`, and `self.wallet`, and cancels any active run's pending request/question (`not_connected`). A `hello` during an active run with a different `address` (case-insensitive) or `chainId` cancels the active request/question with `wallet_changed` and sends `cancel` on the wire.
 6. `BridgeServer.request` requires non-empty strings for both `run_id` (`bad_run_id`) and `node_id` (`bad_node_id`), and sends wire `id = f"{run_id}:{node_id}"`. `BridgeServer.question` sends `id = f"{run_id}:q<n>"` and rejects empty text/options or duplicate options (`bad_question`).
-7. Only final results with `status in ("success", "reverted", "rejected")` are cached in `self._results`; results with `status == "error"` (including timeouts) are not cached so transient failures can be retried. Repeating `BridgeServer.request` with the same `(run_id, node_id)` and an equal `SignRequest` returns a cached final `BridgeResult` without sending a WebSocket message and refreshes `run_id`'s recency in the LRU `OrderedDict`.
+7. Only final results with `status in ("success", "reverted", "rejected")` are cached in `self._results`; results with `status == "error"` or `status == "pending"` (including timeouts) are not cached so transient/pending failures can be re-checked or retried. Repeating `BridgeServer.request` with the same `(run_id, node_id)` and an equal `SignRequest` returns a cached final `BridgeResult` without sending a WebSocket message and refreshes `run_id`'s recency in the LRU `OrderedDict`.
 8. Repeating `BridgeServer.request` with the same `(run_id, node_id)` and a different `SignRequest` raises `ModuleError("bridge", "request_changed")`.
 9. `BridgeServer._results` keeps at most `max_runs` (default 20) runs, evicting the least-recently-used `run_id` (and its `_timed_out` entries) when a 21st run is stored; `forget_run(run_id)` is thread-safe, removes cached/timed-out entries and question sequence counters for `run_id`, and cancels any active in-flight request or question for `run_id` with `ModuleError("bridge", "run_forgotten")` and a wire `cancel` message.
 10. `BridgeServer._request_lock` serializes `request()` and `question()` calls so at most one request or question is pending on the WebSocket connection at any time. On timeout, `request()` and `question()` send `{"v": 1, "type": "cancel", "id": wire_id}` to the page; `request()` also records `_timed_out[wire_id]` so late non-`error` wallet replies are retained in `_results`.
@@ -113,7 +113,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 
 ## 7. Configuration Read
 - `BridgeServer` constructor parameters: `host` (`"127.0.0.1"`), `port` (`8765`), `allowed_origins` (`("http://127.0.0.1:5173", "http://localhost:5173")`), `token` (random 32-byte URL-safe token if `None`), `max_runs` (`20`).
-- `BridgeSubmitter` constructor parameters: `server`, `run_id` (must match `ToolContext.run_id` for a DAG run), `timeout` (`300` seconds default).
+- `BridgeSubmitter` constructor parameters: `server`, `run_id` (must match `ToolContext.run_id` for a DAG run), `timeout` (`DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0` seconds default, strictly longer than the browser page's `RECEIPT_WAIT_TIMEOUT_MS = 60_000` ms).
 - `SignRequest.chain_id`: compared against `BridgeServer.chain_id` in `BridgeSubmitter.submit` and against `getChainId(config)` in `web/src/main.ts`.
 - `BridgeServer` and `BridgeSubmitter` do not read `ToolContext` or `PolicyConfig` directly.
 

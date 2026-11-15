@@ -54,6 +54,111 @@ class _StepDenied(Exception):
         self.step_id = step_id
 
 
+def _parse_rpc_int(val: Any) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return None
+        try:
+            return int(s, 16) if s.startswith(("0x", "0X")) else int(s, 10)
+        except ValueError:
+            return None
+    return None
+
+
+def _classify_non_success_tx(step_id: str, receipt: Any, ctx: ToolContext) -> bool:
+    """Inspect a non-success signing result; return True iff RPC shows mined status == 1.
+
+    Raises _StepDenied on wallet rejection or ModuleError with one of:
+    tx_reverted, tx_stuck_nonce_gap, tx_pending, tx_not_found, tx_failed, or wallet_no_answer.
+    """
+    if isinstance(receipt, dict) and receipt.get("status") == "rejected":
+        raise _StepDenied(step_id)
+
+    raw_hash = receipt.get("hash") if isinstance(receipt, dict) else None
+    tx_hash = raw_hash.strip() if isinstance(raw_hash, str) else ""
+    is_timeout = (
+        isinstance(receipt, dict)
+        and receipt.get("status") == "error"
+        and receipt.get("error") == "timeout"
+    )
+    if not tx_hash or ctx.rpc is None:
+        if is_timeout:
+            raise ModuleError(
+                MOD,
+                "wallet_no_answer",
+                "The wallet did not answer in time. Check the wallet window before trying again.",
+                {"node_id": step_id, "receipt": receipt, **({"hash": tx_hash} if tx_hash else {})},
+            )
+        raise ModuleError(
+            MOD,
+            "tx_failed",
+            "The wallet could not send the transaction.",
+            {"node_id": step_id, "receipt": receipt, **({"hash": tx_hash} if tx_hash else {})},
+        )
+
+    tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+    tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
+    if isinstance(tx_receipt, dict):
+        status_int = _parse_rpc_int(tx_receipt.get("status"))
+        if status_int == 1:
+            return True
+        raise ModuleError(
+            MOD,
+            "tx_reverted",
+            "The transaction was mined but reverted. Nothing was transferred.",
+            {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "tx_receipt": tx_receipt},
+        )
+
+    if not isinstance(tx, dict):
+        raise ModuleError(
+            MOD,
+            "tx_not_found",
+            (
+                "The wallet reported a transaction that this chain does not know. "
+                "Check that the wallet is on the same network as the app."
+            ),
+            {"node_id": step_id, "hash": tx_hash, "receipt": receipt},
+        )
+
+    sender = tx.get("from")
+    if not isinstance(sender, str) or not sender.strip():
+        sender = ctx.account or ""
+    tx_nonce = _parse_rpc_int(tx.get("nonce"))
+    acct_nonce = None
+    if sender and tx_nonce is not None:
+        acct_nonce = _parse_rpc_int(ctx.rpc.call("eth_getTransactionCount", [sender, "latest"]))
+
+    if tx_nonce is not None and acct_nonce is not None and tx_nonce > acct_nonce:
+        raise ModuleError(
+            MOD,
+            "tx_stuck_nonce_gap",
+            (
+                f"The wallet sent this transaction with nonce {tx_nonce} but the chain expects "
+                f"{acct_nonce}, so it will wait for ever. This usually means the local chain was "
+                "restarted. In MetaMask: Settings, Advanced, Clear activity tab data, then try again."
+            ),
+            {
+                "node_id": step_id,
+                "hash": tx_hash,
+                "tx_nonce": tx_nonce,
+                "expected_nonce": acct_nonce,
+                "receipt": receipt,
+            },
+        )
+
+    raise ModuleError(
+        MOD,
+        "tx_pending",
+        "The transaction was sent and is still waiting to be mined. Check your wallet before sending it again.",
+        {"node_id": step_id, "hash": tx_hash, "receipt": receipt},
+    )
+
+
 class RunReport(BaseModel):
     run_id: str = ""
     status: dict[str, str] = Field(default_factory=dict)   # ok|true|false|failed|denied|stray
@@ -297,14 +402,7 @@ def _run_signing_step(
 
     if not isinstance(receipt, dict) or receipt.get("status") != "success":
         rep.outputs[step_id] = receipt
-        if isinstance(receipt, dict) and receipt.get("status") == "rejected":
-            raise _StepDenied(step_id)
-        raise ModuleError(
-            MOD,
-            "tx_failed",
-            "transaction not successful",
-            {"node_id": step_id, "receipt": receipt},
-        )
+        _classify_non_success_tx(step_id, receipt, ctx)
 
     if step_sr_copy.kind == "transaction" and verify_receipt and ctx.rpc is not None:
         verify_mined(ctx.rpc, receipt.get("hash"), step_sr_copy, ctx.account or "")

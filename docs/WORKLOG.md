@@ -484,3 +484,40 @@ Hydrogen credits are back; the user asked for Hydrogen agents again and no more 
 - Team: placeholders stay banned in descriptions (reading A). The model that reads documents and web
   pages becomes a per-request switch on the page, local by default, cloud at the user's own risk.
   Spec docs/specs/FIX13_reader_toggle.md.
+
+### 15 Nov: first hand test (real MetaMask, Anvil, local model) and FIX15
+- First run by the user with real parts. Request: "send 0.01 ETH to" plus a pasted address.
+  WORKED: wallet connect; tagging (the pasted address became a placeholder inside paste marks); the
+  local model planned one send step; the plan check passed; the approval card showed amount, token,
+  recipient with their sources ("typed by you", "pasted by you"), the "What your wallet will show"
+  block, and the hand-off to MetaMask; MetaMask sent the transaction with the right recipient and
+  value (0.01 ETH).
+- FAILED: the app reported tx_failed "transaction not successful" while MetaMask showed the
+  transaction as pending for ever. Cause, confirmed by reading the chain (txpool_content): the account's
+  nonce on the freshly restarted Anvil was 0, the wallet sent nonce 1 (it remembered the previous
+  chain), so Anvil queued it and never mined it. Nothing was wrong with the transaction itself. The
+  app's message was wrong: it called a pending transaction failed.
+  User-side fix: MetaMask, Settings, Advanced, Clear activity tab data, after every Anvil restart.
+- An eth_call with data 0x95d89b41 and no "to" in the Anvil log (StackUnderflow) is MetaMask asking
+  for a token symbol by itself. Not ours, harmless.
+- "Send to bob" was refused at the contact lookup: the example address book holds only Alice. How the
+  refusal was worded on the page is not recorded yet.
+- Team feedback and decisions from this test: paste marks must not be visible in the box (the page
+  keeps them and adds them when sending); the "1 500 is one number" rule is vetoed; redirect blocking is
+  accepted; the default settings must be local only. Spec docs/specs/FIX15_first_hand_test.md.
+- The clean-up of the team's modules (docs/specs/FIX14_own_the_team_modules.md) is written and ON HOLD
+  at the user's request.
+- Team, 15 Nov: READ_FIRST question 2 (an address from a document can be the wrong one) is settled:
+  keep as is, no checksum enforcement; this is the accepted trade-off of option C. Question 3 (a yes/no
+  from a document can be flipped) is under discussion; the orchestrator proposed showing the document's
+  answer and a supporting quote on the approval card of any step it controls, instead of forbidding.
+- Hand test, second finding: after the stuck transfer the page stayed locked (request box and all
+  buttons disabled) because its wait on the wallet never settled while the app had already ended the
+  run. Spec docs/specs/FIX15B_page_never_stays_locked.md: a run that has ended always unlocks the page,
+  "Start over" always works, and the app waits longer than the page.
+- 15 Nov, verified by the orchestrator after FIX15 and FIX15B: **737 passed**, page builds, prompt
+  concatenation intact. FIX15 passed first time; FIX15B needed one follow-up for two failing tests.
+  The page's receipt wait is 60 s (`RECEIPT_WAIT_TIMEOUT_MS`); the app's wait for the page is 300 s.
+  `examples/app_settings.local.json` deleted by the orchestrator (it was superseded by
+  `examples/app_settings.json`, now local-only; the cloud variant is `app_settings.cloud.json`).
+  NOT yet re-tested by hand: none of these fixes has been seen working with the real wallet.

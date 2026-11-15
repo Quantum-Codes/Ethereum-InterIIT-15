@@ -67,8 +67,10 @@ MAX_ATTACHMENTS = 5
 MAX_DOC_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 MAX_STORED_RUNS = 20
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0
 DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
-_STATUSES = ("success", "reverted", "rejected", "error")
+_STATUSES = ("success", "reverted", "rejected", "pending", "error")
+_FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
 _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
@@ -76,7 +78,7 @@ _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 class BridgeResult(BaseModel):
     id: str
-    status: Literal["success", "reverted", "rejected", "error"]
+    status: Literal["success", "reverted", "rejected", "pending", "error"]
     hash: Optional[str] = None
     receipt: dict[str, Any] = Field(default_factory=dict)
     signature: Optional[str] = None
@@ -581,7 +583,7 @@ class BridgeServer:
                 timed_out = self._timed_out.get(rid)
                 if timed_out is not None:
                     self._timed_out.pop(rid, None)
-                    if res.status != "error":
+                    if res.status in _FINAL_STATUSES:
                         self._store_result(timed_out.run_id, timed_out.node_id, timed_out.request, res)
                     return
                 log.warning("bridge: result for unknown id dropped")
@@ -792,7 +794,7 @@ class BridgeServer:
         text: str,
         options: Sequence[str],
         run_id: str,
-        timeout: float = 300,
+        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
         question_id: Optional[str] = None,
     ) -> str:
         _validate_nonempty(run_id, "bad_run_id", "run_id")
@@ -890,7 +892,7 @@ class BridgeServer:
         sign_request: SignRequest,
         node_id: str,
         run_id: str,
-        timeout: float = 300,
+        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
     ) -> BridgeResult:
         _validate_nonempty(run_id, "bad_run_id", "run_id")
         _validate_nonempty(node_id, "bad_node_id", "node_id")
@@ -968,7 +970,7 @@ class BridgeServer:
                 timeout=timeout,
             ) from None
 
-        if res.status != "error":
+        if res.status in _FINAL_STATUSES:
             self._store_result(run_id, node_id, sign_request, res)
             self._timed_out.pop(wire_id, None)
         return res

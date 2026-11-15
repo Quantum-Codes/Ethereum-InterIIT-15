@@ -67,6 +67,13 @@ export interface RunError {
   module: string;
   code: string;
   message: string;
+  hash?: string;
+}
+
+export interface PasteRange {
+  id: string;
+  start: number;
+  end: number;
 }
 
 export interface QuestionState {
@@ -124,6 +131,8 @@ export interface AppState {
   };
   composer: {
     text: string;
+    pastes: PasteRange[];
+    nextPasteNum: number;
     docs: DocAttachment[];
     nextDocNum: number;
     reader: ReaderChoice;
@@ -149,6 +158,7 @@ export interface AppState {
     request: PendingRequestState | null;
   };
   notice: RunError | null;
+  staleTxNotices: string[];
   logs: string[];
 }
 
@@ -166,6 +176,8 @@ export type AppAction =
     }
   | { type: "SET_WALLET_ERROR"; error: string | null }
   | { type: "SET_COMPOSER_TEXT"; text: string }
+  | { type: "ACCEPT_PASTE"; text: string; start: number; end: number }
+  | { type: "REMOVE_PASTE"; id: string }
   | { type: "SET_COMPOSER_READER"; reader: ReaderChoice }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
@@ -193,5 +205,7 @@ export type AppAction =
   | { type: "REQUEST_CLEARED" }
   | { type: "NOTICE_RECEIVED"; notice: RunError; endSubmitting?: boolean }
   | { type: "DISMISS_NOTICE" }
+  | { type: "STALE_TX_NOTICE"; hash: string }
+  | { type: "DISMISS_STALE_TX_NOTICE"; hash: string }
   | { type: "RESET_RUN" }
   | { type: "LOG"; entry: string };

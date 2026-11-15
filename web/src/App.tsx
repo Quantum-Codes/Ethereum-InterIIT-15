@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { createBridgeController, type BridgeController } from "./bridge";
 import { ActivityLog } from "./components/ActivityLog";
 import { ApprovalCard } from "./components/ApprovalCard";
@@ -19,6 +19,7 @@ import {
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
+  const [copiedStaleHash, setCopiedStaleHash] = useState<string | null>(null);
   const controllerRef = useRef<BridgeController | null>(null);
 
   if (controllerRef.current === null) {
@@ -34,6 +35,14 @@ export function App() {
   const ctrl = controllerRef.current;
   const nextStep = getNextStepHint(state);
   const composerDisabledReason = getComposerDisabledReason(state);
+
+  const handleCopyStaleHash = (hash: string) => {
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(hash).then(() => {
+      setCopiedStaleHash(hash);
+      window.setTimeout(() => setCopiedStaleHash(null), 1800);
+    });
+  };
 
   return (
     <div className="app-shell">
@@ -59,6 +68,7 @@ export function App() {
 
         <ComposerPanel
           text={state.composer.text}
+          pastes={state.composer.pastes}
           docs={state.composer.docs}
           reader={state.composer.reader}
           cloudReaderAvailable={state.connection.cloudReaderAvailable}
@@ -68,6 +78,10 @@ export function App() {
           canStop={state.run.runId !== null}
           stopRequested={state.run.stopRequested}
           onTextChange={(text) => dispatch({ type: "SET_COMPOSER_TEXT", text })}
+          onAcceptPaste={(text, start, end) =>
+            dispatch({ type: "ACCEPT_PASTE", text, start, end })
+          }
+          onRemovePaste={(id) => dispatch({ type: "REMOVE_PASTE", id })}
           onReaderChange={(reader) => dispatch({ type: "SET_COMPOSER_READER", reader })}
           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
@@ -77,6 +91,43 @@ export function App() {
           }
           onStop={() => ctrl.sendStop()}
         />
+
+        {state.staleTxNotices.length > 0 ? (
+          <section
+            className="card notice-card stale-tx-notices"
+            role="status"
+            aria-live="polite"
+            aria-label="Late wallet transactions"
+          >
+            {state.staleTxNotices.map((hash) => (
+              <div key={hash} className="stale-tx-notice-item">
+                <div className="section-header">
+                  <span className="badge badge-warn">Notice</span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => dispatch({ type: "DISMISS_STALE_TX_NOTICE", hash })}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <p className="stale-tx-notice-text">
+                  A transaction you approved in the wallet after this run had ended was still sent:{" "}
+                  <code className="tx-hash">{hash}</code>. It is not part of any current run.
+                </p>
+                <div className="tx-hash-row">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => handleCopyStaleHash(hash)}
+                  >
+                    {copiedStaleHash === hash ? "Copied" : "Copy hash"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        ) : null}
 
         {state.notice ? (
           <section className="card notice-card" role="alert" aria-live="polite">
@@ -143,6 +194,7 @@ export function App() {
           manifest={state.run.manifest}
           plannerModel={state.run.plannerModel}
           complexity={state.run.complexity}
+          onStartOver={() => ctrl.resetRun()}
         />
 
         <PlanView
@@ -154,7 +206,7 @@ export function App() {
           phase={state.run.phase}
           doneRows={state.run.doneRows}
           error={state.run.error}
-          onStartOver={() => dispatch({ type: "RESET_RUN" })}
+          onStartOver={() => ctrl.resetRun()}
         />
 
         <ActivityLog logs={state.logs} />

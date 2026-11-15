@@ -475,6 +475,54 @@ pre {
   white-space: nowrap;
 }
 
+.send-preview {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+
+.send-preview-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.send-preview-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.paste-span-box {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 1px 6px;
+  margin: 0 2px;
+  border-radius: 6px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.paste-span-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--warn-text);
+}
+
+.paste-span-text {
+  overflow-wrap: anywhere;
+}
+
 .composer-actions {
   margin-top: 12px;
   display: flex;
@@ -1417,4 +1465,14 @@ pre {
 
 .composer-actions .composer-right-actions {
   margin-left: auto;
+}
+
+.stale-tx-notice-item + .stale-tx-notice-item {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--warn-border);
+}
+
+.stale-tx-notice-text {
+  margin: 0 0 8px;
 }

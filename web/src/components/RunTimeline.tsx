@@ -7,6 +7,7 @@ export interface RunTimelineProps {
   manifest: string[];
   plannerModel: string | null;
   complexity: number | null;
+  onStartOver?: () => void;
 }
 
 const STEPPER_PHASES: Array<{ key: RunPhase; label: string }> = [
@@ -52,7 +53,11 @@ export function RunTimeline({
   manifest,
   plannerModel,
   complexity,
+  onStartOver,
 }: RunTimelineProps) {
+  const showActiveStartOver =
+    Boolean(onStartOver) && phase !== "idle" && phase !== "done" && phase !== "error";
+
   return (
     <section id="run-panel" className="card run-card" aria-labelledby="timeline-heading">
       <div className="section-header">
@@ -60,20 +65,31 @@ export function RunTimeline({
           <h2 id="timeline-heading">Run timeline</h2>
           {runId ? <span id="run-id" className="run-id-tag">{runId}</span> : null}
         </div>
-        <span
-          id="run-phase"
-          className={
-            phase === "error"
-              ? "badge badge-danger"
-              : phase === "done"
-                ? "badge badge-ok"
-                : phase === "idle"
-                  ? "badge badge-muted"
-                  : "badge badge-info"
-          }
-        >
-          {phase}
-        </span>
+        <div className="wallet-actions">
+          <span
+            id="run-phase"
+            className={
+              phase === "error"
+                ? "badge badge-danger"
+                : phase === "done"
+                  ? "badge badge-ok"
+                  : phase === "idle"
+                    ? "badge badge-muted"
+                    : "badge badge-info"
+            }
+          >
+            {phase}
+          </span>
+          {showActiveStartOver ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onStartOver}
+            >
+              Start over
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <ol className="stepper" aria-label="Execution phases">

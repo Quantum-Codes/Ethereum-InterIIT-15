@@ -1,0 +1,29 @@
+Updated [READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html) using [STATUS_latest.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/STATUS_latest.txt), [WORKLOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/WORKLOG.md) ("15 Nov (late)"), [FIX11.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX11.md), and [FIX13.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX13.md) (no other files were modified and no shell commands were run).
+
+### Changes by section
+
+- **Table of contents & header** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L123-L147)):
+  - Updated the Questions count to `(28 open, 10 settled)`.
+  - Updated the `Last updated` line to `15 Nov 2026, late, after FIX11, FIX12, FIX13 and the benchmark zip rebuild.` and the Section 0 heading to `(updated 15 Nov, late)`.
+
+- **Section 0 — Do these next** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L183-L292)):
+  - **Hand-test list:** Added step 16 to switch the reader to Cloud model when a cloud model is configured and verify the warning before Run and reset afterwards.
+  - **Benchmark card:** Updated the seed case count to `18 seed cases` (removing the old 16-case tier split), stated plainly why `planner_bench_v2.zip` was rebuilt (earlier zips used Windows backslash separators and would not unpack on Linux/macOS; contents outside `vendor/` are byte-identical; rebuilt with Python, unpacked into a fresh folder, and validator passed with `0 errors`; runs already started on Windows do not need restarting), and quoted `STATUS_latest.txt`.
+  - **Changed since this morning:** Updated the benchmark rebuild bullet, updated the FIX11 `secret_scanner.py` note to reflect the team-supplied 2,048-word `bip39_english.txt`, added the **FIX13** per-request Cloud model reader switch (what the user sees, `"local"` default and reset, pre-Run `Warning` and `reader_cloud` status warning suppressing `extractor_not_local`, and `cloud_llm` receiving screened, secret-masked visible document/web text), and updated the tests/checks line to `729 passed in 11.56s`, `✓ built in 1.88s`, `one_model.txt concatenation: ok`, and the rebuilt benchmark zip result.
+
+- **Section 1 — Status at a glance** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L294-L337)):
+  - Updated the lead paragraphs through FIX13 and `STATUS_latest.txt` (`723` after FIX11/FIX12; `729 passed in 11.56s` and `✓ built in 1.88s` after FIX13).
+  - Updated the `FIX11` and `FIX12` rows in the package table (removing the stale `3 failed, 719 passed` and `1.91s` figures) and added a `FIX13` row.
+  - Updated `"What this page asks of you"` to `28 open questions` and `"Owed next"` to include `FIX13.md`.
+
+- **Section 2 — What nobody has verified yet** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L353-L410)):
+  - Replaced the `3 failed, 719 passed in 12.61s` statements in the notice box and the screening card with `729 passed in 11.56s`.
+  - Added FIX13 (`✓ built in 1.88s`, Cloud reader switch check) to the browser-unverified cards.
+
+- **Section 4 — Questions that need your answer** ([READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html#L588-L955)):
+  - Updated the lead count to `28 questions are still open` (`9 new ones from FIX11, FIX12 and FIX13 (questions 30 to 38)`) and updated `#q8` to note FIX13's per-request Cloud model reader opt-in.
+  - Updated `#q30` (`For the doc, once decided`: short/terse real documents refused as "not English" because `wordfreq` lacks `"invoice"`/`"payee"` and `langdetect` misjudges 25–40 char snippets; author decision to tune or accept), `#q31` (`For the doc, once decided`: English-vocabulary and language checks run on documents and web pages only because short requests full of token names failed them; all other stages run on everything), and `#q32` (classifier off unless a local model folder is configured; page warns once per run).
+  - Updated `#q35` to remove the stale `mnemonic` fallback claim (replaced with `bip39_english.txt` and `mnemonic` removal from `FIX11.md` section 6), add `tag_request()` internal `<paste>` boundary whitespace preservation (`FIX11.md` sections 5–6), and move the strict `<...>` check to its own card.
+  - Added `#q36` (`set_vocab` replaces `_VOCAB` instead of extending it, and `configure_vocab()` workaround), `#q37` (`placeholder_validator.py` rejecting any `<...>` text that is not a known placeholder), and `#q38` (`FIX13.md` boundary choices: unchanged planner routing, `allow_remote_extractor` bypass / `extractor_not_local` suppression on `reader="cloud"`, and `BridgeServer` `cloud_reader_available=None` default).
+
+- **Link check:** Verified all `#id` targets (`#now`, `#status`, `#unverified`, `#decisions`, `#questions`, `#reviews`, `#open`, `#bench`, `#where`, `#d1`–`#d14`, `#x1`–`#x5`, `#q1`–`#q38`) match their `href="#..."` links in [READ_FIRST.html](file:///D:/Code/0%20InterIIT%20Ethereum/READ_FIRST.html).

@@ -252,14 +252,22 @@ def test_fix2_doc_search_attachment_id_regex_and_grouped_amounts():
             )
         assert e_src.value.module == "tool.doc_search" and e_src.value.code == "unknown_attachment"
 
-    # Fix 1 via doc_search: digit-grouped or Unicode-minus amounts fail not_in_source
-    for bad_doc, cand in (("Balance \u221250 USDC", "50"), ("Total 1'500 USDC", "500")):
+    # Unicode-minus and comma-grouped partial amounts fail not_in_source
+    for bad_doc, cand in (("Balance \u221250 USDC", "50"), ("Total 1,500 USDC", "500")):
         with pytest.raises(ModuleError) as e_amt:
             t.run(
                 {"source": "<doc_1>", "type": "amount", "description": "amt"},
                 _ctx(attachments={"<doc_1>": bad_doc}, extract=lambda a, b, c, r=cand: r),
             )
         assert e_amt.value.module == "tool.doc_search" and e_amt.value.code == "not_in_source"
+
+    # Space- and apostrophe-separated numbers are valid standalone candidates
+    for sep in (" ", "'"):
+        res_sep = t.run(
+            {"source": "<doc_1>", "type": "amount", "description": "amt"},
+            _ctx(attachments={"<doc_1>": f"Total 1{sep}500 USDC"}, extract=lambda a, b, c: "500"),
+        )
+        assert res_sep.value == Decimal("500")
 
 
 def test_fix3a_doc_search_strips_cf_cc_and_supports_grouped_amounts():

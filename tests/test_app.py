@@ -669,14 +669,20 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     loaded_local = load_settings(local_settings)
     assert loaded_local.api_key is None
 
-    # 5. Example settings file loads when env var is populated
+    # 5. Default example settings are local-only; cloud example loads when env var is populated
+    monkeypatch.delenv("ACCESS_LAYER_LLM_API_KEY", raising=False)
+    ex_local = load_settings(REPO_ROOT / "examples" / "app_settings.json")
+    assert ex_local.llm.base_url == "http://127.0.0.1:8080/v1"
+    assert ex_local.cloud_llm is None
+    assert ex_local.allow_remote_extractor is False
+
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "sk-example-secret")
-    ex = load_settings(REPO_ROOT / "examples" / "app_settings.json")
-    assert ex.llm.base_url == "http://127.0.0.1:8080/v1"
-    assert ex.cloud_llm is not None and ex.cloud_llm.model == "gemini-flash-latest"
-    assert ex.cloud_threshold == 10
-    assert ex.allow_remote_extractor is False
-    assert "sk-example-secret" not in repr(ex)
+    ex_cloud = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
+    assert ex_cloud.llm.base_url == "http://127.0.0.1:8080/v1"
+    assert ex_cloud.cloud_llm is not None and ex_cloud.cloud_llm.model == "gemini-flash-latest"
+    assert ex_cloud.cloud_threshold == 10
+    assert ex_cloud.allow_remote_extractor is False
+    assert "sk-example-secret" not in repr(ex_cloud)
 
 
 def test_api_key_and_dict_values_never_in_messages_or_logs(
@@ -2769,6 +2775,125 @@ def test_fix13_web_explain_run_error_has_cloud_reader_unavailable():
         state_ts,
     )
     assert m is not None and len(m.group(1).strip()) > 10
+
+
+def test_fix15_app_forwards_tx_error_hash_and_keeps_wallet_error_in_log(caplog):
+    tx_hash = "0x" + "cc" * 32
+
+    def _plan_send(tagged, book, llm, choose, **_kw):
+        return _FakePlan(
+            nodes=[Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])],
+            entries=[
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+                DictEntry(placeholder="<amount_1>", value="1", origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="nodes: []",
+            transcript=[],
+        )
+
+    # Case 1: stuck nonce gap includes hash on status error detail
+    prompts = [BridgePrompt(id="p-gap", text="send 1 ETH to Alice", account=ACCOUNT, chain_id=31337)]
+    bridge_gap = _FakeAppBridge(
+        prompts,
+        on_submit=lambda rid, nid, sr: {"status": "pending", "hash": tx_hash},
+    )
+
+    def _rpc_gap(method: str, params: list[Any]) -> Any:
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_getBalance":
+            return hex(10 * 10**18)
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x5"}
+        if method == "eth_getTransactionReceipt":
+            return None
+        if method == "eth_getTransactionCount":
+            return "0x1"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    sess_gap = AppSession(
+        bridge=bridge_gap,
+        tagger=tag_request,
+        planner=_plan_send,
+        llm=lambda _m: "ok",
+        rpc=FakeRpc(_rpc_gap),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-fix15-gap",
+    )
+    sess_gap.run_once(timeout=5.0)
+    err_phase, err_detail = bridge_gap.statuses[-1][1], bridge_gap.statuses[-1][2]
+    assert err_phase == "error"
+    assert err_detail["code"] == "tx_stuck_nonce_gap"
+    assert err_detail["hash"] == tx_hash
+    assert "nonce 5" in err_detail["message"] and "expects 1" in err_detail["message"]
+
+    # Case 2: failure without hash emits tx_failed without wallet error in page detail/message
+    prompts_nohash = [BridgePrompt(id="p-fail", text="send 1 ETH to Alice", account=ACCOUNT, chain_id=31337)]
+    bridge_fail = _FakeAppBridge(
+        prompts_nohash,
+        on_submit=lambda rid, nid, sr: {"status": "error", "error": "WALLET_INTERNAL_STACK"},
+    )
+    sess_fail = AppSession(
+        bridge=bridge_fail,
+        tagger=tag_request,
+        planner=_plan_send,
+        llm=lambda _m: "ok",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-fix15-nohash",
+    )
+    with caplog.at_level(logging.WARNING):
+        sess_fail.run_once(timeout=5.0)
+    err_detail_2 = bridge_fail.statuses[-1][2]
+    assert err_detail_2["code"] == "tx_failed"
+    assert err_detail_2["message"] == "The wallet could not send the transaction."
+    assert "hash" not in err_detail_2
+    assert "WALLET_INTERNAL_STACK" not in json.dumps(bridge_fail.statuses)
+    assert "WALLET_INTERNAL_STACK" in caplog.text
+
+
+def test_fix15b_app_reports_wallet_no_answer_on_submit_timeout():
+    def _plan_send(tagged, book, llm, choose, **_kw):
+        return _FakePlan(
+            nodes=[Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])],
+            entries=[
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+                DictEntry(placeholder="<amount_1>", value="1", origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="nodes: []",
+            transcript=[],
+        )
+
+    prompts = [BridgePrompt(id="p-timeout", text="send 1 ETH to Alice", account=ACCOUNT, chain_id=31337)]
+    bridge_timeout = _FakeAppBridge(
+        prompts,
+        on_submit=lambda rid, nid, sr: {"status": "error", "error": "timeout"},
+    )
+    sess = AppSession(
+        bridge=bridge_timeout,
+        tagger=tag_request,
+        planner=_plan_send,
+        llm=lambda _m: "ok",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-fix15b-timeout",
+    )
+    sess.run_once(timeout=5.0)
+    err_phase, err_detail = bridge_timeout.statuses[-1][1], bridge_timeout.statuses[-1][2]
+    assert err_phase == "error"
+    assert err_detail["module"] == "dag.executor"
+    assert err_detail["code"] == "wallet_no_answer"
+    assert (
+        err_detail["message"]
+        == "The wallet did not answer in time. Check the wallet window before trying again."
+    )
+    assert "hash" not in err_detail
+
 
 
 

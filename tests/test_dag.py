@@ -3112,3 +3112,219 @@ def test_fix12_doc_search_generated_name_fails_unknown_attachment():
             y(f'{{id: n1, type: tool, call: {json.dumps(bad_call)}, parents: []}}'),
             attachments={"<doc_1>"},
         ) == ("unknown_attachment", "n1")
+
+
+def test_fix15_non_success_tx_with_hash_classification(monkeypatch):
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    auto_dict = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<amount_3>", value=Decimal(1), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "aa" * 32
+
+    # 1-4: non-success results carrying a hash (pending/reverted/error) classify via RPC
+    cases = [
+        (
+            "pending",
+            {"tx": {"from": ACCOUNT, "nonce": "0x2"}, "receipt": {"status": "0x0"}, "nonce": "0x2"},
+            "tx_reverted",
+            "The transaction was mined but reverted. Nothing was transferred.",
+        ),
+        (
+            "pending",
+            {"tx": {"from": ACCOUNT, "nonce": "0x7"}, "receipt": None, "nonce": "0x2"},
+            "tx_stuck_nonce_gap",
+            "nonce 7 but the chain expects 2",
+        ),
+        (
+            "pending",
+            {"tx": {"from": ACCOUNT, "nonce": "0x2"}, "receipt": None, "nonce": "0x2"},
+            "tx_pending",
+            "still waiting to be mined",
+        ),
+        (
+            "error",
+            {"tx": None, "receipt": None, "nonce": "0x0"},
+            "tx_not_found",
+            "this chain does not know",
+        ),
+    ]
+    for submit_status, rpc_data, expected_code, expected_substr in cases:
+        cap_commits = []
+        aa_commits = []
+        monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+        monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+        submitted: list[str] = []
+
+        def _make_handler(data: dict):
+            def handler(method: str, params: list) -> object:
+                if method == "eth_getTransactionByHash":
+                    return data["tx"]
+                if method == "eth_getTransactionReceipt":
+                    return data["receipt"]
+                if method == "eth_getTransactionCount":
+                    return data["nonce"]
+                raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+            return handler
+
+        rep = run_dag(
+            nodes,
+            auto_dict,
+            ToolContext(
+                run_id=f"fix15-{expected_code}",
+                account=ACCOUNT,
+                policy=policy,
+                rpc=FakeRpc(_make_handler(rpc_data)),
+            ),
+            make_tools(Decimal(100)),
+            approve=lambda n, s, r: True,
+            submit=lambda nid, sr, st=submit_status: submitted.append(nid) or {"status": st, "hash": tx_hash},
+            verify_receipt=True,
+        )
+        assert submitted == ["n1"]
+        assert rep.status == {"n1": "failed", "n2": "stray"}
+        assert rep.cancelled is True and rep.cancel_reason == expected_code
+        assert rep.errors[0]["code"] == expected_code
+        assert expected_substr in rep.errors[0]["message"]
+        assert rep.errors[0]["details"]["hash"] == tx_hash
+        assert cap_commits == [] and aa_commits == []
+
+    # 5: error without hash gives tx_failed and keeps wallet error text out of headline message
+    cap_commits_5 = []
+    aa_commits_5 = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits_5.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits_5.append(a))
+    rep_no_hash = run_dag(
+        nodes,
+        auto_dict,
+        ToolContext(run_id="fix15-no-hash", account=ACCOUNT, policy=policy, rpc=FakeRpc(lambda m, p: None)),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: {"status": "error", "error": "INTERNAL_WALLET_RPC_DETAIL"},
+        verify_receipt=True,
+    )
+    assert rep_no_hash.cancelled is True and rep_no_hash.cancel_reason == "tx_failed"
+    assert rep_no_hash.errors[0]["message"] == "The wallet could not send the transaction."
+    assert "INTERNAL_WALLET_RPC_DETAIL" not in rep_no_hash.errors[0]["message"]
+    assert "hash" not in rep_no_hash.errors[0]["details"]
+    assert rep_no_hash.status == {"n1": "failed", "n2": "stray"}
+    assert cap_commits_5 == [] and aa_commits_5 == []
+
+    # 6: pending result whose receipt already succeeded (status == 1) proceeds as success and finishes n2
+    cap_commits_6 = []
+    aa_commits_6 = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits_6.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits_6.append(a))
+    tx_records: dict[str, dict] = {}
+
+    def submit_recover(nid: str, sr: SignRequest) -> dict:
+        h = f"0x{'1' * 63}{1 if nid == 'n1' else 2}"
+        assert sr.tx is not None
+        tx_records[h] = {
+            "from": ACCOUNT,
+            "to": sr.tx["to"],
+            "value": sr.tx["value"],
+            "input": sr.tx["data"],
+        }
+        return {"status": "pending" if nid == "n1" else "success", "hash": h}
+
+    def rpc_recover(method: str, params: list) -> object:
+        if method == "eth_getTransactionByHash":
+            return tx_records.get(params[0])
+        if method == "eth_getTransactionReceipt":
+            return {"status": "0x1"} if params[0] in tx_records else None
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep_ok = run_dag(
+        nodes,
+        auto_dict,
+        ToolContext(run_id="fix15-recover", account=ACCOUNT, policy=policy, rpc=FakeRpc(rpc_recover)),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=submit_recover,
+        verify_receipt=True,
+    )
+    assert rep_ok.cancelled is False
+    assert rep_ok.errors == []
+    assert rep_ok.status == {"n1": "ok", "n2": "ok"}
+    assert len(cap_commits_6) == 2 and len(aa_commits_6) == 2
+
+
+def test_fix15b_server_timeout_classifies_or_reports_wallet_no_answer(monkeypatch):
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    auto_dict = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<amount_3>", value=Decimal(1), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+
+    # Case 1: timeout without tx hash -> wallet_no_answer with actionable copy
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+    rep_timeout = run_dag(
+        nodes,
+        auto_dict,
+        ToolContext(run_id="fix15b-timeout-nohash", account=ACCOUNT, policy=policy, rpc=FakeRpc(lambda m, p: None)),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: {"status": "error", "error": "timeout"},
+        verify_receipt=True,
+    )
+    assert rep_timeout.cancelled is True and rep_timeout.cancel_reason == "wallet_no_answer"
+    assert rep_timeout.errors[0]["code"] == "wallet_no_answer"
+    assert (
+        rep_timeout.errors[0]["message"]
+        == "The wallet did not answer in time. Check the wallet window before trying again."
+    )
+    assert "hash" not in rep_timeout.errors[0]["details"]
+    assert rep_timeout.status == {"n1": "failed", "n2": "stray"}
+    assert cap_commits == [] and aa_commits == []
+
+    # Case 2: timeout carrying a hash classifies via FIX15 A RPC lookup (e.g. tx_pending or mined ok)
+    tx_hash = "0x" + "dd" * 32
+    cap_commits_2 = []
+    aa_commits_2 = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits_2.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits_2.append(a))
+
+    def rpc_pending(method: str, params: list) -> object:
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionReceipt":
+            return None
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep_timeout_hash = run_dag(
+        nodes,
+        auto_dict,
+        ToolContext(run_id="fix15b-timeout-hash", account=ACCOUNT, policy=policy, rpc=FakeRpc(rpc_pending)),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: {"status": "error", "error": "timeout", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep_timeout_hash.cancelled is True and rep_timeout_hash.cancel_reason == "tx_pending"
+    assert rep_timeout_hash.errors[0]["code"] == "tx_pending"
+    assert rep_timeout_hash.errors[0]["details"]["hash"] == tx_hash
+    assert rep_timeout_hash.status == {"n1": "failed", "n2": "stray"}
+    assert cap_commits_2 == [] and aa_commits_2 == []

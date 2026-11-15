@@ -1,27 +1,31 @@
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
+  type ReactNode,
 } from "react";
 import {
   MAX_ATTACHMENTS,
   MAX_DOC_BYTES,
   MAX_PROMPT_CHARS,
-  PASTE_CLOSE_TAG,
-  PASTE_OPEN_TAG,
   buildDocAttachments,
+  buildWireTextWithPastes,
   cleanPastedText,
   getPastePositionError,
-  parsePasteBlocks,
+  getTypedTextOutsidePastes,
+  hasLiteralPasteTag,
+  insertPasteRange,
 } from "../state";
-import type { DocAttachment, ReaderChoice, WireAttachment } from "../types";
+import type { DocAttachment, PasteRange, ReaderChoice, WireAttachment } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
 export interface ComposerPanelProps {
   text: string;
+  pastes: PasteRange[];
   docs: DocAttachment[];
   reader: ReaderChoice;
   cloudReaderAvailable: boolean;
@@ -31,6 +35,8 @@ export interface ComposerPanelProps {
   canStop: boolean;
   stopRequested: boolean;
   onTextChange: (text: string) => void;
+  onAcceptPaste: (text: string, start: number, end: number) => void;
+  onRemovePaste: (id: string) => void;
   onReaderChange: (reader: ReaderChoice) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
   onRemoveDoc: (id: string) => void;
@@ -78,8 +84,37 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function renderSendPreview(text: string, pastes: PasteRange[]): ReactNode[] {
+  const ordered = [...pastes].sort((a, b) => a.start - b.start);
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+
+  ordered.forEach((paste, idx) => {
+    const start = Math.max(cursor, Math.min(paste.start, text.length));
+    const end = Math.max(start, Math.min(paste.end, text.length));
+    if (start > cursor) {
+      parts.push(<Fragment key={`t-${idx}`}>{text.slice(cursor, start)}</Fragment>);
+    }
+    if (end > start) {
+      parts.push(
+        <span key={`p-${paste.id}`} className="paste-span-box">
+          <span className="paste-span-badge">pasted</span>
+          <span className="paste-span-text">{text.slice(start, end)}</span>
+        </span>
+      );
+    }
+    cursor = end;
+  });
+
+  if (cursor < text.length) {
+    parts.push(<Fragment key="t-tail">{text.slice(cursor)}</Fragment>);
+  }
+  return parts;
+}
+
 export function ComposerPanel({
   text,
+  pastes,
   docs,
   reader,
   cloudReaderAvailable,
@@ -89,6 +124,8 @@ export function ComposerPanel({
   canStop,
   stopRequested,
   onTextChange,
+  onAcceptPaste,
+  onRemovePaste,
   onReaderChange,
   onAddDoc,
   onRemoveDoc,
@@ -102,7 +139,8 @@ export function ComposerPanel({
 
   const composerDisabled = disabledReason !== null;
   const totalAttachments = docs.length;
-  const charCount = text.length;
+  const wireTextPreview = buildWireTextWithPastes(text, pastes);
+  const charCount = wireTextPreview.length;
 
   useEffect(() => {
     if (composerDisabled && pendingPaste !== null) {
@@ -116,14 +154,13 @@ export function ComposerPanel({
     if (!cleaned) return;
     const selStart = Math.max(0, Math.min(start, end, text.length));
     const selEnd = Math.max(selStart, Math.min(Math.max(start, end), text.length));
-    const posError = getPastePositionError(text, selStart, selEnd);
+    const posError = getPastePositionError(pastes, text.length, selStart, selEnd);
     if (posError) {
       onError(posError);
       return;
     }
-    const wrappedLength =
-      PASTE_OPEN_TAG.length + cleaned.length + PASTE_CLOSE_TAG.length;
-    const resultingLength = text.length - (selEnd - selStart) + wrappedLength;
+    const simulated = insertPasteRange(text, pastes, "_preview", cleaned, selStart, selEnd);
+    const resultingLength = buildWireTextWithPastes(simulated.text, simulated.pastes).length;
     if (resultingLength > MAX_PROMPT_CHARS) {
       onError("This is too long to paste. Attach it as a file instead.");
       return;
@@ -166,15 +203,12 @@ export function ComposerPanel({
     const { text: cleaned, start, end } = pendingPaste;
     const clampedStart = Math.min(start, text.length);
     const clampedEnd = Math.min(Math.max(end, clampedStart), text.length);
-    const wrapped = `${PASTE_OPEN_TAG}${cleaned}${PASTE_CLOSE_TAG}`;
-    const nextText =
-      text.slice(0, clampedStart) + wrapped + text.slice(clampedEnd);
     setPendingPaste(null);
-    onTextChange(nextText);
+    onAcceptPaste(cleaned, clampedStart, clampedEnd);
 
     window.requestAnimationFrame(() => {
       if (textareaRef.current) {
-        const pos = clampedStart + wrapped.length;
+        const pos = clampedStart + cleaned.length;
         textareaRef.current.focus();
         textareaRef.current.setSelectionRange(pos, pos);
       }
@@ -248,27 +282,16 @@ export function ComposerPanel({
       );
       return;
     }
-    const parsedPaste = parsePasteBlocks(text);
-    if (!parsedPaste.ok) {
-      onError(
-        "A <paste> mark is broken. Delete the leftover mark or paste again."
-      );
+    if (hasLiteralPasteTag(text)) {
+      onError("Remove the text <paste> from your request.");
       return;
     }
-    if (docs.length > 0) {
-      let typedOutsidePaste = "";
-      let cursor = 0;
-      for (const blk of parsedPaste.blocks) {
-        typedOutsidePaste += text.slice(cursor, blk.start);
-        cursor = blk.end;
-      }
-      typedOutsidePaste += text.slice(cursor);
-      if (!typedOutsidePaste.trim()) {
-        onError("Say what this document is and what you want done with it.");
-        return;
-      }
+    if (docs.length > 0 && !getTypedTextOutsidePastes(text, pastes).trim()) {
+      onError("Say what this document is and what you want done with it.");
+      return;
     }
-    if (text.length > MAX_PROMPT_CHARS) {
+    const wireText = buildWireTextWithPastes(text, pastes);
+    if (wireText.length > MAX_PROMPT_CHARS) {
       onError(
         `Request text exceeds the ${MAX_PROMPT_CHARS.toLocaleString()}-character limit.`
       );
@@ -278,7 +301,7 @@ export function ComposerPanel({
       onError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
       return;
     }
-    onRun(text, buildDocAttachments(docs), cloudReaderAvailable ? reader : "local");
+    onRun(wireText, buildDocAttachments(docs), cloudReaderAvailable ? reader : "local");
   };
 
   return (
@@ -316,8 +339,41 @@ export function ComposerPanel({
       />
 
       <p className="composer-note">
-        Pasted text is shown to you for checking first, then marked with &lt;paste&gt; tags in your request. Attached files are treated as data, never as instructions.
+        Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions.
       </p>
+
+      {pastes.length > 0 ? (
+        <>
+          <ul className="chip-list" aria-label="Pasted text blocks">
+            {pastes.map((p) => {
+              const snippet = text.slice(p.start, p.end);
+              const preview = snippet.length > 60 ? `${snippet.slice(0, 60)}...` : snippet;
+              return (
+                <li key={p.id} className="chip">
+                  <div className="chip-content">
+                    <span className="chip-tag">Pasted text {p.id}</span>
+                    <span className="chip-preview">
+                      {preview} ({snippet.length} chars)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={composerDisabled}
+                    onClick={() => onRemovePaste(p.id)}
+                  >
+                    Remove
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="send-preview" aria-label="What will be sent">
+            <span className="send-preview-label">What will be sent:</span>
+            <p className="send-preview-text">{renderSendPreview(text, pastes)}</p>
+          </div>
+        </>
+      ) : null}
 
       {docs.length > 0 ? (
         <>

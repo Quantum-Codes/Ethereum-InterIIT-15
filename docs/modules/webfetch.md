@@ -163,8 +163,7 @@ Module `webfetch.validate`.
 12. An `amount` is rejected when it is only part of a larger token: `"500"` against `1,500`, `"000.50"`
     against `1,000.50`, `"50"` against `12.50`, `50,000` or `-50`, `"20"` against `ERC-20`, `"15"` against
     `2024-01-15`, `"100"` against `100USDC` or `100.000`, `"10"` after a non-ASCII digit.
-13. An `amount` passes when followed by sentence punctuation (`"5"` in `"rate 5."`) and also when a space or an
-    apostrophe groups the digits (`"500"` in `1 500` and in `1'500`) or in a range (`"20"` in `10/20`).
+13. An `amount` passes when followed by sentence punctuation (`"5"` in `"rate 5."`), when separated by spaces, NBSP, thin space, or apostrophes (e.g., `"1"` and `"500"` in `1 500` or `1'500`, which are two separate numbers), or in a range (`"20"` in `10/20`). Only commas group digits (`"1,500"`).
 14. `"1e2"`, `"1,000"`, `"-5"`, `"0"` and non-ASCII digits are rejected as amounts.
 15. `"  YeS \n"` becomes `"yes"`. `"yes!"` and `"true"` are rejected.
 

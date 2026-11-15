@@ -6,7 +6,7 @@ import logging
 import sys
 
 from .. import screening
-from ..bridge import BridgeServer, BridgeSession
+from ..bridge import BridgeServer, BridgeSession, DEFAULT_REQUEST_TIMEOUT_SECONDS
 from ..core import HttpRpcClient, ModuleError
 from .session import AppSession, _is_loopback_url, _scrub, load_settings
 
@@ -26,8 +26,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--request-timeout",
         type=float,
-        default=300.0,
-        help="Seconds to wait for each page question or signing request (default: 300)",
+        default=DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        help=f"Seconds to wait for each page question or signing request (default: {int(DEFAULT_REQUEST_TIMEOUT_SECONDS)})",
     )
     return parser
 

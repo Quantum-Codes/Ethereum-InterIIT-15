@@ -532,6 +532,9 @@ def _format_node_output(sid: str, tool_name: Optional[str], report: RunReport) -
 
 
 _REDACTED_DETAIL_CODES = frozenset({"insufficient_balance", "insufficient_allowance"})
+_TX_FAILURE_CODES = frozenset(
+    {"tx_reverted", "tx_stuck_nonce_gap", "tx_pending", "tx_not_found", "tx_failed", "wallet_no_answer"}
+)
 
 
 class AppSession:
@@ -708,7 +711,7 @@ class AppSession:
                 code, msg = reason
                 detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
             else:
-                if exc.code in _REDACTED_DETAIL_CODES and exc.details:
+                if (exc.code in _REDACTED_DETAIL_CODES or exc.code in _TX_FAILURE_CODES) and exc.details:
                     log.warning(
                         "Run %s failed (%s.%s): details=%s",
                         run_id,
@@ -716,11 +719,15 @@ class AppSession:
                         exc.code,
                         _scrub(str(exc.details), self._secret_values),
                     )
-                detail = {
+                detail: dict[str, Any] = {
                     "module": exc.module,
                     "code": exc.code,
                     "message": _scrub(exc.message, self._secret_values),
                 }
+                if isinstance(exc.details, dict):
+                    tx_hash = exc.details.get("hash") or exc.details.get("tx_hash")
+                    if isinstance(tx_hash, str) and tx_hash.strip():
+                        detail["hash"] = _scrub(tx_hash.strip(), self._secret_values)
             self.bridge.send_status(run_id, "error", detail)
         except Exception as exc:  # noqa: BLE001
             reason = self.bridge.cancel_reason(run_id)
@@ -928,10 +935,19 @@ class AppSession:
                 )
             else:
                 err_msg = receipt.get("error") if isinstance(receipt, dict) else None
+                if err_msg:
+                    log.warning(
+                        "Run %s step %s submit status=%s error=%s",
+                        run_id,
+                        step_id,
+                        st,
+                        _scrub(str(err_msg), self._secret_values),
+                    )
+                status_text = str(st or "error")
                 self.bridge.send_status(
                     run_id,
                     "running",
-                    {"id": step_id, "status": str(st or "error"), "error": str(err_msg or f"status={st}")},
+                    {"id": step_id, "status": status_text, "error": f"status={status_text}"},
                 )
             return receipt
 

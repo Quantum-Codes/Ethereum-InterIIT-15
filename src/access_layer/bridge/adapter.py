@@ -34,7 +34,7 @@ from typing import Any, Optional, Sequence
 from access_layer.core.contracts import SignRequest
 from access_layer.core.errors import ModuleError
 
-from .server import BridgePrompt, BridgeServer
+from .server import BridgePrompt, BridgeServer, DEFAULT_REQUEST_TIMEOUT_SECONDS
 
 log = logging.getLogger("access_layer.bridge")
 
@@ -180,7 +180,7 @@ class _BridgeLoopRunner:
 
 
 class BridgeSubmitter:
-    def __init__(self, server: BridgeServer, run_id: str, timeout: float = 300):
+    def __init__(self, server: BridgeServer, run_id: str, timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS):
         if not isinstance(run_id, str) or not run_id.strip():
             raise ModuleError("bridge", "bad_run_id", "run_id must be a non-empty string", {"run_id": run_id})
         self.server = server
@@ -208,7 +208,7 @@ class BridgeSubmitter:
 class BridgeSession:
     """Multi-run synchronous bridge adapter for the interactive app loop."""
 
-    def __init__(self, server: BridgeServer, timeout: float = 300) -> None:
+    def __init__(self, server: BridgeServer, timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS) -> None:
         self.server = server
         self.timeout = timeout
         self._runner = _BridgeLoopRunner(server, "bridge-session")

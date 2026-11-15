@@ -810,13 +810,18 @@ def test_fix2_amounts_unicode_minus_plus_and_digit_grouping():
             validate_answer("25.5", "amount", page)
         assert exc.value.code == "not_in_page"
 
-    # Reject partial matches inside digit-grouped numbers (space, NBSP, thin space, apostrophe)
+    # Space, NBSP, thin space, and apostrophe are not treated as digit-grouping separators
     for sep in (" ", "\u00a0", "\u2009", "'"):
         page = f"Pay 1{sep}500 USDC"
-        for cand in ("500", "1"):
-            with pytest.raises(ModuleError) as exc:
-                validate_answer(cand, "amount", page)
-            assert exc.value.code == "not_in_page"
+        assert validate_answer("500", "amount", page) == Decimal("500")
+        assert validate_answer("1", "amount", page) == Decimal("1")
+
+    # Comma digit-grouping still rejects partial matches and accepts the full number
+    for cand in ("500", "1"):
+        with pytest.raises(ModuleError) as exc:
+            validate_answer(cand, "amount", "Pay 1,500 USDC")
+        assert exc.value.code == "not_in_page"
+    assert validate_answer("1,500", "amount", "Pay 1,500 USDC") == Decimal("1500")
 
     # Legitimate adjacent numbers that are NOT digit-grouped still match
     assert validate_answer("500", "amount", "Item 1: 500 USDC") == Decimal("500")
@@ -855,12 +860,10 @@ def test_fix2_currency_rejects_suffixes_and_uses_find_symbol():
 
 
 def test_amount_grouping_rule_does_not_reject_plain_lists():
-    # numbers separated by spaces are a list, not a grouped number, unless the shapes fit thousands grouping
+    # numbers separated by spaces are separate numbers, not a grouped number
     assert validate_answer("20", "amount", "Items: 10 20 30") == Decimal("20")
-    for cand in ("500", "1"):
-        with pytest.raises(ModuleError) as exc:
-            validate_answer(cand, "amount", "Total due: 1 500 USDC")
-        assert exc.value.code == "not_in_page"
+    assert validate_answer("500", "amount", "Total due: 1 500 USDC") == Decimal("500")
+    assert validate_answer("1", "amount", "Total due: 1 500 USDC") == Decimal("1")
     assert validate_answer("1500", "amount", "Paid 1500 2024-01-01") == Decimal("1500")
 
 

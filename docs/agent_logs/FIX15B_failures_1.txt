@@ -1,0 +1,40 @@
+........................................................................ [  9%]
+....................................F................................... [ 19%]
+...................F.................................................... [ 29%]
+........................................................................ [ 39%]
+........................................................................ [ 48%]
+........................................................................ [ 58%]
+........................................................................ [ 68%]
+........................................................................ [ 78%]
+........................................................................ [ 87%]
+........................................................................ [ 97%]
+.................                                                        [100%]
+================================== FAILURES ===================================
+_________ test_fix15b_app_reports_wallet_no_answer_on_submit_timeout __________
+tests\test_app.py:2889: in test_fix15b_app_reports_wallet_no_answer_on_submit_timeout
+    assert err_detail["module"] == "dag"
+E   AssertionError: assert 'dag.executor' == 'dag'
+E     
+E     - dag
+E     + dag.executor
+------------------------------ Captured log call ------------------------------
+WARNING  access_layer.app:session.py:810 Run run-fix15b-timeout warning: injection_classifier_off
+WARNING  access_layer.app:session.py:939 Run run-fix15b-timeout step n1 submit status=error error=timeout
+WARNING  access_layer.app:session.py:715 Run run-fix15b-timeout failed (dag.executor.wallet_no_answer): details={'node_id': 'n1', 'receipt': {'status': 'error', 'error': 'timeout'}}
+_______ test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract ________
+tests\test_bridge.py:1441: in test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract
+    assert "handedToWallet" not in bridge_ts
+E   AssertionError: assert 'handedToWallet' not in 'import {\n ...,\n  };\n}\n'
+E     
+E     'handedToWallet' is contained here:
+E       |
+E               handedToWallet ||
+E               !ws ||
+E               ws.readyState !== WebSocket.OPEN ||
+E               !acct.address ||...
+E     
+E     ...Full output truncated, use '-vv' to show
+=========================== short test summary info ===========================
+FAILED tests/test_app.py::test_fix15b_app_reports_wallet_no_answer_on_submit_timeout
+FAILED tests/test_bridge.py::test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract
+2 failed, 735 passed in 18.26s

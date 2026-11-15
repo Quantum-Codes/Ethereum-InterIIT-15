@@ -94,7 +94,7 @@ Start these in order, each in its own terminal, from this folder (PowerShell):
 ```
 ~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545
 npm --prefix web install; npm --prefix web run dev         # 2. page dev server on 127.0.0.1:5173
-$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.local.json   # 3. app
+$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.json   # 3. app
 ```
 
 - The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get
@@ -102,9 +102,13 @@ $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings
 - The app prints `Open wallet bridge page: http://...:5173/#token=...&port=...`. Open THAT address. The
   bare `http://127.0.0.1:5173` shows "Missing token in URL" and stays disabled. The token changes on
   every start, and the app waits 300 seconds for the wallet to connect before giving up.
-- `examples/app_settings.local.json` uses only a local model at `http://127.0.0.1:8080/v1`.
-  `examples/app_settings.json` also has a `cloud_llm` block: with it, the app refuses to start
-  (`missing_api_key`) unless the environment variable `ACCESS_LAYER_LLM_API_KEY` is set.
+- `examples/app_settings.json` runs only a local model at `http://127.0.0.1:8080/v1` with no cloud calls.
+  To add a cloud model, add a `cloud_llm` block (and optional `cloud_threshold`) to your settings or pass
+  `--settings examples/app_settings.cloud.json`, and set `ACCESS_LAYER_LLM_API_KEY` in the environment
+  (otherwise the app refuses to start with `missing_api_key`). When a cloud model is configured, it
+  receives only placeholder-masked requests and attachment manifests if a plan passes `cloud_threshold`
+  (or the local planner fails), and receives filtered document/web text only on requests where you turn on
+  the per-request Cloud reader option in the page.
 - Policy files (`examples/send_eth/policy.json`) support `max_permit_deadline_seconds` (integer in
   `60..31536000`, default `86400` = 24 hours). Policy rejects EIP-2612 `permit` deadlines and
   Permit2 `expiration`/`sigDeadline` values in the past or more than `max_permit_deadline_seconds`

@@ -36,7 +36,6 @@ _TAG = re.compile(
 )
 _MARKER_FORM = re.compile(r"<:[A-Za-z0-9_]+:[^>]*>")
 _VALID_TYPES = ("address", "amount", "currency", "yes_no", "text")
-_GROUP_SEPS = " \u00a0\u2009'"
 _UNICODE_DASHES = "\u2212\u2010\u2011\u2012\u2013\u2014\u2015\uff0d\ufe63"
 _MINUS_CHARS = frozenset("-" + _UNICODE_DASHES)
 _CURRENCY_SIGNS = frozenset("$€£¥")
@@ -69,16 +68,13 @@ def _has_negative_prefix(text: str, start: int) -> bool:
 
 
 def _amount_pattern(cand: str) -> re.Pattern[str]:
-    """Standalone-number match. A candidate is treated as part of a digit-grouped number
-    ("500" in "1 500", "1" in "1 500") only when the shapes fit thousands grouping: a group
-    after a separator has exactly three integer digits, and a leading group has one to three.
+    """Standalone-number match. Treats comma-grouped numbers (such as "1,500") as one
+    number while leaving space-, NBSP-, thin-space-, and apostrophe-separated numbers
+    as separate numbers.
     """
-    int_part = cand.split(".", 1)[0]
-    before = rf"(?<!\d[{_GROUP_SEPS}])" if "," not in cand and len(int_part) == 3 else ""
-    after = rf"(?![{_GROUP_SEPS}]\d{{3}}(?!\d))" if "," not in cand and len(int_part) <= 3 and "." not in cand else ""
     return re.compile(
-        rf"(?<![\w.,+\-{_UNICODE_DASHES}]){before}{re.escape(cand)}"
-        rf"(?![\w-])(?!\.\w)(?!,\w){after}"
+        rf"(?<![\w.,+\-{_UNICODE_DASHES}]){re.escape(cand)}"
+        rf"(?![\w-])(?!\.\w)(?!,\w)"
     )
 
 
