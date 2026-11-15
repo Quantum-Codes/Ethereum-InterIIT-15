@@ -355,7 +355,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
   `math`, conditions and `ask_user` questions). With `display='yes'`: `value` is the string
   `<:days_until:LEFT>` built by `core.markers.build_marker` (output kind
   `output:get_permit2_expiry_time:display`, accepted only inside an `ask_user` question and as a final output).
-  If `left` has more than 12 digits the marker cannot be built and the tool raises `expiry_out_of_range`.
+  If `left` has more than 15 digits (for example under an extreme `now_ts` override; any `uint48` expiry fits under normal clocks) the marker cannot be built and the tool raises `expiry_out_of_range`.
   `origins={"chain"}`, `trusted=False`. `meta = {"expiration": int, "expired": bool, "seconds_left": int
   (signed, equal to `left`), "nonce": int, "owner", "spender", "spender_label"}` (`expired` is `left <= 0`).
 - Errors: `missing_context`, `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`,

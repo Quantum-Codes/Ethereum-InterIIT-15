@@ -558,3 +558,5 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   hold: the team said code edits may resume after this test).
 - Still open with the team: a passive "What left this computer" panel in the run view (orchestrator
   recommends it; not in FIX16).
+- Team, 15 Nov: READ_FIRST question 19 settled. The time marker widens to 15 digits and the page shows
+  "does not expire" for anything more than 100 years ahead. Spec docs/specs/FIX17_never_expiring_allowance.md.

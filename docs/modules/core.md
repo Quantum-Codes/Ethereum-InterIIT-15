@@ -141,11 +141,11 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
 
 ### `markers.py`
 - A time marker is the string `<:days_until:LEFT>` or `<:date_from_now:LEFT>`, `LEFT` a signed whole number of
-  seconds in plain digits. `MARKER_RE` is `^<:(days_until|date_from_now):(-?[0-9]{1,12})>$`. A tool that wants
+  seconds in plain digits. `MARKER_RE` is `^<:(days_until|date_from_now):(-?[0-9]{1,15})>$`. A tool that wants
   the page to show a readable time returns a marker; the page renders it. Only `days_until` is emitted today
   (`get_permit2_expiry_time` with `display='yes'`); `date_from_now` is reserved.
 - `build_marker(kind, left) -> str` raises `ModuleError("core.markers", "bad_marker_kind")` for an unknown kind
-  and `bad_marker_value` for a non-`int` (a `bool` included) or a value with more than 12 digits.
+  and `bad_marker_value` for a non-`int` (a `bool` included) or a value with more than 15 digits.
 - `parse_marker(text) -> (kind, left) | None` returns a result only when the whole string is one marker.
 - `webfetch.validate.strip_tags` removes every `<:word:...>` form from document and web text so untrusted text
   cannot forge a marker.

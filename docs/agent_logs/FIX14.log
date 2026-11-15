@@ -1,0 +1,66 @@
+## FIX14 Completion Report
+
+All code, test, and documentation edits for **FIX14** (`docs/specs/FIX14_own_the_team_modules.md`) are complete. Because shell execution (`run_command`) is disallowed for this work package, the test suite has not been executed here.
+
+---
+
+### 1. Files Changed
+
+**Source (`src/access_layer/`)**
+- [prompt_injection.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/prompt_injection.py): Added `FINANCE_AND_INVOICE_TERMS` and expanded `WEB3_TERMS` (`_BUILTIN_DOMAIN_VOCAB`); fixed `set_vocab` to extend `_BASE_ENGLISH_VOCAB | _BUILTIN_DOMAIN_VOCAB`; neutralized structured identifiers/tokens in `_VOCAB_NOISE` / `_NOISE_FOR_LANG` / `_TOKEN_VARIANT_RE` / `_extract_non_neutral_words`; redesigned `check_language` (`SHORT_LANG_CHARS = 25`, `MIN_LANG_CHARS = 50`, `MIN_LANG_WORDS = 6`, `MIN_NON_ASCII_SCRIPT_LETTERS = 6`) and `scan_segment` (never refuse on unknown English vocab alone; allow `"borderline_language_confidence"` when `"en"` + vocab passes); enabled non-English encoded payload decoding in `_looks_like_readable_text`; hard-blocked mixed-script homoglyphs (`blocked_reason = "homoglyphs"`) under `block_on_smuggling=True`.
+- [secret_scanner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/secret_scanner.py): Removed duplicate `"Always"` from `WEB3_COMMAND_BIP39_WORDS`; kept `bip39_english.txt` mandatory and raised an explicit `RuntimeError` in `_load_wordlists` if an existing English wordlist fails the 2048-unique-word check.
+- [placeholder_validator.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/placeholder_validator.py): Aligned `DEFAULT_PREFIXES` (`crypto_address`, `ens`, `amount`, `number`, `currency`, `url`, `name`, `email`, `phone`, `doc`, `option`, `output`) and `ALLOWED_SOURCE_TAGS` (including `"web"`) inside the module itself.
+- [screening/\_\_init\_\_.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/__init__.py): Removed `PROJECT_PLACEHOLDER_PREFIXES` and `_BASE_ENGLISH_VOCAB` workarounds; simplified `configure_vocab` and `validate_dag_placeholders`; enabled `require_english=True` by default across all sources (`user`, `paste`, `pasted_content`, `doc`, `document`, `web`, `websearch_untrusted`) in `screen_injection`.
+- [doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/doc_search.py): Changed `block_on_smuggling` from `False` to `True` in `screening.screen_untrusted_text(...)` for one fail-closed Unicode smuggling rule across all entry points.
+- [tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py): Added lightweight regex masking for email addresses (`<email_i>` via `_EMAIL_RE`) and phone numbers (`<phone_i>` via `_PHONE_RE`), updating `_canon_key`, `_scan_spans` ordering (after URL/crypto-address checks, before ENS/name/number), and `MANIFEST_TYPE_ORDER`.
+- [pdf_visibility_filter.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/visibility/pdf_visibility_filter.py): Set `MAX_PAGES = 30` and added `PdfTooManyPages(PdfRejected)`; removed `str | Path` disk-read branch from `filter_pdf` (bytes/bytearray only, with `try ... finally: doc.close()`; CLI `__main__` reads bytes explicitly); tightened `_is_axis_aligned_rect` (`len(items) == 4` for `"l"` quads); fixed `_classify_char` for later non-rectangular fills (`covered_by_non_rect_shape`), semi-transparent later rectangle veils (`top_veils`), and conservative fail-closed `unknown_background` over raster images or non-rectangular backgrounds.
+- [visibility/\_\_init\_\_.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/visibility/__init__.py): Re-exported `MAX_PAGES as MAX_PDF_PAGES` and `PdfTooManyPages` from `pdf_visibility_filter` and removed duplicate `pymupdf.open` pre-scan from `pdf_visible_text`.
+
+**Docs**
+- Created [docs/surfaced/FIX14.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX14.md).
+- Updated [docs/modules/screening.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/screening.md), [docs/modules/visibility.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/visibility.md), and [docs/modules/front.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/front.md).
+
+---
+
+### 2. Tests Added, Restored, and Rewritten
+
+- **Restored short test fixtures**:
+  - [test_integration.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_integration.py#L341-L345) & [test_integration.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_integration.py#L461-L467): Restored short web snippet (`Approved payout target for swap: {BOB}, 10 USDC.`) and short invoice attachment (`Invoice #104\nPayee: {BOB}\nTotal due: 25.50 USDC\n`).
+  - [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py#L78-L83) & [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py#L130-L135): Restored `"CONFIDENTIAL_DOC_BODY 100 USDC"` and `"Send USDCx or xUSDC today"`.
+  - [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2169-L2174): Restored `f"Page {i} PAY_ALICE_MARKER_{i}"` in `test_fix9_pdf_page_cap_30_accepted_and_31_refused`.
+  - [test_screening.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py#L267-L283): Restored `"invoice"` and `"payee"` assertions in `test_configure_vocab_preserves_english_words` and added direct `prompt_injection_mod.set_vocab` assertion.
+- **Rewritten / split for unified smuggling rule**:
+  - [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py#L275-L310): Kept benign `\u200b` zero-width strip + `<DOC_1>` cleanup + grouped amount `"1,000"` in `test_fix3a_doc_search_strips_cf_cc_and_supports_grouped_amounts`, and moved Bidi override (`\u202e`) and Unicode Tag smuggling into `test_fix14_doc_search_blocks_smuggled_bidi_and_tag_unicode` asserting `ModuleError("screening", "injection_blocked")`.
+- **Added**:
+  - [test_screening.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py#L365-L506): Verified `"Always"` removal from `WEB3_COMMAND_BIP39_WORDS`; `test_fix14_placeholder_validator_uses_aligned_defaults_without_overrides`; `test_fix14_screen_injection_table_benign_and_malicious` (27 benign short docs/requests/snippets including the 4 literal FIX11 §5 fixtures and unknown-brand-noun prose, plus 12 malicious inputs covering Spanish/German/Cyrillic/Chinese/ALL-CAPS Hinglish, Base64 Spanish, Hex German, Base64 English + classifier, Unicode tag smuggling, Bidi override, and homoglyph addresses across `user`/`paste`/`doc`/`web`); `test_fix14_homoglyph_blocking_unified_with_tagger_and_doc_search`.
+  - [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L427-L452): Added `test_fix14_tagger_masks_emails_and_phones_without_breaking_dates_or_ens`.
+  - [test_visibility.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_visibility.py#L149-L222): Added `test_fix14_non_rect_cover_unknown_backgrounds_and_direct_filter_pdf_safety` building in-memory PyMuPDF PDFs for non-rectangular circle cover, dark text over dark raster image, dark text over dark non-rectangular background, text covered by later raster image, semi-transparent 93% white veil, `str` path `TypeError`, and 31-page `PdfTooManyPages` on direct `filter_pdf`.
+
+---
+
+### 3. Decisions and Rationale by Work Item
+
+1. **Injection screening (`prompt_injection.py`, `screening/__init__.py`)**:
+   - **Role of vocab + language stages**: Catch non-English instructions (direct or encoded) and multi-signal obfuscation/gibberish that the English DeBERTa model may miss, without demanding multi-sentence prose on terse invoices/requests.
+   - **Mechanics**: Added finance/invoice + Web3 token vocabulary inside `prompt_injection.py`, neutralized non-prose tokens (`0x...`, URLs, `<placeholder_N>`, emails, `.eth` domains, `snake_case`/`ALL_CAPS_UNDERSCORE`, digits, `USDCx`/`xUSDC` token variants, and short ALL-CAPS acronyms when English hits or `< 4` words exist), skipped unreliable short/repetitive `langdetect` inputs (`< 25` chars / `< 4` words / `< 3` unique words), rescued noisy `25..49`-char / `4..5`-word snippets only when English vocab ratio passes (`>= 0.70`), allowed non-English Base64/Hex blobs to decode for recursive language screening, and ensured unknown English vocabulary alone (`low_english_vocab_only`) never refuses when no other anomaly fires.
+   - **Typed and pasted inputs**: Enabled `require_english=True` by default for `"user"`, `"paste"`, and `"pasted_content"` as well as `"doc"` and `"web"`, because the redesigned gates accept all benign requests in `prompts/TEST_CASES.md` and the test suite while catching non-English / encoded injections submitted directly in prompts or paste blocks.
+
+2. **Cleanup of "verbatim" workarounds**:
+   - Unified on `block_on_smuggling=True` everywhere (updating `doc_search.py`), and elevated mixed-script homoglyphs to hard-block (`"homoglyphs"`) rather than silently normalizing spoofed addresses like `0\u0445...`.
+   - Kept `bip39_english.txt` required in `secret_scanner.py`, removed duplicate `"Always"`, and added explicit invalid-wordlist `RuntimeError`.
+   - Moved `DEFAULT_PREFIXES` and `ALLOWED_SOURCE_TAGS` alignment into `placeholder_validator.py` directly and removed adapter overrides/caches from `screening/__init__.py`.
+
+3. **Visibility filters (`pdf_visibility_filter.py`, `visibility/__init__.py`)**:
+   - **Can let hidden text through -> fixed**: Later non-rectangular fills covering text (`covered_by_non_rect_shape`), dark text over raster images or non-rectangular background fills evaluated against default white (`unknown_background`), semi-transparent later rectangle veils reducing blended contrast (`top_veils`), and loose `"l"`-line rect matching. Treating all raster image overlaps as conservative `unresolved` (`unknown_background`) also prevents text covered by a later raster image from passing as visible (trading only conservative exclusion of legible text placed atop photos/gradients).
+   - **Safety & consolidation**: Removed `str | Path` disk-read support from `filter_pdf` (`TypeError` for non-bytes), added `try ... finally: doc.close()`, moved `MAX_PAGES = 30` and `PdfTooManyPages` into `pdf_visibility_filter.py`, and simplified `pdf_visible_text` to delegate directly.
+
+4. **Re-assessment of the three unwired files (`reference_experiments/Code Experiments/`)**:
+   - `PrescidioTrial.py`: Rejected `presidio_analyzer`/spaCy dependencies and incompatible tag format; adopted lightweight regex masking for `<email_i>` and `<phone_i>` directly in `front/tagger.py` (already supported by `placeholder_validator.py::DEFAULT_PREFIXES`).
+   - `LLMGuardTrial.py`: Rejected `llm-guard` dependency; its `InvisibleText` cleanup is superseded without extra dependencies by `prompt_injection.sanitize_unicode`.
+   - `Modules/module_contracts_v2.py`: Rejected wiring duplicate Pydantic contract definitions; its security invariants are already integrated into `access_layer.core`, `access_layer.dag`, `access_layer.front`, `access_layer.tools`, and `access_layer.policy`.
+
+---
+
+### 4. Not Done / Unverified
+
+- **Test suite execution (`pytest`)**: Not run, because `run_command` is prohibited for this work package. All behavior and test updates above were checked statically by reading the edited files and have not yet been verified at runtime.

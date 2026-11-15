@@ -425,6 +425,33 @@ def test_tagger_invisible_char_stripping_and_doc_limits():
     assert exc_empty.value.code == "empty_attachment"
 
 
+def test_fix14_tagger_masks_emails_and_phones_without_breaking_dates_or_ens():
+    tagged = tag_request(
+        "Email alice@acme.eth and Billing+ops@acme.com or call +1-555-234-5678 before 2026-11-15 to send 25.50 USDC to alice.eth.",
+        {"Alice": ALICE},
+        attachments=[
+            Attachment(
+                kind="doc",
+                text="Contact billing@acme.com or (555) 234-5678 regarding invoice #104 for 25.50 USDC.",
+            )
+        ],
+    )
+    entry_map = {e.placeholder: e.value for e in tagged.entries}
+    assert entry_map["<email_1>"] == "alice@acme.eth"
+    assert entry_map["<email_2>"] == "Billing+ops@acme.com"
+    assert entry_map["<phone_1>"] == "+1-555-234-5678"
+    assert entry_map["<ens_1>"] == "alice.eth"
+    assert entry_map["<amount_1>"] == "25.50"
+    assert entry_map["<currency_1>"] == "USDC"
+    # ISO date 2026-11-15 must not be misclassified as a phone number
+    assert "2026-11-15" in tagged.text
+    assert "<phone_1>" in tagged.text
+    assert "alice@acme.eth" not in tagged.text
+    assert "Billing+ops@acme.com" not in tagged.text
+    assert "+1-555-234-5678" not in tagged.text
+    assert "1 email, 1 phone" in tagged.manifest[0]
+
+
 # ---- Planner tests (one-model protocol) ----
 
 

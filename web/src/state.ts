@@ -1049,8 +1049,9 @@ export function formatRunWarning(code: string): string {
   return `Warning: ${code}`;
 }
 
-const TIME_MARKER_RE = /<:(days_until|date_from_now):(-?[0-9]{1,12})>/g;
+const TIME_MARKER_RE = /<:(days_until|date_from_now):(-?[0-9]{1,15})>/g;
 const NEVER_SET_DAYS = 3650;
+const DOES_NOT_EXPIRE_DAYS = 36500;
 
 const TIME_MARKER_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -1083,6 +1084,7 @@ function formatMarkerUnits(magnitudeSeconds: number): string | null {
 export function renderTimeMarkers(text: string, baseMs: number): string {
   return text.replace(TIME_MARKER_RE, (whole: string, kind: string, secs: string) => {
     const seconds = Number(secs) || 0;
+    if (seconds > DOES_NOT_EXPIRE_DAYS * 86400) return "does not expire";
     const date = formatMarkerDate(baseMs + seconds * 1000);
     if (date === null) return whole;
     if (kind === "date_from_now") {

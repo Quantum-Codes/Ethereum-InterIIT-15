@@ -23,7 +23,7 @@ Failure codes:
       | "unknown_token" | "native_not_approvable" | "bad_address" | "bad_spender"
       | "unknown_spender" | "allowance_failed" | "bad_display" | "expiry_out_of_range", ...)
       `bad_display`: display is not exactly 'no' or 'yes'. `expiry_out_of_range`: display 'yes' and
-      `left` has more than 12 digits (the marker format cannot hold it).
+      `left` has more than 15 digits (the marker format cannot hold it).
 """
 from __future__ import annotations
 import time

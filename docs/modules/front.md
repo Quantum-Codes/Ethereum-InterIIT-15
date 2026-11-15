@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 `front` turns a user's plain-text request (plus optional document attachments) into a statically validated tool-call DAG without letting sensitive values or untrusted attachment contents leave local execution or reach a cloud planner. It holds five pieces:
-- `tagger.py`: a deterministic, code-only **STAND-IN** for the teammate's real anonymizer (no model, no network), stripping invisible formatting/control chars and `U+FFFC` from typed text, replacing recognized spans with numbered placeholders, wrapping the user text in `<user>...</user>`, and appending document manifest lines containing distinct-value counts only.
+- `tagger.py`: a deterministic, code-only **STAND-IN** for the teammate's real anonymizer (no model, no network), stripping invisible formatting/control chars and `U+FFFC` from typed text, replacing recognized spans (`<crypto_address_i>`, `<ens_i>`, `<url_i>`, `<email_i>`, `<phone_i>`, `<currency_i>`, `<amount_i>`, `<number_i>`, `<name_i>`) with numbered placeholders, wrapping the user text in `<user>...</user>`, and appending document manifest lines containing distinct-value counts only.
 - `llm.py`: a standard-library OpenAI-compatible chat-completions HTTP client (`POST {base_url}/chat/completions`) enforcing HTTPS for remote hosts and keeping `api_key` strictly in the `Authorization: Bearer` header.
 - `complexity.py`: computes `complexity(tagged)` (distinct placeholders in the `<user>` block plus condition-phrase matches matching `bench/scripts/extract_complexity.py`) for local-vs-cloud planner routing.
 - `extractor.py`: wraps a local `LlmCall` into `extract(text, type, description) -> str` for `doc_search` / `websearch`, enclosing untrusted text in delimiters with strict length and formatting safeguards.

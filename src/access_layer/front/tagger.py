@@ -8,7 +8,8 @@ absent from the address book) stays as plain text.
 Purpose:
     Replace sensitive spans in a user's plain-text request (which may include
     <paste>...</paste> blocks) with typed placeholders (<crypto_address_i>,
-    <ens_i>, <url_i>, <currency_i>, <amount_i>, <number_i>, <name_i>), strip
+    <ens_i>, <url_i>, <email_i>, <phone_i>, <currency_i>, <amount_i>,
+    <number_i>, <name_i>), strip
     invisible formatting/control characters (including U+FFFC), record
     typed-text values as DictEntry objects with origins={"user"} and
     paste-only values with origins={"paste"}, preserve <paste>...</paste>
@@ -80,11 +81,25 @@ MANIFEST_TYPE_ORDER: tuple[str, ...] = (
     "number",
     "currency",
     "url",
+    "email",
+    "phone",
     "name",
 )
 _KNOWN_DEFAULT_SYMBOLS = ("ETH", "WETH", "USDC", "USDT", "DAI")
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
+_EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?![A-Za-z0-9_.-])"
+)
+_PHONE_RE = re.compile(
+    r"(?<![A-Za-z0-9_])"
+    r"(?:"
+    r"\+\d{1,3}[\s.-]?(?:(?:\(\d{2,4}\)[\s.-]?|\d{2,5}[\s.-])\d{3,5}[\s.-]\d{4,5}|\d{5}[\s.-]\d{5})"
+    r"|\(\d{2,4}\)\s*\d{3,4}[\s.-]\d{4}"
+    r"|\b\d{3}[-.]\d{3}[-.]\d{4}\b"
+    r")"
+    r"(?![A-Za-z0-9_])"
+)
 _ADDR_RE = re.compile(r"\b0[xX][0-9a-fA-F]{40}\b")
 _RAW_ADDR_PREFIX_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 _TX_HASH_RE = re.compile(r"(?<![A-Za-z0-9_])0[xX][0-9a-fA-F]{64}(?![A-Za-z0-9_])")
@@ -183,6 +198,12 @@ def _canon_key(ptype: str, raw: str) -> tuple[str, str]:
         return up, up
     if ptype == "name":
         return raw.strip().lower(), raw
+    if ptype == "email":
+        cleaned = raw.strip()
+        return cleaned.lower(), cleaned
+    if ptype == "phone":
+        cleaned = raw.strip()
+        return re.sub(r"[^\d+]", "", cleaned), cleaned
     return raw, raw
 
 
@@ -230,6 +251,9 @@ def _scan_spans(
         s, e, raw = _trim_url_match(m.start(), m.group(0))
         claim(s, e, "url", raw)
 
+    for m in _EMAIL_RE.finditer(text):
+        claim(m.start(), m.end(), "email", m.group(0))
+
     if reject_glued_addresses:
         tx_hash_spans = [(tm.start(), tm.end()) for tm in _TX_HASH_RE.finditer(text)]
         for m in _RAW_ADDR_PREFIX_RE.finditer(text):
@@ -249,6 +273,9 @@ def _scan_spans(
 
     for m in _ADDR_RE.finditer(text):
         claim(m.start(), m.end(), "crypto_address", m.group(0))
+
+    for m in _PHONE_RE.finditer(text):
+        claim(m.start(), m.end(), "phone", m.group(0))
 
     for m in _ENS_RE.finditer(text):
         claim(m.start(), m.end(), "ens", m.group(0))

@@ -145,3 +145,77 @@ def test_pdf_page_cap_accepts_30_pages_and_refuses_31_pages():
     assert exc_info.value.pages == 31
     assert exc_info.value.max_pages == 30
     assert "SECRET_PDF_TEXT_PAGE" not in str(exc_info.value)
+
+
+def test_fix14_non_rect_cover_unknown_backgrounds_and_direct_filter_pdf_safety():
+    from access_layer.visibility.pdf_visibility_filter import filter_pdf
+
+    # 1. Text covered by a later opaque non-rectangular shape (circle) is excluded as unresolved
+    def build_circle_cover(_doc, page):
+        page.insert_text((72, 72), "Visible top line", fontsize=12, color=(0, 0, 0))
+        page.insert_text((72, 200), "SECRET_CIRCLE_COVER", fontsize=12, color=(0, 0, 0))
+        page.draw_circle((140, 195), 85, color=(1, 1, 1), fill=(1, 1, 1))
+
+    res_circle = pdf_visible_text(_build_pdf(build_circle_cover))
+    assert "Visible top line" in res_circle.text
+    assert "SECRET_CIRCLE_COVER" not in res_circle.text
+    assert res_circle.unresolved_count > 0
+    assert "covered_by_non_rect_shape" in res_circle.flags
+
+    # 2. Dark text over a dark raster image cannot be assumed visible against white
+    def build_text_over_image(_doc, page):
+        page.insert_text((72, 72), "Safe clean header", fontsize=12, color=(0, 0, 0))
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 220, 60), False)
+        pix.clear_with(0)
+        page.insert_image(pymupdf.Rect(60, 175, 280, 235), pixmap=pix)
+        page.insert_text((72, 210), "DARK_ON_DARK_IMAGE", fontsize=12, color=(0, 0, 0))
+
+    res_img_bg = pdf_visible_text(_build_pdf(build_text_over_image))
+    assert "Safe clean header" in res_img_bg.text
+    assert "DARK_ON_DARK_IMAGE" not in res_img_bg.text
+    assert res_img_bg.unresolved_count > 0
+    assert "unknown_background" in res_img_bg.flags
+
+    # 3. Dark text over a dark non-rectangular background shape is dropped as unresolved
+    def build_text_over_circle(_doc, page):
+        page.insert_text((72, 72), "Safe clean header", fontsize=12, color=(0, 0, 0))
+        page.draw_circle((140, 195), 85, color=(0, 0, 0), fill=(0, 0, 0))
+        page.insert_text((72, 200), "DARK_ON_DARK_CIRCLE", fontsize=12, color=(0, 0, 0))
+
+    res_circle_bg = pdf_visible_text(_build_pdf(build_text_over_circle))
+    assert "Safe clean header" in res_circle_bg.text
+    assert "DARK_ON_DARK_CIRCLE" not in res_circle_bg.text
+    assert res_circle_bg.unresolved_count > 0
+    assert "unknown_background" in res_circle_bg.flags
+
+    # 4. Text covered by a later raster image is dropped as unresolved (conservative fail-closed)
+    def build_text_covered_by_later_image(_doc, page):
+        page.insert_text((72, 72), "Safe clean header", fontsize=12, color=(0, 0, 0))
+        page.insert_text((72, 210), "COVERED_BY_LATER_IMAGE", fontsize=12, color=(0, 0, 0))
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 220, 60), False)
+        pix.clear_with(255)
+        page.insert_image(pymupdf.Rect(60, 175, 280, 235), pixmap=pix)
+
+    res_img_cover = pdf_visible_text(_build_pdf(build_text_covered_by_later_image))
+    assert "Safe clean header" in res_img_cover.text
+    assert "COVERED_BY_LATER_IMAGE" not in res_img_cover.text
+    assert res_img_cover.unresolved_count > 0
+    assert "unknown_background" in res_img_cover.flags
+
+    # 5. Text covered by a semi-transparent white veil (93% opacity) drops below contrast threshold
+    def build_semi_transparent_veil(_doc, page):
+        page.insert_text((72, 72), "Safe clean header", fontsize=12, color=(0, 0, 0))
+        page.insert_text((72, 200), "HIDDEN_BY_VEIL", fontsize=12, color=(0, 0, 0))
+        page.draw_rect(pymupdf.Rect(50, 180, 450, 230), color=None, fill=(1, 1, 1), fill_opacity=0.93)
+
+    res_veil = pdf_visible_text(_build_pdf(build_semi_transparent_veil))
+    assert "Safe clean header" in res_veil.text
+    assert "HIDDEN_BY_VEIL" not in res_veil.text
+    assert res_veil.hidden_count > 0
+    assert "covered_by_shape" in res_veil.flags
+
+    # 6. Direct filter_pdf rejects str/Path (no disk reads) and enforces MAX_PAGES=30
+    with pytest.raises(TypeError):
+        filter_pdf("path/to/file.pdf")  # type: ignore[arg-type]
+    with pytest.raises(PdfTooManyPages):
+        filter_pdf(_build_multipage_pdf(31, lambda i: f"Page {i}"))

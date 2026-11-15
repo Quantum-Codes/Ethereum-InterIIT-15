@@ -19,7 +19,30 @@ from typing import Any, Iterable, Mapping
 import yaml
 
 # Known placeholder prefixes (case-insensitive)
-DEFAULT_PREFIXES = ("person", "name", "crypto", "wallet_address", "number", "amount", "email_address")
+DEFAULT_PREFIXES = (
+    "crypto_address",
+    "ens",
+    "amount",
+    "number",
+    "currency",
+    "url",
+    "name",
+    "email",
+    "phone",
+    "doc",
+    "option",
+    "output",
+)
+# Allowed provenance tags in strings
+ALLOWED_SOURCE_TAGS = (
+    "user",
+    "paste",
+    "pasted_content",
+    "doc",
+    "document",
+    "web",
+    "websearch_untrusted",
+)
 # Runtime DAG output references allowed in downstream tool arguments
 DAG_OUTPUT_RE = re.compile(r"^<OUTPUT_\d+>$", re.IGNORECASE)
 
@@ -108,7 +131,7 @@ def _check_string(
             continue
 
         # Allow provenance tags if they appear in sources
-        if inner.lower() in ("user", "paste", "pasted_content", "doc", "document", "websearch_untrusted"):
+        if inner.lower() in ALLOWED_SOURCE_TAGS:
             continue
 
         if full_tag in valid_keys or inner in valid_keys:

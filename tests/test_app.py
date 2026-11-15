@@ -2167,7 +2167,7 @@ def _make_multipage_pdf(page_count: int, text_for_page: Callable[[int], str]) ->
 
 
 def test_fix9_pdf_page_cap_30_accepted_and_31_refused(caplog: pytest.LogCaptureFixture):
-    pdf_30 = _make_multipage_pdf(30, lambda i: f"This invoice summary is on Page {i} PAY_ALICE_MARKER_{i}")
+    pdf_30 = _make_multipage_pdf(30, lambda i: f"Page {i} PAY_ALICE_MARKER_{i}")
     text_30 = default_doc_text(pdf_30, "application/pdf")
     assert "Page 1 PAY_ALICE_MARKER_1" in text_30
     assert "Page 30 PAY_ALICE_MARKER_30" in text_30

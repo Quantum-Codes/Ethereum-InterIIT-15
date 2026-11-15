@@ -1,0 +1,11 @@
+Fixed both failures from [FIX17_failures_1.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/FIX17_failures_1.txt) in [test_allowance_tools.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_allowance_tools.py):
+
+1. **`test_fix5a_expiry_time_display_yes_returns_marker`** ([test_allowance_tools.py#L748](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_allowance_tools.py#L748))
+   - **Cause**: The test asserted `"<:days_until:281474975010655>"` (which subtracted `1_700_000` instead of `ctx()`'s `now_ts = 1_700_000_000`). Per [get_permit2_expiry_time.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/get_permit2_expiry_time.py#L82-L88) and [FIX17_never_expiring_allowance.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX17_never_expiring_allowance.md), `left = (2**48 - 1) - 1_700_000_000 = 281473276710655`.
+   - **Change**: Updated the expected marker string on line 748 to `"<:days_until:281473276710655>"`.
+
+2. **`test_fix17_never_expiring_allowance_and_range`** ([test_allowance_tools.py#L774](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_allowance_tools.py#L774))
+   - **Cause**: `ctx(..., now_ts=-(10**15))` passed `now_ts` directly as a `ToolContext` keyword argument instead of inside `config` (raising `TypeError: ToolContext.__init__() got an unexpected keyword argument 'now_ts'`).
+   - **Change**: Changed the call on line 774 to `ctx(_permit2_rpc(expiration=max_exp), config={"now_ts": -(10**15)})`.
+
+Tests were not re-executed because shell commands are disabled in this run.

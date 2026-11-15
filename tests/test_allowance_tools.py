@@ -743,12 +743,36 @@ def test_fix5a_expiry_time_display_yes_returns_marker():
     r_no = tool.run({**base, "display": "no"}, ctx(_permit2_rpc(expiration=1_700_000_000 - 45)))
     assert r_no.value == -45
 
-    # The marker cannot hold more than 12 digits: fail closed, never clamp
-    with pytest.raises(ModuleError) as e_big:
-        tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=2**48 - 1)))
-    assert e_big.value.module == "tool.get_permit2_expiry_time" and e_big.value.code == "expiry_out_of_range"
+    # Never-expiring uint48 (MAX_UINT48) fits inside the 15-digit marker
+    big_yes = tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=2**48 - 1)))
+    assert big_yes.value == "<:days_until:281473276710655>"
+    assert big_yes.meta["seconds_left"] == 2**48 - 1 - 1_700_000_000 and big_yes.meta["expired"] is False
     big_no = tool.run({**base, "display": "no"}, ctx(_permit2_rpc(expiration=2**48 - 1)))
     assert big_no.value == 2**48 - 1 - 1_700_000_000
+
+
+def test_fix17_never_expiring_allowance_and_range():
+    tool = TOOLS.get("get_permit2_expiry_time")
+    base = {"token": "USDC", "owner": "me", "spender": "uniswap"}
+
+    # MAX_UINT48 (15-digit seconds_left) works with display='yes'
+    max_exp = 2**48 - 1
+    r_max = tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=max_exp)))
+    assert r_max.value == f"<:days_until:{max_exp - 1_700_000_000}>"
+    assert len(str(max_exp - 1_700_000_000)) == 15
+    assert r_max.meta["expiration"] == max_exp
+    assert r_max.meta["expired"] is False
+
+    # Normal 30-day expiry still works
+    thirty_days = 30 * 86_400
+    r_30d = tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=1_700_000_000 + thirty_days)))
+    assert r_30d.value == f"<:days_until:{thirty_days}>"
+    assert r_30d.meta["seconds_left"] == thirty_days and r_30d.meta["expired"] is False
+
+    # Extreme now_ts pushing left beyond 15 digits still fails closed with expiry_out_of_range
+    with pytest.raises(ModuleError) as e_over:
+        tool.run({**base, "display": "yes"}, ctx(_permit2_rpc(expiration=max_exp), config={"now_ts": -(10**15)}))
+    assert e_over.value.module == "tool.get_permit2_expiry_time" and e_over.value.code == "expiry_out_of_range"
 
 
 @pytest.mark.parametrize("bad", ["", "YES", "No", "true", "maybe", " no", None, True, 1])

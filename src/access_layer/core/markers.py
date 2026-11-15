@@ -7,14 +7,14 @@ Purpose:
 
 Inputs / Outputs:
     - MARKER_KINDS: ("days_until", "date_from_now")
-    - MARKER_RE: `^<:(days_until|date_from_now):(-?[0-9]{1,12})>$`
+    - MARKER_RE: `^<:(days_until|date_from_now):(-?[0-9]{1,15})>$`
     - build_marker(kind: str, left: int) -> str
     - parse_marker(text: object) -> tuple[str, int] | None
     LEFT is a signed whole number of seconds (expiration minus now), in plain decimal digits.
 
 Failure codes:
     - ModuleError("core.markers", "bad_marker_kind" | "bad_marker_value", ...): unknown kind, or LEFT is
-      not an int (bool included) or has more than 12 digits.
+      not an int (bool included) or has more than 15 digits.
 """
 from __future__ import annotations
 import re
@@ -24,7 +24,7 @@ from .errors import ModuleError
 
 MODULE = "core.markers"
 MARKER_KINDS = ("days_until", "date_from_now")
-MARKER_RE = re.compile(r"^<:(days_until|date_from_now):(-?[0-9]{1,12})>$")
+MARKER_RE = re.compile(r"^<:(days_until|date_from_now):(-?[0-9]{1,15})>$")
 
 
 def build_marker(kind: str, left: int) -> str:
@@ -35,7 +35,7 @@ def build_marker(kind: str, left: int) -> str:
         raise ModuleError(MODULE, "bad_marker_value", "marker value must be an integer", {"kind": kind})
     text = f"<:{kind}:{left}>"
     if not MARKER_RE.fullmatch(text):
-        raise ModuleError(MODULE, "bad_marker_value", "marker value has more than 12 digits", {"kind": kind})
+        raise ModuleError(MODULE, "bad_marker_value", "marker value has more than 15 digits", {"kind": kind})
     return text
 
 

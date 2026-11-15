@@ -64,7 +64,7 @@ PROSE_STOPWORDS_AND_TICKERS = {
 # BIP-39 words that are heavily overrepresented in normal Web3 assistant commands.
 # If an UN-CHECKSUMMED window has >= 3 of these, it is a user command, not a seed.
 WEB3_COMMAND_BIP39_WORDS = {
-    "account", "address", "Always", "always", "amount", "any", "approve",
+    "account", "address", "always", "amount", "any", "approve",
     "balance", "before", "between", "can", "change", "check", "confirm",
     "contract", "convert", "enough", "explain", "fee", "gas", "give", "half",
     "have", "help", "how", "into", "limit", "link", "list", "make", "max",
@@ -107,6 +107,8 @@ def _load_wordlists() -> dict[str, tuple[str, ...]]:
         words = tuple(_norm(w) for w in f.read_text(encoding="utf-8").split())
         if len(words) == 2048 and len(set(words)) == 2048:
             out[lang] = words
+        elif lang == "english":
+            raise RuntimeError(f"invalid English BIP-39 wordlist {f}: expected 2048 unique words")
     return out
 
 

@@ -36,7 +36,6 @@ import json
 import sys
 import unicodedata
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Optional, Union
 
 try:
@@ -46,7 +45,7 @@ except ImportError:                      # older installs
 
 from dataclasses import replace
 
-# Only names that already exist in hidden_text_filter.py (that file is NOT modified).
+# Only names that already exist in hidden_text_filter.py.
 from .hidden_text_filter import (
     _ETH_ADDR_RE, MAX_VISIBLE_CHARS, MIN_CONTRAST, FilteredPage, HiddenFinding, WebExtraction,
     _HOMOGLYPH_RE, _blend, _contrast, _decode_tag_smuggling, _normalise_ws,
@@ -56,13 +55,22 @@ from .hidden_text_filter import (
 TINY_PT = 2.0            # effective font size at or below this is unreadable
 FULL_COVER = 0.90        # later opaque fill covering >= 90 % of the text box -> hidden
 PARTIAL_COVER = 0.30     # 30-90 % -> unresolved
-MAX_PAGES = 200
+MAX_PAGES = 30
 MAX_BYTES = 50 * 1024 * 1024
 _SEVERITY_FOR = {"hidden": "suspicious", "unresolved": "unresolved", "info": "info"}
 
 
 class PdfRejected(ValueError):
     """Encrypted, oversized or unreadable PDF -> fail closed."""
+
+
+class PdfTooManyPages(PdfRejected):
+    """Raised when a PDF exceeds max_pages (refused, never truncated)."""
+
+    def __init__(self, pages: int, max_pages: int = MAX_PAGES) -> None:
+        self.pages = pages
+        self.max_pages = max_pages
+        super().__init__("pdf_too_many_pages")
 
 
 # --------------------------------------------------------------------------- #
@@ -96,7 +104,7 @@ def _is_axis_aligned_rect(d: dict) -> bool:
     items = d.get("items") or []
     if len(items) == 1 and items[0][0] in ("re", "qu"):
         return True
-    if 3 <= len(items) <= 5 and all(i[0] == "l" for i in items):
+    if len(items) == 4 and all(i[0] == "l" for i in items):
         return all(abs(i[1].x - i[2].x) < 0.01 or abs(i[1].y - i[2].y) < 0.01 for i in items)
     return False
 
@@ -179,12 +187,21 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
 
     area = _area(box) or 1e-9
     partial = False
-    for f in fills:                                   # painted AFTER the text
-        if f.seqno > sp.seqno and f.is_rect and f.alpha >= 0.95:
-            r = _inter(box, f.rect) / area
+    non_rect_cover = False
+    top_veils: list[tuple[_Fill, float]] = []
+    for f in sorted((f for f in fills if f.seqno > sp.seqno and f.alpha >= 0.05),
+                    key=lambda f: f.seqno):                 # painted AFTER the text
+        r = _inter(box, f.rect) / area
+        if not f.is_rect:
+            if _contains(f.rect, (cx, cy)) or r >= PARTIAL_COVER:
+                non_rect_cover = True
+            continue
+        if f.alpha >= 0.95:
             if r >= FULL_COVER:
                 return "hidden", "covered_by_shape"
             partial = partial or r >= PARTIAL_COVER
+        elif r >= PARTIAL_COVER:
+            top_veils.append((f, r))
 
     bg = (255, 255, 255, 1.0)                         # painted BEFORE the text
     bg_unknown = any(_contains(im, (cx, cy)) for im in images)
@@ -200,6 +217,22 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
     fg = _blend(fg, bg) if sp.alpha < 1 else fg
     if _contrast(fg, bg) < MIN_CONTRAST:
         return ("unresolved", "low_contrast_unknown_background") if bg_unknown else ("hidden", "low_contrast_text")
+    if top_veils:
+        fg_veil, bg_veil = fg, bg
+        max_r = 0.0
+        for veil, r in top_veils:
+            overlay = (*veil.color, veil.alpha)
+            fg_veil = _blend(overlay, fg_veil)
+            bg_veil = _blend(overlay, bg_veil)
+            max_r = max(max_r, r)
+        if _contrast(fg_veil, bg_veil) < MIN_CONTRAST:
+            if bg_unknown:
+                return "unresolved", "low_contrast_unknown_background"
+            return ("hidden", "covered_by_shape") if max_r >= FULL_COVER else ("unresolved", "partially_covered_by_shape")
+    if bg_unknown:
+        return "unresolved", "unknown_background"
+    if non_rect_cover:
+        return "unresolved", "covered_by_non_rect_shape"
     if partial:
         return "unresolved", "partially_covered_by_shape"
     return "visible", None
@@ -237,23 +270,17 @@ def _assemble_page(spans: list[_Span]) -> str:
 # --------------------------------------------------------------------------- #
 # public API
 # --------------------------------------------------------------------------- #
-def filter_pdf(source: Union[bytes, bytearray, str, Path], *, trust_ocr_layer: bool = False,
+def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False,
                max_pages: int = MAX_PAGES) -> FilteredPage:
-    if isinstance(source, (bytes, bytearray)):
-        if len(source) > MAX_BYTES:
-            raise PdfRejected("pdf_too_large")
-        data = bytes(source)
-    else:
-        path = Path(source)
-        if path.stat().st_size > MAX_BYTES:
-            raise PdfRejected("pdf_too_large")
-        data = path.read_bytes()
+    if not isinstance(source, (bytes, bytearray)):
+        raise TypeError("PDF payload must be bytes")
+    if len(source) > MAX_BYTES:
+        raise PdfRejected("pdf_too_large")
+    data = bytes(source)
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except Exception as exc:                          # corrupt / not a PDF
         raise PdfRejected(f"unreadable_pdf:{type(exc).__name__}") from exc
-    if doc.needs_pass or doc.is_encrypted:
-        raise PdfRejected("encrypted_pdf")
 
     findings: list[HiddenFinding] = []
     hidden_chunks: list[str] = []
@@ -269,73 +296,77 @@ def filter_pdf(source: Union[bytes, bytearray, str, Path], *, trust_ocr_layer: b
             sha256=hashlib.sha256(text.encode("utf-8", "ignore")).hexdigest(),
             preview=text[:80].replace("\n", " "), severity=_SEVERITY_FOR[bucket]))
 
-    # --- document level -------------------------------------------------------
-    for key, val in (doc.metadata or {}).items():
-        if key in ("title", "author", "subject", "keywords", "creator", "producer") and val:
-            record(f"{key}: {val}", "pdf_metadata", "document", "info")   # audit only, not "suspicious"
-    try:
-        off = [v["name"] for v in doc.get_ocgs().values() if not v.get("on", True)]
-    except Exception:
-        off = []
-    if off:
-        findings.append(HiddenFinding("hidden_layers_present", "document", len(off), "",
-                                      ",".join(off)[:80], "suspicious"))
-    try:
-        if doc.embfile_count():
-            record("; ".join(doc.embfile_names()), "embedded_file", "document", "unresolved")
-    except Exception:
-        pass
-
-    # --- pages ----------------------------------------------------------------
     page_texts: list[str] = []
-    for pno, page in enumerate(doc):
-        where = f"page{pno + 1}"
-        if pno >= max_pages:
-            findings.append(HiddenFinding("page_limit_exceeded", where, 1, "",
-                                          f"{doc.page_count - max_pages} pages skipped", "unresolved"))
-            break
-        spans = _page_spans(page)
-        fills = _page_fills(page)
-        page_rect = (page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)
+    try:
+        if doc.needs_pass or doc.is_encrypted:
+            raise PdfRejected("encrypted_pdf")
+        if doc.page_count > max_pages:
+            raise PdfTooManyPages(doc.page_count, max_pages)
+
+        # --- document level -------------------------------------------------------
+        for key, val in (doc.metadata or {}).items():
+            if key in ("title", "author", "subject", "keywords", "creator", "producer") and val:
+                record(f"{key}: {val}", "pdf_metadata", "document", "info")   # audit only, not "suspicious"
         try:
-            images = [tuple(i["bbox"]) for i in page.get_image_info()]
+            off = [v["name"] for v in doc.get_ocgs().values() if not v.get("on", True)]
         except Exception:
-            images = []
+            off = []
+        if off:
+            findings.append(HiddenFinding("hidden_layers_present", "document", len(off), "",
+                                          ",".join(off)[:80], "suspicious"))
+        try:
+            if doc.embfile_count():
+                record("; ".join(doc.embfile_names()), "embedded_file", "document", "unresolved")
+        except Exception:
+            pass
 
-        visible: list[_Span] = []
-        for sp in spans:
-            span_wide = _classify_span(sp, trust_ocr_layer)
-            if span_wide:
-                record(sp.text, span_wide[1], where, span_wide[0])
-                continue
-            local_fills = [f for f in fills if _inter(sp.bbox, f.rect) > 0]
-            local_images = [im for im in images if _inter(sp.bbox, im) > 0]
-            keep: list = []
-            run: list[str] = []
-            run_key: Optional[tuple[str, str]] = None
-            for ch in sp.chars:
-                key = _classify_char(tuple(ch[1:5]), sp, page_rect, local_fills, local_images)
-                if key[0] == "visible":
-                    keep.append(ch)
-                if run_key is not None and key != run_key:
-                    if run_key[0] != "visible":
-                        record("".join(run), run_key[1] or run_key[0], where, run_key[0])
-                    run = []
-                run_key = key
-                run.append(ch[0])
-            if run_key is not None and run_key[0] != "visible":
-                record("".join(run), run_key[1] or run_key[0], where, run_key[0])
-            if keep:
-                visible.append(_Span(sp.seqno, sp.bbox, sp.color, sp.alpha, sp.size, sp.kind, keep))
-        page_texts.append(_assemble_page(visible))
+        # --- pages ----------------------------------------------------------------
+        for pno, page in enumerate(doc):
+            where = f"page{pno + 1}"
+            spans = _page_spans(page)
+            fills = _page_fills(page)
+            page_rect = (page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)
+            try:
+                images = [tuple(i["bbox"]) for i in page.get_image_info()]
+            except Exception:
+                images = []
 
-        if not spans and images:
-            findings.append(HiddenFinding("image_only_page", where, len(images), "",
-                                          f"{len(images)} image(s), no text layer", "unresolved"))
-        for annot in (page.annots() or []):
-            record(str(annot.info.get("content", "")), "annotation_text", where, "unresolved")
-        for w in (page.widgets() or []):
-            record(str(w.field_value or ""), "form_field_value", where, "unresolved")
+            visible: list[_Span] = []
+            for sp in spans:
+                span_wide = _classify_span(sp, trust_ocr_layer)
+                if span_wide:
+                    record(sp.text, span_wide[1], where, span_wide[0])
+                    continue
+                local_fills = [f for f in fills if _inter(sp.bbox, f.rect) > 0]
+                local_images = [im for im in images if _inter(sp.bbox, im) > 0]
+                keep: list = []
+                run: list[str] = []
+                run_key: Optional[tuple[str, str]] = None
+                for ch in sp.chars:
+                    key = _classify_char(tuple(ch[1:5]), sp, page_rect, local_fills, local_images)
+                    if key[0] == "visible":
+                        keep.append(ch)
+                    if run_key is not None and key != run_key:
+                        if run_key[0] != "visible":
+                            record("".join(run), run_key[1] or run_key[0], where, run_key[0])
+                        run = []
+                    run_key = key
+                    run.append(ch[0])
+                if run_key is not None and run_key[0] != "visible":
+                    record("".join(run), run_key[1] or run_key[0], where, run_key[0])
+                if keep:
+                    visible.append(_Span(sp.seqno, sp.bbox, sp.color, sp.alpha, sp.size, sp.kind, keep))
+            page_texts.append(_assemble_page(visible))
+
+            if not spans and images:
+                findings.append(HiddenFinding("image_only_page", where, len(images), "",
+                                              f"{len(images)} image(s), no text layer", "unresolved"))
+            for annot in (page.annots() or []):
+                record(str(annot.info.get("content", "")), "annotation_text", where, "unresolved")
+            for w in (page.widgets() or []):
+                record(str(w.field_value or ""), "form_field_value", where, "unresolved")
+    finally:
+        doc.close()
 
     # --- same text hygiene as the HTML filter ---------------------------------------
     raw = unicodedata.normalize("NFKC", "\n\n".join(t for t in page_texts if t))
@@ -384,7 +415,8 @@ def extract_from_pdf(source, *, max_chars: int = MAX_VISIBLE_CHARS, **kw) -> Web
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit("usage: python pdf_visibility_filter.py file.pdf")
-    r = extract_from_pdf(sys.argv[1])
+    from pathlib import Path
+    r = extract_from_pdf(Path(sys.argv[1]).read_bytes())
     print(json.dumps({
         "safe_dto": r.to_safe_dto(),
         "audit": {

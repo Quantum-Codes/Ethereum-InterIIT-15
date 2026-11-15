@@ -37,19 +37,6 @@ from . import placeholder_validator, prompt_injection, secret_scanner
 
 MOD = "screening"
 
-PROJECT_PLACEHOLDER_PREFIXES: tuple[str, ...] = (
-    "crypto_address",
-    "ens",
-    "amount",
-    "number",
-    "currency",
-    "url",
-    "name",
-    "doc",
-    "option",
-    "output",
-)
-
 _SECRET_PLACEHOLDER = "[REDACTED:{kind}]"
 _REQUEST_SOURCES = frozenset({"user", "paste", "pasted_content"})
 _UNTRUSTED_SOURCES = frozenset({"doc", "document", "web", "websearch_untrusted"})
@@ -69,7 +56,6 @@ _SUSPICIOUS_FLAG_PREFIXES = (
 )
 
 _WORD_TOKENS_RE = re.compile(r"[A-Za-z]+")
-_BASE_ENGLISH_VOCAB: Optional[frozenset[str]] = None
 _EXTRA_VOCAB_WORDS: set[str] = set()
 _VOCAB_INITIALIZED: bool = False
 
@@ -161,17 +147,23 @@ def screen_secrets(text: str, *, source: str) -> SecretScreenResult:
 
 
 def configure_vocab(extra_words: Iterable[str] = ()) -> None:
-    """Populate ``prompt_injection`` vocab with token symbols, spenders, and extra words."""
-    global _BASE_ENGLISH_VOCAB, _VOCAB_INITIALIZED
-    if _BASE_ENGLISH_VOCAB is None:
-        try:
-            _BASE_ENGLISH_VOCAB = prompt_injection.get_vocab()
-        except RuntimeError:
-            # Language vocab backend (wordfreq / ENGLISH_WORDLIST) is unavailable;
-            # leave prompt_injection to report language_detector_unavailable when require_english=True.
-            return
-
+    """Extend ``prompt_injection`` vocab with token symbols, spenders, and extra words."""
+    global _VOCAB_INITIALIZED
     added = False
+    if not _VOCAB_INITIALIZED:
+        for tok in default_token_list().all():
+            for w in (tok.symbol, *_WORD_TOKENS_RE.findall(tok.symbol)):
+                w_low = w.lower()
+                if w_low and w_low not in _EXTRA_VOCAB_WORDS:
+                    _EXTRA_VOCAB_WORDS.add(w_low)
+                    added = True
+        for spender_name in DEFAULT_SPENDERS:
+            for w in (spender_name, *_WORD_TOKENS_RE.findall(spender_name)):
+                w_low = w.lower()
+                if w_low and w_low not in _EXTRA_VOCAB_WORDS:
+                    _EXTRA_VOCAB_WORDS.add(w_low)
+                    added = True
+
     for raw in extra_words:
         if not isinstance(raw, str):
             continue
@@ -188,16 +180,12 @@ def configure_vocab(extra_words: Iterable[str] = ()) -> None:
     if _VOCAB_INITIALIZED and not added:
         return
 
-    tokens: set[str] = set(_BASE_ENGLISH_VOCAB) | _EXTRA_VOCAB_WORDS
-    for tok in default_token_list().all():
-        tokens.add(tok.symbol.lower())
-        tokens.update(w.lower() for w in _WORD_TOKENS_RE.findall(tok.symbol))
-
-    for spender_name in DEFAULT_SPENDERS:
-        tokens.add(spender_name.lower())
-        tokens.update(w.lower() for w in _WORD_TOKENS_RE.findall(spender_name))
-
-    prompt_injection.set_vocab(tokens)
+    try:
+        prompt_injection.set_vocab(_EXTRA_VOCAB_WORDS)
+    except RuntimeError:
+        # Language vocab backend (wordfreq / ENGLISH_WORDLIST) is unavailable;
+        # leave prompt_injection to fail closed with language_detector_unavailable when scanned.
+        return
     _VOCAB_INITIALIZED = True
 
 
@@ -225,9 +213,8 @@ def screen_injection(
 ) -> InjectionScreenResult:
     """Screen one text segment with ``prompt_injection.scan_segment``."""
     if require_english is None:
-        # Apply English language & vocabulary checks only to untrusted docs/web pages
-        # so short or placeholder-heavy typed/pasted prompts are not falsely blocked.
-        require_english = source in _UNTRUSTED_SOURCES
+        # Redesigned language & vocabulary checks run safely on typed, pasted, and untrusted text.
+        require_english = True
 
     active_classifier = _NOOP_CLASSIFIER if classifier is None else classifier
     res = prompt_injection.scan_segment(
@@ -310,7 +297,6 @@ def validate_dag_placeholders(
     res = placeholder_validator.validate_placeholders(
         yaml_doc,
         valid_keys,
-        extra_prefixes=PROJECT_PLACEHOLDER_PREFIXES,
         allow_dag_outputs=allow_dag_outputs,
     )
     return PlaceholderCheckResult(
@@ -323,7 +309,6 @@ def validate_dag_placeholders(
 
 __all__ = [
     "InjectionScreenResult",
-    "PROJECT_PLACEHOLDER_PREFIXES",
     "PlaceholderCheckResult",
     "SecretFindingSummary",
     "SecretScreenResult",

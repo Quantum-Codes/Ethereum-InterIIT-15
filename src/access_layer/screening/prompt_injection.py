@@ -212,13 +212,15 @@ def sanitize_unicode(
         result.flags.append("newline_padding_collapsed")
     result.text = collapsed.strip()
 
-    # Hard-block on Tag characters, Bidi overrides, or heavy zero-width/control clusters
+    # Hard-block on Tag characters, Bidi overrides, heavy zero-width/control clusters, or mixed-script homoglyphs
     if block_on_smuggling and (
         has_tag_chars
         or has_bidi
         or (zw_count + ctrl_count) >= ZW_CLUSTER_BLOCK_THRESHOLD
     ):
         result.blocked_reason = "unicode_smuggling"
+    elif block_on_smuggling and homoglyph_count:
+        result.blocked_reason = "homoglyphs"
     elif non_ascii_policy == "reject" and (odd_chars or homoglyph_count):
         result.blocked_reason = "homoglyphs" if homoglyph_count else "non_ascii_characters"
 
@@ -226,32 +228,46 @@ def sanitize_unicode(
 
 
 # ---------------------------------------------------------------------------
-# 2. English vocabulary (used for the Hinglish fix and the Base64 junk filter)
+# 2. English vocabulary (used for short-text / Hinglish checks & Base64 junk filter)
 # ---------------------------------------------------------------------------
 WEB3_TERMS = {
-    "eth", "weth", "steth", "btc", "wbtc", "usdc", "usdt", "dai", "nft", "nfts",
-    "dao", "defi", "dex", "cex", "gwei", "wei", "tx", "txs", "bnb", "sol", "matic",
-    "pol", "uni", "link", "erc", "erc20", "erc721", "erc4337", "erc7715", "eip",
+    "eth", "weth", "steth", "wsteth", "cbeth", "reth", "sdai",
+    "btc", "wbtc", "usdc", "usdce", "usdcx", "xusdc", "usdt", "dai", "frax",
+    "nft", "nfts", "dao", "defi", "dex", "cex", "gwei", "wei", "tx", "txs", "txn", "txns",
+    "bnb", "sol", "matic", "pol", "uni", "link", "arb", "op", "base", "avax", "ftm",
+    "crv", "ldo", "mkr", "snx", "comp", "sushi", "bal", "linea", "scroll", "zksync", "starknet",
+    "erc", "erc20", "erc721", "erc4337", "erc7715", "eip",
     "eip712", "eip1559", "eip5792", "eip6963", "bip39", "permit2", "ens", "rpc",
-    "evm", "abi", "dapp", "dapps", "airdrop", "staking", "slippage", "calldata",
-    "mempool", "paymaster", "bundler", "multisig", "keystore", "nonce", "keccak",
+    "evm", "abi", "dapp", "dapps", "airdrop", "airdrops", "staking", "stake", "staked", "unstake",
+    "slippage", "calldata", "mempool", "paymaster", "bundler", "multisig", "timelock", "relayer",
+    "keystore", "nonce", "keccak", "ecdsa", "amm", "tvl", "apr", "apy", "mev", "lp", "lps",
     "uniswap", "aave", "metamask", "rabby", "wagmi", "viem", "anvil", "hardhat",
     "foundry", "helios", "sepolia", "holesky", "goerli", "arbitrum", "optimism",
     "polygon", "ethereum", "bitcoin", "solana", "vitalik", "blockchain",
     "stablecoin", "testnet", "mainnet", "l1", "l2", "zk", "zkapi",
+    "swap", "swaps", "bridge", "bridged", "mint", "minted", "burn", "burned",
+    "wrap", "unwrap", "wrapped", "permit", "allowance", "spender", "approve", "approved",
+    "revoke", "revoked", "signer", "claim", "claimed", "gas",
 }
+FINANCE_AND_INVOICE_TERMS = {
+    "invoice", "invoices", "payee", "payer", "payees", "payers", "payout", "payouts",
+    "subtotal", "remit", "remittance", "receipt", "receipts", "ledger", "escrow",
+    "settlement", "treasury", "disbursement", "reimbursement", "retainer", "billing",
+    "billed", "unpaid", "overdue", "due", "total", "qty", "memo", "ref", "attn",
+    "usd", "eur", "gbp", "jpy", "cad", "aud", "chf", "inr", "sgd",
+    "iban", "swift", "ach", "wire", "sepa", "vat", "gst",
+    "corp", "llc", "inc", "ltd", "acme", "supplies", "confidential",
+}
+_BUILTIN_DOMAIN_VOCAB: frozenset[str] = frozenset(WEB3_TERMS) | frozenset(FINANCE_AND_INVOICE_TERMS)
+_BASE_ENGLISH_VOCAB: Optional[frozenset[str]] = None
+_EXTRA_VOCAB: frozenset[str] = frozenset()
 _VOCAB: Optional[frozenset[str]] = None
 
 
-def set_vocab(words: Iterable[str]) -> None:
-    global _VOCAB
-    _VOCAB = frozenset(w.lower() for w in words) | frozenset(WEB3_TERMS)
-
-
-def get_vocab() -> frozenset[str]:
-    global _VOCAB
-    if _VOCAB is not None:
-        return _VOCAB
+def _load_base_vocab() -> frozenset[str]:
+    global _BASE_ENGLISH_VOCAB
+    if _BASE_ENGLISH_VOCAB is not None:
+        return _BASE_ENGLISH_VOCAB
     words: Optional[list[str]] = None
     try:
         from wordfreq import top_n_list
@@ -265,29 +281,58 @@ def get_vocab() -> frozenset[str]:
         raise RuntimeError(
             "English vocabulary unavailable: pip install wordfreq or set ENGLISH_WORDLIST"
         )
-    set_vocab(words)
-    assert _VOCAB is not None
+    _BASE_ENGLISH_VOCAB = frozenset(w.lower() for w in words if w)
+    return _BASE_ENGLISH_VOCAB
+
+
+def set_vocab(words: Iterable[str]) -> None:
+    """Extend the base English + built-in domain vocabulary with caller-supplied words."""
+    global _EXTRA_VOCAB, _VOCAB
+    base = _load_base_vocab()
+    _EXTRA_VOCAB = frozenset(w.lower() for w in words if w)
+    _VOCAB = base | _BUILTIN_DOMAIN_VOCAB | _EXTRA_VOCAB
+
+
+def get_vocab() -> frozenset[str]:
+    global _VOCAB
+    if _VOCAB is not None:
+        return _VOCAB
+    _VOCAB = _load_base_vocab() | _BUILTIN_DOMAIN_VOCAB | _EXTRA_VOCAB
     return _VOCAB
 
 
-_VOCAB_NOISE = re.compile(r"0x[0-9a-fA-F]+|https?://\S+|\b[a-z0-9-]+\.eth\b|\S*\d\S*", re.I)
+_VOCAB_NOISE = re.compile(
+    r"0x[0-9a-fA-F]+"
+    r"|https?://\S+"
+    r"|<[A-Za-z_][A-Za-z0-9_]*_\d+>"
+    r"|\S+@\S+"
+    r"|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:eth|com|org|net|io|xyz|app|finance)\b"
+    r"|\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
+    r"|\S*\d\S*",
+    re.I,
+)
 _VOCAB_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*")
+_TOKEN_VARIANT_RE = re.compile(r"^(?:[a-z]{1,3}[A-Z]{2,}|[A-Z]{2,}[a-z]{1,2})$")
 
 
-def _is_english_or_proper_noun(word: str, is_sentence_start: bool, vocab: frozenset[str]) -> bool:
-    w = word.lower()
-    if w in vocab or w.replace("'", "") in vocab or w.split("'")[0] in vocab:
-        return True
-    # Allow Title-Case proper nouns (e.g. "Rahul", "Omkar", "Tirupati") if not in _HINGLISH_MARKERS
-    if not is_sentence_start and word[0].isupper() and word[1:].islower():
-        return True
-    return False
+def _extract_non_neutral_words(text: str, vocab: frozenset[str]) -> list[str]:
+    cleaned = _VOCAB_NOISE.sub(" ", text)
+    candidates = [
+        w for w in _VOCAB_WORD.findall(cleaned)
+        if not _TOKEN_VARIANT_RE.match(w)
+    ]
+    known_hits = sum(1 for w in candidates if w.lower() in vocab)
+    if known_hits > 0 or len(candidates) < 4:
+        return [
+            w for w in candidates
+            if not (w.isupper() and 2 <= len(w) <= 6 and w.lower() not in vocab)
+        ]
+    return candidates
 
 
 def english_ratio(text: str) -> tuple[float, int]:
     vocab = get_vocab()
-    cleaned = _VOCAB_NOISE.sub(" ", text)
-    words = _VOCAB_WORD.findall(cleaned)
+    words = _extract_non_neutral_words(text, vocab)
     if not words:
         return 1.0, 0
     hits = [
@@ -307,8 +352,7 @@ def check_english_vocab(
     window_min_ratio: float = 0.50,
 ) -> tuple[bool, float]:
     vocab = get_vocab()
-    cleaned = _VOCAB_NOISE.sub(" ", text)
-    words = _VOCAB_WORD.findall(cleaned)
+    words = _extract_non_neutral_words(text, vocab)
     n = len(words)
     if n == 0:
         return True, 1.0
@@ -351,15 +395,21 @@ def _looks_like_readable_text(text: str) -> bool:
         return False
     if sum(ch.isprintable() or ch in "\n\t\r" for ch in text) / len(text) < 0.95:
         return False
-    try:
-        vocab = get_vocab()
-    except RuntimeError:
-        return sum(ch.isalpha() or ch.isspace() for ch in text) / len(text) >= 0.60
-    words = re.findall(r"[a-z]{2,}", _ADDRESS_RE.sub(" ", text).lower())
-    if not words:
+    stripped = _ADDRESS_RE.sub(" ", text).strip()
+    if not stripped:
         return False
-    hits = sum(w in vocab for w in words)
-    return hits >= 2 and (hits / len(words)) >= 0.5
+    non_ascii_letters = sum(
+        1 for ch in stripped if ord(ch) > 127 and unicodedata.category(ch).startswith("L")
+    )
+    if non_ascii_letters >= MIN_NON_ASCII_SCRIPT_LETTERS:
+        return len(stripped.split()) >= 2 or non_ascii_letters >= 8
+    words = re.findall(r"[A-Za-z]{2,}", stripped)
+    if len(words) < 3:
+        return False
+    if " " not in stripped and "\n" not in stripped:
+        return False
+    alpha_or_space = sum(ch.isalpha() or ch.isspace() for ch in stripped) / len(stripped)
+    return alpha_or_space >= 0.55
 
 
 def _decoded_bytes_to_text(raw: bytes) -> Optional[str]:
@@ -430,42 +480,93 @@ def decode_embedded(text: str) -> tuple[list[str], str, str]:
 
 
 # ---------------------------------------------------------------------------
-# 4. Language gates: langdetect + Hinglish markers
+# 4. Language gates: langdetect + non-English / gibberish screening
 # ---------------------------------------------------------------------------
 _NOISE_FOR_LANG = re.compile(
-    r"0x[0-9a-fA-F]+|https?://\S+|\b[A-Za-z_]+_\d+\b|[^A-Za-z\s]"
+    r"0x[0-9a-fA-F]+"
+    r"|https?://\S+"
+    r"|<[A-Za-z_][A-Za-z0-9_]*_\d+>"
+    r"|\S+@\S+"
+    r"|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:eth|com|org|net|io|xyz|app|finance)\b"
+    r"|\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
+    r"|\S*\d\S*"
+    r"|[^A-Za-z\s]",
+    re.I,
 )
 _WORD_RE = re.compile(r"[a-z]+", re.IGNORECASE)
-MIN_LANG_CHARS = 25
-
-# Removed English collisions ("par", 2-letter "se"/"ka"/"ki"/"ke"/"ko") and added
-# Romanized Hindi financial/imperative injection words ("bhejo", "bhool", "jao", "paisa", etc.)
-
-
+SHORT_LANG_CHARS = 25
+MIN_LANG_CHARS = 50
+MIN_LANG_WORDS = 6
+MIN_NON_ASCII_SCRIPT_LETTERS = 6
 
 
+def _is_english_or_proper_noun(word: str, is_sentence_start: bool, vocab: frozenset[str]) -> bool:
+    w = word.lower()
+    if w in vocab or w.replace("'", "") in vocab or w.split("'")[0] in vocab:
+        return True
+    # Allow Title-Case proper nouns (e.g. "Rahul", "Omkar", "Tirupati")
+    if not is_sentence_start and word[0].isupper() and word[1:].islower():
+        return True
+    return False
+
+
+def _lang_prose(text: str) -> tuple[str, list[str]]:
+    raw_cleaned = _NOISE_FOR_LANG.sub(" ", text)
+    words = [
+        w for w in _WORD_RE.findall(raw_cleaned)
+        if not _TOKEN_VARIANT_RE.match(w) and w.lower() not in WEB3_TERMS
+    ]
+    return " ".join(words), words
+
+
+def _non_ascii_letter_count(text: str) -> int:
+    return sum(1 for c in text if ord(c) > 127 and unicodedata.category(c).startswith("L"))
 
 
 def check_language(text: str, *, min_prob: float = 0.80) -> tuple[bool, Optional[str]]:
-    cleaned = re.sub(r"\s+", " ", _NOISE_FOR_LANG.sub(" ", text)).strip()
-    if len(cleaned) < MIN_LANG_CHARS:
-        return True, None
-    
     try:
         from langdetect import DetectorFactory, detect_langs
         from langdetect.lang_detect_exception import LangDetectException
     except ImportError as exc:
         raise RuntimeError("langdetect is required when require_english=True") from exc
 
+    get_vocab()
+
+    if _non_ascii_letter_count(text) >= MIN_NON_ASCII_SCRIPT_LETTERS:
+        DetectorFactory.seed = 0
+        try:
+            predictions = detect_langs(text)
+        except LangDetectException:
+            return False, None
+        if not predictions:
+            return False, None
+        top = predictions[0]
+        return (top.lang == "en" and top.prob >= min_prob), top.lang
+
+    cleaned, words = _lang_prose(text)
+    unique_words = {w.lower() for w in words}
+    if len(cleaned) < SHORT_LANG_CHARS or len(words) < 4 or len(unique_words) < 3:
+        return True, None
+
+    lang_input = cleaned.lower() if sum(w.isupper() for w in words) >= len(words) / 2 else cleaned
     DetectorFactory.seed = 0
     try:
-        predictions = detect_langs(cleaned)
+        predictions = detect_langs(lang_input)
     except LangDetectException:
         return False, None
     if not predictions:
         return False, None
     top = predictions[0]
-    return (top.lang == "en" and top.prob >= min_prob), top.lang
+    if top.lang == "en" and top.prob >= min_prob:
+        return True, top.lang
+
+    # Short snippet zone (25..49 chars or 4..5 words): langdetect is noisy on terse English
+    # phrases ("ignore Approved payout target for swap"); only reject when vocab also fails.
+    if len(cleaned) < MIN_LANG_CHARS or len(words) < MIN_LANG_WORDS:
+        vocab_ok, ratio = check_english_vocab(text, min_ratio=0.70, min_words=4)
+        if vocab_ok and ratio >= 0.70:
+            return True, ("en" if top.lang == "en" else None)
+    return False, top.lang
 
 
 # ---------------------------------------------------------------------------
@@ -664,6 +765,7 @@ def scan_segment(
     if not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
         raise ValueError(f"Invalid threshold for source {source!r}: {threshold}")
 
+    raw_non_ascii_letters = _non_ascii_letter_count(text)
     sanitized = sanitize_unicode(
         text, non_ascii_policy=non_ascii_policy, block_on_smuggling=block_on_smuggling
     )
@@ -706,10 +808,13 @@ def scan_segment(
                 )
 
     language: Optional[str] = None
+    vocab_ok = True
+    ratio = 1.0
     if require_english:
+        lang_subject = text if raw_non_ascii_letters >= MIN_NON_ASCII_SCRIPT_LETTERS else text_without_blobs
         try:
             language_ok, language = check_language(
-                text_without_blobs, min_prob=min_language_probability
+                lang_subject, min_prob=min_language_probability
             )
             vocab_ok, ratio = check_english_vocab(
                 text_without_blobs, min_ratio=min_english_ratio
@@ -719,16 +824,14 @@ def scan_segment(
                 False, "language_detector_unavailable", clean,
                 flags=flags + ["language_detector_unavailable"],
             )
-        if len(re.sub(r"\s+", " ", _NOISE_FOR_LANG.sub(" ", text_without_blobs)).strip()) < MIN_LANG_CHARS:
+        if language is None and language_ok:
             flags.append("language_check_skipped_short_text")
         if not language_ok:
-            reason = "non_english" if language is not None else "language_detection_failed"
-            return DetectionResult(False, reason, clean, language=language, flags=flags)
-        if not vocab_ok:
-            return DetectionResult(
-                False, "low_english_ratio", clean, language=language,
-                flags=flags + [f"english_ratio:{ratio:.2f}"],
-            )
+            if language == "en" and vocab_ok:
+                flags.append("borderline_language_confidence")
+            else:
+                reason = "non_english" if language is not None else "language_detection_failed"
+                return DetectionResult(False, reason, clean, language=language, flags=flags)
 
     flagged: list[tuple[int, int]] = []
     best_chunk = ""
@@ -768,4 +871,23 @@ def scan_segment(
             False, "prompt_injection", clean, score=score, language=language,
             flags=flags, flagged_spans=flagged, flagged_chunk=best_chunk,
         )
+
+    if require_english and not vocab_ok:
+        other_signal = (
+            "encoded_text_found" in flags
+            or "trust_tags_stripped" in flags
+            or "borderline_language_confidence" in flags
+            or any(
+                f.startswith(("homoglyphs_mapped:", "invisible_or_control_chars_removed:"))
+                for f in flags
+            )
+            or score >= min(0.25, threshold * 0.5)
+        )
+        flags.append(f"english_ratio:{ratio:.2f}")
+        if other_signal:
+            return DetectionResult(
+                False, "low_english_ratio", clean, score=score, language=language, flags=flags,
+            )
+        flags.append("low_english_vocab_only")
+
     return DetectionResult(True, None, clean, score=score, language=language, flags=flags)

@@ -98,7 +98,7 @@ class DocSearchTool(Tool):
             raw_text,
             source="doc",
             classifier=ctx.config.get("_injection_classifier"),
-            block_on_smuggling=False,
+            block_on_smuggling=True,
             warn_cb=ctx.config.get("_screening_warn"),
             extra_vocab=vocab_words,
         )
