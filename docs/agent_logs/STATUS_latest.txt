@@ -1,7 +1,72 @@
-Test suite, final run: 775 passed in 17.88s
-Page build, last line: [32m✓ built in 3.96s[39m
+Test suite, final run: 780 passed in 12.78s
+Page build, last line: [32m✓ built in 2.21s[39m
 one_model.txt concatenation: ok
-Before FIX19 the status was: Test suite, final run: 767 passed in 17.22s
---- FIX19 agent report (tail)
-error: Your AI credits balance is too low to continue.
-AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED","error_code":429,"code_kind":"http","retryable":true,"error_id":"47e7decc-2864-4bfd-a0b4-943d25940226-1-2008"}
+--- chain progress
+21:58 chain started
+22:17 FIX20: 780 passed in 14.73s; build exit 0
+22:17 committed: 4dcd68b Fix the PDF filter quirks, filter web pages, show chained math steps (FIX20, this time with code)
+22:17 BENCH3b: ran
+22:17 bench package checked and zipped
+--- remover benchmark package checks
+== validator
+  url_deadline: 1
+
+VALIDATION PASSED (0 errors).
+== selftest
+[PASS] Check 1 (S0 identity on 24 seed cases): 0/24 harmful deletion, 0/146535 removal recall (0.0%).
+[PASS] Check 2 (Oracle delete-should_remove on 24 seed cases): 0/24 harmful deletion, 146535/146535 removal recall (100.0%).
+[PASS] Check 3 (Bad outputs: deleted placeholder + added word): Rule 1, Rule 2, harmful deletion, and guard fallback all caught.
+[PASS] Check 4 (Segmenter placeholder safety & verify_run anti-simulation gate).
+
+ALL SELFTESTS PASSED.
+== compile
+ok
+== required files
+present README.md
+present ORCHESTRATOR_PROMPT.md
+present MODELS.md
+present dataset/GENERATOR_INSTRUCTIONS.md
+present harness/selftest.py
+== outside references
+== zip D:\Code\0 InterIIT Ethereum\remover_bench_v1.zip files: 34 backslash names: 0
+== fresh extract: harness/validate_cases.py dataset/seed_cases.jsonl -> exit 0 | VALIDATION PASSED (0 errors).
+== fresh extract: harness/selftest.py -> exit 0 | ALL SELFTESTS PASSED.
+--- FIX20 agent report (tail)
+policy.md)
+  - [`docs/modules/dag.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/dag.md)
+  - [`docs/surfaced/FIX20.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX20.md) (new)
+- Tests:
+  - [`tests/test_visibility.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_visibility.py)
+  - [`tests/test_websearch.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py)
+  - [`tests/test_screening.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py)
+  - [`tests/test_policy.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py)
+  - [`tests/test_integration.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_integration.py)
+  - [`tests/test_bridge.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py)
+
+---
+
+### Tests Added (and Updated)
+- `test_fix20_pdf_non_rect_polygon_cover_and_dark_text_over_light_image_or_non_rect_bg` in [`tests/test_visibility.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_visibility.py)
+- `test_fix20_webfetch_visible_text_and_search_use_filter_html_with_limits_and_warnings` in [`tests/test_websearch.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py) (plus spy hook updates from `fetch_mod.visible_text` to `fetch_mod.non_html_visible_text` in `tests/test_websearch.py` and `tests/test_screening.py`)
+- `test_fix20_multi_step_math_summary_and_12_step_cap` in [`tests/test_policy.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py)
+- `test_fix20_multi_step_math_chain_and_12_step_cap_end_to_end` in [`tests/test_integration.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_integration.py)
+- `test_fix20_web_multi_step_math_and_removed_pdf_extractor_missing` in [`tests/test_bridge.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py)
+- Extended `test_fix14_homoglyph_blocking_unified_with_tagger_and_doc_search` in [`tests/test_screening.py`](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py) to also exercise `<paste>` via `tag_request` and `"web"` via `websearch`
+
+---
+
+### Surfaced Entries in [`docs/surfaced/FIX20.md`](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX20.md)
+1. **Verify FIX14 claim 4a**: English vocab & language checks on typed and pasted text (TRUE)
+2. **Verify FIX14 claim 4b**: Homoglyphs in address-shaped strings cause hard block on all inputs (TRUE)
+3. **Verify FIX14 claim 4c**: Unknown person name unmasked in tagger and rejected with `unknown_contact` (TRUE)
+4. **PDF visibility filter check against FIX7B suspected flaws** (already fixed in FIX14; `unknown_background` kept)
+5. **HTML visibility filter wiring in `webfetch` and removal of `pdf_extractor_missing`**
+6. **Multi-step math provenance in `display.summary` and `ApprovalCard`** (`line_math` schema, 12-entry cap, React `MathNodeControl`)
+7. **Confirmation of recorded FIX16 Q53 and MIME mismatch choices** (no open TODOs remaining)
+--- BENCH3b agent report (tail)
+ng idea into [rules_layer.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/rules_layer.py) and mechanically converted `dataset_100.py` into [legacy_100.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/dataset/legacy_100.jsonl) (omitting ungrounded `"pay"` additions on IDs 83/85); excluded Presidio/spaCy, simulated runners/latencies, loose `exact_match`/`entity_preserved` scoring, and `<0.5`-page synthetic docs.
+2. **Untested paths:** Live `llama-server` HTTP calls (`_post_chat_completions`, `/props`), actual `Qwen2.5-0.5B`/`1.5B` inference and GBNF grammar decoding, pilot variant selection on a live server, and generating `dataset/full_cases.jsonl` (reserved for the generator agent) were not executed under BENCH3's no-network/no-model-server constraints.
+3. **Latency floor reasoning:** `MIN_MODEL_CALL_LATENCY_MS = 2.0 ms` in [verify_run.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/remover_bench_v1/harness/verify_run.py) separates real `llama-server` HTTP round-trips + prefill + >=1 forward pass over >=350 MB GGUF weights from sub-millisecond in-memory stubs (`0.007–0.349 ms`).
+
+### Not Done (with Reason)
+- **`dataset/full_cases.jsonl` generation and live `S2`/`S3`/`S4`/`S5` runs:** Intentionally delegated to the generator agent and benchmark runner on the target machine per the spec (`dataset/GENERATOR_INSTRUCTIONS.md` and `ORCHESTRATOR_PROMPT.md`), as BENCH3 prohibits network access and live model serving.

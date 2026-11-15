@@ -1,13 +1,23 @@
 == validator
-usage: validate_cases.py [-h] [--legacy] [--expect-requests EXPECT_REQUESTS]
-                         [--expect-docs EXPECT_DOCS]
-                         [--expect-tiers EXPECT_TIERS]
-                         [--expect-bands EXPECT_BANDS]
-                         dataset
-validate_cases.py: error: the following arguments are required: dataset
+  url_deadline: 1
+
+VALIDATION PASSED (0 errors).
 == selftest
-D:\Programs\uv\python\cpython-3.13-windows-x86_64-none\python.exe: can't open file 'D:\\Code\\0 InterIIT Ethereum\\code\\bench\\remover_bench_v1\\harness\\selftest.py': [Errno 2] No such file or directory
+[PASS] Check 1 (S0 identity on 24 seed cases): 0/24 harmful deletion, 0/146535 removal recall (0.0%).
+[PASS] Check 2 (Oracle delete-should_remove on 24 seed cases): 0/24 harmful deletion, 146535/146535 removal recall (100.0%).
+[PASS] Check 3 (Bad outputs: deleted placeholder + added word): Rule 1, Rule 2, harmful deletion, and guard fallback all caught.
+[PASS] Check 4 (Segmenter placeholder safety & verify_run anti-simulation gate).
+
+ALL SELFTESTS PASSED.
 == compile
 ok
+== required files
+present README.md
+present ORCHESTRATOR_PROMPT.md
+present MODELS.md
+present dataset/GENERATOR_INSTRUCTIONS.md
+present harness/selftest.py
 == outside references
-== zip D:\Code\0 InterIIT Ethereum\remover_bench_v1.zip files: 27 backslash names: 0
+== zip D:\Code\0 InterIIT Ethereum\remover_bench_v1.zip files: 34 backslash names: 0
+== fresh extract: harness/validate_cases.py dataset/seed_cases.jsonl -> exit 0 | VALIDATION PASSED (0 errors).
+== fresh extract: harness/selftest.py -> exit 0 | ALL SELFTESTS PASSED.
