@@ -469,6 +469,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
 
       if (msg.kind === "transaction") {
+        send({ type: "wallet_pending", id });
         const tx = isPlainRecord(msg.tx) ? msg.tx : {};
         const to = typeof tx.to === "string" ? (tx.to as `0x${string}`) : undefined;
         const valueRaw = typeof tx.value === "string" || typeof tx.value === "number" ? tx.value : undefined;
@@ -512,6 +513,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           },
         });
       } else if (msg.kind === "typed_data") {
+        send({ type: "wallet_pending", id });
         const td = isPlainRecord(msg.typed_data) ? msg.typed_data : {};
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const signature = await signTypedData(config, {

@@ -622,13 +622,15 @@ nodes:
         DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
     ]
+    quote_line = f"Manager sign-off status is {extract_reply} for invoice #104."
     rpc, state = _make_sim_env(usdc_raw=50_000_000)
     ctx = ToolContext(
         rpc=rpc,
         account=ACCOUNT,
         run_id=f"wp7-yn-{extract_reply}",
-        attachments={"<doc_1>": "Manager sign-off: yes/no"},
-        extract=lambda txt, qt, desc: extract_reply,
+        attachments={"<doc_1>": quote_line},
+        attachment_names={"<doc_1>": "document1.pdf"},
+        extract=lambda txt, qt, desc: f"answer: {extract_reply}\nquote: {quote_line}",
         policy=PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100"))}),
     )
     submitted: list[tuple[str, SignRequest]] = []
@@ -642,6 +644,10 @@ nodes:
     )
     assert rep.errors == [] and rep.cancelled is False
     assert rep.status == expected_status
+    if extract_reply == "yes":
+        lines = rep.summaries["n4"]["lines"]
+        assert 'This step runs because document1.pdf answered "yes" to: is invoice approved? [UNTRUSTED]' in lines
+        assert f'Quoted from the document: "{quote_line}" [UNTRUSTED]' in lines
 
 
 @pytest.mark.parametrize("allowance_raw,expected_node", [

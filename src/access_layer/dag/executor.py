@@ -88,6 +88,13 @@ def _classify_non_success_tx(step_id: str, receipt: Any, ctx: ToolContext) -> bo
     )
     if not tx_hash or ctx.rpc is None:
         if is_timeout:
+            if receipt.get("wallet_pending") is False:
+                raise ModuleError(
+                    MOD,
+                    "approval_timeout",
+                    "You did not approve or deny this request in time. Nothing was sent.",
+                    {"node_id": step_id, "receipt": receipt, **({"hash": tx_hash} if tx_hash else {})},
+                )
             raise ModuleError(
                 MOD,
                 "wallet_no_answer",
@@ -323,6 +330,97 @@ def _make_reset_pre_step(
     )
 
 
+def _format_calc_operand(val: Any) -> str:
+    if isinstance(val, Decimal):
+        s = format(val, "f")
+        if "." in s:
+            s = s.rstrip("0").rstrip(".")
+        return s or "0"
+    return str(val)
+
+
+def _merge_tuple_items(*seqs: Any) -> tuple[Any, ...]:
+    out: list[Any] = []
+    for seq in seqs:
+        if not seq:
+            continue
+        for item in seq:
+            if item not in out:
+                out.append(item)
+    return tuple(out)
+
+
+def _collect_branch_causes(
+    node_id: str,
+    by_id: dict[str, Node],
+    cond_branch_causes: dict[str, tuple[dict[str, Any], ...]],
+    status: dict[str, str],
+) -> tuple[dict[str, Any], ...]:
+    visited: set[str] = set()
+    stack = list(by_id[node_id].parents)
+    cond_ancestors: list[str] = []
+    while stack:
+        pid = stack.pop()
+        if pid in visited or pid not in by_id:
+            continue
+        visited.add(pid)
+        pnode = by_id[pid]
+        if pnode.type == "cond" and status.get(pid) == "true" and cond_branch_causes.get(pid):
+            cond_ancestors.append(pid)
+        stack.extend(pnode.parents)
+    cond_ancestors.sort(key=node_num)
+    return _merge_tuple_items(*(cond_branch_causes[cid] for cid in cond_ancestors))
+
+
+def _with_calc_provenance(
+    out_val: Value,
+    *,
+    pc: ParsedCall,
+    node_type: str,
+    vals: list[Value],
+    result_meta: dict[str, Any],
+    raw_args: dict[str, Any],
+) -> Value:
+    meta = dict(out_val.meta)
+    parent_bal_tokens = _merge_tuple_items(*(v.meta.get("balance_tokens") for v in vals))
+    parent_causes = _merge_tuple_items(*(v.meta.get("doc_web_causes") for v in vals))
+    if node_type == "tool" and pc.tool == "get_bal":
+        sym = result_meta.get("symbol") or raw_args.get("token")
+        if isinstance(sym, str) and sym.strip():
+            meta["balance_tokens"] = (sym.strip().upper(),)
+    elif node_type == "tool" and pc.tool in ("doc_search", "websearch"):
+        sname = result_meta.get("source_name") or str(result_meta.get("source", ""))
+        cause: dict[str, Any] = {
+            "source_name": sname,
+            "answer": str(out_val.value),
+            "description": str(result_meta.get("description") or result_meta.get("source") or ""),
+        }
+        if isinstance(result_meta.get("quote"), str):
+            cause["quote"] = result_meta["quote"]
+        meta["doc_web_causes"] = (cause,)
+    elif node_type == "math":
+        meta["calculated"] = True
+        child_steps = sum(int(v.meta.get("math_steps", 0)) for v in vals)
+        math_steps = (1 if pc.op is not None else 0) + child_steps
+        meta["math_steps"] = math_steps
+        if parent_bal_tokens:
+            meta["balance_tokens"] = parent_bal_tokens
+        if parent_causes:
+            meta["doc_web_causes"] = parent_causes
+        if math_steps == 1 and pc.op is not None and len(vals) >= 2:
+            meta["math_expr"] = (
+                f"{_format_calc_operand(vals[0].value)} {pc.op} {_format_calc_operand(vals[1].value)}"
+            )
+    else:
+        if parent_bal_tokens:
+            meta["balance_tokens"] = parent_bal_tokens
+        if parent_causes:
+            meta["doc_web_causes"] = parent_causes
+    if meta == out_val.meta:
+        return out_val
+    return Value(value=out_val.value, origins=out_val.origins, trusted=out_val.trusted, meta=meta)
+
+
 def _run_signing_step(
     step_id: str,
     step_tool_name: str,
@@ -337,6 +435,7 @@ def _run_signing_step(
     submit: Optional[Callable[[str, SignRequest], dict[str, Any]]],
     verify_receipt: bool,
     rep: RunReport,
+    branch_causes: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
     if submit is None:
         raise ModuleError(
@@ -366,10 +465,17 @@ def _run_signing_step(
         account=ctx.account,
         tokens=ctx.tokens,
         max_permit_deadline_seconds=ctx.policy.max_permit_deadline_seconds,
+        branch_causes=branch_causes or None,
     )
     rep.summaries[step_id] = summary
 
-    is_auto, _reason = auto_approver.eligible(step_tool_name, step_arg_values, sym, spend_amt)
+    is_auto, _reason = auto_approver.eligible(
+        step_tool_name,
+        step_arg_values,
+        sym,
+        spend_amt,
+        branch_causes=branch_causes or None,
+    )
     step_sr_copy = step_sr.model_copy(deep=True)
     step_sr_copy.display["summary"] = {
         **summary,
@@ -453,6 +559,7 @@ def run_dag(
     cap_ledger = CapLedger(ctx.policy)
     rep = RunReport(run_id=ctx.run_id)
     output_values: dict[str, Value] = {}
+    cond_branch_causes: dict[str, tuple[dict[str, Any], ...]] = {}
 
     for nid, val in preflight_values.items():
         output_values[nid] = val
@@ -521,6 +628,9 @@ def run_dag(
         if node.type == "cond":
             cond_val = bool(result.value)
             output_values[nid] = from_tool_result(result, tool.spec, vals)
+            cond_causes = _merge_tuple_items(*(v.meta.get("doc_web_causes") for v in vals))
+            if cond_causes:
+                cond_branch_causes[nid] = cond_causes
             rep.outputs[nid] = cond_val
             rep.status[nid] = "true" if cond_val else "false"
             sched.finish(nid, rep.status[nid])
@@ -571,12 +681,18 @@ def run_dag(
                         from_v = arg_values["from"]
                         amt_v = arg_values["amount"]
                         approve_arg_values = {
-                            "token": Value(value=needed["token"], origins=from_v.origins, trusted=from_v.trusted),
+                            "token": Value(
+                                value=needed["token"],
+                                origins=from_v.origins,
+                                trusted=from_v.trusted,
+                                meta=dict(from_v.meta),
+                            ),
                             "spender": from_literal(needed["spender"]),
                             "amount": Value(
                                 value=needed["amount"],
                                 origins=amt_v.origins,
                                 trusted=amt_v.trusted,
+                                meta=dict(amt_v.meta),
                             ),
                         }
                         if approve_res.reset_sign_request is not None:
@@ -608,6 +724,7 @@ def run_dag(
                     )
                     continue
 
+            branch_causes = _collect_branch_causes(nid, by_id, cond_branch_causes, rep.status)
             pre_failed = False
             for step_id, step_tool_name, step_node, step_arg_values, step_sr in pre_steps:
                 rep.order.insert(-1, step_id)
@@ -626,6 +743,7 @@ def run_dag(
                         submit,
                         verify_receipt,
                         rep,
+                        branch_causes=branch_causes,
                     )
                 except _StepDenied:
                     cancel_run(
@@ -667,6 +785,7 @@ def run_dag(
                     submit,
                     verify_receipt,
                     rep,
+                    branch_causes=branch_causes,
                 )
             except _StepDenied:
                 cancel_run(nid, ModuleError(MOD, "denied", "user denied signing", {"node_id": nid}), status="denied")
@@ -685,7 +804,15 @@ def run_dag(
             )
             sched.finish(nid, "ok")
         else:
-            output_values[nid] = from_tool_result(result, tool.spec, vals)
+            out_val = from_tool_result(result, tool.spec, vals)
+            output_values[nid] = _with_calc_provenance(
+                out_val,
+                pc=pc,
+                node_type=node.type,
+                vals=vals,
+                result_meta=result.meta if isinstance(result.meta, dict) else {},
+                raw_args=raw_args,
+            )
             rep.outputs[nid] = result.value
             if result.meta:
                 rep.output_meta[nid] = dict(result.meta)

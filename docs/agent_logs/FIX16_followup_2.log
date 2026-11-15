@@ -1,0 +1,15 @@
+Fixed all three failures from [FIX16_failures_2.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/FIX16_failures_2.txt) against [FIX16_team_answers_16nov.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX16_team_answers_16nov.md):
+
+1. **`test_fix16_duplicate_address_book_rejected_in_load_settings_and_session`**
+   - **Cause:** `load_settings` called `load_address_book_file`, which raised `ModuleError("runner", "bad_input_file", ...)` on duplicate case-insensitive contact names before `_validate_address_book_no_duplicates` could raise `ModuleError("app", "bad_settings", ...)`.
+   - **Change:** Updated `load_settings` in [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py#L404-L415) to catch `ModuleError` from `load_address_book_file` when `module == "runner"`, `code == "bad_input_file"`, and the message starts with `"duplicate case-insensitive contact "`, and re-raise it as `_err("bad_settings", exc.message, **exc.details)` (preserving `runner.bad_input_file` propagation for other file/address errors and `load_inputs`).
+
+2. **`test_fix16_untagged_name_check_registry_unknown_contact_and_prompt_shape3`**
+   - **Cause:** `_unknown_contact_from_lookup` read `pc.args[0].value`, but `Arg` in [models.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/models.py#L30-L35) stores string content in `raw` rather than `value`.
+   - **Change:** Changed `pc.args[0].value.strip()` to `pc.args[0].raw.strip()` in `_unknown_contact_from_lookup` in [planner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/planner.py#L242-L243).
+
+3. **`test_websearch_optional_description_url_and_search`**
+   - **Cause:** Spec section A.2 requires `yes_no` answers from `websearch` to include a verbatim quote (`10`–`300` characters) or fail with `no_evidence`, and to carry `"quote"` in `Value.meta`. The code in [websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/websearch.py#L153-L195) and [validate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/validate.py#L153-L210) enforces this check, while the older test returned bare `"yes"` and asserted `meta` without `"quote"`.
+   - **Change:** Updated `fake_extract` and the `res_q.meta` assertion in `test_websearch_optional_description_url_and_search` in [test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py#L712-L755) to return `"answer: yes\nquote: Uniswap V2 status ok"` and expect `"quote": "Uniswap V2 status ok"` in `res_q.meta`.
+
+`prompts/one_model.txt` and `prompts/parts/*` were not modified. Tests were not executed because shell commands are disabled in this run.

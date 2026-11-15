@@ -14,7 +14,7 @@ import type {
 
 export const EXPECTED_CHAIN_ID = 31337;
 export const MAX_PROMPT_CHARS = 4000;
-export const MAX_ATTACHMENTS = 5;
+export const MAX_ATTACHMENTS = 2;
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
 const MAX_LOG_LINES = 200;
 
@@ -1000,11 +1000,14 @@ export function getLineProvenanceBadges(text: string): {
   badges: string[];
 } {
   const hasUntrusted = text.includes("[UNTRUSTED]");
+  const hasCalculated =
+    text.includes("[CALCULATED]") || /\bcalculated from your\b/i.test(text);
   const badges: string[] = [];
   if (/\bfrom(?: a)? document\b/i.test(text)) badges.push("from document");
   if (/\bfrom a web page\b/i.test(text)) badges.push("from web");
   if (/\bfrom an ENS lookup\b/i.test(text)) badges.push("from ENS");
   if (/\bread from the chain\b/i.test(text)) badges.push("from chain");
+  if (hasCalculated) badges.push("calculated");
   if (hasUntrusted) badges.push("UNTRUSTED");
 
   const isUntrusted =
@@ -1227,6 +1230,67 @@ export function formatDetailValue(val: unknown): string {
   return JSON.stringify(val);
 }
 
+export interface SigningOutputSummary {
+  isSigning: boolean;
+  headline: string;
+  rawPretty: string;
+}
+
+export function formatSigningOutputSummary(rawOutput: string): SigningOutputSummary | null {
+  const trimmed = rawOutput.trim();
+  if (!trimmed.startsWith("{")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  const obj = parsed as Record<string, unknown>;
+  const receipt =
+    obj.receipt && typeof obj.receipt === "object" && !Array.isArray(obj.receipt)
+      ? (obj.receipt as Record<string, unknown>)
+      : null;
+  const hasSignature = typeof obj.signature === "string" && obj.signature.length > 0;
+  const hasHash = typeof obj.hash === "string" && obj.hash.length > 0;
+
+  if (!receipt && !hasSignature && !hasHash) {
+    return null;
+  }
+
+  let headline = "";
+  if (receipt) {
+    const blockNum = receipt.blockNumber;
+    const gasUsed = receipt.gasUsed;
+    const status = typeof receipt.status === "string" ? receipt.status : obj.status;
+    if (status === "reverted") {
+      headline = blockNum !== undefined && blockNum !== null
+        ? `Reverted in block ${String(blockNum)}.`
+        : "Reverted.";
+    } else if (blockNum !== undefined && blockNum !== null && gasUsed !== undefined && gasUsed !== null) {
+      headline = `Confirmed in block ${String(blockNum)}. Gas used ${String(gasUsed)}.`;
+    } else if (blockNum !== undefined && blockNum !== null) {
+      headline = `Confirmed in block ${String(blockNum)}.`;
+    } else if (gasUsed !== undefined && gasUsed !== null) {
+      headline = `Confirmed. Gas used ${String(gasUsed)}.`;
+    } else {
+      headline = "Confirmed.";
+    }
+  } else if (hasSignature) {
+    headline = "Signed.";
+  } else {
+    headline = obj.status === "pending" ? "Submitted (pending confirmation)." : "Submitted.";
+  }
+
+  return {
+    isSigning: true,
+    headline,
+    rawPretty: JSON.stringify(obj, null, 2),
+  };
+}
+
 export function extractTxHash(val: unknown): string | undefined {
   if (typeof val === "string") {
     return /^0x[0-9a-fA-F]{64}$/.test(val) ? val : undefined;
@@ -1308,7 +1372,7 @@ export function explainRunError(moduleName: string, code: string): string {
     return "Your request exceeds the maximum allowed length.";
   }
   if (code === "too_many_attachments") {
-    return "At most 5 attached files are allowed.";
+    return "At most 2 attached files are allowed.";
   }
   if (code === "attachment_too_large") {
     return "An attached file exceeded the 2 MB size limit.";
@@ -1354,6 +1418,9 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "not_in_source") {
     return "A requested value could not be verified in the attached document or web page.";
+  }
+  if (code === "no_evidence") {
+    return "The document or web page did not provide enough verified evidence to answer that question.";
   }
   if (code === "over_request_cap" || code === "over_recipient_cap" || code === "no_cap_set") {
     return "The spending policy blocked this amount.";
@@ -1402,6 +1469,21 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "tx_failed") {
     return "The wallet could not send the transaction.";
+  }
+  if (code === "cloud_declined") {
+    return "The request was not sent to the cloud model. Try a simpler request.";
+  }
+  if (code === "unknown_contact") {
+    return "That name is not in your address book.";
+  }
+  if (code === "duplicate_contact" || code === "bad_settings") {
+    return "Your address book settings contain duplicate or invalid contact names.";
+  }
+  if (code === "plan_failed" || code === "too_many_turns") {
+    return "The model could not plan this request. Try rephrasing it.";
+  }
+  if (code === "approval_timeout") {
+    return "You did not approve or deny this request in time. Nothing was sent.";
   }
   if (code === "wallet_no_answer") {
     return "The wallet did not answer in time. Check the wallet window before trying again.";

@@ -119,6 +119,7 @@ class SignPermit2PermitTool(Tool):
             "spender_label": label,
             "amount": human,
             "expiration": dl,
+            "nonce": nonce,
         }
         return ToolResult(
             tool=self.spec.name,

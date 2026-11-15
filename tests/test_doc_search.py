@@ -34,7 +34,7 @@ def test_doc_search_five_types_passing():
         "address": ADDR,
         "amount": "12.50",
         "currency": "usdc",
-        "yes_no": " Yes ",
+        "yes_no": "answer: yes\nquote: Pay 12.50 usdc",
         "text": "Pay 12.50 usdc",
     }
 
@@ -47,6 +47,7 @@ def test_doc_search_five_types_passing():
         assert res.tool == "doc_search"
         assert res.trusted is False
         assert res.origins == {"doc"}
+        assert res.meta["source_name"] == "document1"
 
         if qtype == "address":
             assert res.value == ADDR
@@ -56,6 +57,7 @@ def test_doc_search_five_types_passing():
             assert res.value == "USDC"
         elif qtype == "yes_no":
             assert res.value == "yes"
+            assert res.meta["quote"] == "Pay 12.50 usdc"
         elif qtype == "text":
             assert res.value == "Pay 12.50 usdc"
 
@@ -300,5 +302,44 @@ def test_fix12_doc_search_rejects_generated_filename_source():
         )
     assert exc.value.module == "tool.doc_search"
     assert exc.value.code == "unknown_attachment"
+
+
+def test_fix16_doc_search_yes_no_quote_validation_and_attachment_names():
+    t = TOOLS.get("doc_search")
+    doc_body = "Invoice status: Manager did not approve this invoice for payout yet."
+
+    for bad_reply in (
+        "no",
+        "answer: no",
+        "answer: no\nquote: not appro",  # 9 chars (<10)
+        "answer: no\nquote: Manager rejected it in writing.",  # not verbatim
+    ):
+        with pytest.raises(ModuleError) as e_ne:
+            t.run(
+                {"source": "<doc_1>", "type": "yes_no", "description": "is invoice approved?"},
+                _ctx(attachments={"<doc_1>": doc_body}, extract=lambda a, b, c, r=bad_reply: r),
+            )
+        assert e_ne.value.module == "tool.doc_search" and e_ne.value.code == "no_evidence"
+
+    # not_found still maps to not_in_source
+    with pytest.raises(ModuleError) as e_nf:
+        t.run(
+            {"source": "<doc_1>", "type": "yes_no", "description": "is invoice approved?"},
+            _ctx(attachments={"<doc_1>": doc_body}, extract=lambda a, b, c: "not_found"),
+        )
+    assert e_nf.value.module == "tool.doc_search" and e_nf.value.code == "not_in_source"
+
+    # Valid answer+quote uses ctx.attachment_names["<doc_1>"] for source_name
+    res = t.run(
+        {"source": "<doc_1>", "type": "yes_no", "description": "is invoice approved?"},
+        _ctx(
+            attachments={"<doc_1>": doc_body},
+            attachment_names={"<doc_1>": "document1.pdf"},
+            extract=lambda a, b, c: "answer: no\nquote: Manager did not approve this invoice for payout yet.",
+        ),
+    )
+    assert res.value == "no"
+    assert res.meta["source_name"] == "document1.pdf"
+    assert res.meta["quote"] == "Manager did not approve this invoice for payout yet."
 
 

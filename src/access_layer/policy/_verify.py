@@ -34,9 +34,77 @@ _DEFAULT_TOKENS = default_token_list()
 _HEX_RE = re.compile(r"^0x[0-9a-fA-F]*$")
 _ERC20_UNLIMITED = 2**255
 _PERMIT2_UNLIMITED = 2**160 - 1
+_PERMIT2_MAX_UINT48 = 2**48 - 1
 _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS = 86400
 _TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
+_EXPECTED_PERMIT_TYPES: dict[str, tuple[tuple[str, str], ...]] = {
+    "EIP712Domain": (
+        ("name", "string"),
+        ("version", "string"),
+        ("chainId", "uint256"),
+        ("verifyingContract", "address"),
+    ),
+    "Permit": (
+        ("owner", "address"),
+        ("spender", "address"),
+        ("value", "uint256"),
+        ("nonce", "uint256"),
+        ("deadline", "uint256"),
+    ),
+}
+_EXPECTED_PERMIT2_TYPES: dict[str, tuple[tuple[str, str], ...]] = {
+    "EIP712Domain": (
+        ("name", "string"),
+        ("chainId", "uint256"),
+        ("verifyingContract", "address"),
+    ),
+    "PermitDetails": (
+        ("token", "address"),
+        ("amount", "uint160"),
+        ("expiration", "uint48"),
+        ("nonce", "uint48"),
+    ),
+    "PermitSingle": (
+        ("details", "PermitDetails"),
+        ("spender", "address"),
+        ("sigDeadline", "uint256"),
+    ),
+}
 _clock: Callable[[], float] = time.time
+
+
+def _verify_typed_data_types(
+    module: str,
+    types_obj: Any,
+    expected: dict[str, tuple[tuple[str, str], ...]],
+    label: str,
+) -> None:
+    if not isinstance(types_obj, dict):
+        raise _mismatch(module, f"{label} typed_data.types must be a dict")
+    if set(types_obj.keys()) != set(expected.keys()):
+        raise _mismatch(
+            module,
+            f"{label} typed_data.types keys {sorted(types_obj.keys())} != {sorted(expected.keys())}",
+        )
+    for type_name, exp_fields in expected.items():
+        fields = types_obj[type_name]
+        if not isinstance(fields, list) or len(fields) != len(exp_fields):
+            raise _mismatch(
+                module,
+                f"{label} typed_data.types.{type_name} must contain exactly {len(exp_fields)} fields",
+            )
+        for idx, (exp_name, exp_type) in enumerate(exp_fields):
+            field = fields[idx]
+            if not isinstance(field, dict) or set(field.keys()) != {"name", "type"}:
+                raise _mismatch(
+                    module,
+                    f"{label} typed_data.types.{type_name}[{idx}] must have only 'name' and 'type'",
+                )
+            if field.get("name") != exp_name or field.get("type") != exp_type:
+                raise _mismatch(
+                    module,
+                    f"{label} typed_data.types.{type_name}[{idx}] expected ({exp_name}, {exp_type}), got ({field.get('name')!r}, {field.get('type')!r})",
+                )
 
 
 def _check_trusted_spender(module: str, raw_arg: Any) -> None:
@@ -436,8 +504,9 @@ def _verify_approve_or_permit(
         expected_raw = _to_base(module, amt, token, tokens)
         _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "permit")
 
-        if "primaryType" in td and td["primaryType"] != "Permit":
-            raise _mismatch(module, f"typed_data primaryType {td['primaryType']!r} != 'Permit'")
+        if td.get("primaryType") != "Permit":
+            raise _mismatch(module, f"typed_data primaryType {td.get('primaryType')!r} != 'Permit'")
+        _verify_typed_data_types(module, td.get("types"), _EXPECTED_PERMIT_TYPES, "permit")
         domain = td.get("domain")
         if not isinstance(domain, dict):
             raise _mismatch(module, "typed_data.domain must be a dict")
@@ -683,6 +752,7 @@ def _verify_sign_permit2_permit(
 
     if td.get("primaryType") != "PermitSingle":
         raise _mismatch(module, f"typed_data primaryType {td.get('primaryType')!r} != 'PermitSingle'")
+    _verify_typed_data_types(module, td.get("types"), _EXPECTED_PERMIT2_TYPES, "sign_permit2_permit")
     domain = td.get("domain")
     if not isinstance(domain, dict):
         raise _mismatch(module, "typed_data.domain must be a dict")
@@ -719,6 +789,17 @@ def _verify_sign_permit2_permit(
         raise _mismatch(
             module,
             f"message.details.expiration ({expiration}) != message.sigDeadline ({sig_deadline})",
+        )
+    nonce = _parse_uint_value(module, details.get("nonce"), "message.details.nonce")
+    if nonce > _PERMIT2_MAX_UINT48:
+        raise _mismatch(module, f"message.details.nonce ({nonce}) exceeds uint48 max ({_PERMIT2_MAX_UINT48})")
+    if "nonce" not in display or display["nonce"] is None:
+        raise _mismatch(module, "sign_permit2_permit SignRequest missing display.nonce")
+    disp_nonce = _parse_uint_value(module, display["nonce"], "display.nonce")
+    if disp_nonce > _PERMIT2_MAX_UINT48 or disp_nonce != nonce:
+        raise _mismatch(
+            module,
+            f"display.nonce ({disp_nonce}) does not match typed_data.message.details.nonce ({nonce})",
         )
 
     _check_deadline_window(

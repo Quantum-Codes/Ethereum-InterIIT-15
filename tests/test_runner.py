@@ -582,7 +582,7 @@ def test_bridge_stopped_on_dag_error() -> None:
             read_line=lambda: "",
             write_line=lambda _s: None,
         )
-    assert exc.value.code == "unresolved_contact"
+    assert exc.value.code == "unknown_contact"
     assert bridge.stopped is True
     assert bridge.forgotten_runs == ["run-test-1"]
 

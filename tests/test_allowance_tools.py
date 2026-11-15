@@ -510,6 +510,7 @@ def test_sign_permit2_permit_typed_data_usdc_and_dai():
         "spender_label": "uniswap_universal_router",
         "amount": "15.25",
         "expiration": 2_000_000_000,
+        "nonce": 9,
     }
     # Nonce read called Permit2 allowance(owner, token, spender)
     assert c.rpc.calls[0][1][0]["to"] == PERMIT2
@@ -785,4 +786,15 @@ def test_fix7a_approve_permit2_usdt_resets_when_existing_allowance_nonzero():
     res_usdc = tool.run({"token": "USDC", "amount": "25"}, ctx(lambda m, p: (_ for _ in ()).throw(AssertionError(m))))
     assert res_usdc.reset_sign_request is None
     assert len(res_usdc.sign_requests) == 1
+
+
+def test_fix16_sign_permit2_permit_display_includes_nonce():
+    res = TOOLS.get("sign_permit2_permit").run(
+        {"token": "USDC", "spender": "uniswap", "amount": "10"},
+        ctx(_permit2_rpc(nonce=42)),
+    )
+    sr = res.sign_request
+    assert sr.display["nonce"] == 42
+    assert isinstance(sr.display["nonce"], int)
+    assert sr.typed_data["message"]["details"]["nonce"] == "42"
 

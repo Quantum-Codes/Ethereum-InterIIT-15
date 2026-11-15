@@ -63,9 +63,12 @@ log = logging.getLogger("access_layer.bridge")
 PROTOCOL_VERSION = 1
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_PROMPT_CHARS = 4000
-MAX_ATTACHMENTS = 5
+MAX_ATTACHMENTS = 2
 MAX_DOC_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
+_ALLOWED_DOC_MIMES = frozenset(
+    ("text/plain", "text/markdown", "text/csv", "application/pdf")
+)
 MAX_STORED_RUNS = 20
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0
 DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
@@ -154,6 +157,7 @@ class BridgeServer:
         self._timed_out: OrderedDict[str, _TimedOutEntry] = OrderedDict()
         self._active_key: Optional[tuple[str, str]] = None
         self._active_request: Optional[SignRequest] = None
+        self._active_wallet_pending: bool = False
         self._active_question_key: Optional[tuple[str, str]] = None
         self._question_seq: dict[str, int] = {}
         self._results: OrderedDict[str, dict[str, _StoredEntry]] = OrderedDict()
@@ -380,6 +384,12 @@ class BridgeServer:
                 data_b64 = item.get("data_b64")
                 if not isinstance(mime, str) or not mime.strip() or not isinstance(data_b64, str):
                     return [], ("bad_prompt", "doc attachment requires non-empty mime and base64 string")
+                base_mime = mime.split(";", 1)[0].strip().lower()
+                if base_mime not in _ALLOWED_DOC_MIMES:
+                    return [], (
+                        "unsupported_attachment_type",
+                        f"unsupported attachment MIME type: {mime!r}",
+                    )
                 try:
                     raw_bytes = base64.b64decode(data_b64, validate=True)
                 except (binascii.Error, ValueError):
@@ -557,6 +567,20 @@ class BridgeServer:
                     log.warning("bridge: stop for unknown/inactive run dropped")
                     return
                 self._cancel_active_run("run_stopped", "run stopped by user", send_cancel=True)
+            elif t == "wallet_pending":
+                wid = msg.get("id")
+                if not isinstance(wid, str) or not wid.strip():
+                    log.warning("bridge: malformed wallet_pending dropped")
+                    return
+                if (
+                    self._active_key is not None
+                    and f"{self._active_key[0]}:{self._active_key[1]}" == wid
+                    and wid in self._pending
+                ):
+                    self._active_wallet_pending = True
+                else:
+                    log.warning("bridge: wallet_pending for unknown or inactive id dropped")
+                return
             elif t == "result":
                 rid = msg.get("id")
                 if not isinstance(rid, str):
@@ -922,6 +946,7 @@ class BridgeServer:
         payload = self._build_payload(wire_id, run_id, node_id, sign_request)
         sent = False
         timed_out_or_cancelled = False
+        wallet_pending = False
 
         try:
             async with asyncio.timeout(timeout):
@@ -937,6 +962,7 @@ class BridgeServer:
                     self._pending[wire_id] = fut
                     self._active_key = (run_id, node_id)
                     self._active_request = sign_request.model_copy(deep=True)
+                    self._active_wallet_pending = False
                     try:
                         try:
                             sent = True
@@ -955,6 +981,8 @@ class BridgeServer:
                             timed_out_or_cancelled = True
                             raise
                     finally:
+                        wallet_pending = self._active_wallet_pending
+                        self._active_wallet_pending = False
                         self._pending.pop(wire_id, None)
                         self._active_key = None
                         self._active_request = None
@@ -968,6 +996,7 @@ class BridgeServer:
                 run_id=run_id,
                 node_id=node_id,
                 timeout=timeout,
+                wallet_pending=wallet_pending,
             ) from None
 
         if res.status in _FINAL_STATUSES:

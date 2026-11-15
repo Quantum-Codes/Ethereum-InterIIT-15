@@ -51,21 +51,23 @@ interface PendingPaste {
   end: number;
 }
 
-const ALLOWED_MIMES: Record<string, string> = {
-  "text/plain": "text/plain",
-  "text/markdown": "text/markdown",
-  "text/csv": "text/csv",
-  "application/pdf": "application/pdf",
-};
+const EXT_TO_MIME: Array<[string, string]> = [
+  [".txt", "text/plain"],
+  [".md", "text/markdown"],
+  [".csv", "text/csv"],
+  [".pdf", "application/pdf"],
+];
 
 function inferDocMime(file: File): string | null {
   const lowerName = file.name.toLowerCase();
-  if (lowerName.endsWith(".txt")) return "text/plain";
-  if (lowerName.endsWith(".md")) return "text/markdown";
-  if (lowerName.endsWith(".csv")) return "text/csv";
-  if (lowerName.endsWith(".pdf")) return "application/pdf";
-  const normalizedType = file.type.toLowerCase();
-  return ALLOWED_MIMES[normalizedType] ?? null;
+  const matched = EXT_TO_MIME.find(([ext]) => lowerName.endsWith(ext));
+  if (!matched) return null;
+  const expectedMime = matched[1];
+  const rawType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (rawType && rawType !== expectedMime) {
+    return null;
+  }
+  return expectedMime;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -244,7 +246,9 @@ export function ComposerPanel({
       }
       const mime = inferDocMime(file);
       if (!mime) {
-        onError("Unsupported file type. Allowed extensions: .txt, .md, .csv, .pdf.");
+        onError(
+          "Unsupported or mismatched file type. Allowed types are .txt (text/plain), .md (text/markdown), .csv (text/csv), and .pdf (application/pdf)."
+        );
         return;
       }
       if (file.size === 0) {

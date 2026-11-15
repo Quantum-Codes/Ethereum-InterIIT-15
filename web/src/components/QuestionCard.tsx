@@ -6,7 +6,17 @@ export interface QuestionCardProps {
   onAnswer: (id: string, value: string) => void;
 }
 
+const CLOUD_PROMPT_PREFIX = "Use the cloud model for this request?\n\n";
+
 export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
+  const isCloudPrompt = question.text.startsWith(CLOUD_PROMPT_PREFIX);
+  const heading = isCloudPrompt
+    ? "Use the cloud model for this request?"
+    : "Question";
+  const body = isCloudPrompt
+    ? question.text.slice(CLOUD_PROMPT_PREFIX.length)
+    : question.text;
+
   return (
     <section
       id="question"
@@ -14,9 +24,9 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
       aria-labelledby="question-heading"
       aria-live="polite"
     >
-      <h2 id="question-heading">Question</h2>
+      <h2 id="question-heading">{heading}</h2>
       <p id="question-text" className="question-text">
-        {renderTimeMarkers(question.text, question.receivedAt)}
+        {renderTimeMarkers(body, question.receivedAt)}
       </p>
       <div id="question-options" className="question-options">
         {question.options.map((opt) => (

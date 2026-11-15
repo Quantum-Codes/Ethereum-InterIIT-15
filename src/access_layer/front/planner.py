@@ -16,16 +16,20 @@ Inputs / Outputs:
 
 Failure codes (ModuleError with module="front.planner"):
     - bad_input: invalid arguments, non-callable callbacks, or duplicate entry placeholder.
+    - duplicate_contact: address_book contains entries that collide after trim/case normalization.
+    - unknown_contact: requested contact is not in address_book (or model reported unknown_contact).
+    - cloud_declined: user denied or did not answer the cloud-model confirmation prompt.
     - missing_prompt: `prompts/one_model.txt` could not be read from disk.
     - bad_address: matched `address_book` entry fails `check_address`.
     - no_choice: `choose` returned None or raised a non-ModuleError exception.
     - invalid_choice: `choose` returned an option that was not offered.
-    - planner_error: model returned `action: error` with a known error code.
+    - planner_error: model returned `action: error` with a known non-contact error code.
     - too_many_turns: planner exceeded 6 turns without a DAG or error.
     - plan_failed: a planner turn or DAG failed validation twice.
 """
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -37,11 +41,11 @@ from .. import screening
 from ..core import ModuleError
 from ..core.abi import check_address
 from ..dag import DictEntry, Node, check_dag, parse_call, parse_dag
-from ..dag.preflight import match_contact_prefix
 from .complexity import complexity as compute_complexity
 from .llm import LlmCall
 from .tagger import TaggedRequest
 
+log = logging.getLogger("access_layer.front.planner")
 MOD = "front.planner"
 MAX_PLANNER_TURNS = 6
 ALLOWED_ERROR_CODES = frozenset({
@@ -54,6 +58,10 @@ _PROMPTS_DIR = Path(__file__).resolve().parents[3] / "prompts"
 _PH_RE = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
 _ADDR_PH_RE = re.compile(r"^<crypto_address_(\d+)>$")
 _FENCE_OPEN_RE = re.compile(r"^```(?:ya?ml)?[ \t]*$", re.IGNORECASE)
+_USER_BLOCK_RE = re.compile(r"<user>(.*?)</user>", re.DOTALL)
+_PASTE_BLOCK_RE = re.compile(r"<paste>.*?</paste>", re.DOTALL)
+_LOOKUP_CALL_RE = re.compile(r"^\s*check_registry\s*\(\s*(.+?)\s*\)\s*$")
+_BARE_WORD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_'-]*$")
 
 
 class PlanResult(BaseModel):
@@ -203,13 +211,48 @@ def _call_with_retry(
         if attempt == 0:
             first_err = err_msg
         else:
+            log.warning("planner output failed twice: (1) %s; (2) %s", first_err, err_msg)
             raise ModuleError(
                 MOD,
                 "plan_failed",
-                f"model output failed twice: (1) {first_err}; (2) {err_msg}",
+                "The model could not plan this request. Try rephrasing it.",
                 {"errors": [first_err, err_msg]},
             )
     raise AssertionError("unreachable")
+
+
+def _extract_typed_text(tagged_text: str) -> str:
+    m = _USER_BLOCK_RE.search(tagged_text)
+    inner = m.group(1) if m else tagged_text
+    return _PASTE_BLOCK_RE.sub(" ", inner)
+
+
+def _unknown_contact_from_lookup(item: str, typed_text: str) -> str | None:
+    m_call = _LOOKUP_CALL_RE.fullmatch(item)
+    if not m_call or not typed_text:
+        return None
+    inner = m_call.group(1).strip()
+    if inner.startswith("<") and inner.endswith(">"):
+        return None
+    candidate: str | None = None
+    try:
+        pc = parse_call(item)
+    except ModuleError:
+        pc = None
+    if pc is not None and pc.tool == "check_registry" and len(pc.args) == 1 and pc.args[0].kind == "string":
+        candidate = pc.args[0].raw.strip()
+    elif _BARE_WORD_RE.fullmatch(inner):
+        candidate = inner
+    if not candidate:
+        return None
+    pat_exact = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(candidate)}(?![A-Za-z0-9_])")
+    m_word = pat_exact.search(typed_text)
+    if m_word is None:
+        pat_ci = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(candidate)}(?![A-Za-z0-9_])", re.IGNORECASE)
+        m_word = pat_ci.search(typed_text)
+    if m_word is None:
+        return None
+    return m_word.group(0)
 
 
 def _validate_turn(
@@ -218,6 +261,7 @@ def _validate_turn(
     entries_by_ph: dict[str, DictEntry],
     pending_options: dict[str, dict[str, tuple[str, str]]],
     attachment_ids: set[str],
+    typed_text: str = "",
 ) -> tuple[str, Any]:
     doc, yaml_text = _parse_yaml_dict(raw_reply)
     action = doc.get("action")
@@ -233,6 +277,14 @@ def _validate_turn(
         for item in calls:
             if not isinstance(item, str):
                 raise _TurnError("each lookup call must be a string")
+            unknown_name = _unknown_contact_from_lookup(item, typed_text)
+            if unknown_name is not None:
+                raise ModuleError(
+                    MOD,
+                    "unknown_contact",
+                    f'No contact named "{unknown_name}" in your address book.',
+                    {"name": unknown_name, "lookup_call": item},
+                )
             try:
                 pc = parse_call(item)
             except ModuleError as exc:
@@ -251,39 +303,7 @@ def _validate_turn(
         return "lookup", {"names": names}
 
     if action == "ask_user":
-        if set(doc) - {"action", "questions"}:
-            raise _TurnError("unexpected keys in ask_user")
-        questions = doc.get("questions")
-        if not isinstance(questions, list) or not questions:
-            raise _TurnError("ask_user requires a non-empty questions list")
-        if not pending_options:
-            raise _TurnError("ask_user is only allowed after a MULTIPLE registry response")
-        validated_qs: list[tuple[str, str, list[str]]] = []
-        seen_names: set[str] = set()
-        for q in questions:
-            if not isinstance(q, dict) or set(q) - {"question", "options"}:
-                raise _TurnError("invalid question entry in ask_user")
-            q_text = q.get("question")
-            opts = q.get("options")
-            if not isinstance(q_text, str) or not q_text.strip():
-                raise _TurnError("question must be a non-empty string")
-            _check_known_placeholders(q_text, entries_by_ph)
-            if not isinstance(opts, list) or len(opts) < 2 or not all(isinstance(o, str) for o in opts):
-                raise _TurnError("options must be a list of at least 2 placeholders")
-            if len(set(opts)) != len(opts):
-                raise _TurnError("duplicate options in ask_user")
-            matched_name: str | None = None
-            for name_ph, opt_map in pending_options.items():
-                if set(opts) == set(opt_map):
-                    matched_name = name_ph
-                    break
-            if matched_name is None:
-                raise _TurnError("ask_user options do not match any offered MULTIPLE options")
-            if matched_name in seen_names:
-                raise _TurnError(f"duplicate ask_user question for {matched_name}")
-            seen_names.add(matched_name)
-            validated_qs.append((matched_name, q_text, list(opts)))
-        return "ask_user", {"questions": validated_qs}
+        raise _TurnError("ask_user is not supported; contacts match only on exact name")
 
     if action == "error":
         if set(doc) - {"action", "error", "missing"}:
@@ -343,15 +363,31 @@ def _validate_turn(
     raise _TurnError(f"unknown action {action!r}")
 
 
+def _normalize_exact_book(address_book: dict[str, str]) -> dict[str, tuple[str, str]]:
+    seen: dict[str, tuple[str, str]] = {}
+    for orig_key, addr in address_book.items():
+        if not isinstance(orig_key, str) or not orig_key.strip():
+            raise ModuleError(MOD, "bad_input", f"address_book key must be a non-empty string, got {orig_key!r}")
+        label = orig_key.strip()
+        low = label.lower()
+        if low in seen:
+            raise ModuleError(
+                MOD,
+                "duplicate_contact",
+                f"duplicate case-insensitive address_book entry {label!r}",
+                {"name": label},
+            )
+        seen[low] = (label, addr)
+    return seen
+
+
 def _handle_lookup(
     names: list[str],
-    address_book: dict[str, str],
+    exact_book: dict[str, tuple[str, str]],
     entries: list[DictEntry],
     entries_by_ph: dict[str, DictEntry],
     resolved_by_name: dict[str, str],
-    pending_options: dict[str, dict[str, tuple[str, str]]],
 ) -> str:
-    opt_counter = 0
     lines: list[str] = []
     for name_ph in names:
         if name_ph in resolved_by_name:
@@ -360,33 +396,12 @@ def _handle_lookup(
         raw_name = entries_by_ph[name_ph].value
         if not isinstance(raw_name, str) or not raw_name.strip():
             raise ModuleError(MOD, "bad_input", f"placeholder {name_ph} is not a non-empty name")
-        book_entries = [
-            (orig_key.strip().lower(), orig_key, addr)
-            for orig_key, addr in address_book.items()
-            if isinstance(orig_key, str) and orig_key.strip()
-        ]
-        matches = match_contact_prefix(raw_name, book_entries)
-        if not matches:
+        match = exact_book.get(raw_name.strip().lower())
+        if match is None:
             lines.append(f"{name_ph}: NONE")
-        elif len(matches) == 1:
-            addr_ph = _add_resolved_address(matches[0][1], name_ph, entries, entries_by_ph, resolved_by_name)
-            lines.append(f"{name_ph}: {addr_ph}")
         else:
-            opt_map: dict[str, tuple[str, str]] = {}
-            opt_phs: list[str] = []
-            for orig_key, addr in matches:
-                try:
-                    checked = check_address(addr, f"address book entry for {name_ph}")
-                except ModuleError as exc:
-                    raise ModuleError(
-                        MOD, "bad_address", f"invalid address in address_book for {name_ph}", {"placeholder": name_ph}
-                    ) from exc
-                opt_counter += 1
-                opt_ph = f"<option_{opt_counter}>"
-                opt_map[opt_ph] = (orig_key, checked)
-                opt_phs.append(opt_ph)
-            pending_options[name_ph] = opt_map
-            lines.append(f"{name_ph}: MULTIPLE " + " | ".join(opt_phs))
+            addr_ph = _add_resolved_address(match[1], name_ph, entries, entries_by_ph, resolved_by_name)
+            lines.append(f"{name_ph}: {addr_ph}")
     return "<registry>\n" + "\n".join(lines) + "\n</registry>"
 
 
@@ -429,9 +444,8 @@ def _handle_ask_user(
 
 def _run_attempt(
     tagged: TaggedRequest,
-    address_book: dict[str, str],
+    exact_book: dict[str, tuple[str, str]],
     model_llm: LlmCall,
-    choose: Callable[[str, list[str]], str | None],
     prompt: str,
     transcript: list[dict[str, str]],
 ) -> tuple[list[Node], list[DictEntry], str]:
@@ -443,6 +457,7 @@ def _run_attempt(
         entries_by_ph[entry.placeholder] = entry
 
     attachment_ids = set(tagged.attachments)
+    typed_text = _extract_typed_text(tagged.text)
     resolved_by_name: dict[str, str] = {}
     pending_options: dict[str, dict[str, tuple[str, str]]] = {}
 
@@ -457,10 +472,33 @@ def _run_attempt(
             model_llm,
             messages,
             transcript,
-            lambda r: _validate_turn(r, entries, entries_by_ph, pending_options, attachment_ids),
-            "Output EXACTLY ONE valid YAML document matching one of the four protocol shapes.",
+            lambda r: _validate_turn(
+                r, entries, entries_by_ph, pending_options, attachment_ids, typed_text
+            ),
+            "Output EXACTLY ONE valid YAML document matching the protocol.",
         )
         if kind == "error":
+            if payload["error"] == "unknown_contact":
+                raw_missing = _render_question_for_user(payload["missing"], entries_by_ph).strip()
+                if (
+                    len(raw_missing) >= 2
+                    and raw_missing[0] == raw_missing[-1]
+                    and raw_missing[0] in ('"', "'")
+                ):
+                    raw_missing = raw_missing[1:-1].strip()
+                if raw_missing:
+                    if raw_missing.startswith("No contact named ") and "in your address book." in raw_missing:
+                        msg = raw_missing
+                    else:
+                        msg = f'No contact named "{raw_missing}" in your address book.'
+                else:
+                    msg = "No such contact in your address book."
+                raise ModuleError(
+                    MOD,
+                    "unknown_contact",
+                    msg,
+                    {"error": "unknown_contact", "missing": payload["missing"], "name": raw_missing},
+                )
             raise ModuleError(
                 MOD,
                 "planner_error",
@@ -470,24 +508,13 @@ def _run_attempt(
         if kind == "dag":
             raw_dag_text = messages[-1]["content"]
             return payload, entries, raw_dag_text
-        if kind == "lookup":
-            reply_block = _handle_lookup(
-                payload["names"],
-                address_book,
-                entries,
-                entries_by_ph,
-                resolved_by_name,
-                pending_options,
-            )
-        else:  # kind == "ask_user"
-            reply_block = _handle_ask_user(
-                payload["questions"],
-                entries,
-                entries_by_ph,
-                resolved_by_name,
-                pending_options,
-                choose,
-            )
+        reply_block = _handle_lookup(
+            payload["names"],
+            exact_book,
+            entries,
+            entries_by_ph,
+            resolved_by_name,
+        )
 
         user_msg = {"role": "user", "content": reply_block}
         messages.append(user_msg)
@@ -509,6 +536,7 @@ def plan(
     *,
     cloud_llm: LlmCall | None = None,
     threshold: int = 10,
+    confirm_cloud: Callable[[str], bool] | None = None,
 ) -> PlanResult:
     """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG."""
     if not isinstance(tagged, TaggedRequest):
@@ -519,8 +547,12 @@ def plan(
         raise ModuleError(MOD, "bad_input", "llm and choose must be callable")
     if cloud_llm is not None and not callable(cloud_llm):
         raise ModuleError(MOD, "bad_input", "cloud_llm must be callable or None")
+    if confirm_cloud is not None and not callable(confirm_cloud):
+        raise ModuleError(MOD, "bad_input", "confirm_cloud must be callable or None")
     if isinstance(threshold, bool) or not isinstance(threshold, int):
         raise ModuleError(MOD, "bad_input", "threshold must be an integer")
+
+    exact_book = _normalize_exact_book(address_book)
 
     # Validate duplicate entry placeholders up front before loading prompts or calling models.
     seen_phs: set[str] = set()
@@ -532,14 +564,30 @@ def plan(
     c = compute_complexity(tagged)
     prompt = _load_prompt("one_model.txt")
     transcript: list[dict[str, str]] = []
+    cloud_approved = False
+
+    def _ensure_cloud_approved(reason: str) -> None:
+        nonlocal cloud_approved
+        if cloud_approved:
+            return
+        if confirm_cloud is not None and not bool(confirm_cloud(reason)):
+            raise ModuleError(
+                MOD,
+                "cloud_declined",
+                "The request was not sent to the cloud model. Try a simpler request.",
+                {"reason": reason},
+            )
+        cloud_approved = True
 
     use_cloud_first = cloud_llm is not None and c >= threshold
     active_llm = cloud_llm if use_cloud_first else llm
     used: Literal["local", "cloud"] = "cloud" if use_cloud_first else "local"
+    if use_cloud_first:
+        _ensure_cloud_approved("complex")
 
     try:
         nodes, entries, dag_text = _run_attempt(
-            tagged, address_book, active_llm, choose, prompt, transcript
+            tagged, exact_book, active_llm, prompt, transcript
         )
     except ModuleError as exc:
         if (
@@ -548,9 +596,10 @@ def plan(
             and exc.module == MOD
             and exc.code in ("plan_failed", "too_many_turns")
         ):
+            _ensure_cloud_approved("local_failed")
             used = "cloud"
             nodes, entries, dag_text = _run_attempt(
-                tagged, address_book, cloud_llm, choose, prompt, transcript
+                tagged, exact_book, cloud_llm, prompt, transcript
             )
         else:
             raise

@@ -69,7 +69,13 @@ _UNSET: Any = object()
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _REQUIRED_SETTINGS_KEYS = frozenset({"rpc", "address_book", "policy", "llm"})
 _OPTIONAL_SETTINGS_KEYS = frozenset(
-    {"cloud_llm", "cloud_threshold", "allow_remote_extractor", "injection_classifier"}
+    {
+        "cloud_llm",
+        "cloud_threshold",
+        "cloud_planner_ask",
+        "allow_remote_extractor",
+        "injection_classifier",
+    }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env"})
@@ -273,6 +279,24 @@ class LlmSettings:
     api_key_env: Optional[str] = None
 
 
+def _validate_address_book_no_duplicates(address_book: dict[str, str]) -> None:
+    if not isinstance(address_book, dict):
+        raise _err("bad_settings", "address_book must be a dict")
+    seen: set[str] = set()
+    for raw_name in address_book:
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            raise _err("bad_settings", f"address_book key must be a non-empty string, got {raw_name!r}")
+        label = raw_name.strip()
+        low = label.lower()
+        if low in seen:
+            raise _err(
+                "bad_settings",
+                f"duplicate case-insensitive address_book contact {label!r}",
+                name=label,
+            )
+        seen.add(low)
+
+
 @dataclass(frozen=True)
 class AppSettings:
     """Validated application settings loaded from app_settings.json."""
@@ -285,6 +309,7 @@ class AppSettings:
     cloud_llm: Optional[LlmSettings] = None
     cloud_api_key: Optional[str] = field(default=None, repr=False)
     cloud_threshold: int = 10
+    cloud_planner_ask: bool = True
     allow_remote_extractor: bool = False
     injection_classifier: Optional[str] = None
 
@@ -295,6 +320,7 @@ class AppSettings:
             f"AppSettings(rpc={self.rpc!r}, address_book_count={len(self.address_book)}, "
             f"llm={self.llm!r}, api_key={key_state}, cloud_llm={self.cloud_llm!r}, "
             f"cloud_api_key={cloud_key_state}, cloud_threshold={self.cloud_threshold}, "
+            f"cloud_planner_ask={self.cloud_planner_ask}, "
             f"allow_remote_extractor={self.allow_remote_extractor}, "
             f"injection_classifier={self.injection_classifier!r})"
         )
@@ -376,7 +402,17 @@ def load_settings(path: str | Path) -> AppSettings:
         raise _err("bad_settings", "policy must be a non-empty path string")
 
     settings_dir = p.resolve().parent
-    address_book = load_address_book_file(_resolve_rel_path(settings_dir, ab_raw))
+    try:
+        address_book = load_address_book_file(_resolve_rel_path(settings_dir, ab_raw))
+    except ModuleError as exc:
+        if (
+            exc.module == "runner"
+            and exc.code == "bad_input_file"
+            and exc.message.startswith("duplicate case-insensitive contact ")
+        ):
+            raise _err("bad_settings", exc.message, **exc.details) from exc
+        raise
+    _validate_address_book_no_duplicates(address_book)
     policy = load_policy_file(_resolve_rel_path(settings_dir, pol_raw))
     _validate_policy_deadline(policy)
 
@@ -393,6 +429,13 @@ def load_settings(path: str | Path) -> AppSettings:
         if isinstance(raw_thresh, bool) or not isinstance(raw_thresh, int) or raw_thresh < 1:
             raise _err("bad_settings", "cloud_threshold must be an integer >= 1")
         cloud_threshold = raw_thresh
+
+    cloud_planner_ask = True
+    if "cloud_planner_ask" in data:
+        raw_ask = data["cloud_planner_ask"]
+        if not isinstance(raw_ask, bool):
+            raise _err("bad_settings", "cloud_planner_ask must be a boolean")
+        cloud_planner_ask = raw_ask
 
     allow_remote_extractor = False
     if "allow_remote_extractor" in data:
@@ -417,6 +460,7 @@ def load_settings(path: str | Path) -> AppSettings:
         cloud_llm=cloud_llm_settings,
         cloud_api_key=cloud_api_key,
         cloud_threshold=cloud_threshold,
+        cloud_planner_ask=cloud_planner_ask,
         allow_remote_extractor=allow_remote_extractor,
         injection_classifier=injection_classifier,
     )
@@ -483,11 +527,20 @@ def _call_planner(
     *,
     cloud_llm: Any,
     threshold: int,
+    confirm_cloud: Optional[Callable[[str], bool]] = None,
 ) -> Any:
     try:
         sig = inspect.signature(planner)
     except (TypeError, ValueError):
-        return planner(tagged, address_book, llm, choose, cloud_llm=cloud_llm, threshold=threshold)
+        return planner(
+            tagged,
+            address_book,
+            llm,
+            choose,
+            cloud_llm=cloud_llm,
+            threshold=threshold,
+            confirm_cloud=confirm_cloud,
+        )
     params = sig.parameters
     has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     kwargs: dict[str, Any] = {}
@@ -495,6 +548,8 @@ def _call_planner(
         kwargs["cloud_llm"] = cloud_llm
     if has_varkw or "threshold" in params:
         kwargs["threshold"] = threshold
+    if has_varkw or "confirm_cloud" in params:
+        kwargs["confirm_cloud"] = confirm_cloud
     return planner(tagged, address_book, llm, choose, **kwargs)
 
 
@@ -552,6 +607,7 @@ class AppSession:
         policy: PolicyConfig,
         cloud_llm: Any = None,
         cloud_threshold: int = 10,
+        cloud_planner_ask: bool = True,
         allow_remote_extractor: bool = False,
         llm_is_local: bool = False,
         doc_text: Optional[Callable[[bytes, str], str]] = None,
@@ -566,6 +622,7 @@ class AppSession:
     ) -> None:
         if isinstance(cloud_threshold, bool) or not isinstance(cloud_threshold, int) or cloud_threshold < 1:
             raise _err("bad_settings", "cloud_threshold must be an integer >= 1")
+        _validate_address_book_no_duplicates(address_book)
         _validate_policy_deadline(policy)
         screening.install_log_redaction_filter()
         screening.configure_vocab(address_book.keys())
@@ -578,6 +635,7 @@ class AppSession:
         self.policy = policy
         self.cloud_llm = cloud_llm
         self.cloud_threshold = cloud_threshold
+        self.cloud_planner_ask = bool(cloud_planner_ask)
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self._llm_is_local = bool(llm_is_local)
         self._doc_text = doc_text if doc_text is not None else default_doc_text
@@ -711,18 +769,30 @@ class AppSession:
                 code, msg = reason
                 detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
             else:
-                if (exc.code in _REDACTED_DETAIL_CODES or exc.code in _TX_FAILURE_CODES) and exc.details:
+                if exc.code == "plan_failed":
                     log.warning(
-                        "Run %s failed (%s.%s): details=%s",
+                        "Run %s failed (%s.%s): raw_message=%s details=%s",
                         run_id,
                         exc.module,
                         exc.code,
+                        _scrub(exc.message, self._secret_values),
                         _scrub(str(exc.details), self._secret_values),
                     )
+                    wire_message = "The model could not plan this request. Try rephrasing it."
+                else:
+                    if (exc.code in _REDACTED_DETAIL_CODES or exc.code in _TX_FAILURE_CODES) and exc.details:
+                        log.warning(
+                            "Run %s failed (%s.%s): details=%s",
+                            run_id,
+                            exc.module,
+                            exc.code,
+                            _scrub(str(exc.details), self._secret_values),
+                        )
+                    wire_message = _scrub(exc.message, self._secret_values)
                 detail: dict[str, Any] = {
                     "module": exc.module,
                     "code": exc.code,
-                    "message": _scrub(exc.message, self._secret_values),
+                    "message": wire_message,
                 }
                 if isinstance(exc.details, dict):
                     tx_hash = exc.details.get("hash") or exc.details.get("tx_hash")
@@ -850,6 +920,23 @@ class AppSession:
             self._check_cancelled(run_id)
             return ans
 
+        def _confirm_cloud(reason: str) -> bool:
+            self._check_cancelled(run_id)
+            why = (
+                "This request is too complex for the model on this computer"
+                if reason == "complex"
+                else "The model on this computer could not plan this request"
+            )
+            q_text = (
+                "Use the cloud model for this request?\n\n"
+                f"{why}.\n"
+                "What will be sent: your request with addresses, amounts and names replaced by "
+                "placeholders, and one line per attached document giving counts only; no document text."
+            )
+            ans = self.bridge.ask_question(run_id, q_text, ["Approve", "Deny"])
+            self._check_cancelled(run_id)
+            return ans == "Approve"
+
         plan_res = _call_planner(
             self.planner,
             tagged,
@@ -858,6 +945,7 @@ class AppSession:
             _plan_choose,
             cloud_llm=self.cloud_llm,
             threshold=self.cloud_threshold,
+            confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
         )
         self._log_transcript(run_id, getattr(plan_res, "transcript", []))
         self._check_cancelled(run_id)
@@ -877,6 +965,7 @@ class AppSession:
         )
 
         tagged_attachments = dict(getattr(tagged, "attachments", None) or {})
+        tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
         self.bridge.send_status(run_id, "checking", {})
         check_dag(
             plan_res.nodes,
@@ -969,6 +1058,7 @@ class AppSession:
             run_id=run_id,
             policy=self.policy,
             attachments=tagged_attachments,
+            attachment_names=tagged_attachment_names,
             extract=extract_cb,
             fetch_url=self._fetch_url,
             search=self._search,

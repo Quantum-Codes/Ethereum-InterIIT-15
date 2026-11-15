@@ -51,8 +51,15 @@ class AutoApprover:
         args: dict[str, Value],
         symbol: str,
         amount: Decimal,
+        *,
+        branch_causes: Any = None,
     ) -> tuple[bool, str]:
-        """Return (True, '') iff all 5 auto-approval rules hold; else (False, failed_rule)."""
+        """Return (True, '') iff all auto-approval rules hold; else (False, failed_rule)."""
+        if branch_causes:
+            return (
+                False,
+                "rule 6 failed: step runs inside a branch conditioned on document or web output",
+            )
         if tool_name != "send":
             return False, "rule 1 failed: only 'send' is eligible for auto-approval"
 

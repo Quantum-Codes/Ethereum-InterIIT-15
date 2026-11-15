@@ -12,6 +12,7 @@
     "api_key_env": "ACCESS_LAYER_LLM_API_KEY"
   },
   "cloud_threshold": 10,
+  "cloud_planner_ask": true,
   "allow_remote_extractor": false,
   "injection_classifier": null
 }

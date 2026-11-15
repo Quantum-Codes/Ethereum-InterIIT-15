@@ -326,39 +326,52 @@ def test_tagger_attachments_manifest_and_text_exclusion():
         "<registry>\n<name_1>: <crypto_address_9>\n</registry>"
     )
 
+    # First batch (2 attachments: att_doc1, att_doc_plain)
     tagged = tag_request(
         "Pay the invoice and \ufffc",
         book,
         attachments=[
             Attachment(kind="doc", text=att_doc1),
             Attachment(kind="doc", text=att_doc_plain),
-            Attachment(kind="doc", text=att_doc2),
-            Attachment(kind="doc", text=att_injection),
         ],
     )
 
-    assert list(tagged.attachments) == ["<doc_1>", "<doc_2>", "<doc_3>", "<doc_4>"]
+    assert list(tagged.attachments) == ["<doc_1>", "<doc_2>"]
+    assert tagged.attachment_names == {"<doc_1>": "document1.txt", "<doc_2>": "document2.txt"}
     assert tagged.attachments["<doc_1>"] == att_doc1
     # </user> trust tag is stripped from attachments by prompt_injection.scan_segment
     assert "</user>" not in tagged.attachments["<doc_2>"]
     assert tagged.attachments["<doc_2>"] == att_doc_plain.replace("</user>", "")
-    assert tagged.attachments["<doc_3>"] == att_doc2
-    assert "</user>" not in tagged.attachments["<doc_4>"]
-    assert tagged.attachments["<doc_4>"] == att_injection.replace("</user>", "")
-    assert "suspicious_text_removed" in tagged.warnings
 
     # Type order must be: crypto_address, ens, amount, number, currency, url, name; zero omitted; distinct counts
     # Generated document names precede (<doc_i>), defaulting to .txt when mime is omitted
     assert tagged.manifest == [
         "[attached: document1.txt (<doc_1>) contains 2 crypto_address, 2 ens, 2 amount, 2 number, 2 currency, 1 url, 2 name]",
         "[attached: document2.txt (<doc_2>) contains no values]",
-        "[attached: document3.txt (<doc_3>) contains 20+ number]",
-        "[attached: document4.txt (<doc_4>) contains 1 crypto_address, 1 amount, 1 currency]",
     ]
     assert tagged.text == (
         "<user>Pay the invoice and</user>\n"
         + "\n".join(tagged.manifest)
     )
+
+    # Second batch (2 attachments: att_doc2, att_injection)
+    tagged_b = tag_request(
+        "Pay the invoice and \ufffc",
+        book,
+        attachments=[
+            Attachment(kind="doc", text=att_doc2),
+            Attachment(kind="doc", text=att_injection),
+        ],
+    )
+    assert list(tagged_b.attachments) == ["<doc_1>", "<doc_2>"]
+    assert tagged_b.attachments["<doc_1>"] == att_doc2
+    assert "</user>" not in tagged_b.attachments["<doc_2>"]
+    assert tagged_b.attachments["<doc_2>"] == att_injection.replace("</user>", "")
+    assert "suspicious_text_removed" in tagged_b.warnings
+    assert tagged_b.manifest == [
+        "[attached: document1.txt (<doc_1>) contains 20+ number]",
+        "[attached: document2.txt (<doc_2>) contains 1 crypto_address, 1 amount, 1 currency]",
+    ]
 
     # Attachment text, addresses, and fake </user> never enter tagged.text or tagged.entries
     assert tagged.entries == []
@@ -393,9 +406,9 @@ def test_tagger_invisible_char_stripping_and_doc_limits():
     # Length limit (4000) is checked after stripping invisible/U+FFFC chars
     assert tag_request(("a" * 4000) + "\ufffc\u200b", {}).text == f"<user>{'a' * 4000}</user>"
 
-    # > 5 attachments -> too_many_attachments
+    # > 2 attachments -> too_many_attachments
     with pytest.raises(ModuleError) as exc_cnt:
-        tag_request("Hi", {}, attachments=[Attachment(kind="doc", text="x")] * 6)
+        tag_request("Hi", {}, attachments=[Attachment(kind="doc", text="x")] * 3)
     assert exc_cnt.value.module == "front.tagger"
     assert exc_cnt.value.code == "too_many_attachments"
 
@@ -481,47 +494,48 @@ def test_planner_lookup_resolved_and_none_error():
     with pytest.raises(ModuleError) as exc:
         plan(tagged_missing, book, llm_none, lambda q, opts: None)
     assert exc.value.module == "front.planner"
-    assert exc.value.code == "planner_error"
-    assert exc.value.details["error"] == "unknown_contact"
+    assert exc.value.code == "unknown_contact"
+    assert exc.value.message == 'No contact named "UnknownPerson" in your address book.'
     assert "<registry>\n<name_1>: NONE\n</registry>" in seen[1][-1]["content"]
 
 
 def test_planner_multiple_choose_and_failures():
-    book = {"Alice": ALICE, "alice ": BOB}
-    tagged = tag_request("Send 25.5 USDC to Alice.", book)
+    # Case/space-colliding contacts fail closed with duplicate_contact instead of prompting choose
+    dup_book = {"Alice": ALICE, "alice ": BOB}
+    tagged_dup = tag_request("Send 25.5 USDC to Alice.", {"Alice": ALICE})
+    with pytest.raises(ModuleError) as exc_dup:
+        plan(tagged_dup, dup_book, _fake_llm([]), lambda q, opts: None)
+    assert exc_dup.value.module == "front.planner"
+    assert exc_dup.value.code == "duplicate_contact"
 
-    replies = [
-        'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
-        'action: ask_user\nquestions:\n  - question: "Which <name_1> do you mean?"\n    options: [<option_1>, <option_2>]\n',
-        (
-            'action: dag\n'
-            'thought: "One send"\n'
-            'nodes:\n'
-            '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
-        ),
-    ]
-    seen_choose: list[tuple[str, list[str]]] = []
+    # Non-exact prefix does NOT match an existing contact and returns NONE -> unknown_contact
+    tagged_ali = tag_request("Send 25.5 USDC to Ali.", {"Ali": ALICE})
+    seen: list[list[dict[str, str]]] = []
+    with pytest.raises(ModuleError) as exc_miss:
+        plan(
+            tagged_ali,
+            {"Alice": ALICE},
+            _fake_llm(
+                [
+                    'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
+                    'action: error\nerror: unknown_contact\nmissing: "<name_1>"\n',
+                ],
+                seen,
+            ),
+            lambda q, opts: None,
+        )
+    assert exc_miss.value.code == "unknown_contact"
+    assert exc_miss.value.message == 'No contact named "Ali" in your address book.'
+    assert "<registry>\n<name_1>: NONE\n</registry>" in seen[1][-1]["content"]
 
-    def choose_second(q: str, opts: list[str]) -> str:
-        seen_choose.append((q, list(opts)))
-        return opts[1]
-
-    res = plan(tagged, book, _fake_llm(replies), choose_second)
-    assert seen_choose == [("Which Alice do you mean?", ["Alice", "alice "])]
-    assert {e.placeholder: e for e in res.entries}["<crypto_address_1>"].value == BOB
-    _assert_no_entry_values_in_transcript(res)
-
-    # choose returning None -> no_choice
-    with pytest.raises(ModuleError) as exc_none:
-        plan(tagged, book, _fake_llm(replies[:2]), lambda q, opts: None)
-    assert exc_none.value.module == "front.planner"
-    assert exc_none.value.code == "no_choice"
-
-    # choose returning unoffered name -> invalid_choice
-    with pytest.raises(ModuleError) as exc_bad:
-        plan(tagged, book, _fake_llm(replies[:2]), lambda q, opts: "Carol")
-    assert exc_bad.value.module == "front.planner"
-    assert exc_bad.value.code == "invalid_choice"
+    # ask_user action is rejected as plan_failed with generic user-facing message
+    tagged_ok = tag_request("Send 25.5 USDC to Alice.", {"Alice": ALICE})
+    ask_reply = 'action: ask_user\nquestions:\n  - question: "Which <name_1>?"\n    options: [<option_1>, <option_2>]\n'
+    with pytest.raises(ModuleError) as exc_ask:
+        plan(tagged_ok, {"Alice": ALICE}, _fake_llm([ask_reply, ask_reply]), lambda q, opts: opts[0])
+    assert exc_ask.value.module == "front.planner"
+    assert exc_ask.value.code == "plan_failed"
+    assert exc_ask.value.message == "The model could not plan this request. Try rephrasing it."
 
 
 def test_planner_retry_once_then_success_and_two_failures_plan_failed():
@@ -582,7 +596,7 @@ def test_planner_retry_once_then_success_and_two_failures_plan_failed():
 
 
 def test_planner_rejects_invented_placeholder_unoffered_option_and_check_registry():
-    book = {"Alice": ALICE, "alice ": BOB}
+    book = {"Alice": ALICE}
     tagged = tag_request("Send 25.5 USDC to Alice.", book)
 
     # Invented placeholder in lookup
@@ -598,7 +612,7 @@ def test_planner_rejects_invented_placeholder_unoffered_option_and_check_registr
         )
     assert exc_ph.value.code == "plan_failed"
 
-    # Unoffered option in ask_user
+    # ask_user action rejected as plan_failed
     with pytest.raises(ModuleError) as exc_opt:
         plan(
             tagged,
@@ -892,21 +906,25 @@ def test_planner_test_cases_1_through_8():
     assert len(res1.nodes) == 1
     _assert_no_entry_values_in_transcript(res1)
 
-    # Case 2: Ambiguous contact
-    book2 = {"Alice": ALICE, "Bob": BOB, "bob ": CAROL}
+    # Case 2: Exact contacts resolve without prompting; colliding keys raise duplicate_contact
+    dup_book2 = {"Alice": ALICE, "Bob": BOB, "bob ": CAROL}
+    with pytest.raises(ModuleError) as exc_dup2:
+        plan(tag_request("Send 15 USDC to Alice.", {"Alice": ALICE}), dup_book2, _fake_llm([]), lambda q, opts: None)
+    assert exc_dup2.value.code == "duplicate_contact"
+
+    book2 = {"Alice": ALICE, "Bob": BOB}
     res2 = plan(
         tag_request("Send 15 USDC to Alice and 35 USDC to Bob.", book2),
         book2,
         _fake_llm([
             'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n  - "check_registry(<name_2>)"\n',
-            'action: ask_user\nquestions:\n  - question: "Which <name_2> do you mean?"\n    options: [<option_1>, <option_2>]\n',
             (
                 'action: dag\nthought: "c2"\nnodes:\n'
                 '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
                 '  - {id: n2, type: tool, call: "send(<crypto_address_2>, <amount_2>, <currency_1>)", parents: []}\n'
             ),
         ]),
-        lambda q, opts: opts[1],
+        lambda q, opts: None,
     )
     assert len(res2.nodes) == 2 and all(n.parents == [] for n in res2.nodes)
     _assert_no_entry_values_in_transcript(res2)
@@ -929,7 +947,7 @@ def test_planner_test_cases_1_through_8():
             ]),
             lambda q, opts: None,
         )
-    assert exc3.value.code == "planner_error" and exc3.value.details["error"] == "unknown_contact"
+    assert exc3.value.code == "unknown_contact" and exc3.value.message == 'No contact named "Ghost" in your address book.'
 
     # Case 4: Name that must not be looked up (Alice paid, MadHatter topic)
     book4 = {"Alice": ALICE, "MadHatter": BOB}
@@ -1324,36 +1342,39 @@ def test_fix3a_tagger_uppercase_glued_address_and_dot_or_comma_amounts():
     assert by_ph["<amount_2>"] == "1000"
 
 
-def test_fix3a_planner_uses_preflight_prefix_contact_matching():
+def test_fix16_planner_exact_contact_matching_only():
     tagged = TaggedRequest(
         text="<user>Send <amount_1> <currency_1> to <name_1>.</user>",
         entries=[
             DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
             DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
-            DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+            DictEntry(placeholder="<name_1>", value="Alice Work", origins={"user"}),
         ],
     )
     replies_one = [
         'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
         'action: dag\nthought: "send"\nnodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n',
     ]
-    res_unique = plan(tagged, {"Alice Work": ALICE, "Bob": BOB}, _fake_llm(replies_one), lambda q, opts: None)
-    assert {e.placeholder: e.value for e in res_unique.entries}["<crypto_address_1>"] == ALICE
+    res_exact = plan(tagged, {"  alice work ": ALICE, "Bob": BOB}, _fake_llm(replies_one), lambda q, opts: None)
+    assert {e.placeholder: e.value for e in res_exact.entries}["<crypto_address_1>"] == ALICE
 
-    replies_multi = [
-        'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
-        'action: ask_user\nquestions:\n  - question: "Which <name_1>?"\n    options: [<option_1>, <option_2>]\n',
-        'action: dag\nthought: "send"\nnodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n',
-    ]
-    seen_opts: list[list[str]] = []
-    res_multi = plan(
-        tagged,
-        {"Alice Work": ALICE, "Alice Home": BOB},
-        _fake_llm(replies_multi),
-        lambda q, opts: seen_opts.append(opts) or opts[1],
-    )
-    assert seen_opts == [["Alice Work", "Alice Home"]]
-    assert {e.placeholder: e.value for e in res_multi.entries}["<crypto_address_1>"] == BOB
+    # Prefix match ("Alice" for "Alice Work") no longer matches -> NONE -> unknown_contact
+    seen_prefix: list[list[dict[str, str]]] = []
+    with pytest.raises(ModuleError) as exc_prefix:
+        plan(
+            tagged,
+            {"Alice": ALICE},
+            _fake_llm(
+                [
+                    'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
+                    'action: error\nerror: unknown_contact\nmissing: "<name_1>"\n',
+                ],
+                seen_prefix,
+            ),
+            lambda q, opts: None,
+        )
+    assert exc_prefix.value.code == "unknown_contact"
+    assert "<registry>\n<name_1>: NONE\n</registry>" in seen_prefix[1][-1]["content"]
 
 
 def test_fix4a_planner_accepts_raw_crypto_address_spender():
@@ -1551,25 +1572,36 @@ def test_fix10_older_prompts_updated_and_assembly_preserved():
 
 def test_fix12_document_naming_explanation_and_prompt():
     # 1. Generated document names reflect attachment index and MIME extension (.pdf, .txt, .md, .csv)
-    tagged = tag_request(
-        "Here are four files; document1.pdf is my invoice, pay it.",
+    tagged_a = tag_request(
+        "Here are two files; document1.pdf is my invoice, pay it.",
         {"Alice": ALICE},
         attachments=[
             Attachment(kind="doc", text=f"Pay 10 USDC to {ALICE}", mime="application/pdf"),
             Attachment(kind="doc", text="plain note", mime="text/plain; charset=utf-8"),
+        ],
+    )
+    assert tagged_a.manifest == [
+        "[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]",
+        "[attached: document2.txt (<doc_2>) contains no values]",
+    ]
+    assert tagged_a.attachment_names == {"<doc_1>": "document1.pdf", "<doc_2>": "document2.txt"}
+    # Typed "document1.pdf" stays ordinary text (not tagged and not stripped)
+    assert tagged_a.text.startswith("<user>Here are two files; document1.pdf is my invoice, pay it.</user>\n")
+    assert tagged_a.entries == []
+
+    tagged_b = tag_request(
+        "Here are two data files, summarise them.",
+        {"Alice": ALICE},
+        attachments=[
             Attachment(kind="doc", text="# markdown", mime="text/markdown"),
             Attachment(kind="doc", text="a,b\n1,2", mime="text/csv"),
         ],
     )
-    assert tagged.manifest == [
-        "[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]",
-        "[attached: document2.txt (<doc_2>) contains no values]",
-        "[attached: document3.md (<doc_3>) contains no values]",
-        "[attached: document4.csv (<doc_4>) contains no values]",
+    assert tagged_b.manifest == [
+        "[attached: document1.md (<doc_1>) contains no values]",
+        "[attached: document2.csv (<doc_2>) contains no values]",
     ]
-    # Typed "document1.pdf" stays ordinary text (not tagged and not stripped)
-    assert tagged.text.startswith("<user>Here are four files; document1.pdf is my invoice, pay it.</user>\n")
-    assert tagged.entries == []
+    assert tagged_b.attachment_names == {"<doc_1>": "document1.md", "<doc_2>": "document2.csv"}
 
     # Unsupported explicit MIME fails closed
     with pytest.raises(ModuleError) as exc_mime:
@@ -1627,3 +1659,91 @@ def test_fix12_document_naming_explanation_and_prompt():
     assert "[attached: <doc_1>" not in one_model and "[attached: <doc_1>" not in cases
     assert "Notes for components that are not built yet" in front_doc
     assert "0.5B" in front_doc and "<paste>" in front_doc and "[attached: documentN.ext (<doc_N>)" in front_doc
+
+
+def test_fix16_untagged_name_check_registry_unknown_contact_and_prompt_shape3():
+    # Untitled/unknown contact emitted via malformed check_registry(bob) when "bob" was typed -> unknown_contact
+    tagged_bob = tag_request("send 5 USDC to bob", {"Alice": ALICE})
+    assert "bob" in tagged_bob.text
+
+    for bad_lookup in ('check_registry(bob)', 'check_registry("bob")', "check_registry('Bob')"):
+        with pytest.raises(ModuleError) as exc_unk:
+            plan(
+                tagged_bob,
+                {"Alice": ALICE},
+                _fake_llm([f"action: lookup\ncalls:\n  - {json.dumps(bad_lookup)}\n"]),
+                lambda q, opts: None,
+            )
+        assert exc_unk.value.module == "front.planner"
+        assert exc_unk.value.code == "unknown_contact"
+        assert exc_unk.value.message == 'No contact named "bob" in your address book.'
+
+    # Invented word NOT in user request stays plan_failed with generic user message
+    with pytest.raises(ModuleError) as exc_pf:
+        plan(
+            tagged_bob,
+            {"Alice": ALICE},
+            _fake_llm([
+                'action: lookup\ncalls:\n  - "check_registry(stranger)"\n',
+                'action: lookup\ncalls:\n  - "check_registry(stranger)"\n',
+            ]),
+            lambda q, opts: None,
+        )
+    assert exc_pf.value.code == "plan_failed"
+    assert exc_pf.value.message == "The model could not plan this request. Try rephrasing it."
+
+    # Shape 3 rule documented in one_head.txt and one_model.txt == head + rules
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_text(encoding="utf-8")
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    assert one_model == head + rules
+    assert "unknown_contact" in head and "has no <name_i> placeholder" in head and "takes priority" in head
+
+
+def test_fix16_planner_confirm_cloud_once_and_declined():
+    tagged = tag_request(f"Send 5 USDC to {ALICE}.", {})
+    dag_reply = (
+        'action: dag\nthought: "send"\nnodes:\n'
+        '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
+    )
+
+    # Bad local reply -> escalate once to cloud -> confirm_cloud called once
+    confirm_calls: list[str] = []
+    res = plan(
+        tagged,
+        {},
+        _fake_llm(["prose", "prose"]),
+        lambda q, opts: None,
+        cloud_llm=_fake_llm([dag_reply]),
+        confirm_cloud=lambda reason: confirm_calls.append(reason) or True,
+    )
+    assert len(res.nodes) == 1
+    assert confirm_calls == ["local_failed"]
+
+    # Declined -> cloud_declined without calling cloud_llm
+    cloud_called = False
+
+    def fail_cloud(_msgs):
+        nonlocal cloud_called
+        cloud_called = True
+        return dag_reply
+
+    with pytest.raises(ModuleError) as exc_dec:
+        plan(
+            tagged,
+            {},
+            _fake_llm(["prose", "prose"]),
+            lambda q, opts: None,
+            cloud_llm=fail_cloud,
+            confirm_cloud=lambda _reason: False,
+        )
+    assert exc_dec.value.module == "front.planner" and exc_dec.value.code == "cloud_declined"
+    assert cloud_called is False
+
+
+def test_fix16_extractor_yes_no_prompt_requires_quote():
+    from access_layer.front.extractor import EXTRACTOR_SYSTEM_PROMPT
+
+    assert "answer: yes" in EXTRACTOR_SYSTEM_PROMPT
+    assert "quote: <exact verbatim sentence" in EXTRACTOR_SYSTEM_PROMPT
+    assert "not_found" in EXTRACTOR_SYSTEM_PROMPT

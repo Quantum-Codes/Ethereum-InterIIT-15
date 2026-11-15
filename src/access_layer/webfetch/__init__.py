@@ -14,7 +14,12 @@ Failure codes:
 """
 from .fetch import make_fetcher
 from .search import DuckDuckGoHtmlProvider, SEARCH_PROVIDERS, SearchProvider
-from .validate import clean_untrusted_text, strip_tags, validate_answer
+from .validate import (
+    clean_untrusted_text,
+    strip_tags,
+    validate_answer,
+    validate_yes_no_with_quote,
+)
 from .visible_text import visible_text
 
 __all__ = [
@@ -26,4 +31,5 @@ __all__ = [
     "clean_untrusted_text",
     "strip_tags",
     "validate_answer",
+    "validate_yes_no_with_quote",
 ]

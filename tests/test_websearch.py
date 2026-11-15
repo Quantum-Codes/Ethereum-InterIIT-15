@@ -17,6 +17,7 @@ from access_layer.webfetch import (
     DuckDuckGoHtmlProvider,
     make_fetcher,
     validate_answer,
+    validate_yes_no_with_quote,
     visible_text,
 )
 import access_layer.webfetch.fetch as fetch_mod
@@ -96,11 +97,13 @@ def test_websearch_routes_url_vs_question():
 
     def fake_search(q: str) -> str:
         seen["search"] = q
-        return "Yes, verified"
+        return "Yes, Uniswap V2 is verified and live today."
 
     def fake_extract(text: str, qtype: str, question: str) -> str:
         seen["extract"] = (text, qtype, question)
-        return ADDR if qtype == "address" else "YES"
+        if qtype == "address":
+            return ADDR
+        return "answer: yes\nquote: Uniswap V2 is verified and live today."
 
     ctx_url = _ctx(fetch_url=fake_fetch, extract=fake_extract)
     res_url = t.run({"source": "https://docs.uniswap.org/contracts", "type": "address"}, ctx_url)
@@ -109,7 +112,12 @@ def test_websearch_routes_url_vs_question():
     assert res_url.value == ADDR
     assert res_url.trusted is False
     assert res_url.origins == {"web"}
-    assert res_url.meta == {"source": "https://docs.uniswap.org/contracts", "type": "address", "kind": "url"}
+    assert res_url.meta == {
+        "source": "https://docs.uniswap.org/contracts",
+        "type": "address",
+        "kind": "url",
+        "source_name": "docs.uniswap.org",
+    }
 
     ctx_q = _ctx(search=fake_search, extract=fake_extract)
     res_q = t.run({"source": "Is Uniswap V2 live?", "type": "yes_no"}, ctx_q)
@@ -118,7 +126,13 @@ def test_websearch_routes_url_vs_question():
     assert res_q.value == "yes"
     assert res_q.trusted is False
     assert res_q.origins == {"web"}
-    assert res_q.meta == {"source": "Is Uniswap V2 live?", "type": "yes_no", "kind": "search"}
+    assert res_q.meta == {
+        "source": "Is Uniswap V2 live?",
+        "type": "yes_no",
+        "kind": "search",
+        "source_name": "web search",
+        "quote": "Uniswap V2 is verified and live today.",
+    }
 
 
 @pytest.mark.parametrize("bad_source", [
@@ -697,7 +711,9 @@ def test_websearch_optional_description_url_and_search():
 
     def fake_extract(text: str, qtype: str, question: str) -> str:
         seen.append((text, qtype, question))
-        return ADDR if qtype == "address" else "yes"
+        if qtype == "address":
+            return ADDR
+        return "answer: yes\nquote: Uniswap V2 status ok"
 
     # With description on URL
     res_url = t.run(
@@ -712,6 +728,7 @@ def test_websearch_optional_description_url_and_search():
     assert res_url.value == ADDR
     assert res_url.meta == {
         "source": "https://docs.uniswap.org/contracts",
+        "source_name": "docs.uniswap.org",
         "type": "address",
         "kind": "url",
         "description": "Uniswap V2 router address",
@@ -730,8 +747,10 @@ def test_websearch_optional_description_url_and_search():
     assert res_q.value == "yes"
     assert res_q.meta == {
         "source": "Uniswap V2 status",
+        "source_name": "web search",
         "type": "yes_no",
         "kind": "search",
+        "quote": "Uniswap V2 status ok",
         "description": "Is V2 deprecated?",
     }
 
@@ -1082,3 +1101,78 @@ def test_fix11_html_uses_hidden_text_filter_and_screens_secrets(monkeypatch: pyt
     assert plain_text == "Plain text 10 USDC"
     assert getattr(plain_text, "hidden_count", 0) == 0
     assert plain_calls == 1
+
+
+def test_fix16_validate_yes_no_with_quote():
+    page = (
+        "Quarterly update: Protocol governance approved the treasury grant for 2026. "
+        + ("Filler sentence. " * 20)
+    )
+    ans, quote = validate_yes_no_with_quote(
+        "answer: YeS\nquote: Protocol governance approved the treasury grant for 2026.",
+        page,
+    )
+    assert ans == "yes"
+    assert quote == "Protocol governance approved the treasury grant for 2026."
+
+    # Strips tags/invisible chars inside quote and still verifies verbatim presence
+    ans_clean, quote_clean = validate_yes_no_with_quote(
+        "answer: no\nquote: \u200bProtocol <web>governance</web> approved the treasury grant for 2026.",
+        page,
+    )
+    assert ans_clean == "no"
+    assert quote_clean == "Protocol governance approved the treasury grant for 2026."
+
+    # not_found -> not_in_page(reason="not_found")
+    with pytest.raises(ModuleError) as e_nf:
+        validate_yes_no_with_quote("  not_found  ", page)
+    assert e_nf.value.module == "webfetch.validate" and e_nf.value.code == "not_in_page"
+    assert e_nf.value.details.get("reason") == "not_found"
+
+    # Missing quote / empty quote / short quote (<10) / long quote (>300) / hallucinated quote -> no_evidence
+    too_long = "A" * 301
+    for bad in (
+        "yes",
+        "answer: yes",
+        "answer: yes\nquote: ",
+        "answer: yes\nquote: Quarterly",  # 9 chars (<10)
+        f"answer: yes\nquote: {too_long}",
+        "answer: yes\nquote: Protocol governance rejected the treasury grant for 2026.",
+    ):
+        with pytest.raises(ModuleError) as e_ne:
+            validate_yes_no_with_quote(bad, page + " " + too_long)
+        assert e_ne.value.module == "webfetch.validate" and e_ne.value.code == "no_evidence"
+
+    # Bad or missing answer word -> bad_answer
+    for bad_ans in (
+        "quote: Protocol governance approved",
+        "answer: maybe\nquote: Protocol governance approved the treasury grant for 2026.",
+    ):
+        with pytest.raises(ModuleError) as e_ba:
+            validate_yes_no_with_quote(bad_ans, page)
+        assert e_ba.value.module == "webfetch.validate" and e_ba.value.code == "bad_answer"
+
+
+def test_fix16_websearch_yes_no_quote_enforcement_and_source_name():
+    t = TOOLS.get("websearch")
+    page_body = "Status report: Treasury reserves are sufficient for Q4 disbursements."
+
+    # Bare yes without quote propagates code="no_evidence"
+    with pytest.raises(ModuleError) as e_noq:
+        t.run(
+            {"source": "https://gov.example.org/status", "type": "yes_no"},
+            _ctx(fetch_url=lambda u: page_body, extract=lambda txt, qt, q: "yes"),
+        )
+    assert e_noq.value.module == "tool.websearch" and e_noq.value.code == "no_evidence"
+
+    # Valid quote populates meta.quote and host source_name
+    res = t.run(
+        {"source": "https://gov.example.org/status", "type": "yes_no", "description": "reserves sufficient?"},
+        _ctx(
+            fetch_url=lambda u: page_body,
+            extract=lambda txt, qt, q: "answer: yes\nquote: Treasury reserves are sufficient for Q4 disbursements.",
+        ),
+    )
+    assert res.value == "yes"
+    assert res.meta["source_name"] == "gov.example.org"
+    assert res.meta["quote"] == "Treasury reserves are sufficient for Q4 disbursements."

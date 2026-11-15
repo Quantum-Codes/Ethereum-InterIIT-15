@@ -1,5 +1,4 @@
-# FIX16: team answers after the first hand test (NOT STARTED: the team asked for no code edits until
-# their second hand test is done. Launch only when the orchestrator says so.)
+# FIX16: team answers and findings from the first two hand tests
 
 Read `docs/specs/COMMON.md`. Surfaced file: `docs/surfaced/FIX16.md`. You cannot run anything.
 You may edit `src/access_layer/` (not `screening/`, not `visibility/`), `tests/`, `web/src/`, the
@@ -67,6 +66,52 @@ simple, do the simple parts and surface the rest.
 An address in a URL path stays allowed; loose currency matching is accepted (the approval card is the
 check); the fail-closed number rules stay; no web settings are added; a document address is not
 checksum-enforced. Remove any TODO or doc text that still presents these as open.
+
+## G. Findings from the second hand test (real wallet, real local model)
+A plain transfer completed end to end (mined, shown as done). Four things were wrong or unclear.
+
+1. **Source wording on the approval card.** For "send one hundred-thousandth of my ETH balance to
+   <pasted address>" the amount line read `0.09999989958 ETH (typed by you, read from the chain)
+   [UNTRUSTED]` with a red UNTRUSTED badge. The user asked why their own balance is "untrusted" and
+   why it says "typed by you". Three levels are needed, in wording and in styling:
+   - **from you**: every origin is typed, pasted or the address book. Label as today ("typed by you",
+     "pasted by you", "from your address book"). No badge.
+   - **calculated**: the value was computed from what the user gave and from the chain or the planner's
+     own arithmetic, with NO document or web origin. Label `calculated from your <TOKEN> balance` when a
+     balance read is among its sources (name the token), otherwise `calculated from your request`; show
+     the calculation when it is a single math step (`9999.989958 / 100000`). A neutral text badge
+     "calculated". NOT the word "untrusted" and not the red style. It is still never auto-approved.
+   - **from outside**: any origin is a document or the web (or ENS). Label and red UNTRUSTED badge as
+     today.
+   Do not list "typed by you" for a calculated value merely because a token symbol the user typed was
+   an input to a read. Keep the internal trust decision (auto-approve eligibility, spender and `from`
+   checks) exactly as it is; this item changes wording and styling only. Update the summary tests.
+2. **An unanswered approval is not a wallet problem.** The user left the approval card unanswered and
+   the run ended with `wallet_no_answer: The wallet did not answer in time`. But the wallet had not
+   been opened yet. Distinguish: no click on the page's Approve/Deny in time -> `approval_timeout`,
+   "You did not approve or deny this request in time. Nothing was sent."; request handed to the wallet
+   and no answer -> `wallet_no_answer` as now. The page must tell the server when it hands a request to
+   the wallet if the server cannot already tell (smallest protocol addition; document it).
+3. **An unknown name must give a plain refusal.** "Send to bob" (address book: only Alice) ended with
+   `plan_failed: model output failed twice: invalid lookup call 'check_registry(bob)': unexpected text
+   at 'bob'`. The tagger only makes a name placeholder for names it can match, so the model saw the
+   bare word and wrote it into the lookup. Fix in code, not only in the prompt: when a lookup call's
+   argument is a bare word or quoted string instead of a placeholder, and that exact word occurs in the
+   user's typed text, end planning with the `unknown_contact` refusal, message
+   `No contact named "bob" in your address book.` Any other malformed lookup stays a planner failure,
+   but its user-facing message becomes "The model could not plan this request. Try rephrasing it." with
+   the parser detail kept in the local log only. Also add one line to the prompt: a person's name that
+   has no placeholder is not in the address book; answer `unknown_contact`. The request also had no
+   amount or token; `unknown_contact` takes priority.
+4. **Results must be readable.** The plan view and the Result table printed a signing step's output as
+   raw JSON (`{"id":"run-...","status":"success","hash":...,"receipt":{...}}`), and the Result table's
+   first three columns were so narrow that "ID", "Tool" and "Status" wrapped one letter per line.
+   - For a signing step show a sentence built by the page from known fields, as text: for a
+     transaction "Confirmed in block 1. Gas used 21000." plus the hash with its Copy button; for a
+     signature "Signed." The raw object stays available behind a "Show details" toggle.
+   - Fix the table layout: fixed sensible widths for ID, Tool and Status that never wrap a short word
+     letter by letter; the Detail column takes the rest and wraps long hex strings.
+   - Read steps keep showing their value as today (with time markers rendered).
 
 ## When you finish
 Files changed, tests added and rewritten, surfaced entries, anything not done with the reason.

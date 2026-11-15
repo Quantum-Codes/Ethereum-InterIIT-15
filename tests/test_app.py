@@ -286,7 +286,7 @@ def test_planner_error_sends_status_error_and_continues():
     assert run1_statuses[-1][2] == {
         "module": "front.planner",
         "code": "plan_failed",
-        "message": "model returned prose twice",
+        "message": "The model could not plan this request. Try rephrasing it.",
     }
     assert run2_statuses[-1][1] == "done"
     assert bridge.forgotten == ["run-1", "run-2"]
@@ -587,12 +587,11 @@ def test_ask_user_and_choose_via_page_questions():
     )
     session.run_forever()
 
-    assert len(bridge.questions) == 3
+    assert len(bridge.questions) == 2
     assert bridge.questions[0][2] == ["Alice", "Alice Work"]
-    assert bridge.questions[1][2] == [f"Alice ({ALICE})", f"Alice Work ({ALICE_WORK})"]
-    assert bridge.questions[2][2] == ["yes", "no"]
+    assert bridge.questions[1][2] == ["yes", "no"]
     assert bridge.statuses[-1][1] == "done"
-    assert bridge.submitted[0][2].tx["to"] == ALICE_WORK
+    assert bridge.submitted[0][2].tx["to"] == ALICE
 
 
 def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -2893,6 +2892,247 @@ def test_fix15b_app_reports_wallet_no_answer_on_submit_timeout():
         == "The wallet did not answer in time. Check the wallet window before trying again."
     )
     assert "hash" not in err_detail
+
+
+def test_fix16_duplicate_address_book_rejected_in_load_settings_and_session(tmp_path: Path):
+    book_p = tmp_path / "address_book.json"
+    policy_p = tmp_path / "policy.json"
+    settings_p = tmp_path / "app_settings.json"
+    book_p.write_text(json.dumps({"Alice": ALICE, "alice ": ALICE_WORK}), encoding="utf-8")
+    policy_p.write_text(json.dumps({"caps": {"ETH": {"per_request": "1", "per_recipient": "1"}}}), encoding="utf-8")
+    settings_p.write_text(
+        json.dumps(
+            {
+                "rpc": "http://127.0.0.1:8545",
+                "address_book": "address_book.json",
+                "policy": "policy.json",
+                "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ModuleError) as exc_ls:
+        load_settings(settings_p)
+    assert exc_ls.value.module == "app" and exc_ls.value.code == "bad_settings"
+
+    with pytest.raises(ModuleError) as exc_sess:
+        AppSession(
+            bridge=_FakeAppBridge([]),
+            tagger=tag_request,
+            planner=lambda *_a, **_kw: _FakePlan(nodes=[], entries=[], dag_text="", transcript=[]),
+            llm=lambda _m: "",
+            rpc=_make_rpc({}),
+            address_book={"Alice": ALICE, "alice ": ALICE_WORK},
+            policy=_send_policy(),
+        )
+    assert exc_sess.value.module == "app" and exc_sess.value.code == "bad_settings"
+
+
+def test_fix16_cloud_planner_ask_approve_deny_timeout_and_disabled():
+    ex_cloud = json.loads((REPO_ROOT / "examples" / "app_settings.cloud.json").read_text(encoding="utf-8"))
+    assert ex_cloud["cloud_planner_ask"] is True
+
+    from access_layer.front import plan as real_plan
+
+    txs: dict[str, dict[str, Any]] = {}
+    cloud_dag = (
+        'action: dag\nthought: "send"\nnodes:\n'
+        '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
+    )
+
+    # 1. Default cloud_planner_ask=True asks once with ["Approve", "Deny"]; Approve runs cloud LLM
+    b_approve = _FakeAppBridge(
+        [BridgePrompt(id="p-c1", text=f"Send 1 ETH to {ALICE}", account=ACCOUNT, chain_id=31337)],
+        on_question=lambda rid, txt, opts: "Approve",
+        on_submit=_record_success_submit(txs),
+    )
+    s_approve = AppSession(
+        bridge=b_approve,
+        tagger=tag_request,
+        planner=real_plan,
+        llm=lambda _m: "not yaml",
+        cloud_llm=lambda _m: cloud_dag,
+        rpc=_make_rpc(txs),
+        address_book={},
+        policy=_send_policy(),
+        cloud_threshold=10,
+        run_id_factory=lambda: "run-cloud-approve",
+    )
+    s_approve.run_once(timeout=5.0)
+    assert len(b_approve.questions) == 1
+    assert b_approve.questions[0][1].startswith("Use the cloud model for this request?\n\n")
+    assert b_approve.questions[0][2] == ["Approve", "Deny"]
+    assert b_approve.statuses[-1][1] == "done"
+
+    # 2. Deny and None (question timeout) abort with cloud_declined without calling cloud_llm
+    for answer in ("Deny", None):
+        cloud_called = False
+
+        def fail_cloud(_m):
+            nonlocal cloud_called
+            cloud_called = True
+            return cloud_dag
+
+        b_dec = _FakeAppBridge(
+            [BridgePrompt(id="p-cdec", text=f"Send 1 ETH to {ALICE}", account=ACCOUNT, chain_id=31337)],
+            on_question=lambda rid, txt, opts, ans=answer: ans,
+        )
+        s_dec = AppSession(
+            bridge=b_dec,
+            tagger=tag_request,
+            planner=real_plan,
+            llm=lambda _m: "not yaml",
+            cloud_llm=fail_cloud,
+            rpc=_make_rpc({}),
+            address_book={},
+            policy=_send_policy(),
+            run_id_factory=lambda: f"run-cloud-{answer or 'none'}",
+        )
+        s_dec.run_once(timeout=5.0)
+        assert cloud_called is False
+        assert b_dec.statuses[-1][1] == "error"
+        assert b_dec.statuses[-1][2]["code"] == "cloud_declined"
+
+    # 3. cloud_planner_ask=False skips prompt and calls cloud_llm directly
+    b_skip = _FakeAppBridge(
+        [BridgePrompt(id="p-cskip", text=f"Send 1 ETH to {ALICE}", account=ACCOUNT, chain_id=31337)],
+        on_submit=_record_success_submit(txs),
+    )
+    s_skip = AppSession(
+        bridge=b_skip,
+        tagger=tag_request,
+        planner=real_plan,
+        llm=lambda _m: "not yaml",
+        cloud_llm=lambda _m: cloud_dag,
+        rpc=_make_rpc(txs),
+        address_book={},
+        policy=_send_policy(),
+        cloud_planner_ask=False,
+        run_id_factory=lambda: "run-cloud-skip",
+    )
+    s_skip.run_once(timeout=5.0)
+    assert b_skip.questions == []
+    assert b_skip.statuses[-1][1] == "done"
+
+
+def test_fix16_attachment_names_passed_to_tool_context_and_doc_search():
+    txs: dict[str, dict[str, Any]] = {}
+    quote_txt = "Finance lead confirmed payout of 0.1 ETH today."
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-att",
+                text="This CSV is an approval sheet, pay if approved.",
+                account=ACCOUNT,
+                chain_id=31337,
+                attachments=[BridgeAttachment(kind="doc", mime="text/csv", data=quote_txt.encode("utf-8"))],
+            )
+        ],
+        on_submit=_record_success_submit(txs),
+    )
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=lambda tagged, book, llm, choose: _FakePlan(
+            nodes=[
+                Node(id="n1", type="tool", call='doc_search(<doc_1>, "yes_no", "is payout approved?")', parents=[]),
+                Node(id="n2", type="cond", call='math(<output_1> == "yes")', parents=["n1"]),
+                Node(id="n3", type="cond", call='math(<output_1> == "no")', parents=["n1"]),
+                Node(id="n4", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=["n2"]),
+                Node(id="n5", type="tool", call="get_bal(<currency_1>)", parents=["n3"]),
+            ],
+            entries=tagged.entries
+            + [
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+                DictEntry(placeholder="<amount_1>", value="0.1", origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="",
+            transcript=[],
+        ),
+        llm=lambda _m: "",
+        rpc=_make_rpc(txs),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        llm_is_local=True,
+        extractor_factory=lambda _l: (lambda txt, qt, desc: f"answer: yes\nquote: {quote_txt}"),
+        run_id_factory=lambda: "run-att-name",
+    )
+    sess.run_once(timeout=5.0)
+    assert bridge.statuses[-1][1] == "done"
+    approval_reqs = [req for _, _, req in bridge.submitted]
+    assert len(approval_reqs) == 1
+    summary_lines = approval_reqs[0].display["summary"]["lines"]
+    assert 'This step runs because document1.csv answered "yes" to: is payout approved? [UNTRUSTED]' in summary_lines
+    assert f'Quoted from the document: "{quote_txt}" [UNTRUSTED]' in summary_lines
+
+
+def test_fix16_plan_failed_scrubbed_on_wire_detailed_in_logs(caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.WARNING)
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-pf", text="send 1 ETH to Alice", account=ACCOUNT, chain_id=31337)]
+    )
+
+    def _fail_planner(*_args, **_kwargs):
+        raise ModuleError(
+            "front.planner",
+            "plan_failed",
+            "placeholder_malformed: <crypto_address_9> (bad syntax)",
+            {"errors": ["turn 1: bad syntax"]},
+        )
+
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=_fail_planner,
+        llm=lambda _m: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-pf-scrub",
+    )
+    sess.run_once(timeout=5.0)
+    err = bridge.statuses[-1][2]
+    assert err["code"] == "plan_failed"
+    assert err["message"] == "The model could not plan this request. Try rephrasing it."
+    assert any("placeholder_malformed" in rec.getMessage() for rec in caplog.records)
+
+
+def test_fix16_approval_timeout_vs_wallet_no_answer_end_to_end():
+    def _plan_send(tagged, book, llm, choose):
+        return _FakePlan(
+            nodes=[Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])],
+            entries=[
+                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+                DictEntry(placeholder="<amount_1>", value="1", origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+            dag_text="",
+            transcript=[],
+        )
+
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-ui-to", text="send 1 ETH to Alice", account=ACCOUNT, chain_id=31337)],
+        on_submit=lambda rid, nid, sr: {"status": "error", "error": "timeout", "wallet_pending": False},
+    )
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=_plan_send,
+        llm=lambda _m: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-ui-timeout",
+    )
+    sess.run_once(timeout=5.0)
+    assert bridge.statuses[-1][1] == "error"
+    assert bridge.statuses[-1][2]["code"] == "approval_timeout"
+    assert (
+        bridge.statuses[-1][2]["message"]
+        == "You did not approve or deny this request in time. Nothing was sent."
+    )
 
 
 

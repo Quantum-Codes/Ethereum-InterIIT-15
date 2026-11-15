@@ -538,3 +538,23 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - Loose currency match (question 13): accepted; the approval card is the check.
 - Fail-closed number rules (question 14): fine as they are.
 - Web settings (question 16): none.
+
+### 15 Nov: second hand test, then FIX16 and FIX14 launched (chain docs/agent_logs/run_fix16_chain.sh)
+- SECOND HAND TEST, after clearing MetaMask's activity data. "send 0.01 ETH to <pasted address>"
+  COMPLETED END TO END: tagging, local planning, check, approval, MetaMask, mined in block 1, shown as
+  done with the hash. This is the first verified full run with a real wallet and a real local model.
+  The hidden paste marks, the paste chip and the "What will be sent" preview worked.
+- "Send one hundred-thousandth of my balance for ETH to <pasted address>" planned get_bal, then
+  math(<output_1> / 100000), then send: the unbounded literal works with a real model. The amount line
+  read "(typed by you, read from the chain) [UNTRUSTED]", which the user found wrong and alarming for
+  their own balance.
+- The user left that approval card unanswered: the run ended with wallet_no_answer, although the
+  wallet had not been opened. The page stayed usable afterwards.
+- "Send to bob" (address book: only Alice) ended with plan_failed and a raw parser message, because the
+  model wrote check_registry(bob) with the bare word.
+- Results were shown as raw JSON, and the Result table's first columns wrapped letter by letter.
+- All four are section G of docs/specs/FIX16_team_answers_16nov.md, with the team's answers (sections
+  A to F). After it, the module clean-up docs/specs/FIX14_own_the_team_modules.md runs (released from
+  hold: the team said code edits may resume after this test).
+- Still open with the team: a passive "What left this computer" panel in the run view (orchestrator
+  recommends it; not in FIX16).

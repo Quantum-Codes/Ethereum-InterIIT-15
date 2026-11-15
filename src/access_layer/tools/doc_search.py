@@ -32,7 +32,11 @@ from typing import Any
 
 from .. import screening
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
-from ..webfetch.validate import clean_untrusted_text, validate_answer
+from ..webfetch.validate import (
+    clean_untrusted_text,
+    validate_answer,
+    validate_yes_no_with_quote,
+)
 from .base import TOOLS, Tool
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
@@ -112,19 +116,44 @@ class DocSearchTool(Tool):
                 reason="not_found",
             )
 
+        quote: str | None = None
         try:
-            validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
+            if qtype == "yes_no":
+                validated, quote = validate_yes_no_with_quote(raw_answer, cleaned)
+            else:
+                validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
         except ModuleError as e:
+            if e.code == "no_evidence":
+                raise self.error(
+                    "no_evidence",
+                    e.message,
+                    type=qtype,
+                    reason="no_evidence",
+                ) from e
             if e.code in ("not_in_page", "bad_answer"):
+                reason = e.details.get("reason", e.code) if isinstance(e.details, dict) else e.code
                 raise self.error(
                     "not_in_source",
-                    f"extracted {qtype} answer failed validation ({e.code})",
+                    f"requested {qtype} was not found in attachment"
+                    if reason == "not_found"
+                    else f"extracted {qtype} answer failed validation ({e.code})",
                     type=qtype,
-                    reason=e.code,
+                    reason=reason,
                 ) from e
             raise
 
-        meta: dict[str, Any] = {"source": source, "type": qtype, "description": desc}
+        source_name = ctx.attachment_names.get(source)
+        if not source_name:
+            doc_num = source.removeprefix("<doc_").removesuffix(">")
+            source_name = f"document{doc_num}"
+        meta: dict[str, Any] = {
+            "source": source,
+            "source_name": source_name,
+            "type": qtype,
+            "description": desc,
+        }
+        if quote is not None:
+            meta["quote"] = quote
         if warnings:
             meta["warnings"] = list(warnings)
         return ToolResult(

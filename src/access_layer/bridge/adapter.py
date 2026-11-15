@@ -39,14 +39,17 @@ from .server import BridgePrompt, BridgeServer, DEFAULT_REQUEST_TIMEOUT_SECONDS
 log = logging.getLogger("access_layer.bridge")
 
 
-def _error_dict(error: str) -> dict[str, Any]:
-    return {
+def _error_dict(error: str, *, wallet_pending: Optional[bool] = None) -> dict[str, Any]:
+    out: dict[str, Any] = {
         "status": "error",
         "hash": None,
         "receipt": {},
         "signature": None,
         "error": error,
     }
+    if wallet_pending is not None:
+        out["wallet_pending"] = wallet_pending
+    return out
 
 
 class _BridgeLoopRunner:
@@ -157,7 +160,8 @@ class _BridgeLoopRunner:
             return asyncio.run_coroutine_threadsafe(_submit(), loop).result()
         except ModuleError as exc:
             if exc.code == "timeout":
-                return _error_dict("timeout")
+                wp = exc.details.get("wallet_pending") if isinstance(exc.details, dict) else None
+                return _error_dict("timeout", wallet_pending=bool(wp) if wp is not None else False)
             raise
 
     def stop(self) -> None:

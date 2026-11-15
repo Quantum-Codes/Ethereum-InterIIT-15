@@ -33,7 +33,7 @@ Failure codes (ModuleError with module="front.tagger"):
     - request_too_long: input text exceeds 4000 characters.
     - angle_bracket_in_input: input text outside valid <paste>/</paste> tags contains '<' or '>'.
     - malformed_address: 0x/0X address is attached to an adjacent word character.
-    - too_many_attachments: more than 5 attachments provided.
+    - too_many_attachments: more than 2 attachments provided.
     - empty_attachment: an attachment's text is empty or whitespace-only.
     - attachment_too_long: an attachment's text exceeds 200,000 characters.
     - unsupported_attachment_type: an explicit attachment MIME type is not one of PDF/plain/markdown/CSV.
@@ -53,7 +53,7 @@ from ..dag import DictEntry
 MOD = "front.tagger"
 MAX_REQUEST_CHARS = 4000
 MAX_PASTE_BLOCKS = 10
-MAX_ATTACHMENTS = 5
+MAX_ATTACHMENTS = 2
 MAX_ATTACHMENT_CHARS = 200_000
 MAX_MANIFEST_COUNT = 20
 _PASTE_TAG_RE = re.compile(r"</?paste>")
@@ -126,6 +126,7 @@ class TaggedRequest(BaseModel):
     text: str
     entries: list[DictEntry] = Field(default_factory=list)
     attachments: dict[str, str] = Field(default_factory=dict)
+    attachment_names: dict[str, str] = Field(default_factory=dict)
     manifest: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
@@ -525,6 +526,7 @@ def tag_request(
     user_block = f"<user>{''.join(parts)}</user>"
 
     att_map = {att_id: att_text for _doc_name, att_id, att_text in att_items}
+    att_names = {att_id: doc_name for doc_name, att_id, _att_text in att_items}
     manifest = [
         _manifest_line(doc_name, att_id, att_text, currency_re, name_re)
         for doc_name, att_id, att_text in att_items
@@ -535,6 +537,7 @@ def tag_request(
         text=full_text,
         entries=entries,
         attachments=att_map,
+        attachment_names=att_names,
         manifest=manifest,
         warnings=warnings,
     )

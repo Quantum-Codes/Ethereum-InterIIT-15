@@ -1465,3 +1465,133 @@ def test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract():
     assert "The wallet did not answer in time. Check the wallet window before trying again." in state_ts
 
 
+@pytest.mark.asyncio
+async def test_fix16_bridge_attachment_limit_2_and_mime_allowlist(server):
+    from access_layer.bridge.server import MAX_ATTACHMENTS, MAX_PROMPT_MESSAGE_BYTES, _ALLOWED_DOC_MIMES
+
+    assert MAX_ATTACHMENTS == 2
+    assert MAX_PROMPT_MESSAGE_BYTES > 0
+    assert _ALLOWED_DOC_MIMES == frozenset(("text/plain", "text/markdown", "text/csv", "application/pdf"))
+
+    ws = await page(server)
+
+    # 3 attachments -> too_many_attachments
+    await ws.send(
+        json.dumps(
+            {
+                "v": 1,
+                "type": "prompt",
+                "id": "p-3",
+                "text": "check",
+                "attachments": [
+                    {"kind": "doc", "mime": "text/plain", "data_b64": "MQ=="},
+                    {"kind": "doc", "mime": "text/csv", "data_b64": "MQ=="},
+                    {"kind": "doc", "mime": "text/markdown", "data_b64": "MQ=="},
+                ],
+            }
+        )
+    )
+    err3 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert err3["type"] == "status" and err3["phase"] == "error"
+    assert err3["detail"]["code"] == "too_many_attachments"
+
+    # Disallowed MIME -> unsupported_attachment_type
+    await ws.send(
+        json.dumps(
+            {
+                "v": 1,
+                "type": "prompt",
+                "id": "p-html",
+                "text": "check",
+                "attachments": [{"kind": "doc", "mime": "text/html", "data_b64": "PGgxPmhpPC9oMT4="}],
+            }
+        )
+    )
+    err_mime = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert err_mime["type"] == "status" and err_mime["phase"] == "error"
+    assert err_mime["detail"]["code"] == "unsupported_attachment_type"
+
+    # Allowed MIME with charset parameter succeeds
+    await ws.send(
+        json.dumps(
+            {
+                "v": 1,
+                "type": "prompt",
+                "id": "p-ok",
+                "text": "check",
+                "attachments": [{"kind": "doc", "mime": "text/plain; charset=utf-8", "data_b64": "aGVsbG8="}],
+            }
+        )
+    )
+    prompt = await asyncio.wait_for(server.next_prompt(), 2)
+    assert prompt.id == "p-ok"
+    assert len(prompt.attachments) == 1 and prompt.attachments[0].data == b"hello"
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_fix16_bridge_wallet_pending_timeout_flag(server):
+    ws = await page(server)
+
+    # Timeout before any wallet_pending arrives -> wallet_pending=False
+    with pytest.raises(ModuleError) as exc1:
+        await server.request(TX, "n1", "r1", timeout=0.15)
+    assert exc1.value.code == "timeout"
+    assert exc1.value.details.get("wallet_pending") is False
+    req1 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    cancel1 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert req1["type"] == "request" and req1["id"] == "r1:n1"
+    assert cancel1 == {"v": 1, "type": "cancel", "id": "r1:n1"}
+
+    # Timeout after wallet_pending arrives -> wallet_pending=True
+    task2 = asyncio.create_task(server.request(TX, "n2", "r2", timeout=0.5))
+    req2 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert req2["type"] == "request" and req2["id"] == "r2:n2"
+    await ws.send(json.dumps({"v": 1, "type": "wallet_pending", "id": req2["id"]}))
+    with pytest.raises(ModuleError) as exc2:
+        await task2
+    assert exc2.value.code == "timeout"
+    assert exc2.value.details.get("wallet_pending") is True
+    cancel2 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert cancel2 == {"v": 1, "type": "cancel", "id": "r2:n2"}
+    await ws.close()
+
+
+def test_fix16_web_ui_contracts():
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
+    bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
+    composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
+    question_tsx = (web_src / "components" / "QuestionCard.tsx").read_text(encoding="utf-8")
+    approval_tsx = (web_src / "components" / "ApprovalCard.tsx").read_text(encoding="utf-8")
+    plan_tsx = (web_src / "components" / "PlanView.tsx").read_text(encoding="utf-8")
+    result_tsx = (web_src / "components" / "ResultPanel.tsx").read_text(encoding="utf-8")
+    styles_css = (web_src / "styles.css").read_text(encoding="utf-8")
+
+    # D: max 2 attachments, strict ext+MIME check
+    assert "MAX_ATTACHMENTS = 2" in state_ts
+    assert "EXT_TO_MIME" in composer_tsx
+
+    # E2: QuestionCard splits cloud confirmation heading
+    assert "Use the cloud model for this request?" in question_tsx
+
+    # F2: ApprovalCard hides Approve button when summary is missing
+    assert "No verified summary was supplied" in approval_tsx
+    assert 'id="approve"' in approval_tsx and "{summary ? (" in approval_tsx
+
+    # G2: wallet_pending sent before wallet prompt without handedToWallet
+    assert 'send({ type: "wallet_pending", id })' in bridge_ts
+    assert "handedToWallet" not in bridge_ts
+    assert 'code === "approval_timeout"' in state_ts
+
+    # A2: Neutral calculated badge
+    assert "provenance-badge-neutral" in approval_tsx and "provenance-badge-neutral" in styles_css
+    assert 'badges.push("calculated")' in state_ts and "[CALCULATED]" in state_ts
+
+    # B: Signing output summary + Show/Hide details + table wrapping CSS
+    assert "formatSigningOutputSummary" in state_ts
+    assert "Show details" in plan_tsx and "Hide details" in plan_tsx
+    assert "Show details" in result_tsx and "Hide details" in result_tsx
+    assert ".result-table" in styles_css and "overflow-wrap: anywhere" in styles_css
+
+

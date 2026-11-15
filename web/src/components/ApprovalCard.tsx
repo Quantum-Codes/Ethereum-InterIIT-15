@@ -69,7 +69,9 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                             className={
                               b === "UNTRUSTED"
                                 ? "provenance-badge provenance-badge-danger"
-                                : "provenance-badge"
+                                : b === "calculated"
+                                  ? "provenance-badge provenance-badge-neutral"
+                                  : "provenance-badge"
                             }
                           >
                             {b}
@@ -107,7 +109,9 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                             className={
                               b === "UNTRUSTED"
                                 ? "provenance-badge provenance-badge-danger"
-                                : "provenance-badge"
+                                : b === "calculated"
+                                  ? "provenance-badge provenance-badge-neutral"
+                                  : "provenance-badge"
                             }
                           >
                             {b}
@@ -123,7 +127,9 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
         </div>
       ) : (
         <div id="req-summary-box" className="summary-box">
-          <p className="warning">No summary supplied</p>
+          <p className="warning">
+            No verified summary was supplied for this signing request. Approval is disabled for your safety; review the raw request below and deny it.
+          </p>
           {request.fallbackSummary ? (
             <p id="req-summary" className="fallback-summary">
               {request.fallbackSummary}
@@ -222,14 +228,16 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
 
       {request.phase === "awaiting_user" ? (
         <div className="approval-actions">
-          <button
-            id="approve"
-            type="button"
-            className="btn btn-primary"
-            onClick={onApprove}
-          >
-            Approve
-          </button>
+          {summary ? (
+            <button
+              id="approve"
+              type="button"
+              className="btn btn-primary"
+              onClick={onApprove}
+            >
+              Approve
+            </button>
+          ) : null}
           <button
             id="deny"
             type="button"

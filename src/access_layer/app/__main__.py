@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             policy=settings.policy,
             cloud_llm=cloud_llm,
             cloud_threshold=settings.cloud_threshold,
+            cloud_planner_ask=settings.cloud_planner_ask,
             allow_remote_extractor=settings.allow_remote_extractor,
             llm_is_local=_is_loopback_url(settings.llm.base_url),
             connect_timeout=args.connect_timeout,

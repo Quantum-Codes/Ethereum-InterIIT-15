@@ -325,7 +325,7 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
     fields as decimal strings).
   - `summary`: `"Sign a Permit2 permit letting {label} ({spender}) spend up to {human} {SYM}"`.
   - `display`: `action` (`"sign_permit2_permit"`), `token`, `token_address`, `owner`, `spender`,
-    `spender_label`, `amount`, `expiration` (int).
+    `spender_label`, `amount`, `expiration` (int), `nonce` (int).
   - `value = {"token", "spender", "amount", "expiration"}`.
 - Errors: `missing_context`, `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`,
   `bad_spender`, `unknown_spender`, `bad_amount`, `unlimited_rejected`,
@@ -427,14 +427,15 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
   `description_too_long`) and must not contain a `0x`+40-hex address (`wallet_data_in_question`).
 - Strips delimiter tags (`strip_tags`) to a fixed point, calls `ctx.extract(cleaned, type, desc)`, rejects
   `"not_found"` (any case, surrounding whitespace ignored), and validates via
-  `validate_answer(reply, type, cleaned, ctx.tokens)`.
+  `validate_yes_no_with_quote` (for `yes_no`, requiring `answer: yes|no` + verbatim `quote:` of `10..300`
+  characters, else `no_evidence`) or `validate_answer(reply, type, cleaned, ctx.tokens)`.
 - Output:
   - `origins={"doc"}`. `trusted=False`.
-  - `meta={"source", "type", "description"}`.
+  - `meta={"source", "type", "description", "source_name"}` (plus `"quote"` when `type == "yes_no"`).
 - Errors (module `tool.doc_search`): `bad_arguments`, `bad_type`, `bad_description`, `description_too_long`,
   `wallet_data_in_question`, `unknown_attachment`, `empty_attachment`, `missing_context`,
-  `bad_backend_result`, and `not_in_source` (`details={"type", "reason"}`, never containing attachment text
-  or raw extractor output).
+  `bad_backend_result`, `no_evidence`, and `not_in_source` (`details={"type", "reason"}`, never containing
+  attachment text or raw extractor output).
 
 #### `websearch(source, type, description?)`
 - Class `read`, `output_trusted=False`. `source` accepts `url` or `string`. `type` accepts `string`.

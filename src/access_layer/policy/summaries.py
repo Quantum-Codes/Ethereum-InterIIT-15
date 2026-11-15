@@ -18,7 +18,7 @@ Failure codes:
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from ..core import ModuleError, SignRequest, TokenList
 from ..core.tokens import format_amount
@@ -26,6 +26,7 @@ from ._verify import verify_and_extract
 from .trust import Value, source_label
 
 MODULE = "policy.summaries"
+_OUTSIDE_ORIGINS = frozenset({"doc", "web", "ens"})
 
 _REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
     "send": ("to", "amount", "token"),
@@ -41,11 +42,53 @@ _REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _classify_provenance(val: Value) -> tuple[str, Optional[str]]:
+    """Return `(source_description, badge_marker)` using the 3-level provenance wording."""
+    if not isinstance(val, Value):
+        raise ModuleError(MODULE, "bad_arg", f"expected Value, got {type(val).__name__}")
+    origins = val.origins
+    if origins & _OUTSIDE_ORIGINS:
+        return source_label(val), "UNTRUSTED"
+    if val.meta.get("calculated") or ("chain" in origins):
+        bal_tokens = val.meta.get("balance_tokens")
+        if not bal_tokens and isinstance(val.meta.get("symbol"), str) and val.meta["symbol"].strip():
+            bal_tokens = (val.meta["symbol"].strip().upper(),)
+        if bal_tokens:
+            joined = ", ".join(str(t) for t in bal_tokens)
+            base = f"calculated from your {joined} balance"
+        else:
+            base = "calculated from your request"
+        expr = val.meta.get("math_expr")
+        desc = f"{base} ({expr})" if isinstance(expr, str) and expr.strip() else base
+        return desc, "CALCULATED"
+    return source_label(val), None
+
+
 def _provenance_tag(arg_name: str, args: dict[str, Value], sources: dict[str, str]) -> str:
     if arg_name not in args:
         return ""
-    mark = " [UNTRUSTED]" if not args[arg_name].trusted else ""
+    _desc, badge = _classify_provenance(args[arg_name])
+    mark = f" [{badge}]" if badge else ""
     return f" ({sources[arg_name]}){mark}"
+
+
+def _finalize_summary(
+    title: str,
+    lines: list[str],
+    sources: dict[str, str],
+    authorises: str,
+    branch_causes: Optional[Sequence[dict[str, Any]]],
+) -> dict[str, Any]:
+    if branch_causes:
+        for cause in branch_causes:
+            sname = str(cause.get("source_name") or "outside source")
+            ans = str(cause.get("answer") or "")
+            desc = str(cause.get("description") or "")
+            lines.append(f'This step runs because {sname} answered "{ans}" to: {desc} [UNTRUSTED]')
+            quote = cause.get("quote")
+            if isinstance(quote, str) and quote.strip():
+                lines.append(f'Quoted from the document: "{quote}" [UNTRUSTED]')
+    return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
 
 
 def _append_extra_args(
@@ -68,6 +111,7 @@ def summarize(
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: Optional[int] = None,
+    branch_causes: Optional[Sequence[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Build a deterministic approval summary dict from fixed templates."""
     if tool_name not in _REQUIRED_ARGS:
@@ -77,7 +121,7 @@ def summarize(
     for name, val in args.items():
         if not isinstance(val, Value):
             raise ModuleError(MODULE, "bad_arg", f"argument {name!r} must be a Value, got {type(val).__name__}")
-        sources[name] = source_label(val)
+        sources[name], _badge = _classify_provenance(val)
 
     for req in _REQUIRED_ARGS[tool_name]:
         if req not in args:
@@ -119,7 +163,7 @@ def summarize(
         ]
         _append_extra_args(lines, {"to", "amount", "token"}, args, sources)
         authorises = f"This transaction transfers {amount} {token} from your wallet to {recipient}."
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     if tool_name in ("swap", "swap_and_send"):
         from_tok = v.token
@@ -166,7 +210,7 @@ def summarize(
             lines.append(f"Slippage: {slippage_bps} bps")
         lines.extend([f"Router: {router}", recip_line, f"Chain ID: {chain_id}"])
         _append_extra_args(lines, rendered, args, sources)
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     token = v.token
     spender = v.recipient
@@ -190,7 +234,7 @@ def summarize(
             f"This transaction moves {amount} {token} out of {from_addr}'s wallet to {to_display}, "
             f"using an allowance {from_addr} gave you."
         )
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     if tool_name == "revoke_allowance":
         title = f"Revoke {token} allowance"
@@ -204,7 +248,7 @@ def summarize(
             f"This transaction sets {spender}'s allowance for your {token} to zero. "
             f"It cannot move funds."
         )
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     if tool_name == "reset_allowance":
         title = f"Reset {token} allowance to zero first"
@@ -219,7 +263,7 @@ def summarize(
             f"This on-chain transaction resets {spender}'s existing allowance for your {token} "
             f"to zero before setting a new allowance."
         )
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     if tool_name == "approve_permit2":
         title = f"Approve {amount} {token} to Permit2"
@@ -234,7 +278,7 @@ def summarize(
             f"This on-chain transaction lets the Permit2 contract move up to {amount} {token}. "
             f"Nothing can use it until you also sign a Permit2 permit for a specific spender."
         )
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     if tool_name == "sign_permit2_permit":
         expiration = v.deadline
@@ -256,7 +300,7 @@ def summarize(
             f"This off-chain signature lets {spender} move up to {amount} {token} "
             f"through Permit2 until {exp_phrase}."
         )
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     if tool_name == "approve":
         title = f"Approve {amount} {token}"
@@ -275,7 +319,7 @@ def summarize(
             f"This on-chain transaction grants {spender} an ongoing allowance to spend up to "
             f"{amount} {token} until you change or revoke it."
         )
-        return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+        return _finalize_summary(title, lines, sources, authorises, branch_causes)
 
     deadline = v.deadline
     title = f"Permit {amount} {token}"
@@ -294,4 +338,4 @@ def summarize(
     authorises = (
         f"This off-chain signature lets {spender} move up to {amount} {token} until {dl_phrase}."
     )
-    return {"title": title, "lines": lines, "sources": sources, "authorises": authorises}
+    return _finalize_summary(title, lines, sources, authorises, branch_causes)

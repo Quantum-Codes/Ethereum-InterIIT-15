@@ -765,53 +765,36 @@ def test_preflight_unique_missing_and_several_matches():
     nodes = parse_dag(y('{id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}'))
     tools = make_tools()
 
-    # Unique prefix match ("ali" -> "Alice")
-    ctx_unique = ToolContext(address_book={"Alice": ALICE, "Bob": BOB})
-    out = preflight(nodes, [DictEntry(placeholder="<name_1>", value="ali", origins={"user"})], ctx_unique, tools)
+    # Exact case/space-insensitive match ("  ALICE  " -> "Alice")
+    ctx_exact = ToolContext(address_book={"Alice": ALICE, "Bob": BOB})
+    out = preflight(nodes, [DictEntry(placeholder="<name_1>", value="  ALICE  ", origins={"user"})], ctx_exact, tools)
     assert out["n1"].value == ALICE and out["n1"].trusted is True and out["n1"].origins == frozenset({"address_book", "user"})
 
-    # Missing match without choose -> unresolved_contact
+    # Prefix match ("ali" for "Alice Work") no longer matches -> unknown_contact
+    ctx_prefix = ToolContext(address_book={"Alice Work": ALICE, "Alice Home": CAROL, "Bob": BOB})
+    with pytest.raises(ModuleError) as e_prefix:
+        preflight(nodes, [DictEntry(placeholder="<name_1>", value="ali", origins={"user"})], ctx_prefix, tools)
+    assert e_prefix.value.module == "dag.preflight" and e_prefix.value.code == "unknown_contact"
+
+    # Missing match raises unknown_contact even if choose callback is supplied (ignored)
+    seen_choices = []
     ctx_missing = ToolContext(address_book={"Bob": BOB})
     with pytest.raises(ModuleError) as e_miss:
-        preflight(nodes, D, ctx_missing, tools)
-    assert e_miss.value.module == "dag.preflight" and e_miss.value.code == "unresolved_contact"
+        preflight(nodes, D, ctx_missing, tools, choose=lambda n, c: seen_choices.append((n, c)) or ALICE)
+    assert e_miss.value.module == "dag.preflight" and e_miss.value.code == "unknown_contact"
+    assert e_miss.value.message == 'No contact named "alice" in your address book.'
+    assert seen_choices == []
 
-    # Missing match with choose returning None -> unresolved_contact
-    seen_choices = []
-    with pytest.raises(ModuleError) as e_miss_none:
-        preflight(nodes, D, ctx_missing, tools, choose=lambda n, c: seen_choices.append((n, c)) or None)
-    assert e_miss_none.value.code == "unresolved_contact" and seen_choices == [("alice", [])]
-
-    # Several matches without choose -> unresolved_contact
-    ctx_multi = ToolContext(address_book={"Alice Work": ALICE, "Alice Home": CAROL, "Bob": BOB})
-    with pytest.raises(ModuleError) as e_multi:
-        preflight(nodes, D, ctx_multi, tools)
-    assert e_multi.value.module == "dag.preflight" and e_multi.value.code == "unresolved_contact"
-
-    # Several matches with choose returning None -> unresolved_contact
-    with pytest.raises(ModuleError) as e_multi_none:
-        preflight(nodes, D, ctx_multi, tools, choose=lambda n, c: None)
-    assert e_multi_none.value.code == "unresolved_contact"
-
-    # Several matches with choose returning address OR label
-    seen_cands = []
-    out_by_addr = preflight(
-        nodes,
-        D,
-        ctx_multi,
-        tools,
-        choose=lambda n, c: seen_cands.append(c) or CAROL,
-    )
-    assert seen_cands[0] == [("Alice Work", ALICE), ("Alice Home", CAROL)]
-    assert out_by_addr["n1"].value == CAROL
-
-    out_by_label = preflight(nodes, D, ctx_multi, tools, choose=lambda n, c: "Alice Work")
-    assert out_by_label["n1"].value == ALICE
+    # Case/space-colliding address_book keys fail closed with duplicate_contact
+    ctx_dup = ToolContext(address_book={"Alice": ALICE, "alice ": BOB})
+    with pytest.raises(ModuleError) as e_dup:
+        preflight(nodes, D, ctx_dup, tools)
+    assert e_dup.value.module == "dag.preflight" and e_dup.value.code == "duplicate_contact"
 
     # check_registry with parents fails registry_has_parents
     parented = parse_dag(y(B, '{id: n2, type: tool, call: "check_registry(<name_1>)", parents: [n1]}'))
     with pytest.raises(ModuleError) as e_par:
-        preflight(parented, D, ctx_unique, tools)
+        preflight(parented, D, ctx_exact, tools)
     assert e_par.value.module == "dag.preflight" and e_par.value.code == "registry_has_parents"
 
 
@@ -2000,6 +1983,7 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
         account=None,
         tokens=None,
         max_permit_deadline_seconds=None,
+        branch_causes=None,
     ):
         return {
             "title": f"{tool_name}",
@@ -2819,21 +2803,21 @@ def _half_run(addr_origin: str, amt_origin: str, limit: int = 3, dag: str = _SEN
 
 
 def test_fix6_half_of_amount_behaves_as_before():
-    # Expected values were captured by running these DAGs before FIX6 (see docs/surfaced/FIX6.md).
+    # FIX16 A2 updated Level-2 [CALCULATED] provenance wording replaces earlier FIX6 plain/UNTRUSTED math lines.
     typed = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
     usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
     rep, calls = _half_run("address_book", "user")
     assert rep.status == {"n1": "ok", "n2": "ok"} and rep.auto_approved == ["n2"] and calls == []
     assert rep.summaries["n2"]["title"] == "Send 2.5 USDC"
     assert rep.summaries["n2"]["lines"] == [
-        "Amount: 2.5 USDC (typed by you)",
+        "Amount: 2.5 USDC (calculated from your request (5 / 2)) [CALCULATED]",
         f"Token: USDC ({usdc}) (typed by you)",
         f"Recipient: {typed} (from your address book)",
         "Chain ID: 31337",
     ]
     assert rep.summaries["n2"]["sources"] == {
         "to": "from your address book",
-        "amount": "typed by you",
+        "amount": "calculated from your request (5 / 2)",
         "token": "typed by you",
     }
 
@@ -2855,7 +2839,8 @@ def test_fix6_half_of_amount_behaves_as_before():
     )
     rep, calls = _half_run("address_book", "user", dag=half_bal)
     assert rep.auto_approved == [] and len(calls) == 1
-    assert rep.summaries["n3"]["lines"][0] == "Amount: 50 USDC (typed by you, read from the chain) [UNTRUSTED]"
+    assert rep.summaries["n3"]["lines"][0] == "Amount: 50 USDC (calculated from your USDC balance (100 / 2)) [CALCULATED]"
+    assert "UNTRUSTED" not in rep.summaries["n3"]["lines"][0]
 
 
 def test_fix6_string_literal_arguments_keep_their_trust():
@@ -3328,3 +3313,99 @@ def test_fix15b_server_timeout_classifies_or_reports_wallet_no_answer(monkeypatc
     assert rep_timeout_hash.errors[0]["details"]["hash"] == tx_hash
     assert rep_timeout_hash.status == {"n1": "failed", "n2": "stray"}
     assert cap_commits_2 == [] and aa_commits_2 == []
+
+
+def test_fix16_doc_web_yes_no_branch_cause_provenance_and_auto_approve_disabled():
+    # A1: doc_search(yes_no) -> cond -> math -> send + address_book destination + low auto_approve_limit:
+    # AutoApprove MUST be disabled due to branch_causes, and summary must show cause & verbatim quote.
+    dag_yaml = """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'yes_no', \\"should we pay the contractor?\\")", parents: []}
+  - {id: n2, type: cond, call: "math(<output_1> == 'yes')", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> == 'no')", parents: [n1]}
+  - {id: n4, type: math, call: "math(<amount_1> / 2)", parents: [n2]}
+  - {id: n5, type: tool, call: "send(<crypto_address_1>, <output_4>, <currency_1>)", parents: [n4]}
+  - {id: n6, type: tool, call: "get_bal(<currency_1>)", parents: [n3]}
+"""
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value="4", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    quote_txt = "CFO approved contractor payout today."
+    pol = _caps_policy(auto_approve_limit={"USDC": Decimal(100)})
+    approved: list[str] = []
+    rpc = FakeRpc(lambda m, p: "0x" + enc_uint(50_000_000))
+    ctx = ToolContext(
+        run_id="fix16-a1-branch",
+        account=ACCOUNT,
+        rpc=rpc,
+        attachments={"<doc_1>": quote_txt},
+        attachment_names={"<doc_1>": "document1.pdf"},
+        extract=lambda t, qt, d: f"answer: yes\nquote: {quote_txt}",
+        policy=pol,
+        config={"auto_approver": AutoApprover(pol)},
+    )
+    rep = run_dag(
+        parse_dag(dag_yaml),
+        entries,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda n, s, r: approved.append(n.id) or True,
+        submit=lambda nid, sr: {"status": "success"},
+        verify_receipt=False,
+    )
+    assert rep.errors == [] and rep.cancelled is False
+    assert rep.auto_approved == []
+    assert approved == ["n5"]
+    lines = rep.summaries["n5"]["lines"]
+    assert lines[0] == "Amount: 2 USDC (calculated from your request (4 / 2)) [CALCULATED]"
+    assert 'This step runs because document1.pdf answered "yes" to: should we pay the contractor? [UNTRUSTED]' in lines
+    assert f'Quoted from the document: "{quote_txt}" [UNTRUSTED]' in lines
+
+
+def test_fix16_calculated_provenance_single_vs_multi_step_math():
+    # Single-step math shows expression; multi-step math omits expression; both keep [CALCULATED] without [UNTRUSTED].
+    multi_dag = y(
+        B,
+        '{id: n2, type: math, call: "math(<output_1> / 2)", parents: [n1]}',
+        '{id: n3, type: math, call: "math(<output_2> + 5)", parents: [n2]}',
+        '{id: n4, type: tool, call: "send(<crypto_address_1>, <output_3>, <currency_1>)", parents: [n3]}',
+    )
+    rep, _ = _half_run("address_book", "user", dag=multi_dag)
+    assert rep.errors == []
+    assert rep.summaries["n4"]["sources"]["amount"] == "calculated from your USDC balance"
+    assert rep.summaries["n4"]["lines"][0] == "Amount: 55 USDC (calculated from your USDC balance) [CALCULATED]"
+    assert "UNTRUSTED" not in rep.summaries["n4"]["lines"][0]
+
+
+def test_fix16_timeout_approval_timeout_vs_wallet_no_answer(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}')
+    )
+    policy = PolicyConfig(caps={"USDC": TokenCap(per_request=Decimal(5), per_recipient=Decimal(5))})
+
+    rep_ui = run_dag(
+        nodes,
+        D,
+        ToolContext(run_id="fix16-ui-timeout", account=ACCOUNT, policy=policy, rpc=FakeRpc(lambda m, p: None)),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: {"status": "error", "error": "timeout", "wallet_pending": False},
+        verify_receipt=True,
+    )
+    assert rep_ui.cancelled is True and rep_ui.cancel_reason == "approval_timeout"
+    assert rep_ui.errors[0]["code"] == "approval_timeout"
+    assert rep_ui.errors[0]["message"] == "You did not approve or deny this request in time. Nothing was sent."
+
+    rep_wallet = run_dag(
+        nodes,
+        D,
+        ToolContext(run_id="fix16-wallet-timeout", account=ACCOUNT, policy=policy, rpc=FakeRpc(lambda m, p: None)),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda nid, sr: {"status": "error", "error": "timeout", "wallet_pending": True},
+        verify_receipt=True,
+    )
+    assert rep_wallet.cancelled is True and rep_wallet.cancel_reason == "wallet_no_answer"
+    assert rep_wallet.errors[0]["code"] == "wallet_no_answer"

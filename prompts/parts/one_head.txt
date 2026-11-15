@@ -73,6 +73,7 @@ Use ambiguous_prompt when a required value is absent from the request (no recipi
 two parts of the request conflict, a manifest shows an attachment has none of a type the request needs, or
 a document is attached and the request does not say what the document is or what to do with it (for example
 just "do it" or "see attached").
+Use unknown_contact when a person's name in the request has no <name_i> placeholder (or lookup returned NONE); a person's name with no placeholder is not in the address book and unknown_contact takes priority over missing amount or token.
 Use needs_explicit_steps when the request would let an attachment decide how many actions to run. Do not
 ask free-form questions.
 

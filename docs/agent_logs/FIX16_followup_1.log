@@ -1,0 +1,38 @@
+Fixed all 11 failures from [FIX16_failures_1.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/FIX16_failures_1.txt) against [FIX16_team_answers_16nov.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX16_team_answers_16nov.md) (no shell commands run; `prompts/one_model.txt` and its parts untouched):
+
+1. **`tests/test_app.py::test_fix16_duplicate_address_book_rejected_in_load_settings_and_session`**
+   - Replaced undefined `BOB` with `ALICE_WORK` in [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2901-L2926).
+
+2. **`tests/test_bridge.py::test_fix16_bridge_attachment_limit_2_and_mime_allowlist`**
+   - Rewrote the test in [test_bridge.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py#L1468-L1530) as `@pytest.mark.asyncio` using the `server` fixture and `await page(server)` (instead of a non-existent `with BridgeServer(...)` context manager), using v1 wire messages (`"v": 1`, `"data_b64"`), checking `err3["detail"]["code"] == "too_many_attachments"` (per Spec B), `err_mime["detail"]["code"] == "unsupported_attachment_type"`, and `await server.next_prompt()`.
+
+3. **`tests/test_bridge.py::test_fix16_bridge_wallet_pending_timeout_flag`**
+   - Rewrote the test in [test_bridge.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py#L1532-L1557) as `@pytest.mark.asyncio` using the `server` fixture and `await page(server)`, calling `await server.request(TX, ...)` and sending `{"v": 1, "type": "wallet_pending", "id": req2["id"]}` to verify `wallet_pending` is `False` before `wallet_pending` arrives and `True` after.
+
+4. **`tests/test_bridge.py::test_fix16_web_ui_contracts`**
+   - Updated [test_bridge.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py#L1578-L1590) to match the actual UI implementation in [ApprovalCard.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ApprovalCard.tsx#L130-L240) and [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts#L1002-L1011): `"No verified summary was supplied"`, `"{summary ? ("`, and `'badges.push("calculated")' in state_ts and "[CALCULATED]" in state_ts`.
+
+5. **`tests/test_front.py::test_fix16_untagged_name_check_registry_unknown_contact_and_prompt_shape3`**
+   - Serialized `bad_lookup` with `json.dumps(bad_lookup)` in [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1674) so `'check_registry("bob")'` produces valid YAML and hits `_unknown_contact_from_lookup` instead of retrying into `StopIteration`.
+   - Updated the prompt assertion in [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1700) to match the actual Spec G3 line in [one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt#L76) (`"unknown_contact"`, `"has no <name_i> placeholder"`, `"takes priority"`).
+
+6. **`tests/test_front.py::test_fix16_planner_confirm_cloud_once_and_declined`**
+   - Updated [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1715-L1739) to pass two invalid local replies (`_fake_llm(["prose", "prose"])` since `_call_with_retry` retries once before raising `plan_failed`) and to accept the `reason` argument in `confirm_cloud` (`lambda reason: ...` / `lambda _reason: False`), asserting `confirm_calls == ["local_failed"]`.
+
+7. **`tests/test_front.py::test_fix16_extractor_yes_no_prompt_requires_quote`**
+   - Updated [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1748) to assert `"quote: <exact verbatim sentence"` matching `EXTRACTOR_SYSTEM_PROMPT` in [extractor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/extractor.py#L47).
+
+8. **`tests/test_policy.py::test_fix16_auto_approve_blocked_by_branch_causes`**
+   - Updated [test_policy.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py#L1981) to check `"rule 6 failed" in reason.lower() and "branch" in reason.lower()`, matching `AutoApprover.eligible` in [auto_approve.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/auto_approve.py#L58-L62).
+
+9. **`tests/test_runner.py::test_bridge_stopped_on_dag_error`**
+   - Updated [test_runner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_runner.py#L585) from `"unresolved_contact"` to `"unknown_contact"`, matching Spec C and [preflight.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/preflight.py#L71-L76).
+
+10. **`tests/test_websearch.py::test_websearch_optional_description_url_and_search`**
+    - Added the FIX16 `"source_name"` field (`"docs.uniswap.org"` for URL, `"web search"` for search) to the expected `meta` dicts in [test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py#L727-L752), matching Spec A1 and [websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/websearch.py#L178-L188).
+
+11. **`tests/test_websearch.py::test_fix16_validate_yes_no_with_quote`**
+    - Fixed `ModuleError` calls in [validate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/validate.py#L159-L178) to pass `{"reason": "not_found"}` as the `details` positional/dict argument instead of invalid keyword `reason="not_found"`.
+    - Updated [test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py#L1131-L1150) to test `"answer: yes\nquote: "` under `no_evidence` and `"quote: Protocol governance approved"` (missing `answer:` line) under `bad_answer`.
+
+**Next step:** Re-run `pytest -q` in your environment to verify all tests pass.

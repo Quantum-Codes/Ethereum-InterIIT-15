@@ -33,7 +33,12 @@ import urllib.parse
 
 from .. import screening
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
-from ..webfetch.validate import clean_untrusted_text, strip_tags, validate_answer
+from ..webfetch.validate import (
+    clean_untrusted_text,
+    strip_tags,
+    validate_answer,
+    validate_yes_no_with_quote,
+)
 from .base import TOOLS, Tool
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
@@ -144,19 +149,45 @@ class WebSearchTool(Tool):
                 type=qtype,
                 reason="not_found",
             )
+        quote: str | None = None
         try:
-            validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
+            if qtype == "yes_no":
+                validated, quote = validate_yes_no_with_quote(raw_answer, cleaned)
+            else:
+                validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
         except ModuleError as e:
+            if e.code == "no_evidence":
+                raise self.error(
+                    "no_evidence",
+                    e.message,
+                    type=qtype,
+                    reason="no_evidence",
+                ) from e
             if e.code in ("not_in_page", "bad_answer"):
+                reason = e.details.get("reason", e.code) if isinstance(e.details, dict) else e.code
                 raise self.error(
                     e.code,
-                    f"extracted {qtype} answer failed validation ({e.code})",
+                    f"requested {qtype} was not found in page"
+                    if reason == "not_found"
+                    else f"extracted {qtype} answer failed validation ({e.code})",
                     type=qtype,
-                    reason=e.code,
+                    reason=reason,
                 ) from e
             raise
 
-        meta: dict[str, Any] = {"source": args["source"], "type": qtype, "kind": kind}
+        source_name = (
+            (urllib.parse.urlsplit(target).hostname or target)
+            if kind == "url"
+            else "web search"
+        )
+        meta: dict[str, Any] = {
+            "source": args["source"],
+            "source_name": source_name,
+            "type": qtype,
+            "kind": kind,
+        }
+        if quote is not None:
+            meta["quote"] = quote
         if desc is not None:
             meta["description"] = desc
         if warnings:

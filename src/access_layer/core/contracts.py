@@ -132,3 +132,4 @@ class ToolContext:
     extract: Optional[Callable[[str, str, str], str]] = None
     policy: PolicyConfig = field(default_factory=PolicyConfig)
     attachments: dict[str, str] = field(default_factory=dict)  # "<doc_1>" / "<paste_1>" -> visible text
+    attachment_names: dict[str, str] = field(default_factory=dict)  # "<doc_1>" -> "document1.pdf"

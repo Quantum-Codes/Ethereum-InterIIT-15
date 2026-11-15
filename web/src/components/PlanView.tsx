@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   extractToolName,
   formatOutputSourceBadge,
+  formatSigningOutputSummary,
   mergePlanSteps,
   normalizeNodeStatus,
   renderTimeMarkers,
@@ -112,6 +113,7 @@ function buildSvgLayout(
 
 export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
   const [showGraph, setShowGraph] = useState(false);
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const steps = mergePlanSteps(plannedNodes, nodeStatuses);
 
   if (steps.length === 0) {
@@ -214,16 +216,50 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
               {step.progress?.error ? (
                 <p className="plan-step-error">Error: {step.progress.error}</p>
               ) : step.progress?.output !== undefined && step.progress.output !== "" ? (
-                sourceBadge ? (
-                  <div className="sourced-output-block">
-                    <div className="sourced-output-header">
-                      <span className="provenance-badge">{sourceBadge}</span>
-                    </div>
-                    <p className="sourced-output-text">{step.progress.output}</p>
-                  </div>
-                ) : (
-                  <p className="plan-step-output">Output: {renderTimeMarkers(step.progress.output, step.progress.receivedAt)}</p>
-                )
+                (() => {
+                  const signingSummary = formatSigningOutputSummary(step.progress.output);
+                  if (signingSummary) {
+                    const isExpanded = Boolean(expandedSteps[step.id]);
+                    return (
+                      <div className="signing-output-block">
+                        <div className="signing-output-header">
+                          <span className="plan-step-output">{signingSummary.headline}</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            aria-expanded={isExpanded}
+                            onClick={() =>
+                              setExpandedSteps((prev) => ({
+                                ...prev,
+                                [step.id]: !prev[step.id],
+                              }))
+                            }
+                          >
+                            {isExpanded ? "Hide details" : "Show details"}
+                          </button>
+                        </div>
+                        {isExpanded ? (
+                          <pre className="raw-box">{signingSummary.rawPretty}</pre>
+                        ) : null}
+                      </div>
+                    );
+                  }
+                  if (sourceBadge) {
+                    return (
+                      <div className="sourced-output-block">
+                        <div className="sourced-output-header">
+                          <span className="provenance-badge">{sourceBadge}</span>
+                        </div>
+                        <p className="sourced-output-text">{step.progress.output}</p>
+                      </div>
+                    );
+                  }
+                  return (
+                    <p className="plan-step-output">
+                      Output: {renderTimeMarkers(step.progress.output, step.progress.receivedAt)}
+                    </p>
+                  );
+                })()
               ) : null}
             </li>
           );

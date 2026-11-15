@@ -6,13 +6,13 @@
 - `llm.py`: a standard-library OpenAI-compatible chat-completions HTTP client (`POST {base_url}/chat/completions`) enforcing HTTPS for remote hosts and keeping `api_key` strictly in the `Authorization: Bearer` header.
 - `complexity.py`: computes `complexity(tagged)` (distinct placeholders in the `<user>` block plus condition-phrase matches matching `bench/scripts/extract_complexity.py`) for local-vs-cloud planner routing.
 - `extractor.py`: wraps a local `LlmCall` into `extract(text, type, description) -> str` for `doc_search` / `websearch`, enclosing untrusted text in delimiters with strict length and formatting safeguards.
-- `planner.py`: drives the one-model prompt protocol (`prompts/one_model.txt`), routes between local and optional cloud models by `complexity >= threshold`, escalates once to cloud on local `plan_failed` / `too_many_turns` (never on `planner_error`), resolves `check_registry` lookups from `address_book` in code, disambiguates multiple matches via `choose`, parses YAML safely, retries once on a bad turn or invalid DAG, and validates the final DAG through `parse_dag` and `check_dag`.
+- `planner.py`: drives the one-model prompt protocol (`prompts/one_model.txt`), routes between local and optional cloud models by `complexity >= threshold` (calling `confirm_cloud` once per run before sending to cloud if configured), escalates once to cloud on local `plan_failed` / `too_many_turns` (never on `planner_error` / `unknown_contact` / `cloud_declined`), resolves `check_registry` lookups deterministically by exact `.strip().lower()` match against `address_book` (refusing unknowns with `unknown_contact`), parses YAML safely, retries once on a bad turn or invalid DAG, and validates the final DAG through `parse_dag` and `check_dag`.
 
 ## 2. Files
 | File | Holds |
 |---|---|
 | `front/__init__.py` | Re-exports `Attachment`, `TaggedRequest`, `tag_request`, `LlmCall`, `make_llm`, `complexity`, `Extract`, `make_extractor`, `PlanResult`, `plan`. |
-| `front/tagger.py` | Stand-in anonymizing tagger and manifest builder: `Attachment`, `TaggedRequest`, `tag_request`, `MAX_REQUEST_CHARS = 4000`, `MAX_ATTACHMENTS = 5`, `MAX_ATTACHMENT_CHARS = 200_000`. |
+| `front/tagger.py` | Stand-in anonymizing tagger and manifest builder: `Attachment`, `TaggedRequest`, `tag_request`, `MAX_REQUEST_CHARS = 4000`, `MAX_ATTACHMENTS = 2`, `MAX_ATTACHMENT_CHARS = 200_000`. |
 | `front/llm.py` | Standard-library `urllib` client: `LlmCall`, `make_llm`. |
 | `front/complexity.py` | Complexity scorer: `CONDITION_PHRASES`, `complexity`. |
 | `front/extractor.py` | Local-model value extractor wrapper: `Extract`, `make_extractor`, `MAX_EXTRACT_CHARS = 24_000`. |
@@ -22,7 +22,7 @@
 
 ### `tagger.py` (STAND-IN for the anonymizer)
 - `Attachment(kind: Literal["doc"], text: str, mime: str | None = None)`: Pydantic model for an attached document (real file names are never stored or sent; `mime` selects `.pdf`/`.txt`/`.md`/`.csv` for the generated manifest name `document{i}{ext}`, defaulting to `.txt` if omitted).
-- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [], warnings: list[str] = [])`: Pydantic model holding `<user>...</user>` (preserving `<paste>...</paste>` blocks, plus manifest lines `[attached: document{i}{ext} (<doc_i>) contains ...]`), request `DictEntry` entries (`origins={"user"}` if the value occurs in typed text, or `origins={"paste"}` if it occurs only inside `<paste>...</paste>` blocks), raw attachment map keyed by `<doc_i>`, manifest lines, and screening warnings (`secret_removed`, `suspicious_text_removed`).
+- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [], warnings: list[str] = [], attachment_names: dict[str, str] = {})`: Pydantic model holding `<user>...</user>` (preserving `<paste>...</paste>` blocks, plus manifest lines `[attached: document{i}{ext} (<doc_i>) contains ...]`), request `DictEntry` entries (`origins={"user"}` if the value occurs in typed text, or `origins={"paste"}` if it occurs only inside `<paste>...</paste>` blocks), raw attachment map keyed by `<doc_i>`, document names `attachment_names`, manifest lines, and screening warnings (`secret_removed`, `suspicious_text_removed`).
 - `tag_request(text: str, address_book: dict[str, str], attachments: Sequence[Attachment] = (), *, injection_classifier: Any = None) -> TaggedRequest`:
   - Runs `access_layer.screening` (`screen_secrets` and `screen_injection`) on each typed segment (`source="user"`), each `<paste>` block (`source="paste"`), and each attachment (`source="doc"`): refuses request/paste secrets (`ModuleError("screening", "secret_in_request")`), refuses unsafe prompt injections (`ModuleError("screening", "injection_blocked")`), masks doc secrets (`secret_removed`), and records stripped suspicious markup (`suspicious_text_removed`) before span tagging and manifest generation.
   - Raises `ModuleError("front.tagger", ...)`:
@@ -34,7 +34,7 @@
     - `empty_request`: `text` is empty or whitespace-only (with no attachments, including after stripping `U+FFFC` and invisible control/format chars).
     - `request_too_long`: `len(text) > 4000` (after stripping `U+FFFC` and invisible control/format chars; `<paste>` and `</paste>` tags count toward this limit).
     - `angle_bracket_in_input`: `text` outside valid `<paste>`/`</paste>` tags (typed or inside a paste block) contains `<` or `>`. (Allowed inside attachments.)
-    - `too_many_attachments`: `len(attachments) > 5`.
+    - `too_many_attachments`: `len(attachments) > 2`.
     - `empty_attachment`: an attachment's text is empty or whitespace-only.
     - `attachment_too_long`: an attachment's text exceeds `200,000` characters.
     - `unsupported_attachment_type`: an attachment specifies a `mime` other than `application/pdf`, `text/plain`, `text/markdown`, or `text/csv`.
@@ -71,19 +71,21 @@
 
 ### `planner.py`
 - `PlanResult(nodes: list[Node], entries: list[DictEntry], dag_text: str, transcript: list[dict[str, str]] = [], used: Literal["local", "cloud"] = "local", complexity: int = 0)`
-- `plan(tagged: TaggedRequest, address_book: dict[str, str], llm: LlmCall, choose: Callable[[str, list[str]], str | None], *, cloud_llm: LlmCall | None = None, threshold: int = 10) -> PlanResult`:
+- `plan(tagged: TaggedRequest, address_book: dict[str, str], llm: LlmCall, choose: Callable[[str, list[str]], str | None], *, cloud_llm: LlmCall | None = None, threshold: int = 10, confirm_cloud: Callable[[], bool] | None = None) -> PlanResult`:
   - Loads `prompts/one_model.txt` from disk on each call.
-  - Routes initially to `cloud_llm` if `cloud_llm is not None` and `complexity(tagged) >= threshold`, else local `llm`.
-  - On local `plan_failed` or `too_many_turns`, if `cloud_llm is not None`, runs the protocol once more from the start with `cloud_llm` and retains both attempts in `PlanResult.transcript`.
+  - Checks `address_book` for duplicate names after `.strip().lower()` (`duplicate_contact`).
+  - Routes initially to `cloud_llm` if `cloud_llm is not None` and `complexity(tagged) >= threshold`, else local `llm` (calling `confirm_cloud()` once before contacting `cloud_llm`; refusal raises `cloud_declined`).
+  - On local `plan_failed` or `too_many_turns`, if `cloud_llm is not None`, runs `confirm_cloud()` if set and runs the protocol once more from the start with `cloud_llm`, retaining both attempts in `PlanResult.transcript`.
   - Raises `ModuleError("front.planner", ...)`:
     - `bad_input`: invalid arguments, non-integer `threshold`, or duplicate placeholder in `tagged.entries`.
+    - `duplicate_contact`: two address-book keys collide case-insensitively after trimming.
     - `missing_prompt`: prompt file unreadable.
     - `bad_address`: matched `address_book` entry fails `check_address`.
-    - `no_choice`: `choose` returned `None` or raised a non-`ModuleError` exception.
-    - `invalid_choice`: `choose` returned a string not matching any offered contact name.
-    - `planner_error`: model returned `action: error` with an allowed code (`ambiguous_prompt`, `unknown_contact`, `forbidden_flow`, `needs_explicit_steps`). Never escalates.
+    - `cloud_declined`: `confirm_cloud()` returned `False`.
+    - `unknown_contact`: model emitted `action: error, error: unknown_contact` OR emitted `check_registry(<bare_or_quoted_word>)` for an untagged typed-text name not in `address_book` (`No contact named "<name>" in your address book.`).
+    - `planner_error`: model returned `action: error` with another allowed code (`ambiguous_prompt`, `forbidden_flow`, `needs_explicit_steps`). Never escalates.
     - `too_many_turns`: exceeded 6 turns without `dag` or `error` (and did not succeed on cloud escalation).
-    - `plan_failed`: a turn or DAG failed validation twice (and did not succeed on cloud escalation).
+    - `plan_failed`: a turn or DAG failed validation twice (and did not succeed on cloud escalation; logs raw parser details locally and shows `"The model could not plan this request. Try rephrasing it."`).
 
 ## 4. Data that crosses the boundary
 - **Into `tag_request`**: raw user string, `address_book: dict[str, str]`, and `Sequence[Attachment]`.

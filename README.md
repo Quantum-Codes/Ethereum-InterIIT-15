@@ -103,11 +103,12 @@ $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings
   bare `http://127.0.0.1:5173` shows "Missing token in URL" and stays disabled. The token changes on
   every start, and the app waits 300 seconds for the wallet to connect before giving up.
 - `examples/app_settings.json` runs only a local model at `http://127.0.0.1:8080/v1` with no cloud calls.
-  To add a cloud model, add a `cloud_llm` block (and optional `cloud_threshold`) to your settings or pass
+  To add a cloud model, add a `cloud_llm` block (and optional `cloud_threshold`, `cloud_planner_ask`, default `true`) to your settings or pass
   `--settings examples/app_settings.cloud.json`, and set `ACCESS_LAYER_LLM_API_KEY` in the environment
   (otherwise the app refuses to start with `missing_api_key`). When a cloud model is configured, it
   receives only placeholder-masked requests and attachment manifests if a plan passes `cloud_threshold`
-  (or the local planner fails), and receives filtered document/web text only on requests where you turn on
+  (or the local planner fails — asking once per run via an in-page `"Approve"`/`"Deny"` confirmation while
+  `cloud_planner_ask` is `true`), and receives filtered document/web text only on requests where you turn on
   the per-request Cloud reader option in the page.
 - Policy files (`examples/send_eth/policy.json`) support `max_permit_deadline_seconds` (integer in
   `60..31536000`, default `86400` = 24 hours). Policy rejects EIP-2612 `permit` deadlines and

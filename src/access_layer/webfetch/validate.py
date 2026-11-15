@@ -17,6 +17,8 @@ Failure codes:
       or invalid relative to page_text.
     - ModuleError("webfetch.validate", "bad_answer", ...): answer is not a string, yes_no is not
       yes/no, or currency is not in tokens.
+    - ModuleError("webfetch.validate", "no_evidence", ...): yes_no answer lacks a valid verbatim
+      10..300 character quote in page_text.
 """
 from __future__ import annotations
 from decimal import Decimal, InvalidOperation
@@ -140,3 +142,71 @@ def validate_answer(
         return norm
 
     return clean_untrusted_text(answer)[:MAX_TEXT_CHARS]
+
+
+MIN_EVIDENCE_CHARS = 10
+MAX_EVIDENCE_CHARS = 300
+_YN_ANSWER_RE = re.compile(r"^\s*answer\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_YN_QUOTE_RE = re.compile(r"^\s*quote\s*:\s*(.*)\s*$", re.IGNORECASE)
+
+
+def validate_yes_no_with_quote(answer: Any, page_text: str) -> tuple[str, str]:
+    """Validate a `yes_no` extractor response plus its verbatim evidence quote in `page_text`."""
+    if not isinstance(answer, str):
+        raise ModuleError(MODULE, "bad_answer", f"extractor answer must be a string, got {type(answer).__name__}")
+    raw = answer.strip()
+    if raw.lower() == "not_found":
+        raise ModuleError(MODULE, "not_in_page", "yes_no answer was not found", {"reason": "not_found"})
+
+    ans_val: Optional[str] = None
+    quote_lines: list[str] = []
+    in_quote = False
+    for line in raw.splitlines():
+        m_ans = _YN_ANSWER_RE.match(line)
+        if m_ans and ans_val is None and not in_quote:
+            ans_val = m_ans.group(1).strip().strip("`").lower()
+            continue
+        m_q = _YN_QUOTE_RE.match(line)
+        if m_q and not in_quote:
+            in_quote = True
+            quote_lines.append(m_q.group(1))
+            continue
+        if in_quote:
+            quote_lines.append(line)
+
+    if ans_val == "not_found":
+        raise ModuleError(MODULE, "not_in_page", "yes_no answer was not found", {"reason": "not_found"})
+
+    if ans_val is None:
+        single = raw.strip("`").lower()
+        if single in ("yes", "no"):
+            raise ModuleError(MODULE, "no_evidence", "yes_no answer must include a verbatim quote")
+        raise ModuleError(MODULE, "bad_answer", "yes_no answer must be 'yes' or 'no'")
+
+    if ans_val not in ("yes", "no"):
+        raise ModuleError(MODULE, "bad_answer", "yes_no answer must be 'yes' or 'no'")
+
+    cleaned_page = clean_untrusted_text(page_text)
+    cleaned_quote = clean_untrusted_text("\n".join(quote_lines)).strip()
+    if not cleaned_quote:
+        raise ModuleError(MODULE, "no_evidence", "yes_no evidence quote must not be empty")
+
+    if (
+        cleaned_quote not in cleaned_page
+        and len(cleaned_quote) >= 2
+        and cleaned_quote[0] == cleaned_quote[-1]
+        and cleaned_quote[0] in ('"', "'")
+    ):
+        inner = cleaned_quote[1:-1].strip()
+        if inner and inner in cleaned_page:
+            cleaned_quote = inner
+
+    if not (MIN_EVIDENCE_CHARS <= len(cleaned_quote) <= MAX_EVIDENCE_CHARS):
+        raise ModuleError(
+            MODULE,
+            "no_evidence",
+            f"yes_no evidence quote must be between {MIN_EVIDENCE_CHARS} and {MAX_EVIDENCE_CHARS} characters",
+        )
+    if cleaned_quote not in cleaned_page:
+        raise ModuleError(MODULE, "no_evidence", "yes_no evidence quote does not appear verbatim in text")
+    return ans_val, cleaned_quote

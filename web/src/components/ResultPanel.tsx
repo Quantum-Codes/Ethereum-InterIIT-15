@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { explainRunError, formatOutputSourceBadge, renderTimeMarkers } from "../state";
+import {
+  explainRunError,
+  formatOutputSourceBadge,
+  formatSigningOutputSummary,
+  renderTimeMarkers,
+} from "../state";
 import type { DoneRow, RunError, RunPhase } from "../types";
 
 export interface ResultPanelProps {
@@ -16,6 +21,7 @@ export function ResultPanel({
   onStartOver,
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
+  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
 
   if (phase !== "done" && phase !== "error" && doneRows.length === 0 && error === null) {
     return null;
@@ -112,16 +118,48 @@ export function ResultPanel({
                       ) : (
                         <div className="row-output-cell">
                           {row.output !== undefined ? (
-                            sourceBadge ? (
-                              <div className="sourced-output-block">
-                                <div className="sourced-output-header">
-                                  <span className="provenance-badge">{sourceBadge}</span>
-                                </div>
-                                <p className="sourced-output-text">{row.output}</p>
-                              </div>
-                            ) : (
-                              <span>{renderTimeMarkers(row.output, row.receivedAt)}</span>
-                            )
+                            (() => {
+                              const signingSummary = formatSigningOutputSummary(row.output);
+                              if (signingSummary) {
+                                const isExpanded = Boolean(expandedRows[row.id]);
+                                return (
+                                  <div className="signing-output-block">
+                                    <div className="signing-output-header">
+                                      <span className="signing-output-headline">
+                                        {signingSummary.headline}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        aria-expanded={isExpanded}
+                                        onClick={() =>
+                                          setExpandedRows((prev) => ({
+                                            ...prev,
+                                            [row.id]: !prev[row.id],
+                                          }))
+                                        }
+                                      >
+                                        {isExpanded ? "Hide details" : "Show details"}
+                                      </button>
+                                    </div>
+                                    {isExpanded ? (
+                                      <pre className="raw-box">{signingSummary.rawPretty}</pre>
+                                    ) : null}
+                                  </div>
+                                );
+                              }
+                              if (sourceBadge) {
+                                return (
+                                  <div className="sourced-output-block">
+                                    <div className="sourced-output-header">
+                                      <span className="provenance-badge">{sourceBadge}</span>
+                                    </div>
+                                    <p className="sourced-output-text">{row.output}</p>
+                                  </div>
+                                );
+                              }
+                              return <span>{renderTimeMarkers(row.output, row.receivedAt)}</span>;
+                            })()
                           ) : null}
                           {row.txHash ? (
                             <div className="tx-hash-row">

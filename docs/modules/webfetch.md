@@ -15,7 +15,7 @@ delimiter tags, asks `ctx.extract`, validates the answer, and returns it as untr
 | `webfetch/fetch.py` | `make_fetcher`, plus private host checks, the redirect handler, proxy checks, the content-type check, the deadline helpers and the limited reader. |
 | `webfetch/visible_text.py` | `visible_text`, its `HTMLParser` subclass with browser-like end-tag rules, inline-CSS parsing (comments, escapes, `!important`), hiding rules, and invisible-Unicode removal. The module docstring lists what it does not catch. |
 | `webfetch/search.py` | `SearchProvider` protocol, `SEARCH_PROVIDERS` registry, `DuckDuckGoHtmlProvider`. |
-| `webfetch/validate.py` | `validate_answer`, `MAX_TEXT_CHARS = 2000`. |
+| `webfetch/validate.py` | `validate_answer`, `validate_yes_no_with_quote`, `MAX_TEXT_CHARS = 2000`, `MIN_QUOTE_CHARS = 10`, `MAX_QUOTE_CHARS = 300`. |
 | `tools/websearch.py` | `WebSearchTool` (registered as `websearch`), `strip_tags`, `MAX_QUESTION = 300`, `VALID_TYPES`. |
 
 ## 3. Public interface
@@ -95,8 +95,9 @@ Module `webfetch.validate`.
     Sentence punctuation after it is allowed (`"rate 5."`, `"100, plus gas"`).
   - It is returned as a `Decimal` (`"12.50"` gives `Decimal("12.50")`).
   - Failures: `not_in_page`.
-- `yes_no`: trimmed and lower-cased, it must be `yes` or `no`. Otherwise `bad_answer`. It is not checked
-  against the page.
+- `yes_no`: `websearch` and `doc_search` validate via `validate_yes_no_with_quote(answer, page_text)` requiring
+  `answer: yes|no` and a verbatim `quote:` of `10..300` characters present in the cleaned text (`no_evidence` if
+  missing/not verbatim); direct `validate_answer(..., "yes_no", ...)` still accepts trimmed `"yes"` or `"no"`.
 - `text`: returns `answer[:2000]`. It is not checked against the page and not tag-stripped.
 
 ### `websearch(source, type)` (`WebSearchTool`)
@@ -134,7 +135,7 @@ Module `webfetch.validate`.
   - `tool="websearch"`.
   - `value`: a `str` address, a `Decimal` amount, `"yes"`/`"no"`, or a `str` of up to 2000 characters.
   - `trusted=False`, `origins={"web"}`.
-  - `meta={"source": <the original argument>, "type": <type>, "kind": "url"|"search"}`.
+  - `meta={"source": <the original argument>, "type": <type>, "kind": "url"|"search", "source_name": <host or "web search">}` (plus `"description"` if given, and `"quote"` when `type == "yes_no"`).
 - Output kinds seen by `dag/static_checks.py`: `output:websearch:address`, `output:websearch:amount`,
   `output:websearch:yes_no`. A `text` node may have no children (`text_output_used`).
 - Request headers sent by `make_fetcher`:
@@ -316,14 +317,8 @@ Still open (confirmed by running or reading the code):
 - In SVG or MathML, `/>` really closes an element, but the parser keeps it open, so text after a self-closed
   hidden `<svg .../>` is dropped (fails closed).
 - Colon questions are rejected as `bad_url`: `docs/surfaced/WP2.md` #3; `docs/DECISIONS_NEEDED.md` #8.
-- Addresses in a URL path or fragment, or bare 40-hex strings, are allowed: `docs/surfaced/WP2.md` #4;
-  `docs/DECISIONS_NEEDED.md` #15.
-- SOCKS/Tor is unsupported, and an HTTP proxy still uses local DNS: `docs/surfaced/WP2.md` #5;
-  `docs/DECISIONS_NEEDED.md` #10.
-- Comma-grouped amounts are rejected when the extractor removes the commas: `docs/surfaced/WP2.md` #8.2.
-- `0X` prefixes in answers are rejected, and only ASCII digits are accepted: `docs/surfaced/WP2.md` #10.
-- `yes_no` and `text` answers are not tied to the page. The extractor decides them, and a page can steer the
-  extractor.
+- Resolved design decisions (FIX16 Item F — closed, not to be reopened): addresses in a URL path/fragment (e.g. token contract lookups) are allowed; un-comma'd numbers (`1,000`) and scientific notation remain fail-closed (`not_in_page`); proxy configuration stays code-only (not exposed in web settings); and document addresses remain validated by format + source presence rather than EIP-55 checksum.
+- `yes_no` answers now require a verbatim `10..300`-char `quote:` from the cleaned source (`validate_yes_no_with_quote`), attached to branch summaries instead of auto-approving; `text` answers remain isolated from downstream nodes (`text_output_used`).
 - Out of date in the surfaced and decision files:
   - `docs/surfaced/WP2.md` #10.3 and `docs/DECISIONS_NEEDED.md` #17 say `-50` on a page satisfies `50`. The
     code now rejects it (rule 12).

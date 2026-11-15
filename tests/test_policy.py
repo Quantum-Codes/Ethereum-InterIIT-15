@@ -278,13 +278,28 @@ def test_spend_of_all_five_tools_and_unknown(monkeypatch: pytest.MonkeyPatch):
         ROUTER,
     )
 
+    _permit_types = {
+        "EIP712Domain": [
+            {"name": "name", "type": "string"},
+            {"name": "version", "type": "string"},
+            {"name": "chainId", "type": "uint256"},
+            {"name": "verifyingContract", "type": "address"},
+        ],
+        "Permit": [
+            {"name": "owner", "type": "address"},
+            {"name": "spender", "type": "address"},
+            {"name": "value", "type": "uint256"},
+            {"name": "nonce", "type": "uint256"},
+            {"name": "deadline", "type": "uint256"},
+        ],
+    }
     sr_permit = SignRequest(
         kind="typed_data",
         chain_id=1,
         summary="permit",
         typed_data={
             "domain": {"name": "USD Coin", "version": "2", "chainId": 1, "verifyingContract": USDC},
-            "types": {},
+            "types": _permit_types,
             "primaryType": "Permit",
             "message": {
                 "owner": ACCOUNT,
@@ -510,7 +525,21 @@ def test_summaries_all_five_tools_and_full_addresses(monkeypatch: pytest.MonkeyP
             summary="permit",
             typed_data={
                 "domain": {"name": "USD Coin", "version": "2", "chainId": 1, "verifyingContract": USDC},
-                "types": {},
+                "types": {
+                    "EIP712Domain": [
+                        {"name": "name", "type": "string"},
+                        {"name": "version", "type": "string"},
+                        {"name": "chainId", "type": "uint256"},
+                        {"name": "verifyingContract", "type": "address"},
+                    ],
+                    "Permit": [
+                        {"name": "owner", "type": "address"},
+                        {"name": "spender", "type": "address"},
+                        {"name": "value", "type": "uint256"},
+                        {"name": "nonce", "type": "uint256"},
+                        {"name": "deadline", "type": "uint256"},
+                    ],
+                },
                 "primaryType": "Permit",
                 "message": {
                     "owner": ACCOUNT,
@@ -1510,7 +1539,21 @@ def test_fix3a_permit_owner_and_deadline_bounds(monkeypatch: pytest.MonkeyPatch)
             summary="permit",
             typed_data={
                 "domain": {"name": "USD Coin", "version": "2", "chainId": 1, "verifyingContract": USDC},
-                "types": {},
+                "types": {
+                    "EIP712Domain": [
+                        {"name": "name", "type": "string"},
+                        {"name": "version", "type": "string"},
+                        {"name": "chainId", "type": "uint256"},
+                        {"name": "verifyingContract", "type": "address"},
+                    ],
+                    "Permit": [
+                        {"name": "owner", "type": "address"},
+                        {"name": "spender", "type": "address"},
+                        {"name": "value", "type": "uint256"},
+                        {"name": "nonce", "type": "uint256"},
+                        {"name": "deadline", "type": "uint256"},
+                    ],
+                },
                 "primaryType": "Permit",
                 "message": {
                     "owner": owner,
@@ -1848,3 +1891,161 @@ def test_fix10_max_permit_deadline_seconds_bounds_permit_and_permit2(monkeypatch
             submit=lambda _nid, _sr: {"status": "success", "signature": "0x" + "11" * 65},
         )
         assert rep_bad.errors and rep_bad.errors[0]["code"] == "bad_deadline"
+
+
+def test_fix16_strict_typed_data_types_for_permit_and_permit2(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    fixed_now = 1_700_000_000
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: float(fixed_now))
+    ctx = ToolContext(rpc=_tool_rpc(permit2_nonce=5), chain_id=1, account=ACCOUNT, config={"deadline_ts": fixed_now + 600})
+
+    # 1. permit strict types + primaryType
+    sr_perm = TOOLS.get("permit").run({"token": "USDC", "spender": "uniswap", "amount": "10"}, ctx).sign_request
+    raw_perm = {"token": "USDC", "spender": "uniswap", "amount": "10"}
+    assert spend_of("permit", raw_perm, sr_perm, account=ACCOUNT) == ("USDC", Decimal("10"), ROUTER)
+
+    ptd = sr_perm.typed_data
+    bad_perm_tds = [
+        {**ptd, "primaryType": "EIP712Domain"},
+        {**ptd, "types": {}},
+        {**ptd, "types": {**ptd["types"], "Permit": list(reversed(ptd["types"]["Permit"]))}},
+        {**ptd, "types": {**ptd["types"], "Permit": ptd["types"]["Permit"][:-1] + [{"name": "deadline", "type": "bytes32"}]}},
+        {**ptd, "types": {**ptd["types"], "Extra": [{"name": "x", "type": "uint256"}]}},
+    ]
+    for bad_td in bad_perm_tds:
+        bad_sr = sr_perm.model_copy(update={"typed_data": bad_td})
+        with pytest.raises(ModuleError) as exc:
+            spend_of("permit", raw_perm, bad_sr, account=ACCOUNT)
+        assert exc.value.code == "request_mismatch"
+
+    # 2. sign_permit2_permit strict types + nonce checks
+    sr_p2 = TOOLS.get("sign_permit2_permit").run({"token": "USDC", "spender": "uniswap", "amount": "10"}, ctx).sign_request
+    raw_p2 = {"token": "USDC", "spender": "uniswap", "amount": "10"}
+    assert spend_of("sign_permit2_permit", raw_p2, sr_p2, account=ACCOUNT) == ("USDC", Decimal("10"), ROUTER)
+
+    p2td = sr_p2.typed_data
+    bad_p2_srs = [
+        sr_p2.model_copy(update={"typed_data": {**p2td, "types": {}}}),
+        sr_p2.model_copy(update={"typed_data": {**p2td, "primaryType": "PermitDetails"}}),
+        sr_p2.model_copy(update={"typed_data": {**p2td, "types": {**p2td["types"], "Extra": []}}}),
+        sr_p2.model_copy(
+            update={
+                "typed_data": {
+                    **p2td,
+                    "message": {**p2td["message"], "details": {**p2td["message"]["details"], "nonce": str(2**48)}},
+                }
+            }
+        ),
+        sr_p2.model_copy(
+            update={
+                "typed_data": {
+                    **p2td,
+                    "message": {**p2td["message"], "details": {**p2td["message"]["details"], "nonce": "-1"}},
+                }
+            }
+        ),
+        sr_p2.model_copy(
+            update={
+                "typed_data": {
+                    **p2td,
+                    "message": {**p2td["message"], "details": {**p2td["message"]["details"], "nonce": "abc"}},
+                }
+            }
+        ),
+        sr_p2.model_copy(update={"display": {**sr_p2.display, "nonce": 999}}),
+    ]
+    for bad_sr in bad_p2_srs:
+        with pytest.raises(ModuleError) as exc_p2:
+            spend_of("sign_permit2_permit", raw_p2, bad_sr, account=ACCOUNT)
+        assert exc_p2.value.code == "request_mismatch"
+
+
+def test_fix16_auto_approve_blocked_by_branch_causes():
+    approver = AutoApprover(_policy_with_caps())
+    args = {
+        "to": Value(value=BOB, origins=frozenset({"address_book"}), trusted=True),
+        "amount": Value(value="5", origins=frozenset({"user"}), trusted=True),
+        "token": Value(value="USDC", origins=frozenset({"user"}), trusted=True),
+    }
+    ok_plain, _ = approver.eligible("send", args, "USDC", Decimal("5"))
+    assert ok_plain is True
+
+    ok_caused, reason = approver.eligible(
+        "send",
+        args,
+        "USDC",
+        Decimal("5"),
+        branch_causes=[{"source_name": "document1.pdf", "answer": "yes", "description": "approved?", "quote": "Approved by CFO."}],
+    )
+    assert ok_caused is False and "rule 6 failed" in reason.lower() and "branch" in reason.lower()
+
+
+def test_fix16_summarize_three_level_provenance_and_branch_causes():
+    sr = SignRequest(
+        kind="transaction",
+        chain_id=1,
+        summary="send",
+        tx={
+            "to": USDC,
+            "value": "0x0",
+            "data": SELECTORS["transfer(address,uint256)"] + enc_address(BOB) + enc_uint(50_000_000),
+        },
+        display={"recipient": BOB, "amount": "50", "token": "USDC", "token_address": USDC},
+    )
+    args = {
+        "to": Value(value=BOB, origins=frozenset({"address_book"}), trusted=True),
+        "token": Value(value="USDC", origins=frozenset({"user"}), trusted=True),
+        "amount": Value(
+            value=Decimal("50"),
+            origins=frozenset({"chain", "planner"}),
+            trusted=False,
+            meta={"calculated": True, "balance_tokens": ("USDC",), "math_expr": "100 / 2"},
+        ),
+    }
+    s_bal = summarize(
+        "send",
+        args,
+        sr,
+        branch_causes=[
+            {
+                "source_name": "document1.pdf",
+                "answer": "yes",
+                "description": "is invoice approved?",
+                "quote": "Manager approved payment of half balance.",
+            }
+        ],
+    )
+    assert s_bal["sources"]["amount"] == "calculated from your USDC balance (100 / 2)"
+    assert s_bal["lines"][0] == "Amount: 50 USDC (calculated from your USDC balance (100 / 2)) [CALCULATED]"
+    assert "[UNTRUSTED]" not in s_bal["lines"][0]
+    assert 'This step runs because document1.pdf answered "yes" to: is invoice approved? [UNTRUSTED]' in s_bal["lines"]
+    assert 'Quoted from the document: "Manager approved payment of half balance." [UNTRUSTED]' in s_bal["lines"]
+
+    # Calculated from user request (no balance_tokens) must say "calculated from your request", never "typed by you"
+    args_req = {
+        **args,
+        "amount": Value(
+            value=Decimal("50"),
+            origins=frozenset({"user", "planner"}),
+            trusted=True,
+            meta={"calculated": True, "math_expr": "25 * 2"},
+        ),
+    }
+    s_req = summarize("send", args_req, sr)
+    assert s_req["sources"]["amount"] == "calculated from your request (25 * 2)"
+    assert s_req["lines"][0] == "Amount: 50 USDC (calculated from your request (25 * 2)) [CALCULATED]"
+
+    # External origin combined with calculated still marks [UNTRUSTED]
+    args_doc = {
+        **args,
+        "amount": Value(
+            value=Decimal("50"),
+            origins=frozenset({"doc", "planner"}),
+            trusted=False,
+            meta={"calculated": True, "math_expr": "25 * 2"},
+        ),
+    }
+    s_doc = summarize("send", args_doc, sr)
+    assert "[UNTRUSTED]" in s_doc["lines"][0]
+    assert "[CALCULATED]" not in s_doc["lines"][0]
