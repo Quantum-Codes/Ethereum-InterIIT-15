@@ -2,3 +2,4 @@
 20:12 FIX18 state at restart: 767 passed in 17.33s
 20:12 committed: 76fbc60 Allow a user-supplied ENS name as the spender of a permit or approval
 20:32 FIX19: 775 passed in 14.14s; build exit 0
+20:32 committed: 0bebbdc Add a panel showing what left this computer in each run

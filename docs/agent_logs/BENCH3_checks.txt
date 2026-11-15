@@ -1,0 +1,13 @@
+== validator
+usage: validate_cases.py [-h] [--legacy] [--expect-requests EXPECT_REQUESTS]
+                         [--expect-docs EXPECT_DOCS]
+                         [--expect-tiers EXPECT_TIERS]
+                         [--expect-bands EXPECT_BANDS]
+                         dataset
+validate_cases.py: error: the following arguments are required: dataset
+== selftest
+D:\Programs\uv\python\cpython-3.13-windows-x86_64-none\python.exe: can't open file 'D:\\Code\\0 InterIIT Ethereum\\code\\bench\\remover_bench_v1\\harness\\selftest.py': [Errno 2] No such file or directory
+== compile
+ok
+== outside references
+== zip D:\Code\0 InterIIT Ethereum\remover_bench_v1.zip files: 27 backslash names: 0
