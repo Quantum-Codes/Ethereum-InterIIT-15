@@ -2,17 +2,18 @@
 
 ## Public contract (`src/access_layer/visibility/__init__.py`)
 - `MAX_PDF_PAGES = 30`: maximum accepted PDF page count (team decision of 15 Nov 2026: measured extraction accuracy on 60 documents was ~80–90% under 50 pages and fell to ~70% above 50 pages).
-- `PdfText` (frozen dataclass):
+- `PdfText` / `HtmlText` (frozen dataclasses):
   - `text: str` — normalised visible text only; hidden and unresolved text are never included.
   - `hidden_count: int` — number of `severity == "suspicious"` findings.
   - `unresolved_count: int` — number of `severity == "unresolved"` findings.
-  - `flags: tuple[str, ...]` — deduplicated, sorted finding reason codes for `suspicious` and `unresolved` findings (audit-only `"info"` findings such as `pdf_metadata` are excluded).
+  - `flags: tuple[str, ...]` — deduplicated, sorted finding reason codes for `suspicious` and `unresolved` findings (audit-only `"info"` findings such as `pdf_metadata`, `html_comment`, or `non_rendered_tag` are excluded).
 - `pdf_visible_text(data: bytes) -> PdfText`: accepts raw PDF bytes (`bytes` or `bytearray`, raising `TypeError` otherwise so file paths cannot trigger disk reads), checks `MAX_BYTES`, opens the PDF with PyMuPDF to reject encrypted PDFs (`PdfRejected("encrypted_pdf")`) and count pages (`doc.page_count`) so PDFs with `> MAX_PDF_PAGES` pages are refused with `PdfTooManyPages` rather than silently truncated, then invokes `filter_pdf(bytes(data), max_pages=MAX_PDF_PAGES)` and returns `PdfText`.
+- `html_visible_text(html: str) -> HtmlText`: accepts an HTML string (raising `TypeError` otherwise), invokes `filter_html(html)`, and returns `HtmlText` with visible text and `suspicious` / `unresolved` counts and flags. Used by `webfetch.fetch.make_fetcher()` for `text/html` and `application/xhtml+xml` responses.
 - `PdfRejected(ValueError)`: re-exported from `pdf_visibility_filter.py`; raised for encrypted (`encrypted_pdf`), oversized (`pdf_too_large`), or unreadable (`unreadable_pdf:<ExcName>`) PDFs.
 - `PdfTooManyPages(PdfRejected)`: raised when `doc.page_count > MAX_PDF_PAGES`; carries `.pages` and `.max_pages` (`30`).
 
 ## Files
-- `hidden_text_filter.py`: copied from `reference_experiments/Code Experiments/hidden_text_filter.py` (15 Nov 2026) with only the indentation fix at line 570 (`clip = ...`). Shared types (`FilteredPage`, `HiddenFinding`, `WebExtraction`) and Unicode hygiene helpers (`_decode_tag_smuggling`, `_strip_invisible`, `_normalise_ws`, `_contrast`, `_blend`, `_HOMOGLYPH_RE`). HTML filtering is not wired into `webfetch/`.
+- `hidden_text_filter.py`: copied from `reference_experiments/Code Experiments/hidden_text_filter.py` (15 Nov 2026) with only the indentation fix at line 570 (`clip = ...`). Shared types (`FilteredPage`, `HiddenFinding`, `WebExtraction`), HTML filter (`filter_html`), and Unicode hygiene helpers (`_decode_tag_smuggling`, `_strip_invisible`, `_normalise_ws`, `_contrast`, `_blend`, `_HOMOGLYPH_RE`). HTML filtering is exposed as `html_visible_text` and wired into `webfetch/fetch.py` for HTML MIME types (`text/html`, `application/xhtml+xml`).
 - `pdf_visibility_filter.py`: copied from `reference_experiments/Code Experiments/pdf_visibility_filter.py` (15 Nov 2026) with a relative import from `.hidden_text_filter`. Classifies PDF spans/characters into **VISIBLE**, **HIDDEN**, and **UNRESOLVED**.
 
 ## What the PDF filter covers

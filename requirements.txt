@@ -4,5 +4,7 @@ pymupdf
 beautifulsoup4
 websockets
 pyyaml
+langdetect
+wordfreq
 pytest
 pytest-asyncio

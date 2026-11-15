@@ -33,6 +33,7 @@ from typing import Any, Callable, Literal
 import yaml
 from pydantic import BaseModel, Field
 
+from .. import screening
 from ..core import ModuleError
 from ..core.abi import check_address
 from ..dag import DictEntry, Node, check_dag, parse_call, parse_dag
@@ -307,6 +308,15 @@ def _validate_turn(
         thought = doc.get("thought", "")
         if not isinstance(thought, str):
             raise _TurnError("thought must be a string")
+
+        valid_keys = set(entries_by_ph) | set(attachment_ids)
+        p_check = screening.validate_dag_placeholders(doc, valid_keys, allow_dag_outputs=True)
+        if not p_check.valid:
+            detail = p_check.parse_error or "; ".join(
+                f"{path or '<root>'}: {tag} ({reason})" for path, tag, reason in p_check.violations
+            )
+            raise _TurnError(f"placeholder_malformed: {detail}")
+
         _check_known_placeholders(doc, entries_by_ph, allow_output=True, attachment_ids=attachment_ids)
 
         try:
@@ -316,7 +326,10 @@ def _validate_turn(
 
         for n in nodes:
             if n.type == "tool":
-                pc = parse_call(n.call)
+                try:
+                    pc = parse_call(n.call)
+                except ModuleError:
+                    continue
                 if pc.tool == "check_registry":
                     raise _TurnError(f"{n.id} must not call check_registry; use resolved address placeholder")
 

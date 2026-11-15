@@ -17,7 +17,7 @@ Purpose:
     (never attachment contents).
 
 Inputs / Outputs:
-    - Attachment(kind: Literal["doc"], text: str)
+    - Attachment(kind: Literal["doc"], text: str, mime: str | None = None)
     - TaggedRequest(text: str, entries: list[DictEntry],
                     attachments: dict[str, str], manifest: list[str])
     - tag_request(text: str, address_book: dict[str, str],
@@ -28,22 +28,25 @@ Failure codes (ModuleError with module="front.tagger"):
     - bad_address_book: address_book is not a dict or has non-string/blank keys.
     - bad_attachments: attachments is not a sequence of Attachment objects.
     - bad_paste_block: invalid, nested, empty, or >10 <paste>...</paste> blocks.
-    - empty_request: input text is empty or whitespace-only.
+    - empty_request: input text is empty or whitespace-only (when no attachments).
+    - document_needs_explanation: attachments are present but typed text (outside <paste> blocks) is empty/whitespace-only.
     - request_too_long: input text exceeds 4000 characters.
     - angle_bracket_in_input: input text outside valid <paste>/</paste> tags contains '<' or '>'.
     - malformed_address: 0x/0X address is attached to an adjacent word character.
     - too_many_attachments: more than 5 attachments provided.
     - empty_attachment: an attachment's text is empty or whitespace-only.
     - attachment_too_long: an attachment's text exceeds 200,000 characters.
+    - unsupported_attachment_type: an explicit attachment MIME type is not one of PDF/plain/markdown/CSV.
 """
 from __future__ import annotations
 
 import re
-from typing import Iterable, Literal, Sequence
+from typing import Any, Iterable, Literal, Sequence
 import unicodedata
 
 from pydantic import BaseModel, Field
 
+from .. import screening
 from ..core import ModuleError, default_token_list
 from ..dag import DictEntry
 
@@ -54,6 +57,7 @@ MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_CHARS = 200_000
 MAX_MANIFEST_COUNT = 20
 _PASTE_TAG_RE = re.compile(r"</?paste>")
+_BOUNDARY_WS_RE = re.compile(r"^([ \t\r\n]*)(.*?)([ \t\r\n]*)\Z", re.DOTALL)
 _STRIP_REQUEST_CHARS: dict[int, None] = {
     cp: None
     for cp in (
@@ -94,9 +98,18 @@ _GROUPED_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d{1,3}(?:,\d{3})+(?:\.\d+)?(?
 _LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,\d)")
 
 
+_MIME_TO_EXT: dict[str, str] = {
+    "application/pdf": ".pdf",
+    "text/plain": ".txt",
+    "text/markdown": ".md",
+    "text/csv": ".csv",
+}
+
+
 class Attachment(BaseModel):
     kind: Literal["doc"]
     text: str
+    mime: str | None = None
 
 
 def _strip_request_chars(text: str) -> str:
@@ -114,6 +127,7 @@ class TaggedRequest(BaseModel):
     entries: list[DictEntry] = Field(default_factory=list)
     attachments: dict[str, str] = Field(default_factory=dict)
     manifest: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 def _default_currency_symbols() -> list[str]:
@@ -273,7 +287,24 @@ def _scan_spans(
     return claimed
 
 
+def _generated_doc_name(doc_idx: int, mime: str | None) -> str:
+    if mime is None:
+        ext = ".txt"
+    else:
+        base_mime = mime.split(";", 1)[0].strip().lower()
+        ext = _MIME_TO_EXT.get(base_mime)
+        if ext is None:
+            raise ModuleError(
+                MOD,
+                "unsupported_attachment_type",
+                f"unsupported attachment MIME type: {mime!r}",
+                {"mime": mime},
+            )
+    return f"document{doc_idx}{ext}"
+
+
 def _manifest_line(
+    doc_name: str,
     att_id: str,
     att_text: str,
     currency_re: re.Pattern[str],
@@ -292,8 +323,8 @@ def _manifest_line(
             label = f"{MAX_MANIFEST_COUNT}+" if count > MAX_MANIFEST_COUNT else str(count)
             parts.append(f"{label} {ptype}")
     if not parts:
-        return f"[attached: {att_id} contains no values]"
-    return f"[attached: {att_id} contains {', '.join(parts)}]"
+        return f"[attached: {doc_name} ({att_id}) contains no values]"
+    return f"[attached: {doc_name} ({att_id}) contains {', '.join(parts)}]"
 
 
 def _split_paste_blocks(text: str) -> list[tuple[bool, str]]:
@@ -339,6 +370,8 @@ def tag_request(
     text: str,
     address_book: dict[str, str],
     attachments: Sequence[Attachment] = (),
+    *,
+    injection_classifier: Any = None,
 ) -> TaggedRequest:
     """Tag sensitive spans in typed/pasted `text`, assign attachment ids, and build manifest lines."""
     if not isinstance(text, str):
@@ -356,8 +389,6 @@ def tag_request(
             f"request text exceeds {MAX_REQUEST_CHARS} characters",
             {"length": len(text), "max_length": MAX_REQUEST_CHARS},
         )
-    if not text.strip():
-        raise ModuleError(MOD, "empty_request", "request text must not be empty")
     for _is_paste, seg in segments:
         if "<" in seg or ">" in seg:
             raise ModuleError(MOD, "angle_bracket_in_input", "request text must not contain '<' or '>'")
@@ -370,7 +401,17 @@ def tag_request(
             {"count": len(attachments), "max_attachments": MAX_ATTACHMENTS},
         )
 
-    att_items: list[tuple[str, str]] = []
+    typed_outside_paste = "".join(seg for is_paste, seg in segments if not is_paste).strip()
+    if attachments:
+        if not typed_outside_paste:
+            raise ModuleError(
+                MOD,
+                "document_needs_explanation",
+                "request with attachments must say what each document is and what to do with it",
+            )
+    elif not text.strip():
+        raise ModuleError(MOD, "empty_request", "request text must not be empty")
+
     for doc_idx, att in enumerate(attachments, start=1):
         if not isinstance(att, Attachment):
             raise ModuleError(MOD, "bad_attachments", f"attachment at index {doc_idx - 1} must be an Attachment")
@@ -383,12 +424,71 @@ def tag_request(
                 f"attachment {doc_idx} exceeds {MAX_ATTACHMENT_CHARS} characters",
                 {"length": len(att.text), "max_length": MAX_ATTACHMENT_CHARS},
             )
-        att_items.append((f"<doc_{doc_idx}>", att.text))
+
+    screening.configure_vocab(address_book.keys())
+    warnings: list[str] = []
+
+    def _warn(code: str) -> None:
+        if code not in warnings:
+            warnings.append(code)
+
+    screened_segments: list[tuple[bool, str]] = []
+    last_idx = len(segments) - 1
+    for idx, (is_paste, seg) in enumerate(segments):
+        seg_source = "paste" if is_paste else "user"
+        lead_ws, core, trail_ws = _BOUNDARY_WS_RE.match(seg).groups()  # type: ignore[union-attr]
+        sec_res = screening.screen_secrets(seg, source=seg_source)
+        inj_res = screening.screen_injection(
+            sec_res.clean_text,
+            source=seg_source,
+            classifier=injection_classifier,
+        )
+        if inj_res.suspicious_removed:
+            _warn("suspicious_text_removed")
+        # Preserve whitespace only next to internal <paste>/</paste> boundaries;
+        # outer leading/trailing whitespace of <user> stays trimmed by sanitize_unicode.
+        keep_lead = not is_paste and idx > 0
+        keep_trail = not is_paste and idx < last_idx
+        if inj_res.clean_text:
+            safe_lead = ("\n\n" if lead_ws.count("\n") >= 3 else re.sub(r"[ \t]+", " ", lead_ws)) if keep_lead else ""
+            safe_trail = ("\n\n" if trail_ws.count("\n") >= 3 else re.sub(r"[ \t]+", " ", trail_ws)) if keep_trail else ""
+            clean_seg = f"{safe_lead}{inj_res.clean_text}{safe_trail}"
+        elif not core and not inj_res.suspicious_removed and keep_lead and keep_trail:
+            clean_seg = "\n\n" if seg.count("\n") >= 3 else re.sub(r"[ \t]+", " ", seg)
+        else:
+            clean_seg = ""
+        screened_segments.append((is_paste, clean_seg))
+
+    typed_after = "".join(seg for is_paste, seg in screened_segments if not is_paste).strip()
+    if attachments:
+        if not typed_after:
+            raise ModuleError(
+                MOD,
+                "document_needs_explanation",
+                "request with attachments must say what each document is and what to do with it",
+            )
+    elif not any(seg.strip() for _is_paste, seg in screened_segments):
+        raise ModuleError(MOD, "empty_request", "request text must not be empty")
+
+    att_items: list[tuple[str, str, str]] = []
+    for doc_idx, att in enumerate(attachments, start=1):
+        clean_att, att_warnings = screening.screen_untrusted_text(
+            att.text,
+            source="doc",
+            classifier=injection_classifier,
+            block_on_smuggling=True,
+            warn_cb=_warn,
+        )
+        _ = att_warnings
+        if not clean_att.strip():
+            raise ModuleError(MOD, "empty_attachment", f"attachment {doc_idx} is empty")
+        doc_name = _generated_doc_name(doc_idx, att.mime)
+        att_items.append((doc_name, f"<doc_{doc_idx}>", clean_att))
 
     currency_re, name_re = _compile_recognisers(address_book)
     scanned = [
         (is_paste, seg, _scan_spans(seg, currency_re, name_re, reject_glued_addresses=True))
-        for is_paste, seg in segments
+        for is_paste, seg in screened_segments
     ]
     typed_keys: set[tuple[str, str]] = {
         (ptype, _canon_key(ptype, raw)[0])
@@ -424,8 +524,11 @@ def tag_request(
 
     user_block = f"<user>{''.join(parts)}</user>"
 
-    att_map = dict(att_items)
-    manifest = [_manifest_line(att_id, att_text, currency_re, name_re) for att_id, att_text in att_items]
+    att_map = {att_id: att_text for _doc_name, att_id, att_text in att_items}
+    manifest = [
+        _manifest_line(doc_name, att_id, att_text, currency_re, name_re)
+        for doc_name, att_id, att_text in att_items
+    ]
     full_text = f"{user_block}\n" + "\n".join(manifest) if manifest else user_block
 
     return TaggedRequest(
@@ -433,4 +536,5 @@ def tag_request(
         entries=entries,
         attachments=att_map,
         manifest=manifest,
+        warnings=warnings,
     )

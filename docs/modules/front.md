@@ -21,20 +21,23 @@
 ## 3. Public interface
 
 ### `tagger.py` (STAND-IN for the anonymizer)
-- `Attachment(kind: Literal["doc"], text: str)`: Pydantic model for an attached document.
-- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [])`: Pydantic model holding `<user>...</user>` (preserving `<paste>...</paste>` blocks, plus manifest lines), request `DictEntry` entries (`origins={"user"}` if the value occurs in typed text, or `origins={"paste"}` if it occurs only inside `<paste>...</paste>` blocks), raw attachment map keyed by `<doc_i>`, and manifest lines.
-- `tag_request(text: str, address_book: dict[str, str], attachments: Sequence[Attachment] = ()) -> TaggedRequest`:
+- `Attachment(kind: Literal["doc"], text: str, mime: str | None = None)`: Pydantic model for an attached document (real file names are never stored or sent; `mime` selects `.pdf`/`.txt`/`.md`/`.csv` for the generated manifest name `document{i}{ext}`, defaulting to `.txt` if omitted).
+- `TaggedRequest(text: str, entries: list[DictEntry] = [], attachments: dict[str, str] = {}, manifest: list[str] = [], warnings: list[str] = [])`: Pydantic model holding `<user>...</user>` (preserving `<paste>...</paste>` blocks, plus manifest lines `[attached: document{i}{ext} (<doc_i>) contains ...]`), request `DictEntry` entries (`origins={"user"}` if the value occurs in typed text, or `origins={"paste"}` if it occurs only inside `<paste>...</paste>` blocks), raw attachment map keyed by `<doc_i>`, manifest lines, and screening warnings (`secret_removed`, `suspicious_text_removed`).
+- `tag_request(text: str, address_book: dict[str, str], attachments: Sequence[Attachment] = (), *, injection_classifier: Any = None) -> TaggedRequest`:
+  - Runs `access_layer.screening` (`screen_secrets` and `screen_injection`) on each typed segment (`source="user"`), each `<paste>` block (`source="paste"`), and each attachment (`source="doc"`): refuses request/paste secrets (`ModuleError("screening", "secret_in_request")`), refuses unsafe prompt injections (`ModuleError("screening", "injection_blocked")`), masks doc secrets (`secret_removed`), and records stripped suspicious markup (`suspicious_text_removed`) before span tagging and manifest generation.
   - Raises `ModuleError("front.tagger", ...)`:
     - `bad_request`: `text` is not a `str`.
     - `bad_address_book`: `address_book` is not a `dict` or contains non-string/blank keys.
     - `bad_attachments`: `attachments` is not a sequence of `Attachment` objects.
-    - `bad_paste_block`: `<paste>`/`</paste>` tags are unmatched, nested, empty after trimming, or exceed 10 blocks (validated before length/empty/angle-bracket checks).
-    - `empty_request`: `text` is empty or whitespace-only (including after stripping `U+FFFC` and invisible control/format chars).
+    - `bad_paste_block`: `<paste>`/`</paste>` tags are unmatched, nested, empty after trimming, or exceed 10 blocks (validated before length/angle-bracket checks).
+    - `document_needs_explanation`: at least one attachment is present and typed text (ignoring `<paste>` blocks and whitespace) is empty.
+    - `empty_request`: `text` is empty or whitespace-only (with no attachments, including after stripping `U+FFFC` and invisible control/format chars).
     - `request_too_long`: `len(text) > 4000` (after stripping `U+FFFC` and invisible control/format chars; `<paste>` and `</paste>` tags count toward this limit).
     - `angle_bracket_in_input`: `text` outside valid `<paste>`/`</paste>` tags (typed or inside a paste block) contains `<` or `>`. (Allowed inside attachments.)
     - `too_many_attachments`: `len(attachments) > 5`.
     - `empty_attachment`: an attachment's text is empty or whitespace-only.
     - `attachment_too_long`: an attachment's text exceeds `200,000` characters.
+    - `unsupported_attachment_type`: an attachment specifies a `mime` other than `application/pdf`, `text/plain`, `text/markdown`, or `text/csv`.
 
 ### `llm.py`
 - `LlmCall = Callable[[list[dict[str, str]]], str]`
@@ -85,7 +88,7 @@
 ## 4. Data that crosses the boundary
 - **Into `tag_request`**: raw user string, `address_book: dict[str, str]`, and `Sequence[Attachment]`.
 - **Out of `tag_request` / into `plan`**: `TaggedRequest` with `<user>...</user>` + manifest lines, user `DictEntry` list, and raw `attachments` map.
-- **To/from planner `llm` / `cloud_llm`**: `list[dict[str, str]]` (`role`, `content`) containing only `prompts/one_model.txt`, `tagged.text` (`<user>...</user>` and `[attached: <doc_i> contains ...]`), `<registry>...</registry>`, `<choice>...</choice>`, retry error hints, and YAML replies. No `DictEntry.value`, raw address, account, balance, or attachment text/labels/values is ever sent.
+- **To/from planner `llm` / `cloud_llm`**: `list[dict[str, str]]` (`role`, `content`) containing only `prompts/one_model.txt`, `tagged.text` (`<user>...</user>` and `[attached: documentN.ext (<doc_N>) contains ...]`), `<registry>...</registry>`, `<choice>...</choice>`, retry error hints, and YAML replies. No `DictEntry.value`, raw address, account, balance, or attachment text/labels/values is ever sent.
 - **To/from extractor `llm` (local only)**: `EXTRACTOR_SYSTEM_PROMPT` and raw untrusted `text` wrapped in delimiters with `type` and `description` before the text; returns stripped raw value or `not_found`.
 - **To `choose(question, options)`**: rendered question string and list of contact-name strings from `address_book` (never `<option_i>` placeholders).
 - **Out of `plan`**: `PlanResult` with validated `list[Node]`, combined `entries` (`{"user"}` plus `{"address_book"}`), `dag_text`, `transcript`, `used` (`"local"` or `"cloud"`), and `complexity`.
@@ -95,13 +98,14 @@
 2. Manifest lines list distinct-value counts in canonical order (`crypto_address, ens, amount, number, currency, url, name`), omitting zero counts, capping counts >20 at `20+`, and printing `"no values"` if none match. Attachment text never enters `TaggedRequest.text` or `TaggedRequest.entries`.
 3. `complexity` counts distinct placeholders and `CONDITION_PHRASES` matches inside `<user>...</user>`.
 4. `plan` enforces `check_registry` exact `.strip().lower()` matching against `address_book` in code (`NONE`, single `<crypto_address_i>`, or `MULTIPLE`).
-5. Every model reply must parse via `yaml.safe_load` as a single YAML mapping of one of the four shapes (`lookup`, `ask_user`, `error` with an `ALLOWED_ERROR_CODES` code, or `dag`), referencing only known input/registry placeholders and attachment ids, and passing `parse_dag`, no-`check_registry`, and `check_dag(nodes, entries, attachments=set(tagged.attachments))`.
+5. Every model reply must parse via `yaml.safe_load` as a single YAML mapping of one of the four shapes (`lookup`, `ask_user`, `error` with an `ALLOWED_ERROR_CODES` code, or `dag`), referencing only known input/registry placeholders and attachment ids, and for `dag` replies passing `access_layer.screening.validate_dag_placeholders` (failing with `placeholder_malformed` before `check_dag` on unknown placeholders, dropped brackets, or dropped indices), `parse_dag`, no-`check_registry`, and `check_dag(nodes, entries, attachments=set(tagged.attachments))`.
 6. A single invalid turn or invalid DAG triggers one retry appending the error message; a second failure raises `plan_failed` (which escalates once to `cloud_llm` if running locally and `cloud_llm` was provided). DAGs are never repaired in code.
 
 ## 6. Dependencies
-- **Depends on**:
+  - **Depends on**:
   - `access_layer.core`: `ModuleError`, `default_token_list`, `core.abi.check_address`.
   - `access_layer.dag`: `DictEntry`, `Node`, `parse_call`, `parse_dag`, `check_dag`.
+  - `access_layer.screening`: `configure_vocab`, `screen_secrets`, `screen_injection`, `screen_untrusted_text`, `validate_dag_placeholders`.
   - Standard library (`re`, `json`, `ipaddress`, `socket`, `http.client`, `urllib.*`, `pathlib`) + `pydantic` v2, `pyyaml`.
 - **Depended on by**:
   - `app/` / `APP1` (caller of `tag_request`, `make_llm`, `make_extractor`, `plan`).
@@ -119,3 +123,6 @@
 - Test file: `tests/test_front.py`.
 - Uses a local `http.server.ThreadingHTTPServer` on `127.0.0.1` for `llm.py` and in-memory fake `LlmCall` callables for `planner.py` and `extractor.py` (no external network, real model, chain, or wallet). Also reads `bench/scripts/extract_complexity.py`, `bench/dataset/cases.jsonl`, `bench/dataset/prompt_complexity.json`, and `prompts/one_model.txt`.
 - Run: `.venv/Scripts/python.exe -m pytest -q tests/test_front.py` from `code/`.
+
+## 10. Notes for components that are not built yet
+- **Planned small PII-removal model (~0.5B)**: The team plans to introduce a small (about 0.5B) local model that removes unnecessary personal information from text before planning. When it is implemented, its prompt/instructions and its test suite must preserve attached manifest lines (`[attached: documentN.ext (<doc_N>) ...]`), the generated document names (`documentN.ext`), `<doc_N>` ids, `<paste>`/`</paste>` tags, and every typed placeholder (`<name_i>`, `<crypto_address_i>`, `<amount_i>`, etc.) byte-for-byte intact. Stripping or rewriting them would hide attached documents or required references from the planner.

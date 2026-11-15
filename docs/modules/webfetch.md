@@ -54,7 +54,7 @@ delimiter tags, asks `ctx.extract`, validates the answer, and returns it as untr
     `application/xml` or `application/json`.
 - Raw exceptions that can escape: `UnicodeError` (IDNA, for example a label over 63 characters) and
   `http.client.HTTPException` (`InvalidURL` for `user:pass@host`, `IncompleteRead`, `LineTooLong`).
-- On success it returns `visible_text(body decoded with the Content-Type charset or UTF-8, errors="replace")`.
+- On success, HTML responses (`text/html`, `application/xhtml+xml`) are filtered through `access_layer.visibility.html_visible_text` (`filter_html`) and returned as an `_HtmlVisibleText(str)` subtype carrying `hidden_count`, `unresolved_count`, and `flags`; non-HTML text types (`text/plain`, `application/xml`, `application/json`, etc.) continue using `visible_text(decoded)`. Both `doc_search` and `websearch` then run `access_layer.screening.screen_untrusted_text` (`secret_scanner` -> `prompt_injection`) before `clean_untrusted_text` and `ctx.extract`.
 
 ### `visible_text(html: str) -> str`
 - Raises `ModuleError("webfetch.visible_text", "bad_html")` if `html` is not a `str`.

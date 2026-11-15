@@ -16,15 +16,15 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 ### `session.py`
 - `default_doc_text(data: bytes, mime: str) -> str`: strictly UTF-8 decodes `text/plain`, `text/markdown`, and `text/csv` (stripping MIME parameters; raising `bad_attachment_encoding` on UTF-8 failure), filters `application/pdf` through `access_layer.visibility.pdf_visible_text` (stripping invisible control chars, failing closed with `pdf_too_many_pages` when `> 30` pages with `details={"pages": n, "max_pages": 30}`, `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`, logging counts and flags without PDF text, and returning `_PdfVisibleText(str)` so counts propagate without altering the `(bytes, mime) -> str` signature), and raises `unsupported_attachment_type` for all other MIME types (including `text/html`).
 - `LlmSettings(base_url: str, model: str, api_key_env: Optional[str] = None)`: validated LLM endpoint metadata.
-- `AppSettings(rpc: str, address_book: dict[str, str], policy: PolicyConfig, llm: LlmSettings, api_key: Optional[str] = None, cloud_llm: Optional[LlmSettings] = None, cloud_api_key: Optional[str] = None, cloud_threshold: int = 10, allow_remote_extractor: bool = False)`: validated app settings whose `__repr__` redacts `api_key` and `cloud_api_key`.
+- `AppSettings(rpc: str, address_book: dict[str, str], policy: PolicyConfig, llm: LlmSettings, api_key: Optional[str] = None, cloud_llm: Optional[LlmSettings] = None, cloud_api_key: Optional[str] = None, cloud_threshold: int = 10, allow_remote_extractor: bool = False, injection_classifier: Optional[str] = None)`: validated app settings whose `__repr__` redacts `api_key` and `cloud_api_key`.
 - `load_settings(path: str | Path) -> AppSettings`:
-  - Raises `ModuleError("app", "bad_settings")`: missing/unreadable/invalid JSON, missing or unknown settings fields, invalid `llm`/`cloud_llm` fields, non-integer/`< 1` `cloud_threshold`, or non-boolean `allow_remote_extractor`.
+  - Raises `ModuleError("app", "bad_settings")`: missing/unreadable/invalid JSON, missing or unknown settings fields, invalid `llm`/`cloud_llm` fields, non-integer/`< 1` `cloud_threshold`, non-boolean `allow_remote_extractor`, or blank/non-string `injection_classifier`.
   - Raises `ModuleError("app", "key_in_settings_file")`: secret field (`api_key`, `key`, `secret`, `token`, etc.) anywhere in settings JSON, or raw key placed inside `llm.api_key_env` or `cloud_llm.api_key_env`.
   - Raises `ModuleError("app", "missing_api_key")`: `llm.base_url` or `cloud_llm.base_url` is not loopback (`127.0.0.1`, `localhost`, `[::1]`) and its `api_key_env` is unset or empty.
   - Propagates `ModuleError("runner", "rpc_not_local" | "bad_input_file")` from `access_layer.runner` loaders.
-- `AppSession(*, bridge, tagger, planner, llm, rpc, address_book, policy, cloud_llm=None, cloud_threshold=10, allow_remote_extractor=False, llm_is_local=True, doc_text=None, extractor_factory=None, fetch_url=..., search=..., connect_timeout=300.0, run_id_factory=None, write_line=None, secret_values=())`:
-  - `doc_text` defaults to `default_doc_text`, `extractor_factory` defaults to `front.make_extractor`, `fetch_url` defaults to `webfetch.make_fetcher()`, and `search` defaults to `webfetch.SEARCH_PROVIDERS.get("duckduckgo").search` (can also be explicitly overridden or set `None` in tests).
-  - Emits non-blocking warnings once per run: `"hidden_text_ignored"` / `"unclear_text_ignored"` (on `tagging` when PDF visibility findings exist) and `"extractor_not_local"` (on `tagging` when the prompt has attachments, or on `checking` when the DAG contains `websearch` or `doc_search`), logging codes/counts/flags locally without PDF text if `not llm_is_local and not allow_remote_extractor` (for `extractor_not_local`).
+- `AppSession(*, bridge, tagger, planner, llm, rpc, address_book, policy, cloud_llm=None, cloud_threshold=10, allow_remote_extractor=False, llm_is_local=True, doc_text=None, extractor_factory=None, fetch_url=..., search=..., connect_timeout=300.0, run_id_factory=None, write_line=None, secret_values=(), injection_classifier=None)`:
+  - `doc_text` defaults to `default_doc_text`, `extractor_factory` defaults to `front.make_extractor`, `fetch_url` defaults to `webfetch.make_fetcher()`, and `search` defaults to `webfetch.SEARCH_PROVIDERS.get("duckduckgo").search` (can also be explicitly overridden or set `None` in tests). Installs `access_layer.screening` log redaction and configures screening vocabulary on startup.
+  - Emits non-blocking warnings once per run: `"hidden_text_ignored"` / `"unclear_text_ignored"` (on `tagging` for PDFs or `running` for HTML web pages), `"secret_removed"` / `"suspicious_text_removed"` (on `tagging` or `running`), `"injection_classifier_off"` (on `tagging` when `injection_classifier` is unset), and `"extractor_not_local"` (on `tagging` when the prompt has attachments, or on `checking` when the DAG contains `websearch` or `doc_search`), logging codes/counts/flags locally without document/request text.
   - `start() -> str`: verifies `eth_chainId` on `rpc`, starts `bridge`, prints `page_url()`, waits for wallet `hello`, and returns the connected address.
   - `run_once(timeout: Optional[float] = None) -> str`: waits for one `prompt` from `bridge`, executes tagging -> planning -> checking -> running -> done/error, forgets and ends the run in `finally`, and returns `run_id`.
   - `run_forever() -> None`: loops `run_once()` until `bridge.next_prompt()` raises `ModuleError("bridge", "stopped")`, and calls `stop()` in `finally`.
@@ -34,7 +34,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 - `main(argv: list[str] | None = None) -> int`: CLI entrypoint (`--settings`, `--connect-timeout`, `--request-timeout`); returns `0` on clean stop / `KeyboardInterrupt`, `1` on `ModuleError` (printing scrubbed error to `stderr`).
 
 ## 4. Data That Crosses the Boundary
-- **Settings JSON (`examples/app_settings.json`)**: `{"rpc": str, "address_book": str, "policy": str, "llm": {...}, "cloud_llm"?: {...}, "cloud_threshold"?: int, "allow_remote_extractor"?: bool}`.
+- **Settings JSON (`examples/app_settings.json`)**: `{"rpc": str, "address_book": str, "policy": str, "llm": {...}, "cloud_llm"?: {...}, "cloud_threshold"?: int, "allow_remote_extractor"?: bool, "injection_classifier"?: str | null}`.
 - **Injected `front` callables**:
   - `tagger(text, address_book, attachments) -> TaggedRequest` (or legacy 2-arg signature)
   - `planner(tagged, address_book, llm, choose, *, cloud_llm=..., threshold=...) -> PlanResult` where `choose(question, options)` sends a bridge `question`.
@@ -64,6 +64,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - `access_layer.front`: `Attachment`, `make_extractor` (and `make_llm`, `plan`, `tag_request` in `__main__.py`)
   - `access_layer.policy`: `AutoApprover`
   - `access_layer.runner`: `check_rpc_chain_id`, `load_address_book_file`, `load_policy_file`, `validate_local_rpc_url`
+  - `access_layer.screening`: `configure_vocab`, `install_log_redaction_filter`, `make_injection_classifier`
   - `access_layer.visibility`: `PdfRejected`, `pdf_visible_text`
   - `access_layer.webfetch`: `SEARCH_PROVIDERS`, `make_fetcher`
   - `access_layer.bridge` (`__main__.py` only): `BridgeServer`, `BridgeSession`

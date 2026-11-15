@@ -31,12 +31,36 @@ import urllib.parse
 import urllib.request
 
 from ..core import ModuleError
+from .. import visibility
 from .visible_text import visible_text
 
 MODULE = "webfetch.fetch"
 DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; AccessLayer/1.0)"
 _TEXT_APPLICATION_TYPES = frozenset({"application/xhtml+xml", "application/xml", "application/json"})
+_HTML_MIME_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _CHARSET_RE = re.compile(r"charset\s*=\s*['\"]?([A-Za-z0-9._-]+)['\"]?", re.I)
+
+
+class _HtmlVisibleText(str):
+    """String subtype carrying HTML visibility filter counts without exposing hidden text."""
+
+    hidden_count: int
+    unresolved_count: int
+    flags: tuple[str, ...]
+
+    def __new__(
+        cls,
+        text: str,
+        *,
+        hidden_count: int = 0,
+        unresolved_count: int = 0,
+        flags: tuple[str, ...] = (),
+    ) -> _HtmlVisibleText:
+        obj = super().__new__(cls, text)
+        obj.hidden_count = hidden_count
+        obj.unresolved_count = unresolved_count
+        obj.flags = tuple(flags)
+        return obj
 
 
 def _default_resolver(host: str) -> list[str]:
@@ -236,7 +260,7 @@ def _header_get(headers: Any, name: str, default: str = "") -> str:
     return default
 
 
-def _check_content_type(content_type: str) -> str:
+def _parse_content_type(content_type: str) -> tuple[str, str]:
     mime = content_type.split(";", 1)[0].strip().lower()
     if not (mime.startswith("text/") or mime in _TEXT_APPLICATION_TYPES):
         raise ModuleError(
@@ -246,7 +270,11 @@ def _check_content_type(content_type: str) -> str:
             {"content_type": content_type},
         )
     m = _CHARSET_RE.search(content_type)
-    return m.group(1) if m else "utf-8"
+    return mime, (m.group(1) if m else "utf-8")
+
+
+def _check_content_type(content_type: str) -> str:
+    return _parse_content_type(content_type)[1]
 
 
 def _set_response_timeout(resp: Any, remaining: float) -> None:
@@ -362,7 +390,7 @@ def make_fetcher(
                             )
                     except ValueError:
                         pass
-                charset = _check_content_type(_header_get(headers, "Content-Type"))
+                mime, charset = _parse_content_type(_header_get(headers, "Content-Type"))
                 raw_bytes = _read_limited(resp, max_bytes, deadline=deadline, url=url)
         except ModuleError:
             raise
@@ -381,6 +409,14 @@ def make_fetcher(
             decoded = raw_bytes.decode(charset, errors="replace")
         except LookupError:
             decoded = raw_bytes.decode("utf-8", errors="replace")
+        if mime in _HTML_MIME_TYPES:
+            res = visibility.html_visible_text(decoded)
+            return _HtmlVisibleText(
+                res.text,
+                hidden_count=res.hidden_count,
+                unresolved_count=res.unresolved_count,
+                flags=res.flags,
+            )
         return visible_text(decoded)
 
     return fetch

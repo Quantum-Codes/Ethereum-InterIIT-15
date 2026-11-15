@@ -1,0 +1,50 @@
+........................................................................ [  9%]
+..................F..................................................... [ 19%]
+........................................................................ [ 29%]
+........................................................................ [ 39%]
+..........................................................FF............ [ 49%]
+........................................................................ [ 59%]
+........................................................................ [ 69%]
+........................................................................ [ 79%]
+........................................................................ [ 89%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+================================== FAILURES ===================================
+_ test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_request_and_doc_text _
+tests\test_app.py:1578: in test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_request_and_doc_text
+    assert seen_req == ["<user>use doc</user>"]
+E   AssertionError: assert ['<user>use doc\t\n</user>'] == ['<user>use doc</user>']
+E     
+E     At index 0 diff: '<user>use doc\t\n</user>' != '<user>use doc</user>'
+E     Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  access_layer.app:session.py:791 Run run-def warning: injection_classifier_off
+WARNING  access_layer.app:session.py:795 Run run-def warning: extractor_not_local
+WARNING  access_layer.app:session.py:791 Run run-clean warning: injection_classifier_off
+_____________ test_tagger_attachments_manifest_and_text_exclusion _____________
+tests\test_front.py:358: in test_tagger_attachments_manifest_and_text_exclusion
+    assert tagged.text == (
+E   AssertionError: assert '<user>Pay th..., 1 currency]' == '<user>Pay th..., 1 currency]'
+E     
+E     - <user>Pay the invoice and</user>
+E     + <user>Pay the invoice and </user>
+E     ?                          +
+E       [attached: document1.txt (<doc_1>) contains 2 crypto_address, 2 ens, 2 amount, 2 number, 2 currency, 1 url, 2 name]
+E       [attached: document2.txt (<doc_2>) contains no values]
+E       [attached: document3.txt (<doc_3>) contains 20+ number]
+E       [attached: document4.txt (<doc_4>) contains 1 crypto_address, 1 amount, 1 currency]
+_____________ test_tagger_invisible_char_stripping_and_doc_limits _____________
+tests\test_front.py:384: in test_tagger_invisible_char_stripping_and_doc_limits
+    assert tagged.text == "<user>Pay <amount_1> <currency_1></user>"
+E   AssertionError: assert '<user>Pay <a...1>\t\n</user>' == '<user>Pay <a...ncy_1></user>'
+E     
+E     - <user>Pay <amount_1> <currency_1></user>
+E     ?                                  ^^^^^^^
+E     + <user>Pay <amount_1> <currency_1>	
+E     ?                                  ^^
+E     + </user>
+=========================== short test summary info ===========================
+FAILED tests/test_app.py::test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_request_and_doc_text
+FAILED tests/test_front.py::test_tagger_attachments_manifest_and_text_exclusion
+FAILED tests/test_front.py::test_tagger_invisible_char_stripping_and_doc_limits
+3 failed, 719 passed in 12.62s

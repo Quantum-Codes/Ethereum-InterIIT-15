@@ -16,7 +16,8 @@ src/access_layer/
   tools/       one file per tool, common interface in base.py, self-registering in TOOLS
   bridge/      local WebSocket server (session token + Origin check)
   dag/         DAG parser, static checks (6.7), modified Kahn scheduler (7.1), executor (7.2)
-  visibility/  static visibility filter for PDF (and HTML) untrusted text
+  visibility/  static visibility filter for PDF and HTML untrusted text
+  screening/   secret scanner, prompt-injection screener, and placeholder validator adapters
 web/           Vite page: wagmi + EIP-6963, shows each request, calls the wallet, returns hash + receipt
 tests/         one test file per module
 docs/          bridge message format
@@ -60,6 +61,10 @@ Accepted argument kinds per position (addendum 7.3) are in each tool's `spec.arg
 | **RPC (`http://127.0.0.1:8545`)** | Read-only JSON-RPC calls (`eth_chainId`, balances, allowances, token metadata, simulation/gas); never holds keys or receives private attachments. | Startup or run fails closed (`rpc_unreachable` or tool error) before any `SignRequest` reaches the wallet. |
 
 **`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when using a remote endpoint configured in `llm` as the extractor, which sends **raw document text and fetched web text outside the machine**.
+
+**`injection_classifier` (optional):** App settings accept an optional local directory path (`"injection_classifier"`). When set, `access_layer.screening` loads the local DeBERTa model offline (`local_files_only=True`; never downloads at runtime, and `torch`/`transformers` are not required unless set). When unset, deterministic screening checks still run and each run emits the non-blocking warning `"injection_classifier_off"`.
+
+**Screening pipeline:** Requests, `<paste>` blocks, attached documents, and fetched web pages flow through `visibility -> secret_scanner -> prompt_injection` (`secret_in_request`, `secret_removed`, `injection_blocked`, `suspicious_text_removed`), log formatting installs `RedactingFormatter`, and planner DAG outputs pass `placeholder_validator` (`placeholder_malformed`) before `check_dag`.
 
 ## Document attachments & PDF visibility filtering
 

@@ -1,4 +1,4 @@
-"""Visibility filters for untrusted document content.
+"""Visibility filters for untrusted document and HTML content.
 
 Public API:
     MAX_PDF_PAGES = 30
@@ -6,6 +6,8 @@ Public API:
     PdfText(text: str, hidden_count: int, unresolved_count: int, flags: tuple[str, ...])
     PdfRejected
     PdfTooManyPages
+    html_visible_text(html: str) -> HtmlText
+    HtmlText(text: str, hidden_count: int, unresolved_count: int, flags: tuple[str, ...])
 
 Only visible text is returned; hidden and unresolved text are counted and
 flagged by reason code without exposing their contents.
@@ -19,6 +21,7 @@ try:
 except ImportError:  # pragma: no cover - older installs
     import fitz as pymupdf  # type: ignore[no-redef]
 
+from .hidden_text_filter import filter_html
 from .pdf_visibility_filter import MAX_BYTES, PdfRejected, filter_pdf
 
 # Team decision of 15 Nov 2026 (measured on 60 documents): extraction accuracy
@@ -81,4 +84,40 @@ def pdf_visible_text(data: bytes) -> PdfText:
     )
 
 
-__all__ = ["MAX_PDF_PAGES", "PdfRejected", "PdfText", "PdfTooManyPages", "pdf_visible_text"]
+@dataclass(frozen=True)
+class HtmlText:
+    """Result of HTML visibility filtering; never carries hidden or unresolved text."""
+
+    text: str
+    hidden_count: int
+    unresolved_count: int
+    flags: tuple[str, ...]
+
+
+def html_visible_text(html: str) -> HtmlText:
+    """Extract only visible text from raw HTML and report finding counts/flags."""
+    if not isinstance(html, str):
+        raise TypeError("HTML payload must be a string")
+    page = filter_html(html)
+    hidden_count = sum(1 for f in page.findings if f.severity == "suspicious")
+    unresolved_count = sum(1 for f in page.findings if f.severity == "unresolved")
+    flags = tuple(
+        sorted({f.reason for f in page.findings if f.severity in ("suspicious", "unresolved")})
+    )
+    return HtmlText(
+        text=page.visible_text,
+        hidden_count=hidden_count,
+        unresolved_count=unresolved_count,
+        flags=flags,
+    )
+
+
+__all__ = [
+    "HtmlText",
+    "MAX_PDF_PAGES",
+    "PdfRejected",
+    "PdfText",
+    "PdfTooManyPages",
+    "html_visible_text",
+    "pdf_visible_text",
+]

@@ -52,6 +52,7 @@ SPENDER_STRING_TOOLS = frozenset({
 _ID = re.compile(r"^n([1-9]\d*)$")
 _INNER_PH = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
+_DOC_NAME_ARG0_RE = re.compile(r"^\s*doc_search\(\s*(document[1-9][0-9]*(?:\.[A-Za-z0-9]+)?)\s*(?:,|\))")
 
 
 def _err(code: str, msg: str, node_id: Optional[str] = None, **details: Any) -> ModuleError:
@@ -165,6 +166,15 @@ def check_dag(
         try:
             pc = parse_call(n.call)
         except ModuleError as e:
+            if n.type == "tool":
+                m_doc_name = _DOC_NAME_ARG0_RE.match(n.call)
+                if m_doc_name:
+                    raise _err(
+                        "unknown_attachment",
+                        f"{m_doc_name.group(1)} is not a valid attachment id",
+                        n.id,
+                        arg=m_doc_name.group(1),
+                    )
             raise _err("grammar", e.message, n.id, parser_code=e.code)
         if n.type == "tool" and pc.tool == "math":
             raise _err("type_mismatch", "math call must be type math or cond", n.id)
@@ -212,6 +222,8 @@ def check_dag(
                         raise _err("output_not_parent", f"{raw} is not from a parent", n.id, arg=raw)
                 elif raw not in d:
                     raise _err("unknown_placeholder", f"{raw} not in Dict", n.id, arg=raw)
+            if n.type == "tool" and pc.tool == "doc_search" and pos == 0 and a.kind == "string":
+                raise _err("unknown_attachment", f"{a.raw!r} is not a valid attachment id", n.id, arg=a.raw)
 
     # 8. literals only in math, bounded
     for n in nodes:

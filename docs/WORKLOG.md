@@ -451,3 +451,36 @@ Hydrogen credits are back; the user asked for Hydrogen agents again and no more 
   failing test), page builds, one-model prompt concatenation intact, benchmark validator 0 errors, zip
   rebuilt with the 9-case pilot, `../READ_FIRST.html` updated by Hydrogen (parses, no broken links; new
   question 29 on the file name).
+
+### 15 Nov (night): FIX12 and FIX11 launched (Hydrogen High), chain docs/agent_logs/run_fix11_chain.sh
+- Team: attached documents are shown to the planner as a generated name ("document1.pdf attached"
+  style line with the id), never the real file name, and the user must say what the document is.
+  Spec docs/specs/FIX12_document_naming.md. This settles READ_FIRST question 29.
+- Team: the code in reference_experiments is to be USED. Spec docs/specs/FIX11_team_experiments.md
+  wires in secret_scanner.py, prompt_injection.py, placeholder_validator.py (new package
+  src/access_layer/screening/) and hidden_text_filter.filter_html for web pages. The model-based
+  injection classifier stays off unless a local model directory is configured. PrescidioTrial.py,
+  LLMGuardTrial.py and module_contracts_v2.py: assessed and reported, not forced in.
+- Note for later: the planned small (about 0.5B) personal-information model must keep the attached
+  lines, generated names, <doc_N> ids, <paste> tags and placeholders intact.
+- The benchmark package is synced to the new planner input (docs/specs/BENCH2_sync_manifest.md) and
+  the prompt for the benchmark orchestrator is docs/specs/BENCH_ORCHESTRATOR_PROMPT.md.
+
+### 15 Nov (late): FIX11 and FIX12 verified; FIX13 launched
+- Verified by the orchestrator: 723 passed, page builds, one-model prompt concatenation intact.
+  FIX12 needed one follow-up and FIX11 three (the first FIX11 test run failed 88 tests, mostly a missing
+  TokenList.all and the missing BIP-39 wordlist).
+- The team supplied bip39_english.txt (2048 words). It lives in src/access_layer/screening/ and in
+  reference_experiments. A fallback an agent had added to the copied secret_scanner.py was removed; the
+  copy differs from the team's original only by its header comment.
+- Injection screening as wired: the English-vocabulary and language checks run on documents and web
+  pages only; every other stage runs on typed text and pastes too. The team module was left verbatim,
+  and it can refuse short real documents as not English (details in docs/surfaced/FIX11.md).
+- Benchmark zip: the first two zips were built with PowerShell Compress-Archive, which writes
+  backslash separators and does not unpack correctly on Linux or macOS. Rebuilt with Python
+  (shutil.make_archive), extracted to a fresh folder and validated there (0 errors, 18 seed cases).
+  ALWAYS build zips with Python from now on. The user's run had started on Windows from the earlier
+  zip; its files outside vendor/ are byte-identical, so no restart was needed.
+- Team: placeholders stay banned in descriptions (reading A). The model that reads documents and web
+  pages becomes a per-request switch on the page, local by default, cloud at the user's own risk.
+  Spec docs/specs/FIX13_reader_toggle.md.

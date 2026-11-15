@@ -62,6 +62,10 @@ class TokenList:
         for t in tokens:
             self._by_symbol.setdefault(t.symbol.upper(), t.symbol)
 
+    def all(self) -> list[Token]:
+        """Return all configured Token entries."""
+        return list(self._by_key.values())
+
     def find_symbol(self, symbol: str) -> Optional[str]:
         """Return canonical symbol on any chain (case-insensitive), or None if not found."""
         if not isinstance(symbol, str):

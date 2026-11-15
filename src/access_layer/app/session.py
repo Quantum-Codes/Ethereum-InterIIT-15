@@ -43,6 +43,7 @@ import unicodedata
 from urllib.parse import urlsplit
 import uuid
 
+from .. import screening
 from ..core import ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
 from ..core.abi import check_address
 from ..core.tokens import format_amount
@@ -65,7 +66,9 @@ log = logging.getLogger("access_layer.app")
 _UNSET: Any = object()
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _REQUIRED_SETTINGS_KEYS = frozenset({"rpc", "address_book", "policy", "llm"})
-_OPTIONAL_SETTINGS_KEYS = frozenset({"cloud_llm", "cloud_threshold", "allow_remote_extractor"})
+_OPTIONAL_SETTINGS_KEYS = frozenset(
+    {"cloud_llm", "cloud_threshold", "allow_remote_extractor", "injection_classifier"}
+)
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
@@ -281,6 +284,7 @@ class AppSettings:
     cloud_api_key: Optional[str] = field(default=None, repr=False)
     cloud_threshold: int = 10
     allow_remote_extractor: bool = False
+    injection_classifier: Optional[str] = None
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
@@ -289,7 +293,8 @@ class AppSettings:
             f"AppSettings(rpc={self.rpc!r}, address_book_count={len(self.address_book)}, "
             f"llm={self.llm!r}, api_key={key_state}, cloud_llm={self.cloud_llm!r}, "
             f"cloud_api_key={cloud_key_state}, cloud_threshold={self.cloud_threshold}, "
-            f"allow_remote_extractor={self.allow_remote_extractor})"
+            f"allow_remote_extractor={self.allow_remote_extractor}, "
+            f"injection_classifier={self.injection_classifier!r})"
         )
 
 
@@ -394,6 +399,13 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", "allow_remote_extractor must be a boolean")
         allow_remote_extractor = raw_allow
 
+    injection_classifier: Optional[str] = None
+    if "injection_classifier" in data and data["injection_classifier"] is not None:
+        raw_cls = data["injection_classifier"]
+        if not isinstance(raw_cls, str) or not raw_cls.strip():
+            raise _err("bad_settings", "injection_classifier must be a non-empty path string when set")
+        injection_classifier = str(_resolve_rel_path(settings_dir, raw_cls.strip()))
+
     return AppSettings(
         rpc=rpc_url,
         address_book=address_book,
@@ -404,6 +416,7 @@ def load_settings(path: str | Path) -> AppSettings:
         cloud_api_key=cloud_api_key,
         cloud_threshold=cloud_threshold,
         allow_remote_extractor=allow_remote_extractor,
+        injection_classifier=injection_classifier,
     )
 
 
@@ -441,6 +454,8 @@ def _call_tagger(
     text: str,
     address_book: dict[str, str],
     attachments: list[Attachment],
+    *,
+    injection_classifier: Any = None,
 ) -> Any:
     try:
         sig = inspect.signature(tagger)
@@ -448,9 +463,13 @@ def _call_tagger(
         return tagger(text, address_book, attachments)
     params = list(sig.parameters.values())
     has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
+    kwargs: dict[str, Any] = {}
+    if has_varkw or "injection_classifier" in sig.parameters:
+        kwargs["injection_classifier"] = injection_classifier
     if "attachments" in sig.parameters or has_varargs or len(params) >= 3:
-        return tagger(text, address_book, attachments)
-    return tagger(text, address_book)
+        return tagger(text, address_book, attachments, **kwargs)
+    return tagger(text, address_book, **kwargs)
 
 
 def _call_planner(
@@ -538,10 +557,13 @@ class AppSession:
         run_id_factory: Optional[Callable[[], str]] = None,
         write_line: Optional[Callable[[str], None]] = None,
         secret_values: tuple[str, ...] = (),
+        injection_classifier: Any = None,
     ) -> None:
         if isinstance(cloud_threshold, bool) or not isinstance(cloud_threshold, int) or cloud_threshold < 1:
             raise _err("bad_settings", "cloud_threshold must be an integer >= 1")
         _validate_policy_deadline(policy)
+        screening.install_log_redaction_filter()
+        screening.configure_vocab(address_book.keys())
         self.bridge = bridge
         self.tagger = tagger
         self.planner = planner
@@ -562,6 +584,13 @@ class AppSession:
         self._write = write_line or print
         self._secret_values = tuple(s for s in secret_values if s)
         self._auto_approver = AutoApprover(policy)
+        if injection_classifier is None or isinstance(injection_classifier, (str, Path)):
+            self._injection_classifier, self._injection_classifier_active = screening.make_injection_classifier(
+                None if injection_classifier is None else str(injection_classifier)
+            )
+        else:
+            self._injection_classifier = injection_classifier
+            self._injection_classifier_active = True
 
     def start(self) -> str:
         """Verify local RPC, start the bridge, print the page URL, and wait for hello."""
@@ -727,7 +756,7 @@ class AppSession:
             if isinstance(att, Attachment):
                 if att.kind != "doc":
                     raise _err("bad_prompt", "unsupported attachment kind")
-                front_attachments.append(Attachment(kind="doc", text=_strip_doc_chars(att.text)))
+                front_attachments.append(Attachment(kind="doc", text=_strip_doc_chars(att.text), mime=att.mime))
             else:
                 kind = getattr(att, "kind", None)
                 if kind == "doc":
@@ -747,7 +776,9 @@ class AppSession:
                         doc_warnings.append("hidden_text_ignored")
                     if getattr(extracted, "unresolved_count", 0) > 0 and "unclear_text_ignored" not in doc_warnings:
                         doc_warnings.append("unclear_text_ignored")
-                    front_attachments.append(Attachment(kind="doc", text=_strip_doc_chars(extracted)))
+                    front_attachments.append(
+                        Attachment(kind="doc", text=_strip_doc_chars(extracted), mime=mime)
+                    )
                 else:
                     raise _err("bad_prompt", "unsupported attachment kind")
 
@@ -756,17 +787,37 @@ class AppSession:
         warned_remote_extractor = False
         tagging_detail: dict[str, Any] = {}
         run_warnings = list(doc_warnings)
+        if not self._injection_classifier_active and "injection_classifier_off" not in run_warnings:
+            log.warning("Run %s warning: injection_classifier_off", run_id)
+            run_warnings.append("injection_classifier_off")
         if raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
             warned_remote_extractor = True
             log.warning("Run %s warning: extractor_not_local", run_id)
             run_warnings.append("extractor_not_local")
+        emitted_warnings: set[str] = set(run_warnings)
         if run_warnings:
             tagging_detail["warnings"] = run_warnings
         self.bridge.send_status(run_id, "tagging", tagging_detail)
-        tagged = _call_tagger(self.tagger, prompt.text, self.address_book, front_attachments)
+        tagged = _call_tagger(
+            self.tagger,
+            prompt.text,
+            self.address_book,
+            front_attachments,
+            injection_classifier=self._injection_classifier,
+        )
         self._check_cancelled(run_id)
+        tag_warnings: list[str] = []
+        for raw_w in getattr(tagged, "warnings", None) or ():
+            w = str(raw_w)
+            if w and w not in emitted_warnings:
+                emitted_warnings.add(w)
+                tag_warnings.append(w)
+                log.warning("Run %s warning: %s", run_id, w)
         manifest = [str(item) for item in (getattr(tagged, "manifest", None) or ())]
-        self.bridge.send_status(run_id, "tagging", {"manifest": manifest})
+        manifest_detail: dict[str, Any] = {"manifest": manifest}
+        if tag_warnings:
+            manifest_detail["warnings"] = tag_warnings
+        self.bridge.send_status(run_id, "tagging", manifest_detail)
 
         self.bridge.send_status(run_id, "planning", {})
 
@@ -867,6 +918,12 @@ class AppSession:
                 )
             return receipt
 
+        def _on_runtime_warning(code: str) -> None:
+            if code and code not in emitted_warnings:
+                emitted_warnings.add(code)
+                log.warning("Run %s warning: %s", run_id, code)
+                self.bridge.send_status(run_id, "running", {"warnings": [code]})
+
         extract_cb = self._extractor_factory(self.llm)
         ctx = ToolContext(
             rpc=self.rpc,
@@ -881,7 +938,11 @@ class AppSession:
             extract=extract_cb,
             fetch_url=self._fetch_url,
             search=self._search,
-            config={"auto_approver": self._auto_approver},
+            config={
+                "auto_approver": self._auto_approver,
+                "_injection_classifier": self._injection_classifier,
+                "_screening_warn": _on_runtime_warning,
+            },
         )
         report = run_dag(
             plan_res.nodes,

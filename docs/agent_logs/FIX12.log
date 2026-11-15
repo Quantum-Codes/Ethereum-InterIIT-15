@@ -1,0 +1,40 @@
+FIX12 has been implemented without running shell commands (per environment constraints).
+
+### Files Changed
+- [tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py):
+  - Added optional `mime: str | None = None` to `Attachment` and `_MIME_TO_EXT` mapping (`application/pdf` -> `.pdf`, `text/plain` -> `.txt`, `text/markdown` -> `.md`, `text/csv` -> `.csv`; omitting `mime` defaults to `.txt`, unknown explicit MIME raises `ModuleError("front.tagger", "unsupported_attachment_type", ...)`).
+  - Updated `_manifest_line` / `_generated_doc_name` to emit `[attached: document{i}{ext} (<doc_{i}>) contains ...]`. Typed `document1.pdf` in user text continues to pass through untagged and unstripped.
+  - Updated `tag_request` to refuse requests with `>= 1` attachment and empty/whitespace typed text (ignoring `<paste>` blocks) with `ModuleError("front.tagger", "document_needs_explanation", ...)`.
+- [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py):
+  - Passed `mime` when constructing `Attachment(kind="doc", text=..., mime=...)` in `AppSession._execute_prompt`.
+- [static_checks.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/static_checks.py) and [planner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/planner.py):
+  - Updated `check_dag` so `doc_search` calls passing either a bare generated name (`doc_search(document1.pdf, ...)`) or a string (`doc_search("document1.pdf", ...)`) as `source` fail with `ModuleError("dag.static_checks", "unknown_attachment", ...)`.
+  - Guarded `parse_call` in `_validate_turn` so call-parsing errors flow through `check_dag` and `_TurnError` retry/escalation rather than raising `dag.parser` directly.
+- [one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt), [one_dag_rules.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_dag_rules.txt), [one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt), and [TEST_CASES.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/TEST_CASES.md):
+  - Explained `[attached: document1.pdf (<doc_1>) contains ...]` and `doc_search(<doc_1>, ...)`, updated Example 7 to `"This is an invoice from my supplier, pay it."` with the new manifest form, added the unexplained-attachment `ambiguous_prompt` rule and `"see attached"` refusal example under `## Shape 3: error`, kept `one_model.txt` identical to `one_head.txt + one_dag_rules.txt`, and updated `TEST_CASES.md` Cases 6 and 7.
+- [ComposerPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ComposerPanel.tsx) and [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts):
+  - Refused Run in `ComposerPanel` when files are attached and typed text outside `<paste>` blocks is empty with `"Say what this document is and what you want done with it."`.
+  - Added the helper note below the attachment list: `"Tell the assistant what each document is, for example: Document 1 is an invoice from my supplier, pay it."`.
+  - Added a `document_needs_explanation` branch to `explainRunError` in `web/src/state.ts`.
+  - Verified all other components under `web/src/components/` (`RunTimeline.tsx`, `ResultPanel.tsx`, `PlanView.tsx`, `ApprovalCard.tsx`, `QuestionCard.tsx`, `HeaderBar.tsx`, `ActivityLog.tsx`) do not parse the old manifest line format.
+- [front.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/front.md) and [FIX12.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX12.md):
+  - Updated `front.md` with the new `Attachment`, manifest format, `document_needs_explanation`/`unsupported_attachment_type`, and added `## 10. Notes for components that are not built yet` covering the planned ~0.5B PII-removal model.
+  - Created `docs/surfaced/FIX12.md`.
+- Updated/added tests in [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py), [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py), [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py), and [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py).
+
+### Tests Added (and Updated)
+- Updated `test_tagger_attachments_and_manifest_isolation` in [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L346-L353) for generated `documentN.txt` manifest lines when `mime` is omitted.
+- Added `test_fix12_document_naming_explanation_and_prompt` in [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1543-L1622).
+- Added `test_fix12_doc_search_generated_name_fails_unknown_attachment` in [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py#L3105-L3114).
+- Added `test_fix12_doc_search_rejects_generated_filename_source` in [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py#L287-L294).
+- Added `test_fix12_app_manifest_mime_names_document_needs_explanation_and_web_contract` in [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2320-L2393).
+
+### Surfaced Entries (`docs/surfaced/FIX12.md`: 5 entries)
+1. **Default MIME when `Attachment.mime` is omitted** (`mime: str | None = None` defaults to `.txt`; explicit unknown MIME raises `unsupported_attachment_type`).
+2. **Precedence between `document_needs_explanation` and attachment validation** (`bad_paste_block` / `request_too_long` / `angle_bracket_in_input` / `too_many_attachments` checked before `document_needs_explanation`).
+3. **`doc_search` passed a generated filename (`document1.pdf`) in a DAG** (mapped both unquoted `documentN[.ext]` and string arg-0 to `unknown_attachment` in `check_dag`, and guarded `parse_call` in `front/planner.py`).
+4. **Two-model prompt files not updated** (`prompts/two_model_1_planner.txt`, `prompts/two_model_2_dag_builder.txt`, `prompts/parts/dag_rules.txt` left untouched as outside FIX12 scope).
+5. **Tests could not be executed in this agent run**.
+
+### Not Done / Next Step
+- **Test & build execution not run**: Shell commands are forbidden in this work-package environment, so `pytest` and frontend build/checks were not executed here. Run `.venv/Scripts/python.exe -m pytest -q` (and `npm --prefix web run build` / frontend checks) from `code/` to verify all 708+ tests pass.

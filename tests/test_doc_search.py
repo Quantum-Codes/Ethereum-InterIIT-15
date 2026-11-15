@@ -75,7 +75,7 @@ def test_doc_search_origins_doc_and_rejects_paste_id():
 
 def test_doc_search_not_found_and_not_in_attachment():
     t = TOOLS.get("doc_search")
-    secret_doc = "CONFIDENTIAL_DOC_BODY 100 USDC"
+    secret_doc = "CONFIDENTIAL_DOC_BODY invoice payment for 100 USDC."
     bad_reply = "INJECTED_REPLY_999"
 
     ctx_nf = _ctx(attachments={"<doc_1>": secret_doc}, extract=lambda txt, qt, desc: "  NoT_FoUnD \n")
@@ -127,7 +127,7 @@ def test_doc_search_currency_checks():
 
     # Currency only inside a longer word -> not_in_source (reason=not_in_page)
     ctx_substr = _ctx(
-        attachments={"<doc_1>": "Send 100 USDCx or xUSDC today"},
+        attachments={"<doc_1>": "Please check this payment note: only send 100 USDCx or xUSDC to the account today."},
         extract=lambda txt, qt, desc: "USDC",
     )
     with pytest.raises(ModuleError) as e2:
@@ -281,5 +281,16 @@ def test_fix3a_doc_search_strips_cf_cc_and_supports_grouped_amounts():
     assert "\u200b" not in seen_texts[0] and "\u202e" not in seen_texts[0]
     assert "<DOC_1" not in seen_texts[0]
     assert "<doc/>" not in seen_texts[0]
+
+
+def test_fix12_doc_search_rejects_generated_filename_source():
+    t = TOOLS.get("doc_search")
+    with pytest.raises(ModuleError) as exc:
+        t.run(
+            {"source": "document1.pdf", "type": "address", "description": "payee"},
+            _ctx(attachments={"<doc_1>": f"Pay {ADDR}"}, extract=lambda a, b, c: ADDR),
+        )
+    assert exc.value.module == "tool.doc_search"
+    assert exc.value.code == "unknown_attachment"
 
 

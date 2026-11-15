@@ -30,6 +30,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .. import screening
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
 from ..webfetch.validate import clean_untrusted_text, validate_answer
 from .base import TOOLS, Tool
@@ -88,7 +89,16 @@ class DocSearchTool(Tool):
         if not isinstance(raw_text, str) or not raw_text.strip():
             raise self.error("empty_attachment", "attachment is empty", source=source)
 
-        cleaned = clean_untrusted_text(raw_text)
+        vocab_words = [t.symbol for t in ctx.tokens.all()] if ctx.tokens is not None else ()
+        screened, warnings = screening.screen_untrusted_text(
+            raw_text,
+            source="doc",
+            classifier=ctx.config.get("_injection_classifier"),
+            block_on_smuggling=False,
+            warn_cb=ctx.config.get("_screening_warn"),
+            extra_vocab=vocab_words,
+        )
+        cleaned = clean_untrusted_text(screened)
         extract = self.require(ctx.extract, "extract callback")
         raw_answer = extract(cleaned, qtype, desc)
         if not isinstance(raw_answer, str):
@@ -115,6 +125,8 @@ class DocSearchTool(Tool):
             raise
 
         meta: dict[str, Any] = {"source": source, "type": qtype, "description": desc}
+        if warnings:
+            meta["warnings"] = list(warnings)
         return ToolResult(
             tool="doc_search",
             value=validated,

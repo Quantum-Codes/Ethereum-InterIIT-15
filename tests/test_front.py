@@ -339,19 +339,24 @@ def test_tagger_attachments_manifest_and_text_exclusion():
 
     assert list(tagged.attachments) == ["<doc_1>", "<doc_2>", "<doc_3>", "<doc_4>"]
     assert tagged.attachments["<doc_1>"] == att_doc1
-    assert tagged.attachments["<doc_2>"] == att_doc_plain
+    # </user> trust tag is stripped from attachments by prompt_injection.scan_segment
+    assert "</user>" not in tagged.attachments["<doc_2>"]
+    assert tagged.attachments["<doc_2>"] == att_doc_plain.replace("</user>", "")
     assert tagged.attachments["<doc_3>"] == att_doc2
-    assert tagged.attachments["<doc_4>"] == att_injection
+    assert "</user>" not in tagged.attachments["<doc_4>"]
+    assert tagged.attachments["<doc_4>"] == att_injection.replace("</user>", "")
+    assert "suspicious_text_removed" in tagged.warnings
 
     # Type order must be: crypto_address, ens, amount, number, currency, url, name; zero omitted; distinct counts
+    # Generated document names precede (<doc_i>), defaulting to .txt when mime is omitted
     assert tagged.manifest == [
-        "[attached: <doc_1> contains 2 crypto_address, 2 ens, 2 amount, 2 number, 2 currency, 1 url, 2 name]",
-        "[attached: <doc_2> contains no values]",
-        "[attached: <doc_3> contains 20+ number]",
-        "[attached: <doc_4> contains 1 crypto_address, 1 amount, 1 currency]",
+        "[attached: document1.txt (<doc_1>) contains 2 crypto_address, 2 ens, 2 amount, 2 number, 2 currency, 1 url, 2 name]",
+        "[attached: document2.txt (<doc_2>) contains no values]",
+        "[attached: document3.txt (<doc_3>) contains 20+ number]",
+        "[attached: document4.txt (<doc_4>) contains 1 crypto_address, 1 amount, 1 currency]",
     ]
     assert tagged.text == (
-        "<user>Pay the invoice and </user>\n"
+        "<user>Pay the invoice and</user>\n"
         + "\n".join(tagged.manifest)
     )
 
@@ -374,9 +379,9 @@ def test_tagger_invisible_char_stripping_and_doc_limits():
     with pytest.raises(ValidationError):
         Attachment(kind="paste", text="100")  # type: ignore[arg-type]
 
-    # U+FFFC and invisible formatting/control chars (except \t\n\r) are stripped from request text
+    # U+FFFC and invisible formatting/control chars are stripped; sanitize_unicode trims trailing whitespace
     tagged = tag_request("Pay\u200b 10\ufffc USDC\u202e\x07\t\n", {})
-    assert tagged.text == "<user>Pay <amount_1> <currency_1>\t\n</user>"
+    assert tagged.text == "<user>Pay <amount_1> <currency_1></user>"
     assert {e.placeholder: e.value for e in tagged.entries} == {"<amount_1>": "10", "<currency_1>": "USDC"}
 
     # Request containing only stripped chars becomes empty_request
@@ -1482,10 +1487,15 @@ def test_fix8a_paste_tagging_origins_and_complexity():
     by_ph = {e.placeholder: e.origins for e in t3.entries}
     assert by_ph == {"<amount_1>": {"paste"}, "<currency_1>": {"user"}, "<name_1>": {"paste"}, "<name_2>": {"user"}}
 
-    # Paste alone works cleanly without typed text
+    # Paste alone works cleanly without typed text (outer whitespace trimmed, internal boundary kept)
     t4 = tag_request("<paste>send 2 ETH to Bob</paste>", ab)
     assert t4.text == "<user><paste>send <amount_1> <currency_1> to <name_1></paste></user>"
     assert all(e.origins == {"paste"} for e in t4.entries)
+    assert tag_request("  <paste>send 2 ETH to Bob</paste>\t\n", ab).text == t4.text
+    assert (
+        tag_request("  pay this <paste>send 2 ETH to Bob</paste>\t\n", ab).text
+        == "<user>pay this <paste>send <amount_1> <currency_1> to <name_1></paste></user>"
+    )
 
     # Paste tags add 0 to complexity
     plain = tag_request("send 10 USDC to Bob", ab)
@@ -1537,3 +1547,83 @@ def test_fix10_older_prompts_updated_and_assembly_preserved():
 
     for text in (rules, builder):
         assert "whole numbers may be written directly" in text
+
+
+def test_fix12_document_naming_explanation_and_prompt():
+    # 1. Generated document names reflect attachment index and MIME extension (.pdf, .txt, .md, .csv)
+    tagged = tag_request(
+        "Here are four files; document1.pdf is my invoice, pay it.",
+        {"Alice": ALICE},
+        attachments=[
+            Attachment(kind="doc", text=f"Pay 10 USDC to {ALICE}", mime="application/pdf"),
+            Attachment(kind="doc", text="plain note", mime="text/plain; charset=utf-8"),
+            Attachment(kind="doc", text="# markdown", mime="text/markdown"),
+            Attachment(kind="doc", text="a,b\n1,2", mime="text/csv"),
+        ],
+    )
+    assert tagged.manifest == [
+        "[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]",
+        "[attached: document2.txt (<doc_2>) contains no values]",
+        "[attached: document3.md (<doc_3>) contains no values]",
+        "[attached: document4.csv (<doc_4>) contains no values]",
+    ]
+    # Typed "document1.pdf" stays ordinary text (not tagged and not stripped)
+    assert tagged.text.startswith("<user>Here are four files; document1.pdf is my invoice, pay it.</user>\n")
+    assert tagged.entries == []
+
+    # Unsupported explicit MIME fails closed
+    with pytest.raises(ModuleError) as exc_mime:
+        tag_request(
+            "check attachment",
+            {},
+            attachments=[Attachment(kind="doc", text="<html>hi</html>", mime="text/html")],
+        )
+    assert exc_mime.value.module == "front.tagger"
+    assert exc_mime.value.code == "unsupported_attachment_type"
+
+    # 2. Attachment with empty typed text (including whitespace/invisible/<paste>-only) -> document_needs_explanation
+    for empty_req in ("", "   \n\t", "\ufffc\u200b ", "<paste>10 USDC to Alice</paste>", "  <paste>note</paste>\n"):
+        with pytest.raises(ModuleError) as exc_need:
+            tag_request(
+                empty_req,
+                {"Alice": ALICE},
+                attachments=[Attachment(kind="doc", text="Pay 10 USDC", mime="application/pdf")],
+            )
+        assert exc_need.value.module == "front.tagger"
+        assert exc_need.value.code == "document_needs_explanation"
+
+    # 3. Planner fails closed on doc_search(document1.pdf, ...) and doc_search("document1.pdf", ...)
+    tagged_pdf = tag_request(
+        "This is an invoice from my supplier, pay it.",
+        {},
+        attachments=[Attachment(kind="doc", text=f"Pay {ALICE} 10 USDC", mime="application/pdf")],
+    )
+    for bad_source in ("document1.pdf", "'document1.pdf'", '\\"document1.pdf\\"'):
+        bad_dag = (
+            'action: dag\nthought: "bad source"\nnodes:\n'
+            f'  - {{id: n1, type: tool, call: "doc_search({bad_source}, \'amount\', \\"due\\")", parents: []}}\n'
+        )
+        with pytest.raises(ModuleError) as exc_plan:
+            plan(tagged_pdf, {}, _fake_llm([bad_dag, bad_dag]), lambda q, opts: None)
+        assert exc_plan.value.module == "front.planner"
+        assert exc_plan.value.code == "plan_failed"
+        assert all("unknown_attachment" in err for err in exc_plan.value.details["errors"])
+
+    # 4. Prompt files, TEST_CASES.md, and docs/modules/front.md updates match FIX12
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_text(encoding="utf-8")
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    cases = (REPO_ROOT / "prompts" / "TEST_CASES.md").read_text(encoding="utf-8")
+    front_doc = (REPO_ROOT / "docs" / "modules" / "front.md").read_text(encoding="utf-8")
+
+    assert one_model == head + rules
+    assert "[attached: document1.pdf (<doc_1>) contains" in head
+    assert "doc_search(<doc_1>" in head
+    assert 'missing: "what the attached document is and what to do with it"' in head
+    assert "<user>see attached</user>" in head
+    assert "<user>This is an invoice from my supplier, pay it.</user>" in rules
+    assert "[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]" in rules
+    assert "[attached: document1.pdf (<doc_1>) contains" in cases
+    assert "[attached: <doc_1>" not in one_model and "[attached: <doc_1>" not in cases
+    assert "Notes for components that are not built yet" in front_doc
+    assert "0.5B" in front_doc and "<paste>" in front_doc and "[attached: documentN.ext (<doc_N>)" in front_doc

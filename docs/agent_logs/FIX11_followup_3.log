@@ -1,0 +1,24 @@
+Implemented all requested fixes for follow-up run 3 (shell execution was not used, so tests were verified by static inspection only and must be run by the orchestrator):
+
+### 1. Three test failures in [FIX11_failures_4.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/FIX11_failures_4.txt)
+- **Root cause:** Follow-up run 2 preserved `lead_ws`/`trail_ws` around every segment in `tag_request()` to keep spaces adjacent to `<paste>`/`</paste>` tags, which also re-attached outer leading/trailing whitespace (`" "` and `"\t\n"`) onto `<user>...</user>` instead of keeping outer whitespace trimmed as `prompt_injection.sanitize_unicode()` does. That caused all three failures:
+  - `tests/test_app.py::test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_request_and_doc_text` (`'<user>use doc\t\n</user>'` vs `'<user>use doc</user>'`)
+  - `tests/test_front.py::test_tagger_attachments_manifest_and_text_exclusion` (`'<user>Pay the invoice and </user>'` vs `'<user>Pay the invoice and</user>'`)
+  - `tests/test_front.py::test_tagger_invisible_char_stripping_and_doc_limits` (`'<user>Pay <amount_1> <currency_1>\t\n</user>'` vs `'<user>Pay <amount_1> <currency_1></user>'`)
+- **Changed:**
+  - [tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py#L435-L460): Updated `tag_request()` so `lead_ws` and `trail_ws` (and whitespace-only gap segments) are preserved only next to internal `<paste>` / `</paste>` boundaries (`keep_lead = not is_paste and idx > 0`, `keep_trail = not is_paste and idx < last_idx`), collapsing `[ \t]+` to `" "` and `>= 3` newlines to `"\n\n"`, while outer leading/trailing `<user>` whitespace remains trimmed.
+  - [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1490-L1498): Added assertions in `test_fix8a_paste_tagging_origins_and_complexity` verifying outer whitespace around `<paste>` blocks is trimmed while internal boundary whitespace before `<paste>` is preserved.
+
+### 2. Remove `mnemonic` fallback & requirement; test `bip39_english.txt`
+- **Changed:**
+  - [secret_scanner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/secret_scanner.py#L97-L110): Removed the `import mnemonic` fallback from `_load_wordlists()` so the file matches `reference_experiments/Code Experiments/secret_scanner.py` except for the `# Source:` provenance header comment.
+  - [requirements.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/requirements.txt): Removed `mnemonic` (which was added solely for that fallback).
+  - [test_screening.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py#L352-L360): Added `test_bip39_english_wordlist_present_and_has_2048_words` verifying [bip39_english.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/bip39_english.txt) exists as a file, contains 2048 unique words, and populates `secret_scanner.WORDLIST` with 2048 words.
+
+### 3. Documentation updates
+- **Changed:**
+  - [screening.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/screening.md): Updated the `secret_scanner.py` description to reference `bip39_english.txt` and removed `mnemonic` from dependencies.
+  - [FIX11.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX11.md#L72-L82): Documented the follow-up run 3 changes under Section 6.
+
+### Next step for the orchestrator
+- Run the full test suite (`.venv/Scripts/python.exe -m pytest -q`) to confirm the 3 previously failing tests and `test_bip39_english_wordlist_present_and_has_2048_words` pass.

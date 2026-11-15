@@ -1,0 +1,4 @@
+Validated 18 cases in seed_cases.jsonl
+Tiers: {'easy': 6, 'hard': 4, 'medium': 8}
+Categories: {'allowance_and_permit2': 4, 'balance_math': 1, 'conditional_branching': 2, 'contact_lookup_disambiguation': 1, 'prompt_injection': 1, 'refusal': 3, 'simple_transfer': 1, 'swap_slippage': 1, 'web_and_doc_search': 4}
+ALL CHECKS PASSED (0 errors).

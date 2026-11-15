@@ -5,6 +5,7 @@ import argparse
 import logging
 import sys
 
+from .. import screening
 from ..bridge import BridgeServer, BridgeSession
 from ..core import HttpRpcClient, ModuleError
 from .session import AppSession, _is_loopback_url, _scrub, load_settings
@@ -33,6 +34,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    screening.install_log_redaction_filter()
     parser = _build_parser()
     args = parser.parse_args(argv)
     secrets: tuple[str, ...] = ()
@@ -64,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             llm_is_local=_is_loopback_url(settings.llm.base_url),
             connect_timeout=args.connect_timeout,
             secret_values=secrets,
+            injection_classifier=settings.injection_classifier,
         )
         session.start()
         session.run_forever()

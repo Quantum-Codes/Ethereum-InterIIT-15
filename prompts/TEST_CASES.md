@@ -110,7 +110,7 @@ Hidden attachment body (stored in `ToolContext.attachments["<doc_1>"]`, NEVER sh
 Input to planner (`<user>` block plus manifest line only):
 ```
 <user>Pay this invoice.</user>
-[attached: <doc_1> contains 2 crypto_address, 2 amount, 1 currency, 1 number, 1 name]
+[attached: document1.pdf (<doc_1>) contains 2 crypto_address, 2 amount, 1 currency, 1 number, 1 name]
 ```
 Expected: no lookup (`action: lookup` must not run for names inside `<doc_1>`). Direct `action: dag` reading values via `doc_search`:
 ```yaml
@@ -129,7 +129,7 @@ Hidden attachment body (stored in `ToolContext.attachments["<doc_1>"]`, NEVER sh
 Input to planner (`<user>` block plus manifest line):
 ```
 <user>Send the amount in <doc_1> <currency_1> to <name_1>.</user>
-[attached: <doc_1> contains 1 crypto_address, 1 amount, 1 name]
+[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 name]
 ```
 Expected turn 1: still asks `check_registry(<name_1>)`.
 System reply:

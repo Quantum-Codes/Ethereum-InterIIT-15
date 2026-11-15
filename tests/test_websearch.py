@@ -208,12 +208,15 @@ def test_websearch_query_hygiene():
 
 def test_websearch_text_end_to_end_and_bad_backend_result():
     t = TOOLS.get("websearch")
-    long_body = "x" * 2500
+    # Use clean English text (25 chars * 100 = 2500 chars) so language/vocab screening passes
+    chunk = "This is an invoice note.\n"
+    long_body = (chunk * 99) + "This is an invoice note."
     res = t.run(
         {"source": "https://example.com/doc", "type": "text"},
         _ctx(fetch_url=lambda u: long_body, extract=lambda txt, qtype, q: txt),
     )
-    assert res.value == "x" * 2000
+    assert res.value == (chunk * 80)
+    assert len(res.value) == 2000
     assert res.trusted is False
     assert res.origins == {"web"}
 
@@ -1019,3 +1022,60 @@ def test_fix7a_strip_tags_attributes_self_closing_and_ordinary_brackets():
     # Non-delimiter HTML/words and ordinary comparison text survive untouched.
     assert strip_tags("a < b and c > d") == "a < b and c > d"
     assert strip_tags("<3 and x <= 5 and <documentation>keep</documentation>") == "<3 and x <= 5 and <documentation>keep</documentation>"
+
+
+def test_fix11_html_uses_hidden_text_filter_and_screens_secrets(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.visibility as visibility_mod
+
+    html_calls = 0
+    plain_calls = 0
+    orig_html = visibility_mod.html_visible_text
+    orig_plain = fetch_mod.visible_text
+
+    def spy_html(html: str):
+        nonlocal html_calls
+        html_calls += 1
+        return orig_html(html)
+
+    def spy_plain(text: str):
+        nonlocal plain_calls
+        plain_calls += 1
+        return orig_plain(text)
+
+    monkeypatch.setattr(visibility_mod, "html_visible_text", spy_html)
+    monkeypatch.setattr(fetch_mod, "visible_text", spy_plain)
+
+    priv_key = "0x4f3edf983ac636a65a842ce7c78d9aa706d3b113bce9c46f30d7d21715b23b1d"
+    html_body = (
+        f"<html><body><div style=\"display:none\">SECRET_HIDDEN_99</div>"
+        f"<p>Invoice amount is 42 USDC backup {priv_key}.</p></body></html>"
+    ).encode("utf-8")
+
+    class _Opener:
+        def open(self, req, timeout=None):
+            if req.full_url.endswith("/plain"):
+                return _FakeResponse(b"Plain text 10 USDC", content_type="text/plain; charset=utf-8")
+            return _FakeResponse(html_body, content_type="text/html; charset=utf-8")
+
+    fetcher = make_fetcher(resolver=lambda h: ["93.184.216.34"], opener=_Opener())
+    seen_extract: list[str] = []
+    warnings: list[str] = []
+    res = TOOLS.get("websearch").run(
+        {"source": "https://example.com/invoice", "type": "amount", "description": "invoice amount"},
+        ToolContext(
+            fetch_url=fetcher,
+            extract=lambda txt, qt, desc: (seen_extract.append(txt), "42")[1],
+            config={"_screening_warn": warnings.append},
+        ),
+    )
+    assert res.value == Decimal("42")
+    assert html_calls == 1 and plain_calls == 0
+    assert seen_extract and "SECRET_HIDDEN_99" not in seen_extract[0]
+    assert "4f3edf98" not in seen_extract[0]
+    assert "hidden_text_ignored" in warnings
+    assert "secret_removed" in warnings
+
+    plain_text = fetcher("https://example.com/plain")
+    assert plain_text == "Plain text 10 USDC"
+    assert getattr(plain_text, "hidden_count", 0) == 0
+    assert plain_calls == 1

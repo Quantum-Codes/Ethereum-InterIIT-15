@@ -783,6 +783,15 @@ export function formatRunWarning(code: string): string {
   if (code === "unclear_text_ignored") {
     return "Some text in this document could not be confirmed as visible and was ignored. If a value is missing, type it yourself.";
   }
+  if (code === "secret_removed") {
+    return "A private key or seed phrase found in an attached document or web page was masked before processing.";
+  }
+  if (code === "suspicious_text_removed") {
+    return "Potentially suspicious formatting or hidden tags in the input or source were removed before processing.";
+  }
+  if (code === "injection_classifier_off") {
+    return "The local prompt-injection classifier is not configured; only deterministic screening checks are running.";
+  }
   return `Warning: ${code}`;
 }
 
@@ -1038,6 +1047,9 @@ export function explainRunError(moduleName: string, code: string): string {
   if (code === "empty_request") {
     return "Please enter a non-empty request before running.";
   }
+  if (code === "document_needs_explanation") {
+    return "Say what this document is and what you want done with it.";
+  }
   if (code === "bad_prompt") {
     return "The request or its attachments were invalid or exceeded the 4,000-character limit.";
   }
@@ -1112,6 +1124,15 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "malformed_address") {
     return "An address in your request is malformed or glued to surrounding text. Separate 0x addresses with spaces.";
+  }
+  if (code === "secret_in_request") {
+    return "Remove the private key or seed phrase before submitting. A secret must never be typed or pasted into a request.";
+  }
+  if (code === "injection_blocked") {
+    return "The request, document, or web page was blocked by prompt-injection screening checks.";
+  }
+  if (code === "placeholder_malformed") {
+    return "The planner produced a malformed or unknown placeholder reference. Please try again.";
   }
   if (key === "bridge:timeout" || code === "timeout") {
     return "The approval or question timed out before receiving a response.";

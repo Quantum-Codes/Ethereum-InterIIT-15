@@ -31,6 +31,7 @@ import re
 from typing import Any, Optional
 import urllib.parse
 
+from .. import screening
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
 from ..webfetch.validate import clean_untrusted_text, strip_tags, validate_answer
 from .base import TOOLS, Tool
@@ -122,7 +123,16 @@ class WebSearchTool(Tool):
         if not isinstance(raw, str):
             raise self.error("bad_backend_result", "web backend must return text")
 
-        cleaned = clean_untrusted_text(raw)
+        vocab_words = [t.symbol for t in ctx.tokens.all()] if ctx.tokens is not None else ()
+        screened, warnings = screening.screen_untrusted_text(
+            raw,
+            source="web",
+            classifier=ctx.config.get("_injection_classifier"),
+            block_on_smuggling=True,
+            warn_cb=ctx.config.get("_screening_warn"),
+            extra_vocab=vocab_words,
+        )
+        cleaned = clean_untrusted_text(screened)
         extract = self.require(ctx.extract, "extract callback")
         raw_answer = extract(cleaned, qtype, question)
         if not isinstance(raw_answer, str):
@@ -149,6 +159,8 @@ class WebSearchTool(Tool):
         meta: dict[str, Any] = {"source": args["source"], "type": qtype, "kind": kind}
         if desc is not None:
             meta["description"] = desc
+        if warnings:
+            meta["warnings"] = list(warnings)
         return ToolResult(
             tool="websearch",
             value=validated,

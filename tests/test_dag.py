@@ -3100,3 +3100,15 @@ def test_fix8a_paste_origin_static_checks_chain_marker_and_run_dag():
     assert rep.errors == [] and rep.cancelled is False
     assert seen_summary[0]["sources"] == {"to": "pasted by you", "amount": "pasted by you", "token": "pasted by you"}
     assert all("[UNTRUSTED]" not in line for line in seen_summary[0]["lines"])
+
+
+def test_fix12_doc_search_generated_name_fails_unknown_attachment():
+    for bad_call in (
+        'doc_search(document1.pdf, \'address\', "payee")',
+        'doc_search("document1.pdf", \'address\', "payee")',
+        "doc_search('document2.csv', 'amount', \"total\")",
+    ):
+        assert _real_code_of(
+            y(f'{{id: n1, type: tool, call: {json.dumps(bad_call)}, parents: []}}'),
+            attachments={"<doc_1>"},
+        ) == ("unknown_attachment", "n1")

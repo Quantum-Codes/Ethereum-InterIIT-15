@@ -1,29 +1,50 @@
-Test suite result after FIX10: 708 passed in 10.18s
-Benchmark package: pilot is now 9 cases per model; zip rebuilt at ../planner_bench_v2.zip
---- pilot agent report (tail)
-code/bench/planner_bench_v2/README.md): Updated Step 2 (9 untouched pilot IDs), Step 3 pilot description and arithmetic (`9 cases x 3 repetitions = 27 plans per variant per model`, `135 pilot calls per model`), selection rule wording, and the honest-limits note.
-- [harness/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/harness/README.md): Updated `select_variant.py` description with the 9 IDs, arithmetic, selection rule, and honest limit.
-- [GENERATOR_INSTRUCTIONS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/GENERATOR_INSTRUCTIONS.md): Updated the preserved pilot case list in Section 1 and the verification checklist in Section 4 to all 9 IDs.
-- [SCHEMA.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/SCHEMA.md): Updated the `Fixed Pilot Cases` section to document all 9 IDs and the arithmetic.
-- [seed_cases.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/seed_cases.jsonl): Added `PILOT CASE (<tier>):` prefixes to the `notes` fields of the 6 newly selected pilot cases (`seed-easy-02`, `seed-easy-04`, `seed-med-06`, `seed-med-07`, `seed-hard-02`, `seed-hard-04`) to match the existing 3 pilot cases; all other fields are untouched.
+Test suite, final run: 3 failed, 719 passed in 12.61s
+Page build, last line: [32m✓ built in 1.91s[39m
+one_model.txt concatenation: ok
+Benchmark validator: ALL CHECKS PASSED (0 errors).
+--- FIX12 agent report (tail)
+hereum/code/tests/test_front.py#L1543-L1622).
+- Added `test_fix12_doc_search_generated_name_fails_unknown_attachment` in [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py#L3105-L3114).
+- Added `test_fix12_doc_search_rejects_generated_filename_source` in [test_doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_doc_search.py#L287-L294).
+- Added `test_fix12_app_manifest_mime_names_document_needs_explanation_and_web_contract` in [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2320-L2393).
 
-*(Note: `prompts/VARIANTS.md` did not mention the pilot and was left unchanged; `vendor/` and `prompts/v0_baseline.txt` were not touched. No shell commands or validation scripts were run due to the no-shell constraint.)*
---- FIX10 agent report (tail)
-20Ethereum/code/docs/surfaced/FIX10.md)
+### Surfaced Entries (`docs/surfaced/FIX12.md`: 5 entries)
+1. **Default MIME when `Attachment.mime` is omitted** (`mime: str | None = None` defaults to `.txt`; explicit unknown MIME raises `unsupported_attachment_type`).
+2. **Precedence between `document_needs_explanation` and attachment validation** (`bad_paste_block` / `request_too_long` / `angle_bracket_in_input` / `too_many_attachments` checked before `document_needs_explanation`).
+3. **`doc_search` passed a generated filename (`document1.pdf`) in a DAG** (mapped both unquoted `documentN[.ext]` and string arg-0 to `unknown_attachment` in `check_dag`, and guarded `parse_call` in `front/planner.py`).
+4. **Two-model prompt files not updated** (`prompts/two_model_1_planner.txt`, `prompts/two_model_2_dag_builder.txt`, `prompts/parts/dag_rules.txt` left untouched as outside FIX12 scope).
+5. **Tests could not be executed in this agent run**.
 
-### Tests added
-- `test_fix10_policy_config_max_permit_deadline_seconds` in [test_contracts.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_contracts.py#L306-L318)
-- `test_fix10_load_policy_file_max_permit_deadline_seconds` in [test_runner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_runner.py#L780-L800)
-- `test_fix10_max_permit_deadline_seconds_bounds_permit_and_permit2` in [test_policy.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py#L1749-L1851)
-- `test_fix10_app_startup_rejects_max_permit_deadline_below_tool_default` in [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2255-L2317)
-- `test_fix10_older_prompts_updated_and_assembly_preserved` in [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1519-L1540)
+### Not Done / Next Step
+- **Test & build execution not run**: Shell commands are forbidden in this work-package environment, so `pytest` and frontend build/checks were not executed here. Run `.venv/Scripts/python.exe -m pytest -q` (and `npm --prefix web run build` / frontend checks) from `code/` to verify all 708+ tests pass.
+--- FIX11 agent report (tail)
+`hidden_text_filter.filter_html`.
+  - Updated `webfetch.fetch.make_fetcher()` to route `text/html` and `application/xhtml+xml` through `html_visible_text` (returning `_HtmlVisibleText(str)` with `hidden_count`/`unresolved_count`/`flags` inside existing timeout/size limits) while keeping `webfetch.visible_text` for non-HTML text types.
 
-### Surfaced entries ([docs/surfaced/FIX10.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX10.md) — **5 entries**)
-1. **Start-up conflict check scoped to `access_layer.app` vs `PolicyConfig` / `access_layer.runner`** — `PolicyConfig` and `runner.load_policy_file` allow `60..31536000`, while `app.load_settings` and `AppSession.__init__` reject `< 1800` (`PERMIT_DEADLINE_SECONDS`).
-2. **Passing `max_permit_deadline_seconds` into `spend_of` and `summarize`** — Passed via `max_permit_deadline_seconds: Optional[int] = None` (default `86400`), rather than changing `spend_of`/`summarize` to accept a full `PolicyConfig`.
-3. **Older prompt files did not match spec's assumed baseline** — None of `get_permit2_expiry_time` (3-arg), `amount_sum`, `<paste_k>`, or `2..20` existed in `two_model_1_planner.txt`, `two_model_2_dag_builder.txt`, `builder_head.txt`, `builder_tail.txt`, or `dag_rules.txt` (`dag_rules.txt` had `"small whole numbers..."`); added `get_permit2_expiry_time(token, owner, spender, display)` and updated whole-number literal wording without rewriting those files or adding other newer tools.
-4. **Public re-export of `PERMIT_DEADLINE_SECONDS` in `access_layer.tools`** — Exported in `access_layer.tools.__all__` so `access_layer.app` obeys `COMMON.md` Rule 4.
-5. **Runtime test suite not executed** — Shell commands were prohibited.
+### UI Strings, Examples, Docs, Surfaced Items, and Tests
+- **[web/src/state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts)**: Updated only `formatRunWarning` (`secret_removed`, `suspicious_text_removed`, `injection_classifier_off`) and `explainRunError` (`secret_in_request`, `injection_blocked`, `placeholder_malformed`).
+- **[examples/app_settings.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.json)** & **[examples/app_settings.local.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.local.json)**: Added `"injection_classifier": null`.
+- Documentation updated: [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md), [bridge_protocol.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/bridge_protocol.md), [screening.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/screening.md), [visibility.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/visibility.md), [front.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/front.md), [app.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/app.md), [webfetch.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/webfetch.md).
+- Surfaced design decisions, import fixes, and team-module quirks in **[docs/surfaced/FIX11.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX11.md)**.
+- Added spy, positive/negative, no-leak, retry/escalation, and HTML/app integration tests in **[test_screening.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py)**, **[test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py#L1023-L1077)**, and **[test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2395-L2458)**.
 
-### Not done (and reason)
-- **Running `pytest`**: Could not run the existing suite or the 5 new tests because shell commands are prohibited in this package. The orchestrator should run `.venv/Scripts/python.exe -m pytest -q` to verify all tests pass.
+---
+
+## 2. Non-Wired Team Reference Files
+
+- **`module_contracts_v2.py` vs. [core/contracts.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/core/contracts.py)**: Compared to `core/contracts.py`, `module_contracts_v2.py` additionally defines span-level `InjectionFinding` records (`char_start`/`char_end` offsets), nonce-bound `ClarificationRequest`/`ClarificationReply` schemas with `slice_planning_context`, PIN-derived encrypted `AuditLogEntry` envelopes (`scrypt` + HMAC + AES-256-GCM), `ErrorReport`/`RecoveryDirective` recovery instructions, `SpendLedger` / `ToolSensitivity` capability tracking, and `compute_args_digest` (`StageError`). None of the wired screening modules import it.
+- **`PrescidioTrial.py`**: Not wired; adding it would introduce spaCy/Presidio NER-based masking and provenance tracking for arbitrary `PERSON` names outside the address book, `EMAIL_ADDRESS`, `PHONE_NUMBER`, `PERCENT`, and Bitcoin/generic `CRYPTO` entities.
+- **`LLMGuardTrial.py`**: Not wired; adding it would introduce `llm_guard`’s `InvisibleText` scanner (and optionally its commented-out `Code` scanner) as an extra library-backed pass on prompts/segments.
+
+---
+
+## 3. Next Verification Command
+
+Install updated lightweight dependencies and run the suite locally:
+
+```powershell
+uv pip install -p .venv -r requirements.txt
+.venv/Scripts/python.exe -m pytest -q
+```
+--- benchmark sync report (tail)
+l_model.txt), [v2_reasoning_first.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v2_reasoning_first.txt), [v3_layered.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v3_layered.txt), [v4_small_model_reasoning.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v4_small_model_reasoning.txt), and [VARIANTS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/VARIANTS.md): All include the new attachment manifest format, the rule against passing generated filenames to `doc_search`, and the unexplained-attachment `ambiguous_prompt` refusal rule + worked examples consistent with [validate_cases.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/validate_cases.py) (note: `validate_cases.py` was not executed because shell commands are disabled).

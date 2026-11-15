@@ -1,0 +1,55 @@
+Completed work package **FIX11** (team experiment integration) and resolved the **FIX12** test failure recorded in [FIX12_failures_2.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/FIX12_failures_2.txt).
+
+> [!NOTE]
+> Shell execution was disabled (`run_command` was not used), so `pytest` was not executed directly after the edits. All new and existing tests require running the suite locally after installing the updated dependencies in [requirements.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/requirements.txt).
+
+---
+
+## 1. Summary of Changes
+
+### FIX12 Test Fix
+- **[test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L1592-L1596)**: Escaped `\"document1.pdf\"` inside the double-quoted YAML `call:` string in `test_fix12_document_naming_explanation_and_prompt` (alongside `'document1.pdf'` and `document1.pdf`). Previously `'"document1.pdf"'` produced invalid YAML syntax (`"doc_search("document1.pdf", ...)"`) before reaching `check_dag`, causing `invalid YAML` instead of `unknown_attachment`.
+
+### Screening Package (`src/access_layer/screening`)
+- **[secret_scanner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/secret_scanner.py)**: Copied from `reference_experiments/Code Experiments/secret_scanner.py` with source header comment and a fallback in `_load_wordlists()` to `mnemonic`’s bundled `wordlist/{lang}.txt` when local `wordlists/` / `bip39_english.txt` files are absent.
+- **[prompt_injection.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/prompt_injection.py)** and **[placeholder_validator.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/placeholder_validator.py)**: Copied verbatim with source header comments.
+- **[screening/\_\_init\_\_.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/__init__.py)**: Added thin, mock-friendly adapters (`install_log_redaction_filter`, `screen_secrets`, `configure_vocab`, `make_injection_classifier`, `screen_injection`, `screen_untrusted_text`, `validate_dag_placeholders`) so the rest of the codebase imports only from `access_layer.screening`.
+- **[requirements.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/requirements.txt)**: Added `mnemonic`, `langdetect`, and `wordfreq` (without `torch` or `transformers`).
+
+### Wired Integration Points
+- **Request, paste, document, & log screening** ([tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py), [doc_search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/doc_search.py), [websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/websearch.py), [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py), [\_\_main\_\_.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/__main__.py)):
+  - Typed (`user`) and pasted (`paste`) segments in `tag_request` pass through `screen_secrets` (`secret_in_request` on hit) and `screen_injection` (`injection_blocked` or `suspicious_text_removed`) before tagging; `doc` attachments and `websearch` web pages pass through `visibility -> screen_secrets -> screen_injection` (`secret_removed`, `suspicious_text_removed`, `hidden_text_ignored`, `unclear_text_ignored`), with `doc_search` also re-screening before `ctx.extract`.
+  - No request, paste, document, or web text is placed in errors, status payloads, or log lines.
+  - `configure_vocab` preserves `wordfreq`’s base 20k English word list and adds token symbols, `DEFAULT_SPENDERS`, and `address_book` words. `require_english` defaults to `False` for `user`/`paste` and `True` for `doc`/`web`.
+  - `AppSettings` and `AppSession` accept optional `injection_classifier` (loading `InjectionClassifier(..., local_files_only=True)` when set; running deterministic stages and emitting `"injection_classifier_off"` once per run when unset), and install `RedactingFormatter` log redaction on root and `access_layer` loggers.
+- **Planner placeholder validation** ([planner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/planner.py#L303-L320)):
+  - Runs `validate_dag_placeholders` (Dict keys + attachment IDs + `PROJECT_PLACEHOLDER_PREFIXES`) inside `_validate_turn` on `action == "dag"` before `parse_dag`/`check_dag`, failing the turn with `placeholder_malformed` in the existing retry/escalation flow.
+- **HTML visibility filtering** ([visibility/\_\_init\_\_.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/visibility/__init__.py), [webfetch/fetch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/fetch.py)):
+  - Exposed `HtmlText` and `html_visible_text(html)` wrapping `hidden_text_filter.filter_html`.
+  - Updated `webfetch.fetch.make_fetcher()` to route `text/html` and `application/xhtml+xml` through `html_visible_text` (returning `_HtmlVisibleText(str)` with `hidden_count`/`unresolved_count`/`flags` inside existing timeout/size limits) while keeping `webfetch.visible_text` for non-HTML text types.
+
+### UI Strings, Examples, Docs, Surfaced Items, and Tests
+- **[web/src/state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts)**: Updated only `formatRunWarning` (`secret_removed`, `suspicious_text_removed`, `injection_classifier_off`) and `explainRunError` (`secret_in_request`, `injection_blocked`, `placeholder_malformed`).
+- **[examples/app_settings.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.json)** & **[examples/app_settings.local.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.local.json)**: Added `"injection_classifier": null`.
+- Documentation updated: [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md), [bridge_protocol.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/bridge_protocol.md), [screening.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/screening.md), [visibility.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/visibility.md), [front.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/front.md), [app.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/app.md), [webfetch.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/webfetch.md).
+- Surfaced design decisions, import fixes, and team-module quirks in **[docs/surfaced/FIX11.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX11.md)**.
+- Added spy, positive/negative, no-leak, retry/escalation, and HTML/app integration tests in **[test_screening.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_screening.py)**, **[test_websearch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_websearch.py#L1023-L1077)**, and **[test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py#L2395-L2458)**.
+
+---
+
+## 2. Non-Wired Team Reference Files
+
+- **`module_contracts_v2.py` vs. [core/contracts.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/core/contracts.py)**: Compared to `core/contracts.py`, `module_contracts_v2.py` additionally defines span-level `InjectionFinding` records (`char_start`/`char_end` offsets), nonce-bound `ClarificationRequest`/`ClarificationReply` schemas with `slice_planning_context`, PIN-derived encrypted `AuditLogEntry` envelopes (`scrypt` + HMAC + AES-256-GCM), `ErrorReport`/`RecoveryDirective` recovery instructions, `SpendLedger` / `ToolSensitivity` capability tracking, and `compute_args_digest` (`StageError`). None of the wired screening modules import it.
+- **`PrescidioTrial.py`**: Not wired; adding it would introduce spaCy/Presidio NER-based masking and provenance tracking for arbitrary `PERSON` names outside the address book, `EMAIL_ADDRESS`, `PHONE_NUMBER`, `PERCENT`, and Bitcoin/generic `CRYPTO` entities.
+- **`LLMGuardTrial.py`**: Not wired; adding it would introduce `llm_guard`’s `InvisibleText` scanner (and optionally its commented-out `Code` scanner) as an extra library-backed pass on prompts/segments.
+
+---
+
+## 3. Next Verification Command
+
+Install updated lightweight dependencies and run the suite locally:
+
+```powershell
+uv pip install -p .venv -r requirements.txt
+.venv/Scripts/python.exe -m pytest -q
+```

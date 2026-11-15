@@ -1,0 +1,31 @@
+Traceback (most recent call last):
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\dataset\validate_cases.py", line 21, in <module>
+    from access_layer.dag import DictEntry, Node, check_dag, parse_call, parse_dag  # noqa: E402
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\dag\__init__.py", line 2, in <module>
+    from .executor import RunReport, run_dag
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\dag\executor.py", line 28, in <module>
+    from ..policy import (
+    ...<11 lines>...
+    )
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\policy\__init__.py", line 4, in <module>
+    from .caps import CapLedger, spend_of
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\policy\caps.py", line 27, in <module>
+    from ._verify import norm_nonempty_str, norm_symbol, verify_and_extract
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\policy\_verify.py", line 30, in <module>
+    from ..tools.base import PERMIT2
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\tools\__init__.py", line 9, in <module>
+    importlib.import_module(f"{__name__}.{_m.name}")
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Programs\uv\python\cpython-3.13-windows-x86_64-none\Lib\importlib\__init__.py", line 88, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\tools\doc_search.py", line 33, in <module>
+    from .. import screening
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\screening\__init__.py", line 36, in <module>
+    from . import placeholder_validator, prompt_injection, secret_scanner
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\screening\secret_scanner.py", line 122, in <module>
+    WORDLISTS = _load_wordlists()
+  File "D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\screening\secret_scanner.py", line 114, in _load_wordlists
+    raise RuntimeError(f"missing required English BIP-39 wordlist: {f}")
+RuntimeError: missing required English BIP-39 wordlist: D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v2\vendor\access_layer\screening\bip39_english.txt

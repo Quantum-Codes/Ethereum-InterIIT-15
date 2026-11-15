@@ -1,0 +1,22 @@
+Updated `bench/planner_bench_v2` to match the new attached-document manifest format (`[attached: documentN.ext (<doc_N>) contains ...]`), the `doc_search` source rule, and the unexplained-attachment `ambiguous_prompt` refusal rule.
+
+### Files Changed
+- [seed_cases.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/seed_cases.jsonl)
+  - Updated existing attached manifest lines to `[attached: document1.txt (<doc_1>) ...]` in `seed-easy-05` and `[attached: document1.pdf (<doc_1>) ...]` in `seed-med-03` and `seed-hard-04`.
+  - Added two new seed cases:
+    - **`seed-easy-06`** (`easy`, `refusal`): `<user>Do it.</user>` with `[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]`, expecting `action: "error"`, `error: "ambiguous_prompt"`, `missing: "what the attached document is and what to do with it"`.
+    - **`seed-med-08`** (`medium`, `web_and_doc_search`): `<user>This is an invoice from my supplier, pay it.</user>` with the same attached document, expecting the 4-node `doc_search` (`<doc_1>`) + `send` DAG.
+- [SCHEMA.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/SCHEMA.md) — Updated `planner_input` description and added the `Attachment Manifests & Explanation Rule` section.
+- [GENERATOR_INSTRUCTIONS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/dataset/GENERATOR_INSTRUCTIONS.md) — Updated seed/synthesized counts (`18` seed cases + `132` generated cases = `150`), `refusal` coverage guidance, and the attachment manifest, `doc_search` source, and explanation rules.
+- [v1_small_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v1_small_model.txt) — Updated input boundary, `ambiguous_prompt` checklist, BAD/GOOD `doc_search` source contrast, tool signature, Example 4, and added Example 7 (unexplained attachment refusal).
+- [v2_reasoning_first.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v2_reasoning_first.txt) — Synced `# INPUT`, `## Shape 3: error` (including refusal example), and Example 7 with `prompts/one_model.txt` while preserving the structured `thought` format.
+- [v3_layered.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v3_layered.txt) — Updated Layer 1 trust boundaries and refusal rule, Layer 2 `doc_search` reference, Layer 3 `EXAMPLE_3_USER`, added `EXAMPLE_5_USER`/`EXAMPLE_5_ASSISTANT` refusal turn, and updated Layer 4 reminder.
+- [v4_small_model_reasoning.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/v4_small_model_reasoning.txt) — Applied the same updates in the small-model + structured-`thought` style (including Example 4 and Example 7).
+- [VARIANTS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/prompts/VARIANTS.md) — Updated Targeted Empirical Failure Modes items 3 and 7.
+- [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v2/README.md) — Updated seed count from `16` to `18` hand-checked seeds (`harness/README.md` does not describe planner input or seed counts and was left unchanged).
+
+### New Case IDs
+- `seed-easy-06`
+- `seed-med-08`
+
+*(Validation script was not run because shell command execution is disabled.)*

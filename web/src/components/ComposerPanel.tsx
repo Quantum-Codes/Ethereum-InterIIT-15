@@ -235,14 +235,32 @@ export function ComposerPanel({
   const handleRunClick = () => {
     if (composerDisabled) return;
     if (!text.trim()) {
-      onError("Describe what you want to do before running.");
+      onError(
+        docs.length > 0
+          ? "Say what this document is and what you want done with it."
+          : "Describe what you want to do before running."
+      );
       return;
     }
-    if (!parsePasteBlocks(text).ok) {
+    const parsedPaste = parsePasteBlocks(text);
+    if (!parsedPaste.ok) {
       onError(
         "A <paste> mark is broken. Delete the leftover mark or paste again."
       );
       return;
+    }
+    if (docs.length > 0) {
+      let typedOutsidePaste = "";
+      let cursor = 0;
+      for (const blk of parsedPaste.blocks) {
+        typedOutsidePaste += text.slice(cursor, blk.start);
+        cursor = blk.end;
+      }
+      typedOutsidePaste += text.slice(cursor);
+      if (!typedOutsidePaste.trim()) {
+        onError("Say what this document is and what you want done with it.");
+        return;
+      }
     }
     if (text.length > MAX_PROMPT_CHARS) {
       onError(
@@ -296,26 +314,31 @@ export function ComposerPanel({
       </p>
 
       {docs.length > 0 ? (
-        <ul className="chip-list" aria-label="Attached files">
-          {docs.map((d) => (
-            <li key={d.id} className="chip">
-              <div className="chip-content">
-                <span className="chip-tag">{d.label}</span>
-                <span className="chip-preview">
-                  {d.localName} ({formatBytes(d.sizeBytes)})
-                </span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={composerDisabled}
-                onClick={() => onRemoveDoc(d.id)}
-              >
-                Remove {d.label}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="chip-list" aria-label="Attached files">
+            {docs.map((d) => (
+              <li key={d.id} className="chip">
+                <div className="chip-content">
+                  <span className="chip-tag">{d.label}</span>
+                  <span className="chip-preview">
+                    {d.localName} ({formatBytes(d.sizeBytes)})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={composerDisabled}
+                  onClick={() => onRemoveDoc(d.id)}
+                >
+                  Remove {d.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="composer-note">
+            Tell the assistant what each document is, for example: Document 1 is an invoice from my supplier, pay it.
+          </p>
+        </>
       ) : null}
 
       {disabledReason ? (
