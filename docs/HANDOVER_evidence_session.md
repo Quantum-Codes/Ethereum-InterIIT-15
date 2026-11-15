@@ -1,5 +1,13 @@
 # Handover: the evidence and submission session
 
+> **SCOPE CORRECTED BY THE USER (15 Nov, after this file was written). This note wins over anything
+> below.** The second session is an "external chat" that PREPARES material for teammates: self-contained
+> benchmark and test packages they unzip and run themselves, sheets, and documents. It does NOT run
+> experiments, does NOT launch agents to run them, and does NOT send requests to the code session.
+> Anything it would need from the product goes into a plain list, `docs/submission/TODO_FOR_CODE.md`,
+> which the user reads and decides on. The code session does not act on that list unless the user
+> says so.
+
 Written 15 Nov 2026 by the code-and-architecture session. Two sessions now work on this project:
 
 - **Code session** (the one that wrote this): owns the product code and its architecture. Everything

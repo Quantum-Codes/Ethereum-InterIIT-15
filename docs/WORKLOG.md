@@ -635,3 +635,8 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   five categories and no result files; no single per-run record of proposed / authorised / signed /
   what left; no statement of what each task makes public; no explicit explain / prepare / sign
   distinction in the product; nothing on the zk-API hint; resource usage not measured.
+- CORRECTION, same night: the user narrowed the second session. It only prepares packages and
+  documents for teammates to run and read. It runs no experiments and sends nothing to this session;
+  product needs go into docs/submission/TODO_FOR_CODE.md as a plain list for the user. This session
+  does not act on that list unless the user says so. The handover file carries the correction at its
+  top; the other session was told by message (queued, not confirmed read).
