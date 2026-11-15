@@ -7,3 +7,4 @@
 20:37 committed: c8bcc09 Fix the PDF filter quirks, filter web pages, show chained math steps
 20:38 status written: 775 passed in 15.42s
 READ_FIRST parses; broken links: []
+20:38 chain finished

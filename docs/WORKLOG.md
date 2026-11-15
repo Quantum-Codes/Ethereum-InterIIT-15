@@ -598,3 +598,24 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   tagger and before the planner for requests, with a code check that the model only deleted text and
   kept every placeholder, paste mark and attached-document line; for documents only when the cloud
   reader is selected.
+
+### 15 Nov, 20:40: what the night chain really did (CORRECTION)
+- Gemini credits ran out at about 20:33 ("AI credits balance is too low"). Verified by the orchestrator
+  afterwards: **775 passed**, page builds, prompt concatenation intact.
+- DONE: FIX18 (ENS spender; finished by the Flash follow-up agent that had survived the session
+  restart) and FIX19 (the "What left this computer" panel; 767 -> 775 tests).
+- NOT DONE: FIX20 (PDF quirks, HTML filter for web pages, removing pdf_extractor_missing, the "math
+  node" control, verifying question 50's claims). Commit c8bcc09 carries that title but contains NO
+  code: the chain script committed whenever the tests passed, and they passed because the agent never
+  started. The script must check the agent's log for AGY_ERROR before committing. Spec still valid:
+  docs/specs/FIX20_team_answers_15nov_night.md.
+- NOT DONE: the READ_FIRST update (docs/specs/READFIRST_update11.md). The orchestrator added one
+  card by hand ("State at 15 Nov, 20:40") with the true state and the benchmark review's findings.
+- PARTLY DONE: BENCH3 (bench/remover_bench_v1): harness modules, grammar, six prompts, 24 validated
+  seed cases, legacy set. Missing: README, ORCHESTRATOR_PROMPT, MODELS.md, GENERATOR_INSTRUCTIONS,
+  harness/selftest.py. A zip was written to ../remover_bench_v1.zip from the incomplete folder: do not
+  hand it over.
+- Chains left over from the session that ended had kept running and overlapped with the new one
+  (duplicate "Allow a user-supplied ENS name" commits, FIX19.log overwritten by a failed second
+  start). No orphan process remains. Before launching a detached chain, check for and stop old ones.
+- FIX19.log and FIX20.log now hold only the credit error; the real FIX19 report was overwritten.

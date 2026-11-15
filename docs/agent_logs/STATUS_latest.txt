@@ -1,43 +1,7 @@
-Test suite, final run: 775 passed in 15.42s
-Page build, last line: [32m✓ built in 2.81s[39m
+Test suite, final run: 775 passed in 17.88s
+Page build, last line: [32m✓ built in 3.96s[39m
 one_model.txt concatenation: ok
---- chain progress
-20:07 chain started
-20:12 FIX18 state at restart: 767 passed in 17.33s
-20:12 committed: 76fbc60 Allow a user-supplied ENS name as the spender of a permit or approval
-20:32 FIX19: 775 passed in 14.14s; build exit 0
-20:32 committed: 0bebbdc Add a panel showing what left this computer in each run
-20:37 FIX20: 775 passed in 15.88s; build exit 0
-20:37 committed: c8bcc09 Fix the PDF filter quirks, filter web pages, show chained math steps
---- FIX18 agent report (tail)
-ed and Rewritten
-- **Rewritten**:
-  - `tests/test_dag.py:test_wp7_static_rule7_spender_trusted_origins`: Rewrote the old check that asserted `("arg_type", "n2")` when `ens_resolve` fed `approve`, `permit`, or `sign_permit2_permit` to assert that `check_dag` now statically accepts `output:ens_resolve` for all three tools.
-  - `tests/test_allowance_tools.py:test_accepted_kinds_table`: Updated expected accepted kinds for `approve.spender`, `permit.spender`, and `sign_permit2_permit.spender` to include `"output:ens_resolve"`.
-  - `tests/test_front.py:test_one_model_prompt_examples_parse_and_check_dag`: Updated example range assertion to `range(1, 13)` to account for Example 12.
-- **Added**:
-  - `tests/test_policy.py:test_fix18_ens_spender_policy_verification_and_summaries`: Asserts that `approve`, `permit`, and `sign_permit2_permit` accept user-typed, pasted, and address-book ENS spenders in `spend_of` and `summarize`; asserts rejection of document, web, mixed, and pure ENS origins with `untrusted_spender`; asserts that auto-approval is strictly rejected under limits; and verifies the exact summary line structure `Spender: <addr> (resolved from the ENS name <name>) [CALCULATED]` and `Spender is not in the known-contract list`.
-  - `tests/test_dag.py:test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries`: Runs `run_dag` with a DAG where `ens_resolve` feeds `approve`, asserting end-to-end execution, approval callback invocation, non-auto-approval, and rejection when the ENS name originates from a document.
-
----
-
-### Surfaced Entries (4 total)
-See [FIX18.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX18.md):
-1. **Host environment process spawn failure (0xC0000142 STATUS_DLL_INIT_FAILED)**
-2. **ENS Name formatting in summary when `meta["ens"]` is missing**
-3. **Auto-approval eligibility for approvals with limits**
-4. **Example count in `test_front.py:test_one_model_prompt_examples_parse_and_check_dag`**
-
----
-
-### Anything Not Done / Next Steps
-All requirements of the specification have been implemented. The orchestrator may execute the final test command in its environment:
-```powershell
-.venv/Scripts/python.exe -m pytest -q --tb=short
-```
+Before FIX19 the status was: Test suite, final run: 767 passed in 17.22s
 --- FIX19 agent report (tail)
 error: Your AI credits balance is too low to continue.
 AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED","error_code":429,"code_kind":"http","retryable":true,"error_id":"47e7decc-2864-4bfd-a0b4-943d25940226-1-2008"}
---- FIX20 agent report (tail)
-error: Your AI credits balance is too low to continue.
-AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED","error_code":429,"code_kind":"http","retryable":true,"error_id":"2893228a-93cd-4c8f-bac3-82a69c9f6c66-173-2008"}
