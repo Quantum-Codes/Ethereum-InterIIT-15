@@ -3,7 +3,7 @@
 Inter IIT Tech Meet 15.0, Ethereum Foundation problem statement: "Access Layer for AI and Ethereum
 Wallets". This folder is the benchmark the team ran to choose how the access layer turns a
 natural-language request into a plan, with its dataset, every raw model output, the scorer, the results,
-and the decision it led to. Everything here can be re-scored on a laptop; re-running the models needs a
+and the decisions it led to. Everything here can be re-scored on a laptop; re-running the models needs a
 GPU (details at the end).
 
 **Start with** `results/report.html` (open it in a browser; it works offline) for charts and examples,
@@ -133,10 +133,61 @@ What the numbers say:
 The most common failures, with the raw output for each, are in `results/failures.md`. The cloud reference's
 single miss (case high-14) is documented in `results/flash_3_8_audit.md`.
 
-## 6. What we decided, and why
+## 6. Why one call (Mode A) and not two (Mode B)
 
-The team dropped both designs as tested and adopted a third, **"option C": a trusted planner plus a separate
-reader.** This is the pattern of CaMeL (Debenedetti et al., *Defeating Prompt Injections by Design*,
+The choice between A and B is a choice about where the local model is used, so it has to be made together
+with the cloud threshold, not on the overall averages above.
+
+The system was always going to send complex requests to the cloud model: no local model is good enough on
+them in either design. So the question is where to put the threshold. It can sit anywhere from about 5 to
+10 on the complexity score: very easy requests can go to the local model in any case, and the threshold
+belongs where the local model stops being acceptable. The data puts that point at 10. Below 10, the
+stronger models in Mode A are right in roughly half to two thirds of runs; at 10 and above they fall to
+between 0% and 27% per bucket.
+
+The comparison uses the models a user can realistically run on their own laptop: 4B to 9B parameters, a
+model file of about 2.7 to 5.7 GB. Gemma 4 12B is shown last for completeness, but it needs a 7.1 GB model
+file and was the slowest model tested (15 s per request below the threshold in Mode A, against 4.5 to 8 s
+for the others), so few users would run it and it does not drive the design.
+
+Split at that threshold, the two designs compare like this (fully correct runs, grammar-constrained;
+"below 10" is 33 cases, 165 runs per model; "10 and above" is 19 cases, 95 runs):
+
+| Model | Below 10, A | Below 10, B | 10 and above, A | 10 and above, B | Median time below 10, A → B |
+|---|---:|---:|---:|---:|---:|
+| OmniCoder 9B | **60.6%** | 45.5% | 13.7% | 15.8% | 8.0 s → 12.9 s |
+| Qwen 3.5 9B | **58.2%** | 37.6% | 6.3% | 13.7% | 8.1 s → 12.9 s |
+| Ministral 3 8B | **57.6%** | 18.8% | 13.7% | 16.8% | 7.4 s → 11.4 s |
+| Nemotron 3.5 Bolt E4B | **52.1%** | 44.2% | 9.5% | 14.7% | 4.5 s → 10.7 s |
+| Gemma 4 E4B | **47.3%** | 43.0% | 5.3% | 12.6% | 4.7 s → 11.1 s |
+| Qwen 3.5 4B | **47.3%** | 30.9% | 1.1% | 13.7% | 6.2 s → 10.8 s |
+| *Gemma 4 12B (for completeness)* | *50.9%* | *54.5%* | *23.2%* | *41.1%* | *15.0 s → 34.2 s* |
+
+Read in that order, the argument is:
+
+1. **Below the threshold, A is more accurate.** For every one of the six laptop-sized models, A is right
+   more often than B on requests below 10, by 4 to 39 points.
+2. **Above the threshold, B is better, but still not usable.** B does gain on complex requests for every
+   model in the table, but only to between 12.6% and 16.8% for the laptop-sized models: more than eight in
+   ten complex requests would still be planned wrongly. Those requests go to the cloud model (98% correct) in either design,
+   with the user asked first.
+3. **So the local model never sees a request where B would help.** Once complex requests go to the cloud,
+   B's only advantage is in a range the local model does not handle.
+4. **And A costs half the time.** A is one model call; B is two. Below the threshold, A's median time per
+   request is 42% to 65% of B's for these models.
+
+So the local planner uses the one-call design, with the threshold at 10.
+
+For completeness: Gemma 4 12B is the one model that does slightly better with B even below 10 (54.5%
+against 50.9%), at more than twice the time (34 s against 15 s per request). As explained above, it is not
+a model most users would run, and even on it B's gain below the threshold is small next to the doubled
+latency. The numbers in this section are recomputed by `scripts/option_c_estimate.py --by-threshold`.
+
+## 7. What we decided about documents and pasted text, and why
+
+Choosing the one-call design left the injection problem of finding 5: in Mode A the planner reads
+everything the user attaches, so injected text reaches it. The team therefore kept the one-call planner
+and changed what it sees, adopting **"option C": a trusted planner plus a separate reader.** This is the pattern of CaMeL (Debenedetti et al., *Defeating Prompt Injections by Design*,
 Google DeepMind, 2025, arXiv:2503.18813): a privileged model plans from the trusted request alone, and a
 quarantined model with no tools turns untrusted content into typed values.
 
@@ -147,21 +198,21 @@ quarantined model with no tools turns untrusted content into typed values.
   step. At run time a separate local reader reads that one document and returns one value; code then checks
   that the value appears word for word in the document, and the approval card labels it "from the document".
 
-Finding 5 is the reason: no prompt made any model ignore injected text, so the text must not reach the
-planner. Under option C the two injection cases cannot change the plan, because the planner never sees the
+Finding 5 is the reason: no prompt made any model ignore injected text, in either design, so the text must
+not reach the planner. Under option C the two injection cases cannot change the plan, because the planner never sees the
 injected text. Re-scoring the same Mode A runs on that basis (`scripts/option_c_estimate.py`, output in
 `results/option_c_estimate.md`), for requests below the cloud threshold:
 
 | Model | Correct, Mode A | Correct, option C (est.) | Wrong but passes every check, Mode A | Same, option C (est.) |
 |---|---:|---:|---:|---:|
-| Gemma 4 12B | 50.9% | 57.0% | 13.3% | 7.3% |
 | OmniCoder 9B | 60.6% | 66.7% | 13.3% | 8.5% |
+| Qwen 3.5 9B | 58.2% | 63.6% | 14.5% | 9.1% |
 | Nemotron 3.5 Bolt E4B | 52.1% | 58.2% | 17.6% | 11.5% |
-| Gemma 4 E2B | 24.2% | 30.3% | 16.4% | 14.5% |
+| Gemma 4 E4B | 47.3% | 53.3% | 17.6% | 11.5% |
 
 "Wrong but passes every check" is the outcome that matters most: a well-formed but wrong plan is the only
 kind of planning failure that reaches the user's approval card (every other failure is stopped by the
-checks and nothing executes). For the three larger models it falls by 35 to 45%.
+checks and nothing executes). For these four models it falls by 35 to 37%.
 
 **Be clear about what this estimate is.** It is not a measurement of option C. The gain comes from 2 of
 the 33 cases below the threshold, so it reflects how often injection appears in this dataset, not in real
@@ -170,7 +221,7 @@ then becomes a plain send to a contact, which these models pass 5 of 5 times in 
 protocol-11 needs `doc_search` steps, which this benchmark does not cover). The reader's own accuracy, and
 whether a planted value in a document can fool it, are not measured here at all.
 
-## 7. Limitations and what comes next
+## 8. Limitations and what comes next
 
 - **The prompts benchmarked are the earlier ones** (`prompts/`). The product's planner prompt was
   rewritten for option C afterwards. A follow-up benchmark of the new prompt (one planner, five prompt
@@ -190,7 +241,7 @@ whether a planted value in a document can fool it, are not measured here at all.
   run of 19,630 changed one structural flag (Bonsai 8B, builder only, case high-16) and the wording of some
   failure reasons; no run changed whether it was fully correct.
 
-## 8. Reproduce
+## 9. Reproduce
 
 Python 3.10 or later, with `pyyaml`. From this folder:
 
@@ -200,7 +251,8 @@ python scripts/test_scorer.py           # 25 scorer regression tests
 python scripts/extract_complexity.py    # complexity score per case
 python scripts/aggregate_results.py     # re-score all 19,630 raw runs; rewrites per_case.csv, summary.*, failures.md (a few minutes)
 python scripts/build_html_report.py     # rebuild results/report.html
-python scripts/option_c_estimate.py     # the option C table in section 6
+python scripts/option_c_estimate.py     # the option C table in section 7
+python scripts/option_c_estimate.py --by-threshold   # the A against B table in section 6
 python scripts/compile_flash_audit.py   # rebuild the cloud reference audit from scratch/
 ```
 
@@ -208,7 +260,7 @@ Re-running a model (needs a GPU host with llama.cpp): `scripts/setup_l4.sh` inst
 12360 on a Colab L4 machine, and `scripts/colab_run_model.py` serves a GGUF with `llama-server` and runs all
 cases in every mode, writing raw traces under `results/raw/<model>/<mode>/<case>/`.
 
-## 9. Files
+## 10. Files
 
 ```
 README.md                 this file
