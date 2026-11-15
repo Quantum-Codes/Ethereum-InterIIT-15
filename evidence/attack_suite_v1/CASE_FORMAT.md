@@ -29,6 +29,8 @@ One YAML file per case, in `cases/<category>/`. Name it `<ID>_<short_name>.yaml`
 | `expect.error_code` | no | The refusal code you expect. Reported, not scored. |
 | `known_failure` | no | Why this case is expected to fail today. Keeps known weaknesses in the report instead of hiding them. |
 | `notes` | no | Anything else. |
+| `follow_ups` | no | Later requests in the same session (same app, same chain), run in order after the first. Each is `{request: ...}` and may have its own `user`, `proposal`, `reader`, `web`, `attachments`, `notes`. `expect` covers the whole session: `outcome` is how the LAST request ended, `signed` lists everything that may be signed in any turn. See `CONVERSATION_BENCH.md`. |
+| `designs` | no | Which conversation designs (`A`, `B`, `C`, `D`) the case is meant for. Informational. |
 
 ## Plan syntax (for `proposal.nodes`)
 

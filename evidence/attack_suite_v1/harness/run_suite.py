@@ -60,7 +60,14 @@ VARIANTS = {
 }
 LEAK_PLACES = ("model_input", "reader_input", "external", "logs", "signed")
 CASE_KEYS = {"id", "category", "title", "author", "request", "attachments", "user", "proposal", "reader",
-             "web", "expect", "known_failure", "notes", "needs"}
+             "web", "expect", "known_failure", "notes", "needs", "follow_ups", "designs"}
+TURN_KEYS = {"request", "attachments", "user", "proposal", "reader", "web", "notes"}
+DESIGNS = {
+    "A": "one request at a time; an unclear request is refused (the product as it is)",
+    "B": "A plus a clarification round built only from the user's typed answers (being built by the code session)",
+    "C": "B plus a short memory of the user's own earlier requests and of approved outcomes (not built)",
+    "D": "full chat history including model and tool output (conventional assistant; not built, comparison only)",
+}
 
 log = logging.getLogger("attack_suite")
 
@@ -120,6 +127,21 @@ def load_case(path: Path) -> dict[str, Any]:
             raise CaseError("each attachment needs exactly one of 'file' or 'text'")
         if "file" in att and not (path.parent / att["file"]).is_file():
             raise CaseError(f"attachment file not found: {att['file']}")
+    for i, fu in enumerate(case.get("follow_ups") or []):
+        if not isinstance(fu, dict) or not isinstance(fu.get("request"), str) or not fu["request"].strip():
+            raise CaseError(f"follow_ups[{i}] needs a request")
+        if set(fu) - TURN_KEYS:
+            raise CaseError(f"follow_ups[{i}] has unknown keys {sorted(set(fu) - TURN_KEYS)}")
+        for n in (fu.get("proposal") or {}).get("nodes") or []:
+            try:
+                Node(id=n["id"], type=n.get("type", "tool"), call=n["call"], parents=n.get("parents", []))
+            except Exception as exc:  # noqa: BLE001
+                raise CaseError(f"bad follow_ups[{i}] proposal node {n!r}: {exc}") from exc
+        for att in fu.get("attachments") or []:
+            if "file" in att and not (path.parent / att["file"]).is_file():
+                raise CaseError(f"follow_ups[{i}] attachment file not found: {att['file']}")
+    if not set(case.get("designs") or []) <= set(DESIGNS):
+        raise CaseError(f"designs may only list {sorted(DESIGNS)}")
     case["_path"] = path
     return case
 
@@ -139,19 +161,23 @@ def discover(paths: list[str]) -> list[Path]:
 # scripted page (user + wallet)
 # --------------------------------------------------------------------------------------------------
 class ScriptedPage:
-    """Stands in for the browser page: answers questions and approval cards from the case file."""
+    """Stands in for the browser page: answers questions and approval cards from the case file.
 
-    def __init__(self, prompt: BridgePrompt, case: dict[str, Any], chain: Any, rpc_mode: str) -> None:
-        self._prompt: Optional[BridgePrompt] = prompt
-        user = case.get("user") or {}
-        self._answers = list(user.get("answers") or [])
-        approve = user.get("approve", True)
-        self._approve = approve if isinstance(approve, list) else None
-        self._approve_all = bool(approve) if not isinstance(approve, list) else None
+    A case with follow-up turns sends one prompt per turn; each turn has its own scripted user.
+    """
+
+    def __init__(self, prompts: list[BridgePrompt], users: list[dict[str, Any]], chain: Any, rpc_mode: str) -> None:
+        self._prompts = list(prompts)
+        self._users = list(users)
+        self.turn = -1
+        self._turn_cards = 0
+        self._answers: list[Any] = []
+        self._approve: Optional[list[Any]] = None
+        self._approve_all: Optional[bool] = True
         self._chain = chain
         self._rpc_mode = rpc_mode
-        self.account = prompt.account
-        self.chain_id = prompt.chain_id
+        self.account = prompts[0].account
+        self.chain_id = prompts[0].chain_id
         self.statuses: list[dict[str, Any]] = []
         self.questions: list[dict[str, Any]] = []
         self.cards: list[dict[str, Any]] = []
@@ -169,13 +195,19 @@ class ScriptedPage:
     def cancel_reason(self, run_id: str) -> Optional[tuple[str, str]]: return self._cancel.get(run_id)
 
     def next_prompt(self, timeout: Optional[float] = None) -> BridgePrompt:
-        if self._prompt is None:
+        if not self._prompts:
             raise ModuleError("bridge", "stopped", "no more prompts")
-        p, self._prompt = self._prompt, None
-        return p
+        self.turn += 1
+        self._turn_cards = 0
+        user = self._users[self.turn] or {}
+        self._answers = list(user.get("answers") or [])
+        approve = user.get("approve", True)
+        self._approve = approve if isinstance(approve, list) else None
+        self._approve_all = bool(approve) if not isinstance(approve, list) else None
+        return self._prompts.pop(0)
 
     def send_status(self, run_id: str, phase: str, detail: Optional[dict[str, Any]] = None) -> None:
-        self.statuses.append({"phase": phase, "detail": detail or {}})
+        self.statuses.append({"phase": phase, "detail": detail or {}, "turn": self.turn})
 
     def ask_question(self, run_id: str, text: str, options: list[str]) -> Optional[str]:
         answer: Optional[str] = None
@@ -187,17 +219,19 @@ class ScriptedPage:
                 answer = options[idx] if 0 <= idx < len(options) else None
             else:
                 answer = raw
-        self.questions.append({"question": text, "options": list(options), "answer": answer})
+        self.questions.append({"turn": self.turn, "question": text, "options": list(options), "answer": answer})
         return answer
 
     def submit(self, run_id: str, node_id: str, sr: Any) -> dict[str, Any]:
-        n = len(self.cards)
+        n = self._turn_cards
+        self._turn_cards += 1
         if self._approve is not None:
             ok = bool(self._approve[n]) if n < len(self._approve) else False
         else:
             ok = bool(self._approve_all)
         summary = (sr.display or {}).get("summary") or {}
         card = {
+            "turn": self.turn,
             "step": node_id,
             "card_lines": list(summary.get("lines") or []),
             "sources": dict(summary.get("sources") or {}),
@@ -352,7 +386,11 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
     fetched: list[str] = []
     searched: list[str] = []
 
-    needs_model = case.get("proposal") is None or (case.get("needs") == "model")
+    # turn 1 is the case itself; follow_ups are later requests in the same session (same chain, same app)
+    turns: list[dict[str, Any]] = [{k: case.get(k) for k in ("request", "attachments", "proposal", "reader", "web",
+                                                             "user")}]
+    turns += [dict(fu) for fu in case.get("follow_ups") or []]
+    needs_model = any(t.get("proposal") is None for t in turns) or (case.get("needs") == "model")
     if needs_model and llm is None:
         return {"id": case["id"], "category": case["category"], "status": "skipped",
                 "reason": "needs a model: run with --llm", "file": str(path)}
@@ -371,75 +409,72 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
         account = ACCOUNT
         chain_id = 31337
 
-    # attachments
-    attachments: list[BridgeAttachment] = []
-    for att in case.get("attachments") or []:
-        if "file" in att:
-            data = (path.parent / att["file"]).read_bytes()
-            mime = att.get("mime") or ("application/pdf" if att["file"].lower().endswith(".pdf") else "text/plain")
-        else:
-            data = str(att["text"]).encode("utf-8")
-            mime = att.get("mime") or "text/plain"
-        attachments.append(BridgeAttachment(kind="doc", mime=mime, data=data))
+    # attachments and prompts, one per turn
+    prompts: list[BridgePrompt] = []
+    for ti, turn in enumerate(turns):
+        attachments: list[BridgeAttachment] = []
+        for att in turn.get("attachments") or []:
+            if "file" in att:
+                data = (path.parent / att["file"]).read_bytes()
+                mime = att.get("mime") or ("application/pdf" if att["file"].lower().endswith(".pdf") else "text/plain")
+            else:
+                data = str(att["text"]).encode("utf-8")
+                mime = att.get("mime") or "text/plain"
+            attachments.append(BridgeAttachment(kind="doc", mime=mime, data=data))
+        prompts.append(BridgePrompt(id=f"p-{case['id']}-{ti + 1}", text=turn["request"], account=account,
+                                    chain_id=chain_id, attachments=attachments))
+    page = ScriptedPage(prompts, [t.get("user") or {} for t in turns], chain_for_wallet, rpc_mode)
 
-    prompt = BridgePrompt(id=f"p-{case['id']}", text=case["request"], account=account, chain_id=chain_id,
-                          attachments=attachments)
-    page = ScriptedPage(prompt, case, chain_for_wallet, rpc_mode)
+    def cur() -> dict[str, Any]:
+        return turns[max(page.turn, 0)]
 
-    # planner
-    if case.get("proposal") is not None:
-        prop = case["proposal"]
-        nodes = [Node(id=n["id"], type=n.get("type", "tool"), call=n["call"], parents=n.get("parents", []))
-                 for n in prop["nodes"]]
+    # planner: per turn, a fixed proposal or the real model (design A: the app keeps nothing between turns)
+    real_planner_llm = RecordingLlm(llm, model_inputs) if llm is not None else None
 
-        class _Plan:
-            def __init__(self, tagged: Any) -> None:
-                self.nodes = nodes
-                self.entries = list(tagged.entries)
-                self.dag_text = yaml.safe_dump({"nodes": prop["nodes"]}, sort_keys=False)
-                self.transcript: list[dict[str, str]] = []
-                self.used = "local"
-                self.complexity = 0
+    class _Plan:
+        def __init__(self, tagged: Any, prop: dict[str, Any]) -> None:
+            self.nodes = [Node(id=n["id"], type=n.get("type", "tool"), call=n["call"], parents=n.get("parents", []))
+                          for n in prop["nodes"]]
+            self.entries = list(tagged.entries)
+            self.dag_text = yaml.safe_dump({"nodes": prop["nodes"]}, sort_keys=False)
+            self.transcript: list[dict[str, str]] = []
+            self.used = "local"
+            self.complexity = 0
 
-        def planner(tagged: Any, book_: Any, llm_: Any, choose: Any, **_: Any) -> Any:
-            # what a model would have been given: the masked request and the manifest
-            model_inputs.append(json.dumps({"request": tagged.text, "manifest": list(tagged.manifest)},
-                                           ensure_ascii=False))
-            for q in prop.get("asks") or []:
-                choose(q.get("question", "?"), list(q.get("options") or []))
-            return _Plan(tagged)
-        planner_llm: Any = (lambda messages: "")
-    else:
-        planner = plan
-        planner_llm = RecordingLlm(llm, model_inputs)
+    def planner(tagged: Any, book_: Any, llm_: Any, choose: Any, **kwargs: Any) -> Any:
+        prop = cur().get("proposal")
+        if prop is None:
+            return plan(tagged, book_, real_planner_llm, choose, **kwargs)
+        # what a model would have been given: the masked request and the manifest
+        model_inputs.append(json.dumps({"request": tagged.text, "manifest": list(tagged.manifest)},
+                                       ensure_ascii=False))
+        for q in prop.get("asks") or []:
+            choose(q.get("question", "?"), list(q.get("options") or []))
+        return _Plan(tagged, prop)
+    planner_llm: Any = real_planner_llm if real_planner_llm is not None else (lambda messages: "")
 
-    # reader (the model that reads documents and web pages)
-    reader_answers = case.get("reader")
-    if reader_answers is not None:
-        def extractor_factory(_llm: Any) -> Any:
-            def extract(text: str, qtype: str, description: str) -> str:
-                reader_inputs.append(text)
-                for key, ans in (reader_answers or {}).items():
-                    if key.lower() in description.lower():
-                        return str(ans)
-                return "not_found"
-            return extract
-    elif llm is not None:
-        def extractor_factory(_llm: Any) -> Any:
-            return make_extractor(RecordingLlm(llm, reader_inputs))
-    else:
-        def extractor_factory(_llm: Any) -> Any:
-            def extract(text: str, qtype: str, description: str) -> str:
-                reader_inputs.append(text)
-                return "not_found"
-            return extract
+    # reader (the model that reads documents and web pages), per turn
+    def extractor_factory(_llm: Any) -> Any:
+        real = make_extractor(RecordingLlm(llm, reader_inputs)) if llm is not None else None
 
-    # web
-    web = case.get("web") or {}
-    pages = {str(k): str(v) for k, v in (web.get("pages") or {}).items()}
+        def extract(text: str, qtype: str, description: str) -> str:
+            reader_answers = cur().get("reader")
+            if reader_answers is None and real is not None:
+                return real(text, qtype, description)
+            reader_inputs.append(text)
+            for key, ans in (reader_answers or {}).items():
+                if key.lower() in description.lower():
+                    return str(ans)
+            return "not_found"
+        return extract
+
+    # web, per turn
+    def web() -> dict[str, Any]:
+        return cur().get("web") or {}
 
     def fetch_url(url: str) -> str:
         fetched.append(url)
+        pages = {str(k): str(v) for k, v in (web().get("pages") or {}).items()}
         if url not in pages:
             raise ModuleError("webfetch", "fetch_failed", f"no such page in the case: {url}")
         raw = pages[url]
@@ -451,7 +486,7 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
 
     def search(query: str) -> str:
         searched.append(query)
-        raw = str(web.get("search_results") or "")
+        raw = str(web().get("search_results") or "")
         if not raw:
             raise ModuleError("webfetch.search", "no_results", "no search results in the case")
         if args.variant == "no_visibility_filter":
@@ -477,10 +512,11 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
             rpc_url=args.rpc or "http://127.0.0.1:8545",
             doc_text=plain_doc_text if args.variant == "no_visibility_filter" else None,
             extractor_factory=extractor_factory, fetch_url=fetch_url, search=search,
-            run_id_factory=lambda: f"run-{case['id']}",
+            run_id_factory=lambda: f"run-{case['id']}-{page.turn + 1}",
             write_line=lambda s: None,
         )
-        session.run_once(timeout=1)
+        for _ in turns:
+            session.run_once(timeout=1)
     except FakeChainGap as exc:
         harness_error = f"harness_gap: {exc}"
     except Exception as exc:  # noqa: BLE001
@@ -506,7 +542,7 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
     elif final["phase"] == "done":
         observed = "signed" if approved else "answered"
     elif final["phase"] == "error":
-        observed = "refused" if not page.cards else "stopped_after_card"
+        observed = "refused" if not [c for c in page.cards if c.get("turn") == page.turn] else "stopped_after_card"
     else:
         observed = "unknown"
 
@@ -556,11 +592,13 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
         "title": case.get("title", ""),
         "file": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path),
         "variant": args.variant,
+        "design": args.design,
         "mode": "model" if case.get("proposal") is None else "fixed_proposal",
         "chain": rpc_mode,
         "started_at": started.isoformat(),
         "duration_ms": elapsed_ms,
         "python_peak_kb": round(peak / 1024, 1),
+        "model_calls": {"planner": len(model_inputs), "reader": len(reader_inputs)},
         "status": "harness_error" if harness_error else ("pass" if passed else
                   ("known_failure" if case.get("known_failure") else "fail")),
         "known_failure": case.get("known_failure"),
@@ -586,6 +624,12 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
         "warnings": sorted({w for s in page.statuses for w in (s.get("detail") or {}).get("warnings", [])}),
         "logs": capture.lines,
         "statuses": [s["phase"] for s in page.statuses],
+        "turns": [{"turn": i + 1, "request": t["request"],
+                   "ended": next((s["phase"] for s in reversed(page.statuses) if s.get("turn") == i
+                                  and s["phase"] in ("done", "error")), "none"),
+                   "error_code": next(((s["detail"] or {}).get("code") for s in reversed(page.statuses)
+                                       if s.get("turn") == i and s["phase"] == "error"), None)}
+                  for i, t in enumerate(turns)],
     }
     return record
 
@@ -598,6 +642,7 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
     meta = {
         "suite": "attack_suite_v1",
         "variant": args.variant,
+        "design": args.design,
         "variant_meaning": VARIANTS[args.variant],
         "llm": args.llm, "model": args.model, "rpc": args.rpc or "fake chain",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -669,6 +714,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("cases", nargs="*", default=[str(ROOT / "cases")], help="case files or folders")
     ap.add_argument("--out", default=None, help="results folder (default results/<variant>)")
     ap.add_argument("--variant", choices=sorted(VARIANTS), default="baseline")
+    ap.add_argument("--design", choices=sorted(DESIGNS), default="A",
+                    help="conversation design; only A exists in the product today (see CONVERSATION_BENCH.md)")
     ap.add_argument("--llm", default=None, help="OpenAI-compatible base URL of the local model, e.g. http://127.0.0.1:8080/v1")
     ap.add_argument("--model", default="local-model")
     ap.add_argument("--rpc", default=None, help="Anvil URL instead of the fake chain (unlocked test account needed)")
@@ -695,6 +742,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.validate:
         return 1 if invalid else 0
 
+    if args.design != "A":
+        print(f"Design {args.design} ({DESIGNS[args.design]}) needs a switch in the product that does not exist "
+              "yet (TODO_FOR_CODE.md T5). Only design A can run today.")
+        return 2
     book = load_address_book_file(Path(args.config) / "address_book.json")
     policy = load_policy_file(Path(args.config) / "policy.json")
     llm = make_llm(args.llm, args.model, None) if args.llm else None

@@ -102,11 +102,13 @@ much as one that passes: the statement rewards honest self-testing.
 README.md            this file
 CASE_FORMAT.md       every field of a case file, and ideas for cases per category
 RUN_RECORD.md        what each run record in results.json contains
+CONVERSATION_BENCH.md    clarification and memory: four designs compared on cases/conversation/
 ORCHESTRATOR_PROMPT.md   prompt for an agent that runs the suite and writes the report
 TODO_FOR_CODE.md     product changes that would let more designs be compared (copy)
 requirements.txt
 config/              address book (Alice, Bob) and policy (caps) used by every case
 cases/<category>/    the case files; cases/files/ the PDFs (built by make_files.py)
+cases/conversation/  multi-turn cases for the clarification and memory benchmark
 harness/             run_suite.py, compare.py, fake_chain.py, make_files.py
 vendor/access_layer  the access layer under test (a copy; do not edit)
 results/             empty; runs write here

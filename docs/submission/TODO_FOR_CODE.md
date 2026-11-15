@@ -64,3 +64,21 @@ cancel_reason, send_status, ask_question, submit, set_cloud_reader_available`); 
 `SignRequest`, and `sign_request.display["summary"]` (`lines`, `sources`); `front.tag_request`, `plan`,
 `make_llm`, `make_extractor`; `core.FakeRpc`. If any changes, the package's vendored copy keeps working,
 but a rebuilt package would need the runner adjusted.
+
+### T5. Conversation designs as a switch (for the clarification-and-memory benchmark)
+
+Added 16 Nov. The benchmark in `evidence/attack_suite_v1/CONVERSATION_BENCH.md` compares four designs on
+the same cases. The suite can run design A today (each turn is a separate request, which is how the product
+works). The others need the product to offer them:
+
+| Design | What it is | State |
+|---|---|---|
+| A | one request at a time; an unclear request is refused with a message naming what is missing | the product before the clarification round |
+| B | A plus a clarification round: the planner's "missing" becomes a question with a text box; the typed answer is screened and masked like a request; the app plans again from the original request plus the question and answer; nothing a model wrote and nothing from a document or page is carried; at most two rounds | being built by the code session |
+| C | B plus a short memory of the user's own earlier requests (already masked) and of outcomes the user approved, recorded by code as plain facts (recipient, token, amount), so "send the developer 5 more" can resolve | not built; the user decides after the next hand test |
+| D | full chat history including model and tool output | not built and not planned; exists only as the comparison the literature warns about |
+
+What the suite needs from the product to run B, C and D: a setting `conversation_design: "A" | "B" | "C" | "D"`
+(D may be evaluation-only and refused by the real app), and for B the clarification question reaching the
+page through `ask_question` (or a documented equivalent) so the scripted user can answer it. When B lands,
+the runner needs only `--design B` wired to that setting; the case files do not change.
