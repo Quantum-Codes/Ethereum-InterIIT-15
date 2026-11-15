@@ -12,4 +12,4 @@ computing gzip size...
 [2mdist/[22m[36massets/ccip-C4jkjjpt.js       [39m[1m[2m  7.63 kB[22m[1m[22m[2m │ gzip:   3.06 kB[22m
 [2mdist/[22m[36massets/secp256k1-Evh4XLg5.js  [39m[1m[2m 27.82 kB[22m[1m[22m[2m │ gzip:  10.82 kB[22m
 [2mdist/[22m[36massets/index-Duj1I4rB.js      [39m[1m[2m399.24 kB[22m[1m[22m[2m │ gzip: 123.07 kB[22m
-[32m✓ built in 3.02s[39m
+[32m✓ built in 3.55s[39m
