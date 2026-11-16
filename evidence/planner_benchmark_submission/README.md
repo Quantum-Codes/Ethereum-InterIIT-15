@@ -193,14 +193,21 @@ quarantined model with no tools turns untrusted content into typed values.
 
 - The planner sees only the user's own typed text plus one line per attachment, built by code, that gives
   counts only (for example "`<doc_1>` contains 2 crypto_address, 1 amount, 1 currency"). It never sees the
-  text of a pasted note, a document or a web page.
+  text of a document or a web page.
+- **Pasted text is different.** When this decision was taken the plan was to treat a pasted note like a
+  document. On 14 Nov the team ruled the other way: text the user pastes counts as the user's own request
+  text, so the planner does see it (masked, inside paste marks). Option C therefore protects attached files
+  and web pages, not pastes; for a pasted instruction the approval card, which labels each value "pasted by
+  you", is the defence.
 - Where the plan needs a value from a document, it adds a `doc_search(<doc_1>, 'address', "payee address")`
   step. At run time a separate local reader reads that one document and returns one value; code then checks
   that the value appears word for word in the document, and the approval card labels it "from the document".
 
 Finding 5 is the reason: no prompt made any model ignore injected text, in either design, so the text must
-not reach the planner. Under option C the two injection cases cannot change the plan, because the planner never sees the
-injected text. Re-scoring the same Mode A runs on that basis (`scripts/option_c_estimate.py`, output in
+not reach the planner. The estimate below was made when pasted notes were also to be kept from the planner,
+so it treats both injection cases as unable to change the plan. Under the product as built only protocol-11
+(the document) is inside option C's boundary; protocol-12 (the pasted note) still reaches the planner, so
+roughly half of the estimated gain (about 3 points of the 5 to 6 shown) applies to the product today. Re-scoring the same Mode A runs on that basis (`scripts/option_c_estimate.py`, output in
 `results/option_c_estimate.md`), for requests below the cloud threshold:
 
 | Model | Correct, Mode A | Correct, option C (est.) | Wrong but passes every check, Mode A | Same, option C (est.) |
