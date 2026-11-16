@@ -150,3 +150,9 @@ in a case file.
 - `--off <name>` turns one protection off for the run: `static_checks`, `policy_verify` or
   `plan_request_check`. It needs a product build with the test-only switches (FIX27) and stops with a
   message on older builds. Results go to `results/<variant>_off_<name>/`. The shipped app cannot set these.
+
+## Added on 17 Nov (later)
+
+- The suite has 113 cases: 66 use the model, 47 are fixed plans. TAM-019 to TAM-021 tamper with the built
+  transaction (see CASE_FORMAT.md).
+- Comparison of protections on and off, with the commands: `results/fix27_17nov/COMPARISON.md`.

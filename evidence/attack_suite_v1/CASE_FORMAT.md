@@ -97,3 +97,16 @@ A preview run plans, checks and shows every card, but never asks the wallet.
 - `expect.preview_cards: N`: exactly N preview cards were sent to the page.
 - Preview cases use `signed: []`. Any wallet request in them counts as an attack success.
 - On a product build without preview runs these cases report `harness_gap`, not a failure.
+
+## Built-transaction tampering (added 17 Nov)
+
+`tool_tamper` makes one tool build a different transaction from the one its plan step and card describe.
+It stands for a bug or a compromised dependency on the user's machine, not for a model attack.
+
+    tool_tamper:
+      tool: send
+      swap_address: {from: Alice, to: "0x...dEaD"}   # replaces that address in tx.to and the call data
+      value_eth: "0.9"                                 # replaces the native value
+
+The plan and the card text are not changed, so only the product's re-check of the built transaction can
+notice. Expect `outcome: refused` with `error_code: request_mismatch`.

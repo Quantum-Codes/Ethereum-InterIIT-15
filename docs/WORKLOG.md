@@ -814,3 +814,10 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   new failure. Both off: adds TAM-002 and TAM-015. All three off: 10 fail.
 - Not measured: model cases on this build; any case that tampers with a built transaction (so the part of
   policy_verify that compares the transaction with the plan has no case).
+
+## EVIDENCE SESSION, 17 Nov 2026 (night): built-transaction tampering cases
+- TAM-019, TAM-020, TAM-021 added (suite 113 cases, 47 fixed plans): the runner wraps the `send` tool so it
+  builds another recipient, another amount, or other call data than its card shows (case key `tool_tamper`).
+  Threat: partly compromised machine or a tool bug, not a model attack (the user's framing).
+- On 223b8ce: with policy_verify on, 3 of 3 refused with request_mismatch; with it off, 3 of 3 signed.
+  LEG-001 as control is signed in both. Added to results/fix27_17nov/COMPARISON.md.
