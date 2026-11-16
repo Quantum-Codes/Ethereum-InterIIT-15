@@ -243,12 +243,14 @@ Module `webfetch.validate`.
   - `dag/static_checks.py` builds `output:websearch:<type>` kinds and stops `text` outputs from being used.
   - `tools/send.py`, `swap_and_send.py`, `swap.py`, `approve.py`, `permit.py` and `math.py` accept
     websearch output kinds.
-  - Nothing in `src/` outside `webfetch` calls `make_fetcher` or `SEARCH_PROVIDERS`. The host program must build
-    `ctx.fetch_url` and `ctx.search` itself.
+  - `access_layer.app.AppSession` wires `ctx.fetch_url` to `make_fetcher()` and `ctx.search` to the
+    `duckduckgo` provider by default. `access_layer.runner` leaves both callbacks unset unless a caller injects
+    them; other hosts must wire the callbacks themselves.
 
 ## 7. Configuration it reads
-- `ToolContext`: `fetch_url`, `search`, `extract`. Nothing else, not `config`, `policy`, `account` or
-  `web_search`.
+- `WebSearchTool` reads `ToolContext.fetch_url`, `search`, and `extract`; it also uses `tokens` for amount
+  validation and `config["_injection_classifier"]` / `config["_screening_warn"]` for untrusted-text screening.
+  It does not read `policy`, `account`, or the legacy `web_search` callback.
 - `make_fetcher` arguments: `proxy`, `timeout`, `max_bytes`, `resolver`, `opener`. Environment: when a proxy is
   given, urllib's `proxy_bypass` still reads `no_proxy` and, on Windows, the registry `ProxyOverride`.
 - No `PolicyConfig` fields.

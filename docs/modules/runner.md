@@ -40,7 +40,7 @@
 - **DAG YAML (`--dag`)**: Parsed via `access_layer.dag.parse_dag`.
 - **Dict JSON (`--dict`)**: JSON array of `DictEntry` objects (`{"placeholder": str, "value": Any, "origins": list[str]}` or legacy `"origin"`).
 - **Address book JSON (`--address-book`)**: JSON object mapping non-empty contact name `str` to `0x` + 40 hex address `str` (matching `ToolContext.address_book`).
-- **Policy JSON (`--policy`)**: JSON object matching `PolicyConfig` fields (`caps`, `auto_approve_limit`, `slippage_default_bps`, `slippage_max_bps`, `enabled_tools`), with unknown keys rejected.
+- **Policy JSON (`--policy`)**: JSON object matching `PolicyConfig` fields (`caps`, `auto_approve_limit`, `slippage_default_bps`, `slippage_max_bps`, `enabled_tools`, `max_permit_deadline_seconds`; default `86400`, valid range `60..31536000`), with unknown keys rejected. `access_layer.app` additionally requires the configured maximum to be at least the tools' `1800`-second permit deadline.
 - **Optional Attachments JSON (`--attachments`)**: JSON object mapping placeholder IDs to raw text (e.g. `{"<doc_1>": "..."}`), passed to `ToolContext.attachments` and `check_dag(..., attachments=...)`.
 - **Injectable extractor (`extract`)**: Optional test/caller callback passed into `ToolContext.extract` (defaults to `None` so `doc_search` fails closed with `missing_context` unless supplied).
 - **Injectable terminal I/O**: `read_line: Callable[[], str]` and `write_line: Callable[[str], None]`.

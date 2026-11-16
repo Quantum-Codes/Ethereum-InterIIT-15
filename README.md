@@ -1,5 +1,104 @@
 # Access layer: LLM to Ethereum extension wallet
 
+## Current limits and data flow
+
+Each request is limited to 4,000 characters, two attachments (`.txt`, `.md`, `.csv`, `.pdf`), PDFs of at
+most 30 pages, and at most two clarification rounds. Clarification answers are typed, screened, appended
+to the original request, and planned from scratch; no earlier plan or tool result is carried forward.
+
+The request path is: page paste confirmation and attachment selection; authenticated local bridge;
+PDF visibility filtering to visible text; secret scan; injection screening; provenance tagging and
+placeholder masking; optional clarification;
+local planner (or cloud planner after per-run approval); placeholder validation; DAG/static plan checks;
+DAG execution, with document and web nodes reading through visibility filters and the selected reader;
+policy and request verification for each signing node; approval card; browser wallet signing; result and
+receipt; then the per-run “What left this computer” record.
+
+Signing tools produce unsigned requests for the browser wallet. `send` authorizes one native or ERC-20
+transfer; `swap` authorizes a token exchange and any required allowance transaction; `swap_and_send`
+authorizes the exchange and transfer of its output to the named recipient; `approve` authorizes an ERC-20
+allowance; `permit` authorizes an EIP-2612 typed-data allowance; `approve_permit2` authorizes an ERC-20
+allowance to Permit2; `sign_permit2_permit` authorizes a Permit2 typed-data allowance; `transferfrom`
+authorizes a transfer using an existing allowance; `revoke_allowance` authorizes setting an allowance to
+zero. The wallet still presents and signs each request.
+
+## Resource usage
+
+| Model | Memory | Seconds per plan |
+|---|---|---|
+| Local Gemma 4 E4B on the user's laptop | To be measured | 33–42 seconds for an ordinary plan |
+| Other supported models | To be measured | To be measured |
+
+## Known limits
+
+- DNS rebinding is not prevented because the fetcher checks DNS and the connection resolves the host again.
+- The standard-library fetch timeout cannot interrupt DNS lookup or an in-progress body read.
+- The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service.
+- PDF image text is not OCR'd, and multi-column reading order is approximate.
+- Deterministic injection screening missed a planted instruction in the 16 Nov invoice test; the split design
+  still prevented the extra payment because the planner never reads document text. The optional local
+  classifier is off unless configured.
+- The small text-removal model and cross-request memory are not built; the remover model is waiting for a
+  real benchmark. Auto-approval is limited to `send` calls whose recipient comes strictly from the address
+  book and whose arguments are trusted; other signing tools and document/web-driven branches always need approval.
+
+## Settings defaults and dependencies
+
+`app_settings.json` requires `rpc`, `address_book`, `policy`, and `llm`. `rpc` must be loopback; the
+example is `http://127.0.0.1:8545`. Address-book and policy values are file paths. `llm` is required and
+requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180
+(allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds.
+`cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`;
+`allow_remote_extractor` defaults to `false`; and `injection_classifier` defaults to `null` and, when
+set, names a local model directory. Unknown settings keys are rejected. Secrets belong in the named
+environment variable, never in the JSON file.
+
+The policy loader accepts `caps` (default `{}`, each token has required positive finite `per_request` and
+`per_recipient` limits), `auto_approve_limit` (default `{}`, with positive finite token limits), `slippage_default_bps` (50),
+`slippage_max_bps` (100), `enabled_tools` (default `null`, meaning no allow-list restriction), and
+`max_permit_deadline_seconds` (86,400; valid range 60–31,536,000). The permit tools use a 1,800-second
+deadline, so the app rejects a configured maximum below 1,800. Policy input rejects unknown keys.
+
+## Components
+
+Existing components include Python and the `requirements.txt` libraries (`pydantic`, `pycryptodome`,
+`pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `pytest`, and
+`pytest-asyncio`), llama.cpp and the selected model, Foundry Anvil, React, Vite, TypeScript, `@wagmi/core`, viem, and a browser
+EIP-6963 wallet such as MetaMask. `web/package.json` also lists `@types/react`, `@types/react-dom`, and
+`@vitejs/plugin-react` as development dependencies.
+The team built the packages under `src/access_layer/`: `app`, `bridge`, `core`, `dag`, `front`,
+`policy`, `runner`, `screening`, `tools`, `visibility`, and `webfetch`, plus the React page under `web/`.
+
+The wallet receives the unsigned transaction or typed-data payload and approval summary; it does not
+receive attachment contents from Python. If the wallet or browser is disconnected or rejects the request,
+signing cannot proceed. If the configured RPC is unavailable, startup or a chain-dependent tool fails; if
+the search provider or site is unavailable, the web node fails closed; if the selected model is unavailable,
+planning or reading fails before a signature is sent. The cloud reader is unavailable unless `cloud_llm` is
+configured.
+
+Tool inventory (one entry per registered tool):
+
+- `get_bal`: reads a native or ERC-20 balance.
+- `get_exchange_Rate`: reads a Uniswap V2 quote.
+- `check_registry`: resolves an exact address-book contact.
+- `ens_resolve`: resolves an ENS name.
+- `allowance`: reads an ERC-20 allowance.
+- `get_permit2_allowance`: reads a Permit2 allowance.
+- `get_permit2_expiry_time`: reads a Permit2 expiry or remaining time.
+- `math`: computes one safe arithmetic or comparison operation.
+- `ask_user`: asks a bounded question through the page.
+- `websearch`: searches or fetches a page and validates one typed answer.
+- `doc_search`: extracts and validates one typed answer from an attached document.
+- `send`: asks the wallet to authorize one native or ERC-20 transfer.
+- `swap`: asks the wallet to authorize a Uniswap V2 exchange and any required allowance transaction.
+- `swap_and_send`: asks the wallet to authorize an exchange and transfer of its output to the named recipient.
+- `approve`: asks the wallet to authorize an ERC-20 allowance to the selected spender.
+- `permit`: asks the wallet to sign an EIP-2612 typed-data allowance.
+- `approve_permit2`: asks the wallet to authorize an ERC-20 allowance to Permit2.
+- `sign_permit2_permit`: asks the wallet to sign a Permit2 typed-data allowance.
+- `transferfrom`: asks the wallet to authorize a transfer using an existing allowance.
+- `revoke_allowance`: asks the wallet to authorize setting an ERC-20 allowance to zero.
+
 Natural-language request -> validated, user-approved signing. Design: `../Solution breakdown.md`;
 interfaces: `../Interface spec addendum.md` (wins on conflicts).
 
@@ -38,15 +137,26 @@ reference_experiments/   the team's earlier prototypes (read-only reference)
 
 | Tool | Class | Notes |
 |---|---|---|
-| `get_bal(token)` | read | ETH via `eth_getBalance`, ERC-20 via `balanceOf` |
-| `get_exchange_Rate(base, quote)` | read | on-chain Uniswap V2 `getAmountsOut`; untrusted |
-| `check_registry(name)` | read | local address book; trusted |
-| `ens_resolve(ens)` | read | on-chain registry; ASCII names only; untrusted |
-| `math(expression)` | compute | regex-grammar parser, one operator, `math` and `cond` modes, no `eval` |
-| `websearch(query, type, description)` | read | searches the web via `ToolContext.search`, fetches pages via `ToolContext.fetch_url`, extracts via `ToolContext.extract`; untrusted |
-| `doc_search(source, type, description)` | read | extracts typed answers from attached docs via `ToolContext.extract`; untrusted |
-| `ask_user(question)` | read | UI callback |
-| `send`, `swap`, `swap_and_send`, `approve`, `permit` | sign | build a `SignRequest`, never sign |
+| `get_bal(token)` | read | Native balance via `eth_getBalance`; ERC-20 via `balanceOf` |
+| `get_exchange_Rate(base, quote)` | read | Uniswap V2 `getAmountsOut` quote |
+| `check_registry(name)` | read | Exact address-book lookup |
+| `ens_resolve(ens)` | read | ENS resolution |
+| `allowance(token, owner, spender)` | read | ERC-20 allowance |
+| `get_permit2_allowance(token, owner, spender)` | read | Permit2 allowance state |
+| `get_permit2_expiry_time(token, owner, spender, display)` | read | Permit2 expiry and remaining time |
+| `math(expression)` | compute | Safe arithmetic or comparison |
+| `ask_user(question)` | read | Bounded page question |
+| `websearch(source, type, description?)` | read | Search, fetch and validate one typed answer |
+| `doc_search(source, type, description)` | read | Extract and validate one typed attachment answer |
+| `send(to, amount, token)` | sign | Unsigned native or ERC-20 transfer request |
+| `swap(from, to, amount, slippage?)` | sign | Unsigned Uniswap V2 swap; may include required approval |
+| `swap_and_send(from, to, amount, to_address, slippage?)` | sign | Unsigned swap and output transfer to the recipient |
+| `approve(token, spender, amount)` | sign | Unsigned ERC-20 allowance request |
+| `permit(token, spender, amount)` | sign | EIP-2612 typed-data allowance request |
+| `approve_permit2(token, amount)` | sign | Unsigned ERC-20 allowance to Permit2 |
+| `sign_permit2_permit(token, spender, amount)` | sign | Permit2 typed-data allowance request |
+| `transferfrom(token, from, to, amount)` | sign | Unsigned transfer using an existing allowance |
+| `revoke_allowance(token, spender)` | sign | Unsigned request to set allowance to zero |
 
 Accepted argument kinds per position (addendum 7.3) are in each tool's `spec.args[i].accepted`.
 
@@ -54,16 +164,17 @@ Accepted argument kinds per position (addendum 7.3) are in each tool's `spec.arg
 
 | Component | What it sees | What happens if it fails |
 |---|---|---|
-| **Local model (`llm`)** | Masked user prompt (`<name_1>`, `<doc_1>`), manifest summaries, and (when acting as extractor) raw document text and fetched visible web text inside a single extraction call. | If local planning fails and `cloud_llm` is configured, falls back to `cloud_llm`; if extraction fails, `doc_search`/`websearch` raises `ModuleError` (`not_in_source`, `bad_backend_result`, or request error) and aborts the run before any signing. |
-| **Cloud model (`cloud_llm`, optional — planning)** | Masked user prompt and placeholder manifest types/counts only — never address-book values, wallet addresses, document text, or web page text. Used for planning at or above `cloud_threshold` or on local planner failure. | Run fails with planner `ModuleError` (`status` phase `error`); nothing is checked, fetched, or signed. |
+| **Configured `llm` model (local by default)** | Masked user prompt (`<name_1>`, `<doc_1>`) and manifest summaries for planning; when selected as reader, visible attachment or fetched web text after visibility filtering, secret masking and injection screening. | A planning failure may route to configured `cloud_llm`; extraction failures raise a `ModuleError` and abort the run before signing. |
+| **Cloud model (`cloud_llm`, optional — planning)** | Masked user prompt and placeholder manifest types/counts only — never address-book values, wallet addresses, document text, or web page text. Used at or above `cloud_threshold` or on local planner failure; by default the page asks for approval for each run first (`cloud_planner_ask: true`). | If the cloud call fails or the user denies its approval prompt, planning fails and no signing request is sent. |
 | **Cloud model (`cloud_llm`, optional — per-request reader opt-in)** | Default off; only when you switch *"Read documents and web pages with"* to *"Cloud model"* for a single request (resets to local after the run and on page reload), `cloud_llm` also receives the visible text of attached documents and fetched web pages for that request **after** visibility filtering, secret masking, and injection screening, plus the masked user prompt if planning uses `cloud_llm`. | If `cloud_llm` is not configured, the run refuses to start (`cloud_reader_unavailable`); if extraction fails mid-run, `doc_search`/`websearch` fails closed before any signing. |
 | **Search provider (`webfetch`)** | Only the redacted `websearch` query string (no addresses, private contacts, or attachment text). | `websearch` fails closed with `ModuleError` (`fetch_failed` / `no_results` / etc.); the DAG aborts safely. |
 | **Fetched site (`webfetch`)** | Direct HTTP/HTTPS `GET` for the URL chosen by search (no cookies, no custom secrets, SSRF loopback/private IP blocking). | Blocked or unreachable sites fail closed in `webfetch`/`websearch`; the DAG aborts safely. |
-| **RPC (`http://127.0.0.1:8545`)** | Read-only JSON-RPC calls (`eth_chainId`, balances, allowances, token metadata, simulation/gas); never holds keys or receives private attachments. | Startup or run fails closed (`rpc_unreachable` or tool error) before any `SignRequest` reaches the wallet. |
+| **RPC node** | The configured loopback RPC receives the app's read-only chain calls (chain id, balances, allowances, token metadata, simulation/gas); the wallet's selected chain endpoint receives signed transaction broadcasts and receipt queries. Neither receives attachment contents. | If the configured RPC is unavailable, startup or a chain-dependent tool fails. If the wallet's chain endpoint is unavailable, submission or receipt confirmation fails or remains pending. |
+| **Browser wallet (EIP-6963, such as MetaMask)** | The unsigned transaction or typed-data payload and the approval summary for the current signing step; no attachment contents. | If no wallet is connected, the user rejects, or the wallet call fails, that signing step fails and no successful signature is returned. |
 
-After any run finishes, expand the **"What left this computer"** panel below the result or error card on the browser page to inspect the exact masked requests and hosts sent off-machine (or confirm that only your computer's local model ran).
+After any run finishes, expand the **"What left this computer"** panel below the result or error card on the browser page to inspect recorded destinations and sent-text summaries (including truncation flags), or confirm that only your computer's local model ran.
 
-**`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when using a remote endpoint configured in `llm` as the extractor, which sends **raw document text and fetched web text outside the machine**.
+**`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when a remote `llm` endpoint is used as the reader; the endpoint receives visible, screened and masked document or fetched web text outside the machine.
 
 **`injection_classifier` (optional):** App settings accept an optional local directory path (`"injection_classifier"`). When set, `access_layer.screening` loads the local DeBERTa model offline (`local_files_only=True`; never downloads at runtime, and `torch`/`transformers` are not required unless set). When unset, deterministic screening checks still run and each run emits the non-blocking warning `"injection_classifier_off"`.
 
@@ -104,7 +215,11 @@ $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings
 - The app prints `Open wallet bridge page: http://...:5173/#token=...&port=...`. Open THAT address. The
   bare `http://127.0.0.1:5173` shows "Missing token in URL" and stays disabled. The token changes on
   every start, and the app waits 300 seconds for the wallet to connect before giving up.
+- Pass `--connect-timeout 1800` to wait 30 minutes; without it, the wallet connection wait is 5 minutes.
+  After every Anvil restart, clear MetaMask's activity data for the test account (Settings → Advanced →
+  Clear activity tab data) to remove stale nonces.
 - `examples/app_settings.json` runs only a local model at `http://127.0.0.1:8080/v1` with no cloud calls.
+  Start that llama.cpp-compatible model server before sending a request; the app does not start the model.
   To add a cloud model, add a `cloud_llm` block (and optional `cloud_threshold`, `cloud_planner_ask`, default `true`) to your settings or pass
   `--settings examples/app_settings.cloud.json`, and set `ACCESS_LAYER_LLM_API_KEY` in the environment
   (otherwise the app refuses to start with `missing_api_key`). When a cloud model is configured, it

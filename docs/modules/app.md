@@ -1,9 +1,11 @@
-Reflects the code as of the APP2 round (14 Nov 2026)
+Reflects the code as of the 16 Nov 2026 refresh
 
 # Module Documentation: `app` (`src/access_layer/app`)
 
 ## 1. Purpose
 `access_layer.app` runs the interactive, browser-driven application loop (`python -m access_layer.app --settings examples/app_settings.json`). It loads and validates `app_settings.json` (local `llm`, optional `cloud_llm`, `cloud_threshold`, and `allow_remote_extractor`, reusing `access_layer.runner`'s RPC, address-book, and policy loaders, and reading LLM API keys strictly from `os.environ`), starts the local WebSocket bridge (`BridgeSession` / `BridgeServer`), prints the wallet bridge URL, waits for a wallet `hello`, and loops over browser prompts (with optional document attachments) one run at a time: decoding attachments via `doc_text`, tagging and planning via `access_layer.front`, static checking (`check_dag(..., attachments=...)`), emitting a non-blocking `extractor_not_local` warning when the extractor uses a remote `llm` unless `allow_remote_extractor` is enabled, executing `dag.executor.run_dag` with `extract`/`fetch_url`/`search`/`attachments`, page questions, and page-based approvals, logging only placeholder transcripts to the terminal, and reporting live progress, errors, and final tables back to the page.
+
+16 Nov additions: settings also accept `cloud_planner_ask` (default `true`), `injection_classifier` (default `null`), and per-model `timeout_seconds` (default 180 for local `llm`, 60 for `cloud_llm`, range 5–900). Ambiguous planner requests may ask up to two screened, free-text clarification answers; each answer is appended to the request and planning restarts from scratch. A second unresolved ambiguity ends with `still_unclear`. Attachments are capped at two, PDFs at 30 pages, and document labels use their current position. The session records external calls in its per-run egress report.
 
 ## 2. Files
 - `src/access_layer/app/__init__.py`: Re-exports `AppSession`, `AppSettings`, `EgressRecorder`, `LlmSettings`, `MAX_RECORDS`, `MAX_SENT_CHARS`, `default_doc_text`, `extract_host`, `is_loopback_host`, `is_loopback_url`, and `load_settings`.
@@ -41,7 +43,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 - `main(argv: list[str] | None = None) -> int`: CLI entrypoint (`--settings`, `--connect-timeout`, `--request-timeout`); returns `0` on clean stop / `KeyboardInterrupt`, `1` on `ModuleError` (printing scrubbed error to `stderr`).
 
 ## 4. Data That Crosses the Boundary
-- **Settings JSON (`examples/app_settings.json`)**: `{"rpc": str, "address_book": str, "policy": str, "llm": {...}, "cloud_llm"?: {...}, "cloud_threshold"?: int, "allow_remote_extractor"?: bool, "injection_classifier"?: str | null}`.
+- **Settings JSON (`examples/app_settings.json`)**: `{"rpc": str, "address_book": str, "policy": str, "llm": {...}, "cloud_llm"?: {...}, "cloud_threshold"?: int, "cloud_planner_ask"?: bool, "allow_remote_extractor"?: bool, "injection_classifier"?: str | null}`. Each model block accepts `base_url`, `model`, optional `api_key_env`, and optional `timeout_seconds` (5..900; defaults to 180 for `llm`, 60 for `cloud_llm`).
 - **Injected `front` callables**:
   - `tagger(text, address_book, attachments) -> TaggedRequest` (or legacy 2-arg signature)
   - `planner(tagged, address_book, llm, choose, *, cloud_llm=..., threshold=...) -> PlanResult` where `choose(question, options)` sends a bridge `question`.
@@ -79,7 +81,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - Interactive CLI (`python -m access_layer.app --settings ...`) and `tests/test_app.py`.
 
 ## 7. Configuration Read
-- `--settings` JSON file: `rpc`, `address_book` (relative to settings file directory or CWD), `policy`, `llm.{base_url, model, api_key_env, timeout_seconds}`, optional `cloud_llm.{base_url, model, api_key_env, timeout_seconds}`, optional `cloud_threshold` (default `10`, min `1`), optional `allow_remote_extractor` (default `false`).
+- `--settings` JSON file: required `rpc`, `address_book` (relative to settings file directory or CWD), `policy`, and `llm.{base_url, model}`; model blocks also accept optional `api_key_env` and `timeout_seconds` (5..900; defaults 180 local and 60 cloud). Optional fields are `cloud_llm`, `cloud_threshold` (default `10`, min `1`), `cloud_planner_ask` (default `true`), `allow_remote_extractor` (default `false`), and `injection_classifier` (default `null`, otherwise a non-blank local model directory).
 - Environment variables named by `llm.api_key_env` and `cloud_llm.api_key_env` (e.g. `ACCESS_LAYER_LLM_API_KEY`).
 - CLI flags `--connect-timeout` and `--request-timeout` (default `DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0`).
 

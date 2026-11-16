@@ -1,4 +1,4 @@
-Reflects the code as of the WP7 round (14 Nov 2026)
+Reflects the code as of 16 Nov 2026
 
 # Module Documentation: `dag` (`src/access_layer/dag`)
 
@@ -149,7 +149,7 @@ Reflects the code as of the WP7 round (14 Nov 2026)
 5. `check_dag` validates `description` strings (3rd arg of `doc_search` and optional 3rd arg of `websearch`) as non-empty (`bad_description`), `<= 80` chars (`description_too_long`), containing no placeholders of any kind (`placeholder_in_description`), and containing no literal `0x` address (`wallet_data_in_query`).
 6. `check_dag` validates every `math` and `cond` operand against `math.spec.args[0].accepted` (including `output:doc_search:amount`, `output:doc_search:yes_no`, `output:allowance`, and `output:get_permit2_allowance`), forbids `yes`/`no` operands in arithmetic (`+ - * /`), single-operand `math`, and ordering comparisons (`> >= < <=`), and allows `==`/`!=` only between two numeric operands or between one `yes`/`no` tool output and one `'yes'`/`'no'` literal.
 7. `check_dag` checks quoted string `spender` arguments on `approve`, `permit`, `sign_permit2_permit`, `revoke_allowance`, `allowance` (also accepting `'me'`), and `get_permit2_allowance` case-insensitively against `known_spenders` (defaulting to `DEFAULT_SPENDERS`), raising `unknown_spender` if absent; rejects non-`'me'` quoted strings in `owner`/`to` (`bad_string_argument`); and requires `transferfrom.from` `<crypto_address_i>` placeholders to have trusted Dict entries (`untrusted_from`).
-8. `check_dag` rejects any `websearch` node with an ancestor `get_bal`, `allowance`, or `get_permit2_allowance` node (`wallet_to_web`), or whose `source` embeds `<output_k>` or a placeholder outside `{"name", "number", "url", "currency"}` (or `description` embeds `<output_k>`) (`wallet_data_in_query`).
+8. `check_dag` rejects any `websearch` node with an ancestor `get_bal`, `allowance`, `get_permit2_allowance`, or `get_permit2_expiry_time` node (`wallet_to_web`), or whose `source` embeds `<output_k>` or a placeholder outside `{"name", "number", "url", "currency"}` (or `description` embeds `<output_k>`) (`wallet_data_in_query`).
 9. `check_dag` enforces `len(nodes) <= max_nodes` (default `40`) with no cap on the number of signing nodes, and raises `tool_disabled` if `enabled_tools is not None` and `pc.tool not in enabled_tools`.
 10. `Scheduler.finish(node_id, "cancel")` sets `cancelled = True`, makes `ready()` return `[]`, and leaves all unfinished nodes in `strays()`.
 11. `preflight` enforces `"check_registry" in ctx.policy.enabled_tools` when `enabled_tools is not None` (`tool_disabled`), resolves every `check_registry` node before execution using exact trimmed case-insensitive matching on `ctx.address_book` (`unknown_contact` when absent), and `run_dag` marks those nodes `"ok"` in `Scheduler` without running them again.
@@ -160,7 +160,7 @@ Reflects the code as of the WP7 round (14 Nov 2026)
     - For `<node_id>.approve`, `run_dag` copies provenance only from `arg_values["from"]` and `arg_values["amount"]` and sets `"spender": from_literal(needed["spender"])`, rather than combining all swap arguments' trust.
     - Because `preflight` uses `from_tool_result` on `check_registry(<name_i>)`, the resulting `Value` has `origins=frozenset({"address_book", "user"})`, which fails `AutoApprover.eligible` Rule 2 (`origins == frozenset({"address_book"})`).
     - Step 4b executes `<node_id>.approve` through `_run_signing_step` before `<node_id>` runs its own `CapLedger.check` and `_balance_check`, and both steps charge `CapLedger`.
-    - `from_tool_result` drops `ToolResult.meta`, `policy.trust.Value` is a frozen 3-field dataclass, and `policy.summaries.summarize` has no hook for `amount_sum` `meta["items"]`, so `meta["items"]` cannot reach the approval summary without changes in `policy/` (see `docs/surfaced/WP7.md`).
+    - `from_tool_result` copies `ToolResult.meta` into `Value.meta`; `amount_sum` was removed in FIX7A, so current document extraction returns one validated amount at a time.
 
 ## 6. Dependencies
 - **Depends on**:
@@ -213,4 +213,4 @@ Reflects the code as of the WP7 round (14 Nov 2026)
 
 ## 9. How to Test It Alone
 - **Unit tests (`tests/test_dag.py`)**: Uses `make_tools()` (an in-memory `Registry` of `Fake` read tools plus sign tools that delegate to `access_layer.tools.TOOLS` backed by a `FakeRpc`), `access_layer.tools.TOOLS` (for WP7 static checks and attachment tests), and `FakeRpc` to test `parse_call`, `parse_dag`, `check_dag`, `Scheduler`, `preflight`, and `run_dag` without network, chain, model, or wallet. Executor tests for the four WP6B sign tools (`transferfrom`, `revoke_allowance`, `approve_permit2`, `sign_permit2_permit`) monkeypatch `spend_of`, `summarize`, and `verify_mined` pending WP8.
-- **Integration tests (`tests/test_integration.py`)**: Uses the real `TOOLS` registry with a stateful `FakeRpc` (`_make_sim_env`) and a fake `submit` callback (`_make_submit`) to test `IF_ELSE`, the 25-node `docs/specs/reference_dag.yaml` across all four paths, `websearch` + `ask_user` + `permit` + `swap_and_send`, and WP7 end-to-end `doc_search` (invoice example, `amount_sum`, `yes_no` cond) and `allowance('me', ...)` flows.
+- **Integration tests (`tests/test_integration.py`)**: Uses the real `TOOLS` registry with a stateful `FakeRpc` (`_make_sim_env`) and a fake `submit` callback (`_make_submit`) to test `IF_ELSE`, the 25-node `docs/specs/reference_dag.yaml` across all four paths, `websearch` + `ask_user` + `permit` + `swap_and_send`, and WP7 end-to-end `doc_search` (invoice example, rejection of the removed `amount_sum` type, `yes_no` cond) and `allowance('me', ...)` flows.

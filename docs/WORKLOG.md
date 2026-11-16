@@ -709,3 +709,17 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   `timeout_seconds` per model in the settings (default 180 local, 60 cloud). Removed files and pastes
   were confirmed not to be sent. Verified: **799 passed**, page builds, no source change outside the
   allowed areas.
+
+### 16 Nov, 16:26: documentation refresh (Codex, gpt-6-luna)
+- Gemini credits ran out at 13:36 during the first attempt (only READ_FIRST section 0 was rewritten).
+  The rest was done by the Codex CLI with gpt-6-luna (`codex -m gpt-6-luna`, interactive, 56 minutes;
+  brief docs/specs/CODEX_docs_refresh_16nov.md; report docs/agent_logs/CODEX_docs_refresh_report.md).
+- Updated: README (flow, settings and policy defaults, components, signatures, who sees what, resource
+  table, limits); module docs app, bridge, core, dag, front, policy, runner, tools, web, webfetch;
+  DECISIONS_NEEDED (settled entries marked); ../Solution breakdown.md ("Changes decided" block through
+  16 Nov, tool inventory, defaults); ../READ_FIRST.html (decisions, 34 questions moved to Settled, 3 new
+  open questions 54 to 56; 22 open).
+- Verified by the orchestrator: 799 passed, page builds, READ_FIRST links resolve, section E intact, no
+  code changed. Section E (owned by the evidence session) still has pre-FIX21 wording on clarification.
+- Backups before the refresh: docs/agent_logs/READ_FIRST_before_16nov_refresh.html and
+  docs/agent_logs/Solution_breakdown_before_16nov_refresh.md.

@@ -1,4 +1,4 @@
-Reflects the code as of the FIX1 round (13 Nov 2026)
+Reflects the code as of 16 Nov 2026
 
 # Module: `core` (`src/access_layer/core`)
 
@@ -38,7 +38,7 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
 
 ### `contracts.py`
 - `ExecClass = Literal["read", "compute", "sign"]`.
-- `ALLOWED_ORIGINS = frozenset({"user","doc","web","address_book","ens","chain","planner"})` (`planner`: a number the planner wrote in a `math` literal; never trusted, never a source on its own; a Dict entry cannot carry it).
+- `ALLOWED_ORIGINS = frozenset({"user","paste","doc","web","address_book","ens","chain","planner"})` (`paste` is accepted pasted request text; `planner` is a number the planner wrote in a `math` literal, never trusted and never a source on its own; a Dict entry cannot carry it).
 - `ArgSpec(name: str, accepted: list[str], description: str = "", optional: bool = False)`. Accepted-kind
   vocabulary (comment in the file): `currency`, `name`, `ens`, `crypto_address`, `amount` (placeholder
   types), `output:<tool>` (and `output:websearch:<type>`, built by `dag/static_checks.py`), `string`,
@@ -73,6 +73,8 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
   | `search` | `Callable[[str], str] \| None` | `None` |
   | `extract` | `Callable[[str, str, str], str] \| None` | `None` |
   | `policy` | `PolicyConfig` | `PolicyConfig()` (new instance per context) |
+  | `attachments` | `dict[str, str]` | `{}` (visible text keyed by document id, such as `<doc_1>`) |
+  | `attachment_names` | `dict[str, str]` | `{}` (generated document labels keyed by id; no local filenames) |
 
 ### `policy_config.py`
 - `TokenCap(per_request: Decimal, per_recipient: Decimal)`. Each value must be an `int`, `float`, `str` or
@@ -80,7 +82,9 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
   `ModuleError("core.policy_config", "bad_policy")`. A missing field raises pydantic's `ValidationError`, not
   `ModuleError`.
 - `PolicyConfig(caps: dict[str, TokenCap] = {}, auto_approve_limit: dict[str, Decimal] = {},
-  slippage_default_bps: int = 50, slippage_max_bps: int = 100, enabled_tools: set[str] | None = None)`. Every
+  slippage_default_bps: int = 50, slippage_max_bps: int = 100, enabled_tools: set[str] | None = None,
+  max_permit_deadline_seconds: int = 86400)`. The permit deadline bound must be an integer (not bool)
+  from 60 through 31,536,000. Every
   failure is `ModuleError("core.policy_config", "bad_policy")`:
   - `caps` or `auto_approve_limit` is not a dict.
   - A symbol is not a non-empty string. Symbols are stripped and upper-cased, and two keys that become equal
@@ -88,6 +92,7 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
   - A cap value is not a `TokenCap` or dict, or a cap dict fails validation (the pydantic error is converted).
   - A limit is not a finite positive decimal.
   - A bps value is not an `int`, or is a `bool`.
+  - `max_permit_deadline_seconds` is not an integer in `60..31536000` (or is a `bool`).
   - The bounds `0 <= slippage_default_bps <= slippage_max_bps < 10000` do not hold.
   - `enabled_tools` is not `None` or a set, frozenset, list or tuple of non-empty strings (names are not
     stripped).
@@ -206,9 +211,10 @@ helpers and the JSON-RPC client. It holds no policy logic, never signs, and open
   - `tools` uses `ToolSpec`, `ToolResult`, `SignRequest`, `ToolContext`, `TokenList`, `format_amount`, `abi`
     and `Registry`.
   - `dag` uses the contracts and `PolicyConfig.enabled_tools`.
-  - `policy` uses `PolicyConfig` (`caps`, `auto_approve_limit`), `TokenList`, `format_amount`
-    (`policy/summaries.py`), and its own module-level `default_token_list()` instance in `policy/_verify.py`
-    (not `ctx.tokens`) to check that a `SignRequest` matches its arguments.
+  - `policy` uses `PolicyConfig` (`caps`, `auto_approve_limit`, deadline bound), `TokenList`, and
+    `format_amount` (`policy/summaries.py`). Executor calls pass the run's `ctx.tokens` to request
+    verification and summaries; direct callers that omit the argument fall back to a module-level default
+    token list.
   - `webfetch` uses `ModuleError` and `Registry`. `bridge` uses `SignRequest`.
 
 ## 7. Configuration it reads
@@ -255,18 +261,18 @@ Still open (confirmed by running the code):
 - `to_base_units` accepts `"1_000"` and exponent forms such as `"1e3"`, because `Decimal` does.
 - `format_amount` strips fractional trailing zeros: `docs/surfaced/WP5.md`, "FIX1: `format_amount`
   normalization of fractional trailing zeros".
-- The policy layer checks requests against the built-in token list only, so a token added to `ctx.tokens` but
-  not to `default_token_list()` fails with `request_mismatch`: `docs/surfaced/WP5.md`, "FIX1: `spend_of` and
-  `summarize` verify tokens and protocol spenders without `ctx.tokens` or `ctx.spenders`";
-  `docs/DECISIONS_NEEDED.md` G1.
+- Normal executor verification and summaries use `ctx.tokens`; direct callers that omit the token-list
+  argument use the built-in default list. This was the FIX1 request-mismatch issue tracked as G1, which is
+  settled by passing the run token list through policy.
 - Unknown `PolicyConfig` keys are ignored (a typo such as `slippage_max_bips` falls back to the default), and
   `auto_approve_limit` is not cross-checked with `caps`: `docs/surfaced/WP0.md`, "`PolicyConfig` cross-field
   validation and unknown keys"; `docs/DECISIONS_NEEDED.md` #14 and #23.
 - `TokenCap` does not require `per_request <= per_recipient`: `docs/surfaced/WP0.md`, "`TokenCap` ordering
   between `per_request` and `per_recipient`"; `docs/DECISIONS_NEEDED.md` #22.
 - Addresses need a lower-case `0x`: `docs/DECISIONS_NEEDED.md` #30.
-- USDT needs its allowance reset to zero before a change: `docs/surfaced/WP5.md`, "USDT non-zero-to-non-zero `approve` revert in `allowance.py`";
-  `docs/DECISIONS_NEEDED.md` #31.
+- Tokens marked `approve_zero_first` (mainnet USDT) automatically get a zero-reset pre-step inside an
+  approval node when the existing allowance is non-zero and the requested amount is positive; see
+  `docs/DECISIONS_NEEDED.md` #31 and #27 for the equal-current-and-target edge case.
 - `DictEntry` trust on mixed origins (`dag/models.py`, owned by WP0): `docs/surfaced/WP0.md`, "`DictEntry.trusted`
   on mixed trusted and untrusted origins"; `docs/DECISIONS_NEEDED.md` #6.
 - `ToolContext.web_search` is legacy and unused by tools: `docs/surfaced/WP2.md` #2.

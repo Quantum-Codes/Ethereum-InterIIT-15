@@ -1,7 +1,9 @@
 # Module: `front` (`src/access_layer/front`)
 
+Reflects the code as of 16 Nov 2026.
+
 ## 1. Purpose
-`front` turns a user's plain-text request (plus optional document attachments) into a statically validated tool-call DAG without letting sensitive values or untrusted attachment contents leave local execution or reach a cloud planner. It holds five pieces:
+`front` turns a user's plain-text request (plus optional document attachments) into a statically validated tool-call DAG. The planner receives the masked request and attachment manifest, never attachment text; the app selects the reader and warns when a configured reader may be remote. It holds five pieces:
 - `tagger.py`: a deterministic, code-only **STAND-IN** for the teammate's real anonymizer (no model, no network), stripping invisible formatting/control chars and `U+FFFC` from typed text, replacing recognized spans (`<crypto_address_i>`, `<ens_i>`, `<url_i>`, `<email_i>`, `<phone_i>`, `<currency_i>`, `<amount_i>`, `<number_i>`, `<name_i>`) with numbered placeholders, wrapping the user text in `<user>...</user>`, and appending document manifest lines containing distinct-value counts only.
 - `llm.py`: a standard-library OpenAI-compatible chat-completions HTTP client (`POST {base_url}/chat/completions`) enforcing HTTPS for remote hosts and keeping `api_key` strictly in the `Authorization: Bearer` header.
 - `complexity.py`: computes `complexity(tagged)` (distinct placeholders in the `<user>` block plus condition-phrase matches matching `bench/scripts/extract_complexity.py`) for local-vs-cloud planner routing.
@@ -62,7 +64,7 @@
 ### `extractor.py`
 - `Extract = Callable[[str, str, str], str]`
 - `make_extractor(llm: LlmCall) -> Extract`:
-  - **Local model only**: callers must pass a local `LlmCall` so untrusted attachment or web text never leaves the machine (`make_extractor` cannot inspect endpoint URLs).
+  - Wraps the supplied `LlmCall`; it cannot determine whether the endpoint is local. `AppSession` chooses the local `llm` by default and can choose `cloud_llm` for a request when the user switches on the Cloud reader (or use a remote `llm` when `allow_remote_extractor` is enabled).
   - Returns `extract(text, type, description) -> str`, putting `Type` and `Description` before `<<<UNTRUSTED_TEXT>>>\n...\n<<<END_UNTRUSTED_TEXT>>>`, stripping whitespace, and removing at most one surrounding code fence or pair of quotes.
   - Raises `ModuleError("front.extractor", ...)`:
     - `bad_input`: `llm` is not callable or any `extract` argument is not a `str`.
@@ -72,17 +74,17 @@
 ### `planner.py`
 - `PlanResult(nodes: list[Node], entries: list[DictEntry], dag_text: str, transcript: list[dict[str, str]] = [], used: Literal["local", "cloud"] = "local", complexity: int = 0)`
 - `render_question_for_user(question: str, entries_by_ph: dict[str, DictEntry]) -> str` and `build_clarification_question(missing: Any, entries: list[DictEntry]) -> str | None`: validate `missing` from an `ambiguous_prompt` planner error (single line, at most 200 chars after trim, no `<` or `>` other than known placeholders of the current request, no `<paste>`, `</paste>`, `<user>`, `</user>`, `<registry>`, `<choice>`, `[attached:`, or `[clarification` text, no URL, and no `0x` + 40 hex chars; generic fallback `"I need one more detail. What exactly should I do?"` when empty after trim) and render placeholders back to the user's words (`"I need one more detail: <rendered missing>"`), or return `None` to fail closed with the ordinary `ambiguous_prompt` refusal.
-- `plan(tagged: TaggedRequest, address_book: dict[str, str], llm: LlmCall, choose: Callable[[str, list[str]], str | None], *, cloud_llm: LlmCall | None = None, threshold: int = 10, confirm_cloud: Callable[[], bool] | None = None) -> PlanResult`:
+- `plan(tagged: TaggedRequest, address_book: dict[str, str], llm: LlmCall, choose: Callable[[str, list[str]], str | None], *, cloud_llm: LlmCall | None = None, threshold: int = 10, confirm_cloud: Callable[[str], bool] | None = None) -> PlanResult`:
   - Loads `prompts/one_model.txt` from disk on each call.
   - Checks `address_book` for duplicate names after `.strip().lower()` (`duplicate_contact`).
-  - Routes initially to `cloud_llm` if `cloud_llm is not None` and `complexity(tagged) >= threshold`, else local `llm` (calling `confirm_cloud()` once before contacting `cloud_llm`; refusal raises `cloud_declined`).
-  - On local `plan_failed` or `too_many_turns`, if `cloud_llm is not None`, runs `confirm_cloud()` if set and runs the protocol once more from the start with `cloud_llm`, retaining both attempts in `PlanResult.transcript`.
+  - Routes initially to `cloud_llm` if `cloud_llm is not None` and `complexity(tagged) >= threshold`, else `llm` (calling `confirm_cloud(reason)` before contacting `cloud_llm`; refusal raises `cloud_declined`).
+  - On local `plan_failed` or `too_many_turns`, if `cloud_llm is not None`, calls `confirm_cloud(reason)` if set and runs the protocol once more from the start with `cloud_llm`, retaining both attempts in `PlanResult.transcript`.
   - Raises `ModuleError("front.planner", ...)`:
     - `bad_input`: invalid arguments, non-integer `threshold`, or duplicate placeholder in `tagged.entries`.
     - `duplicate_contact`: two address-book keys collide case-insensitively after trimming.
     - `missing_prompt`: prompt file unreadable.
     - `bad_address`: matched `address_book` entry fails `check_address`.
-    - `cloud_declined`: `confirm_cloud()` returned `False`.
+    - `cloud_declined`: `confirm_cloud(reason)` returned `False`.
     - `unknown_contact`: model emitted `action: error, error: unknown_contact` OR emitted `check_registry(<bare_or_quoted_word>)` for an untagged typed-text name not in `address_book` (`No contact named "<name>" in your address book.`).
     - `planner_error`: model returned `action: error` with another allowed code (`ambiguous_prompt`, `forbidden_flow`, `needs_explicit_steps`). Never escalates.
     - `too_many_turns`: exceeded 6 turns without `dag` or `error` (and did not succeed on cloud escalation).

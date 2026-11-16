@@ -1,4 +1,4 @@
-Reflects the code as of FIX2 (14 Nov 2026)
+Reflects the code as of 16 Nov 2026
 
 # Module: `tools` (`src/access_layer/tools`)
 
@@ -339,7 +339,8 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - Reads Permit2 `allowance(owner, token, spender)` at `latest`. Rejects ETH (`native_not_approvable`).
 - Output: `value` is the stored `Decimal` amount in human units (not zeroed when expired). `origins={"chain"}`,
   `trusted=False`. `meta = {"expiration": int, "expired": bool, "nonce": int, "owner", "spender",
-  "spender_label"}` (`expired` compares `expiration <= (ctx.config.get("now_ts") or time.time())`).
+  "spender_label"}` (`expired` compares `expiration` with `int(ctx.config["now_ts"])` when `now_ts` is
+  supplied, including zero, and otherwise with `int(time.time())`).
 - Errors: `missing_context`, `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`,
   `bad_spender`, `unknown_spender`, `allowance_failed`.
 
@@ -589,10 +590,9 @@ Still open (confirmed by running the code):
   `docs/surfaced/WP3.md`.
 
 ### Other limits and open questions
-- The `display` key names and formats are now checked by `policy/_verify.py` (`request_mismatch`); a custom
-  token in `ctx.tokens` that is not in `default_token_list()` fails there: `docs/surfaced/WP5.md`, "FIX1:
-  `spend_of` and `summarize` verify tokens and protocol spenders without `ctx.tokens` or `ctx.spenders`";
-  `docs/DECISIONS_NEEDED.md` G1.
+- The `display` key names and formats are checked by `policy/_verify.py` (`request_mismatch`). The executor
+  passes `ctx.tokens`, including custom tokens, to policy verification and summaries; direct callers that
+  omit the token list use the built-in default. This settles the surfaced G1 request-mismatch issue.
 - `format_amount` drops fractional trailing zeros: `docs/surfaced/WP5.md`, "FIX1: `format_amount`
   normalization of fractional trailing zeros".
 - Optional `slippage`, explicit `None`, and values `>= 100%`: `docs/surfaced/WP3.md` #1, #3, #4;
