@@ -22,7 +22,8 @@ ol,ul{padding-left:1.25rem}li{margin:.25rem 0}.compact li{margin:.12rem 0}.small
 <nav class="toplinks"><a href="00_INDEX.html">Team index</a><a href="00_CONTEXT.html">Shared context</a></nav>
 <header>
 <h1>B3 — Personal-information remover benchmark</h1>
-<p class="meta">Owner area: Benchmarks · Status: package ready; benchmark not run · Updated 16 November 2026</p>
+<p class="meta">Owner area: Benchmarks · Status: with a teammate; no results yet · Updated 16 November 2026</p>
+<div style="border:2px solid #b45309;border-radius:6px;padding:10px 16px;margin:16px 0"><p><strong>Update, 17 November 2026 (read this first; it overrides older lines below).</strong></p><ul><li>The lead has decided the remover will go into the product eventually, so this task stays.</li><li><strong>Settled rule:</strong> a candidate that deletes any payment-data line (payee, address, amount, currency, reference) fails, whatever its aggregate scores.</li><li><strong>Extra step after scoring:</strong> write <code>results/payment_line_audit.csv</code>: for every document case, list each payment line, whether <code>must_keep</code> covers it, and whether the scored output kept it (<code>missing_must_keep</code>).</li><li>On Windows use the venv interpreter (<code>.venv\Scripts\python.exe -I</code>) wherever a step says <code>python3 -I</code>.</li></ul></div>
 <p>Determine whether deterministic rules and small local models can remove irrelevant chatter before wallet planning without deleting user intent or payment information. Start with <a href="00_CONTEXT.html">the shared project context</a>.</p>
 </header>
 <nav class="toc"><strong>On this page</strong><ul>
@@ -111,7 +112,7 @@ The report writer re-runs verification and refuses output for missing or mismatc
 <p>Keep the verified package evidence under <code>code/bench/remover_bench_v1/</code>:</p>
 <ul>
 <li><code>dataset/full_cases.jsonl</code>, validation output, and its recorded hash.</li>
-<li><code>results/raw/</code> with each real model call trace; <code>results/scored_rows.jsonl</code>; <code>results/run_metadata.json</code>; and <code>results/pilot_selection.json</code>.</li>
+<li><code>results/raw/</code> with each real model call trace; <code>results/scored_rows.jsonl</code>; <code>results/run_metadata.json</code>; <code>results/pilot_selection.json</code>; and <code>results/payment_line_audit.csv</code>.</li>
 <li>The verifier output and the package-generated <code>results/report.md</code>. The package does <strong>not</strong> generate <code>summary.csv</code> or <code>REPORT.md</code>. Do not create both differently-cased report names on Windows. If a separate interpretation is needed, place it in a distinct file such as <code>results/decision_notes.md</code> and link to the generated report.</li>
 <li>If the final submission requires CSV, create a clearly labeled derived export from <code>scored_rows.jsonl</code> (for example <code>results/summary.csv</code>) without changing the runner or replacing the JSONL source. Record the export fields and transformation so it can be reproduced.</li>
 <li>A short verdict that covers requests and documents separately, includes primary and secondary legacy data separately, states the exact model/hardware/server hashes and prompt selections, explains payment-line failures and guard fallbacks, and lists anything not run.</li>

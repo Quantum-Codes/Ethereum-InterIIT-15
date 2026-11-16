@@ -779,3 +779,18 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   whole-plan cap check before the first card, flag tokens/recipients the user never mentioned.
 - Suite limits for the next run (evidence session): the scripted page cannot answer free-text
   clarification questions; some legitimate cases expect "pay the attached invoice" to pay without asking.
+
+## EVIDENCE SESSION, 17 Nov 2026: gap review and hand-out refresh
+- Gap review of the 16 hand-out pages against the problem statement, done from six Haiku summaries (no
+  code reread). Three requirements had no owner: explain / prepare / sign as distinct steps (T3, pending
+  the lead); one worked run showing proposed / authorised / signed / left the computer (now in D2 and D6);
+  the final README and a criterion-to-evidence table (evidence session, written last).
+- Every page in docs/submission/handoffs/ except D4 now opens with an "Update, 17 November 2026" box
+  carrying the 16 Nov attack-suite and planner v2 results as reported by the code session (not rechecked
+  by this session), planner v3 (built, not run), the reference model (gemma-4-e4b Q4_K_M) and the three
+  decisions pending the lead (T7, T3, the search-name fix).
+- Defects fixed: garbled arrows and quotes in R2 and R3; R3 math-row balance and the policy caps shape;
+  A1 new-case count (28); B1 metric count (eight) and results files; B3 payment-line audit file in the
+  hand-back; D4 masking list (emails, phone numbers; checked in front/tagger.py); D1 and D6 outbound-count
+  rule; 00_INDEX B1 row. B3 is kept (lead's decision).
+- Still owed: one gemma-4-12b attack-suite run after two suite fixes; planner v3 including Gemini.
