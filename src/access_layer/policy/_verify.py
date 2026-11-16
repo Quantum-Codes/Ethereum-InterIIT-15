@@ -1044,6 +1044,206 @@ def _verify_swap(
     )
 
 
+def _extract_unverified(
+    module: str,
+    tool_name: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    unknown_code: str,
+    arg_token_code: str,
+    arg_amount_code: str,
+    arg_recip_code: str,
+    account: Optional[str] = None,
+    tokens: Optional[TokenList] = None,
+) -> VerifiedSpend:
+    """Extract VerifiedSpend from resolved_args without checking SignRequest bytes or trusted-spender origins."""
+    display = sign_request.display if (sign_request is not None and isinstance(sign_request.display, dict)) else {}
+    chain_id = sign_request.chain_id if sign_request is not None else None
+
+    def _tok_addr(sym: str) -> Optional[str]:
+        if chain_id is None:
+            return None
+        try:
+            return _lookup_token(module, sym, chain_id, tokens).address
+        except ModuleError:
+            return None
+
+    def _round_if_calc(sym: str, amt: Decimal) -> tuple[Decimal, Optional[Decimal], Optional[int]]:
+        if chain_id is None:
+            return amt, None, None
+        try:
+            tok = _lookup_token(module, sym, chain_id, tokens)
+            rounded_amt, _raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+                module, amt, resolved_args.get("amount"), tok, tokens
+            )
+            return rounded_amt, unrounded_amt, tok_decimals
+        except ModuleError:
+            return amt, None, None
+
+    if tool_name == "send":
+        sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+        amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+        rec = _check_addr(
+            module,
+            norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "recipient"),
+            "recipient",
+            code=arg_recip_code,
+        )
+        amt, unrounded_amt, tok_decimals = _round_if_calc(sym, amt)
+        return VerifiedSpend(
+            token=sym,
+            amount=amt,
+            recipient=rec,
+            token_address=_tok_addr(sym),
+            unrounded_amount=unrounded_amt,
+            token_decimals=tok_decimals,
+        )
+
+    if tool_name in ("swap", "swap_and_send"):
+        from_sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("from")))
+        to_sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("to")))
+        amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+        amt, unrounded_amt, tok_decimals = _round_if_calc(from_sym, amt)
+        raw_router = display.get("router")
+        router = (
+            _check_addr(module, raw_router, "display.router")
+            if isinstance(raw_router, str) and raw_router.strip()
+            else "router"
+        )
+        if tool_name == "swap_and_send":
+            to_address = _check_addr(
+                module,
+                norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to_address")), "to_address"),
+                "to_address",
+                code=arg_recip_code,
+            )
+            spend_recip = to_address
+            tx_recip = to_address
+        else:
+            spend_recip = router
+            raw_disp_recip = display.get("recipient")
+            tx_recip = (
+                _check_addr(module, raw_disp_recip, "display.recipient")
+                if isinstance(raw_disp_recip, str) and raw_disp_recip.strip()
+                else router
+            )
+        min_out: Optional[Decimal] = None
+        if display.get("min_amount_out") is not None:
+            min_out = parse_amount(module, arg_amount_code, display["min_amount_out"])
+        quoted_out: Optional[Decimal] = None
+        if display.get("quoted_amount_out") is not None:
+            quoted_out = parse_amount(module, arg_amount_code, display["quoted_amount_out"])
+        return VerifiedSpend(
+            token=from_sym,
+            amount=amt,
+            recipient=spend_recip,
+            to_token=to_sym,
+            tx_recipient=tx_recip,
+            router=router,
+            min_amount_out=min_out,
+            quoted_amount_out=quoted_out,
+            unrounded_amount=unrounded_amt,
+            token_decimals=tok_decimals,
+        )
+
+    if tool_name in ("approve", "permit", "sign_permit2_permit"):
+        sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+        amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+        amt, unrounded_amt, tok_decimals = _round_if_calc(sym, amt)
+        raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
+        spender_label: Optional[str] = None
+        if raw_spender.startswith(("0x", "0X")):
+            canonical_spender = _check_addr(module, raw_spender, "spender", code=arg_recip_code)
+        else:
+            spender_label = raw_spender.lower()
+            disp_sp = display.get("spender")
+            canonical_spender = (
+                _check_addr(module, disp_sp, "display.spender")
+                if isinstance(disp_sp, str) and disp_sp.strip()
+                else raw_spender
+            )
+        return VerifiedSpend(
+            token=sym,
+            amount=amt,
+            recipient=canonical_spender,
+            token_address=_tok_addr(sym),
+            spender_label=spender_label,
+            unrounded_amount=unrounded_amt,
+            token_decimals=tok_decimals,
+        )
+
+    if tool_name == "transferfrom":
+        sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+        amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+        amt, unrounded_amt, tok_decimals = _round_if_calc(sym, amt)
+        from_addr = _check_addr(
+            module,
+            norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("from")), "from"),
+            "from",
+            code=arg_recip_code,
+        )
+        raw_to = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "to")
+        acct = _optional_account(module, account, code=arg_recip_code)
+        if raw_to.lower() == "me":
+            if acct is None:
+                raise ModuleError(module, "missing_account", "transferfrom with to='me' requires account")
+            canonical_to = acct
+            to_is_self = True
+        else:
+            canonical_to = _check_addr(module, raw_to, "to", code=arg_recip_code)
+            to_is_self = acct is not None and canonical_to.lower() == acct.lower()
+        return VerifiedSpend(
+            token=sym,
+            amount=amt,
+            recipient=canonical_to,
+            token_address=_tok_addr(sym),
+            from_address=from_addr,
+            to_is_self=to_is_self,
+            charge_zero=to_is_self,
+            unrounded_amount=unrounded_amt,
+            token_decimals=tok_decimals,
+        )
+
+    if tool_name in ("revoke_allowance", "reset_allowance"):
+        sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+        raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
+        spender_label = None if raw_spender.startswith(("0x", "0X")) else raw_spender.lower()
+        if raw_spender.startswith(("0x", "0X")):
+            canonical_spender = _check_addr(module, raw_spender, "spender", code=arg_recip_code)
+        else:
+            disp_sp = display.get("spender")
+            canonical_spender = (
+                _check_addr(module, disp_sp, "display.spender")
+                if isinstance(disp_sp, str) and disp_sp.strip()
+                else raw_spender
+            )
+        return VerifiedSpend(
+            token=sym,
+            amount=Decimal(0),
+            recipient=canonical_spender,
+            token_address=_tok_addr(sym),
+            spender_label=spender_label,
+            charge_zero=True,
+        )
+
+    if tool_name == "approve_permit2":
+        sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+        amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+        amt, unrounded_amt, tok_decimals = _round_if_calc(sym, amt)
+        return VerifiedSpend(
+            token=sym,
+            amount=amt,
+            recipient=PERMIT2,
+            token_address=_tok_addr(sym),
+            spender_label="permit2",
+            unrounded_amount=unrounded_amt,
+            token_decimals=tok_decimals,
+        )
+
+    raise ModuleError(module, unknown_code, f"unknown signing tool {tool_name!r}", {"tool": tool_name})
+
+
 def verify_and_extract(
     module: str,
     tool_name: str,
@@ -1058,8 +1258,22 @@ def verify_and_extract(
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: Optional[int] = None,
+    verify_request: bool = True,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
+    if not verify_request:
+        return _extract_unverified(
+            module,
+            tool_name,
+            resolved_args,
+            sign_request,
+            unknown_code=unknown_code,
+            arg_token_code=arg_token_code,
+            arg_amount_code=arg_amount_code,
+            arg_recip_code=arg_recip_code,
+            account=account,
+            tokens=tokens,
+        )
     max_dl = (
         _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS
         if max_permit_deadline_seconds is None

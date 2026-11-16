@@ -401,7 +401,7 @@ def _run_deny_scenario():
     entries = [
         DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
         DictEntry(placeholder="<amount_1>", value="0.5", origins={"user"}),
-        DictEntry(placeholder="<amount_2>", value="0.5", origins={"user"}),
+        DictEntry(placeholder="<amount_2>", value="0.4", origins={"user"}),
         DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
     ]
     nodes = [

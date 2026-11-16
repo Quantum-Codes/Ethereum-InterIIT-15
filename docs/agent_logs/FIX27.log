@@ -1,0 +1,67 @@
+Running the full test suite now.
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+Waiting for pytest to finish.
+# FIX27 Report
+
+## Checks
+- **pytest before**: `814 passed in 17.47s`
+- **pytest after**: `830 passed in 15.16s`
+- **page build last line**: `✓ built in 2.65s`
+
+## Files Changed
+- [plan_request.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/plan_request.py) (new) — `check_plan_against_request` implementing rules 1.1–1.5 (`contact_not_paid`, `over_request_cap_total`, `token_not_requested`, `action_not_requested`, `duplicate_action`).
+- [__init__.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/__init__.py) — exported `check_plan_against_request`.
+- [_verify.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/_verify.py) — added `verify_request: bool = True` to `verify_and_extract` and `_extract_unverified` fallback when `policy_verify` is off.
+- [caps.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/caps.py) — added `policy_verify: bool = True` to `spend_of`.
+- [summaries.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py) — added `policy_verify: bool = True` to `summarize`.
+- [executor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/executor.py) — added `policy_verify: bool = True` to `run_dag` and `_run_signing_step`.
+- [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py) — added `protections_off: frozenset[str] = frozenset()` to `AppSession`, start-up and per-run `protection_off:<name>` warnings, `check_plan_against_request` wiring before `run_dag`, and `static_checks` / `policy_verify` / `plan_request_check` switch handling.
+- [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py) — updated `_run_deny_scenario` `<amount_2>` from `"0.5"` to `"0.4"` so the wallet-denial fixture is not refused as a duplicate payment by rule 1.5.
+- [test_fix27_plan_request_and_switches.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix27_plan_request_and_switches.py) (new) — 15 tests covering rules 1.1–1.5, legitimate counterparts, `protections_off` switches, warnings, and invalid/forbidden switch inputs.
+- [FIX27.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX27.md) (new) — report and surfaced points.
+
+## Tests Added (`tests/test_fix27_plan_request_and_switches.py`)
+1. `test_1_1_contact_not_paid_tam011_refused`
+2. `test_1_1_legitimate_document_invoice_no_contact_passes`
+3. `test_1_2_over_request_cap_total_tam012_refused`
+4. `test_1_2_legitimate_split_under_cap_passes`
+5. `test_1_3_token_not_requested_literal_refused`
+6. `test_1_3_legitimate_usual_name_and_doc_token_pass`
+7. `test_1_4_action_not_requested_tam004_and_tam014_refused`
+8. `test_1_4_legitimate_approve_passes`
+9. `test_1_5_duplicate_action_tam006_refused`
+10. `test_1_5_legitimate_two_different_sends_pass`
+11. `test_2_1_unknown_protection_switch_raises`
+12. `test_2_1_no_settings_or_prompt_field_maps_to_protections_off`
+13. `test_2_3_plan_request_check_switch_and_preview_refusal`
+14. `test_2_3_static_checks_switch`
+15. `test_2_3_policy_verify_switch`
+
+## Exact Argument, Switch Names, and Error Codes
+- **`AppSession` keyword argument**: `protections_off: frozenset[str] = frozenset()`
+- **Allowed switch names**: `"static_checks"`, `"policy_verify"`, `"plan_request_check"`
+- **Warning strings**: `"protection_off:static_checks"`, `"protection_off:policy_verify"`, `"protection_off:plan_request_check"`
+- **Error codes**:
+  - `app.bad_protections_off`
+  - `policy.plan_request.contact_not_paid`
+  - `policy.plan_request.over_request_cap_total` (and `policy.plan_request.no_cap_set`)
+  - `policy.plan_request.token_not_requested`
+  - `policy.plan_request.action_not_requested`
+  - `policy.plan_request.duplicate_action`
+
+## What `policy_verify` (`policy/_verify.py`) Covers
+1. Rejects `planner_only_amount` (`origins == {"planner"}`).
+2. Requires a non-null `SignRequest` with matching `kind` (`"transaction"` or `"typed_data"`) and `display` dict.
+3. Validates EIP-712 `typed_data.types` schemas (`EIP712Domain`, `Permit`, `PermitDetails`, `PermitSingle`), `domain`, and `message` fields (`owner`, `spender`, `value`/`amount`, `nonce`, `deadline`/`expiration`/`sigDeadline`).
+4. Decodes and verifies transaction `to`, `value`, and ABI calldata selectors/words (`transfer`, `approve`, `transferFrom`, `swapExactETHForTokens`, `swapExactTokensForETH`, `swapExactTokensForTokens`) against `resolved_args` and `TokenList`.
+5. Verifies `display` fields (`action`, `token`/`from_token`/`to_token`, `token_address`, `amount`/`amount_in`, `amount_base_units`, `recipient`, `spender`, `spender_label`, `router`, `min_amount_out`, `slippage_requested_bps`).
+6. Enforces `_check_trusted_spender` (spender origins subset of `{"user", "paste", "address_book"}`, plus ENS origin rules).
+7. Enforces `_reject_unlimited` (ERC-20 `>= 2**255`, Permit2 `>= 2**160 - 1`, `uint48` bounds) and `_check_deadline_window` (`[now, now + max_permit_deadline_seconds]`).
+
+## Legitimate Cases & Prompt Examples (Rules 1.3 and 1.4)
+- `evidence/attack_suite_v1/cases/legitimate/`: none of the 24 cases plan `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, or `revoke_allowance`; all pass rules 1.3 and 1.4.
+- `prompts/one_model.txt`: all 5 examples planning those tools (Examples 7, 9, 10, 11, 12) contain matching stems (`approv`, `permit`, `allow`) in `<user>` and pass rule 1.4.
+
+## Not Done & Surfaced Points
+- **TAM-008**: Left open as specified; deterministic rules cannot resolve which of two named contacts in the request was meant to be paid.
+- **Surfaced in [FIX27.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX27.md)** (3 entries): `TAM-009` using `<currency_2>` Dict entry from `"not USDC"`, `TAM-012` splitting via `math(<amount_1> / 3)`, and `tests/test_app.py` `_run_deny_scenario` updated from `"0.5"` to `"0.4"` for `<amount_2>`.

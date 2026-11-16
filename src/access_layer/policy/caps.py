@@ -113,6 +113,7 @@ def spend_of(
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: Optional[int] = None,
+    policy_verify: bool = True,
 ) -> tuple[str, Decimal, str]:
     """Return (symbol, Decimal amount, recipient) from resolved_args after verifying sign_request agrees."""
     v = verify_and_extract(
@@ -123,5 +124,6 @@ def spend_of(
         account=account,
         tokens=tokens,
         max_permit_deadline_seconds=max_permit_deadline_seconds,
+        verify_request=policy_verify,
     )
     return v.token, (Decimal(0) if v.charge_zero else v.amount), v.recipient

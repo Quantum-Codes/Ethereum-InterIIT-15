@@ -166,6 +166,7 @@ def summarize(
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: Optional[int] = None,
     branch_causes: Optional[Sequence[dict[str, Any]]] = None,
+    policy_verify: bool = True,
 ) -> dict[str, Any]:
     """Build a deterministic approval summary dict from fixed templates."""
     if tool_name not in _REQUIRED_ARGS:
@@ -199,6 +200,7 @@ def summarize(
         account=account,
         tokens=tokens,
         max_permit_deadline_seconds=max_permit_deadline_seconds,
+        verify_request=policy_verify,
     )
 
     display = sign_request.display if (sign_request is not None and sign_request.display) else {}

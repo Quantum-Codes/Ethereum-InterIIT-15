@@ -492,6 +492,7 @@ def _run_signing_step(
     show_preview: Optional[Callable[[Node, dict[str, Any], SignRequest, dict[str, Any]], None]] = None,
     assumes_steps: Optional[list[int]] = None,
     not_checked_steps: Optional[list[int]] = None,
+    policy_verify: bool = True,
 ) -> dict[str, Any]:
     if preview_state is None and submit is None:
         raise ModuleError(
@@ -501,13 +502,18 @@ def _run_signing_step(
             {"node_id": step_id, "tool": step_tool_name},
         )
 
+    spend_kwargs: dict[str, Any] = {
+        "account": ctx.account,
+        "tokens": ctx.tokens,
+        "max_permit_deadline_seconds": ctx.policy.max_permit_deadline_seconds,
+    }
+    if not policy_verify:
+        spend_kwargs["policy_verify"] = False
     sym, spend_amt, spend_rec = spend_of(
         step_tool_name,
         step_arg_values,
         step_sr,
-        account=ctx.account,
-        tokens=ctx.tokens,
-        max_permit_deadline_seconds=ctx.policy.max_permit_deadline_seconds,
+        **spend_kwargs,
     )
     cap_ledger.check(sym, spend_amt, spend_rec)
 
@@ -527,14 +533,19 @@ def _run_signing_step(
         else:
             _balance_check(step_id, sym, spend_amt, ctx, tools)
 
+    sum_kwargs: dict[str, Any] = {
+        "account": ctx.account,
+        "tokens": ctx.tokens,
+        "max_permit_deadline_seconds": ctx.policy.max_permit_deadline_seconds,
+        "branch_causes": branch_causes or None,
+    }
+    if not policy_verify:
+        sum_kwargs["policy_verify"] = False
     summary = summarize(
         step_tool_name,
         step_arg_values,
         step_sr,
-        account=ctx.account,
-        tokens=ctx.tokens,
-        max_permit_deadline_seconds=ctx.policy.max_permit_deadline_seconds,
-        branch_causes=branch_causes or None,
+        **sum_kwargs,
     )
 
     if preview_state is not None:
@@ -661,6 +672,7 @@ def run_dag(
     check: bool = True,
     preview: bool = False,
     show_preview: Optional[Callable[[Node, dict[str, Any], SignRequest, dict[str, Any]], None]] = None,
+    policy_verify: bool = True,
 ) -> RunReport:
     """Validate, pre-flight, and execute a DAG with full policy enforcement."""
     if not isinstance(ctx.run_id, str) or not ctx.run_id.strip():
@@ -931,6 +943,7 @@ def run_dag(
                         show_preview=show_preview,
                         assumes_steps=step_assumes,
                         not_checked_steps=step_not_checked,
+                        policy_verify=policy_verify,
                     )
                 except _StepDenied:
                     cancel_run(
@@ -982,6 +995,7 @@ def run_dag(
                     show_preview=show_preview,
                     assumes_steps=step_assumes,
                     not_checked_steps=step_not_checked,
+                    policy_verify=policy_verify,
                 )
             except _StepDenied:
                 cancel_run(nid, ModuleError(MOD, "denied", "user denied signing", {"node_id": nid}), status="denied")

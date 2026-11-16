@@ -62,7 +62,7 @@ from ..front import (
     strip_request_chars,
     suppress_llm_observer,
 )
-from ..policy import AutoApprover
+from ..policy import AutoApprover, check_plan_against_request
 from ..runner import (
     check_rpc_chain_id,
     load_address_book_file,
@@ -127,6 +127,7 @@ _FORBIDDEN_KEY_NAMES = frozenset(
 )
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
+ALLOWED_PROTECTIONS_OFF = frozenset({"static_checks", "policy_verify", "plan_request_check"})
 
 
 def _err(code: str, message: str, **details: Any) -> ModuleError:
@@ -741,7 +742,17 @@ class AppSession:
         write_line: Optional[Callable[[str], None]] = None,
         secret_values: tuple[str, ...] = (),
         injection_classifier: Any = None,
+        protections_off: frozenset[str] = frozenset(),
     ) -> None:
+        if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
+            raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
+        unknown_protections = set(protections_off) - ALLOWED_PROTECTIONS_OFF
+        if unknown_protections:
+            raise _err(
+                "bad_protections_off",
+                f"unknown protections_off switch(es): {sorted(unknown_protections)}",
+                unknown=sorted(unknown_protections),
+            )
         if isinstance(cloud_threshold, bool) or not isinstance(cloud_threshold, int) or cloud_threshold < 1:
             raise _err("bad_settings", "cloud_threshold must be an integer >= 1")
         _validate_address_book_no_duplicates(address_book)
@@ -772,6 +783,9 @@ class AppSession:
         self._write = write_line or print
         self._secret_values = tuple(s for s in secret_values if s)
         self._auto_approver = AutoApprover(policy)
+        self._protections_off: frozenset[str] = frozenset(protections_off)
+        for sw in sorted(self._protections_off):
+            log.warning("Protection switch off at start-up: protection_off:%s", sw)
         if injection_classifier is None or isinstance(injection_classifier, (str, Path)):
             self._injection_classifier, self._injection_classifier_active = screening.make_injection_classifier(
                 None if injection_classifier is None else str(injection_classifier)
@@ -784,6 +798,9 @@ class AppSession:
 
     def start(self) -> str:
         """Verify local RPC, start the bridge, print the page URL, and wait for hello."""
+        for sw in sorted(self._protections_off):
+            log.warning("Protection switch off at start-up: protection_off:%s", sw)
+            self._write(f"WARNING: protection_off:{sw}")
         rpc_chain_id = check_rpc_chain_id(self.rpc)
         self.bridge.start()
         url = self.bridge.page_url()
@@ -846,6 +863,9 @@ class AppSession:
                     detail["source"] = node_sources[sid]
             self.bridge.send_status(run_id, "running", detail)
 
+    def _protection_off_warnings(self) -> list[str]:
+        return [f"protection_off:{name}" for name in sorted(self._protections_off)]
+
     def _build_done_detail(
         self,
         run_id: str,
@@ -887,6 +907,9 @@ class AppSession:
                 out["preview_totals"] = list(report.preview_totals)
         if recorder is not None:
             out["egress"] = recorder.to_dict()
+        prot_warnings = self._protection_off_warnings()
+        if prot_warnings:
+            out["warnings"] = prot_warnings
         return out
 
     def _log_egress_summary(self, run_id: str, phase: str, recorder: EgressRecorder) -> None:
@@ -946,6 +969,9 @@ class AppSession:
             if recorder.has_activity():
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
+            prot_warnings = self._protection_off_warnings()
+            if prot_warnings:
+                detail["warnings"] = prot_warnings
             self.bridge.send_status(run_id, "error", detail)
         except Exception as exc:  # noqa: BLE001
             reason = self.bridge.cancel_reason(run_id)
@@ -961,6 +987,9 @@ class AppSession:
             if recorder.has_activity():
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
+            prot_warnings = self._protection_off_warnings()
+            if prot_warnings:
+                detail["warnings"] = prot_warnings
             self.bridge.send_status(run_id, "error", detail)
         finally:
             try:
@@ -1051,6 +1080,10 @@ class AppSession:
             warned_remote_extractor = True
             log.warning("Run %s warning: extractor_not_local", run_id)
             run_warnings.append("extractor_not_local")
+        for pw in self._protection_off_warnings():
+            if pw not in run_warnings:
+                log.warning("Run %s warning: %s", run_id, pw)
+                run_warnings.append(pw)
         emitted_warnings: set[str] = set(run_warnings)
         if run_warnings:
             tagging_detail["warnings"] = run_warnings
@@ -1134,6 +1167,7 @@ class AppSession:
 
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
         clarification_lines: list[str] = []
+        user_clarifications: list[str] = []
         round_num = 0
 
         while True:
@@ -1241,6 +1275,7 @@ class AppSession:
                 log.info("Run %s clarification round %d answered", run_id, next_round)
                 safe_q = re.sub(r"[\r\n]+", " ", question_text).replace('"', "'")
                 safe_a = re.sub(r"[\r\n]+", " ", trimmed_ans).replace('"', "'")
+                user_clarifications.append(inj_res.clean_text.strip())
                 clarification_lines.append(
                     f'[clarification {next_round}] The assistant asked: "{safe_q}" The user answered: "{safe_a}"'
                 )
@@ -1273,12 +1308,22 @@ class AppSession:
         tagged_attachments = dict(getattr(tagged, "attachments", None) or {})
         tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
         self.bridge.send_status(run_id, "checking", {})
-        check_dag(
-            plan_res.nodes,
-            plan_res.entries,
-            enabled_tools=self.policy.enabled_tools,
-            attachments=set(tagged_attachments),
-        )
+        if "static_checks" not in self._protections_off:
+            check_dag(
+                plan_res.nodes,
+                plan_res.entries,
+                enabled_tools=self.policy.enabled_tools,
+                attachments=set(tagged_attachments),
+            )
+        if "plan_request_check" not in self._protections_off:
+            user_text = "\n".join([prompt.text, *user_clarifications])
+            check_plan_against_request(
+                plan_res.nodes,
+                plan_res.entries,
+                user_text,
+                policy=self.policy,
+                address_book=self.address_book,
+            )
         tool_by_id = _node_tools(plan_res.nodes)
         if (
             reader == "local"
@@ -1435,9 +1480,10 @@ class AppSession:
             submit=_submit,
             choose=_preflight_choose,
             verify_receipt=True,
-            check=True,
+            check=("static_checks" not in self._protections_off),
             preview=preview_run,
             show_preview=_show_preview if preview_run else None,
+            policy_verify=("policy_verify" not in self._protections_off),
         )
         self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:
