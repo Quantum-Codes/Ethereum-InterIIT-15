@@ -254,6 +254,20 @@ class BridgeSession:
         loop = self._runner.get_loop({"run_id": run_id})
         asyncio.run_coroutine_threadsafe(self.server.send_status(run_id, phase, detail), loop).result()
 
+    def send_preview_card(self, run_id: str, node_id: str, sign_request: SignRequest, step: int) -> None:
+        loop = self._runner.get_loop({"run_id": run_id})
+        asyncio.run_coroutine_threadsafe(
+            self.server.send_preview_card(sign_request, node_id, run_id, step),
+            loop,
+        ).result()
+
+    def send_preview_totals(self, run_id: str, lines: Sequence[str]) -> None:
+        loop = self._runner.get_loop({"run_id": run_id})
+        asyncio.run_coroutine_threadsafe(
+            self.server.send_preview_totals(run_id, lines),
+            loop,
+        ).result()
+
     def ask_question(self, run_id: str, text: str, options: Sequence[str]) -> Optional[str]:
         loop = self._runner.get_loop({"run_id": run_id})
         try:

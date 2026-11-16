@@ -76,7 +76,7 @@ DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
-_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader"})
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
@@ -103,6 +103,7 @@ class BridgePrompt(BaseModel):
     chain_id: int
     attachments: list[BridgeAttachment] = Field(default_factory=list)
     reader: Literal["local", "cloud"] = "local"
+    preview: bool = False
 
 
 @dataclass
@@ -504,6 +505,12 @@ class BridgeServer:
                     self._send_prompt_error("bad_prompt", "prompt reader must be 'local' or 'cloud'")
                     return
                 reader_val: Literal["local", "cloud"] = "cloud" if raw_reader == "cloud" else "local"
+                raw_preview = msg.get("preview", False)
+                if "preview" in msg and not isinstance(raw_preview, bool):
+                    log.warning("bridge: prompt with non-bool preview rejected")
+                    self._send_prompt_error("bad_prompt", "prompt preview must be a boolean")
+                    return
+                preview_val = bool(raw_preview)
                 if not self._connected.is_set() or self.account is None or self.chain_id is None:
                     self._send_prompt_error("not_connected", "wallet is not connected")
                     return
@@ -539,6 +546,7 @@ class BridgeServer:
                         chain_id=self.chain_id,
                         attachments=attachments,
                         reader=reader_val,
+                        preview=preview_val,
                     )
                 )
             elif t == "answer":
@@ -839,6 +847,38 @@ class BridgeServer:
         }
         if self._conn is None:
             log.warning("bridge: status %s dropped (no connection)", phase)
+            return
+        await self._send_json(payload)
+
+    async def send_preview_card(
+        self,
+        sign_request: SignRequest,
+        node_id: str,
+        run_id: str,
+        step: int,
+    ) -> None:
+        _validate_nonempty(run_id, "bad_run_id", "run_id")
+        _validate_nonempty(node_id, "bad_node_id", "node_id")
+        wire_id = f"{run_id}:{node_id}"
+        payload = self._build_payload(wire_id, run_id, node_id, sign_request)
+        payload["type"] = "preview_card"
+        payload["run"] = run_id
+        payload["step"] = step
+        if self._conn is None:
+            log.warning("bridge: preview_card %s dropped (no connection)", wire_id)
+            return
+        await self._send_json(payload)
+
+    async def send_preview_totals(self, run_id: str, lines: Sequence[str]) -> None:
+        _validate_nonempty(run_id, "bad_run_id", "run_id")
+        payload = {
+            "v": PROTOCOL_VERSION,
+            "type": "preview_totals",
+            "run": run_id,
+            "lines": [str(line) for line in lines],
+        }
+        if self._conn is None:
+            log.warning("bridge: preview_totals dropped (no connection)")
             return
         await self._send_json(payload)
 

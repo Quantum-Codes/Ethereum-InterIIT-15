@@ -120,6 +120,19 @@ export interface PendingRequestState {
   receivedAt: number;
 }
 
+export interface PreviewCardState {
+  id: string;
+  step: number;
+  kind: string;
+  chainId: number | null;
+  fallbackSummary: string;
+  summary: SummaryPayload | null;
+  extraDisplay: Array<[string, string]>;
+  walletPreview: WalletPreviewField[];
+  rawJson: string;
+  receivedAt: number;
+}
+
 export interface AppState {
   connection: {
     tokenPresent: boolean;
@@ -142,6 +155,7 @@ export interface AppState {
     nextPasteNum: number;
     docs: DocAttachment[];
     reader: ReaderChoice;
+    preview: boolean;
     error: string | null;
   };
   run: {
@@ -162,6 +176,9 @@ export interface AppState {
     requestText: string;
     clarificationRound: number | null;
     clarifications: ClarificationTurn[];
+    preview: boolean;
+    previewCards: PreviewCardState[];
+    previewTotals: string[];
   };
   pending: {
     question: QuestionState | null;
@@ -205,6 +222,7 @@ export type AppAction =
   | { type: "ACCEPT_PASTE"; text: string; start: number; end: number }
   | { type: "REMOVE_PASTE"; id: string }
   | { type: "SET_COMPOSER_READER"; reader: ReaderChoice }
+  | { type: "SET_COMPOSER_PREVIEW"; preview: boolean }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
   | { type: "SET_COMPOSER_ERROR"; error: string | null }
@@ -224,10 +242,13 @@ export type AppAction =
       error?: RunError;
       egress?: EgressSummary;
       clarificationRound?: number;
+      preview?: boolean;
     }
   | { type: "QUESTION_RECEIVED"; question: QuestionState }
   | { type: "QUESTION_CLEARED" }
   | { type: "CLARIFICATION_ANSWERED"; answer: string }
+  | { type: "PREVIEW_CARD_RECEIVED"; card: PreviewCardState }
+  | { type: "PREVIEW_TOTALS_RECEIVED"; lines: string[] }
   | { type: "REQUEST_RECEIVED"; request: PendingRequestState }
   | { type: "REQUEST_HANDED_TO_WALLET" }
   | { type: "REQUEST_WALLET_SETTLED" }

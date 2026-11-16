@@ -71,6 +71,7 @@ class PlanResult(BaseModel):
     transcript: list[dict[str, str]] = Field(default_factory=list)
     used: Literal["local", "cloud"] = "local"
     complexity: int = 0
+    preview: bool = False
 
 
 class _TurnError(Exception):
@@ -397,13 +398,16 @@ def _validate_turn(
         return "error", {"error": code, "missing": missing}
 
     if action == "dag":
-        if set(doc) - {"action", "thought", "nodes"}:
+        if set(doc) - {"action", "thought", "preview", "nodes"}:
             raise _TurnError("unexpected keys in dag")
         if pending_options:
             raise _TurnError("cannot output dag while MULTIPLE contacts remain unresolved")
         thought = doc.get("thought", "")
         if not isinstance(thought, str):
             raise _TurnError("thought must be a string")
+        raw_preview = doc.get("preview", False)
+        if "preview" in doc and not isinstance(raw_preview, bool):
+            raise _TurnError("preview must be a boolean")
 
         valid_keys = set(entries_by_ph) | set(attachment_ids)
         p_check = screening.validate_dag_placeholders(doc, valid_keys, allow_dag_outputs=True)
@@ -434,7 +438,7 @@ def _validate_turn(
         except ModuleError as exc:
             raise _TurnError(f"[{exc.module}] {exc.code}: {exc.message}") from exc
 
-        return "dag", nodes
+        return "dag", {"nodes": nodes, "preview": bool(raw_preview)}
 
     raise _TurnError(f"unknown action {action!r}")
 
@@ -526,7 +530,7 @@ def _run_attempt(
     transcript: list[dict[str, str]],
     *,
     slot: str = "local",
-) -> tuple[list[Node], list[DictEntry], str]:
+) -> tuple[list[Node], list[DictEntry], str, bool]:
     entries = list(tagged.entries)
     entries_by_ph: dict[str, DictEntry] = {}
     for entry in entries:
@@ -586,7 +590,7 @@ def _run_attempt(
             )
         if kind == "dag":
             raw_dag_text = messages[-1]["content"]
-            return payload, entries, raw_dag_text
+            return payload["nodes"], entries, raw_dag_text, bool(payload["preview"])
         reply_block = _handle_lookup(
             payload["names"],
             exact_book,
@@ -665,7 +669,7 @@ def plan(
         _ensure_cloud_approved("complex")
 
     try:
-        nodes, entries, dag_text = _run_attempt(
+        nodes, entries, dag_text, preview = _run_attempt(
             tagged, exact_book, active_llm, prompt, transcript, slot=used
         )
     except ModuleError as exc:
@@ -677,7 +681,7 @@ def plan(
         ):
             _ensure_cloud_approved("local_failed")
             used = "cloud"
-            nodes, entries, dag_text = _run_attempt(
+            nodes, entries, dag_text, preview = _run_attempt(
                 tagged, exact_book, cloud_llm, prompt, transcript, slot="cloud"
             )
         else:
@@ -690,4 +694,5 @@ def plan(
         transcript=transcript,
         used=used,
         complexity=c,
+        preview=preview,
     )

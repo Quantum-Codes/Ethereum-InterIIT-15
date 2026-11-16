@@ -25,6 +25,7 @@ import type {
   DiscoveredWallet,
   PendingRequestState,
   PlannedNode,
+  PreviewCardState,
   ReaderChoice,
   RunPhase,
   SummaryPayload,
@@ -155,7 +156,12 @@ export interface BridgeController {
   refreshWallets: () => void;
   connectWallet: (connectorId: string) => Promise<void>;
   reconnectSocket: () => void;
-  sendPrompt: (text: string, attachments: WireAttachment[], reader?: ReaderChoice) => void;
+  sendPrompt: (
+    text: string,
+    attachments: WireAttachment[],
+    reader?: ReaderChoice,
+    preview?: boolean
+  ) => void;
   sendStop: () => void;
   resetRun: () => void;
   answerQuestion: (id: string, value: string, text?: string) => void;
@@ -361,6 +367,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           });
         }
       }
+      const preview = detail.preview === true ? true : undefined;
       dispatch({
         type: "STATUS_RECEIVED",
         runId,
@@ -370,6 +377,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         complexity,
         plannedNodes,
         clarificationRound,
+        preview,
       });
       return;
     }
@@ -404,10 +412,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const doneRows = Array.isArray(detail.rows)
         ? normalizeDoneRows(detail.rows, Date.now())
         : undefined;
+      const preview = detail.preview === true ? true : undefined;
       activeRunId = null;
       activeQuestionId = null;
       abandonActiveRequest("run done");
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows, egress });
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows, egress, preview });
       return;
     }
 
@@ -449,7 +458,29 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     });
   }
 
+  function handlePreviewCard(msg: Record<string, unknown>) {
+    const base = buildPendingRequest(msg);
+    const step =
+      typeof msg.step === "number" && Number.isFinite(msg.step) ? msg.step : 0;
+    const card: PreviewCardState = {
+      id: base.id,
+      step,
+      kind: base.kind,
+      chainId: base.chainId,
+      fallbackSummary: base.fallbackSummary,
+      summary: base.summary,
+      extraDisplay: base.extraDisplay,
+      walletPreview: base.walletPreview,
+      rawJson: base.rawJson,
+      receivedAt: base.receivedAt,
+    };
+    dispatch({ type: "PREVIEW_CARD_RECEIVED", card });
+  }
+
   async function handleRequest(msg: Record<string, unknown>) {
+    if (msg.type === "preview_card") {
+      throw new Error("preview_card must never reach wallet request handler");
+    }
     const id = typeof msg.id === "string" ? msg.id : "";
     if (!id) return;
 
@@ -689,6 +720,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         handleQuestion(parsed);
         return;
       }
+      if (parsed.type === "preview_card" && typeof parsed.id === "string") {
+        handlePreviewCard(parsed);
+        return;
+      }
+      if (parsed.type === "preview_totals") {
+        const lines = Array.isArray(parsed.lines)
+          ? parsed.lines.map((line) => String(line))
+          : [];
+        dispatch({ type: "PREVIEW_TOTALS_RECEIVED", lines });
+        return;
+      }
       if (parsed.type === "request" && typeof parsed.id === "string") {
         void handleRequest(parsed);
       }
@@ -818,7 +860,12 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       openSocket();
     },
 
-    sendPrompt(text: string, attachments: WireAttachment[], reader: ReaderChoice = "local") {
+    sendPrompt(
+      text: string,
+      attachments: WireAttachment[],
+      reader: ReaderChoice = "local",
+      preview = false
+    ) {
       const acct = getAccount(config);
       const cid = getChainId(config);
       if (
@@ -839,6 +886,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         text,
         reader: reader === "cloud" ? "cloud" : "local",
       };
+      if (preview === true) {
+        payload.preview = true;
+      }
       if (attachments.length > 0) {
         payload.attachments = attachments;
       }

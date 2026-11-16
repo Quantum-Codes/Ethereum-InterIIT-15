@@ -27,6 +27,7 @@ export interface ComposerPanelProps {
   pastes: PasteRange[];
   docs: DocAttachment[];
   reader: ReaderChoice;
+  preview: boolean;
   cloudReaderAvailable: boolean;
   error: string | null;
   disabledReason: string | null;
@@ -37,10 +38,16 @@ export interface ComposerPanelProps {
   onAcceptPaste: (text: string, start: number, end: number) => void;
   onRemovePaste: (id: string) => void;
   onReaderChange: (reader: ReaderChoice) => void;
+  onPreviewChange: (preview: boolean) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
   onRemoveDoc: (id: string) => void;
   onError: (error: string | null) => void;
-  onRun: (wireText: string, attachments: WireAttachment[], reader: ReaderChoice) => void;
+  onRun: (
+    wireText: string,
+    attachments: WireAttachment[],
+    reader: ReaderChoice,
+    preview: boolean
+  ) => void;
   onStop: () => void;
 }
 
@@ -118,6 +125,7 @@ export function ComposerPanel({
   pastes,
   docs,
   reader,
+  preview,
   cloudReaderAvailable,
   error,
   disabledReason,
@@ -128,6 +136,7 @@ export function ComposerPanel({
   onAcceptPaste,
   onRemovePaste,
   onReaderChange,
+  onPreviewChange,
   onAddDoc,
   onRemoveDoc,
   onError,
@@ -300,7 +309,7 @@ export function ComposerPanel({
       onError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
       return;
     }
-    onRun(wireText, buildDocAttachments(docs), cloudReaderAvailable ? reader : "local");
+    onRun(wireText, buildDocAttachments(docs), cloudReaderAvailable ? reader : "local", preview);
   };
 
   return (
@@ -487,6 +496,16 @@ export function ComposerPanel({
 
       <div className="composer-actions">
         <div className="composer-right-actions">
+          <label className="preview-toggle">
+            <input
+              id="preview-toggle"
+              type="checkbox"
+              checked={preview}
+              disabled={composerDisabled}
+              onChange={(e) => onPreviewChange(e.target.checked)}
+            />
+            <span>Preview only</span>
+          </label>
           <button
             id="run-btn"
             type="button"

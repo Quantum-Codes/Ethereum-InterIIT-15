@@ -41,6 +41,7 @@ from ..policy import (
 from .models import Arg, DictEntry, Node, node_num
 from .parser import parse_call
 from .preflight import preflight
+from .preview_state import PreviewState, estimate_first_tx_gas
 from .scheduler import Scheduler
 from .static_checks import check_dag, default_spenders, default_tools, dict_map
 
@@ -168,7 +169,7 @@ def _classify_non_success_tx(step_id: str, receipt: Any, ctx: ToolContext) -> bo
 
 class RunReport(BaseModel):
     run_id: str = ""
-    status: dict[str, str] = Field(default_factory=dict)   # ok|true|false|failed|denied|stray
+    status: dict[str, str] = Field(default_factory=dict)   # ok|true|false|failed|denied|stray|preview
     outputs: dict[str, Any] = Field(default_factory=dict)
     errors: list[dict[str, Any]] = Field(default_factory=list)
     order: list[str] = Field(default_factory=list)
@@ -177,6 +178,8 @@ class RunReport(BaseModel):
     summaries: dict[str, dict[str, Any]] = Field(default_factory=dict)
     auto_approved: list[str] = Field(default_factory=list)
     output_meta: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    preview: bool = False
+    preview_totals: list[str] = Field(default_factory=list)
 
 
 def _status_sort_key(node_id: str) -> tuple[int, int, str]:
@@ -446,6 +449,30 @@ def _with_calc_provenance(
     return Value(value=out_val.value, origins=out_val.origins, trusted=out_val.trusted, meta=meta)
 
 
+def _preview_ancestor_steps(
+    parents: list[str],
+    by_id: dict[str, Node],
+    preview_state: PreviewState,
+) -> list[int]:
+    visited: set[str] = set()
+    stack = list(parents)
+    steps: set[int] = set()
+    while stack:
+        pid = stack.pop()
+        if pid in visited:
+            continue
+        visited.add(pid)
+        if pid in preview_state.step_id_to_num:
+            steps.add(preview_state.step_id_to_num[pid])
+        for suffix in (".reset", ".approve"):
+            sub_id = f"{pid}{suffix}"
+            if sub_id in preview_state.step_id_to_num:
+                steps.add(preview_state.step_id_to_num[sub_id])
+        if pid in by_id:
+            stack.extend(by_id[pid].parents)
+    return sorted(steps)
+
+
 def _run_signing_step(
     step_id: str,
     step_tool_name: str,
@@ -461,8 +488,12 @@ def _run_signing_step(
     verify_receipt: bool,
     rep: RunReport,
     branch_causes: tuple[dict[str, Any], ...] = (),
+    preview_state: Optional[PreviewState] = None,
+    show_preview: Optional[Callable[[Node, dict[str, Any], SignRequest, dict[str, Any]], None]] = None,
+    assumes_steps: Optional[list[int]] = None,
+    not_checked_steps: Optional[list[int]] = None,
 ) -> dict[str, Any]:
-    if submit is None:
+    if preview_state is None and submit is None:
         raise ModuleError(
             MOD,
             "no_submit_configured",
@@ -480,8 +511,21 @@ def _run_signing_step(
     )
     cap_ledger.check(sym, spend_amt, spend_rec)
 
+    step_assumes: set[int] = set(assumes_steps or ())
     if step_tool_name in ("send", "swap", "swap_and_send"):
-        _balance_check(step_id, sym, spend_amt, ctx, tools)
+        if preview_state is not None:
+            bal, changed_by = preview_state.get_balance(step_id, sym, tools)
+            if changed_by is not None:
+                step_assumes.add(changed_by)
+            if bal < spend_amt:
+                raise ModuleError(
+                    MOD,
+                    "insufficient_balance",
+                    "insufficient balance for transaction",
+                    {"node_id": step_id, "token": sym, "balance": str(bal), "required": str(spend_amt)},
+                )
+        else:
+            _balance_check(step_id, sym, spend_amt, ctx, tools)
 
     summary = summarize(
         step_tool_name,
@@ -492,7 +536,62 @@ def _run_signing_step(
         max_permit_deadline_seconds=ctx.policy.max_permit_deadline_seconds,
         branch_causes=branch_causes or None,
     )
+
+    if preview_state is not None:
+        extra_lines: list[str] = []
+        for snum in sorted(step_assumes):
+            desc = preview_state.step_descriptions.get(snum, "earlier step")
+            extra_lines.append(f"Assumes step {snum} ({desc}) went through")
+        for snum in sorted(set(not_checked_steps or ())):
+            extra_lines.append(f"Not checked: depends on step {snum}")
+        if step_sr.kind == "typed_data":
+            extra_lines.append("Signature only: no network fee")
+        elif not preview_state.gas_estimated_done:
+            preview_state.gas_estimated_done = True
+            gas_line, fee_eth = estimate_first_tx_gas(ctx.rpc, ctx.account, step_sr)
+            preview_state.gas_fee_eth = fee_eth
+            extra_lines.append(gas_line)
+        else:
+            extra_lines.append("Network fee: not estimated (depends on an earlier step)")
+        summary["lines"] = [*summary["lines"], *extra_lines]
+
     rep.summaries[step_id] = summary
+
+    if preview_state is not None:
+        step_sr_copy = step_sr.model_copy(deep=True)
+        summary_copy: dict[str, Any] = {
+            **summary,
+            "lines": list(summary["lines"]),
+            "sources": dict(summary["sources"]),
+            "auto_approved": False,
+        }
+        if "line_math" in summary:
+            summary_copy["line_math"] = {k: list(v) for k, v in summary["line_math"].items()}
+        step_sr_copy.display["summary"] = summary_copy
+
+        cap_ledger.commit(sym, spend_amt, spend_rec)
+        step_num = preview_state.next_step_number()
+        would = str(summary.get("authorises") or summary.get("title") or f"Would run {step_tool_name}")
+        stand_in: dict[str, Any] = {"status": "preview", "step": step_id, "would": would}
+        preview_state.record_step(
+            step_num=step_num,
+            step_id=step_id,
+            tool_name=step_tool_name,
+            arg_values=step_arg_values,
+            sign_request=step_sr_copy,
+            summary_title=str(summary.get("title", step_tool_name)),
+            tools=tools,
+        )
+        if show_preview is not None:
+            show_preview(
+                step_node,
+                summary_copy,
+                step_sr_copy,
+                {"step": step_num, "step_id": step_id, "tool": step_tool_name, "would": would},
+            )
+        rep.outputs[step_id] = stand_in
+        rep.status[step_id] = "preview"
+        return stand_in
 
     is_auto, _reason = auto_approver.eligible(
         step_tool_name,
@@ -502,7 +601,7 @@ def _run_signing_step(
         branch_causes=branch_causes or None,
     )
     step_sr_copy = step_sr.model_copy(deep=True)
-    summary_copy: dict[str, Any] = {
+    summary_copy = {
         **summary,
         "lines": list(summary["lines"]),
         "sources": dict(summary["sources"]),
@@ -560,6 +659,8 @@ def run_dag(
     choose: Optional[Callable[[str, list[tuple[str, str]]], Optional[str]]] = None,
     verify_receipt: bool = True,
     check: bool = True,
+    preview: bool = False,
+    show_preview: Optional[Callable[[Node, dict[str, Any], SignRequest, dict[str, Any]], None]] = None,
 ) -> RunReport:
     """Validate, pre-flight, and execute a DAG with full policy enforcement."""
     if not isinstance(ctx.run_id, str) or not ctx.run_id.strip():
@@ -585,7 +686,8 @@ def run_dag(
     by_id = {n.id: n for n in nodes}
     sched = Scheduler(nodes)
     cap_ledger = CapLedger(ctx.policy)
-    rep = RunReport(run_id=ctx.run_id)
+    rep = RunReport(run_id=ctx.run_id, preview=bool(preview))
+    preview_state = PreviewState(ctx) if preview else None
     output_values: dict[str, Value] = {}
     cond_branch_causes: dict[str, tuple[dict[str, Any], ...]] = {}
 
@@ -645,7 +747,24 @@ def run_dag(
             else:
                 arg_values = {s.name: v for s, v in zip(tool.spec.args, vals)}
                 raw_args = {name: val.value for name, val in arg_values.items()}
-            result = tool.run(raw_args, ctx)
+            if (
+                preview_state is not None
+                and node.type == "tool"
+                and pc.tool == "get_bal"
+                and isinstance(raw_args.get("token"), str)
+                and preview_state.has_changed_balance(raw_args["token"])
+            ):
+                bal_sym = raw_args["token"].strip().upper()
+                bal_val, _ = preview_state.get_balance(nid, bal_sym, tools)
+                result = ToolResult(
+                    tool="get_bal",
+                    value=bal_val,
+                    trusted=False,
+                    origins={"chain"},
+                    meta={"symbol": bal_sym, "about": True, "preview": True},
+                )
+            else:
+                result = tool.run(raw_args, ctx)
         except ModuleError as e:
             cancel_run(nid, e)
             continue
@@ -670,25 +789,61 @@ def run_dag(
                 continue
 
             pre_steps: list[tuple[str, str, Node, dict[str, Value], SignRequest]] = []
+            step_assumes = _preview_ancestor_steps(node.parents, by_id, preview_state) if preview_state is not None else []
+            step_not_checked: list[int] = []
 
             if result.reset_sign_request is not None:
                 tok_v = arg_values.get("token")
                 if tok_v is not None:
                     spender_v = arg_values["spender"] if "spender" in arg_values else from_literal("permit2")
-                    pre_steps.append(
-                        _make_reset_pre_step(
-                            nid,
-                            node.parents,
-                            tok_v,
-                            spender_v,
-                            result.reset_sign_request,
+                    skip_reset = False
+                    if preview_state is not None:
+                        spender_addr = str(result.sign_request.display.get("spender") or spender_v.value)
+                        chg_val, chg_by = preview_state.get_changed_allowance(str(tok_v.value), spender_addr)
+                        if chg_val is not None:
+                            if chg_by is not None:
+                                step_assumes.append(chg_by)
+                            if chg_val == 0:
+                                skip_reset = True
+                    if not skip_reset:
+                        pre_steps.append(
+                            _make_reset_pre_step(
+                                nid,
+                                node.parents,
+                                tok_v,
+                                spender_v,
+                                result.reset_sign_request,
+                            )
                         )
-                    )
 
             if pc.tool in ("swap", "swap_and_send"):
                 approve_id = f"{nid}.approve"
                 try:
-                    needed = approval_needed(ctx, result)
+                    if preview_state is not None:
+                        info = result.meta.get("needs_allowance") if isinstance(result.meta, dict) else None
+                        if isinstance(info, dict) and info.get("token") and info.get("spender") and info.get("amount") is not None:
+                            chg_val, chg_by = preview_state.get_changed_allowance(
+                                str(info["token"]), str(info["spender"])
+                            )
+                            if chg_val is not None:
+                                if chg_by is not None:
+                                    step_assumes.append(chg_by)
+                                needed_raw = int(info["amount"])
+                                if chg_val >= needed_raw:
+                                    needed = None
+                                else:
+                                    tok = ctx.tokens.get(str(info["token"]), ctx.chain_id)
+                                    needed = {
+                                        "token": tok.symbol,
+                                        "spender": str(info["spender"]),
+                                        "amount": ctx.tokens.from_base_units(needed_raw, tok),
+                                    }
+                            else:
+                                needed = approval_needed(ctx, result)
+                        else:
+                            needed = approval_needed(ctx, result)
+                    else:
+                        needed = approval_needed(ctx, result)
                     if needed is not None:
                         if ctx.policy.enabled_tools is not None and "approve" not in ctx.policy.enabled_tools:
                             raise ModuleError(
@@ -772,6 +927,10 @@ def run_dag(
                         verify_receipt,
                         rep,
                         branch_causes=branch_causes,
+                        preview_state=preview_state,
+                        show_preview=show_preview,
+                        assumes_steps=step_assumes,
+                        not_checked_steps=step_not_checked,
                     )
                 except _StepDenied:
                     cancel_run(
@@ -798,6 +957,11 @@ def run_dag(
             if pre_failed:
                 continue
 
+            if preview_state is not None:
+                for pre_id, *_ in pre_steps:
+                    if pre_id in preview_state.step_id_to_num:
+                        step_assumes.append(preview_state.step_id_to_num[pre_id])
+
             try:
                 receipt = _run_signing_step(
                     nid,
@@ -814,6 +978,10 @@ def run_dag(
                     verify_receipt,
                     rep,
                     branch_causes=branch_causes,
+                    preview_state=preview_state,
+                    show_preview=show_preview,
+                    assumes_steps=step_assumes,
+                    not_checked_steps=step_not_checked,
                 )
             except _StepDenied:
                 cancel_run(nid, ModuleError(MOD, "denied", "user denied signing", {"node_id": nid}), status="denied")
@@ -851,4 +1019,6 @@ def run_dag(
     for s in sched.strays():
         rep.status[s] = "stray"
     rep.status = dict(sorted(rep.status.items(), key=lambda kv: _status_sort_key(kv[0])))
+    if preview_state is not None:
+        rep.preview_totals = preview_state.build_totals()
     return rep

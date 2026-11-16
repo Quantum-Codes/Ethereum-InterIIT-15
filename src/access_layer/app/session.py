@@ -881,6 +881,10 @@ class AppSession:
                     row["source"] = sources[sid]
             rows.append(row)
         out: dict[str, Any] = {"run_id": run_id, "rows": rows}
+        if report.preview:
+            out["preview"] = True
+            if report.preview_totals:
+                out["preview_totals"] = list(report.preview_totals)
         if recorder is not None:
             out["egress"] = recorder.to_dict()
         return out
@@ -993,6 +997,10 @@ class AppSession:
                 "cloud_reader_unavailable",
                 "cloud reader requested, but cloud_llm is not configured",
             )
+        raw_preview = getattr(prompt, "preview", False)
+        if not isinstance(raw_preview, bool):
+            raise _err("bad_prompt", "prompt preview must be a boolean")
+        preview_run = bool(raw_preview)
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
@@ -1145,6 +1153,8 @@ class AppSession:
                         threshold=self.cloud_threshold,
                         confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
                     )
+                if getattr(plan_res, "preview", False) is True:
+                    preview_run = True
                 break
             except ModuleError as exc:
                 is_ambiguous = (
@@ -1252,6 +1262,8 @@ class AppSession:
         }
         if round_num in (1, 2):
             planning_done_detail["clarification_round"] = round_num
+        if preview_run:
+            planning_done_detail["preview"] = True
         self.bridge.send_status(
             run_id,
             "planning",
@@ -1401,6 +1413,20 @@ class AppSession:
                 "_screening_warn": _on_runtime_warning,
             },
         )
+        def _show_preview(
+            step_node: Node,
+            summary: dict[str, Any],
+            sign_request: SignRequest,
+            extra: dict[str, Any],
+        ) -> None:
+            self._check_cancelled(run_id)
+            step_num = int(extra.get("step", 0))
+            step_id = str(extra.get("step_id") or step_node.id)
+            send_card = getattr(self.bridge, "send_preview_card", None)
+            if callable(send_card):
+                send_card(run_id, step_id, sign_request, step_num)
+            self._check_cancelled(run_id)
+
         report = run_dag(
             plan_res.nodes,
             plan_res.entries,
@@ -1410,8 +1436,14 @@ class AppSession:
             choose=_preflight_choose,
             verify_receipt=True,
             check=True,
+            preview=preview_run,
+            show_preview=_show_preview if preview_run else None,
         )
         self._check_cancelled(run_id)
+        if preview_run and not (report.cancelled or report.errors) and report.preview_totals:
+            send_totals = getattr(self.bridge, "send_preview_totals", None)
+            if callable(send_totals):
+                send_totals(run_id, report.preview_totals)
         node_sources = _node_output_sources(plan_res.nodes, plan_res.entries)
         self._emit_report_nodes(run_id, report, node_sources=node_sources, tool_by_id=tool_by_id)
 

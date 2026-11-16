@@ -74,6 +74,7 @@ export function createInitialState(): AppState {
       nextPasteNum: 1,
       docs: [],
       reader: "local",
+      preview: false,
       error: null,
     },
     run: emptyRunState(),
@@ -106,6 +107,9 @@ function emptyRunState(): AppState["run"] {
     requestText: "",
     clarificationRound: null,
     clarifications: [],
+    preview: false,
+    previewCards: [],
+    previewTotals: [],
   };
 }
 
@@ -265,6 +269,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
+    case "SET_COMPOSER_PREVIEW":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          preview: action.preview,
+        },
+      };
+
     case "ADD_DOC": {
       if (state.composer.docs.length >= MAX_ATTACHMENTS) {
         return {
@@ -331,6 +344,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           phase: "submitting",
           lastActivePhase: "submitting",
           requestText: state.composer.text.trim(),
+          preview: state.composer.preview,
         },
         pending: {
           question: null,
@@ -394,6 +408,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
               ? action.clarificationRound
               : state.run.clarificationRound,
           clarifications: state.run.clarifications,
+          preview: action.preview === true ? true : state.run.preview,
+          previewCards: state.run.previewCards,
+          previewTotals: state.run.previewTotals,
         },
         pending: terminal
           ? {
@@ -438,6 +455,28 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
     }
+
+    case "PREVIEW_CARD_RECEIVED": {
+      const nextCards = [...state.run.previewCards, action.card].sort((a, b) => a.step - b.step);
+      return {
+        ...state,
+        run: {
+          ...state.run,
+          preview: true,
+          previewCards: nextCards,
+        },
+      };
+    }
+
+    case "PREVIEW_TOTALS_RECEIVED":
+      return {
+        ...state,
+        run: {
+          ...state.run,
+          preview: true,
+          previewTotals: action.lines,
+        },
+      };
 
     case "REQUEST_RECEIVED":
       return {
@@ -530,6 +569,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           nextPasteNum: 1,
           docs: [],
           reader: "local",
+          preview: false,
           error: null,
         },
         run: emptyRunState(),

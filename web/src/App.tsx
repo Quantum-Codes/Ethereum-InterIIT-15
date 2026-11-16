@@ -5,6 +5,7 @@ import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel } from "./components/ComposerPanel";
 import { HeaderBar } from "./components/HeaderBar";
 import { PlanView } from "./components/PlanView";
+import { PreviewCards } from "./components/PreviewCards";
 import { QuestionCard } from "./components/QuestionCard";
 import { ResultPanel } from "./components/ResultPanel";
 import { RunTimeline } from "./components/RunTimeline";
@@ -72,6 +73,7 @@ export function App() {
           pastes={state.composer.pastes}
           docs={state.composer.docs}
           reader={state.composer.reader}
+          preview={state.composer.preview}
           cloudReaderAvailable={state.connection.cloudReaderAvailable}
           error={state.composer.error}
           disabledReason={composerDisabledReason}
@@ -84,11 +86,12 @@ export function App() {
           }
           onRemovePaste={(id) => dispatch({ type: "REMOVE_PASTE", id })}
           onReaderChange={(reader) => dispatch({ type: "SET_COMPOSER_READER", reader })}
+          onPreviewChange={(preview) => dispatch({ type: "SET_COMPOSER_PREVIEW", preview })}
           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
           onError={(error) => dispatch({ type: "SET_COMPOSER_ERROR", error })}
-          onRun={(wireText, attachments, reader) =>
-            ctrl.sendPrompt(wireText, attachments, reader)
+          onRun={(wireText, attachments, reader, preview) =>
+            ctrl.sendPrompt(wireText, attachments, reader, preview)
           }
           onStop={() => ctrl.sendStop()}
         />
@@ -180,6 +183,12 @@ export function App() {
             onDeny={() => ctrl.decideRequest("denied")}
           />
         ) : null}
+
+        <PreviewCards
+          cards={state.run.previewCards}
+          totals={state.run.previewTotals}
+          isDone={state.run.phase === "done" && state.run.preview}
+        />
 
         {state.pending.question ? (
           <QuestionCard
