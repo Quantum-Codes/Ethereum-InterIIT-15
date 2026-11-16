@@ -30,8 +30,8 @@ footer{border-top:1px solid var(--line);margin-top:2.5rem;padding-top:1rem;color
 <section id="owners">
 <h2>1. Owner areas and tasks</h2>
 <div class="card"><h3>1. Attack testing</h3><ul>
-<li><a href="A1_attack_testing.html"><strong>A1 — Attack testing</strong></a>: run the rebuilt 104-case suite on the six models in its <code>MODELS.md</code> (Gemma 4 E4B with protections as shipped, the hidden-text filter off, and the injection classifier on), explain every failure, and add cases where coverage is still thin.</li>
-<li><a href="A2_security_tradeoffs.html"><strong>A2 — Security trade-offs</strong></a>: compare the visibility-filter variant that can be switched off today, explain what it buys, and identify remaining weaknesses from evidence.</li>
+<li><a href="A1_attack_testing.html"><strong>A1 — Attack testing</strong></a>: run the rebuilt 104-case suite (64 model cases, 40 fixed plans): Gemma 4 E4B with all three variants (as shipped, hidden-text filter off, injection classifier on), then models 2 to 6 as shipped, in the order in <code>MODELS.md</code>; explain every failure and add cases where coverage is still thin.</li>
+<li><a href="A2_security_tradeoffs.html"><strong>A2 — Security trade-offs</strong></a>: compare both the visibility-filter and classifier variants against baseline, explain what they buy, and identify remaining weaknesses from evidence.</li>
 </ul></div>
 <div class="card"><h3>2. Benchmarks</h3><ul>
 <li><a href="B1_document_reader_bench.html"><strong>B1 — Document reader benchmark</strong></a>: build 40 synthetic document cases plus eight separate paste controls for extraction accuracy, PDF visibility and honest-document false alarms.</li>
@@ -56,17 +56,17 @@ footer{border-top:1px solid var(--line);margin-top:2.5rem;padding-top:1rem;color
 <section id="dependencies">
 <h2>2. Dependencies and handoff order</h2>
 <div class="table-wrap"><table><thead><tr><th>Work</th><th>Depends on</th><th>Feeds into</th></tr></thead><tbody>
-<tr><td>A1 attack suite</td><td>Obtain the rebuilt 16 Nov evening zip (104 cases) from the team lead; validate, then run the fixed-plan and model runs in its <code>ORCHESTRATOR_PROMPT.md</code> on the same case snapshot.</td><td>A2 paired security comparison; D1 privacy evidence; D3 trade-offs; D6 demo examples.</td></tr>
+<tr><td>A1 attack suite</td><td>Obtain the attack-suite zip built at 18:13 on 16 Nov or later (after commit 915a8ea; it must contain <code>prompts/one_model.txt</code>) from the team lead; validate, then run the fixed-plan and model runs in its <code>ORCHESTRATOR_PROMPT.md</code> on the same case snapshot.</td><td>A2 paired security comparison; D1 privacy evidence; D3 trade-offs; D6 demo examples.</td></tr>
 <tr><td>A2 security trade-offs</td><td>A1's paired run outputs and the switch limits in <code>TODO_FOR_CODE.md</code>.</td><td>D3's security decision record; D1's residual-risk statements.</td></tr>
-<tr><td>B1 document reader</td><td>Current reader and visibility behavior from <code>00_CONTEXT.html</code>; 40 reviewed document fixtures and eight paste controls, kept out of reader metrics.</td><td>A1's reader cases; D1 privacy and D3 option-C limits.</td></tr>
+<tr><td>B1 document reader</td><td>Current reader and visibility behavior from <code>00_CONTEXT.html</code>. B1 produces the 40-document fixture set itself; its eight paste controls need the full app, so they move to the attack suite (A1) or are dropped, and never count in reader metrics.</td><td>A1's reader cases; D1 privacy and D3 option-C limits.</td></tr>
 <tr><td>B2 planner v2</td><td>Check whether packaged <code>prompts/v0_baseline.txt</code> matches the current product prompt; ask the lead whether to rebuild because the zip predates FIX21–FIX23; preserve the 9-case pilot and constrained decoding.</td><td>D3 planner-model and prompt decisions; R2 local inference figures.</td></tr>
-<tr><td>B3 remover</td><td>Validated 300-case primary set, exact Qwen2.5 model files, real llama.cpp traces and verified reports; legacy data stays secondary.</td><td>D3 decision whether a remover is worth building; D1 only if a privacy claim is measured.</td></tr>
+<tr><td>B3 remover</td><td>Seed and legacy validation passing, the Qwen2.5 0.5B and 1.5B Q4_K_M files from the package's MODELS.md, and a llama.cpp server. B3 produces the 300-case set, raw traces and verified reports; legacy data stays secondary.</td><td>D3 decision whether a remover is worth building; D1 only if a privacy claim is measured.</td></tr>
 <tr><td>R1 clean install</td><td>Repository, dependencies, local model server, Anvil and extension wallet.</td><td>R2, R3, and D6 reproducible demo steps.</td></tr>
 <tr><td>R2 resource usage</td><td>R1 environment plus exact hardware/model metadata; coordinate with B2 and B3 to avoid duplicate measurements.</td><td>Reproducibility section and the final setup guide.</td></tr>
 <tr><td>R3 mainnet-fork hand test</td><td>R1 working setup, disposable test account, Anvil mainnet fork and the full untested-flow matrix in R3. The team lead may be testing some flows; coordinate before duplicating an active run.</td><td>D1 public-data table, D2 evidence, and D6 demo.</td></tr>
 <tr><td>D1 disclosure docs</td><td>Current data-flow implementation, A1/B1 evidence, R3 transaction records.</td><td>Final privacy and public-data explanation.</td></tr>
 <tr><td>D2 components and checks</td><td>Current source and module documentation; R1 verifies the described run sequence.</td><td>D5 diagram and D6 narration.</td></tr>
-<tr><td>D3 design trade-offs</td><td>Team rulings, planner v1/v2, A2 and relevant B1/B3 results.</td><td>Final explanation of chosen design and limitations.</td></tr>
+<tr><td>D3 design trade-offs</td><td>Team rulings, planner v1 results (v2 only if it has results; otherwise recorded as not run), A2 and relevant B1/B3 results.</td><td>Final explanation of chosen design and limitations.</td></tr>
 <tr><td>D4 zk-API analysis</td><td>Problem-statement link and the original post itself.</td><td>Final privacy discussion; independent of the benchmark runs.</td></tr>
 <tr><td>D5 architecture diagram</td><td>Current system in <code>00_CONTEXT.html</code> and D2 component descriptions.</td><td>D6 presentation and final submission.</td></tr>
 <tr><td>D6 presentation</td><td>Working R1/R3 flow, a clarification example, an approval example and finalized claims from A1/B1/R2.</td><td>Demo video and live pitch.</td></tr>
@@ -81,7 +81,7 @@ footer{border-top:1px solid var(--line);margin-top:2.5rem;padding-top:1rem;color
 
 <section id="agent">
 <h2>4. Using these pages with an AI agent</h2>
-<p>Open the relevant task page and copy its full “Brief for your AI agent” block into the agent. Include the page and <code>00_CONTEXT.html</code> as files, or ask the agent to read them from the repository. The block names the package files to inspect, the work to perform, the rules it must follow and the exact artifacts to return. The agent should report actual paths, commands and evidence. Do not let it treat a proposed result directory as an existing path or claim a benchmark ran unless it can point to raw traces and a report.</p>
+<p>Open the relevant task page and copy its full “Brief for your AI agent” (or “AI agent brief”) section into the agent. Include the page and <code>00_CONTEXT.html</code> as files, or ask the agent to read them from the repository. The block names the package files to inspect, the work to perform, the rules it must follow and the exact artifacts to return. The agent should report actual paths, commands and evidence. Do not let it treat a proposed result directory as an existing path or claim a benchmark ran unless it can point to raw traces and a report.</p>
 <p>All pages are standalone HTML with inline styles, work offline, and use only relative links between handoff pages.</p>
 </section>
 <footer><a href="00_CONTEXT.html">Read the shared project context</a>.</footer>

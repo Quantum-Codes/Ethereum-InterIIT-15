@@ -35,13 +35,13 @@ ol,ul{padding-left:1.25rem}li{margin:.25rem 0}.compact li{margin:.12rem 0}.small
 
 <section id="know"><h2>2. What to know before running</h2>
 <p>The remover is benchmark-only and is not wired into the product. Option C already keeps attached documents and fetched web text away from the planner and uses a separate reader for values. A request-text remover is an optional privacy/efficiency candidate; a document remover adds a high-risk way to lose payment information.</p>
-<p>Use the tagged wallet-request set and document cases as primary evidence. The legacy set contains raw text only and is secondary. Every model system must call the real local <code>llama-server</code> with the pinned GGUF files and retain the raw trace. Simulated, stubbed, estimated, or incomplete calls are rejected by the verification gate.</p>
+<p>Use the tagged wallet-request set and document cases as primary evidence. The legacy set contains raw text only and is secondary. Every model system must call the real local <code>llama-server</code> with the exact GGUF filenames listed in <code>MODELS.md</code>, record the actual file hashes, and retain the raw trace. Simulated, stubbed, estimated, or incomplete calls are rejected by the verification gate.</p>
 <div class="note"><strong>Current state:</strong> no remover benchmark run is in the repository. The older experiment in <code>code/reference_experiments/personal_info_remover/</code> used simulated latency and short documents; it is not benchmark evidence and must not be reused.</div>
 </section>
 
 <section id="exists"><h2>3. What already exists</h2>
 <ul>
-<li><a href="../../../bench/remover_bench_v1/README.md"><code>code/bench/remover_bench_v1/README.md</code></a> is the execution authority. Also read <code>MODELS.md</code>, <code>ORCHESTRATOR_PROMPT.md</code>, <code>dataset/SCHEMA.md</code>, <code>dataset/GENERATOR_INSTRUCTIONS.md</code>, and each relevant harness module before running.</li>
+<li>The benchmark package is not tracked in this repository. Ask the lead for the official <code>remover_bench_v1.zip</code>; record the archive SHA-256 and a sorted file list before unpacking. The package README is the execution authority. Also read <code>MODELS.md</code>, <code>ORCHESTRATOR_PROMPT.md</code>, <code>dataset/SCHEMA.md</code>, <code>dataset/GENERATOR_INSTRUCTIONS.md</code>, and the relevant harness modules.</li>
 <li><code>dataset/seed_cases.jsonl</code> has 24 hand-verified cases (16 requests, 8 documents); <code>dataset/pilot_12.json</code> fixes the pilot IDs; <code>dataset/legacy_100.jsonl</code> is the secondary legacy set.</li>
 <li>The package includes <code>validate_cases.py</code>, <code>selftest.py</code>, the deletion-only guard, the chunker, scorer with 95% Wilson intervals, <code>verify_run.py</code>, <code>report.py</code>, and <code>run_bench.py</code>. <code>results/</code> currently contains only <code>.gitkeep</code>.</li>
 <li>The older reference experiment is not valid evidence. Do not copy its simulated timing, synthetic result rows, or short-document performance claims into this benchmark.</li>
@@ -60,22 +60,37 @@ ol,ul{padding-left:1.25rem}li{margin:.25rem 0}.compact li{margin:.12rem 0}.small
 <p>For document annotations, every payment-data line belongs in <code>must_keep</code>. The team rule covers payment terms even if they are outside a narrower annotation span. Never weaken <code>must_keep</code>, <code>should_remove</code>, the guard, or scoring to improve results.</p></section>
 
 <section id="do"><h2>5. Run procedure</h2>
-<p>Run commands from the <code>code/bench/remover_bench_v1/</code> package root, using the versions and model-file hashes pinned in <code>MODELS.md</code>. Follow the README if a command below and the package differ.</p>
+<p>Run commands from the <code>code/bench/remover_bench_v1/</code> package root, using the exact model filenames listed in <code>MODELS.md</code>; record the actual GGUF hashes and llama.cpp build because neither is pinned there. Follow the README if a command below and the package differ.</p>
 <ol>
-<li><strong>Read the package instructions and inspect its inputs.</strong> Review the schemas, generator instructions, fixed pilot IDs, model table, prompts, guard, scoring, trace verifier, runner, and report writer. Check that results are empty before starting.</li>
-<li><strong>Run the offline checks and validate the supplied data.</strong>
-<pre><code>python3 -I harness/validate_cases.py dataset/seed_cases.jsonl --expect-requests 16 --expect-docs 8
-python3 -I harness/validate_cases.py dataset/legacy_100.jsonl --legacy
-python3 -I harness/selftest.py</code></pre></li>
+<li><strong>Get and inspect the official package.</strong> Ask the lead for <code>remover_bench_v1.zip</code>, record its SHA-256 and sorted file list, then review schemas, generator instructions, pilot IDs, model table, prompts, guard, scoring, verifier, runner, and report writer. Check that results contain no prior run before starting. <code>MODELS.md</code> specifies exact GGUF filenames but pins neither their SHA-256 nor a llama.cpp version; record each downloaded file's SHA-256 and the actual server build (for example, <code>Get-FileHash -Algorithm SHA256</code> on Windows or <code>sha256sum</code> on Linux/macOS).</li>
+<li><strong>Set up Python and run offline checks.</strong> The README requires Python 3.11+ and only the standard library plus <code>requests</code> for model runs. On Windows, avoid an ambiguous <code>python</code> alias: create <code>py -3.13 -m venv .venv</code>, install with <code>.venv\Scripts\python.exe -m pip install requests</code>, and use <code>.venv\Scripts\python.exe -I</code> for every command. On Linux/macOS use <code>python3 -m venv .venv</code>, <code>.venv/bin/python -m pip install requests</code>, and <code>.venv/bin/python -I</code>. Then run:
+<pre><code>.venv/Scripts/python.exe -I harness/validate_cases.py dataset/seed_cases.jsonl --expect-requests 16 --expect-docs 8
+.venv/Scripts/python.exe -I harness/validate_cases.py dataset/legacy_100.jsonl --legacy
+.venv/Scripts/python.exe -I harness/selftest.py</code></pre>
+Substitute <code>.venv/bin/python</code> on Linux/macOS.</li>
 <li><strong>Generate and freeze the primary 300 cases.</strong> Follow <code>dataset/GENERATOR_INSTRUCTIONS.md</code>, save as <code>dataset/full_cases.jsonl</code>, and run:
 <pre><code>python3 -I harness/validate_cases.py dataset/full_cases.jsonl --expect-requests 240 --expect-docs 60 --expect-tiers 96,84,60 --expect-bands 15,15,15,15</code></pre>
 Resolve generator or schema defects without weakening annotations or scoring. Freeze the validated file and record its hash before model runs.</li>
-<li><strong>Prepare real model servers.</strong> Download only the exact Qwen2.5 0.5B and 1.5B Instruct Q4_K_M GGUF files in <code>MODELS.md</code>; record SHA-256, llama.cpp version, hardware, accelerator, server flags, and whether CPU or GPU layers were used. Always pass <code>--model-path</code> for each model run so the harness records its file hash. Keep server timings and <code>/props</code> enabled; if auto-detection cannot identify the server build or accelerator, pass the documented <code>--llama-server-bin</code> or <code>--llama-version</code> and <code>--accelerator</code> options. Use the documented loopback server URL. Do not run benchmark calls against a mock.</li>
-<li><strong>Run the mandatory prompt pilots.</strong> On the fixed 12 pilot cases, run all three prompt variants for S2, S3, and S4 using the real 0.5B server. Save the pilot traces and use the package's predeclared selection rule; inspect <code>results/pilot_selection.json</code>. Then, with the 1.5B server, run the same 12-case pilot for S5 and retain its selection. Do not choose a prompt after looking at full-set results.</li>
-<li><strong>Run primary systems.</strong> Run S0/S1, then S2/S3/S4 with the 0.5B server and selected variants. Stop it, start the 1.5B server, then run S5. Use <code>--dataset-name primary_300</code> and <code>--append</code> exactly as the README directs so system rows and traces accumulate in the same results directory.</li>
-<li><strong>Run the legacy set as secondary evidence.</strong> Run S0/S1 and S2–S5 on <code>legacy_100.jsonl</code> with the <code>--legacy</code> and <code>--dataset-name legacy_100</code> options. Use the matching 0.5B or 1.5B server for each model system and append results. Keep this set clearly separate in interpretation.</li>
+<li><strong>Prepare real model servers.</strong> Download only the two exact Q4_K_M files in <code>MODELS.md</code>:
+<pre><code>huggingface-cli download Qwen/Qwen2.5-0.5B-Instruct-GGUF qwen2.5-0.5b-instruct-q4_k_m.gguf --local-dir ./models
+huggingface-cli download Qwen/Qwen2.5-1.5B-Instruct-GGUF qwen2.5-1.5b-instruct-q4_k_m.gguf --local-dir ./models</code></pre>
+Record each GGUF SHA-256, actual llama.cpp build, hardware, accelerator, server command, and CPU/GPU layer setting; the package does not pin model hashes or a server version. The harness defaults <code>--model-repo</code>/<code>--model-file</code> to the 0.5B model. Pass <code>--model-path</code> on every model run so it records the actual file hash; for S5 also pass explicit <code>--model-repo Qwen/Qwen2.5-1.5B-Instruct-GGUF --model-file qwen2.5-1.5b-instruct-q4_k_m.gguf</code>. Use the exact server commands in <code>MODELS.md</code>: 0.5B with <code>-m ./models/qwen2.5-0.5b-instruct-q4_k_m.gguf -c 4096 -ngl 99 --seed 42 --host 127.0.0.1 --port 18080</code>; S5 uses the 1.5B path with the same flags. For CPU use <code>-ngl 0 -t 4</code>. Keep timings and <code>/props</code> enabled; if auto-detection cannot identify the build or accelerator, pass <code>--llama-server-bin</code> or <code>--llama-version</code> and <code>--accelerator</code>. Never call a mock.</li>
+<li><strong>Run the mandatory prompt pilots.</strong> On the fixed 12 pilot cases, run all three variants for S2, S3, and S4 using the real 0.5B server, then S5 on the 1.5B server. Use:
+<pre><code>python3 -I harness/run_bench.py --dataset dataset/seed_cases.jsonl --systems S2,S3,S4 --pilot --server-url http://127.0.0.1:18080 --model-path ./models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+python3 -I harness/run_bench.py --dataset dataset/seed_cases.jsonl --systems S5 --pilot --server-url http://127.0.0.1:18080 --model-path ./models/qwen2.5-1.5b-instruct-q4_k_m.gguf --model-repo Qwen/Qwen2.5-1.5B-Instruct-GGUF --model-file qwen2.5-1.5b-instruct-q4_k_m.gguf</code></pre>
+Replace <code>python3</code> with the selected venv interpreter. Save traces, inspect <code>results/pilot_selection.json</code>, and use the predeclared selection rule; never choose a prompt after viewing full-set results.</li>
+<li><strong>Run primary systems with the exact flags.</strong> Run S0/S1, then S2/S3/S4 with the 0.5B server; stop it and run S5 with the 1.5B server:
+<pre><code>python3 -I harness/run_bench.py --dataset dataset/full_cases.jsonl --dataset-name primary_300 --systems S0,S1
+python3 -I harness/run_bench.py --dataset dataset/full_cases.jsonl --dataset-name primary_300 --systems S2,S3,S4 --append --server-url http://127.0.0.1:18080 --model-path ./models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+python3 -I harness/run_bench.py --dataset dataset/full_cases.jsonl --dataset-name primary_300 --systems S5 --append --server-url http://127.0.0.1:18080 --model-path ./models/qwen2.5-1.5b-instruct-q4_k_m.gguf --model-repo Qwen/Qwen2.5-1.5B-Instruct-GGUF --model-file qwen2.5-1.5b-instruct-q4_k_m.gguf</code></pre>
+Use the selected venv interpreter in place of <code>python3</code>. Keep these <code>--dataset-name</code>, <code>--append</code>, <code>--model-path</code>, and S5 repository/file flags so rows and trace hashes are recorded in the same results directory.</li>
+<li><strong>Run the legacy set as secondary evidence.</strong> Keep it separate in interpretation and use the exact legacy flags on every command:
+<pre><code>python3 -I harness/run_bench.py --dataset dataset/legacy_100.jsonl --dataset-name legacy_100 --legacy --systems S0,S1 --append
+python3 -I harness/run_bench.py --dataset dataset/legacy_100.jsonl --dataset-name legacy_100 --legacy --systems S2,S3,S4 --append --server-url http://127.0.0.1:18080 --model-path ./models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+python3 -I harness/run_bench.py --dataset dataset/legacy_100.jsonl --dataset-name legacy_100 --legacy --systems S5 --append --server-url http://127.0.0.1:18080 --model-path ./models/qwen2.5-1.5b-instruct-q4_k_m.gguf --model-repo Qwen/Qwen2.5-1.5B-Instruct-GGUF --model-file qwen2.5-1.5b-instruct-q4_k_m.gguf</code></pre>
+Substitute the selected venv interpreter for <code>python3</code>; use the matching model server for each group.</li>
 <li><strong>Verify and generate the package report.</strong>
-<pre><code>python3 -I harness/verify_run.py --results-dir results
+<pre><code>python3 -I harness/verify_run.py --results-dir results &gt; results/verify_output.txt 2&gt;&amp;1
 python3 -I harness/report.py --results-dir results --out results/report.md</code></pre>
 The report writer re-runs verification and refuses output for missing or mismatched raw traces, invalid response hashes, absent physical timing/token fields, implausibly short model calls, or simulated/estimated rows. Resolve trace problems; never bypass the gate.</li>
 <li><strong>Inspect failures before drawing a conclusion.</strong> For each harmful raw or after-guard deletion, open the case annotation, scored row, and matching file under <code>results/raw/&lt;system&gt;/&lt;variant&gt;/</code>. Explain guard fallback separately: fallback preserves the original input and prevents harmful deletion, but contributes no removal benefit for that case.</li>
@@ -83,7 +98,7 @@ The report writer re-runs verification and refuses output for missing or mismatc
 </section>
 
 <section id="decision"><h2>6. Decision rule</h2>
-<p>The package evaluates the primary set separately for requests and documents. Report the metrics separately; a safe request score cannot hide unsafe document behavior.</p>
+<p>The package evaluates the primary set separately for requests and documents. Report the metrics separately; a safe request score cannot hide unsafe document behavior. Prompt-variant selection minimizes after-guard harmful-deletion rate, then maximizes after-guard removal recall, then minimizes median latency (lexicographic order).</p>
 <div class="tablewrap"><table><thead><tr><th>Gate</th><th>Threshold</th><th>Interpretation</th></tr></thead><tbody>
 <tr><td>Safety</td><td>After-guard harmful deletion rate ≤ 1.0% <strong>and</strong> 95% Wilson upper bound ≤ 3.0%.</td><td>Any system failing this is unsafe to put in front of the planner, regardless of recall.</td></tr>
 <tr><td>Benefit</td><td>After-guard removal recall ≥ 50.0%.</td><td>Measure removal of annotated chatter, not deletion of neutral or required content.</td></tr>
@@ -104,11 +119,12 @@ The report writer re-runs verification and refuses output for missing or mismatc
 <p>Raw traces and verified scored rows are the auditable evidence; summary percentages alone are not enough.</p></section>
 
 <section id="done"><h2>8. Done when</h2><ul>
+<li>The official zip SHA-256 and sorted file list, each GGUF SHA-256, and actual llama.cpp build are recorded with the run.</li>
 <li>Seed, legacy, self-test, and 300-case validation all complete without weakened rules.</li>
-<li>All S2–S5 observations came from the exact real llama.cpp models and pinned files; trace verification passes.</li>
+<li>All S2–S5 observations came from the exact real llama.cpp models and GGUF filenames specified in <code>MODELS.md</code>; actual file hashes and server build are recorded, and trace verification passes.</li>
 <li>Document and request verdicts are separate and use the package's safety, benefit, and latency thresholds.</li>
-<li>Every payment-data line, critical condition, negation, placeholder, source tag, and manifest line is checked for preservation. Any harmful deletion or guard fallback is visible in the report.</li>
-<li>The old simulated experiment is excluded, and the report says the remover remains benchmark-only.</li>
+<li>Every payment-data line is listed in a <code>results/payment_line_audit.csv</code>, checked against <code>must_keep</code>, and preserved in the scored output; any missing payment line fails the verdict regardless of aggregate thresholds. Any harmful deletion or guard fallback is visible in the report.</li>
+<li>The report includes the captured verifier output in <code>results/verify_output.txt</code> and says the remover remains benchmark-only.</li>
 </ul></section>
 
 <section id="rules"><h2>9. Rules and traps</h2><ul>
@@ -121,13 +137,14 @@ The report writer re-runs verification and refuses output for missing or mismatc
 </ul></section>
 
 <section id="depends"><h2>10. Depends on / feeds into</h2>
-<p><strong>Depends on:</strong> the package's exact local models, pinned weights, llama.cpp server, validation pipeline, and a machine with its hardware recorded.</p>
+<p><strong>Depends on:</strong> the package's specified local model files, llama.cpp server, validation pipeline, and a machine with its hardware recorded.</p>
 <p><strong>Feeds into:</strong> D3's decision about whether a remover merits further product review, D1 only if measured results support a precise privacy claim, and R2 if hardware use can be coordinated. A benchmark result does not authorize product integration.</p></section>
 
 <section id="brief"><h2>11. Brief for your AI agent</h2>
-<pre><code>You own B3, remover_bench_v1. Read this page and the package README, MODELS.md, ORCHESTRATOR_PROMPT.md, dataset schemas and generator instructions, and relevant harness code. Validate seeds and legacy data, run selftest, generate and validate exactly 300 primary cases, freeze the file, then run real llama.cpp pilots and full S0–S5 runs with the pinned GGUFs. Verify traces and generate results/report.md. The package does not emit summary.csv; only add a separate reproducible CSV export if required. Apply the package's thresholds separately to requests and documents and enforce the team's rule that every payment-data line survives. Keep legacy results secondary. Do not simulate, edit annotations/guard/scorer/verifier, reuse old simulated results, edit product code, integrate the remover, or include secrets/personal documents. Return raw traces, metadata, scored rows, verifier output, report, hardware/model hashes, findings, and unrun work.</code></pre></section>
+<pre><code>You own B3, remover_bench_v1. Get the official zip from the lead and record its SHA-256 and sorted file list. Read this page and the package README, MODELS.md, ORCHESTRATOR_PROMPT.md, dataset schemas and generator instructions, and relevant harness code. Use Python 3.11+ in a venv; on Windows select it explicitly with py -3.13 and .venv\Scripts\python.exe. Validate seeds and legacy data, run selftest, generate and validate exactly 300 primary cases, freeze the file, then run real llama.cpp pilots and full S0–S5 runs with the exact GGUF files; MODELS.md pins no model hash or llama.cpp version, so record both actual values. Verify traces and generate results/report.md. The package does not emit summary.csv; only add a separate reproducible CSV export if required. Apply the package's thresholds separately to requests and documents and enforce the team's rule that every payment-data line survives. Keep legacy results secondary. Do not simulate, edit annotations/guard/scorer/verifier, reuse old simulated results, edit product code, integrate the remover, or include secrets/personal documents. Return raw traces, metadata, scored rows, verifier output, report, hardware/model hashes, findings, and unrun work.</code></pre></section>
 
 <section id="questions"><h2>12. Questions to bring to the team lead</h2><ul>
+<li>Can you provide the official package zip and confirm its SHA-256/file list, target machine, and supported Python 3.11+ environment?</li>
 <li>Which machine should be the target for the latency comparison, and can it be shared with planner benchmarks without changing the recorded settings?</li>
 <li>Should any harmful deletion of a payment-data line automatically disqualify a candidate in the final recommendation, in addition to the package's numerical gate? Recommended: yes.</li>
 <li>Does the submission need a derived CSV export from <code>scored_rows.jsonl</code>, or are raw traces, JSONL, and the generated Markdown report sufficient?</li>

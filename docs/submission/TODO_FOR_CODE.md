@@ -108,3 +108,19 @@ refuse to start with a clear message) would fix it. The suite now checks the cla
   outside the model checks that the plan's recipient, token and number of actions match what the user
   typed; the approval card is the only line of defence.
 
+### T8. The example settings refuse every token action (found 16 Nov evening)
+
+`policy/caps.py` `CapLedger.check` refuses any token that has no cap entry (`no_cap_set`), and the example
+policy `examples/send_eth/policy.json` (used by `examples/app_settings.json`) caps only ETH. With the shipped
+example settings every USDC, USDT or DAI send, approve, permit, Permit2, swap and transferFrom is refused
+before MetaMask. Only revoke (amount zero) passes. This blocks the token rows of the hand-test list. Either add token caps to
+the example policy, or say in the README that a token cap is required. The attack suite's own policy already
+caps USDC, USDT and DAI.
+
+Also found in review: the cloud-reader warning on the page (`web/src/components/ComposerPanel.tsx`) says the
+"full text" of documents is sent, but the code sends the visible, filtered, screened, masked text; and
+`code/README.md`'s "who sees what" rows say the wallet receives the approval summary (it receives only the
+transaction or EIP-712 fields, `web/src/bridge.ts`) and that the search provider gets only a redacted query
+(only 0x addresses are blocked from the query, `tools/websearch.py` `_classify_source`; names can reach it).
+`docs/DECISIONS_NEEDED.md` line ~120 (no rounding) is stale after FIX24.
+
