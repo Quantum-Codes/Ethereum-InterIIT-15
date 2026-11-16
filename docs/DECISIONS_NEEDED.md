@@ -117,7 +117,7 @@ when the permit is used on-chain, so there is no fix without a design decision.*
 
 ## E. Left unchanged on purpose (your unconfirmed defaults)
 
-- Amounts with more decimals than the token has are an error (no rounding down).
+- **Settled (FIX24):** computed amounts with more decimals than the token allows are rounded down to the token's decimals (and the approval card says so); typed, pasted, document, and web amounts are not rounded and are refused.
 - No gas reserve when sending a whole ETH balance.
 - `approve`, `permit`, and `sign_permit2_permit` accept a spender from the known table or a user-supplied
   address or ENS name; document- and web-derived spenders are refused, and ENS-based approvals are never

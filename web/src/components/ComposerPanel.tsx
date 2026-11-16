@@ -488,8 +488,9 @@ export function ComposerPanel({
         <div className="reader-cloud-warning" role="note">
           <span className="badge badge-warn">Warning</span>
           <span>
-            The full text of your documents and of any web page this request reads will be sent to
-            the cloud model. Choose this only if you accept that.
+            Visible text from your documents and any web page this request reads (after visibility
+            filtering, screening, and masking of values) will leave this computer and be sent to the
+            cloud model. Choose this only if you accept that.
           </span>
         </div>
       ) : null}

@@ -2291,3 +2291,14 @@ def test_fix24_policy_accepts_rounded_down_and_rejects_unrounded_plus_one_base_u
         spend_of("send", args_uncalc, sr_ok, account=ACCOUNT)
     assert exc_uncalc.value.code == "request_mismatch"
 
+
+def test_example_send_eth_policy_caps_stablecoins() -> None:
+    from pathlib import Path
+    from access_layer.runner import load_policy_file
+
+    policy_path = Path(__file__).resolve().parent.parent / "examples" / "send_eth" / "policy.json"
+    policy = load_policy_file(policy_path)
+    ledger = CapLedger(policy)
+    for symbol in ("USDC", "USDT", "DAI"):
+        ledger.check(symbol, Decimal("1"), BOB)
+

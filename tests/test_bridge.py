@@ -1327,7 +1327,7 @@ def test_fix13_web_ui_reader_toggle_contract():
     assert "This computer&apos;s model" in composer_tsx or "This computer's model" in composer_tsx
     assert "Cloud model" in composer_tsx
     warn_text = (
-        "The full text of your documents and of any web page this request reads will be sent to"
+        "Visible text from your documents and any web page this request reads (after visibility"
     )
     assert warn_text in composer_tsx
     assert "Choose this only if you accept that." in composer_tsx
