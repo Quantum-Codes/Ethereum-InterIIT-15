@@ -747,3 +747,17 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - `docs/submission/handoffs/`: 16 hand-out pages for the four owner areas (attack testing, benchmarks,
   reproduction, documentation) plus `00_CONTEXT.html` and `00_INDEX.html`, written by two gpt-6-luna agents,
   A1/A2 updated by a Sonnet subagent, checked by this session (links and repository paths resolve).
+
+### 16 Nov, 20:15: planner benchmark v3 package (BENCH4)
+- Teammate's v2 run (12 local models, 150 cases) received; results copied to bench/planner_v2_results_16nov/.
+  Recomputed by the orchestrator with the product's complexity rule: every local model drops between
+  score 3 (62-78% correct) and score 4 (35-50%); the threshold of 10 keeps 91% local at ~56% correct.
+  Gemini hit HTTP 429 (1 of 18 cases), so no cloud figures exist.
+- v3 built (Gemini 4 Argon until its credits ran out, then Codex gpt-6-luna): today's checker and prompt,
+  the same 150 cases re-validated (0 needed changes, 0 fail), product complexity score on every case,
+  five models (qwen3.5-9b, gemma-4-12b v1+v0, qwen3.5-4b, gemma-4-e4b, gemini-3.8-flash), 3 repetitions,
+  Gemini paced at 20 requests/minute (user's choice) with backoff and a dry run, report with accuracy per
+  complexity score, a threshold table and an "acceptable" lens. The v2 Gemini prompt was NOT missing the
+  system message (Codex's diagnosis; the orchestrator confirmed the v3 dry run sends it).
+- Zip ../planner_bench_v3.zip, 117 files, portable paths; validator 0 errors and the Gemini dry run
+  checked on a fresh extract. No model has been run with it.
