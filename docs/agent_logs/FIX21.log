@@ -1,0 +1,80 @@
+Running the full pytest suite now; waiting for it to finish.
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+Running the full pytest suite; waiting for completion.
+Running the full pytest suite; waiting for it to finish.
+Running the full pytest suite; waiting for it to finish.
+### FIX21 Report
+
+- **Pytest summary line before starting**: `780 passed in 15.89s`
+- **Pytest summary line at the end**: `790 passed in 17.60s`
+- **Last line of the page build**: `✓ built in 2.80s` (`dist/assets/index-C-EeRUf2.js      404.13 kB │ gzip: 124.44 kB`)
+
+#### Files Changed
+- **Prompts & Test Cases**:
+  - [prompts/parts/one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt)
+  - [prompts/one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt)
+  - [prompts/TEST_CASES.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/TEST_CASES.md)
+- **Front / Planner / Tagger**:
+  - [src/access_layer/front/tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py)
+  - [src/access_layer/front/planner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/planner.py)
+  - [src/access_layer/front/__init__.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/__init__.py)
+- **Bridge**:
+  - [src/access_layer/bridge/server.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py)
+  - [src/access_layer/bridge/adapter.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/adapter.py)
+- **Application Session**:
+  - [src/access_layer/app/session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py)
+- **Browser Page (`web/src/`)**:
+  - [web/src/types.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/types.ts)
+  - [web/src/state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts)
+  - [web/src/bridge.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/bridge.ts)
+  - [web/src/components/PasteConfirmDialog.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/PasteConfirmDialog.tsx)
+  - [web/src/components/QuestionCard.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/QuestionCard.tsx)
+  - [web/src/components/RunTimeline.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/RunTimeline.tsx)
+  - [web/src/App.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/App.tsx)
+  - [web/src/styles.css](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/styles.css)
+- **Tests**:
+  - [tests/test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py)
+  - [tests/test_bridge.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_bridge.py)
+  - [tests/test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py)
+- **Documentation & Surfaced Notes**:
+  - [docs/bridge_protocol.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/bridge_protocol.md)
+  - [docs/modules/front.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/front.md)
+  - [docs/modules/app.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/app.md)
+  - [docs/modules/bridge.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/bridge.md)
+  - [docs/modules/web.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/web.md)
+  - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md)
+  - [docs/surfaced/FIX21.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX21.md)
+
+#### Tests Added and Rewritten
+- **Added (10 new tests)**:
+  - `tests/test_front.py`:
+    - `test_fix21_build_clarification_question_and_prompt_example`
+  - `tests/test_bridge.py`:
+    - `test_fix21_bridge_input_text_roundtrip_and_validation`
+    - `test_fix21_web_ui_clarification_contract`
+  - `tests/test_app.py`:
+    - `test_fix21_one_clarification_round_to_done`
+    - `test_fix21_two_clarification_rounds_to_done`
+    - `test_fix21_third_ambiguous_prompt_fails_with_prefix`
+    - `test_fix21_empty_and_invalid_missing_handling`
+    - `test_fix21_answer_screening_cancel_timeout_and_limits`
+    - `test_fix21_keeps_attachments_and_reuses_cloud_approval`
+    - `test_fix21_answer_address_and_amount_get_user_origin_and_secret_never_leaks`
+- **Rewritten**: None (0 pre-existing tests modified).
+
+#### Section 5 Notes (also recorded in [docs/surfaced/FIX21.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX21.md))
+1. **How the question timeout relates to the existing one**:
+   - `BridgeSession.ask_text` ([adapter.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/adapter.py)) uses the same `self.timeout` (`DEFAULT_REQUEST_TIMEOUT_SECONDS = 300`s) and `BridgeServer.question(..., timeout=self.timeout, input="text")` mechanism as `BridgeSession.ask_question`. On timeout, `BridgeServer.question` sends `{"v": 1, "type": "cancel", "id": wire_id}` to close the open question card on the browser page and raises `ModuleError("bridge", "timeout", ...)`, which `BridgeSession.ask_text` catches and turns into `None`. `AppSession._execute_prompt` ([session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py)) maps `None` from `ask_text` to `ModuleError("app", "clarification_timeout", "You did not answer the question in time. Nothing was done.")`, whereas button-question timeouts on `ask_question` continue to map to `"no"` (`ask_user`), `None` (`no_choice` on contact disambiguation), or `False` (`cloud_declined` on cloud planner approval).
+2. **Anything in the current code that made a clean implementation hard (with file and function)**:
+   - `src/access_layer/front/planner.py` (`_validate_turn`): Previously, `_validate_turn` ran `_check_known_placeholders(missing, entries_by_ph, attachment_ids=attachment_ids)` on `action: error` turns and raised `_TurnError` when `missing` contained an unknown placeholder, which caused `_call_with_retry` to retry and fail with `plan_failed` (and escalate to cloud if configured) instead of surfacing the `ambiguous_prompt` error to `AppSession` where `build_clarification_question` rejects the bad `missing` and falls back to the ordinary `ambiguous_prompt` refusal. Fixed by catching `_TurnError` from `_check_known_placeholders` when `code == "ambiguous_prompt"` and raising `ModuleError("front.planner", "planner_error", ...)` directly.
+   - `src/access_layer/front/tagger.py` (`_scan_spans`): The `_NUM_RE` number scanner would have matched `1` or `2` inside `[clarification 1]` / `[clarification 2]` and replaced it with `[clarification <number_1>]` while adding a spurious `<number_1>` `DictEntry`. Fixed by skipping `_NUM_RE` matches inside `[clarification 1]` or `[clarification 2]` (`_CLARIFICATION_MARKER_RE`).
+   - `tests/test_front.py` (`_assert_no_entry_values_in_transcript`) and `tests/test_egress.py` (`test_app_cloud_planner_done_carries_masked_messages_and_safe_log`): Those tests assert that no `DictEntry.value` (such as `"Alice"` or `"ETH"`) appears anywhere in the transcript, including the `system` message (`prompts/one_model.txt`). Using placeholders (`<currency_1>`, `<name_1>`, `<amount_1>`, `<crypto_address_1>`) in the `Clarification example:` block in `prompts/parts/one_head.txt` kept the system prompt free of literal contact/token values.
+3. **Every existing test rewritten, and why**:
+   - None. All 780 pre-existing tests pass unchanged.
+4. **Any place where this change could alter behaviour outside the feature and how it was ruled out**:
+   - `src/access_layer/front/tagger.py` (`_scan_spans`): Skipping `_NUM_RE` inside `[clarification 1]` / `[clarification 2]` only affects literal `[clarification 1]` or `[clarification 2]` markers, which are rejected in user answers and only generated by `AppSession` for clarification rounds.
+   - `src/access_layer/bridge/server.py` (`question` and `_on_message`): `"input": "text"` is omitted unless `input == "text"`, and `"__text__"` or any `"text"` field on an `"answer"` message is rejected whenever the pending question was not opened with `input="text"`.
+   - `src/access_layer/app/session.py` (`_execute_prompt`): The clarification loop only activates when `exc.code == "planner_error"` and `exc.details.get("error") == "ambiguous_prompt"`. All other error codes (`unknown_contact`, `forbidden_flow`, `needs_explicit_steps`, `plan_failed`, `too_many_turns`) re-raise immediately.
+
+#### Anything Not Done
+- None. All requirements in `docs/specs/FIX21_clarification_round.md` have been implemented and verified.

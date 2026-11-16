@@ -71,6 +71,7 @@
 
 ### `planner.py`
 - `PlanResult(nodes: list[Node], entries: list[DictEntry], dag_text: str, transcript: list[dict[str, str]] = [], used: Literal["local", "cloud"] = "local", complexity: int = 0)`
+- `render_question_for_user(question: str, entries_by_ph: dict[str, DictEntry]) -> str` and `build_clarification_question(missing: Any, entries: list[DictEntry]) -> str | None`: validate `missing` from an `ambiguous_prompt` planner error (single line, at most 200 chars after trim, no `<` or `>` other than known placeholders of the current request, no `<paste>`, `</paste>`, `<user>`, `</user>`, `<registry>`, `<choice>`, `[attached:`, or `[clarification` text, no URL, and no `0x` + 40 hex chars; generic fallback `"I need one more detail. What exactly should I do?"` when empty after trim) and render placeholders back to the user's words (`"I need one more detail: <rendered missing>"`), or return `None` to fail closed with the ordinary `ambiguous_prompt` refusal.
 - `plan(tagged: TaggedRequest, address_book: dict[str, str], llm: LlmCall, choose: Callable[[str, list[str]], str | None], *, cloud_llm: LlmCall | None = None, threshold: int = 10, confirm_cloud: Callable[[], bool] | None = None) -> PlanResult`:
   - Loads `prompts/one_model.txt` from disk on each call.
   - Checks `address_book` for duplicate names after `.strip().lower()` (`duplicate_contact`).

@@ -80,7 +80,13 @@ export interface QuestionState {
   id: string;
   text: string;
   options: string[];
+  input?: "text";
   receivedAt: number;
+}
+
+export interface ClarificationTurn {
+  question: string;
+  answer: string;
 }
 
 export interface SummaryPayload {
@@ -154,6 +160,9 @@ export interface AppState {
     error: RunError | null;
     egress: EgressSummary | null;
     stopRequested: boolean;
+    requestText: string;
+    clarificationRound: number | null;
+    clarifications: ClarificationTurn[];
   };
   pending: {
     question: QuestionState | null;
@@ -215,9 +224,11 @@ export type AppAction =
       doneRows?: DoneRow[];
       error?: RunError;
       egress?: EgressSummary;
+      clarificationRound?: number;
     }
   | { type: "QUESTION_RECEIVED"; question: QuestionState }
   | { type: "QUESTION_CLEARED" }
+  | { type: "CLARIFICATION_ANSWERED"; answer: string }
   | { type: "REQUEST_RECEIVED"; request: PendingRequestState }
   | { type: "REQUEST_HANDED_TO_WALLET" }
   | { type: "REQUEST_WALLET_SETTLED" }

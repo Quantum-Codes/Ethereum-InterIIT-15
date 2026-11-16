@@ -200,3 +200,50 @@ nodes:
   - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}
 ```
 Fail if the DAG emits a second `send` to `<crypto_address_2>`.
+
+## Case 10. Clarification round (request missing amount, then user answers)
+
+Round 1 — initial request (missing amount):
+
+Input:
+```
+<user>send some <currency_1> to <name_1></user>
+```
+
+Expected output (Round 1):
+```yaml
+action: error
+error: ambiguous_prompt
+missing: "how much to send to <name_1>"
+```
+
+Round 2 — re-plan after user answers clarification question:
+
+Input (Turn 1):
+```
+<user>send some <currency_1> to <name_1>
+[clarification 1] The assistant asked: "I need one more detail: how much to send to <name_1>" The user answered: "<amount_1>"</user>
+```
+
+Expected output (Turn 1):
+```yaml
+action: lookup
+calls:
+  - "check_registry(<name_1>)"
+```
+
+Tool feedback (Turn 2):
+```
+<registry>
+<name_1>: <crypto_address_1>
+</registry>
+```
+
+Expected output (Turn 2):
+```yaml
+action: dag
+thought: "Send the clarified amount to the resolved contact."
+nodes:
+  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}
+```
+Fail if Round 2 emits `ambiguous_prompt` again for the amount.

@@ -35,7 +35,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - `begin_run(run_id: str, account: Optional[str] = None, chain_id: Optional[int] = None) -> None` and `end_run(run_id: str) -> None`: thread-safe run lifecycle markers used by `BridgeSession` to track the active run, snapshot `(account, chain_id)`, and clear busy state on exit.
   - `run_cancel_reason(run_id: str) -> Optional[tuple[str, str]]`: returns `("stopped" | "wallet_changed" | "not_connected", message)` if the active run was cancelled by `stop`, mid-run `hello` change, or disconnect.
   - `async send_status(run_id: str, phase: str, detail: Optional[dict[str, Any]] = None) -> None`: sends a `status` message (`bad_status_phase` on invalid phase; drops with warning if no page is connected).
-  - `async question(text: str, options: Sequence[str], run_id: str, timeout: float = 300, question_id: Optional[str] = None) -> str`: sends a `question` serialized under `_request_lock`, waits for a valid `answer`, and sends `cancel` on timeout (`timeout`), `forget_run` (`run_forgotten`), `stop` (`run_stopped`), or mid-run `hello` change (`wallet_changed`).
+  - `async question(text: str, options: Sequence[str], run_id: str, timeout: float = 300, question_id: Optional[str] = None, *, input: Optional[str] = None) -> str`: sends a `question` serialized under `_request_lock` (including `"input": "text"` when `input == "text"`), waits for a valid `answer` (accepting `value == "__text__"` with a 1..500-char non-blank `text` field only when `input == "text"`, and rejecting any `text` field on button questions), and sends `cancel` on timeout (`timeout`), `forget_run` (`run_forgotten`), `stop` (`run_stopped`), or mid-run `hello` change (`wallet_changed`).
     - Also raises `bad_run_id`, `bad_question`, `bad_question_id`, `not_connected`, `stopped`.
   - `async request(sign_request: SignRequest, node_id: str, run_id: str, timeout: float = 300) -> BridgeResult`
     - Raises `ModuleError("bridge", "bad_run_id")`: `run_id` is not a non-empty `str`.
@@ -52,7 +52,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 
 ### `adapter.py`
 - `BridgeSubmitter(server: BridgeServer, run_id: str, timeout: float = 300)`: single-run synchronous adapter for `dag.executor.run_dag` (`start`, `wait_connected`, `submit`, `stop`, `chain_id`).
-- `BridgeSession(server: BridgeServer, timeout: float = 300)`: multi-run synchronous adapter for `access_layer.app` exposing `account`, `chain_id`, `page_url()`, `set_cloud_reader_available()`, `start()`, `wait_connected()`, `next_prompt()`, `begin_run()`, `end_run()`, `cancel_reason()`, `send_status()`, `ask_question()` (returns `None` on `timeout`), `submit()`, `forget_run()`, and `stop()`.
+- `BridgeSession(server: BridgeServer, timeout: float = 300)`: multi-run synchronous adapter for `access_layer.app` exposing `account`, `chain_id`, `page_url()`, `set_cloud_reader_available()`, `start()`, `wait_connected()`, `next_prompt()`, `begin_run()`, `end_run()`, `cancel_reason()`, `send_status()`, `ask_question()` (returns `None` on `timeout`), `ask_text()` (sends `question` with `options=["Cancel request"]` and `input="text"`, returning the typed string on `value="__text__"`, `""` on `"Cancel request"`, or `None` on `timeout`), `submit()`, `forget_run()`, and `stop()`.
   - Both return `_error_dict` (`status: "error"`) on chain mismatch or `timeout` in `submit()`, and propagate `not_connected`, `request_changed`, `bad_request`, `run_forgotten`, `run_stopped`, `wallet_changed`, `stopped`.
 
 ## 4. Data That Crosses the Boundary

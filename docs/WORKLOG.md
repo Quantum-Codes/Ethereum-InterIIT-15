@@ -668,3 +668,17 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   (CONVERSATION_BENCH.md). Checked: validator 37 cases 0 invalid; CNV-L04 (two fixed turns) passes; a
   mixed fixed/model case runs both turns (turn 2 reached the planner; model unreachable in this check).
   Model runs not done (this session runs no experiments).
+
+### 16 Nov, 01:15: FIX21 clarification round (Gemini 4 Argon Medium, first Argon package)
+- An `ambiguous_prompt` from the planner now becomes a free-text question to the user; the answer is
+  screened like request text and appended to the original request as a `[clarification N]` line, and
+  planning runs again from scratch. At most two rounds. `unknown_contact`, `forbidden_flow`,
+  `needs_explicit_steps` and `plan_failed` are unchanged refusals. Spec
+  docs/specs/FIX21_clarification_round.md; agent notes docs/surfaced/FIX21.md.
+- The Argon agent ran its own tests and build in a loop. Verified by the orchestrator afterwards:
+  **790 passed** (780 before; no existing test rewritten), page builds, prompt concatenation intact,
+  nothing changed outside its allowed areas.
+- Two things the agent had to adjust: the tagger no longer reads the round number in
+  "[clarification 1]" as a user number, and an `action: error` turn may now mention placeholders in
+  `missing` that the question builder renders back to the user's own values.
+- NOT tried by hand yet.

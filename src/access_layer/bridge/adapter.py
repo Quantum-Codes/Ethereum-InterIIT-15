@@ -266,6 +266,25 @@ class BridgeSession:
                 return None
             raise
 
+    def ask_text(self, run_id: str, text: str) -> Optional[str]:
+        """Ask a free-text clarification question; returns typed text, ``""`` on cancel, or ``None`` on timeout."""
+        loop = self._runner.get_loop({"run_id": run_id})
+        try:
+            return asyncio.run_coroutine_threadsafe(
+                self.server.question(
+                    text,
+                    ["Cancel request"],
+                    run_id,
+                    timeout=self.timeout,
+                    input="text",
+                ),
+                loop,
+            ).result()
+        except ModuleError as exc:
+            if exc.code == "timeout":
+                return None
+            raise
+
     def submit(self, run_id: str, node_id: str, sign_request: SignRequest) -> dict[str, Any]:
         return self._runner.submit_for_run(run_id, node_id, sign_request, self.timeout)
 

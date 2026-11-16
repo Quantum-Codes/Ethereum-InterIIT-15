@@ -184,7 +184,7 @@ export function App() {
         {state.pending.question ? (
           <QuestionCard
             question={state.pending.question}
-            onAnswer={(id, value) => ctrl.answerQuestion(id, value)}
+            onAnswer={(id, value, text) => ctrl.answerQuestion(id, value, text)}
           />
         ) : null}
 
@@ -195,6 +195,11 @@ export function App() {
           manifest={state.run.manifest}
           plannerModel={state.run.plannerModel}
           complexity={state.run.complexity}
+          waitingForAnswer={Boolean(
+            state.pending.question && state.pending.question.input === "text"
+          )}
+          requestText={state.run.requestText}
+          clarifications={state.run.clarifications}
           onStartOver={() => ctrl.resetRun()}
         />
 

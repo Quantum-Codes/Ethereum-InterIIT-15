@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 export interface PasteConfirmDialogProps {
   text: string;
+  note?: string;
   onAccept: () => void;
   onCancel: () => void;
 }
@@ -11,6 +12,7 @@ const FOCUSABLE_SELECTOR =
 
 export function PasteConfirmDialog({
   text,
+  note,
   onAccept,
   onCancel,
 }: PasteConfirmDialogProps) {
@@ -96,7 +98,7 @@ export function PasteConfirmDialog({
       >
         <h2 id="paste-dialog-title">Check what you are pasting</h2>
         <p id="paste-dialog-desc" className="paste-dialog-desc">
-          This text will become part of your request. Read all of it before you accept.
+          {note ?? "This text will become part of your request. Read all of it before you accept."}
         </p>
 
         <pre

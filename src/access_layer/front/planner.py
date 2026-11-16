@@ -174,6 +174,62 @@ def _render_question_for_user(question: str, entries_by_ph: dict[str, DictEntry]
     )
 
 
+def render_question_for_user(question: str, entries_by_ph: dict[str, DictEntry]) -> str:
+    """Render placeholders in *question* back to user-facing values using *entries_by_ph*."""
+    return _render_question_for_user(question, entries_by_ph)
+
+
+_FORBIDDEN_MISSING_TOKENS: tuple[str, ...] = (
+    "<paste>",
+    "</paste>",
+    "<user>",
+    "</user>",
+    "<registry>",
+    "</registry>",
+    "<choice>",
+    "</choice>",
+    "[attached:",
+    "[clarification",
+)
+_MISSING_URL_RE = re.compile(r"https?://", re.IGNORECASE)
+_MISSING_RAW_ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
+
+
+def build_clarification_question(
+    missing: Any,
+    entries: list[DictEntry],
+) -> str | None:
+    """Validate *missing* from an ``ambiguous_prompt`` error and build the question text, or return ``None``."""
+    if not isinstance(missing, str):
+        return None
+    if "\n" in missing or "\r" in missing:
+        return None
+    trimmed = missing.strip()
+    if not trimmed:
+        return "I need one more detail. What exactly should I do?"
+    if len(trimmed) > 200:
+        return None
+    lower = trimmed.lower()
+    if any(tok in lower for tok in _FORBIDDEN_MISSING_TOKENS):
+        return None
+    if _MISSING_URL_RE.search(trimmed) is not None:
+        return None
+    if _MISSING_RAW_ADDR_RE.search(trimmed) is not None:
+        return None
+    entries_by_ph = {e.placeholder: e for e in entries}
+    for match in _PH_RE.finditer(trimmed):
+        if match.group(0) not in entries_by_ph:
+            return None
+    remainder = _PH_RE.sub(
+        lambda m: "" if m.group(0) in entries_by_ph else m.group(0),
+        trimmed,
+    )
+    if "<" in remainder or ">" in remainder:
+        return None
+    rendered = _render_question_for_user(trimmed, entries_by_ph)
+    return f"I need one more detail: {rendered}"
+
+
 def _call_with_retry(
     llm: LlmCall,
     messages: list[dict[str, str]],
@@ -327,7 +383,17 @@ def _validate_turn(
             raise _TurnError(f"unsupported error code {code!r}")
         if not isinstance(missing, str):
             raise _TurnError("missing must be a string")
-        _check_known_placeholders(missing, entries_by_ph, attachment_ids=attachment_ids)
+        try:
+            _check_known_placeholders(missing, entries_by_ph, attachment_ids=attachment_ids)
+        except _TurnError:
+            if code == "ambiguous_prompt":
+                raise ModuleError(
+                    MOD,
+                    "planner_error",
+                    f"{code}: {missing}" if missing else code,
+                    {"error": code, "missing": missing},
+                ) from None
+            raise
         return "error", {"error": code, "missing": missing}
 
     if action == "dag":

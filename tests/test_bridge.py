@@ -1615,3 +1615,127 @@ def test_fix20_web_multi_step_math_and_removed_pdf_extractor_missing():
     assert ".math-node-trigger" in styles_css and ".math-node-popover" in styles_css
 
 
+@pytest.mark.asyncio
+async def test_fix21_bridge_input_text_roundtrip_and_validation(server):
+    ws = await page(server)
+
+    # 1. Standard question without input="text" omits "input", rejects "__text__", and rejects a "text" field
+    q_btn_task = asyncio.create_task(server.question("Proceed?", ["yes", "no"], "run-q"))
+    q_btn_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert q_btn_msg == {
+        "v": 1,
+        "type": "question",
+        "id": "run-q:q1",
+        "text": "Proceed?",
+        "options": ["yes", "no"],
+    }
+    assert "input" not in q_btn_msg
+
+    # "__text__" rejected on button question
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-q:q1", "value": "__text__", "text": "yes"}))
+    # Answer with extra "text" field on button question rejected
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-q:q1", "value": "yes", "text": "extra"}))
+    await asyncio.sleep(0.05)
+    assert not q_btn_task.done()
+
+    # Valid button answer succeeds
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-q:q1", "value": "yes"}))
+    assert await q_btn_task == "yes"
+
+    # 2. Text question ("input": "text") round trip, validation, and cancel
+    q_txt_task = asyncio.create_task(
+        server.question("I need one more detail: how much?", ["Cancel request"], "run-q", input="text")
+    )
+    q_txt_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert q_txt_msg == {
+        "v": 1,
+        "type": "question",
+        "id": "run-q:q2",
+        "text": "I need one more detail: how much?",
+        "options": ["Cancel request"],
+        "input": "text",
+    }
+
+    # Invalid text answers (empty, whitespace-only, > 500 chars, missing text, extra field on option) are dropped
+    for bad_payload in (
+        {"v": 1, "type": "answer", "id": "run-q:q2", "value": "__text__"},
+        {"v": 1, "type": "answer", "id": "run-q:q2", "value": "__text__", "text": ""},
+        {"v": 1, "type": "answer", "id": "run-q:q2", "value": "__text__", "text": "   "},
+        {"v": 1, "type": "answer", "id": "run-q:q2", "value": "__text__", "text": "a" * 501},
+        {"v": 1, "type": "answer", "id": "run-q:q2", "value": "__text__", "text": 123},
+        {"v": 1, "type": "answer", "id": "run-q:q2", "value": "Cancel request", "text": "extra"},
+        {"v": 1, "type": "answer", "id": "run-q:q2", "value": "Other option"},
+    ):
+        await ws.send(json.dumps(bad_payload))
+    await asyncio.sleep(0.05)
+    assert not q_txt_task.done()
+
+    # Valid "__text__" answer resolves with the typed text
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-q:q2", "value": "__text__", "text": "0.5 ETH"}))
+    assert await q_txt_task == "0.5 ETH"
+
+    # "Cancel request" option resolves with ""
+    q_cancel_task = asyncio.create_task(
+        server.question("I need one more detail: who?", ["Cancel request"], "run-q", input="text")
+    )
+    q_cancel_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert q_cancel_msg["id"] == "run-q:q3" and q_cancel_msg["input"] == "text"
+    await ws.send(json.dumps({"v": 1, "type": "answer", "id": "run-q:q3", "value": "Cancel request"}))
+    assert await q_cancel_task == ""
+
+    # 3. Stop during a clarification question ends the run cleanly and page remains usable
+    server.begin_run("run-stop", account=ADDR, chain_id=31337)
+    q_stop_task = asyncio.create_task(
+        server.question("I need one more detail: amount?", ["Cancel request"], "run-stop", input="text")
+    )
+    q_stop_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert q_stop_msg["id"] == "run-stop:q1" and q_stop_msg["input"] == "text"
+    await ws.send(json.dumps({"v": 1, "type": "stop", "id": "run-stop"}))
+    cancel_stop = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert cancel_stop == {"v": 1, "type": "cancel", "id": "run-stop:q1"}
+    with pytest.raises(ModuleError) as exc_stop:
+        await q_stop_task
+    assert exc_stop.value.code == "run_stopped"
+    server.forget_run("run-stop")
+    server.end_run("run-stop")
+
+    # 4. Socket disconnect during a clarification question releases the run
+    server.begin_run("run-disc", account=ADDR, chain_id=31337)
+    q_disc_task = asyncio.create_task(
+        server.question("I need one more detail: token?", ["Cancel request"], "run-disc", input="text")
+    )
+    q_disc_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+    assert q_disc_msg["id"] == "run-disc:q1" and q_disc_msg["input"] == "text"
+    await ws.close()
+    with pytest.raises(ModuleError) as exc_disc:
+        await q_disc_task
+    assert exc_disc.value.code == "not_connected"
+    server.forget_run("run-disc")
+    server.end_run("run-disc")
+
+
+def test_fix21_web_ui_clarification_contract():
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    types_ts = (web_src / "types.ts").read_text(encoding="utf-8")
+    state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
+    bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
+    question_tsx = (web_src / "components" / "QuestionCard.tsx").read_text(encoding="utf-8")
+    paste_tsx = (web_src / "components" / "PasteConfirmDialog.tsx").read_text(encoding="utf-8")
+    timeline_tsx = (web_src / "components" / "RunTimeline.tsx").read_text(encoding="utf-8")
+
+    assert 'input?: "text"' in types_ts
+    assert 'type: "CLARIFICATION_ANSWERED"' in types_ts
+    assert 'code === "clarification_timeout"' in state_ts
+    assert 'code === "bad_clarification"' in state_ts
+    assert 'value === "__text__"' in bridge_ts
+    assert "clarification_round" in bridge_ts
+    assert "Your answer" in question_tsx
+    assert "MAX_ANSWER_CHARS = 500" in question_tsx
+    assert "Cancel request" in question_tsx
+    assert "Pasted text becomes part of your answer." in question_tsx
+    assert "note?:" in paste_tsx
+    assert "Waiting for your answer" in timeline_tsx
+    assert "You were asked:" in timeline_tsx and "You answered:" in timeline_tsx
+
+
+

@@ -25,6 +25,8 @@ Failure codes (ModuleError with module="app"):
     - chain_mismatch: wallet chain_id does not match local RPC eth_chainId.
     - bad_prompt: prompt failed validation (e.g. invalid reader field).
     - cloud_reader_unavailable: prompt requested cloud reader without cloud_llm configured.
+    - clarification_timeout: user did not answer a clarification question in time.
+    - bad_clarification: clarification answer was empty, over 500 characters, or contained paste marks/wrapper tags.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
     - run_cancelled: run cancelled without a detailed error record.
@@ -50,7 +52,14 @@ from ..core import ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContex
 from ..core.abi import check_address
 from ..core.tokens import format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
-from ..front import Attachment, make_extractor, observe_llm_calls, suppress_llm_observer
+from ..front import (
+    Attachment,
+    build_clarification_question,
+    make_extractor,
+    observe_llm_calls,
+    strip_request_chars,
+    suppress_llm_observer,
+)
 from ..policy import AutoApprover
 from ..runner import (
     check_rpc_chain_id,
@@ -82,6 +91,23 @@ _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
+MAX_CLARIFICATION_ROUNDS = 2
+MAX_CLARIFICATION_ANSWER_CHARS = 500
+_FORBIDDEN_CLARIFICATION_TOKENS: tuple[str, ...] = (
+    "<paste>",
+    "</paste>",
+    "<user>",
+    "</user>",
+    "<registry>",
+    "</registry>",
+    "<choice>",
+    "</choice>",
+    "[clarification",
+    "[attached:",
+    "the assistant asked:",
+    "the user answered:",
+)
+_CLARIFICATION_PASTE_MARK_RE = re.compile(r"<\s*/?\s*paste\b", re.IGNORECASE)
 _FORBIDDEN_KEY_NAMES = frozenset(
     {
         "api_key",
@@ -992,29 +1018,29 @@ class AppSession:
         emitted_warnings: set[str] = set(run_warnings)
         if run_warnings:
             tagging_detail["warnings"] = run_warnings
-        self.bridge.send_status(run_id, "tagging", tagging_detail)
-        tagged = _call_tagger(
-            self.tagger,
-            prompt.text,
-            self.address_book,
-            front_attachments,
-            injection_classifier=self._injection_classifier,
-        )
-        self._check_cancelled(run_id)
-        tag_warnings: list[str] = []
-        for raw_w in getattr(tagged, "warnings", None) or ():
-            w = str(raw_w)
-            if w and w not in emitted_warnings:
-                emitted_warnings.add(w)
-                tag_warnings.append(w)
-                log.warning("Run %s warning: %s", run_id, w)
-        manifest = [str(item) for item in (getattr(tagged, "manifest", None) or ())]
-        manifest_detail: dict[str, Any] = {"manifest": manifest}
-        if tag_warnings:
-            manifest_detail["warnings"] = tag_warnings
-        self.bridge.send_status(run_id, "tagging", manifest_detail)
-
-        self.bridge.send_status(run_id, "planning", {})
+        def _run_tagging_stage(request_text: str, initial_detail: dict[str, Any]) -> Any:
+            self.bridge.send_status(run_id, "tagging", initial_detail)
+            tagged_res = _call_tagger(
+                self.tagger,
+                request_text,
+                self.address_book,
+                front_attachments,
+                injection_classifier=self._injection_classifier,
+            )
+            self._check_cancelled(run_id)
+            new_tag_warnings: list[str] = []
+            for raw_w in getattr(tagged_res, "warnings", None) or ():
+                w = str(raw_w)
+                if w and w not in emitted_warnings:
+                    emitted_warnings.add(w)
+                    new_tag_warnings.append(w)
+                    log.warning("Run %s warning: %s", run_id, w)
+            manifest = [str(item) for item in (getattr(tagged_res, "manifest", None) or ())]
+            manifest_detail: dict[str, Any] = {"manifest": manifest}
+            if new_tag_warnings:
+                manifest_detail["warnings"] = new_tag_warnings
+            self.bridge.send_status(run_id, "tagging", manifest_detail)
+            return tagged_res
 
         def _plan_choose(question: str, options: list[str]) -> Optional[str]:
             self._check_cancelled(run_id)
@@ -1022,8 +1048,13 @@ class AppSession:
             self._check_cancelled(run_id)
             return ans
 
+        cloud_approved_for_run = False
+
         def _confirm_cloud(reason: str) -> bool:
+            nonlocal cloud_approved_for_run
             self._check_cancelled(run_id)
+            if cloud_approved_for_run:
+                return True
             why = (
                 "This request is too complex for the model on this computer"
                 if reason == "complex"
@@ -1037,7 +1068,10 @@ class AppSession:
             )
             ans = self.bridge.ask_question(run_id, q_text, ["Approve", "Deny"])
             self._check_cancelled(run_id)
-            return ans == "Approve"
+            if ans == "Approve":
+                cloud_approved_for_run = True
+                return True
+            return False
 
         def _on_planner_llm_call(
             *,
@@ -1062,17 +1096,114 @@ class AppSession:
                 messages=messages,
             )
 
-        with observe_llm_calls(_on_planner_llm_call):
-            plan_res = _call_planner(
-                self.planner,
-                tagged,
-                self.address_book,
-                self.llm,
-                _plan_choose,
-                cloud_llm=self.cloud_llm,
-                threshold=self.cloud_threshold,
-                confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
+        tagged = _run_tagging_stage(prompt.text, tagging_detail)
+        clarification_lines: list[str] = []
+        round_num = 0
+
+        while True:
+            planning_start_detail: dict[str, Any] = (
+                {"clarification_round": round_num} if round_num in (1, 2) else {}
             )
+            self.bridge.send_status(run_id, "planning", planning_start_detail)
+            try:
+                with observe_llm_calls(_on_planner_llm_call):
+                    plan_res = _call_planner(
+                        self.planner,
+                        tagged,
+                        self.address_book,
+                        self.llm,
+                        _plan_choose,
+                        cloud_llm=self.cloud_llm,
+                        threshold=self.cloud_threshold,
+                        confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
+                    )
+                break
+            except ModuleError as exc:
+                is_ambiguous = (
+                    exc.module in ("front.planner", "front")
+                    and exc.code == "planner_error"
+                    and isinstance(exc.details, dict)
+                    and exc.details.get("error") == "ambiguous_prompt"
+                )
+                if not is_ambiguous:
+                    raise
+                if round_num >= MAX_CLARIFICATION_ROUNDS:
+                    raise ModuleError(
+                        exc.module,
+                        exc.code,
+                        f"Still unclear after two questions: {exc.message}",
+                        exc.details,
+                    ) from None
+                missing_raw = exc.details.get("missing", "")
+                current_entries = list(getattr(tagged, "entries", None) or ())
+                question_text = build_clarification_question(missing_raw, current_entries)
+                if question_text is None:
+                    raise
+                next_round = round_num + 1
+                log.info("Run %s clarification round %d asked", run_id, next_round)
+                self._check_cancelled(run_id)
+                ask_text_fn = getattr(self.bridge, "ask_text", None)
+                if callable(ask_text_fn):
+                    raw_ans = ask_text_fn(run_id, question_text)
+                else:
+                    raw_ans = self.bridge.ask_question(run_id, question_text, ["Cancel request"])
+                self._check_cancelled(run_id)
+                if raw_ans is None:
+                    raise _err(
+                        "clarification_timeout",
+                        "You did not answer the question in time. Nothing was done.",
+                    ) from None
+                if raw_ans == "" or raw_ans == "Cancel request":
+                    raise
+                if not isinstance(raw_ans, str):
+                    raise _err(
+                        "bad_clarification",
+                        "Clarification answer must be a string.",
+                    ) from None
+                cleaned_ans = strip_request_chars(raw_ans)
+                trimmed_ans = cleaned_ans.strip()
+                if (
+                    not trimmed_ans
+                    or len(trimmed_ans) > MAX_CLARIFICATION_ANSWER_CHARS
+                    or len(raw_ans.strip()) > MAX_CLARIFICATION_ANSWER_CHARS
+                ):
+                    raise _err(
+                        "bad_clarification",
+                        f"Clarification answer must be between 1 and {MAX_CLARIFICATION_ANSWER_CHARS} characters.",
+                    ) from None
+                lower_ans = trimmed_ans.lower()
+                if (
+                    any(tok in lower_ans for tok in _FORBIDDEN_CLARIFICATION_TOKENS)
+                    or _CLARIFICATION_PASTE_MARK_RE.search(trimmed_ans) is not None
+                ):
+                    raise _err(
+                        "bad_clarification",
+                        "Clarification answer must not contain paste marks or wrapper tags.",
+                    ) from None
+                sec_res = screening.screen_secrets(trimmed_ans, source="user")
+                inj_res = screening.screen_injection(
+                    sec_res.clean_text,
+                    source="user",
+                    classifier=self._injection_classifier,
+                )
+                if inj_res.suspicious_removed and "suspicious_text_removed" not in emitted_warnings:
+                    emitted_warnings.add("suspicious_text_removed")
+                    log.warning("Run %s warning: suspicious_text_removed", run_id)
+                if not inj_res.clean_text.strip():
+                    raise _err(
+                        "bad_clarification",
+                        "Clarification answer was empty after screening.",
+                    ) from None
+                log.info("Run %s clarification round %d answered", run_id, next_round)
+                safe_q = re.sub(r"[\r\n]+", " ", question_text).replace('"', "'")
+                safe_a = re.sub(r"[\r\n]+", " ", trimmed_ans).replace('"', "'")
+                clarification_lines.append(
+                    f'[clarification {next_round}] The assistant asked: "{safe_q}" The user answered: "{safe_a}"'
+                )
+                combined_text = "\n".join([prompt.text, *clarification_lines])
+                round_num = next_round
+                tagged = _run_tagging_stage(combined_text, {})
+
         self._log_transcript(run_id, getattr(plan_res, "transcript", []))
         self._check_cancelled(run_id)
 
@@ -1080,14 +1211,17 @@ class AppSession:
             {"id": n.id, "type": n.type, "call": n.call, "parents": list(n.parents)}
             for n in plan_res.nodes
         ]
+        planning_done_detail: dict[str, Any] = {
+            "nodes": dag_nodes,
+            "model": getattr(plan_res, "used", "local"),
+            "complexity": getattr(plan_res, "complexity", 0),
+        }
+        if round_num in (1, 2):
+            planning_done_detail["clarification_round"] = round_num
         self.bridge.send_status(
             run_id,
             "planning",
-            {
-                "nodes": dag_nodes,
-                "model": getattr(plan_res, "used", "local"),
-                "complexity": getattr(plan_res, "complexity", 0),
-            },
+            planning_done_detail,
         )
 
         tagged_attachments = dict(getattr(tagged, "attachments", None) or {})

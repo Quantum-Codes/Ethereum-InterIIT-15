@@ -63,6 +63,7 @@ log = logging.getLogger("access_layer.bridge")
 PROTOCOL_VERSION = 1
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_PROMPT_CHARS = 4000
+MAX_ANSWER_TEXT_CHARS = 500
 MAX_ATTACHMENTS = 2
 MAX_DOC_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
@@ -153,7 +154,7 @@ class BridgeServer:
         self._connected = asyncio.Event()
         self._request_lock = asyncio.Lock()
         self._pending: dict[str, asyncio.Future[BridgeResult]] = {}
-        self._pending_questions: dict[str, tuple[tuple[str, ...], asyncio.Future[str]]] = {}
+        self._pending_questions: dict[str, tuple[tuple[str, ...], bool, asyncio.Future[str]]] = {}
         self._timed_out: OrderedDict[str, _TimedOutEntry] = OrderedDict()
         self._active_key: Optional[tuple[str, str]] = None
         self._active_request: Optional[SignRequest] = None
@@ -198,7 +199,7 @@ class BridgeServer:
         for fut in list(self._pending.values()):
             if not fut.done():
                 fut.set_exception(_err("stopped", "bridge stopped"))
-        for _, fut in list(self._pending_questions.values()):
+        for *_qmeta, fut in list(self._pending_questions.values()):
             if not fut.done():
                 fut.set_exception(_err("stopped", "bridge stopped"))
         self._run_active = False
@@ -339,8 +340,8 @@ class BridgeServer:
         if self._active_question_key is not None and self._active_question_key[0] == rid:
             q_wire_id = self._active_question_key[1]
             entry = self._pending_questions.get(q_wire_id)
-            if entry is not None and not entry[1].done():
-                entry[1].set_exception(_err(bridge_code, message, run_id=rid, question_id=q_wire_id))
+            if entry is not None and not entry[-1].done():
+                entry[-1].set_exception(_err(bridge_code, message, run_id=rid, question_id=q_wire_id))
             if send_cancel and self._loop is not None and not self._loop.is_closed():
                 try:
                     self._loop.create_task(self._send_cancel(q_wire_id))
@@ -541,6 +542,9 @@ class BridgeServer:
                     )
                 )
             elif t == "answer":
+                if set(msg.keys()) - {"v", "type", "id", "value", "text"}:
+                    log.warning("bridge: answer with unexpected fields dropped")
+                    return
                 qid = msg.get("id")
                 val = msg.get("value")
                 if not isinstance(qid, str) or not isinstance(val, str):
@@ -550,14 +554,39 @@ class BridgeServer:
                 if entry is None:
                     log.warning("bridge: answer for unknown or already answered question dropped")
                     return
-                options, fut = entry
+                options, is_text_input, fut = entry
                 if fut.done():
                     log.warning("bridge: answer for already answered question dropped")
                     return
-                if val not in options:
-                    log.warning("bridge: answer value not in offered options dropped")
-                    return
-                fut.set_result(val)
+                if not is_text_input:
+                    if "text" in msg:
+                        log.warning("bridge: unexpected text field on button answer dropped")
+                        return
+                    if val == "__text__" or val not in options:
+                        log.warning("bridge: answer value not in offered options dropped")
+                        return
+                    fut.set_result(val)
+                else:
+                    if val == "__text__":
+                        raw_text = msg.get("text")
+                        if not isinstance(raw_text, str):
+                            log.warning("bridge: text answer missing string text field dropped")
+                            return
+                        if (
+                            not (1 <= len(raw_text) <= MAX_ANSWER_TEXT_CHARS)
+                            or not (1 <= len(raw_text.strip()) <= MAX_ANSWER_TEXT_CHARS)
+                        ):
+                            log.warning("bridge: text answer out of length bounds dropped")
+                            return
+                        fut.set_result(raw_text)
+                    else:
+                        if "text" in msg:
+                            log.warning("bridge: unexpected text field on option answer dropped")
+                            return
+                        if val not in options:
+                            log.warning("bridge: answer value not in offered options dropped")
+                            return
+                        fut.set_result("" if val == "Cancel request" else val)
             elif t == "stop":
                 rid = msg.get("id")
                 if not isinstance(rid, str) or not rid.strip():
@@ -688,8 +717,8 @@ class BridgeServer:
         if self._active_question_key is not None and self._active_question_key[0] == run_id:
             q_wire_id = self._active_question_key[1]
             entry = self._pending_questions.get(q_wire_id)
-            if entry is not None and not entry[1].done():
-                entry[1].set_exception(
+            if entry is not None and not entry[-1].done():
+                entry[-1].set_exception(
                     _err("run_forgotten", "run was forgotten", run_id=run_id, question_id=q_wire_id)
                 )
             cancel_ids.append(q_wire_id)
@@ -820,10 +849,14 @@ class BridgeServer:
         run_id: str,
         timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
         question_id: Optional[str] = None,
+        *,
+        input: Optional[str] = None,
     ) -> str:
         _validate_nonempty(run_id, "bad_run_id", "run_id")
         if not isinstance(text, str) or not text.strip():
             raise _err("bad_question", "question text must be a non-empty string", run_id=run_id)
+        if input is not None and input != "text":
+            raise _err("bad_question", "question input must be 'text' or None", run_id=run_id)
         if isinstance(options, (str, bytes)) or not isinstance(options, (list, tuple)) or not options:
             raise _err("bad_question", "question options must be a non-empty list of strings", run_id=run_id)
         clean_opts: list[str] = []
@@ -840,13 +873,15 @@ class BridgeServer:
         else:
             qid = _validate_nonempty(question_id, "bad_question_id", "question_id")
         wire_id = f"{run_id}:{qid}"
-        payload = {
+        payload: dict[str, Any] = {
             "v": PROTOCOL_VERSION,
             "type": "question",
             "id": wire_id,
             "text": text,
             "options": clean_opts,
         }
+        if input == "text":
+            payload["input"] = "text"
         sent = False
         timed_out_or_cancelled = False
         try:
@@ -856,7 +891,7 @@ class BridgeServer:
                     if self._conn is None or not self._connected.is_set():
                         raise _err("not_connected", "no wallet page connected", run_id=run_id, question_id=qid)
                     fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-                    self._pending_questions[wire_id] = (tuple(clean_opts), fut)
+                    self._pending_questions[wire_id] = (tuple(clean_opts), input == "text", fut)
                     self._active_question_key = (run_id, wire_id)
                     try:
                         try:

@@ -158,7 +158,7 @@ export interface BridgeController {
   sendPrompt: (text: string, attachments: WireAttachment[], reader?: ReaderChoice) => void;
   sendStop: () => void;
   resetRun: () => void;
-  answerQuestion: (id: string, value: string) => void;
+  answerQuestion: (id: string, value: string, text?: string) => void;
   decideRequest: (decision: "approved" | "denied") => void;
 }
 
@@ -342,6 +342,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         typeof detail.complexity === "number" && Number.isFinite(detail.complexity)
           ? detail.complexity
           : undefined;
+      const clarificationRound =
+        detail.clarification_round === 1 || detail.clarification_round === 2
+          ? detail.clarification_round
+          : undefined;
       let plannedNodes: PlannedNode[] | undefined;
       if (Array.isArray(detail.nodes)) {
         plannedNodes = [];
@@ -365,6 +369,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         plannerModel,
         complexity,
         plannedNodes,
+        clarificationRound,
       });
       return;
     }
@@ -413,12 +418,19 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     const qid = typeof msg.id === "string" ? msg.id : "";
     const text = typeof msg.text === "string" ? msg.text : "";
     const options = Array.isArray(msg.options) ? msg.options.map((o) => String(o)) : [];
+    const input = msg.input === "text" ? "text" : undefined;
     if (!qid || !text || options.length === 0) return;
 
     activeQuestionId = qid;
     dispatch({
       type: "QUESTION_RECEIVED",
-      question: { id: qid, text, options, receivedAt: Date.now() },
+      question: {
+        id: qid,
+        text,
+        options,
+        ...(input ? { input } : {}),
+        receivedAt: Date.now(),
+      },
     });
   }
 
@@ -851,11 +863,19 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       dispatch({ type: "RESET_RUN" });
     },
 
-    answerQuestion(id: string, value: string) {
+    answerQuestion(id: string, value: string, text?: string) {
       if (!activeQuestionId || id !== activeQuestionId) return;
-      send({ type: "answer", id, value });
-      activeQuestionId = null;
-      dispatch({ type: "QUESTION_CLEARED" });
+      if (value === "__text__") {
+        const trimmed = typeof text === "string" ? text.trim() : "";
+        if (!trimmed || trimmed.length > 500) return;
+        send({ type: "answer", id, value: "__text__", text: trimmed });
+        activeQuestionId = null;
+        dispatch({ type: "CLARIFICATION_ANSWERED", answer: trimmed });
+      } else {
+        send({ type: "answer", id, value });
+        activeQuestionId = null;
+        dispatch({ type: "QUESTION_CLEARED" });
+      }
     },
 
     decideRequest(decision: "approved" | "denied") {

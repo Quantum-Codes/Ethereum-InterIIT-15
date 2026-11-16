@@ -67,7 +67,7 @@ After any run finishes, expand the **"What left this computer"** panel below the
 
 **`injection_classifier` (optional):** App settings accept an optional local directory path (`"injection_classifier"`). When set, `access_layer.screening` loads the local DeBERTa model offline (`local_files_only=True`; never downloads at runtime, and `torch`/`transformers` are not required unless set). When unset, deterministic screening checks still run and each run emits the non-blocking warning `"injection_classifier_off"`.
 
-**Screening pipeline:** Requests, `<paste>` blocks, attached documents, and fetched web pages flow through `visibility -> secret_scanner -> prompt_injection` (`secret_in_request`, `secret_removed`, `injection_blocked`, `suspicious_text_removed`), log formatting installs `RedactingFormatter`, and planner DAG outputs pass `placeholder_validator` (`placeholder_malformed`) before `check_dag`.
+**Screening pipeline:** Requests, `<paste>` blocks, clarification answers (`[clarification N]` on `ambiguous_prompt`, up to 2 rounds per run), attached documents, and fetched web pages flow through `visibility -> secret_scanner -> prompt_injection` (`secret_in_request`, `secret_removed`, `injection_blocked`, `suspicious_text_removed`), log formatting installs `RedactingFormatter`, and planner DAG outputs pass `placeholder_validator` (`placeholder_malformed`) before `check_dag`.
 
 ## Document attachments & PDF visibility filtering
 

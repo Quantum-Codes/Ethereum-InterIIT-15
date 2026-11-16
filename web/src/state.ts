@@ -101,6 +101,9 @@ function emptyRunState(): AppState["run"] {
     error: null,
     egress: null,
     stopRequested: false,
+    requestText: "",
+    clarificationRound: null,
+    clarifications: [],
   };
 }
 
@@ -320,6 +323,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           active: true,
           phase: "submitting",
           lastActivePhase: "submitting",
+          requestText: state.composer.text.trim(),
         },
         pending: {
           question: null,
@@ -377,6 +381,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
           error: action.error !== undefined ? action.error : state.run.error,
           egress: action.egress !== undefined ? action.egress : state.run.egress,
           stopRequested: terminal ? false : state.run.stopRequested,
+          requestText: state.run.requestText,
+          clarificationRound:
+            action.clarificationRound !== undefined
+              ? action.clarificationRound
+              : state.run.clarificationRound,
+          clarifications: state.run.clarifications,
         },
         pending: terminal
           ? {
@@ -404,6 +414,23 @@ export function reducer(state: AppState, action: AppAction): AppState {
           question: null,
         },
       };
+
+    case "CLARIFICATION_ANSWERED": {
+      const qText = state.pending.question?.text ?? "";
+      return {
+        ...state,
+        run: {
+          ...state.run,
+          clarifications: qText
+            ? [...state.run.clarifications, { question: qText, answer: action.answer }]
+            : state.run.clarifications,
+        },
+        pending: {
+          ...state.pending,
+          question: null,
+        },
+      };
+    }
 
     case "REQUEST_RECEIVED":
       return {
@@ -1473,6 +1500,12 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "approval_timeout") {
     return "You did not approve or deny this request in time. Nothing was sent.";
+  }
+  if (code === "clarification_timeout") {
+    return "You did not answer the question in time. Nothing was done.";
+  }
+  if (code === "bad_clarification") {
+    return "Your answer must be 1 to 500 characters and cannot contain <paste> or wrapper tags.";
   }
   if (code === "wallet_no_answer") {
     return "The wallet did not answer in time. Check the wallet window before trying again.";

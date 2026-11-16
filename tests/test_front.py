@@ -1774,3 +1774,70 @@ def test_fix16_extractor_yes_no_prompt_requires_quote():
     assert "answer: yes" in EXTRACTOR_SYSTEM_PROMPT
     assert "quote: <exact verbatim sentence" in EXTRACTOR_SYSTEM_PROMPT
     assert "not_found" in EXTRACTOR_SYSTEM_PROMPT
+
+
+def test_fix21_build_clarification_question_and_prompt_example():
+    from access_layer.front import build_clarification_question, render_question_for_user
+
+    entries = [
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+    ]
+    assert render_question_for_user("how much <currency_1> for <name_1>", {e.placeholder: e for e in entries}) == (
+        "how much ETH for Alice"
+    )
+    assert build_clarification_question("how much to send to <name_1>", entries) == (
+        "I need one more detail: how much to send to Alice"
+    )
+    assert build_clarification_question("", entries) == "I need one more detail. What exactly should I do?"
+    assert build_clarification_question("   \t  ", entries) == "I need one more detail. What exactly should I do?"
+
+    # Validation failures on missing return None (fail closed, no question)
+    for bad_missing in (
+        "line one\nline two",
+        "line one\rline two",
+        "x" * 201,
+        "please check <paste> data",
+        "inside </paste> tag",
+        "inside <user> block",
+        "from <registry> block",
+        "from <choice> block",
+        "[attached: document1.pdf (<doc_1>) contains 1 amount]",
+        f"send to {ALICE}",
+        "see https://example.com/invoice",
+        "how much for <name_99>",
+        "stray < bracket",
+        "stray > bracket",
+        123,
+    ):
+        assert build_clarification_question(bad_missing, entries) is None
+
+    # Prompt files and worked clarification example
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_text(encoding="utf-8")
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    cases = (REPO_ROOT / "prompts" / "TEST_CASES.md").read_text(encoding="utf-8")
+
+    assert one_model == head + rules
+    assert "[clarification N]" in head
+    assert "Clarification example:" in head
+    assert "## Case 10." in cases and "[clarification 1]" in cases
+
+    m = re.search(
+        r"Clarification example:.*?action: dag\nthought: [^\n]+\nnodes:\n((?:  - \{[^\n]+\}\n?)+)",
+        one_model,
+        re.DOTALL,
+    )
+    assert m is not None
+    yaml_text = 'action: dag\nthought: "clarified"\nnodes:\n' + m.group(1)
+    nodes = parse_dag(yaml_text)
+    assert len(nodes) == 1
+    check_dag(
+        nodes,
+        [
+            DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+            DictEntry(placeholder="<amount_1>", value="0.5", origins={"user"}),
+            DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+        ],
+    )
+

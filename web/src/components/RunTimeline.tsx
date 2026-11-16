@@ -1,4 +1,4 @@
-import type { RunPhase } from "../types";
+import type { ClarificationTurn, RunPhase } from "../types";
 
 export interface RunTimelineProps {
   runId: string | null;
@@ -7,6 +7,9 @@ export interface RunTimelineProps {
   manifest: string[];
   plannerModel: string | null;
   complexity: number | null;
+  waitingForAnswer?: boolean;
+  requestText?: string;
+  clarifications?: ClarificationTurn[];
   onStartOver?: () => void;
 }
 
@@ -53,6 +56,9 @@ export function RunTimeline({
   manifest,
   plannerModel,
   complexity,
+  waitingForAnswer = false,
+  requestText = "",
+  clarifications = [],
   onStartOver,
 }: RunTimelineProps) {
   const showActiveStartOver =
@@ -95,6 +101,7 @@ export function RunTimeline({
       <ol className="stepper" aria-label="Execution phases">
         {STEPPER_PHASES.map((step, index) => {
           const state = getStepState(step.key, phase, lastActivePhase);
+          const isWaitingPlanning = step.key === "planning" && waitingForAnswer && state === "active";
           const cls = `step-item step-${state}`;
           return (
             <li key={step.key} className={cls}>
@@ -103,13 +110,15 @@ export function RunTimeline({
               </span>
               <span className="step-label">{step.label}</span>
               <span className="step-state-text">
-                {state === "completed"
-                  ? "done"
-                  : state === "active"
-                    ? "active"
-                    : state === "error"
-                      ? "stopped"
-                      : "pending"}
+                {isWaitingPlanning
+                  ? "Waiting for your answer"
+                  : state === "completed"
+                    ? "done"
+                    : state === "active"
+                      ? "active"
+                      : state === "error"
+                        ? "stopped"
+                        : "pending"}
               </span>
             </li>
           );
@@ -122,6 +131,21 @@ export function RunTimeline({
           </li>
         ) : null}
       </ol>
+
+      {clarifications.length > 0 ? (
+        <div id="run-clarifications" className="clarifications-box">
+          {requestText ? (
+            <p className="clarification-request-line">{requestText}</p>
+          ) : null}
+          <ul className="clarification-list">
+            {clarifications.map((item, idx) => (
+              <li key={`${idx}-${item.answer.slice(0, 16)}`} className="clarification-line">
+                {`You were asked: ${item.question} You answered: ${item.answer}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {plannerModel !== null || complexity !== null ? (
         <div className="planner-meta">

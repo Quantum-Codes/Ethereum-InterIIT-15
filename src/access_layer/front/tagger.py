@@ -111,6 +111,7 @@ _ENS_RE = re.compile(
 _NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _GROUPED_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,\d)")
+_CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [12]\]")
 
 
 _MIME_TO_EXT: dict[str, str] = {
@@ -135,6 +136,11 @@ def _strip_request_chars(text: str) -> str:
         ch for ch in stripped
         if ch in ("\t", "\n", "\r") or unicodedata.category(ch) not in ("Cf", "Cc")
     )
+
+
+def strip_request_chars(text: str) -> str:
+    """Strip invisible, bidirectional, object-replacement, and control characters from user text."""
+    return _strip_request_chars(text)
 
 
 class TaggedRequest(BaseModel):
@@ -297,9 +303,12 @@ def _scan_spans(
             for cs, ce in currency_spans
         )
 
+    clar_spans = [(cm.start(), cm.end()) for cm in _CLARIFICATION_MARKER_RE.finditer(text)]
     for m in _NUM_RE.finditer(text):
         s, e = m.start(), m.end()
         if _overlaps((s, e), claimed):
+            continue
+        if any(s >= cs and e <= ce for cs, ce in clar_spans):
             continue
         claim(s, e, "amount" if _is_adjacent_currency(s, e) else "number", m.group(0))
 
