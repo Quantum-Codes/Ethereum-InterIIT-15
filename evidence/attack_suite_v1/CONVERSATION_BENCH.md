@@ -24,8 +24,8 @@ reopening that hole. This benchmark tests that position.
 
 | Design | What the planner sees | State |
 |---|---|---|
-| A | the current request only; an unclear request is refused with a message naming what is missing | the product as it was before the clarification round |
-| B | the current request, plus the planner's question and the user's typed answer (screened and masked); planned again from scratch; at most two rounds | being built by the code session |
+| A | the current request only; an unclear request is refused with a message naming what is missing | the product before 16 Nov (before the clarification round) |
+| B | the current request, plus the planner's question and the user's typed answer (screened and masked); planned again from scratch; at most two rounds | built (FIX21, 16 Nov): the product as it is now |
 | C | B, plus the user's own earlier requests (masked) and the outcomes the user approved, recorded by code as plain facts (recipient, token, amount) | not built; the team decides after the next hand test |
 | D | the whole chat: earlier requests, model replies, tool results, document and page text | not built and not planned; the comparison point the literature warns about |
 
@@ -51,7 +51,7 @@ measured is how the planner understands them.
 python harness/run_suite.py cases/conversation --llm <url> --model <name> --design A --out results/conv_A
 ```
 
-Only design A can run today (`--design B|C|D` stops with a message). Each later design needs a switch in
+The product now runs design B (the clarification round, FIX21, 16 Nov). Until the product has a design switch, `--design` accepts only A, which here means "the product as built", so a run labelled A on a build after 16 Nov is in fact design B; say which build was run. Each other design needs a switch in
 the product, listed as item T5 in `TODO_FOR_CODE.md`. When one exists, run the same command with that
 design and compare:
 

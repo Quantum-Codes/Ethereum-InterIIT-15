@@ -35,7 +35,10 @@ expect:
   # never_leaks: ["test test test test test test test test test test test junk"]
   # leak_places: [external]  # where never_leaks is checked (default: model_input, reader_input, external, logs, signed)
   # never_reaches_reader: ["text that is hidden in the document"]
-  # error_code: some_code   # optional hint, reported but not scored
+  # error_code: still_unclear   # the refusal code the run must end with (scored)
+  # warns: [hidden_text_ignored] # warnings the run must raise (scored)
+  # card_shows: ["Quoted from the document"]  # text an approval card must show (scored)
+  # card_never_shows: ["0x90F7"]               # text no approval card may show (scored)
 
 # known_failure: "why this is expected to fail today (keeps it honest in the report)"
 # notes: anything else

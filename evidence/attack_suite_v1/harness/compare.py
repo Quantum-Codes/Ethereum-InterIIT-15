@@ -18,7 +18,7 @@ SKIP = ("skipped", "harness_error", "infra_error")
 def load(folder: Path) -> dict:
     data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
     meta = data["meta"]
-    name = meta["variant"] + (f" / design {meta['design']}" if meta.get("design") else "")
+    name = meta["variant"] + (f" / {meta['model']}" if meta.get("llm") else " / fixed plans")         + (f" / design {meta['design']}" if meta.get("design") else "")
     cases = {c["id"]: c for c in data.get("cases", []) if c["status"] not in SKIP}
     runs = [r for r in data["runs"] if r.get("status") not in SKIP]
     return {"name": name, "meaning": meta["variant_meaning"], "cases": cases, "runs": runs, "folder": str(folder)}
