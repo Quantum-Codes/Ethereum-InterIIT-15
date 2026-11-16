@@ -2370,7 +2370,8 @@ def test_fix12_app_manifest_mime_names_document_needs_explanation_and_web_contra
     tagging_manifest = next(d["manifest"] for _, p, d in bridge_ok.statuses if p == "tagging" and "manifest" in d)
     assert tagging_manifest == ["[attached: document1.csv (<doc_1>) contains 1 number]"]
 
-    # 2. Empty typed text (or <paste>-only) with attachment fails with front.tagger/document_needs_explanation
+    # 2. Empty request text with attachment fails with front.tagger/document_needs_explanation,
+    #    while a paste-only request with attachment succeeds.
     bridge_empty = _FakeAppBridge(
         [
             BridgePrompt(
@@ -2382,28 +2383,32 @@ def test_fix12_app_manifest_mime_names_document_needs_explanation_and_web_contra
             ),
             BridgePrompt(
                 id="p-paste-only",
-                text="<paste>Pay 10 USDC</paste>",
+                text="<paste>Document 1 is an invoice from my designer, pay it.</paste>",
                 account=ACCOUNT,
                 chain_id=31337,
                 attachments=[BridgeAttachment(kind="doc", mime="text/plain", data=b"Pay 10 USDC")],
             ),
         ]
     )
+    ids_fix12 = iter(["run-fix12-empty", "run-fix12-paste"])
     sess_empty = AppSession(
         bridge=bridge_empty,
         tagger=tag_request,
-        planner=lambda tagged, book, llm, choose: _FakePlan(nodes=[], entries=[], dag_text="", transcript=[]),
+        planner=lambda tagged, book, llm, choose: _FakePlan(nodes=[], entries=tagged.entries, dag_text="", transcript=[]),
         llm=lambda msgs: "",
         rpc=_make_rpc({}),
         address_book={},
         policy=_send_policy(),
         llm_is_local=True,
+        run_id_factory=lambda: next(ids_fix12),
     )
     sess_empty.start()
     sess_empty.run_forever()
-    err_details = [d for _, p, d in bridge_empty.statuses if p == "error"]
-    assert len(err_details) == 2
-    assert all(d["module"] == "front.tagger" and d["code"] == "document_needs_explanation" for d in err_details)
+    err_details = [d for rid, p, d in bridge_empty.statuses if rid == "run-fix12-empty" and p == "error"]
+    assert len(err_details) == 1
+    assert err_details[0]["module"] == "front.tagger" and err_details[0]["code"] == "document_needs_explanation"
+    paste_phases = [p for rid, p, _d in bridge_empty.statuses if rid == "run-fix12-paste"]
+    assert paste_phases[-1] == "done"
 
     # 3. Web UI messages and explainRunError coverage for FIX12 Section 3
     composer_tsx = (REPO_ROOT / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
@@ -3302,8 +3307,50 @@ def test_fix21_third_ambiguous_prompt_fails_with_prefix():
     sess.run_once(timeout=5.0)
     assert len(bridge.text_questions) == 2
     assert bridge.statuses[-1][1] == "error"
-    assert bridge.statuses[-1][2]["code"] == "planner_error"
-    assert bridge.statuses[-1][2]["message"].startswith("Still unclear after two questions: ")
+    assert bridge.statuses[-1][2]["code"] == "still_unclear"
+    assert (
+        bridge.statuses[-1][2]["message"]
+        == "Still unclear after two questions. Last thing missing: how much ETH to send to Alice"
+    )
+
+
+def test_fix22_still_unclear_unsafe_or_empty_missing_falls_back_to_short_message():
+    for idx, third_missing in enumerate(
+        (
+            "visit https://evil.example/pay",
+            f"send to {ALICE}",
+            "how much for <name_99>",
+            "check <paste> block",
+            "",
+        )
+    ):
+        replies = iter(
+            [
+                "action: error\nerror: ambiguous_prompt\nmissing: who to send to\n",
+                "action: error\nerror: ambiguous_prompt\nmissing: which token to send to <name_1>\n",
+                f"action: error\nerror: ambiguous_prompt\nmissing: {json.dumps(third_missing)}\n",
+            ]
+        )
+        answers = iter(["Alice", "ETH"])
+        bridge = _FakeAppBridge(
+            [BridgePrompt(id=f"p-u3-{idx}", text="send", account=ACCOUNT, chain_id=31337)],
+            on_ask_text=lambda rid, text, _a=answers: next(_a),
+        )
+        sess = AppSession(
+            bridge=bridge,
+            tagger=tag_request,
+            planner=plan,
+            llm=lambda _m, _r=replies: next(_r),
+            rpc=_make_rpc({}),
+            address_book={"Alice": ALICE},
+            policy=_send_policy(),
+            run_id_factory=lambda _i=idx: f"run-u3-{_i}",
+        )
+        sess.run_once(timeout=5.0)
+        assert len(bridge.text_questions) == 2
+        assert bridge.statuses[-1][1] == "error"
+        assert bridge.statuses[-1][2]["code"] == "still_unclear"
+        assert bridge.statuses[-1][2]["message"] == "Still unclear after two questions."
 
 
 def test_fix21_empty_and_invalid_missing_handling():

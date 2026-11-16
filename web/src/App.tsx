@@ -143,7 +143,7 @@ export function App() {
               </button>
             </div>
             <p className="error-plain">
-              {explainRunError(state.notice.module, state.notice.code)}
+              {explainRunError(state.notice.module, state.notice.code, state.notice.message)}
             </p>
             <p className="muted-text">
               <code>{state.notice.module}.{state.notice.code}</code>

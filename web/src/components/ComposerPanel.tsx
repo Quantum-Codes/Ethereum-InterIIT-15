@@ -15,8 +15,7 @@ import {
   buildDocAttachments,
   buildWireTextWithPastes,
   cleanPastedText,
-  getPastePositionError,
-  getTypedTextOutsidePastes,
+   getPastePositionError,
   hasLiteralPasteTag,
   insertPasteRange,
 } from "../state";
@@ -288,10 +287,6 @@ export function ComposerPanel({
     }
     if (hasLiteralPasteTag(text)) {
       onError("Remove the text <paste> from your request.");
-      return;
-    }
-    if (docs.length > 0 && !getTypedTextOutsidePastes(text, pastes).trim()) {
-      onError("Say what this document is and what you want done with it.");
       return;
     }
     const wireText = buildWireTextWithPastes(text, pastes);

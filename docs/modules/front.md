@@ -30,7 +30,7 @@
     - `bad_address_book`: `address_book` is not a `dict` or contains non-string/blank keys.
     - `bad_attachments`: `attachments` is not a sequence of `Attachment` objects.
     - `bad_paste_block`: `<paste>`/`</paste>` tags are unmatched, nested, empty after trimming, or exceed 10 blocks (validated before length/angle-bracket checks).
-    - `document_needs_explanation`: at least one attachment is present and typed text (ignoring `<paste>` blocks and whitespace) is empty.
+    - `document_needs_explanation`: at least one attachment is present and the request text (typed and pasted together, `<paste>`/`</paste>` marks removed) is empty after trimming.
     - `empty_request`: `text` is empty or whitespace-only (with no attachments, including after stripping `U+FFFC` and invisible control/format chars).
     - `request_too_long`: `len(text) > 4000` (after stripping `U+FFFC` and invisible control/format chars; `<paste>` and `</paste>` tags count toward this limit).
     - `angle_bracket_in_input`: `text` outside valid `<paste>`/`</paste>` tags (typed or inside a paste block) contains `<` or `>`. (Allowed inside attachments.)

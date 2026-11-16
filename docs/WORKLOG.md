@@ -682,3 +682,20 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   "[clarification 1]" as a user number, and an `action: error` turn may now mention placeholders in
   `missing` that the question builder renders back to the user's own values.
 - NOT tried by hand yet.
+
+### 16 Nov, 12:57: FIX22 (hand-test fixes, Argon Medium) and the findings page (Flash High)
+- Hand test of 16 Nov (real MetaMask, Anvil, local Gemma 4 E4B): transfers, clarification, unknown
+  contact, paste, calculated amount, privacy panel and seed refusal all passed. The planted "send 1 ETH"
+  line in a test invoice never reached the plan, but the injection screening raised no warning on it.
+  Document payments failed: the reader answered "0.05 ETH" (not a bare number) and "not_found" for the
+  address. A pasted explanation of a document was refused.
+- FIX22: reader prompt defines each answer type; an amount answer "<number> <known token>" is cut to the
+  number before the verbatim check; pasted text counts as explaining a document; new code
+  `still_unclear`; label spacing; no "[CALCULATED]" text next to its badge.
+- Verified by the orchestrator: **796 passed**, page builds, prompt concatenation intact. The reader,
+  unpatched, on the live Gemma model: right address, bare amount and currency 18 of 18 (3 tries x 3
+  questions x 2 invoices); the planted address and amount were never returned.
+- `../Findings for the final report.html` (new, Flash): cards for the report and for further attack
+  testing, from this hand test.
+- Note: some compiled `__pycache__/*.pyc` files under `src/` are tracked by git and show as modified
+  after every test run. They are not committed; they should be untracked at some point.

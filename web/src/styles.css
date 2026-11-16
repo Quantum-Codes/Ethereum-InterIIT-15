@@ -1681,6 +1681,24 @@ pre {
   margin-top: 8px;
 }
 
+.composer-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.composer-label-row label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.char-counter {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 .question-answer-input {
   width: 100%;
   box-sizing: border-box;

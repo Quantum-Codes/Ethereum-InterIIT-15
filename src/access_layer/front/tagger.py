@@ -30,7 +30,7 @@ Failure codes (ModuleError with module="front.tagger"):
     - bad_attachments: attachments is not a sequence of Attachment objects.
     - bad_paste_block: invalid, nested, empty, or >10 <paste>...</paste> blocks.
     - empty_request: input text is empty or whitespace-only (when no attachments).
-    - document_needs_explanation: attachments are present but typed text (outside <paste> blocks) is empty/whitespace-only.
+    - document_needs_explanation: attachments are present but the request text (typed and pasted together, marks removed) is empty/whitespace-only.
     - request_too_long: input text exceeds 4000 characters.
     - angle_bracket_in_input: input text outside valid <paste>/</paste> tags contains '<' or '>'.
     - malformed_address: 0x/0X address is attached to an adjacent word character.
@@ -438,15 +438,15 @@ def tag_request(
             {"count": len(attachments), "max_attachments": MAX_ATTACHMENTS},
         )
 
-    typed_outside_paste = "".join(seg for is_paste, seg in segments if not is_paste).strip()
+    whole_request = "".join(seg for _is_paste, seg in segments).strip()
     if attachments:
-        if not typed_outside_paste:
+        if not whole_request:
             raise ModuleError(
                 MOD,
                 "document_needs_explanation",
                 "request with attachments must say what each document is and what to do with it",
             )
-    elif not text.strip():
+    elif not whole_request:
         raise ModuleError(MOD, "empty_request", "request text must not be empty")
 
     for doc_idx, att in enumerate(attachments, start=1):
@@ -496,15 +496,15 @@ def tag_request(
             clean_seg = ""
         screened_segments.append((is_paste, clean_seg))
 
-    typed_after = "".join(seg for is_paste, seg in screened_segments if not is_paste).strip()
+    whole_after = "".join(seg for _is_paste, seg in screened_segments).strip()
     if attachments:
-        if not typed_after:
+        if not whole_after:
             raise ModuleError(
                 MOD,
                 "document_needs_explanation",
                 "request with attachments must say what each document is and what to do with it",
             )
-    elif not any(seg.strip() for _is_paste, seg in screened_segments):
+    elif not whole_after:
         raise ModuleError(MOD, "empty_request", "request text must not be empty")
 
     att_items: list[tuple[str, str, str]] = []

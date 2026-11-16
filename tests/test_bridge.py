@@ -1738,4 +1738,39 @@ def test_fix21_web_ui_clarification_contract():
     assert "You were asked:" in timeline_tsx and "You answered:" in timeline_tsx
 
 
+def test_fix22_web_ui_still_unclear_question_gap_and_approval_brackets():
+    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
+    composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
+    question_tsx = (web_src / "components" / "QuestionCard.tsx").read_text(encoding="utf-8")
+    approval_tsx = (web_src / "components" / "ApprovalCard.tsx").read_text(encoding="utf-8")
+    styles_css = (web_src / "styles.css").read_text(encoding="utf-8")
+
+    # Section 2: ComposerPanel no longer refuses paste-only requests with attachments
+    assert "getTypedTextOutsidePastes" not in composer_tsx
+
+    # Section 3.1: still_unclear and ambiguous_prompt / planner_error plain headlines
+    assert 'code === "still_unclear"' in state_ts
+    assert (
+        '"The request is still unclear after two questions. Start over and include the missing detail."'
+        in state_ts
+    )
+    assert 'code === "ambiguous_prompt"' in state_ts
+    assert 'code === "planner_error"' in state_ts
+
+    # Section 3.2: QuestionCard label and counter separated with visible gap in CSS
+    assert '<div className="composer-label-row">' in question_tsx
+    assert '<label htmlFor="question-answer-input">Your answer</label>' in question_tsx
+    assert '<span className="char-counter">' in question_tsx
+    assert ".composer-label-row" in styles_css
+    assert "justify-content: space-between" in styles_css
+
+    # Section 3.3: ApprovalCard strips [CALCULATED] and other non-untrusted badge brackets, keeping [UNTRUSTED]
+    assert "stripLineProvenanceBrackets" in state_ts
+    assert "if (isUntrusted)" in state_ts
+    assert 'if (badge === "UNTRUSTED") continue;' in state_ts
+    assert "stripLineProvenanceBrackets(line)" in approval_tsx
+
+
+
 

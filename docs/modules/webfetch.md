@@ -87,7 +87,8 @@ Module `webfetch.validate`.
   - It is returned trimmed, in the case the extractor gave. The page's case is not used.
   - Failures: `not_in_page`.
 - `amount`:
-  - The trimmed answer must match `^[0-9]+(\.[0-9]+)?$` (ASCII digits), be finite and be > 0.
+  - Before validation, `normalize_amount_answer(answer, tokens)` strips a trailing token symbol if the trimmed reply is `<number><optional spaces><SYMBOL>` where `SYMBOL` (case-insensitive) is in `tokens` (or `default_token_list()`). Any other leading or trailing text is left untouched and fails validation.
+  - The trimmed answer must match `^[0-9]+(\.[0-9]+)?$` (or comma-grouped `1,000` form, ASCII digits), be finite and be > 0.
   - It must appear in `page_text` as a whole number token. The pattern is
     `(?<![\w.,-])<amount>(?![\w-])(?!\.\w)(?!,\w)`, where `\w` is Unicode-aware (letters, any script's digits,
     `_`). So the character before it may not be a word character, `.`, `,` or `-`. The character after it may

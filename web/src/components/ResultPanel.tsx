@@ -49,7 +49,7 @@ export function ResultPanel({
       {error ? (
         <div id="run-error" className="error-panel" role="alert">
           <p className="error-plain">
-            {explainRunError(error.module, error.code)}
+            {explainRunError(error.module, error.code, error.message)}
           </p>
           <dl className="kv-grid">
             <div className="kv-row">

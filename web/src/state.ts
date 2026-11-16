@@ -1035,6 +1035,21 @@ export function getLineProvenanceBadges(text: string): {
   return { isUntrusted, badges };
 }
 
+export function stripLineProvenanceBrackets(text: string): string {
+  const { isUntrusted, badges } = getLineProvenanceBadges(text);
+  if (isUntrusted) {
+    return text;
+  }
+  let out = text;
+  for (const badge of badges) {
+    if (badge === "UNTRUSTED") continue;
+    const escaped = badge.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`\\s*\\[${escaped}\\]`, "gi");
+    out = out.replace(re, "");
+  }
+  return out.trimEnd();
+}
+
 export function formatOutputSourceBadge(source: string | undefined): string | null {
   if (source === "document") return "from document";
   if (source === "web") return "from the web";
@@ -1352,7 +1367,7 @@ export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[
   return out;
 }
 
-export function explainRunError(moduleName: string, code: string): string {
+export function explainRunError(moduleName: string, code: string, message?: string): string {
   const key = `${moduleName}:${code}`;
   if (code === "not_connected") {
     return "The wallet or bridge was not connected when the request ran.";
@@ -1506,6 +1521,21 @@ export function explainRunError(moduleName: string, code: string): string {
   }
   if (code === "bad_clarification") {
     return "Your answer must be 1 to 500 characters and cannot contain <paste> or wrapper tags.";
+  }
+  if (code === "still_unclear") {
+    return "The request is still unclear after two questions. Start over and include the missing detail.";
+  }
+  if (code === "ambiguous_prompt") {
+    return "The request is missing required details. Include the missing detail and try again.";
+  }
+  if (code === "planner_error") {
+    if (message?.startsWith("needs_explicit_steps")) {
+      return "The planner requires explicit steps rather than letting a document decide how many actions to take.";
+    }
+    if (message?.startsWith("forbidden_flow")) {
+      return "This request uses an untrusted value in a way that is not allowed for your safety.";
+    }
+    return "The request is missing required details. Include the missing detail and try again.";
   }
   if (code === "wallet_no_answer") {
     return "The wallet did not answer in time. Check the wallet window before trying again.";

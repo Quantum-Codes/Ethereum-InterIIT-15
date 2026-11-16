@@ -1640,8 +1640,8 @@ def test_fix12_document_naming_explanation_and_prompt():
     assert exc_mime.value.module == "front.tagger"
     assert exc_mime.value.code == "unsupported_attachment_type"
 
-    # 2. Attachment with empty typed text (including whitespace/invisible/<paste>-only) -> document_needs_explanation
-    for empty_req in ("", "   \n\t", "\ufffc\u200b ", "<paste>10 USDC to Alice</paste>", "  <paste>note</paste>\n"):
+    # 2. Attachment with empty request text (whitespace/invisible-only) -> document_needs_explanation
+    for empty_req in ("", "   \n\t", "\ufffc\u200b "):
         with pytest.raises(ModuleError) as exc_need:
             tag_request(
                 empty_req,
@@ -1840,4 +1840,41 @@ def test_fix21_build_clarification_question_and_prompt_example():
             DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
         ],
     )
+
+
+def test_fix22_extractor_prompt_types_block():
+    from access_layer.front.extractor import EXTRACTOR_SYSTEM_PROMPT
+
+    expected_types_block = (
+        "Types:\n"
+        "- address: an Ethereum address, the string 0x followed by 40 hexadecimal characters. Never a postal address.\n"
+        '- amount: the number only, digits and at most one decimal point, without any token symbol or currency word (for "0.05 ETH" reply 0.05).\n'
+        "- currency: the token symbol only, for example ETH or USDC.\n"
+        "Rules:"
+    )
+    assert expected_types_block in EXTRACTOR_SYSTEM_PROMPT
+    assert "For type `yes_no`" in EXTRACTOR_SYSTEM_PROMPT
+
+
+def test_fix22_paste_only_request_with_attachment_passes_tagger():
+    att = Attachment(
+        kind="doc",
+        text=f"Invoice #12\nPayee: {BOB}\nTotal: 0.05 ETH",
+        mime="application/pdf",
+    )
+    tagged = tag_request(
+        "  <paste>Document 1 is an invoice from my designer, pay it to Alice.</paste>\n",
+        {"Alice": ALICE},
+        attachments=[att],
+    )
+    assert tagged.text == (
+        "<user><paste>Document <number_1> is an invoice from my designer, pay it to <name_1>.</paste></user>\n"
+        "[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 number, 1 currency]"
+    )
+    by_ph = {e.placeholder: (e.value, e.origins) for e in tagged.entries}
+    assert by_ph["<number_1>"] == ("1", {"paste"})
+    assert by_ph["<name_1>"] == ("Alice", {"paste"})
+    assert tagged.attachments == {"<doc_1>": att.text}
+    assert tagged.attachment_names == {"<doc_1>": "document1.pdf"}
+
 

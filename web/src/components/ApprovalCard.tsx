@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getLineProvenanceBadges } from "../state";
+import { getLineProvenanceBadges, stripLineProvenanceBrackets } from "../state";
 import type { PendingRequestState } from "../types";
 
 export interface ApprovalCardProps {
@@ -138,6 +138,7 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
             <ul className="summary-lines">
               {summary.lines.map((line, idx) => {
                 const { isUntrusted, badges } = getLineProvenanceBadges(line);
+                const displayLine = stripLineProvenanceBrackets(line);
                 const mathSteps = summary.lineMath?.[String(idx)];
                 return (
                   <li
@@ -145,7 +146,7 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                     className={isUntrusted ? "summary-line untrusted" : "summary-line"}
                   >
                     <span className="summary-line-main">
-                      <span className="summary-line-text">{line}</span>
+                      <span className="summary-line-text">{displayLine}</span>
                       {mathSteps && mathSteps.length > 0 ? (
                         <MathNodeControl
                           steps={mathSteps}
@@ -190,11 +191,12 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
               <dl className="kv-grid">
                 {sourceEntries.map(([arg, src]) => {
                   const { isUntrusted, badges } = getLineProvenanceBadges(src);
+                  const displaySrc = stripLineProvenanceBrackets(src);
                   return (
                     <div key={arg} className="kv-row">
                       <dt>{arg}</dt>
                       <dd className={isUntrusted ? "untrusted-inline" : undefined}>
-                        <span>{src}</span>
+                        <span>{displaySrc}</span>
                         {badges.map((b) => (
                           <span
                             key={b}

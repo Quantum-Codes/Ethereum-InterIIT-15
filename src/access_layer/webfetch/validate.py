@@ -32,6 +32,9 @@ MODULE = "webfetch.validate"
 MAX_TEXT_CHARS = 2000
 _ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _AMOUNT_RE = re.compile(r"^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?$")
+_AMOUNT_WITH_SYMBOL_RE = re.compile(
+    r"^((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?)[ \t]*([A-Za-z][A-Za-z0-9]*)$"
+)
 _TAG = re.compile(
     r"</?\s*(?:user|paste|doc|web|registry|choice|(?:doc|paste|option)_[0-9]+)(?:\s[^>]*|/\s*)?>",
     re.IGNORECASE,
@@ -78,6 +81,18 @@ def _amount_pattern(cand: str) -> re.Pattern[str]:
         rf"(?<![\w.,+\-{_UNICODE_DASHES}]){re.escape(cand)}"
         rf"(?![\w-])(?!\.\w)(?!,\w)"
     )
+
+
+def normalize_amount_answer(cand: str, tokens: Optional[TokenList] = None) -> str:
+    """If `cand` is `<number><optional spaces><SYMBOL>` for a known token symbol, return `<number>`."""
+    cleaned = cand.strip()
+    m = _AMOUNT_WITH_SYMBOL_RE.fullmatch(cleaned)
+    if m is None:
+        return cleaned
+    tlist = tokens if tokens is not None else default_token_list()
+    if tlist.find_symbol(m.group(2)) is not None:
+        return m.group(1)
+    return cleaned
 
 
 def _validate_amount(cand: str, page_text: str) -> Decimal:
@@ -130,7 +145,7 @@ def validate_answer(
         return cand
 
     if qtype == "amount":
-        return _validate_amount(answer.strip(), page_text)
+        return _validate_amount(normalize_amount_answer(answer, tokens), page_text)
 
     if qtype == "currency":
         return _validate_currency(answer.strip(), page_text, tokens)

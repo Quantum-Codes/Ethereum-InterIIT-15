@@ -27,6 +27,7 @@ Failure codes (ModuleError with module="app"):
     - cloud_reader_unavailable: prompt requested cloud reader without cloud_llm configured.
     - clarification_timeout: user did not answer a clarification question in time.
     - bad_clarification: clarification answer was empty, over 500 characters, or contained paste marks/wrapper tags.
+    - still_unclear: request remained ambiguous after two clarification questions.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
     - run_cancelled: run cancelled without a detailed error record.
@@ -1127,16 +1128,22 @@ class AppSession:
                 )
                 if not is_ambiguous:
                     raise
-                if round_num >= MAX_CLARIFICATION_ROUNDS:
-                    raise ModuleError(
-                        exc.module,
-                        exc.code,
-                        f"Still unclear after two questions: {exc.message}",
-                        exc.details,
-                    ) from None
                 missing_raw = exc.details.get("missing", "")
                 current_entries = list(getattr(tagged, "entries", None) or ())
                 question_text = build_clarification_question(missing_raw, current_entries)
+                if round_num >= MAX_CLARIFICATION_ROUNDS:
+                    prefix = "I need one more detail: "
+                    if question_text is not None and question_text.startswith(prefix):
+                        rendered_missing = question_text[len(prefix) :]
+                        unclear_msg = f"Still unclear after two questions. Last thing missing: {rendered_missing}"
+                    else:
+                        unclear_msg = "Still unclear after two questions."
+                    raise ModuleError(
+                        exc.module,
+                        "still_unclear",
+                        unclear_msg,
+                        exc.details,
+                    ) from None
                 if question_text is None:
                     raise
                 next_round = round_num + 1

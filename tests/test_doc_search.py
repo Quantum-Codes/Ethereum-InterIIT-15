@@ -359,3 +359,33 @@ def test_fix16_doc_search_yes_no_quote_validation_and_attachment_names():
     assert res.meta["quote"] == "Manager did not approve this invoice for payout yet."
 
 
+def test_fix22_doc_search_amount_defensive_normalization():
+    t = TOOLS.get("doc_search")
+    doc_body = f"Invoice total: 0.05 ETH\nPayee address: {ADDR}"
+
+    for good_reply in ("0.05 ETH", "0.05ETH", "0.05 eth", "  0.05 ETH \n", "0.05"):
+        res = t.run(
+            {"source": "<doc_1>", "type": "amount", "description": "invoice total"},
+            _ctx(
+                attachments={"<doc_1>": doc_body},
+                extract=lambda txt, qt, desc, r=good_reply: r,
+            ),
+        )
+        assert res.value == Decimal("0.05")
+        assert res.trusted is False
+        assert res.origins == {"doc"}
+
+    for bad_reply in ("0.05 ETH please", "0.05 XYZ", "ETH 0.05"):
+        with pytest.raises(ModuleError) as exc_info:
+            t.run(
+                {"source": "<doc_1>", "type": "amount", "description": "invoice total"},
+                _ctx(
+                    attachments={"<doc_1>": doc_body},
+                    extract=lambda txt, qt, desc, r=bad_reply: r,
+                ),
+            )
+        assert exc_info.value.module == "tool.doc_search"
+        assert exc_info.value.code == "not_in_source"
+
+
+

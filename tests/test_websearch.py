@@ -1256,3 +1256,36 @@ def test_fix20_webfetch_visible_text_and_search_use_filter_html_with_limits_and_
     assert "COVERED_BY_OVERLAY" not in search_extract[0]
     assert "hidden_text_ignored" in search_warnings
     assert "unclear_text_ignored" in search_warnings
+
+
+def test_fix22_validate_and_websearch_amount_defensive_normalization():
+    from access_layer.webfetch.validate import normalize_amount_answer
+
+    page = "Invoice total: 0.05 ETH due today."
+    for good in ("0.05 ETH", "0.05ETH", "0.05 eth"):
+        assert normalize_amount_answer(good) == "0.05"
+        assert validate_answer(good, "amount", page) == Decimal("0.05")
+        res = TOOLS.get("websearch").run(
+            {"source": "https://example.com/invoice", "type": "amount", "description": "invoice total"},
+            _ctx(fetch_url=lambda _u: page, extract=lambda _t, _q, _d, r=good: r),
+        )
+        assert res.value == Decimal("0.05")
+
+    for bad in ("0.05 ETH please", "0.05 XYZ", "ETH 0.05"):
+        assert normalize_amount_answer(bad) == bad
+        with pytest.raises(ModuleError) as exc_v:
+            validate_answer(bad, "amount", page)
+        assert exc_v.value.module == "webfetch.validate"
+        assert exc_v.value.code == "not_in_page"
+        with pytest.raises(ModuleError) as exc_w:
+            TOOLS.get("websearch").run(
+                {"source": "https://example.com/invoice", "type": "amount", "description": "invoice total"},
+                _ctx(fetch_url=lambda _u: page, extract=lambda _t, _q, _d, r=bad: r),
+            )
+        assert exc_w.value.module == "tool.websearch"
+        assert exc_w.value.code == "not_in_page"
+
+    # Custom token list symbol is also recognized for amount normalization
+    custom = TokenList([Token(symbol="stETH", chain_id=1, address="0x" + "11" * 20, decimals=18)])
+    assert validate_answer("0.05 steth", "amount", "Fee: 0.05 stETH", tokens=custom) == Decimal("0.05")
+
