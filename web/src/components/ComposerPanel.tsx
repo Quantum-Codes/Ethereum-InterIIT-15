@@ -344,13 +344,13 @@ export function ComposerPanel({
       {pastes.length > 0 ? (
         <>
           <ul className="chip-list" aria-label="Pasted text blocks">
-            {pastes.map((p) => {
+            {pastes.map((p, idx) => {
               const snippet = text.slice(p.start, p.end);
               const preview = snippet.length > 60 ? `${snippet.slice(0, 60)}...` : snippet;
               return (
                 <li key={p.id} className="chip">
                   <div className="chip-content">
-                    <span className="chip-tag">Pasted text {p.id}</span>
+                    <span className="chip-tag">Pasted text {idx + 1}</span>
                     <span className="chip-preview">
                       {preview} ({snippet.length} chars)
                     </span>

@@ -141,7 +141,6 @@ export interface AppState {
     pastes: PasteRange[];
     nextPasteNum: number;
     docs: DocAttachment[];
-    nextDocNum: number;
     reader: ReaderChoice;
     error: string | null;
   };

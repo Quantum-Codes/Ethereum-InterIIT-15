@@ -17,10 +17,10 @@ Reflects the code as of the APP2 round (14 Nov 2026)
 
 ### `session.py`
 - `default_doc_text(data: bytes, mime: str) -> str`: strictly UTF-8 decodes `text/plain`, `text/markdown`, and `text/csv` (stripping MIME parameters; raising `bad_attachment_encoding` on UTF-8 failure), filters `application/pdf` through `access_layer.visibility.pdf_visible_text` (stripping invisible control chars, failing closed with `pdf_too_many_pages` when `> 30` pages with `details={"pages": n, "max_pages": 30}`, `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`, logging counts and flags without PDF text, and returning `_PdfVisibleText(str)` so counts propagate without altering the `(bytes, mime) -> str` signature), and raises `unsupported_attachment_type` for all other MIME types (including `text/html`).
-- `LlmSettings(base_url: str, model: str, api_key_env: Optional[str] = None)`: validated LLM endpoint metadata.
+- `LlmSettings(base_url: str, model: str, api_key_env: Optional[str] = None, timeout_seconds: float = 180)`: validated LLM endpoint metadata.
 - `AppSettings(rpc: str, address_book: dict[str, str], policy: PolicyConfig, llm: LlmSettings, api_key: Optional[str] = None, cloud_llm: Optional[LlmSettings] = None, cloud_api_key: Optional[str] = None, cloud_threshold: int = 10, allow_remote_extractor: bool = False, cloud_planner_ask: bool = True, injection_classifier: Optional[str] = None)`: validated app settings whose `__repr__` redacts `api_key` and `cloud_api_key`.
 - `load_settings(path: str | Path) -> AppSettings`:
-  - Raises `ModuleError("app", "bad_settings")`: missing/unreadable/invalid JSON, missing or unknown settings fields, invalid `llm`/`cloud_llm` fields, non-integer/`< 1` `cloud_threshold`, non-boolean `allow_remote_extractor` / `cloud_planner_ask`, duplicate address-book names colliding after `.strip().lower()`, or blank/non-string `injection_classifier`.
+  - Raises `ModuleError("app", "bad_settings")`: missing/unreadable/invalid JSON, missing or unknown settings fields, invalid `llm`/`cloud_llm` fields (including `timeout_seconds` outside 5..900 or non-numeric), non-integer/`< 1` `cloud_threshold`, non-boolean `allow_remote_extractor` / `cloud_planner_ask`, duplicate address-book names colliding after `.strip().lower()`, or blank/non-string `injection_classifier`.
   - Raises `ModuleError("app", "key_in_settings_file")`: secret field (`api_key`, `key`, `secret`, `token`, etc.) anywhere in settings JSON, or raw key placed inside `llm.api_key_env` or `cloud_llm.api_key_env`.
   - Raises `ModuleError("app", "missing_api_key")`: `llm.base_url` or `cloud_llm.base_url` is not loopback (`127.0.0.1`, `localhost`, `[::1]`) and its `api_key_env` is unset or empty.
   - Propagates `ModuleError("runner", "rpc_not_local" | "bad_input_file")` from `access_layer.runner` loaders.
@@ -79,7 +79,7 @@ Reflects the code as of the APP2 round (14 Nov 2026)
   - Interactive CLI (`python -m access_layer.app --settings ...`) and `tests/test_app.py`.
 
 ## 7. Configuration Read
-- `--settings` JSON file: `rpc`, `address_book` (relative to settings file directory or CWD), `policy`, `llm.{base_url, model, api_key_env}`, optional `cloud_llm.{base_url, model, api_key_env}`, optional `cloud_threshold` (default `10`, min `1`), optional `allow_remote_extractor` (default `false`).
+- `--settings` JSON file: `rpc`, `address_book` (relative to settings file directory or CWD), `policy`, `llm.{base_url, model, api_key_env, timeout_seconds}`, optional `cloud_llm.{base_url, model, api_key_env, timeout_seconds}`, optional `cloud_threshold` (default `10`, min `1`), optional `allow_remote_extractor` (default `false`).
 - Environment variables named by `llm.api_key_env` and `cloud_llm.api_key_env` (e.g. `ACCESS_LAYER_LLM_API_KEY`).
 - CLI flags `--connect-timeout` and `--request-timeout` (default `DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0`).
 

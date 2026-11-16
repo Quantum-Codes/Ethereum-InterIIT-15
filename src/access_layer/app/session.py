@@ -40,6 +40,7 @@ from decimal import Decimal
 import inspect
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -89,7 +90,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
     }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
-_LLM_KEYS = frozenset({"base_url", "model", "api_key_env"})
+_LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
 MAX_CLARIFICATION_ROUNDS = 2
@@ -305,6 +306,7 @@ class LlmSettings:
     base_url: str
     model: str
     api_key_env: Optional[str] = None
+    timeout_seconds: float = 180
 
 
 def _validate_address_book_no_duplicates(address_book: dict[str, str]) -> None:
@@ -394,7 +396,32 @@ def _parse_llm_entry(llm_raw: Any, field_name: str) -> tuple[LlmSettings, Option
             api_key_env=env_name or "",
         )
 
-    return LlmSettings(base_url=base_url.strip(), model=model.strip(), api_key_env=env_name), api_key
+    default_timeout = 180 if field_name == "llm" else 60
+    timeout_seconds: float = default_timeout
+    if "timeout_seconds" in llm_raw:
+        raw_timeout = llm_raw.get("timeout_seconds")
+        if (
+            isinstance(raw_timeout, bool)
+            or not isinstance(raw_timeout, (int, float))
+            or not math.isfinite(raw_timeout)
+            or raw_timeout < 5
+            or raw_timeout > 900
+        ):
+            raise _err(
+                "bad_settings",
+                f"{field_name}.timeout_seconds must be a number from 5 to 900",
+            )
+        timeout_seconds = raw_timeout
+
+    return (
+        LlmSettings(
+            base_url=base_url.strip(),
+            model=model.strip(),
+            api_key_env=env_name,
+            timeout_seconds=timeout_seconds,
+        ),
+        api_key,
+    )
 
 
 def load_settings(path: str | Path) -> AppSettings:

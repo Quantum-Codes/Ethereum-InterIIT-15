@@ -44,9 +44,19 @@ def main(argv: list[str] | None = None) -> int:
         secrets = tuple(s for s in (settings.api_key, settings.cloud_api_key) if s)
         from ..front import make_llm, plan, tag_request
 
-        llm = make_llm(settings.llm.base_url, settings.llm.model, settings.api_key)
+        llm = make_llm(
+            settings.llm.base_url,
+            settings.llm.model,
+            settings.api_key,
+            timeout=settings.llm.timeout_seconds,
+        )
         cloud_llm = (
-            make_llm(settings.cloud_llm.base_url, settings.cloud_llm.model, settings.cloud_api_key)
+            make_llm(
+                settings.cloud_llm.base_url,
+                settings.cloud_llm.model,
+                settings.cloud_api_key,
+                timeout=settings.cloud_llm.timeout_seconds,
+            )
             if settings.cloud_llm is not None
             else None
         )

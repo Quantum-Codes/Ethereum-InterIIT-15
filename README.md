@@ -111,7 +111,8 @@ $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings
   receives only placeholder-masked requests and attachment manifests if a plan passes `cloud_threshold`
   (or the local planner fails — asking once per run via an in-page `"Approve"`/`"Deny"` confirmation while
   `cloud_planner_ask` is `true`), and receives filtered document/web text only on requests where you turn on
-  the per-request Cloud reader option in the page.
+  the per-request Cloud reader option in the page. Both `llm` and `cloud_llm` settings accept an optional
+  `timeout_seconds` (number from 5 to 900; default 180 for `llm`, 60 for `cloud_llm`) limiting each model HTTP call.
 - Policy files (`examples/send_eth/policy.json`) support `max_permit_deadline_seconds` (integer in
   `60..31536000`, default `86400` = 24 hours). Policy rejects EIP-2612 `permit` deadlines and
   Permit2 `expiration`/`sigDeadline` values in the past or more than `max_permit_deadline_seconds`

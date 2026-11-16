@@ -699,3 +699,13 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   testing, from this hand test.
 - Note: some compiled `__pycache__/*.pyc` files under `src/` are tracked by git and show as modified
   after every test run. They are not committed; they should be untracked at some point.
+
+### 16 Nov, 13:28: FIX23 (Flash High) attachment numbering and model timeout
+- Hand test: tests 7 and 8 passed after FIX22 (plain invoice paid, 0.05 ETH mined; injected invoice gave
+  a 0.03 ETH card only). Found: the page labelled files with an ever-increasing counter while the
+  server numbers them by position (after remove + attach: page "Document 2", planner document1); and
+  a plan with no attachment hit the fixed 60 s model timeout (ordinary plans take 33 to 42 s here).
+- FIX23: labels are positional for documents and pastes (paste ids stay stable internally);
+  `timeout_seconds` per model in the settings (default 180 local, 60 cloud). Removed files and pastes
+  were confirmed not to be sent. Verified: **799 passed**, page builds, no source change outside the
+  allowed areas.

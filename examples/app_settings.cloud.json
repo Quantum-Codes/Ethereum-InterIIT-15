@@ -4,12 +4,14 @@
   "policy": "send_eth/policy.json",
   "llm": {
     "base_url": "http://127.0.0.1:8080/v1",
-    "model": "local-model"
+    "model": "local-model",
+    "timeout_seconds": 180
   },
   "cloud_llm": {
     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
     "model": "gemini-flash-latest",
-    "api_key_env": "ACCESS_LAYER_LLM_API_KEY"
+    "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
+    "timeout_seconds": 60
   },
   "cloud_threshold": 10,
   "cloud_planner_ask": true,

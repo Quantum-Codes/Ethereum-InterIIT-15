@@ -3620,6 +3620,134 @@ def test_fix21_answer_address_and_amount_get_user_origin_and_secret_never_leaks(
     assert raw_pk not in caplog.text
 
 
+def test_fix23_timeout_seconds_settings_validation(tmp_path: Path):
+    addr_path = tmp_path / "ab.json"
+    pol_path = tmp_path / "pol.json"
+    addr_path.write_text(json.dumps({"Alice": ALICE}), encoding="utf-8")
+    pol_path.write_text(json.dumps({"enabled_tools": ["send"]}), encoding="utf-8")
+
+    # 1. Defaults when absent: 180 for llm, 60 for cloud_llm
+    cfg_default = {
+        "rpc": "http://127.0.0.1:8545",
+        "address_book": str(addr_path),
+        "policy": str(pol_path),
+        "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+        "cloud_llm": {
+            "base_url": "http://127.0.0.1:8081/v1",
+            "model": "cloud-model",
+        },
+    }
+    p_def = tmp_path / "settings_default.json"
+    p_def.write_text(json.dumps(cfg_default), encoding="utf-8")
+    loaded_def = load_settings(p_def)
+    assert loaded_def.llm.timeout_seconds == 180
+    assert loaded_def.cloud_llm is not None
+    assert loaded_def.cloud_llm.timeout_seconds == 60
+
+    # 2. Valid configured values (boundary 5 and 900, float)
+    for t_val in (5, 900, 180, 45.5):
+        cfg_custom = {
+            "rpc": "http://127.0.0.1:8545",
+            "address_book": str(addr_path),
+            "policy": str(pol_path),
+            "llm": {
+                "base_url": "http://127.0.0.1:8080/v1",
+                "model": "local-model",
+                "timeout_seconds": t_val,
+            },
+            "cloud_llm": {
+                "base_url": "http://127.0.0.1:8081/v1",
+                "model": "cloud-model",
+                "timeout_seconds": t_val,
+            },
+        }
+        p_custom = tmp_path / f"settings_{t_val}.json"
+        p_custom.write_text(json.dumps(cfg_custom), encoding="utf-8")
+        loaded_cust = load_settings(p_custom)
+        assert loaded_cust.llm.timeout_seconds == t_val
+        assert loaded_cust.cloud_llm is not None
+        assert loaded_cust.cloud_llm.timeout_seconds == t_val
+
+    # 3. Invalid values rejected with bad_settings
+    invalid_timeouts = [
+        4.9,
+        0,
+        -10,
+        900.1,
+        1000,
+        True,
+        False,
+        "180",
+        None,
+        [],
+        {},
+    ]
+    for idx, bad_t in enumerate(invalid_timeouts):
+        cfg_bad = {
+            "rpc": "http://127.0.0.1:8545",
+            "address_book": str(addr_path),
+            "policy": str(pol_path),
+            "llm": {
+                "base_url": "http://127.0.0.1:8080/v1",
+                "model": "local-model",
+                "timeout_seconds": bad_t,
+            },
+        }
+        p_bad = tmp_path / f"settings_bad_{idx}.json"
+        p_bad.write_text(json.dumps(cfg_bad), encoding="utf-8")
+        with pytest.raises(ModuleError) as exc_info:
+            load_settings(p_bad)
+        assert exc_info.value.module == "app"
+        assert exc_info.value.code == "bad_settings"
+        assert "timeout_seconds must be a number from 5 to 900" in exc_info.value.message
+
+
+def test_fix23_app_settings_examples_and_readme():
+    # Verify examples/app_settings.json
+    ex_local = json.loads((REPO_ROOT / "examples" / "app_settings.json").read_text(encoding="utf-8"))
+    assert ex_local["llm"]["timeout_seconds"] == 180
+
+    # Verify examples/app_settings.cloud.json
+    ex_cloud = json.loads((REPO_ROOT / "examples" / "app_settings.cloud.json").read_text(encoding="utf-8"))
+    assert ex_cloud["llm"]["timeout_seconds"] == 180
+    assert ex_cloud["cloud_llm"]["timeout_seconds"] == 60
+
+    # Verify README.md settings documentation
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "timeout_seconds" in readme
+    assert "5 to 900" in readme
+
+
+def test_fix23_web_code_checks():
+    types_ts = (REPO_ROOT / "web" / "src" / "types.ts").read_text(encoding="utf-8")
+    state_ts = (REPO_ROOT / "web" / "src" / "state.ts").read_text(encoding="utf-8")
+    composer_tsx = (REPO_ROOT / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
+    main_py = (REPO_ROOT / "src" / "access_layer" / "app" / "__main__.py").read_text(encoding="utf-8")
+
+    # nextDocNum removed
+    assert "nextDocNum" not in types_ts
+    assert "nextDocNum" not in state_ts
+
+    # Document positional labeling in state.ts
+    assert "Document ${idx + 1}" in state_ts or "Document ${index + 1}" in state_ts
+
+    # Paste positional labeling in ComposerPanel.tsx
+    assert "Pasted text {idx + 1}" in composer_tsx or "Pasted text {index + 1}" in composer_tsx
+    assert "p.id" in composer_tsx  # stable internal id preserved for key and onRemovePaste
+
+    # explainRunError for model timeout
+    expected_msg = (
+        "The model took too long to answer (more than the configured timeout). "
+        "Try again, or raise timeout_seconds in the settings file."
+    )
+    assert expected_msg in state_ts
+
+    # timeout_seconds passed to make_llm in __main__.py
+    assert "timeout=settings.llm.timeout_seconds" in main_py
+    assert "timeout=settings.cloud_llm.timeout_seconds" in main_py
+
+
+
 
 
 

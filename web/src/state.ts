@@ -1,6 +1,7 @@
 import type {
   AppAction,
   AppState,
+  DocAttachment,
   DoneRow,
   EgressRecord,
   EgressSummary,
@@ -48,6 +49,8 @@ const SIGN_TOOLS = new Set([
   "sign_permit2_permit",
 ]);
 
+let nextDocInternalId = 1;
+
 export function createInitialState(): AppState {
   return {
     connection: {
@@ -70,7 +73,6 @@ export function createInitialState(): AppState {
       pastes: [],
       nextPasteNum: 1,
       docs: [],
-      nextDocNum: 1,
       reader: "local",
       error: null,
     },
@@ -273,20 +275,20 @@ export function reducer(state: AppState, action: AppAction): AppState {
           },
         };
       }
-      const num = state.composer.nextDocNum;
+      const newDoc: DocAttachment = {
+        ...action.doc,
+        id: `doc-${nextDocInternalId++}`,
+        label: "",
+      };
+      const docs = [...state.composer.docs, newDoc].map((d, idx) => ({
+        ...d,
+        label: `Document ${idx + 1}`,
+      }));
       return {
         ...state,
         composer: {
           ...state.composer,
-          docs: [
-            ...state.composer.docs,
-            {
-              ...action.doc,
-              id: `doc-${num}`,
-              label: `Document ${num}`,
-            },
-          ],
-          nextDocNum: num + 1,
+          docs,
           error: null,
         },
       };
@@ -297,7 +299,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
         ...state,
         composer: {
           ...state.composer,
-          docs: state.composer.docs.filter((d) => d.id !== action.id),
+          docs: state.composer.docs
+            .filter((d) => d.id !== action.id)
+            .map((d, idx) => ({
+              ...d,
+              label: `Document ${idx + 1}`,
+            })),
           error: null,
         },
       };
@@ -522,7 +529,6 @@ export function reducer(state: AppState, action: AppAction): AppState {
           pastes: [],
           nextPasteNum: 1,
           docs: [],
-          nextDocNum: 1,
           reader: "local",
           error: null,
         },
@@ -1539,6 +1545,9 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   }
   if (code === "wallet_no_answer") {
     return "The wallet did not answer in time. Check the wallet window before trying again.";
+  }
+  if (key === "front.llm:timeout" || (moduleName === "front.llm" && code === "timeout")) {
+    return "The model took too long to answer (more than the configured timeout). Try again, or raise timeout_seconds in the settings file.";
   }
   if (key === "bridge:timeout" || code === "timeout") {
     return "The approval or question timed out before receiving a response.";
