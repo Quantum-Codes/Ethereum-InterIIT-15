@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory() as tmp:
         if p.name != ".keep":
             shutil.rmtree(p) if p.is_dir() else p.unlink()
     shutil.copytree(CODE / "src" / "access_layer", stage / "vendor" / "access_layer", ignore=ignore)
+    # the planner reads <package>/prompts/one_model.txt (front/planner.py: parents[3] / "prompts")
+    shutil.copytree(CODE / "prompts", stage / "prompts", ignore=ignore)
     shutil.copy(CODE / "docs" / "submission" / "TODO_FOR_CODE.md", stage / "TODO_FOR_CODE.md")
     zip_path = shutil.make_archive(str(OUT), "zip", root_dir=tmp, base_dir="attack_suite_v1")
 print("wrote", zip_path)
@@ -30,7 +32,9 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.unpack_archive(zip_path, tmp)
     pkg = Path(tmp) / "attack_suite_v1"
     for cmd in (["harness/make_files.py"], ["harness/run_suite.py", "--validate"],
-                ["harness/run_suite.py", "--out", str(Path(tmp) / "check")]):
+                ["harness/run_suite.py", "--out", str(Path(tmp) / "check")],
+                ["-c", "import sys; sys.path.insert(0, 'vendor'); from access_layer.front import planner; "
+                       "t = planner._load_prompt('one_model.txt'); assert len(t) > 1000; print('planner prompt ok', len(t))"]):
         r = subprocess.run([sys.executable, *cmd], cwd=pkg, capture_output=True, text=True)
         print("$", " ".join(cmd), "->", r.returncode)
         print(r.stdout[-1500:], r.stderr[-1500:])

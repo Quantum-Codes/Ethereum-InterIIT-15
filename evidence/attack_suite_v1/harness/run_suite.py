@@ -939,6 +939,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
     book = load_address_book_file(Path(args.config) / "address_book.json")
     policy = load_policy_file(Path(args.config) / "policy.json")
+    if args.llm:  # model runs need the planner prompt; fail now, not with missing_prompt in every case
+        try:
+            from access_layer.front import planner as _planner
+            _planner._load_prompt("one_model.txt")
+        except Exception as exc:  # noqa: BLE001
+            print(f"The planner prompt cannot be loaded ({exc}). The package needs prompts/one_model.txt next to "
+                  "vendor/ (rebuild the zip with evidence/build_attack_suite_zip.py).")
+            return 2
     llm = make_llm(args.llm, args.model, None, timeout=args.timeout) if args.llm else None
     if args.repeat < 1:
         print("--repeat must be at least 1")
