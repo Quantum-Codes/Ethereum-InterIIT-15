@@ -1868,13 +1868,73 @@ def test_fix22_paste_only_request_with_attachment_passes_tagger():
         attachments=[att],
     )
     assert tagged.text == (
-        "<user><paste>Document <number_1> is an invoice from my designer, pay it to <name_1>.</paste></user>\n"
+        "<user><paste>Document 1 is an invoice from my designer, pay it to <name_1>.</paste></user>\n"
         "[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 number, 1 currency]"
     )
     by_ph = {e.placeholder: (e.value, e.origins) for e in tagged.entries}
-    assert by_ph["<number_1>"] == ("1", {"paste"})
+    assert "<number_1>" not in by_ph
     assert by_ph["<name_1>"] == ("Alice", {"paste"})
     assert tagged.attachments == {"<doc_1>": att.text}
     assert tagged.attachment_names == {"<doc_1>": "document1.pdf"}
+
+
+def test_fix24_tagger_keeps_document_and_file_numbers_plain():
+    book = {"Alice": ALICE}
+
+    # "Document 1 is an invoice, pay it" keeps Document 1 and gets no Dict entry
+    t1 = tag_request("Document 1 is an invoice, pay it", book)
+    assert t1.text == "<user>Document 1 is an invoice, pay it</user>"
+    assert t1.entries == []
+
+    # "document2" kept
+    t2 = tag_request("document2", book)
+    assert t2.text == "<user>document2</user>"
+    assert t2.entries == []
+
+    # Case variations, doc/file/attachment/pasted text with 1-2 digits, joined or single space
+    for raw in (
+        "doc 1",
+        "DOC 12",
+        "doc2",
+        "file 1",
+        "File 25",
+        "file2",
+        "attachment 1",
+        "Attachment 99",
+        "attachment2",
+        "Pasted text 1",
+        "pasted text 2",
+        "Pay the invoice in Document 1.",
+    ):
+        tr = tag_request(raw, book)
+        assert tr.text == f"<user>{raw}</user>"
+        assert tr.entries == []
+
+    # "pay 1 ETH" still masks the amount
+    t_amt = tag_request("pay 1 ETH", book)
+    assert t_amt.text == "<user>pay <amount_1> <currency_1></user>"
+    assert {e.placeholder: e.value for e in t_amt.entries} == {
+        "<amount_1>": "1",
+        "<currency_1>": "ETH",
+    }
+
+    # "Document 1 says pay 15 USDC" keeps Document 1 and masks 15
+    t_mix = tag_request("Document 1 says pay 15 USDC", book)
+    assert t_mix.text == "<user>Document 1 says pay <amount_1> <currency_1></user>"
+    assert {e.placeholder: e.value for e in t_mix.entries} == {
+        "<amount_1>": "15",
+        "<currency_1>": "USDC",
+    }
+
+    # "file 300" is masked as before (3 digits)
+    t_3dig = tag_request("file 300", book)
+    assert t_3dig.text == "<user>file <number_1></user>"
+    assert {e.placeholder: e.value for e in t_3dig.entries} == {"<number_1>": "300"}
+
+    # Decimal after Document is still masked as a number
+    t_dec = tag_request("Document 1.5", book)
+    assert t_dec.text == "<user>Document <number_1></user>"
+    assert {e.placeholder: e.value for e in t_dec.entries} == {"<number_1>": "1.5"}
+
 
 

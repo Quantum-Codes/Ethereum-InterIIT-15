@@ -785,3 +785,172 @@ nodes:
     assert capped[10] == "n11: 11 + 1"
     assert "3" in capped[11] and "left out" in capped[11]
 
+
+def test_fix24_computed_amount_rounding_end_to_end_and_non_math_rejections():
+    policy = PolicyConfig(
+        caps={
+            "ETH": TokenCap(per_request=Decimal("10"), per_recipient=Decimal("10")),
+            "USDC": TokenCap(per_request=Decimal("100"), per_recipient=Decimal("100")),
+        }
+    )
+
+    # 1. Hand-test case end to end with fakes: balance 9999.77978155925143775 ETH, /1000, -9 -> send to Alice
+    hand_eth_wei = 9999779781559251437750  # 9999.77978155925143775 ETH
+    rpc_eth, state_eth = _make_sim_env(usdc_raw=100_000_000, eth_wei=hand_eth_wei)
+    ctx_eth = ToolContext(
+        rpc=rpc_eth,
+        chain_id=1,
+        account=ACCOUNT,
+        address_book={"Alice": ALICE},
+        policy=policy,
+        run_id="fix24-hand-eth",
+    )
+    hand_nodes = parse_dag(
+        """
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
+  - {id: n2, type: math, call: "math(<output_1> / <number_1>)", parents: [n1]}
+  - {id: n3, type: math, call: "math(<output_2> - <number_2>)", parents: [n2]}
+  - {id: n4, type: tool, call: "send(<crypto_address_1>, <output_3>, <currency_1>)", parents: [n3]}
+"""
+    )
+    hand_entries = [
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+        DictEntry(placeholder="<number_1>", value="1000", origins={"user"}),
+        DictEntry(placeholder="<number_2>", value="9", origins={"user"}),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+    ]
+    submitted_eth: list[tuple[str, SignRequest]] = []
+    rep_eth = run_dag(
+        hand_nodes,
+        hand_entries,
+        ctx_eth,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state_eth, submitted_eth),
+    )
+    assert rep_eth.errors == [] and rep_eth.cancelled is False
+    assert rep_eth.status == {"n1": "ok", "n2": "ok", "n3": "ok", "n4": "ok"}
+    assert len(submitted_eth) == 1
+    sr_eth = submitted_eth[0][1]
+    assert int(sr_eth.tx["value"], 16) == 999779781559251437
+    assert sr_eth.display["amount"] == "0.999779781559251437"
+    assert sr_eth.display["amount_base_units"] == "999779781559251437"
+    sum_eth = sr_eth.display["summary"]
+    assert sum_eth["title"] == "Send 0.999779781559251437 ETH"
+    assert sum_eth["lines"][0] == "Amount: 0.999779781559251437 ETH (calculated from your ETH balance) [CALCULATED]"
+    assert sum_eth["lines"][1] == "Rounded down to 18 decimal places from 0.99977978155925143775"
+    assert sum_eth["line_math"] == {
+        "0": ["n2: 9999.77978155925143775 / 1000", "n3: 9.99977978155925143775 - 9"]
+    }
+
+    # 2. USDC (6 decimals) case: 10 / 3 -> 3.333333 USDC (3_333_333 base units)
+    rpc_usdc, state_usdc = _make_sim_env(usdc_raw=100_000_000, eth_wei=10**18)
+    ctx_usdc = ToolContext(
+        rpc=rpc_usdc,
+        chain_id=1,
+        account=ACCOUNT,
+        address_book={"Alice": ALICE},
+        policy=policy,
+        run_id="fix24-usdc-div3",
+    )
+    usdc_nodes = parse_dag(
+        """
+nodes:
+  - {id: n1, type: math, call: "math(<amount_1> / <number_1>)", parents: []}
+  - {id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}
+"""
+    )
+    usdc_entries = [
+        DictEntry(placeholder="<amount_1>", value="10", origins={"user"}),
+        DictEntry(placeholder="<number_1>", value="3", origins={"user"}),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    submitted_usdc: list[tuple[str, SignRequest]] = []
+    rep_usdc = run_dag(
+        usdc_nodes,
+        usdc_entries,
+        ctx_usdc,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state_usdc, submitted_usdc),
+    )
+    assert rep_usdc.errors == [] and rep_usdc.cancelled is False
+    sr_usdc = submitted_usdc[0][1]
+    assert sr_usdc.display["amount"] == "3.333333"
+    assert sr_usdc.display["amount_base_units"] == "3333333"
+    assert sr_usdc.tx["data"] == "0xa9059cbb" + ALICE[2:].lower().rjust(64, "0") + enc_uint(3_333_333)
+    assert (
+        sr_usdc.display["summary"]["lines"][1]
+        == "Rounded down to 6 decimal places from 3.333333333333333333333333333"
+    )
+
+    # 3. Typed amount with 19 decimals for ETH still fails too_many_decimals
+    typed_nodes = parse_dag(
+        'nodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
+    )
+    rep_typed = run_dag(
+        typed_nodes,
+        [
+            DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+            DictEntry(placeholder="<amount_1>", value="0.1234567890123456789", origins={"user"}),
+            DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+        ],
+        ctx_eth,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state_eth, []),
+    )
+    assert rep_typed.cancelled is True and rep_typed.cancel_reason == "too_many_decimals"
+    assert rep_typed.errors[0]["module"] == "tool.send" and rep_typed.errors[0]["code"] == "too_many_decimals"
+
+    # 4. Document amount with too many decimals still fails too_many_decimals
+    doc_nodes = parse_dag(
+        """
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount', \\"invoice total\\")", parents: []}
+  - {id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}
+"""
+    )
+    ctx_doc = ToolContext(
+        rpc=rpc_usdc,
+        chain_id=1,
+        account=ACCOUNT,
+        attachments={"<doc_1>": "Invoice total: 12.1234567 USDC"},
+        extract=lambda txt, qt, desc: "12.1234567",
+        policy=policy,
+        run_id="fix24-doc-decimals",
+    )
+    rep_doc = run_dag(
+        doc_nodes,
+        [
+            DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+            DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        ],
+        ctx_doc,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state_usdc, []),
+    )
+    assert rep_doc.cancelled is True and rep_doc.cancel_reason == "too_many_decimals"
+    assert rep_doc.errors[0]["module"] == "tool.send" and rep_doc.errors[0]["code"] == "too_many_decimals"
+
+    # 5. Computed amount that rounds down to zero fails with bad_amount (no zero transfer)
+    rep_zero = run_dag(
+        usdc_nodes,
+        [
+            DictEntry(placeholder="<amount_1>", value="0.000001", origins={"user"}),
+            DictEntry(placeholder="<number_1>", value="2", origins={"user"}),
+            DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
+            DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        ],
+        ctx_usdc,
+        TOOLS,
+        approve=lambda n, s, r: True,
+        submit=_make_submit(state_usdc, []),
+    )
+    assert rep_zero.cancelled is True and rep_zero.cancel_reason == "bad_amount"
+    assert rep_zero.errors[0]["module"] == "tool.send" and rep_zero.errors[0]["code"] == "bad_amount"
+
+

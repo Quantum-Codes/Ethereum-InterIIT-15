@@ -27,7 +27,7 @@ from typing import Any, Callable, Optional
 from ..core import ModuleError, SignRequest, Token, TokenList
 from ..core.abi import SELECTORS, check_address
 from ..core.tokens import default_token_list
-from ..tools.base import PERMIT2
+from ..tools.base import PERMIT2, is_calculated_amount, round_down_amount
 from .trust import Value
 
 _DEFAULT_TOKENS = default_token_list()
@@ -146,10 +146,18 @@ class VerifiedSpend:
     from_address: Optional[str] = None
     to_is_self: bool = False
     charge_zero: bool = False
+    unrounded_amount: Optional[Decimal] = None
+    token_decimals: Optional[int] = None
 
 
 def unwrap(val: Any) -> Any:
     return val.value if isinstance(val, Value) else val
+
+
+def _is_calculated_arg(raw_arg: Any) -> bool:
+    if isinstance(raw_arg, Value) and bool(raw_arg.meta.get("calculated")):
+        return True
+    return is_calculated_amount(unwrap(raw_arg))
 
 
 def norm_symbol(module: str, code: str, symbol: Any) -> str:
@@ -239,6 +247,31 @@ def _to_base(module: str, amt: Decimal, token: Token, tokens: Optional[TokenList
         return tlist.to_base_units(amt, token)
     except ModuleError as exc:
         raise _mismatch(module, exc.message, token=token.symbol, amount=str(amt)) from exc
+
+
+def _to_base_for_arg(
+    module: str,
+    amt: Decimal,
+    raw_arg: Any,
+    token: Token,
+    tokens: Optional[TokenList] = None,
+) -> tuple[Decimal, int, Optional[Decimal], Optional[int]]:
+    tlist = tokens if tokens is not None else _DEFAULT_TOKENS
+    if _is_calculated_arg(raw_arg):
+        rounded, was_rounded = round_down_amount(amt, token.decimals)
+        if was_rounded:
+            if rounded <= 0:
+                raise _mismatch(
+                    module,
+                    f"rounded amount must be > 0 for {token.symbol}, got {amt!r}",
+                    token=token.symbol,
+                    amount=str(amt),
+                )
+            expected_raw = _to_base(module, rounded, token, tokens)
+            canonical_amt = tlist.from_base_units(expected_raw, token)
+            return canonical_amt, expected_raw, amt, token.decimals
+    expected_raw = _to_base(module, amt, token, tokens)
+    return amt, expected_raw, None, None
 
 
 def _check_display_addr(module: str, display: dict[str, Any], key: str, expected: str) -> Optional[str]:
@@ -403,7 +436,9 @@ def _verify_send(
     tx, display = _require_tx_request(module, sign_request)
     assert sign_request is not None
     token = _lookup_token(module, sym, sign_request.chain_id, tokens)
-    expected_raw = _to_base(module, amt, token, tokens)
+    amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+        module, amt, resolved_args.get("amount"), token, tokens
+    )
 
     tx_to = _check_addr(module, tx.get("to"), "tx.to")
     tx_val = _parse_hex_uint(module, tx.get("value"), "tx.value")
@@ -445,7 +480,14 @@ def _verify_send(
         if _parse_uint_value(module, display["amount_base_units"], "display.amount_base_units") != expected_raw:
             raise _mismatch(module, "display.amount_base_units does not match amount")
 
-    return VerifiedSpend(token=sym, amount=amt, recipient=rec, token_address=token.address)
+    return VerifiedSpend(
+        token=sym,
+        amount=amt,
+        recipient=rec,
+        token_address=token.address,
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
+    )
 
 
 def _optional_account(module: str, account: Optional[str], code: str = "request_mismatch") -> Optional[str]:
@@ -498,7 +540,9 @@ def _verify_approve_or_permit(
         tx, display = _require_tx_request(module, sign_request)
         assert sign_request is not None
         token = _require_erc20_token(module, sym, sign_request.chain_id, "approve", tokens)
-        expected_raw = _to_base(module, amt, token, tokens)
+        amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+            module, amt, resolved_args.get("amount"), token, tokens
+        )
         _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "approve")
         words = _decode_erc20_tx(module, tx, token, "approve(address,uint256)", 2, "approve")
         decoded_spender = _decode_abi_word_addr(module, words[0], "approve spender")
@@ -510,7 +554,9 @@ def _verify_approve_or_permit(
         token = _lookup_token(module, sym, sign_request.chain_id, tokens)
         if token.is_native or token.address is None or not token.supports_permit:
             raise _mismatch(module, f"token {sym} does not support permit")
-        expected_raw = _to_base(module, amt, token, tokens)
+        amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+            module, amt, resolved_args.get("amount"), token, tokens
+        )
         _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "permit")
 
         if td.get("primaryType") != "Permit":
@@ -563,6 +609,8 @@ def _verify_approve_or_permit(
         token_address=token.address,
         spender_label=spender_label,
         deadline=deadline,
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
     )
 
 
@@ -602,7 +650,9 @@ def _verify_transferfrom(
     tx, display = _require_tx_request(module, sign_request)
     assert sign_request is not None
     token = _require_erc20_token(module, sym, sign_request.chain_id, "transferfrom", tokens)
-    expected_raw = _to_base(module, amt, token, tokens)
+    amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+        module, amt, resolved_args.get("amount"), token, tokens
+    )
     _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "transferfrom")
 
     words = _decode_erc20_tx(module, tx, token, "transferFrom(address,address,uint256)", 3, "transferfrom")
@@ -639,6 +689,8 @@ def _verify_transferfrom(
         from_address=from_addr,
         to_is_self=to_is_self,
         charge_zero=to_is_self,
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
     )
 
 
@@ -706,7 +758,9 @@ def _verify_approve_permit2(
     tx, display = _require_tx_request(module, sign_request)
     assert sign_request is not None
     token = _require_erc20_token(module, sym, sign_request.chain_id, "approve_permit2", tokens)
-    expected_raw = _to_base(module, amt, token, tokens)
+    amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+        module, amt, resolved_args.get("amount"), token, tokens
+    )
     _reject_unlimited(module, expected_raw, _ERC20_UNLIMITED, "approve_permit2")
 
     words = _decode_erc20_tx(module, tx, token, "approve(address,uint256)", 2, "approve_permit2")
@@ -731,6 +785,8 @@ def _verify_approve_permit2(
         recipient=disp_spender if disp_spender is not None else PERMIT2,
         token_address=token.address,
         spender_label="permit2",
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
     )
 
 
@@ -756,7 +812,9 @@ def _verify_sign_permit2_permit(
     td, display = _require_typed_request(module, sign_request)
     assert sign_request is not None
     token = _require_erc20_token(module, sym, sign_request.chain_id, "sign_permit2_permit", tokens)
-    expected_raw = _to_base(module, amt, token, tokens)
+    amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+        module, amt, resolved_args.get("amount"), token, tokens
+    )
     _reject_unlimited(module, expected_raw, _PERMIT2_UNLIMITED, "sign_permit2_permit")
 
     if td.get("primaryType") != "PermitSingle":
@@ -839,6 +897,8 @@ def _verify_sign_permit2_permit(
         token_address=token.address,
         spender_label=spender_label,
         deadline=expiration,
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
     )
 
 
@@ -874,7 +934,9 @@ def _verify_swap(
     expected_dst = weth.address if dst.is_native else dst.address
     if expected_src is None or expected_dst is None or expected_src.lower() == expected_dst.lower():
         raise _mismatch(module, f"invalid swap pair {from_sym} -> {to_sym}")
-    expected_raw = _to_base(module, amt, src, tokens)
+    amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+        module, amt, resolved_args.get("amount"), src, tokens
+    )
 
     router = _check_addr(module, tx.get("to"), "tx.to")
     tx_val = _parse_hex_uint(module, tx.get("value"), "tx.value")
@@ -977,6 +1039,8 @@ def _verify_swap(
         router=canonical_router,
         min_amount_out=decoded_min_out,
         quoted_amount_out=quoted_dec,
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
     )
 
 

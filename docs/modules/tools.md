@@ -14,8 +14,8 @@ return an unsigned `SignRequest` that the executor sends to the bridge. Nothing 
 The package contains `__init__.py`, `base.py`, and 20 tool modules (20 registered tools total):
 | File | Holds |
 |---|---|
-| `__init__.py` | Imports every module in the package except `base`, so each one registers itself in `TOOLS`. Exports `TOOLS` and `Tool`. |
-| `base.py` | `Tool` base class, `TOOLS` registry, and shared helpers: `hex_wei`, `resolve_token`, `base_amount`, `address`, `resolve_spender`, `resolve_account_or_address`, `read_erc20_allowance`, `read_permit2_allowance`, `exact_approval_amount`, `deadline`. Constants `UNLIMITED_WORDS`, `UNISWAP_V2_ROUTER`, `PERMIT2`, `PERMIT_DEADLINE_SECONDS`, `SWAP_DEADLINE_SECONDS`, `DEFAULT_SPENDERS`. It also imports `format_amount` from `core.tokens`, and the sign tools import it from `base`. |
+| `__init__.py` | Imports every module in the package except `base`, so each one registers itself in `TOOLS`. Exports `TOOLS`, `Tool`, `CalculatedDecimal`, `is_calculated_amount`, and `round_down_amount`. |
+| `base.py` | `Tool` base class, `TOOLS` registry, `CalculatedDecimal`, `is_calculated_amount`, `round_down_amount`, and shared helpers: `hex_wei`, `resolve_token`, `base_amount`, `address`, `resolve_spender`, `resolve_account_or_address`, `read_erc20_allowance`, `read_permit2_allowance`, `exact_approval_amount`, `deadline`. Constants `UNLIMITED_WORDS`, `UNISWAP_V2_ROUTER`, `PERMIT2`, `PERMIT_DEADLINE_SECONDS`, `SWAP_DEADLINE_SECONDS`, `DEFAULT_SPENDERS`. It also imports `format_amount` from `core.tokens`, and the sign tools import it from `base`. |
 | `ask_user.py` | `ask_user` |
 | `math.py` | `math` and the expression parser (`parse_expression`, `evaluate`, `MathExpr`, `MATH_OPS`, `COND_OPS`, `COMPLEMENT`). |
 | `send.py` | `send` |
@@ -49,12 +49,18 @@ The package contains `__init__.py`, `base.py`, and 20 tool modules (20 registere
 - `TOOLS: Registry[Tool]` (`Registry("tool")`).
 - Helpers. Each re-raises a `core` error under the tool's own module and keeps its `code`:
   - `resolve_token(tool, symbol, ctx)`: `bad_symbol`, `unknown_token`.
+  - `CalculatedDecimal(Decimal)`: `Decimal` subclass with `calculated = True` used by `policy.trust.from_tool_result` to tag `math`-node `Decimal` outputs across `dag.executor` argument unwrapping.
+  - `is_calculated_amount(amount) -> bool`: `True` when `isinstance(amount, CalculatedDecimal)` (and not `bool`) or `getattr(amount, "calculated", False) is True`.
+  - `round_down_amount(amount: Decimal, decimals: int) -> tuple[Decimal, bool]`: quantizes `amount` toward zero (`ROUND_DOWN`) at `10**-decimals` when `amount` has more fractional digits than `decimals`, returning `(rounded, was_rounded)`.
   - `base_amount(tool, amount, token, ctx) -> int`:
     - `bad_amount` for `bool`, `None`, a type other than `int`, `float`, `str` or `Decimal`, a value that does
-      not parse, a value `<= 0`, or one that is not finite.
+      not parse, a value `<= 0` (including a `CalculatedDecimal` that rounds down to `0`), or one that is not finite.
     - `unlimited_rejected` for the words in `UNLIMITED_WORDS` (`max`, `unlimited`, `infinite`, `infinity`,
       `all`, `inf`, after trimming and lower-casing).
-    - `too_many_decimals` from `TokenList.to_base_units`, which never rounds (see `docs/modules/core.md`).
+    - When `is_calculated_amount(amount)` is `True` and `amount` has more decimal places than `token.decimals`,
+      `base_amount` rounds it down (`ROUND_DOWN`) to `token.decimals` before calling `TokenList.to_base_units`.
+    - `too_many_decimals` from `TokenList.to_base_units` for any non-calculated amount with more fractional
+      digits than `token.decimals`, which never rounds (see `docs/modules/core.md`).
     - There is no upper bound on the result.
   - `address(tool, addr, what) -> str`: `bad_address`.
   - `resolve_spender(tool, spender, ctx, allow_raw=False, allow_me=False) -> (address, label)`:
@@ -493,8 +499,10 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 8. `approve` and `permit` reject a base-unit amount `>= 2**255` with `unlimited_rejected`, and reject ETH
    with `native_not_approvable` (`approve`) or `permit_unsupported` (`permit`). `str(2**256 - 1)` DAI is
    rejected through the exact integer path.
-9. An amount with more decimals than the token allows raises `too_many_decimals`, at any length. Nothing is
-   rounded: `send(..., "12345678901.1234567890123456789", "DAI")` raises `too_many_decimals`.
+9. A non-calculated amount with more decimals than the token allows raises `too_many_decimals`, at any length:
+   `send(..., "12345678901.1234567890123456789", "DAI")` raises `too_many_decimals`. When the amount came out of
+   a `math` node (`CalculatedDecimal`) and has more decimal places than `token.decimals`, `base_amount` rounds it
+   down (`ROUND_DOWN`) to `token.decimals` (raising `bad_amount` if it rounds to `0`).
 10. No sign tool shows scientific notation: `send(..., "0.0000001", "ETH")` has `display["amount"] ==
     "0.0000001"` and the summary contains `0.0000001 ETH`. `"10.5000"` USDC is shown as `10.5`.
 11. `swap` with no `slippage` uses `policy.slippage_default_bps`. A `slippage` above `policy.slippage_max_bps`

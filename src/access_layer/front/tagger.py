@@ -112,6 +112,10 @@ _NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)"
 _GROUPED_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,\d)")
 _CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [12]\]")
+_DOC_NUMBER_RE = re.compile(
+    r"(?<!\w)(?:document|doc|file|attachment|pasted text) ?(\d{1,2})(?![\w-])(?!\.\d)(?!,\d)",
+    re.IGNORECASE,
+)
 
 
 _MIME_TO_EXT: dict[str, str] = {
@@ -304,11 +308,14 @@ def _scan_spans(
         )
 
     clar_spans = [(cm.start(), cm.end()) for cm in _CLARIFICATION_MARKER_RE.finditer(text)]
+    doc_num_spans = [(dm.start(1), dm.end(1)) for dm in _DOC_NUMBER_RE.finditer(text)]
     for m in _NUM_RE.finditer(text):
         s, e = m.start(), m.end()
         if _overlaps((s, e), claimed):
             continue
         if any(s >= cs and e <= ce for cs, ce in clar_spans):
+            continue
+        if not _is_adjacent_currency(s, e) and any(s == ds and e == de for ds, de in doc_num_spans):
             continue
         claim(s, e, "amount" if _is_adjacent_currency(s, e) else "number", m.group(0))
 

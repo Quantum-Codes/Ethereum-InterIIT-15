@@ -22,9 +22,11 @@ Failure codes:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from ..core import ALLOWED_ORIGINS, ModuleError, ToolSpec
+from ..tools.base import CalculatedDecimal, is_calculated_amount
 
 MODULE = "policy.trust"
 _TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
@@ -106,7 +108,12 @@ def from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value:
     trusted = bool(spec.output_trusted) and all(inp.trusted for inp in inputs)
     raw_meta = getattr(result, "meta", None)
     meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
-    return Value(value=result.value, origins=origins, trusted=trusted, meta=meta)
+    val = result.value
+    if getattr(spec, "name", None) == "math" and not isinstance(val, bool) and isinstance(val, Decimal):
+        if not is_calculated_amount(val):
+            val = CalculatedDecimal(val)
+        meta["calculated"] = True
+    return Value(value=val, origins=origins, trusted=trusted, meta=meta)
 
 
 def source_label(v: Value) -> str:

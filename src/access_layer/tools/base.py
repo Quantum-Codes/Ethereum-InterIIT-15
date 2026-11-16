@@ -17,7 +17,7 @@ Failure codes:
 from __future__ import annotations
 import time
 from abc import ABC, abstractmethod
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN, localcontext
 from typing import Any
 
 from ..core import ModuleError, Registry, SignRequest, Token, ToolContext, ToolResult, ToolSpec
@@ -75,6 +75,45 @@ class Tool(ABC):
         """args: resolved REAL values keyed by argument name (the executor already substituted)."""
 
 
+class CalculatedDecimal(Decimal):
+    """Decimal value produced by a math node."""
+
+    calculated: bool = True
+
+    def __copy__(self) -> CalculatedDecimal:
+        return CalculatedDecimal(self)
+
+    def __deepcopy__(self, memo: Any) -> CalculatedDecimal:
+        return CalculatedDecimal(self)
+
+
+def is_calculated_amount(amount: Any) -> bool:
+    """Return True iff `amount` is a Decimal that came out of a math node."""
+    return isinstance(amount, Decimal) and not isinstance(amount, bool) and getattr(amount, "calculated", False) is True
+
+
+def round_down_amount(amount: Decimal, decimals: int) -> tuple[Decimal, bool]:
+    """Round a positive finite Decimal down (ROUND_DOWN) to `decimals` decimal places.
+
+    Returns `(rounded, was_rounded)` where `was_rounded` is True iff non-zero fractional
+    digits beyond `decimals` places were dropped.
+    """
+    _sign, digits, exp = amount.as_tuple()
+    if not isinstance(exp, int):
+        return amount, False
+    shift = exp + decimals
+    if shift >= 0:
+        return amount, False
+    k = -shift
+    if k < len(digits) and all(x == 0 for x in digits[-k:]):
+        return amount, False
+    with localcontext() as dctx:
+        dctx.prec = max(len(digits) + decimals + 10, 50)
+        quant = Decimal(10) ** (-decimals)
+        rounded = amount.quantize(quant, rounding=ROUND_DOWN)
+    return rounded, True
+
+
 def hex_wei(n: int) -> str:
     return hex(int(n))
 
@@ -87,13 +126,20 @@ def resolve_token(tool: Tool, symbol: Any, ctx: ToolContext) -> Token:
 
 
 def base_amount(tool: Tool, amount: Any, token: Token, ctx: ToolContext) -> int:
-    """Human units -> base units. Rejects bool, non-numbers, zero, negative, too many decimals."""
+    """Human units -> base units. Rejects bool, non-numbers, zero, negative, too many decimals.
+
+    When `amount` came out of a `math` node (`is_calculated_amount(amount)` is True) and has
+    more decimal places than `token.decimals`, it is rounded down (`ROUND_DOWN`) to
+    `token.decimals` decimal places before conversion to base units.
+    """
     if isinstance(amount, bool) or amount is None:
         raise tool.error("bad_amount", f"amount must be a number, got {amount!r}")
     if not isinstance(amount, (int, float, str, Decimal)):
         raise tool.error("bad_amount", f"amount must be a number, got {type(amount).__name__}")
     if isinstance(amount, str) and amount.strip().lower() in UNLIMITED_WORDS:
         raise tool.error("unlimited_rejected", f"amount {amount!r} is not an exact amount")
+    if is_calculated_amount(amount) and amount.is_finite() and amount > 0:
+        amount, _ = round_down_amount(amount, token.decimals)
     try:
         raw = ctx.tokens.to_base_units(amount, token)
     except ModuleError as e:

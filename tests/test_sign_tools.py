@@ -471,3 +471,68 @@ def test_fix7a_approve_usdt_and_approve_zero_first():
     with pytest.raises(ModuleError) as e_rpc:
         tool.run({"token": "USDT", "spender": "aave", "amount": "10"}, ctx(rpc=rpc_fail))
     assert e_rpc.value.module == "tool.approve" and e_rpc.value.code == "allowance_failed"
+
+
+def test_fix24_calculated_decimal_rounding_across_all_sign_tools():
+    from access_layer.tools.base import CalculatedDecimal
+
+    def _full_rpc(method, params):
+        data = params[0]["data"]
+        if data.startswith("0xd06ca61f"):  # getAmountsOut
+            n = int(data[138:202], 16)
+            mids = [w(1)] * (n - 2)
+            return "0x" + w(0x20) + w(n) + w(int(data[10:74], 16)) + "".join(mids) + w(10**18)
+        if data.startswith("0x7ecebe00"):  # nonces(owner)
+            return "0x" + w(3)
+        if data.startswith("0xdd62ed3e"):  # ERC-20 allowance
+            return "0x" + w(100 * 10**6)
+        if data.startswith("0x927da105"):  # Permit2 allowance
+            return "0x" + w(0) + w(0) + w(5)
+        raise AssertionError(f"unexpected call {data}")
+
+    c = ctx(rpc=FakeRpc(_full_rpc))
+
+    # 1. ETH (18 decimals) hand-test value: 0.99977978155925143775 -> 0.999779781559251437 (ROUND_DOWN, never up)
+    calc_eth = CalculatedDecimal("0.99977978155925143775")
+    r_send_eth = TOOLS.get("send").run({"to": BOB, "amount": calc_eth, "token": "ETH"}, c)
+    assert int(r_send_eth.sign_request.tx["value"], 16) == 999779781559251437
+    assert r_send_eth.sign_request.display["amount"] == "0.999779781559251437"
+    assert r_send_eth.sign_request.display["amount_base_units"] == "999779781559251437"
+
+    # 2. USDC (6 decimals) across all 8 signing tools with an amount argument: 3.3333339 -> 3.333333 (3_333_333)
+    calc_usdc = CalculatedDecimal("3.3333339")
+    for tool_name, call_args in (
+        ("send", {"to": BOB, "amount": calc_usdc, "token": "USDC"}),
+        ("swap", {"from": "USDC", "to": "ETH", "amount": calc_usdc}),
+        ("swap_and_send", {"from": "USDC", "to": "ETH", "amount": calc_usdc, "to_address": BOB}),
+        ("approve", {"token": "USDC", "spender": "aave", "amount": calc_usdc}),
+        ("permit", {"token": "USDC", "spender": "aave", "amount": calc_usdc}),
+        ("transferfrom", {"token": "USDC", "from": BOB, "to": "me", "amount": calc_usdc}),
+        ("approve_permit2", {"token": "USDC", "amount": calc_usdc}),
+        ("sign_permit2_permit", {"token": "USDC", "spender": "uniswap", "amount": calc_usdc}),
+    ):
+        res = TOOLS.get(tool_name).run(call_args, c)
+        disp = res.sign_request.display
+        amt_key = "amount_in" if tool_name in ("swap", "swap_and_send") else "amount"
+        assert disp[amt_key] == "3.333333", f"{tool_name} did not round down to 6 decimals"
+
+    # 3. Non-calculated Decimal or str with too many decimals still fails too_many_decimals
+    for raw_non_calc in (Decimal("0.9997797815592514377"), "0.99977978155925143775"):
+        with pytest.raises(ModuleError) as e_eth:
+            TOOLS.get("send").run({"to": BOB, "amount": raw_non_calc, "token": "ETH"}, c)
+        assert e_eth.value.module == "tool.send" and e_eth.value.code == "too_many_decimals"
+
+    for raw_usdc_non_calc in (Decimal("3.3333339"), "3.3333339"):
+        with pytest.raises(ModuleError) as e_usdc:
+            TOOLS.get("send").run({"to": BOB, "amount": raw_usdc_non_calc, "token": "USDC"}, c)
+        assert e_usdc.value.module == "tool.send" and e_usdc.value.code == "too_many_decimals"
+
+    # 4. Computed amount that rounds down to zero raises bad_amount (no zero transfer)
+    with pytest.raises(ModuleError) as e_zero_usdc:
+        TOOLS.get("send").run({"to": BOB, "amount": CalculatedDecimal("0.0000009"), "token": "USDC"}, c)
+    assert e_zero_usdc.value.module == "tool.send" and e_zero_usdc.value.code == "bad_amount"
+
+    with pytest.raises(ModuleError) as e_zero_eth:
+        TOOLS.get("send").run({"to": BOB, "amount": CalculatedDecimal("0.0000000000000000009"), "token": "ETH"}, c)
+    assert e_zero_eth.value.module == "tool.send" and e_zero_eth.value.code == "bad_amount"
+

@@ -2216,3 +2216,78 @@ def test_fix20_multi_step_math_summary_and_12_step_cap():
     assert len(capped) == 12
     assert capped[:11] == list(steps_15[:11])
     assert "4" in capped[-1] and "left out" in capped[-1]
+
+
+def test_fix24_policy_accepts_rounded_down_and_rejects_unrounded_plus_one_base_unit():
+    from access_layer.tools.base import CalculatedDecimal
+
+    ctx = ToolContext(rpc=FakeRpc(lambda *_: "0x0"), chain_id=1, account=ACCOUNT)
+    computed_eth = CalculatedDecimal("0.99977978155925143775")
+    expected_wei = 999779781559251437  # floor(0.99977978155925143775 * 10**18)
+
+    sr_ok = TOOLS.get("send").run({"to": BOB, "amount": computed_eth, "token": "ETH"}, ctx).sign_request
+    assert sr_ok is not None
+    assert int(sr_ok.tx["value"], 16) == expected_wei
+
+    val_calc = Value(
+        value=computed_eth,
+        origins=frozenset({"chain", "user"}),
+        trusted=False,
+        meta={
+            "calculated": True,
+            "balance_tokens": ("ETH",),
+            "math_trace": ("n2: 9999.77978155925143775 / 1000", "n3: 9.99977978155925143775 - 9"),
+        },
+    )
+    args_calc = {"to": _u(BOB), "amount": val_calc, "token": _u("ETH")}
+
+    # 1. Policy accepts the exact rounded-down request and summary includes the rounding note line
+    sym, spend_amt, rec = spend_of("send", args_calc, sr_ok, account=ACCOUNT)
+    assert (sym, spend_amt, rec) == ("ETH", Decimal("0.999779781559251437"), BOB)
+
+    summary = summarize("send", args_calc, sr_ok, account=ACCOUNT)
+    assert summary["title"] == "Send 0.999779781559251437 ETH"
+    assert summary["lines"][0] == "Amount: 0.999779781559251437 ETH (calculated from your ETH balance) [CALCULATED]"
+    assert summary["lines"][1] == "Rounded down to 18 decimal places from 0.99977978155925143775"
+    assert summary["line_math"] == {"0": ["n2: 9999.77978155925143775 / 1000", "n3: 9.99977978155925143775 - 9"]}
+
+    # 2. Request carrying floor(computed * 10^decimals) + 1 base unit (rounded up) is rejected
+    plus_one_wei = expected_wei + 1
+    sr_plus_one_tx_only = sr_ok.model_copy(
+        deep=True,
+        update={"tx": {**sr_ok.tx, "value": hex(plus_one_wei)}},
+    )
+    sr_plus_one_full = sr_ok.model_copy(
+        deep=True,
+        update={
+            "tx": {**sr_ok.tx, "value": hex(plus_one_wei)},
+            "display": {
+                **sr_ok.display,
+                "amount": "0.999779781559251438",
+                "amount_base_units": str(plus_one_wei),
+            },
+        },
+    )
+    sr_minus_one = sr_ok.model_copy(
+        deep=True,
+        update={"tx": {**sr_ok.tx, "value": hex(expected_wei - 1)}},
+    )
+    for bad_sr in (sr_plus_one_tx_only, sr_plus_one_full, sr_minus_one):
+        with pytest.raises(ModuleError) as exc_cap:
+            spend_of("send", args_calc, bad_sr, account=ACCOUNT)
+        assert exc_cap.value.module == "policy.caps" and exc_cap.value.code == "request_mismatch"
+        with pytest.raises(ModuleError) as exc_sum:
+            summarize("send", args_calc, bad_sr, account=ACCOUNT)
+        assert exc_sum.value.module == "policy.summaries" and exc_sum.value.code == "request_mismatch"
+
+    # 3. Non-calculated Value with 20 decimals is still rejected by policy even if SignRequest has rounded value
+    val_uncalc = Value(
+        value=Decimal("0.99977978155925143775"),
+        origins=frozenset({"user"}),
+        trusted=True,
+    )
+    args_uncalc = {"to": _u(BOB), "amount": val_uncalc, "token": _u("ETH")}
+    with pytest.raises(ModuleError) as exc_uncalc:
+        spend_of("send", args_uncalc, sr_ok, account=ACCOUNT)
+    assert exc_uncalc.value.code == "request_mismatch"
+

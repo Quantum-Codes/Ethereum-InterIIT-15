@@ -104,6 +104,8 @@ def _append_arg_line(
     text: str,
     arg_name: Optional[str],
     args: dict[str, Value],
+    *,
+    rounding_line: Optional[str] = None,
 ) -> None:
     idx = len(lines)
     lines.append(text)
@@ -111,6 +113,8 @@ def _append_arg_line(
         trace = _format_math_trace(args[arg_name])
         if trace:
             line_math[str(idx)] = trace
+    if arg_name == "amount" and rounding_line is not None:
+        lines.append(rounding_line)
 
 
 def _finalize_summary(
@@ -200,6 +204,11 @@ def summarize(
     display = sign_request.display if (sign_request is not None and sign_request.display) else {}
     chain_id = sign_request.chain_id if sign_request is not None else "unknown"
     line_math: dict[str, list[str]] = {}
+    rounding_line: Optional[str] = None
+    if v.unrounded_amount is not None and v.token_decimals is not None:
+        rounding_line = (
+            f"Rounded down to {v.token_decimals} decimal places from {format_amount(v.unrounded_amount)}"
+        )
 
     if tool_name == "send":
         recipient = v.recipient
@@ -208,7 +217,14 @@ def summarize(
         tok_detail = f" ({v.token_address})" if v.token_address else " (native)"
         title = f"Send {amount} {token}"
         lines: list[str] = []
-        _append_arg_line(lines, line_math, f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
         _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
         _append_arg_line(lines, line_math, f"Recipient: {recipient}{_provenance_tag('to', args, sources)}", "to", args)
         lines.append(f"Chain ID: {chain_id}")
@@ -250,7 +266,14 @@ def summarize(
         lines = []
         _append_arg_line(lines, line_math, f"Sell token: {from_tok}{_provenance_tag('from', args, sources)}", "from", args)
         _append_arg_line(lines, line_math, f"Buy token: {to_tok}{_provenance_tag('to', args, sources)}", "to", args)
-        _append_arg_line(lines, line_math, f"Amount sold: {amt_in} {from_tok}{_provenance_tag('amount', args, sources)}", "amount", args)
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Amount sold: {amt_in} {from_tok}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
         lines.append(f"Minimum received: {min_out} {to_tok}{quote_suffix}")
         if "slippage" in args:
             rendered.add("slippage")
@@ -280,7 +303,14 @@ def summarize(
         _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
         _append_arg_line(lines, line_math, f"From: {from_addr}{_provenance_tag('from', args, sources)}", "from", args)
         _append_arg_line(lines, line_math, f"To: {to_display}{_provenance_tag('to', args, sources)}", "to", args)
-        _append_arg_line(lines, line_math, f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
         lines.append(f"Chain ID: {chain_id}")
         _append_extra_args(lines, {"token", "from", "to", "amount"}, args, sources, line_math)
         authorises = (
@@ -323,7 +353,14 @@ def summarize(
         lines = []
         _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
         lines.append(f"Spender: {spender}{label_detail}")
-        _append_arg_line(lines, line_math, f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
         lines.append(f"Chain ID: {chain_id}")
         _append_extra_args(lines, {"token", "amount"}, args, sources, line_math)
         authorises = (
@@ -340,7 +377,14 @@ def summarize(
         _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
         if not v.spender_label:
             lines.append("Spender is not in the known-contract list")
-        _append_arg_line(lines, line_math, f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
         lines.extend([
             f"Expiration: {expiration}",
             f"Chain ID: {chain_id}",
@@ -360,7 +404,14 @@ def summarize(
         _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
         if not v.spender_label:
             lines.append("Spender is not in the known-contract list")
-        _append_arg_line(lines, line_math, f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Allowance amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
         lines.append(f"Chain ID: {chain_id}")
         _append_extra_args(lines, {"token", "spender", "amount"}, args, sources, line_math)
         authorises = (
@@ -376,7 +427,14 @@ def summarize(
     _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
     if not v.spender_label:
         lines.append("Spender is not in the known-contract list")
-    _append_arg_line(lines, line_math, f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}", "amount", args)
+    _append_arg_line(
+        lines,
+        line_math,
+        f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+        "amount",
+        args,
+        rounding_line=rounding_line,
+    )
     if deadline is not None:
         lines.append(f"Deadline: {deadline}")
     lines.append(f"Chain ID: {chain_id}")

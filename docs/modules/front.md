@@ -99,7 +99,7 @@ Reflects the code as of 16 Nov 2026.
 - **Out of `plan`**: `PlanResult` with validated `list[Node]`, combined `entries` (`{"user"}` plus `{"address_book"}`), `dag_text`, `transcript`, `used` (`"local"` or `"cloud"`), and `complexity`.
 
 ## 5. Behaviour rules
-1. `tag_request` strips `U+FFFC` and Unicode format/control chars (except `\t\n\r`) from typed text, then matches spans in priority order (`<url_i>`, `<crypto_address_i>`, `<ens_i>`, `<currency_i>`, `<name_i>`, then numbers as `<amount_i>` if adjacent across whitespace to `<currency_i>`, else `<number_i>`).
+1. `tag_request` strips `U+FFFC` and Unicode format/control chars (except `\t\n\r`) from typed text, then matches spans in priority order (`<url_i>`, `<crypto_address_i>`, `<ens_i>`, `<currency_i>`, `<name_i>`, then numbers as `<amount_i>` if adjacent across whitespace to `<currency_i>`, else `<number_i>`, except that a 1- or 2-digit whole number directly after `document`, `doc`, `file`, `attachment`, `pasted text`, or `paste` with an optional single space is kept as plain text with no `DictEntry`).
 2. Manifest lines list distinct-value counts in canonical order (`crypto_address, ens, amount, number, currency, url, name`), omitting zero counts, capping counts >20 at `20+`, and printing `"no values"` if none match. Attachment text never enters `TaggedRequest.text` or `TaggedRequest.entries`.
 3. `complexity` counts distinct placeholders and `CONDITION_PHRASES` matches inside `<user>...</user>`.
 4. `plan` enforces `check_registry` exact `.strip().lower()` matching against `address_book` in code (`NONE`, single `<crypto_address_i>`, or `MULTIPLE`).

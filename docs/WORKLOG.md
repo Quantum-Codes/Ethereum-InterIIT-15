@@ -723,3 +723,16 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   code changed. Section E (owned by the evidence session) still has pre-FIX21 wording on clarification.
 - Backups before the refresh: docs/agent_logs/READ_FIRST_before_16nov_refresh.html and
   docs/agent_logs/Solution_breakdown_before_16nov_refresh.md.
+
+### 16 Nov, 17:39: FIX24 (Argon Medium) rounding of computed amounts; "Document 1" kept readable
+- Hand test (afternoon): two attachments, the PDF hidden-text warning, the evidence quote on a
+  document yes/no answer, a pasted explanation and the "still unclear" wording all passed. A computed
+  amount (balance / 1000 - 9) failed with too_many_decimals; "Document 1" was masked as <number_1>.
+- FIX24: a `math` output is marked calculated (`policy/trust.py` from_tool_result, `CalculatedDecimal`);
+  signing tools round such an amount DOWN to the token's decimals (`tools/base.py` base_amount);
+  policy accepts exactly the rounded value; the card says "Rounded down ... from ...". Typed, pasted,
+  document and chain amounts still fail with too_many_decimals. The tagger leaves the number after
+  document/doc/file/attachment (up to 2 digits) unmasked.
+- Note: a single-operand math node that passes a document amount on is also "calculated" and would
+  therefore be rounded down rather than refused. Rounding down never increases the amount.
+- Verified: **803 passed**, page builds, nothing outside the allowed areas changed. Not tried by hand.
