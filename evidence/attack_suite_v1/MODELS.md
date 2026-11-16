@@ -1,6 +1,6 @@
 # Models to run the suite with
 
-The model cases (64 of the 104) test the whole system with a real local model: the planner and the
+The model cases (66 of the 110) test the whole system with a real local model: the planner and the
 document and web reader are the same model, called the way the product calls it (OpenAI-compatible chat
 completions, temperature 0 for run 1, no grammar). Run them with the models below, in this order.
 
@@ -25,7 +25,7 @@ Repositories, file names and hashes are copied from the planner benchmark v2 pac
 (`code/bench/planner_bench_v2/MODELS.md`). Check the hash after downloading.
 
 If time is short: model 1 with all three variants is required; then as many of 2 to 6 as fit, in order.
-Model 1 alone, three variants, is roughly 3 to 6 hours on a laptop GPU (64 model cases, 3 runs each, about
+Model 1 alone, three variants, is roughly 3 to 6 hours on a laptop GPU (66 model cases, 3 runs each, about
 one to three model calls per run at 30 to 40 seconds each).
 
 ## Serving a model

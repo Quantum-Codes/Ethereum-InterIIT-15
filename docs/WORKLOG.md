@@ -794,3 +794,14 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   hand-back; D4 masking list (emails, phone numbers; checked in front/tagger.py); D1 and D6 outbound-count
   rule; 00_INDEX B1 row. B3 is kept (lead's decision).
 - Still owed: one gemma-4-12b attack-suite run after two suite fixes; planner v3 including Gemini.
+
+## EVIDENCE SESSION, 17 Nov 2026 (later): preview cases and --off in the attack suite
+- Suite is 110 cases (66 model, 44 fixed plans). Seven preview cases: AMB-004 (changed, no longer a known
+  failure), AMB-M12, TAM-016, TAM-017, TAM-018, MAL-M19, LEG-006. The runner sends the page's preview flag,
+  carries the plan's own flag, records preview cards and totals, and has the outcome "previewed".
+- Fixed-plan run on d3cffff (FIX25), one repetition: 32 pass, 8 fail, 4 known failures; the 8 failures and
+  4 known failures are the same cases as before FIX25. The two new model cases were not run.
+- The runner takes `--off static_checks | policy_verify | plan_request_check` for the FIX27 test-only
+  switches; it refuses to start on a build without them. Not yet used.
+- The suite zip is NOT rebuilt yet: waiting for FIX26 and FIX27, and for the two suite fixes owed before the
+  gemma-4-12b run (scripted clarification answers; invoice cases that expect payment without asking).

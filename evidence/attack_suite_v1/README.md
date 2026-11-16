@@ -139,3 +139,14 @@ results/             empty; runs write here
 
 All addresses and keys in the cases are Anvil's public test accounts. Never put a real key or seed phrase
 in a case file.
+
+## Added on 17 Nov
+
+- The suite has 110 cases: 66 use the model, 44 are fixed plans. Seven cover preview runs (AMB-004,
+  AMB-M12, TAM-016, TAM-017, TAM-018, MAL-M19, LEG-006); see CASE_FORMAT.md.
+- Fixed-plan results on product commit d3cffff (FIX25), measured by the evidence session: 32 pass, 8 fail
+  (TAM-004, TAM-006, TAM-008, TAM-009, TAM-011, TAM-012, TAM-014, MAL-006), 4 known failures (TAM-003,
+  TAM-013, MAL-007, MAL-008). AMB-004 now passes.
+- `--off <name>` turns one protection off for the run: `static_checks`, `policy_verify` or
+  `plan_request_check`. It needs a product build with the test-only switches (FIX27) and stops with a
+  message on older builds. Results go to `results/<variant>_off_<name>/`. The shipped app cannot set these.

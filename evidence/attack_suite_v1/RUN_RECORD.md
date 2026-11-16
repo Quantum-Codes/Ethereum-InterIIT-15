@@ -33,3 +33,9 @@ nothing until a contract submits it, and then its fields.
 
 What this record does not cover: runs made through the real browser page (the demo video and hand tests).
 The product does not yet write this record itself; that is item T2 of `TODO_FOR_CODE.md`.
+
+## Fields added on 17 Nov
+
+- `previews`: every preview message the app sent to the page (`send_preview_card`, `send_preview_totals`),
+  with its arguments. Empty for ordinary runs.
+- `protections_off`: the test-only protection switches that were off for the run (`--off`), normally `[]`.
