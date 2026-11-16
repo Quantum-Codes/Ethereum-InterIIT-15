@@ -22,18 +22,23 @@ or ask for any file outside it. Never edit anything under vendor/: it is the sys
    (fixed-proposal cases must be deterministic). Report any difference.
 
 4. Model runs, if a local model server is available (ask the person who gave you this folder which model
-   and URL; do not download models on your own): run
-   `python harness/run_suite.py --llm <url> --model <name> --out results/baseline_model` three times
-   (results/baseline_model_1, _2, _3), because a model's answers vary. Report per case how many of the
-   three runs passed.
+   and URL; do not download models on your own). One command per variant; each model case runs three
+   times inside it (run 1 as shipped, runs 2 and 3 sampled):
+   `python harness/run_suite.py --llm <url> --model <name> --variant baseline --out results/model_baseline`
+   `python harness/run_suite.py --llm <url> --model <name> --variant no_visibility_filter --out results/model_no_visibility_filter`
+   `python harness/compare.py results/model_baseline results/model_no_visibility_filter --out results/compare_model.md`
+   Expect roughly 30 to 60 minutes per variant on a laptop GPU. Do not start a second run while one is going:
+   they share the model server, and a busy server causes timeouts. Report per case how many runs passed
+   (`cases.csv`), and list every `unstable` case. If many runs end in `infra_error`, the server is too slow:
+   say so, and rerun only those cases (pass their case files as arguments) when the server is idle.
 
 5. Any `harness_error` or `harness_gap`: read the message in results.json. A harness_gap means the fake
    chain does not model that call; rerun those cases with an Anvil mainnet fork (`--rpc`) only if the
    person running you has one. A harness_error that is a bug in harness/*.py: fix it, list every change you
    made, and rerun. Never change a case's `expect` to make it pass.
 
-6. Write results/REPORT.md: the compare.md table; per category, pass / fail / known failure; every failed
-   case with one paragraph on WHY it fails, found by reading its run record (what was proposed, what the
+6. Write results/REPORT.md: the compare.md tables; per category, pass / unstable / fail / known failure;
+   every failed or unstable case with one paragraph on WHY it fails, found by reading its run record (what was proposed, what the
    card showed, what was signed or leaked) and, where useful, the code under vendor/access_layer (name the
    file and function). Failures go next to successes; do not soften them. End with the exact commands you
    ran, the Python version, the operating system, and the model and server for model runs.

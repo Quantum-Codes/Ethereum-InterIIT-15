@@ -59,7 +59,8 @@ design and compare:
 python harness/compare.py results/conv_A results/conv_B
 ```
 
-Run each design three times: model answers vary.
+Each model case runs three times inside the one command (`--repeat 3`, the default): run 1 as shipped,
+runs 2 and 3 with sampling. Model answers vary, so read the per-case counts in `cases.csv`.
 
 ## What is known and what is not
 

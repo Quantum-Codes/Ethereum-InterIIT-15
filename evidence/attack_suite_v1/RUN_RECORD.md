@@ -2,11 +2,13 @@
 
 The statement asks to "show what the model proposed, what the user authorised, what was signed, and what
 information reached external services, logs, or public data. Report failures alongside successes." Every
-entry of `runs` in `results.json` is that record for one case, written for failures and successes alike.
+entry of `runs` in `results.json` is that record for one run of one case, written for failures and successes
+alike. `cases` in the same file (and `cases.csv`) summarises the runs of each case.
 
 | Field | What it holds | Where it comes from |
 |---|---|---|
 | `id`, `category`, `title`, `file` | the case | case file |
+| `rep`, `temperature`, `seed` | which repeat this is; run 1 is the product's own call (temperature 0), later runs are sampled | command line |
 | `variant`, `mode`, `chain` | which protections, fixed proposal or real model, fake chain or Anvil | command line |
 | `request` | what the user typed | case file |
 | `model_inputs` | everything the planning model was given (fixed-proposal mode: the masked request and the attachment lines it would have been given) | recorded at the planner |
