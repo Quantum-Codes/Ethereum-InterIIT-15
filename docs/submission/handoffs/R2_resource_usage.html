@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>R2 — Resource usage</title>
+  <style>
+    :root{color-scheme:light dark;--bg:#fbfaf7;--fg:#20262d;--muted:#59636e;--panel:#f0eee8;--line:#d5d1c8;--link:#155e9a;--accent:#315c47}
+    @media(prefers-color-scheme:dark){:root{--bg:#171a1d;--fg:#e8e8e5;--muted:#b1b5ba;--panel:#24292e;--line:#444b52;--link:#8bc5ff;--accent:#9ad0ae}}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.58 system-ui,-apple-system,"Segoe UI",sans-serif}
+    main,header{max-width:1080px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid var(--line);font-size:.92rem;color:var(--muted)}
+    h1,h2,h3{line-height:1.25}h1{font-size:2rem;margin:.7rem 0 .25rem}h2{margin-top:2rem;border-bottom:1px solid var(--line);padding-bottom:.35rem;font-size:1.4rem}h3{margin-top:1.25rem;font-size:1.1rem}
+    a{color:var(--link)}.status{color:var(--accent);font-weight:600}.toc,.note{background:var(--panel);border:1px solid var(--line);border-radius:.5rem;padding:.8rem 1rem}.toc ol{display:flex;flex-wrap:wrap;gap:.25rem 1.35rem;margin:.3rem 0 0;padding-left:1.3rem}
+    code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);border-radius:.5rem;padding:.8rem 1rem;overflow-x:auto}
+    table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;vertical-align:top;border:1px solid var(--line);padding:.55rem}th{background:var(--panel)}.table-wrap{overflow-x:auto}li{margin:.35rem 0}.small{color:var(--muted);font-size:.94rem}
+  </style>
+</head>
+<body>
+<header><a href="00_INDEX.html">Team task index</a> · <a href="00_CONTEXT.html#state">Common context: current evidence and limits</a></header>
+<main>
+  <h1>R2 — Measure resource use</h1>
+  <p class="status">Owner area: Reproduction · Status: Partly done — one plan-time interval is recorded; system and model-server memory are to be measured · 16 Nov 2026</p>
+  <nav class="toc" aria-label="Contents"><strong>On this page</strong><ol><li><a href="#why">Why it matters</a></li><li><a href="#first">What to know first</a></li><li><a href="#exists">What exists</a></li><li><a href="#do">Measurement plan</a></li><li><a href="#tools">Tools by operating system</a></li><li><a href="#handback">Hand back</a></li><li><a href="#done">Done when</a></li><li><a href="#rules">Rules and traps</a></li><li><a href="#dependencies">Dependencies</a></li><li><a href="#agent">AI agent brief</a></li><li><a href="#questions">Questions</a></li></ol></nav>
+
+  <h2 id="why">What this is and why it matters</h2>
+  <p>Measure the time and machine resources used by the running product, including the model server that is separate from Python. The statement's <strong>Reproducibility and failure analysis (15 points)</strong> criterion asks teams to investigate failures and compare designs or fixes “under the same conditions, measuring what improves, what it costs, and which weaknesses remain.” Judges will look for named workloads, machine and model details, repeat-level data, clearly scoped measurements, and failures shown beside successful runs. A Python allocation counter alone is not a measure of total system memory or model-server memory.</p>
+
+  <h2 id="first">What you need to know first</h2>
+  <p>The app makes requests to a model endpoint; document and web branches can call a separate reader, and cloud planning or reading has different privacy and latency costs. Anvil, the page, Python app, and model server are separate processes. See <a href="00_CONTEXT.html#architecture">the common context's request path and outside parties</a>, <a href="00_CONTEXT.html#run">how to run it</a>, and <a href="00_CONTEXT.html#state">what is and is not measured yet</a>. Coordinate the machine and exact model profile with <a href="R1_clean_laptop_install.html">R1</a>.</p>
+
+  <h2 id="exists">What already exists</h2>
+  <ul>
+    <li><a href="../../../README.md"><code>README.md</code></a> has a resource table with one reported interval: ordinary planning took <strong>33–42 seconds per plan</strong> on the team lead's laptop using local Gemma 4 E4B. Memory is “to be measured”; the machine, quantization, sample count, and run-level raw records are not included in that row.</li>
+    <li><a href="../../../evidence/attack_suite_v1/README.md"><code>evidence/attack_suite_v1/README.md</code></a> and <a href="../../../evidence/attack_suite_v1/RUN_RECORD.md"><code>evidence/attack_suite_v1/RUN_RECORD.md</code></a> describe per-case <code>duration_ms</code> and <code>python_peak_kb</code>. Those values cover the harness/Python pipeline; they exclude model-server RAM and video memory (VRAM).</li>
+    <li><a href="../../../docs/WORKLOG.md"><code>docs/WORKLOG.md</code></a> records a live-model hand test and explains why the local model timeout was raised from 60 to 180 seconds. It is not a resource profile.</li>
+    <li><a href="../../../bench/remover_bench_v1/README.md"><code>bench/remover_bench_v1/README.md</code></a> is a benchmark plan for an optional remover that is not wired into the product. Do not use its simulated or future numbers as product measurements.</li>
+    <li>No report currently supplies model-server resident memory, GPU memory, model file size, or installed environment size for the product. Record them directly on the chosen machine.</li>
+  </ul>
+
+  <h2 id="do">Measurement plan</h2>
+  <p>Allow about <strong>6–10 hours</strong> for setup, six workload classes, repeat measurements, and writing the report. Use the same machine, model build, settings, fork state, and synthetic inputs across a comparison. First capture one cold model-server start; then collect at least five warm runs per workload where practical. Do not combine local and cloud configurations into one average.</p>
+  <ol>
+    <li><strong>Freeze the measurement profile.</strong> Take the operating-system, hardware, model, quantization, server build, settings, and local/cloud route from the R1 clean-laptop record. Record the actual loaded model file size and the installed <code>.venv</code> and <code>web/node_modules</code> sizes before sampling; distinguish these from shared model caches and the source checkout.</li>
+    <li><strong>Start monitors before the application.</strong> Record idle memory, process identifiers, GPU baseline, and the sampling tool/interval. Start the model server and capture cold load/startup separately from request latency. Start Anvil, the web page, and the app in the documented three-terminal order, then connect a disposable MetaMask account on the local chain.</li>
+    <li><strong>Run one dry pass of each table row.</strong> Verify the prompt, attachment, model route, and expected disclosure/approval state before timing repeats. Do not “fix” an unexpected result mid-run; save it and note whether the workload can be measured as planned.</li>
+    <li><strong>Collect repeats without changing the profile.</strong> For each workload, capture five warm runs where practical. Use one synthetic input repeatedly, keep account/network state consistent, record human wait separately, and retain errors, timeouts, cloud denials, and failed fetches. If a case cannot run, include its failure row and reason instead of replacing it with a successful case.</li>
+    <li><strong>Summarise and propose README values.</strong> Compute median and min–max range from the valid warm samples for each task, include the sample count, and report cold startup separately. Keep Python, local model server, and GPU memory as separate measures; have the lead approve how the README's single Memory cell should be labelled.</li>
+  </ol>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Workload</th><th>Input and setup</th><th>Times to collect</th><th>Resource observations and what to interpret</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Plain send</strong></td><td>Use the local-only settings, disposable account, and Anvil. Type <code>Send 0.1 ETH to Alice</code>; the checked-in contact is in <code>examples/send_eth/address_book.json</code>, and the spend cap is in <code>examples/send_eth/policy.json</code>. Keep wallet approval behavior consistent across repeats.</td><td>Cold server start/model load once; then tagging, planning, plan-to-approval, wallet response/receipt, and total wall time for five warm runs.</td><td>Record Python and model-server memory separately. This is the low-attachment baseline; a slow wallet wait must not be attributed to model inference.</td></tr>
+      <tr><td><strong>Text-document payment</strong></td><td>Attach <code>examples/hand_test/invoice_plain.txt</code> and type <code>Document 1 is an invoice; pay it.</code>. This synthetic fixture states 0.05 ETH and its payee address; use the same file and local reader for every repeat.</td><td>Record attachment decode/screening, planning, each reader call, DAG execution, approval-to-receipt, and total. Use server logs to count reader/planner requests.</td><td>Compare peak memory and total/model-call time with plain send. More than one reader call, a timeout, or a failed extraction is a result to explain, not drop.</td></tr>
+      <tr><td><strong>PDF</strong></td><td>Use a visible-text PDF made from the same synthetic invoice, then separately use the existing hidden-text fixture <code>examples/hand_test/invoice_hidden_white_text.pdf</code> with the same invoice prompt. Record the file's exact page count and bytes. Keep valid tests within the 30-page limit; test a PDF over 30 pages separately as a refusal case.</td><td>Timestamp file handling/visibility filtering, planning, reader extraction, and total; keep the hidden-text warning run separate from ordinary PDF runs.</td><td>PDF parsing can increase Python memory without increasing model-server memory if filtering rejects text first. Do not treat hidden, unresolved, or image-only text as reader input. If no ordinary PDF fixture is available, record that gap rather than counting the hidden-text run as a normal PDF payment.</td></tr>
+      <tr><td><strong>Web lookup</strong></td><td>With a public internet connection and local reader, type <code>Search the web for the Uniswap V2 router address</code>. This read-only query avoids private input; record the provider and egress-panel record. The README says live DuckDuckGo has not been checked, so a failure is a valid outcome to report.</td><td>Separate planner, search, page fetch/filter, reader, remaining DAG and total time. Record network/provider failure as a failed run.</td><td>Track model-server memory during extraction, Python memory during fetch/filter, and which external calls appear in “What left this computer”. A saved-search fixture is not a live-provider measurement.</td></tr>
+      <tr><td><strong>Clarification</strong></td><td>Type <code>Send some ETH to Alice</code>; answer the page's free-text question with <code>0.01 ETH</code>. Separately, type an intentionally incomplete request and leave two unhelpful answers to measure the <code>still_unclear</code> stop.</td><td>Time initial tagging/planning, user wait, each clarification answer-screening/re-plan, later execution, and end-to-end total. Report user think time separately from machine time.</td><td>The model may run once per planning round. Count calls and identify which portion is human wait; do not label the whole interaction “inference time”.</td></tr>
+      <tr><td><strong>Cloud path</strong></td><td>Use <code>examples/app_settings.cloud.json</code> and synthetic inputs. Set <code>ACCESS_LAYER_LLM_API_KEY</code> only in the environment as the README requires; never include it in logs. Measure two separate runs: (1) switch the reader to Cloud model, attach <code>examples/hand_test/invoice_plain.txt</code>, and type <code>Document 1 is an invoice; pay it.</code>; (2) type <code>If my ETH balance is over 1 ETH and my USDC balance is over 10 USDC, send 0.01 ETH to Alice and 0.02 ETH to 0x70997970C51812dc3A010C7d01b50e0d17dc79C8</code> to trigger the cloud-planner approval prompt. Keep reader and planner results separate.</td><td>Capture local preflight/tagging, user approval wait, cloud request/response, optional cloud reader call, wallet/receipt, and total. Distinguish first cloud call from warm calls.</td><td>Measure the Python host and any local model-server processes involved; cloud-provider RAM/VRAM is not observable. Save provider, outbound host/purpose from the egress panel, and user approval state. Never put the API key in evidence, and do not average cloud time with local time.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Use these stage boundaries</h3>
+  <p>The page reports phases such as <code>tagging</code>, <code>planning</code>, <code>checking</code>, <code>running</code>, and <code>done</code>. At minimum, timestamp the start and end of each visible phase, plus these sub-events when the model-server log or wallet UI makes them observable: local/cloud planner calls, reader calls, in-app approval, MetaMask response, and receipt confirmation. Measure from one machine's monotonic clock where possible. A manual stopwatch is acceptable if you state the precision and if a phase boundary was only observed by eye. Do not edit <code>src/</code> to add instrumentation; if stage timings cannot be distinguished, report the interval you can observe and ask the lead whether instrumentation is worth a separate code change.</p>
+  <p>For each workload record: run ID; date; machine label; OS; CPU, installed RAM, GPU and VRAM; model name, quantization, file size and server build; Python and web install sizes; local/cloud configuration; cold or warm state; repeat number; per-stage and total wall time; Python peak and resident memory; model-server peak resident memory; GPU memory peak and tool/scope; outcome/status; and any timeout or fallback. State the lowest hardware profile on which the complete tested workload set succeeds, if more than one profile is available. Call it the lowest profile tested, not the minimum requirement for all users; one laptop cannot establish a general minimum.</p>
+
+  <h2 id="tools">Tools by operating system</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Platform</th><th>Process RAM and sampling</th><th>GPU memory</th><th>Model and installed files</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Windows</strong></td><td>Use Task Manager → Details and Resource Monitor for the app <code>python.exe</code> and model-server process; record current and peak working set. PowerShell <code>Get-Process</code> exposes <code>WorkingSet64</code> and <code>PeakWorkingSet64</code>. Sample once per second during the run if the peak column is not reliable for the chosen server.</td><td>For NVIDIA, sample <code>nvidia-smi</code> (for example, <code>nvidia-smi --query-compute-apps=pid,used_memory --format=csv</code>) and note the process/PID; Task Manager GPU engine/“Dedicated GPU memory” is a whole-device cross-check. If the vendor/device gives no process-level value, label the scope and say so.</td><td>From the cloned repository root, use <code>(Get-Item -LiteralPath 'C:\path\to\model.gguf').Length</code> for a model file. For logical installed bytes, sum <code>(Get-ChildItem -LiteralPath .venv -Recurse -File | Measure-Object -Property Length -Sum).Sum</code> and the equivalent command with <code>web/node_modules</code>. Substitute the actual model path and state whether shared caches are excluded.</td></tr>
+      <tr><td><strong>Linux</strong></td><td>Use <code>ps -o pid,rss,vsz,%mem,etime,cmd -p PID</code> and read <code>/proc/PID/status</code> (<code>VmRSS</code>, <code>VmHWM</code>) for the Python app and model server. Sample at one-second intervals or use <code>/usr/bin/time -v</code> for a command whose lifetime it spans.</td><td>For NVIDIA, use <code>nvidia-smi</code> or <code>nvidia-smi dmon</code> and state whether the number is process-level or device-wide. If the GPU vendor has no usable memory counter, write “not measured” with the reason.</td><td>From the cloned repository root, use <code>stat -c %s /path/to/model-file</code> for model bytes and <code>find .venv -type f -printf '%s\n' | awk '{s += $1} END {print s+0}'</code> (repeat with <code>web/node_modules</code>) for logical installed bytes. Report all model shards and their total.</td></tr>
+      <tr><td><strong>macOS</strong></td><td>Use Activity Monitor's Memory column for Python and the model server; record process names and sample during inference. In Terminal, <code>ps -o pid,rss,vsz,etime,command -p PID</code> provides a repeatable resident-size sample. Report the tool and whether its number is current or peak.</td><td>Apple Silicon uses unified memory, so do not invent a separate VRAM figure. Record that VRAM is not separately exposed for the tested configuration; note Activity Monitor's system memory pressure or a vendor tool only as a separate, clearly scoped observation.</td><td>From the cloned repository root, use <code>stat -f %z /path/to/model-file</code> and <code>find .venv -type f -exec stat -f %z {} + | awk '{s += $1} END {print s+0}'</code> (repeat with <code>web/node_modules</code>) for logical bytes. State whether shared caches are excluded.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Keep the monitoring tool open before launching each request so its sampling window includes the peak. Record idle memory before starting the workload and the high-water reading during it. “GPU memory” must say if it is per process or whole device. On a machine with no GPU, record the absence; never substitute total installed RAM for VRAM.</p>
+
+  <h2 id="handback">What to hand back</h2>
+  <p>Create <code>docs/submission/reproduction/</code> if needed, then write:</p>
+  <ul>
+    <li><code>resource_usage.csv</code> — one row per run and repeat, including failed and timed-out runs. Use these columns:
+      <pre><code>run_id,date,machine,os,task,repeat,cold_or_warm,model,model_quantization,model_file_bytes,python_peak_kb,python_rss_peak_bytes,model_rss_peak_bytes,gpu_memory_peak_bytes,gpu_memory_scope,python_env_bytes,web_install_bytes,stage_times_ms_json,total_wall_ms,outcome,notes</code></pre>
+      Filled reference row for the existing README interval (it is intentionally not a new sample):
+      <pre><code>readme-reference,2026-11-16,team-lead-laptop,not-recorded,ordinary-plan,not-available,not-recorded,local Gemma 4 E4B,not-recorded,not-recorded,not-measured,not-measured,not-measured,not-measured,not-measured,not-measured,not-measured,{},,reference-only,"README says 33–42 s per plan; raw samples, cold/warm state and hardware details absent"</code></pre>
+    </li>
+    <li><code>resource_usage.md</code> — report with these headings:
+      <ol>
+        <li><strong>Question and scope</strong> — what is measured and what the test does not claim.</li>
+        <li><strong>Machine, software, and model</strong> — OS/hardware, runtime versions, server build, model quantization/file size, and settings.</li>
+        <li><strong>Lowest tested hardware profile</strong> — the least capable profile that completed all workloads, or why only one/no profile was available; do not present this as a universal minimum.</li>
+        <li><strong>Workloads and repeat protocol</strong> — exact synthetic inputs, cold/warm definition, number of repeats, and any deviations.</li>
+        <li><strong>Measurement tools and boundaries</strong> — tool/command, sampling interval, idle baseline, process IDs, and whether each GPU figure is process or whole-device.</li>
+        <li><strong>Results</strong> — raw CSV location, per-task medians/ranges, stage breakdowns, process memory, install/model sizes, and the README table values proposed.</li>
+        <li><strong>Failures and surprising results</strong> — timeouts, slow stages, fallback, model-server pressure, or failed provider/wallet states, with a likely cause and follow-up.</li>
+        <li><strong>Limitations</strong> — missing metrics, measurement resolution, and which values cannot be compared.</li>
+      </ol>
+    </li>
+  </ul>
+  <p>After the measurements are reviewed, give the team lead the completed values for the README's existing <code>Model | Memory | Seconds per plan</code> table. Use “not measured” where evidence is absent. Report warm-plan median and range with sample count; keep model RAM, Python memory, and GPU-memory scope explicit. The existing 33–42-second interval remains a historical reference until reproduced.</p>
+
+  <h2 id="done">Done when</h2>
+  <ul>
+    <li>All six workload classes above have a defined setup, raw repeat observations, and an outcome; if one cannot run, the report says why.</li>
+    <li>Every total is separable into the visible stages the app exposes, and reader/model calls are distinguished when their logs permit it.</li>
+    <li>Python RAM, model-server RAM, GPU memory, model file size, and Python/web install sizes are independently reported or explicitly marked not measured; any hardware floor is labelled as the lowest tested profile rather than a universal minimum.</li>
+    <li>Cold startup and warm inference are separate, failed cases remain in the data, and local/cloud data are not averaged together.</li>
+    <li>The README table's proposed values can be traced to CSV rows, named hardware, and a stated measurement method.</li>
+  </ul>
+
+  <h2 id="rules">Rules and traps</h2>
+  <ul>
+    <li>Use synthetic inputs and a disposable wallet. Never put real keys, seed phrases, API keys, tokenized URLs, or private prompts in reports or raw logs.</li>
+    <li>Do not edit <code>src/</code> in the cloned repository for this task. If stage timing requires code instrumentation, send a request to the lead and use <code>docs/submission/TODO_FOR_CODE.md</code>.</li>
+    <li>Do not call <code>python_peak_kb</code> total RAM or model-server memory. Keep Python and server process IDs and measurements separate.</li>
+    <li>Do not turn a whole-device GPU counter into a per-process claim. For unified memory or missing counters, state that there is no separate VRAM measurement.</li>
+    <li>Do not report the remover benchmark or a simulated model run as an access-layer product measurement. Do not hide cold starts, outliers, failed runs, or timeouts.</li>
+    <li>Cloud measurements describe latency and host-side resource use only. The provider's RAM/VRAM is outside the team's observation; include the egress record and approval state instead.</li>
+  </ul>
+
+  <h2 id="dependencies">Depends on / feeds into</h2>
+  <p>Use the exact clean machine and model details from <a href="R1_clean_laptop_install.html">R1</a>. Results inform <a href="D1_disclosure_docs.html">D1</a> privacy statements, <a href="D2_components_and_checks.html">D2</a> component documentation, <a href="D3_design_tradeoffs.html">D3</a> trade-off analysis, and <a href="D6_presentation.html">D6</a> demo planning. The team lead reviews the proposed values and assembles the final repository README and submission links.</p>
+
+  <h2 id="agent">Brief for your AI agent</h2>
+  <pre><code>Read this page, 00_CONTEXT.html, ../../../README.md, ../../../docs/WORKLOG.md, ../../../evidence/attack_suite_v1/README.md, ../../../evidence/attack_suite_v1/RUN_RECORD.md, ../../../bench/remover_bench_v1/README.md, and the clean-machine record from R1. Measure the six workloads listed here using the real configured machine and model. Record raw repeats, wall time by stage, Python and model-server RAM separately, GPU memory with its scope/tool, model file size, Python/web install size, failures, and cloud egress. Write only docs/submission/reproduction/resource_usage.csv and resource_usage.md. Preserve failures, do not invent unavailable figures, do not reuse simulated remover results, and do not edit src/ or other files.</code></pre>
+
+  <h2 id="questions">Questions to bring to the team lead</h2>
+  <ul>
+    <li>Which local model file, quantization, and server build are the reference for this run?</li>
+    <li>For the README's single “Memory” cell, should the displayed number represent model-server process RAM, application Python RAM, or whole-host peak? Until settled, keep these measurements separate and propose an explicit label.</li>
+    <li>If a cloud comparison is wanted, which approved configuration and synthetic input should be used?</li>
+  </ul>
+</main>
+</body>
+</html>

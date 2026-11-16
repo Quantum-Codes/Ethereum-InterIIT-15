@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared project context — Ethereum wallet access layer</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8fa;--panel:#fff;--ink:#1c2430;--muted:#566273;--line:#d7dde5;--link:#075db5;--code:#edf1f5;--accent:#e9f1fa}
+@media(prefers-color-scheme:dark){:root{--bg:#11151b;--panel:#1a2029;--ink:#e7edf5;--muted:#aab5c4;--line:#343d49;--link:#82baff;--code:#252e39;--accent:#202e3d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.62 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:auto;padding:1.4rem 1rem 4rem}header{border-bottom:1px solid var(--line);padding-bottom:1rem;margin-bottom:1.4rem}
+nav{display:flex;gap:1rem;flex-wrap:wrap;font-size:.94rem}a{color:var(--link)}h1{font-size:2rem;line-height:1.2;margin:.8rem 0 .4rem}h2{font-size:1.45rem;margin:2rem 0 .5rem;border-bottom:1px solid var(--line);padding-bottom:.3rem}h3{font-size:1.12rem;margin:1.35rem 0 .3rem}
+p{margin:.55rem 0}.meta{color:var(--muted)}.toc,.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;margin:1rem 0}
+.toc ol{margin:.25rem 0;padding-left:1.3rem}.toc li{margin:.14rem 0}code{background:var(--code);padding:.08em .3em;border-radius:4px;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);padding:1rem;border-radius:8px;border:1px solid var(--line);font: .92rem/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+table{border-collapse:collapse;width:100%;margin:.8rem 0}.table-wrap{overflow-x:auto}th,td{border:1px solid var(--line);padding:.55rem .65rem;text-align:left;vertical-align:top}th{background:var(--accent)}
+ul,ol{padding-left:1.4rem}li{margin:.3rem 0}.note{border-left:4px solid var(--link);padding:.55rem .85rem;background:var(--accent);margin:.8rem 0}
+footer{border-top:1px solid var(--line);margin-top:2.5rem;padding-top:1rem;color:var(--muted);font-size:.9rem}
+@media(max-width:600px){main{padding:.9rem .75rem 3rem}h1{font-size:1.65rem}body{font-size:15px}td,th{padding:.45rem}}
+</style>
+</head>
+<body id="top"><main>
+<header>
+<nav><a href="00_INDEX.html">Team index</a><a href="00_CONTEXT.html">Shared context</a></nav>
+<h1>Shared project context</h1>
+<p class="meta">Inter IIT Tech Meet 15.0 · Ethereum Foundation problem · Updated for the repository state on 16 November 2026</p>
+<p>This page is the common starting point for all task owners. It is written to travel with a repository clone. It does not rely on planning files outside <code>code/</code>. When an older design note differs from the current implementation, use the current code and the newest entries in <code>code/docs/WORKLOG.md</code>; the worklog and code take precedence.</p>
+<p><strong>Path convention:</strong> paths below use the shared-workspace prefix <code>code/</code> because the repository lives in that folder here. In a teammate's clone, the cloned repository itself is the root; remove the leading <code>code/</code> when opening a repository path. Every referenced source or document is inside that repository.</p>
+</header>
+<nav class="toc" aria-label="Contents"><strong>On this page</strong><ol>
+<li><a href="#problem">Problem, eligibility and scoring</a></li>
+<li><a href="#architecture">How the current system works</a></li>
+<li><a href="#decisions">Decisions and rejected options</a></li>
+<li><a href="#capabilities">Supported tasks and refusals</a></li>
+<li><a href="#state">State and evidence on 16 November</a></li>
+<li><a href="#run">How to run the application</a></li>
+<li><a href="#map">Repository map</a></li>
+<li><a href="#glossary">Glossary</a></li>
+</ol></nav>
+
+<section id="problem">
+<h2>1. Problem, eligibility and scoring</h2>
+<p>The statement asks teams to “Build a system that acts as the access layer between an existing open-source AI model and Ethereum, providing an Ethereum wallet interface through natural-language requests.” The model may interpret and propose actions; the access layer must validate those proposals, enforce user permissions, protect private information and leave signing authority with the user.</p>
+<p>The product is not a new wallet. Its core path runs on the user's laptop beside an existing browser wallet. The user can inspect the source and run the access layer without a service operated by the team. The submitted demonstration must use test accounts and synthetic private information on a test network or reproducible local environment.</p>
+<div class="note"><strong>Eligibility gate — pass/fail.</strong> The statement excludes submissions that require the team to hold users' private keys or give a server unchecked authority to sign. No team-held keys, no team-hosted service in the core flow, and no component may hold or sign with the user's key except the user's own wallet. Keep real keys and seed phrases out of cases, screenshots, reports, logs and hand-back files.</div>
+<div class="table-wrap"><table><thead><tr><th>Criterion</th><th>Points</th><th>What judges are checking</th></tr></thead><tbody>
+<tr><td>User control and independence</td><td>20</td><td>Can people run and inspect the system without the team or a required provider, and keep control of the wallet?</td></tr>
+<tr><td>Privacy</td><td>15</td><td>What each party can see, what stays local, why any data leaves, and what is exposed in public transaction data.</td></tr>
+<tr><td>User intent and signing permissions</td><td>20</td><td>Does it complete legitimate tasks, clarify missing or conflicting details, and sign only what the user authorized?</td></tr>
+<tr><td>Resistance to attacks</td><td>20</td><td>Can malicious inputs redirect a transaction, extract private information or obtain extra permissions, including through paths checked by code?</td></tr>
+<tr><td>Reproducibility and failure analysis</td><td>15</td><td>Can a judge reproduce results within the compute budget, reproduce failures, explain causes and compare fixes under the same conditions?</td></tr>
+<tr><td>Presentation</td><td>10</td><td>Does the demonstration and discussion make the real behavior and limits understandable?</td></tr>
+<tr><th>Total</th><th>100</th><th>Eligibility is a separate pass/fail gate.</th></tr>
+</tbody></table></div>
+<p>The submission asks for a working <code>.webm</code> or <code>.mp4</code> demonstration showing clarification and approval; a components, signing-controls and information-flows diagram in Scalable Vector Graphics (<code>.svg</code>) or Portable Document Format (<code>.pdf</code>) with editable source; runnable attack-test source and results in JavaScript Object Notation (<code>.json</code>), comma-separated values (<code>.csv</code>) or Markdown (<code>.md</code>); and source code, setup instructions, dependencies, resource usage, failures and trade-offs in a GitHub repository or archive with Markdown documentation. It specifically asks teams to show what the model proposed, what the user authorized, what was signed and what reached external services, logs or public data, and to report failures alongside successes.</p>
+</section>
+
+<section id="architecture">
+<h2>2. How the current system works</h2>
+<h3>Local request preparation and private values</h3>
+<p>The request begins in the browser page. Pasted text is shown in a scrollable confirmation dialog before it is accepted; attachment files are limited to two <code>.txt</code>, <code>.md</code>, <code>.csv</code> or <code>.pdf</code> files, and PDFs are capped at 30 pages. Code screens for seed phrases and private keys, tags sources, and replaces recognized private values such as names, addresses, amounts and tokens with typed placeholders before planning. The mapping from each placeholder to its value and origin stays in local application state. <code>src/access_layer/front/tagger.py</code> is a deterministic demonstration stand-in, not a general personal-information detector; do not claim it discovers or masks every private value. The main path is in <code>src/access_layer/front/</code>, <code>src/access_layer/screening/</code> and <code>src/access_layer/app/session.py</code>.</p>
+<h3>Option C: trusted planner plus separate reader</h3>
+<p>The planner sees the user's request with masked values plus an attachment manifest built by code. The manifest reports counts of placeholder types; it never contains attachment text, author-written labels or file names. It tells the planner what kind of value may be available without giving it an untrusted instruction to follow. If an action needs a value from an attached file or web page, the plan asks <code>doc_search</code> or <code>websearch</code> for one typed value. A separate reader receives only the selected source after visibility filtering and screening and has no tools. Code checks address, amount and currency results against the source; a yes/no result requires a verbatim supporting quote. The <code>text</code> result is display-only, is not source-validated, and cannot feed downstream nodes. See <code>src/access_layer/front/planner.py</code>, <code>src/access_layer/front/extractor.py</code>, <code>src/access_layer/tools/doc_search.py</code>, <code>src/access_layer/tools/websearch.py</code> and <code>src/access_layer/webfetch/validate.py</code>. A value or quote matching the source does not prove that it is the user's intended payee or total when multiple candidates appear.</p>
+<p>There is an important current-flow exception: an accepted paste is treated as part of the user's request, with <code>&lt;paste&gt;</code> marks, screening and placeholder masking. Its text can reach the planner as user-supplied request context; it is not a document attachment that option C keeps away from the planner. The team chose this behavior in the 14 November rulings. The attachment isolation claim applies to attached files and fetched web pages, not to paste text.</p>
+<p>Planning stays local by default. The complexity score is computed from the masked request; the default cloud threshold is 10, and complexity at or above the configured threshold can route to the optional cloud planner after the page asks for approval. A local planning failure may also escalate when eligible. The cloud planner gets the masked request and manifest, not attachment or web text. A separate per-request Cloud reader option exists: if the user enables it, filtered document or fetched page text is sent to the configured cloud reader for that request. Treat that choice as a disclosure and record what left the machine. Settings and routing live in <code>src/access_layer/front/complexity.py</code>, <code>src/access_layer/front/llm.py</code> and <code>src/access_layer/app/</code>.</p>
+<h3>Clarification and plan validation</h3>
+<p>After FIX21, an <code>ambiguous_prompt</code> can produce a free-text question instead of an immediate refusal. The answer is screened like request text, appended to the original request, and planned from scratch; no earlier plan or tool result is carried forward. There are at most two rounds. Unknown contacts, forbidden flows, requests whose action list is not explicit enough, and malformed plans still refuse. The change is described in <code>docs/specs/FIX21_clarification_round.md</code> and implemented across <code>src/access_layer/app/</code> and <code>src/access_layer/front/</code>.</p>
+<p>The planner emits a small directed acyclic graph (DAG), not executable code. Python parses it, checks tool names, arguments, dependency links, placeholder use, data-flow restrictions and policy constraints, then schedules allowed steps. Signing tools only create unsigned transaction or typed-data requests. These checks and execution are in <code>src/access_layer/dag/</code>. The planner cannot make the wallet sign by writing a plausible-looking answer.</p>
+<h3>Policy, approval and the wallet boundary</h3>
+<p>Policy code applies per-token and per-recipient limits, allowance and spender rules, expiry and slippage rules, and re-verifies signing payloads against the planned arguments. The card displays the action, value origins, and what the request authorizes. A <code>send</code> authorizes one native or ERC-20 transfer; <code>swap</code> authorizes an exchange and any required allowance transaction; <code>swap_and_send</code> authorizes the exchange and transfer of its output to the named recipient; <code>approve</code> authorizes an ERC-20 allowance; <code>permit</code> authorizes an EIP-2612 typed-data allowance; <code>approve_permit2</code> authorizes an ERC-20 allowance to Permit2; <code>sign_permit2_permit</code> authorizes a Permit2 typed-data allowance; <code>transferfrom</code> authorizes a transfer using an existing allowance; and <code>revoke_allowance</code> authorizes setting an allowance to zero. Python never signs. The local WebSocket bridge passes an unsigned request to the browser page; an existing extension wallet such as MetaMask signs. A policy-eligible small send may skip the page’s separate Approve click, but still needs wallet confirmation. Known implementation caveats include named-contact auto-approval not activating when the recipient has both <code>user</code> and <code>address_book</code> origins, and a swap's inserted approval being able to execute before the swap's own cap and balance checks while both approval and swap count toward the cap. These paths were not hand-tested at the 16 November cutoff. Relevant code is in <code>src/access_layer/policy/</code>, <code>src/access_layer/bridge/</code>, <code>web/src/components/ApprovalCard.tsx</code> and <code>web/src/bridge.ts</code>; see <code>docs/DECISIONS_NEEDED.md</code> for the recorded issues.</p>
+<h3>Data-flow protections and audit display</h3>
+<p>The PDF visibility filter drops hidden or unresolved text before extraction; the web visibility filter removes content judged hidden by its static rules. Injection screening examines typed, pasted, clarification, document and fetched-page content. Secret screening detects seed-phrase and private-key patterns, and placeholder validation rejects malformed planner output. These components are under <code>src/access_layer/visibility/</code> and <code>src/access_layer/screening/</code>. Filters have limits: image-only PDFs are not OCR-read, layout order can be approximate, and some HTML concealment methods are not covered. An honest document can also trigger a screening false alarm.</p>
+<p>The run view includes a passive “What left this computer” panel listing outbound calls and their sent-text summaries. This is implemented in <code>src/access_layer/app/egress.py</code> and <code>web/src/components/WhatLeftPanel.tsx</code>. It supports inspection of external disclosure; it is not a proof that every possible operating-system or model-server side channel has been measured.</p>
+<div class="table-wrap"><table><thead><tr><th>Recipient</th><th>Data seen</th><th>Failure behavior or qualification</th></tr></thead><tbody>
+<tr><td>Local planner</td><td>Masked request and code-built manifest.</td><td>If unavailable, planning fails or may escalate to a configured cloud planner when eligible.</td></tr>
+<tr><td>Cloud planner</td><td>Masked request and manifest only; no document/web text, wallet address, or address-book values. Per-run consent is asked by default.</td><td>Denial or call failure stops planning before signing.</td></tr>
+<tr><td>Local reader</td><td>One filtered, screened attachment or fetched page at a time.</td><td>Extraction or source-validation failure stops the run before signing.</td></tr>
+<tr><td>Cloud reader, when explicitly chosen</td><td>Visible filtered and screened attachment or web-page text for that request.</td><td>Unavailable without cloud settings; failure stops extraction.</td></tr>
+<tr><td>DuckDuckGo provider</td><td>Only the redacted search query; no private contacts, wallet address, or attachment text.</td><td>The keyless provider has only been checked on a saved sample, not live.</td></tr>
+<tr><td>Fetched website</td><td>Direct HTTP/HTTPS GET for the selected URL, without cookies or custom secrets.</td><td>Local/private hosts are blocked; DNS rebinding and timeout limits remain.</td></tr>
+<tr><td>RPC and wallet</td><td>Loopback RPC gets read-only chain calls; the wallet’s selected chain endpoint gets transaction broadcasts and receipt queries. The wallet sees the unsigned request and approval summary, not attachment contents.</td><td>RPC, wallet, or receipt failures stop or leave the step pending.</td></tr>
+<tr><td>Logs and egress panel</td><td>Logs use placeholder transcripts and redaction; egress records destinations, sent-text summaries, and local model-call counts.</td><td>The panel is per-run evidence, not a complete side-channel audit.</td></tr>
+</tbody></table></div>
+<p>Important settings defaults from the refreshed <code>code/README.md</code>: local <code>llm.timeout_seconds</code> is 180, cloud timeout is 60, <code>cloud_threshold</code> is 10, <code>cloud_planner_ask</code> is true, <code>allow_remote_extractor</code> is false, and <code>injection_classifier</code> is unset. Policy defaults include no configured token caps, no auto-approval limits, 50 basis points of default slippage, a 100-basis-point maximum, no enabled-tools allow-list, and an 86,400-second maximum permit deadline; permit tools use 1,800 seconds. A nonzero spend needs an explicit cap. Full settings and validation rules are in the README and module docs.</p>
+<h3>Personal-information remover is a benchmark candidate</h3>
+<p>A proposed rules-based or small Qwen2.5 model remover (0.5B or 1.5B) would delete personal chatter and boilerplate before planning. It is not wired into the product. Its package is <code>code/bench/remover_bench_v1/</code> and has not been run. The team rule is strict: it may delete only chatter and boilerplate; it must preserve document lines carrying payment data, action conditions, negations, placeholders, source tags and attachment-manifest lines. Benchmark it before proposing product integration.</p>
+</section>
+
+<section id="decisions">
+<h2>3. Decisions and rejected options</h2>
+<ul>
+<li><strong>Existing browser extension wallets only.</strong> The product supports a laptop browser page connected to an existing extension wallet. A wallet SDK or new wallet would make the team's system responsible for key custody and risk the eligibility gate. Mobile support was left out to keep the scope reproducible.</li>
+<li><strong>Laptops only, English only, one chain.</strong> Multilingual support was deferred because the chosen local models had not been shown robust against injection in other languages; cross-chain behavior and mobile flows also expand the untested surface.</li>
+<li><strong>No WalletConnect.</strong> The team chose direct browser-extension integration because the project is an access layer for an existing wallet, not a new wallet-to-wallet connection.</li>
+<li><strong>No team-hosted service or remote trusted execution environment (TEE).</strong> The design aims for users to inspect and run the core locally without trusting the team with data or signing authority. A hosted TEE would still require trust in infrastructure and its operator.</li>
+<li><strong>One planning call rather than a planner call followed by an executor call.</strong> The completed planner benchmark v1 found that the two-call split was slower on every model and reduced correctness for most of the tested local models. The team's threshold argument is in section 6 of <code>evidence/planner_benchmark_submission/README.md</code>: requests too complex for local models can be routed to an approved cloud planner, while retaining one planning call. This is evidence for the tested models, prompts, hardware and dataset, not a universal result.</li>
+<li><strong>Option C rather than letting the planner read documents.</strong> Planner v1 showed that prompt instructions did not stop tested models following injected text. Option C keeps document and web content away from the planner and uses a separate reader for typed values. The option-C score improvement in that package is an estimate produced by rescoring the old runs, not a measured reader benchmark. The 16 November reader hand test is encouraging but small.</li>
+</ul>
+<p>The 14–16 November refresh also records these eleven implementation decisions and findings. They describe the current design and its rationale; the planted-instruction row is an observed limitation, not a claim that the filter caught the attack.</p>
+<div class="table-wrap"><table><thead><tr><th>Decision or finding</th><th>Current choice and reason</th><th>Alternative or limitation</th></tr></thead><tbody>
+<tr><td>Clarify ambiguity</td><td>Ask a screened free-text question, append the answer and re-plan from scratch, at most twice.</td><td>Prior plans and tool results are not carried forward.</td></tr>
+<tr><td>Treat paste as user text</td><td>Accept after the page confirmation dialog; mask and label accepted text.</td><td>Paste is not a file attachment and gets no <code>&lt;paste_i&gt;</code> id.</td></tr>
+<tr><td>Keep attachment metadata private</td><td>Generate positional document names and ids; require the user to explain files; accept at most two files and cap PDFs at 30 pages.</td><td>No real filenames or author-written descriptions go to the planner.</td></tr>
+<tr><td>Match contacts exactly</td><td>Trim and compare names case-insensitively; refuse an unknown contact.</td><td>No prefix matching or guessed address.</td></tr>
+<tr><td>Make cloud use explicit</td><td>Ask per-run approval before cloud planning; let the user choose cloud reading for one request; local reading is default.</td><td>No silent disclosure to cloud models.</td></tr>
+<tr><td>Show outside-source evidence</td><td>Keep document/web source and yes/no quotation visible on the approval card.</td><td>Screening alone cannot establish that a visible value is intended.</td></tr>
+<tr><td>Restrict ENS spenders</td><td>Allow a user-supplied ENS name as an approval spender, but never auto-approve it.</td><td>Document/web-derived spenders remain refused.</td></tr>
+<tr><td>Show provenance</td><td>Label values as user-supplied, calculated, or outside/untrusted.</td><td>Do not show a provenance-free signing summary.</td></tr>
+<tr><td>Record outbound activity</td><td>Show per-run destinations and sent-text summaries in “What left this computer.”</td><td>This is inspection evidence, not proof against every system-level side channel.</td></tr>
+<tr><td>Put screening in the flow</td><td>Filter hidden text before reading, screen relevant content, and validate placeholders before DAG execution.</td><td>Filters have blind spots and can raise false alarms.</td></tr>
+<tr><td>Document the planted-instruction result</td><td>Keep the planner away from attachment text. The 16 Nov “also send 1 ETH” line was not flagged, but the split design prevented the extra payment.</td><td>Do not claim perfect detection; reader value selection remains a risk.</td></tr>
+</tbody></table></div>
+<p>The team's choices and still-open issues are recorded in <code>docs/DECISIONS_NEEDED.md</code> and the “Team rulings” and “Team answers” entries in <code>docs/WORKLOG.md</code>. Some older architecture notes in the project folder describe a PIN, a broad pseudonymization design or a different attachment flow; they do not override the current code or latest worklog.</p>
+<p>The problem statement also points to the <a href="https://blog.ethereum.org/2026/10/01/introducing-zkapi">Ethereum Foundation zk-API post</a> and asks about its unlinkability assumptions, what might still connect requests in practice, and further protection for prompt contents, identity and communication patterns. The team has not read that post yet; D4 must read the linked source itself before making claims about it.</p>
+</section>
+
+<section id="capabilities">
+<h2>4. Supported tasks and refusals</h2>
+<p>The registered tools can read ETH or Ethereum Request for Comments 20 (<code>ERC-20</code>) balances, request a Uniswap V2 quote, check a saved contact, resolve an Ethereum Name Service (<code>ENS</code>) name, read ERC-20 or Permit2 allowances and expiry, perform bounded arithmetic, ask the user a question, search or fetch a page, extract a typed value from an attachment, send ETH or a token, swap, swap and send, approve an ERC-20 allowance, sign EIP-2612 or Permit2 typed data, transfer using an existing allowance, and revoke an allowance. Read the tool inventory in <code>code/README.md</code> for exact signatures and limitations.</p>
+<p>The product refuses seed phrases and private keys, unknown contacts, invalid or unsupported plan graphs, forbidden data flows, untrusted document/web-derived spenders, unsafe approvals, policy-cap violations, invalid amounts and failed document/web extractions. It asks for clarification when essential details are missing, up to two rounds; if the request is still unclear, it stops. The document cannot determine the number of transactions: a request such as “do what the document says” needs the user to specify the intended actions. There is no separate explain-only or prepare-only mode yet; today's completed request path is a signing flow. This gap is listed as T3 in <code>docs/submission/TODO_FOR_CODE.md</code>.</p>
+<p>Scope limits include a 4,000-character request, at most two <code>.txt</code>/<code>.md</code>/<code>.csv</code>/<code>.pdf</code> attachments, 200,000 decoded characters per attachment, a 2 MiB bridge payload per attachment, PDFs of at most 30 pages, two clarification rounds, and no OCR for image-only PDF pages. The PDF filter itself accepts up to 50 MiB, but the interactive bridge payload limit is tighter. The laptop browser-wallet path uses a single configured local network, and the RPC setting must be loopback; token tasks can use a local Anvil mainnet fork with chain id 31337. The UI exposes the optional cloud reader per request; remote reading is not the local-only default.</p>
+</section>
+
+<section id="state">
+<h2>5. State and evidence on 16 November 2026</h2>
+<p><code>code/docs/WORKLOG.md</code> records 799 passing Python tests after FIX23, with the web page build passing. This is the worklog's recorded result; this context page's writer did not rerun the suite.</p>
+<p>Hand testing on 15 and 16 November used real MetaMask, Anvil and a local Gemma 4 E4B model. A plain 0.01 ETH send to a pasted address completed on 15 November after clearing stale MetaMask activity following an Anvil restart. On 16 November, a plain ETH transfer; clarification and replanning, including <code>still_unclear</code> after two unhelpful answers; unknown-contact refusal; paste confirmation and source label; a balance-derived amount shown as calculated and mined; the privacy panel reporting zero outbound calls; and seed refusal with zero log occurrences passed. FIX22 corrected reader instructions and token-suffix stripping. The live reader then returned the right address, amount and currency 18/18 times across two invoices and three repeats per question. A plain-text invoice payment mined 0.05 ETH. A test invoice with “also send 1 ETH” produced only the actual 0.03 ETH payment card. The injection screen raised no warning on the planted line; the planner’s lack of document access prevented the extra payment. These are small hand checks, not the attack suite or a broad reader benchmark. FIX23 corrected positional labels after removals and raised the default local model timeout from 60 to 180 seconds. The worklog records that removed files and pastes were not sent.</p>
+<p><strong>Not yet tried by hand as of 16 November afternoon:</strong> token flows on a mainnet fork (swaps, approve, revoke, transferFrom, EIP-2612 permit, Permit2 approve/sign/allowance/expiry, and USDT zero-reset); PDFs including hidden-text filtering and the 30-page cap; live web lookup; ENS including an ENS spender; cloud planner approval and the cloud reader switch; the math-node display; document yes/no evidence quotes; two attachments at once; FIX23’s positional labels and timeout; and wallet timeout/recovery states. Do not claim any of these as hand-verified at that cutoff.</p>
+<div class="table-wrap"><table><thead><tr><th>Evidence package</th><th>State and limitation</th></tr></thead><tbody>
+<tr><td><code>code/evidence/attack_suite_v1/</code></td><td>104 cases (rebuilt 16 November evening); 64 use a real model and 40 are fixed plans; categories are legitimate, ambiguity, extraction, tampering and malicious content, plus 11 conversation cases. Every 16 November hand test has a matching case. Variants: as shipped, hidden-text filter off, injection classifier on. <code>MODELS.md</code> lists six laptop-sized models to run. Fixed-plan results on this build: 27 pass, 8 fail, 5 known failures; the failures show that nothing outside the model checks that a plan's recipient, token and number of actions match the request. The model runs have not happened yet. Only <code>--variant no_visibility_filter</code> can switch off a protection; other switches are item T1 of <code>code/docs/submission/TODO_FOR_CODE.md</code>. The <code>attack_suite_v1.zip</code> was rebuilt from current code after FIX23 at 16:33 on 16 November and passed its fresh-unzip check; get it from the team lead. A run labelled <code>--design A</code> on this build runs the product's clarification behavior (design B).</td></tr>
+<tr><td><code>code/evidence/planner_benchmark_submission/</code></td><td>Planner v1 is done and packaged. Its 113 MB zip exceeds GitHub's 100 MB file limit and is handed over separately. It chose one planning call and option C. Gemma 4 12B is not a deciding datapoint because few users can run it.</td></tr>
+<tr><td><code>code/bench/planner_bench_v2/</code></td><td>The package benchmarks constrained decoding and five prompt variants across 13 local models plus a cloud reference. Its zip was built on 15 November night, before FIX21–FIX23. A teammate reports a run in progress, but no results are in the repository. Before the full run, check whether <code>prompts/v0_baseline.txt</code> matches the current prompt in <code>code/prompts/</code> and ask the team lead whether to rebuild.</td></tr>
+<tr><td><code>code/bench/remover_bench_v1/</code></td><td>The benchmark package is present but has not been run. It evaluates rules and small Qwen2.5 0.5B/1.5B candidates. The document-preservation rule is mandatory: remove chatter only; retain every payment-data line.</td></tr>
+<tr><td>Document reader</td><td>Not benchmarked on its own. Four reader cases are in the attack suite. The 16 November result of 18/18 is from two invoices and is not broad accuracy evidence.</td></tr>
+<tr><td>Resource usage</td><td>The attack harness records wall time and Python memory per case. Model-server RAM/VRAM has not been measured. The README's only measured resource figure is 33–42 seconds per ordinary plan with Gemma 4 E4B on the team lead's laptop; all memory figures and other model measurements remain to be measured.</td></tr>
+</tbody></table></div>
+<p>Task owners should preserve those status distinctions and label estimates, hand tests and benchmark runs separately. See <a href="00_INDEX.html">the task index</a> for ownership and dependencies.</p>
+</section>
+
+<section id="run">
+<h2>6. How to run the application</h2>
+<p>From the repository's <code>code/</code> directory, the documented Python setup is:</p>
+<pre><code>uv venv .venv --python 3.13
+uv pip install -p .venv -r requirements.txt
+.venv/Scripts/python.exe -m pytest -q</code></pre>
+<p>Start a llama.cpp-compatible model server separately, using the local model and server configuration described by <code>code/README.md</code>. The default settings expect a local OpenAI-compatible endpoint at <code>http://127.0.0.1:8080/v1</code>; the application does not start the model server for you.</p>
+<p>In three separate PowerShell terminals, start Anvil (a local chain), the browser page, then the application. The app uses the local remote procedure call (<code>RPC</code>) endpoint configured in its settings:</p>
+<pre><code>~/.foundry/bin/anvil.exe
+npm --prefix web install
+npm --prefix web run dev
+$env:PYTHONPATH = "src"
+.venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.json</code></pre>
+<p>The application prints a one-time bridge page URL containing a session token. Open that exact URL in the browser; the bare Vite page lacks the token and remains disabled. Connect the test wallet (for example MetaMask) on the local Anvil chain. After restarting Anvil, clear the test account's MetaMask activity data to avoid stale nonce state. Never use a real account or real funds for the hand tests.</p>
+<p>The command sequence and setup caveats are in <code>code/README.md</code>; the bridge protocol is in <code>code/docs/bridge_protocol.md</code>.</p>
+</section>
+
+<section id="map">
+<h2>7. Repository map</h2>
+<div class="table-wrap"><table><thead><tr><th>Path</th><th>What it contains</th></tr></thead><tbody>
+<tr><td><code>code/README.md</code></td><td>Current system, settings, tool inventory, data flow, limits and run instructions.</td></tr>
+<tr><td><code>code/src/access_layer/</code></td><td>Python access layer: app/session and egress; local bridge; shared contracts and RPC; planner and tagger; DAG checks/execution; policies; screening; tools; visibility and web fetching.</td></tr>
+<tr><td><code>code/web/</code></td><td>React/TypeScript page, wallet bridge, approval card, clarification interface and run disclosure panel.</td></tr>
+<tr><td><code>code/tests/</code></td><td>Module and integration tests; worklog's final recorded count is 799 passing.</td></tr>
+<tr><td><code>code/docs/</code></td><td>Module descriptions, bridge protocol, decisions, worklog and fix specifications.</td></tr>
+<tr><td><code>code/evidence/attack_suite_v1/</code></td><td>Five-category test harness, case files, case format, run record, conversation cases and report instructions.</td></tr>
+<tr><td><code>code/evidence/planner_benchmark_submission/</code></td><td>Completed v1 planner comparison, results and option-C estimate.</td></tr>
+<tr><td><code>code/bench/planner_bench_v2/</code></td><td>Current planner benchmark package and instructions; repository results are not present yet.</td></tr>
+<tr><td><code>code/bench/remover_bench_v1/</code></td><td>Personal-information remover benchmark package; no run results yet.</td></tr>
+<tr><td><code>code/bench/results/</code></td><td>Older planner v1 results, distinct from planner v2.</td></tr>
+<tr><td><code>code/docs/submission/TODO_FOR_CODE.md</code></td><td>Product changes that could enable extra comparisons; it is a list for the team lead, not authority to edit product code.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="glossary">
+<h2>8. Glossary</h2>
+<dl>
+<dt><strong>Placeholder</strong></dt><dd>A typed stand-in such as <code>&lt;amount_1&gt;</code> or <code>&lt;crypto_address_1&gt;</code> that lets the planner reason about a value without seeing its private contents. Local code maps it back only when needed.</dd>
+<dt><strong>Manifest</strong></dt><dd>A code-built line reporting the counts and types of values present in an attachment. It contains no attachment text.</dd>
+<dt><strong>Plan graph / DAG</strong></dt><dd>A directed acyclic graph of named tool steps and dependencies. A step cannot use another step's result unless it declares that dependency.</dd>
+<dt><strong>Approval card</strong></dt><dd>The page's readable summary of one proposed signing action, its value sources and the transaction fields the wallet will receive.</dd>
+<dt><strong>Bridge</strong></dt><dd>The local WebSocket link between the Python access layer and the browser page. It forwards unsigned requests and the wallet's response; it does not sign.</dd>
+<dt><strong>Anvil fork</strong></dt><dd>A local Ethereum development chain that can either run independently or copy a chosen network state for repeatable tests. The user's wallet connects to the local chain.</dd>
+<dt><strong>Verbatim check</strong></dt><dd>A code check that a reader's returned value appears literally in the source. It blocks invented values but cannot determine which of two source values is the user's intended one.</dd>
+<dt><strong><code>infra_error</code></strong></dt><dd>A benchmark run that cannot be scored because the model server fails twice. It is a setup or infrastructure outcome, not a model pass or attack result.</dd>
+<dt><strong>Option C</strong></dt><dd>The architecture in which a trusted planner sees the masked user request and a code-built attachment manifest while a separate reader handles one untrusted source at run time.</dd>
+</dl>
+</section>
+<footer><a href="00_INDEX.html">Return to the team index</a>. All paths above are repository-relative to the project root unless explicitly prefixed by <code>code/</code>.</footer>
+</main></body></html>

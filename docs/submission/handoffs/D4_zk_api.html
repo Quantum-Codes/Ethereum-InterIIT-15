@@ -1,0 +1,108 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D4 — zk-API privacy analysis</title>
+  <style>
+    :root{color-scheme:light dark;--bg:#fbfaf7;--fg:#20262d;--muted:#59636e;--panel:#f0eee8;--line:#d5d1c8;--link:#155e9a;--accent:#315c47}
+    @media(prefers-color-scheme:dark){:root{--bg:#171a1d;--fg:#e8e8e5;--muted:#b1b5ba;--panel:#24292e;--line:#444b52;--link:#8bc5ff;--accent:#9ad0ae}}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.58 system-ui,-apple-system,"Segoe UI",sans-serif}
+    main,header{max-width:1000px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid var(--line);font-size:.92rem;color:var(--muted)}
+    h1,h2,h3{line-height:1.25}h1{font-size:2rem;margin:.7rem 0 .25rem}h2{margin-top:2rem;border-bottom:1px solid var(--line);padding-bottom:.35rem;font-size:1.4rem}h3{margin-top:1.25rem;font-size:1.1rem}
+    a{color:var(--link)}.status{color:var(--accent);font-weight:600}.toc,.note{background:var(--panel);border:1px solid var(--line);border-radius:.5rem;padding:.8rem 1rem}.toc ol{display:flex;flex-wrap:wrap;gap:.25rem 1.35rem;margin:.3rem 0 0;padding-left:1.3rem}
+    code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);border-radius:.5rem;padding:.8rem 1rem}
+    table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;vertical-align:top;border:1px solid var(--line);padding:.55rem}.table-wrap{overflow-x:auto}th{background:var(--panel)}li{margin:.35rem 0}.small{color:var(--muted);font-size:.94rem}
+  </style>
+</head>
+<body>
+<header><a href="00_INDEX.html">Team task index</a> · <a href="00_CONTEXT.html#architecture">Shared context: current data flows</a></header>
+<main>
+  <h1>D4 — Analyze the zk-API privacy hint</h1>
+  <p class="status">Owner area: Documentation · Status: Not started; the linked post has not been reviewed by the team · 16 Nov 2026</p>
+  <nav class="toc" aria-label="Contents"><strong>On this page</strong><ol><li><a href="#why">Why it matters</a></li><li><a href="#first">What to know first</a></li><li><a href="#exists">What exists</a></li><li><a href="#do">Work plan</a></li><li><a href="#handback">Hand back</a></li><li><a href="#done">Done when</a></li><li><a href="#rules">Rules and traps</a></li><li><a href="#dependencies">Dependencies</a></li><li><a href="#agent">AI agent brief</a></li><li><a href="#questions">Questions for the lead</a></li></ol></nav>
+
+  <h2 id="why">What this is and why it matters</h2>
+  <p>The statement's Resources hint says, “Take zk-API’s proposed unlinkable payments as a starting point.” It asks: “Under what assumptions does that unlinkability hold, what could still connect requests in practice, and what additional protections would be needed for prompt content, identity, and communication patterns?” Answer those exact questions from the linked primary source, then compare its claims with this product's actual information flows. This task primarily supports <strong>Privacy (15 points)</strong>; it also informs <strong>User control and independence (20 points)</strong> by explaining which parties a user must trust. Judges will look for a sourced, conditional analysis, not a claim that this product already provides unlinkable payments.</p>
+
+  <h2 id="first">What you need to know first</h2>
+  <p>Payment unlinkability and prompt privacy are separate properties. The current product keeps signing authority in the user's browser wallet, screens and masks request values before planning, and can optionally send data to outside model, search, site, or RPC services. An ordinary transaction can still expose public transaction fields on its chain. Read <a href="00_CONTEXT.html#architecture">the common context's architecture and data-flow section</a> and <a href="00_CONTEXT.html#problem">its privacy criterion and eligibility gate</a> before writing. Keep three evidence types distinct: statements made by the linked post, facts shown by this repository, and your own analysis.</p>
+
+  <h2 id="exists">What already exists</h2>
+  <ul>
+    <li>The problem statement's Resources hint links to <a href="https://blog.ethereum.org/2026/10/01/introducing-zkapi">the primary post at blog.ethereum.org</a>. The team has not read it yet. This page does not describe its contents or assert its exact title. Read the post itself and follow primary references only as needed.</li>
+    <li><code>README.md</code> has the current request flow, signature meanings, outside-party disclosure table, settings defaults, and known limitations. <code>docs/modules/app.md</code>, <code>docs/modules/front.md</code>, <code>docs/modules/webfetch.md</code>, <code>docs/modules/bridge.md</code>, and <code>docs/modules/core.md</code> explain the implementation details behind that summary.</li>
+    <li><code>docs/WORKLOG.md</code> records the team's 16 November hand tests and fixes. The hand-tested privacy-panel result was zero outbound calls on a local-only run; this is evidence about that run, not a general privacy guarantee.</li>
+    <li>The repository does not show a zk-API integration. Do not infer one from the project name, post title, or statement hint.</li>
+  </ul>
+
+  <h2 id="do">What to do</h2>
+  <ol>
+    <li><strong>Read the primary source first.</strong> Record its exact title, author or publisher, publication date, URL, access date, and relevant section names. Read the post itself, not search snippets or a secondary summary. Do not write a source-specific claim until you can point to the passage supporting it.</li>
+    <li><strong>Extract the unlinkability claim and assumptions.</strong> Make a short evidence table with one row per material claim: the claim in your own words, the exact conditions it relies on, the source passage or link, and any ambiguity. Use only brief quotations. If the post does not specify an assumption, mark it “not specified” instead of supplying it as a fact.</li>
+    <li><strong>Answer the three statement questions separately.</strong> For assumptions, state what must hold and what is outside the claim. For practical linkage, assess plausible signals such as public transaction fields, repeated amounts or counterparties, timing, funding relationships, account reuse, network metadata, and service logs; label these as questions to test or your analysis unless the post itself makes the claim. For additional protections, analyze prompt content, identity, and communication patterns in separate subsections.</li>
+    <li><strong>Map each privacy layer to this implementation.</strong> Use the table below as a factual baseline, and resolve the explicit search-query mismatch before making a privacy claim. “What this implies” is your analysis, not a repository guarantee.</li>
+  </ol>
+  <div class="table-wrap"><table><thead><tr><th>Recipient or observer</th><th>What current code sends or exposes</th><th>Why it matters to the analysis</th></tr></thead><tbody>
+    <tr><td>Local planner</td><td>Masked user text and a code-built attachment manifest; it does not receive address-book values, wallet addresses, or attachment bodies for planning.</td><td>Explain the privacy benefit and any information still inferable from wording, placeholder types/counts, or repeated requests.</td></tr>
+    <tr><td>Cloud planner, when configured</td><td>Masked request and manifest only, at or above <code>cloud_threshold</code> (default 10) or after eligible local planning failure; the default asks for approval before each run.</td><td>Separate this from cloud reading. Ask what service metadata and request timing may reveal, and verify any such claims against provider terms rather than assuming the code hides them.</td></tr>
+    <tr><td>Selected reader</td><td>Visible attachment or fetched page text after visibility filtering, secret masking, and injection screening. The reader normally uses the configured <code>llm</code>; a per-request Cloud reader option is available only when <code>cloud_llm</code> is configured and the user selects it.</td><td>Discuss prompt/content exposure separately from transaction unlinkability. The explicit Cloud-reader choice resets after the run and page reload.</td></tr>
+    <tr><td>Non-loopback configured <code>llm</code> used as reader</td><td>If <code>llm.base_url</code> is remote, the same endpoint can receive visible document/page text after visibility filtering, secret masking, and injection screening when it performs extraction. With <code>allow_remote_extractor: false</code>, the app emits a non-blocking <code>extractor_not_local</code> warning; setting it to <code>true</code> silences that warning. Neither value forces a remote endpoint to become local.</td><td>Do not imply the warning blocks disclosure. Report the actual endpoint and setting for the evaluated run; separate this path from the explicit Cloud-reader switch.</td></tr>
+    <tr><td>Search provider</td><td>The README says the provider receives a redacted query with no private contacts. Source inspection raises a mismatch to resolve: <code>dag/executor.py</code> resolves user-origin placeholders embedded in <code>websearch.source</code>; <code>tools/websearch.py</code> rejects a literal wallet address but otherwise passes the query to <code>ctx.search</code>; <code>app/session.py</code> records and forwards it; and <code>app/egress.py</code> only replaces configured secret strings. I found no general masking of names or other private values in that path. The default keyless DuckDuckGo HTML provider has only been checked against a saved sample, not a live service.</td><td>Do not state that names or all private values are hidden from a search provider until the lead resolves this source mismatch. A safe synthetic request can verify the sent query record, but it cannot prove what a live provider retained. A query can disclose intent even when planning text is masked.</td></tr>
+    <tr><td>Fetched website</td><td>The site receives a direct HTTP/HTTPS <code>GET</code> to the URL supplied in <code>websearch.source</code> or selected by the search path, without cookies or custom secrets. The fetcher does not generically mask private text in a URL path or query. Hidden and unresolved page text is filtered before it reaches the reader.</td><td>Consider what a site can observe from the URL, network address, and timing, and whether page choice links a request with a payment. Mark network-level inference as analysis.</td></tr>
+    <tr><td>RPC and chain observers</td><td>The configured loopback RPC receives read-only chain calls. The wallet's selected chain endpoint receives signed transaction broadcasts and receipt queries. A public transaction may expose its sender, recipient or contract, value, calldata, and timing.</td><td>Separate app-to-RPC disclosure from what becomes public on-chain. On a fork, document the upstream provider separately if one is used.</td></tr>
+    <tr><td>Logs and egress panel</td><td>Application logs use redaction and placeholder transcripts. The per-run “What left this computer” panel records destinations and sent-text summaries, including truncation information.</td><td>Explain its scope and limits. It is the product's own record, not independent proof that no other process or provider observed data.</td></tr>
+  </tbody></table></div>
+  <ol start="5">
+    <li><strong>Compare protections, costs, and residual risk.</strong> For every proposed protection, name the linkage or disclosure it reduces, the assumptions it adds, usability or latency cost, new service or trust dependency, and what remains observable. Keep improvements that fit the user-controlled local architecture separate from longer-term ideas.</li>
+    <li><strong>Ask for a technical review of source-dependent claims.</strong> Have the lead or a reviewer with relevant cryptography experience check that your interpretation follows the post. If the source does not settle a question, report that uncertainty.</li>
+  </ol>
+  <p class="small">Expected effort: about 3–5 hours: 1 hour to read and annotate the source, 1–2 hours to map its assumptions to the repository, 1–2 hours to write and fact-check the analysis. Work in that order; do not draft a protocol summary from the title.</p>
+
+  <h2 id="handback">What to hand back</h2>
+  <p>Create <code>docs/submission/privacy/zkapi_analysis.md</code> in the repository. If needed, create the <code>docs/submission/privacy/</code> directory. Markdown is suitable for this analysis. The final README link is assembled by the team lead.</p>
+  <p>Use this report skeleton; each heading must contain a concise answer or say that the source does not establish one:</p>
+  <pre>## Source and method
+Title, author/publisher, date, URL, access date, sections read, and any primary references followed.
+
+## The source's unlinkability claim
+Paraphrase the claim; list each condition beside its supporting passage. Keep quotes short.
+
+## 1. Under what assumptions does that unlinkability hold?
+State the assumptions explicitly and identify anything outside the source's scope.
+
+## 2. What could still connect requests in practice?
+Separate source claims from your own analysis; examine chain, identity, timing, funding, network, and service signals.
+
+## 3. What additional protections are needed?
+### Prompt content
+Threat, current exposure, possible protection, cost, residual risk.
+### Identity
+Threat, current exposure, possible protection, cost, residual risk.
+### Communication patterns
+Threat, current exposure, possible protection, cost, residual risk.
+
+## Fit with this access layer
+Map each statement above to the actual local/cloud, search/site, RPC/wallet, and logging flows.
+
+## Limitations and open questions
+List claims that could not be verified, assumptions, and questions for review.</pre>
+  <p>Example evidence-row format (fill only after reading the post): <code>Claim: [brief paraphrase] · condition: [explicit assumption or “not specified”] · evidence: [section and direct source link] · status: [source claim / inference]</code>.</p>
+
+  <h2 id="done">Done when</h2>
+  <ul><li>You have read the linked post directly and recorded its access date and primary-source details.</li><li>All three questions from the statement have explicit, separately reasoned answers.</li><li>Prompt content, identity, and communication-pattern privacy are analyzed independently.</li><li>Every claim about the post is traceable to a source passage; every repository claim is checked against current code/docs.</li><li>Current behavior, source claims, proposed protections, and your inferences are visibly distinguished.</li><li>No zk-API integration or unlinkability guarantee is attributed to the product without repository evidence.</li></ul>
+
+  <h2 id="rules">Rules and traps</h2>
+  <ul><li>Do not describe the post's contents from memory. No one on the team has read it yet; reading the primary source is the first step.</li><li>Do not equate unlinkable payments with anonymous prompts, hidden network metadata, hidden account identity, or concealed communication timing.</li><li>Do not imply that the current public transaction flow hides fields that are public by design. Explain the specific task's disclosures.</li><li>Keep conclusions conditional on the source's assumptions. If a claim is absent or unclear, say so.</li><li>The core flow must not require a team-operated service; no team-held key is allowed, and only the user's own wallet may hold or use the user's signing key.</li><li>Use only synthetic private information in examples. Never include a real key, seed phrase, API credential, or personal wallet data. Do not edit product source under <code>src/</code>; send product changes to the lead via <code>docs/submission/TODO_FOR_CODE.md</code>.</li></ul>
+
+  <h2 id="dependencies">Depends on / feeds into</h2>
+  <p>Use <a href="D1_disclosure_docs.html">D1</a> for the public-data and outside-party inventory, <a href="D2_components_and_checks.html">D2</a> for the code components and signing boundary, and <a href="D3_design_tradeoffs.html">D3</a> for accepted design choices. The findings can inform <a href="D6_presentation.html">D6</a>. The team lead's evidence session links the final report in the repository README.</p>
+
+  <h2 id="agent">Brief for your AI agent</h2>
+  <pre><code>Read this page and 00_CONTEXT.html first. Then open and read the primary source linked by the statement: https://blog.ethereum.org/2026/10/01/introducing-zkapi. Do not describe its contents until you have read it directly. Also read README.md, docs/modules/app.md, docs/modules/front.md, docs/modules/webfetch.md, docs/modules/bridge.md, docs/modules/core.md, and docs/WORKLOG.md. Write only docs/submission/privacy/zkapi_analysis.md. Answer the statement's exact questions about assumptions, practical linkage between requests, and protections for prompt content, identity, and communication patterns. Cite each source claim, compare it with today's disclosed data flows, and label inference separately. Do not claim an integration, include secrets, edit src/, or write to any other path.</code></pre>
+
+  <h2 id="questions">Questions for the team lead</h2>
+  <ul><li>Can a teammate with cryptography expertise review the interpretation of the post's assumptions before the report is submitted?</li><li>If the primary source leaves a technical assumption ambiguous, who should approve the report's wording?</li></ul>
+</main>
+</body>
+</html>

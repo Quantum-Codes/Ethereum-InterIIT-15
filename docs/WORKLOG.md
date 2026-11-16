@@ -736,3 +736,14 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - Note: a single-operand math node that passes a document amount on is also "calculated" and would
   therefore be rounded down rather than refused. Rounding down never increases the amount.
 - Verified: **803 passed**, page builds, nothing outside the allowed areas changed. Not tried by hand.
+
+## EVIDENCE SESSION, 16 Nov 2026 (evening): attack suite rebuilt, team hand-out pages
+
+- Attack suite rebuilt to 104 cases (commit fc76b15, then the zip rebuilt again after FIX24 at 7fe45ff):
+  every 16 Nov hand test has a case; new scored checks (`error_code`, `warns`, `card_shows`,
+  `card_never_shows`, each expected signature counted once); `--variant with_classifier` with a preflight;
+  180 s model timeout; `MODELS.md` with six laptop-sized models. Fixed-plan results: 27 pass, 8 fail,
+  5 known failures (TODO_FOR_CODE T6, T7). The 64 model cases have not run.
+- `docs/submission/handoffs/`: 16 hand-out pages for the four owner areas (attack testing, benchmarks,
+  reproduction, documentation) plus `00_CONTEXT.html` and `00_INDEX.html`, written by two gpt-6-luna agents,
+  A1/A2 updated by a Sonnet subagent, checked by this session (links and repository paths resolve).

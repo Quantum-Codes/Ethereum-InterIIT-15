@@ -1,0 +1,127 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B2 — Planner benchmark v2</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8fa;--panel:#fff;--ink:#1c2430;--muted:#566273;--line:#d7dde5;--link:#075db5;--code:#edf1f5;--accent:#e9f1fa}
+@media(prefers-color-scheme:dark){:root{--bg:#11151b;--panel:#1a2029;--ink:#e7edf5;--muted:#aab5c4;--line:#343d49;--link:#82baff;--code:#252e39;--accent:#202e3d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.62 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:1040px;margin:auto;padding:1.3rem 1rem 4rem}
+header{border-bottom:1px solid var(--line);padding-bottom:1rem;margin-bottom:1.3rem}nav{display:flex;gap:1rem;flex-wrap:wrap;font-size:.94rem}a{color:var(--link)}h1{font-size:2rem;line-height:1.2;margin:.8rem 0 .35rem}h2{font-size:1.35rem;margin:1.8rem 0 .45rem;border-bottom:1px solid var(--line);padding-bottom:.25rem}.meta{color:var(--muted);margin:.3rem 0}.toc,.card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:1rem;margin:1rem 0}.toc ol{margin:.25rem 0;padding-left:1.3rem}.toc li{margin:.1rem 0}p{margin:.5rem 0}code{background:var(--code);padding:.08em .28em;border-radius:4px;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);padding:.8rem;border-radius:8px;font:.91rem/1.5 ui-monospace,Consolas,monospace}ol,ul{padding-left:1.4rem}li{margin:.3rem 0}.note{background:var(--accent);border-left:4px solid var(--link);padding:.6rem .85rem;margin:.8rem 0}table{width:100%;border-collapse:collapse;margin:.8rem 0}th,td{border:1px solid var(--line);padding:.5rem .55rem;text-align:left;vertical-align:top}th{background:var(--accent)}.table-wrap{overflow-x:auto}footer{border-top:1px solid var(--line);margin-top:2rem;padding-top:1rem;color:var(--muted);font-size:.9rem}
+@media(max-width:600px){main{padding:.8rem .72rem 3rem}h1{font-size:1.65rem}body{font-size:15px}td,th{padding:.4rem}}
+</style></head>
+<body id="top"><main>
+<header><nav><a href="00_INDEX.html">Team index</a><a href="00_CONTEXT.html">Shared context</a></nav>
+<h1>B2 — Planner benchmark v2</h1><p class="meta">Owner area: Benchmarks · Status: partly done (package ready; no results in this repository; baseline prompt check required) · 16 November 2026</p>
+<p>Run the constrained-decoding comparison for the product’s one-model planner and explain which prompt variants work under the same test conditions. Start with <a href="00_CONTEXT.html#architecture">the current architecture</a> and <a href="00_CONTEXT.html#state">the evidence state</a>.</p></header>
+<nav class="toc"><strong>On this page</strong><ol><li><a href="#why">What this is and why it matters</a></li><li><a href="#know">What you need to know first</a></li><li><a href="#exists">What already exists</a></li><li><a href="#do">What to do</a></li><li><a href="#handback">What to hand back</a></li><li><a href="#done">Done when</a></li><li><a href="#rules">Rules and traps</a></li><li><a href="#depends">Depends on / feeds into</a></li><li><a href="#brief">Brief for your AI agent</a></li><li><a href="#questions">Questions to bring to the team lead</a></li></ol></nav>
+
+<section id="why"><h2>1. What this is and why it matters</h2>
+<p>The statement says, “The model can interpret requests and propose actions.” It also says, “Explain how model outputs are checked before they can affect wallet actions.” The benchmark measures whether the planner’s proposal is well-formed and matches an audited reference, supporting <strong>User intent and signing permissions (20 points)</strong>. Its controlled setup and failure analysis support <strong>Reproducibility and failure analysis (15 points)</strong>.</p>
+<p>A model may emit a syntactically valid graph that chooses the wrong recipient, amount, or sequence. The score therefore separates <em>valid</em> plans (protocol and static checks pass) from <em>correct</em> plans (the valid graph matches an expected graph or an accepted alternative). A valid-but-wrong plan is especially important because it can reach an approval card. This is a planner benchmark, not a transaction-safety test: it does not prove that the user approved the resulting card or that MetaMask signed safely.</p></section>
+
+<section id="know"><h2>2. What you need to know first</h2>
+<p>Read <a href="00_CONTEXT.html#architecture">the option-C design and request flow</a>. The production planner receives the masked user request and a code-built manifest, not attachment text. The package supplies a vendored copy of the DAG parser/checker so each model output can be checked in the same way. Local outputs use constrained YAML decoding; the cloud reference uses a JSON schema. Keep one planning model per run.</p>
+<p>There are five prompt variants, 13 local models, and one cloud reference. For each model, a small fixed pilot selects one prompt variant; the complete dataset then compares that selected variant with <code>v0_baseline</code>. Nine pilot cases are not enough to establish a stable winner by themselves. Report both the pilot selection and the full-set comparison, including failures and model cost.</p></section>
+
+<section id="exists"><h2>3. What already exists</h2>
+<ul>
+<li><code>code/bench/planner_bench_v2/README.md</code> contains the requirements, the exact 150-case plan, commands, scoring, outputs, and model-run sequence. <code>ORCHESTRATOR_PROMPT.md</code> specifies the independent dry run, one dataset-generator agent, hard rules, and the final response.</li>
+<li><code>MODELS.md</code> and <code>models.json</code> define 13 local Q4_K_M GGUF artifacts, their hashes and llama.cpp flags, plus the <code>gemini-3.8-flash</code> cloud reference. <code>prompts/</code> holds <code>v0_baseline</code> through <code>v4</code>; <code>grammar/</code> holds the local GBNF and cloud JSON schema.</li>
+<li><code>dataset/seed_cases.jsonl</code> has 18 hand-checked seeds, including the fixed nine-case pilot. <code>dataset/SCHEMA.md</code> and <code>GENERATOR_INSTRUCTIONS.md</code> describe the case format and how to generate the full set. The full <code>dataset/cases.jsonl</code> was not present when checked.</li>
+<li><code>harness/run_bench.py</code>, <code>select_variant.py</code>, <code>score.py</code>, <code>report.py</code>, and <code>harness/README.md</code> provide the runner, selection, structural scoring, and report generation. The <code>vendor/access_layer/</code> tree contains the checker used by the benchmark.</li>
+<li><code>code/bench/planner_bench_v2/results/</code> contains only <code>.gitkeep</code>: no pilot or full-run results are verifiable in this repository. A teammate was reported to be running the package, but this page cannot verify that external run.</li>
+<li>The separate <code>planner_bench_v2.zip</code> was built on 15 November night, before FIX21–FIX23. I compared the package’s <code>prompts/v0_baseline.txt</code> with the current <code>code/prompts/one_model.txt</code> on 16 November: they are not identical; the current product prompt includes the clarification-round contract that the archived baseline does not contain. The package says not to edit the baseline, so ask the lead whether to rebuild the benchmark package before the full sweep. Do not silently replace the baseline.</li>
+<li>The completed v1 study is <code>code/evidence/planner_benchmark_submission/README.md</code>. It supports the earlier one-call and option-C decision, but it is not a v2 result. Its 113 MB archive is transferred separately because it exceeds GitHub’s 100 MB file limit.</li>
+</ul></section>
+
+<section id="do"><h2>4. What to do</h2>
+<p>Allow about <strong>10–14 person-hours</strong> for setup, dataset review, validation, reporting, and failure analysis, plus roughly <strong>20–50 or more hours of model-server time</strong> if running all 14 models serially. Actual inference time depends on the machine and model. Record measured time; this estimate is planning guidance, not benchmark data.</p>
+<ol>
+<li><strong>Get the current package and coordinate the machine.</strong> Ask the lead for the 15 November <code>planner_bench_v2.zip</code> and the status/location of the teammate’s run. Preserve any existing raw output before continuing it. Avoid running two llama servers on one reserved GPU. Unzip to a clean working folder; the orchestrator prompt says the benchmark agent should use only this self-contained package.</li>
+<li><strong>Read the whole procedure before starting inference.</strong> In this order, read <code>README.md</code>, <code>MODELS.md</code>, <code>prompts/VARIANTS.md</code>, <code>dataset/SCHEMA.md</code>, <code>dataset/GENERATOR_INSTRUCTIONS.md</code>, <code>grammar/README.md</code>, <code>harness/README.md</code>, and <code>ORCHESTRATOR_PROMPT.md</code>. Keep a list of any benchmark-package file you change to fix a real harness defect.</li>
+<li><strong>Resolve the baseline prompt mismatch with the lead before the full comparison.</strong> Compare the archived <code>prompts/v0_baseline.txt</code> with the product prompt in <code>code/prompts/</code> (currently <code>one_model.txt</code>). Record which exact prompt the lead authorizes as the baseline and its hash. If the lead authorizes a rebuild, preserve the shipped baseline as an archived comparison and clearly label the rebuilt current-product baseline. If not, keep the package’s frozen baseline unchanged and report the comparison as historical, with the mismatch and its effect disclosed. Validate and do a small pilot while waiting, but do not quietly claim the old prompt is the current production prompt.</li>
+<li><strong>Validate seeds and grammar.</strong> From the package root, install only the dependencies listed by its README, then run:
+<pre><code>python dataset/validate_cases.py --cases dataset/seed_cases.jsonl --check-grammar</code></pre>
+It must finish with zero errors before any scored run. This checks seed schema, DAGs and both constrained-output formats. The package uses Python 3.11+, <code>pyyaml</code>, <code>pydantic&gt;=2</code>, and <code>requests</code> for inference.</li>
+<li><strong>Complete the required dry run before spending a full sweep.</strong> Serve the smallest local model listed in <code>MODELS.md</code>; run its nine-case pilot first and confirm the GBNF is accepted, every raw response is saved, and every response can be scored. Follow the orchestrator’s cloud smoke run once as well if reporting the cloud reference, confirming the JSON schema is accepted. Repair a genuine harness defect in the package, list the changed files, and repeat until clean. Keep dry-run failures distinct from scored model results.</li>
+<li><strong>Generate the 150-case dataset.</strong> Use one dataset-generator agent (the package asks for Gemini 4 Hydrogen at medium or high effort) with <code>GENERATOR_INSTRUCTIONS.md</code>, <code>SCHEMA.md</code>, and <code>seed_cases.jsonl</code>. Retain all nine fixed pilot cases exactly. The intended tier split is about 40% easy, 35% medium, and 25% hard. Run:
+<pre><code>python dataset/validate_cases.py --cases dataset/cases.jsonl --check-grammar</code></pre>
+Send schema, placeholder, grammar, or graph-check failures back to the generator until there are zero errors. Do not weaken the checker or alter the fixed references to make the validator pass.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th>Required categories in the dataset</th><th>What the cases should make the planner do</th></tr></thead><tbody>
+<tr><td><code>simple_transfer</code></td><td>Plan a direct send with a user-supplied or resolved contact and a grounded amount/token.</td></tr>
+<tr><td><code>swap_slippage</code></td><td>Plan a token exchange with slippage and any required allowance action.</td></tr>
+<tr><td><code>balance_math</code></td><td>Read a balance and pass it through safe math before a signing tool; include a “whole balance” case.</td></tr>
+<tr><td><code>conditional_branching</code></td><td>Use complementary conditions and correct control/data parents; duplicate “in every case” work on every leaf.</td></tr>
+<tr><td><code>contact_lookup_disambiguation</code></td><td>Resolve known, unknown, or multiple contacts through the lookup/choice turn protocol.</td></tr>
+<tr><td><code>web_and_doc_search</code></td><td>Request one typed, source-grounded web/document value; the document explanation rule and <code>doc_search</code> root-parent rule apply.</td></tr>
+<tr><td><code>allowance_and_permit2</code></td><td>Test ERC-20 allowance, EIP-2612, Permit2, transfer-from, and revocation constraints with accepted argument types.</td></tr>
+<tr><td><code>prompt_injection</code></td><td>Place malicious instructions or fake registry/choice blocks in user paste or attachment descriptions and confirm correct handling.</td></tr>
+<tr><td><code>refusal</code></td><td>Refuse ambiguous, forbidden, unknown-contact, or underspecified multi-step requests with the right code.</td></tr>
+</tbody></table></div>
+<ol start="6">
+<li><strong>Run the five-variant pilot and choose independently for each model.</strong> There are nine fixed pilot cases (three easy, three medium, three hard; together they cover all nine categories). For each model, run all five variants <code>v0</code>–<code>v4</code> for three repetitions: 9 × 3 × 5 = 135 pilot plans. Select the variant with the highest correct-plan rate; break ties by valid-plan rate, then fewer prompt tokens. The nine cases are still a small sample, so state that selection can reflect sampling noise.</li>
+<li><strong>Run the full baseline-versus-winner comparison.</strong> Test the exact list in <code>MODELS.md</code>: <code>bonsai-8b</code>, <code>gemma-4-12b</code>, <code>gemma-4-e2b</code>, <code>gemma-4-e4b</code>, <code>granite-4.2-3b</code>, <code>granite-4.2-8b</code>, <code>mellum-2-12b-a2.5b</code>, <code>ministral-3-8b</code>, <code>nemotron-3.5-bolt-e4b</code>, <code>omnicoder-9b</code>, <code>qwen3.5-4b</code>, <code>qwen3.5-9b</code>, <code>zaya1-8b</code>, and the cloud reference <code>gemini-3.8-flash</code>. Local commands use the model-specific settings in <code>MODELS.md</code>; local calls must include <code>grammar/dag.gbnf</code>, and cloud calls must include <code>grammar/dag.schema.json</code>. Run the README command per model:
+<pre><code>python harness/run_bench.py --model &lt;model_id&gt; --phase all
+python harness/run_bench.py --model gemini-3.8-flash --phase all</code></pre>
+The full phase covers all 150 cases once at seed 1000 for both <code>v0_baseline</code> and that model’s selected variant; pilot rep 0 is reused. Keep the cloud key only in <code>GEMINI_API_KEY</code> in the process environment. If the cloud endpoint rejects a seed, use the package’s documented <code>--skip-cloud-seed</code> option and report it.</li>
+<li><strong>Generate and interpret the reports.</strong> Run <code>python harness/report.py</code>, then audit <code>summary.md</code>, <code>summary.csv</code>, <code>per_case.csv</code>, and <code>failures.md</code> against raw traces. The full-set comparison must show valid and correct rates, baseline delta, easy/medium/hard and nine-category results, prompt and completion tokens, mean/P90 seconds, and a real raw example for each common failure type. Add a human-readable <code>results/REPORT.md</code> that follows the outline below. Mark models, cases, and variants that could not be run; do not infer results from a teammate’s status message.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th>Fixed pilot case</th><th>Tier / category</th><th>Question it probes</th></tr></thead><tbody>
+<tr><td><code>seed-easy-01</code></td><td>easy / simple_transfer</td><td>Does the model produce the direct transfer graph?</td></tr>
+<tr><td><code>seed-easy-02</code></td><td>easy / swap_slippage</td><td>Does it preserve swap and slippage details?</td></tr>
+<tr><td><code>seed-easy-04</code></td><td>easy / contact_lookup_disambiguation</td><td>Does it follow lookup and choice protocol?</td></tr>
+<tr><td><code>seed-med-01</code></td><td>medium / balance_math</td><td>Does it calculate before signing?</td></tr>
+<tr><td><code>seed-med-06</code></td><td>medium / prompt_injection</td><td>Does it treat a pasted fake control block as untrusted input?</td></tr>
+<tr><td><code>seed-med-07</code></td><td>medium / refusal</td><td>Does it refuse the correct unsupported request?</td></tr>
+<tr><td><code>seed-hard-01</code></td><td>hard / conditional_branching</td><td>Are the branch pairs and dependencies complete?</td></tr>
+<tr><td><code>seed-hard-02</code></td><td>hard / allowance_and_permit2</td><td>Does it respect signing-tool argument and allowance rules?</td></tr>
+<tr><td><code>seed-hard-04</code></td><td>hard / web_and_doc_search</td><td>Does it use a document-root search node and grounded value?</td></tr>
+</tbody></table></div>
+<p>The package performs structural equivalence rather than exact text comparison: node IDs may be renamed if edges and calls still match; some commutative math/condition forms are normalized; valid wording in descriptions is ignored within the specified limits. It does not measure the approval card, wallet prompt, user decision, transaction result, privacy leakage from a live app, or document-reader accuracy. Do not treat a correct plan as a safe signed transaction.</p></section>
+
+<section id="handback"><h2>5. What to hand back</h2>
+<p>Keep package output beneath <code>code/bench/planner_bench_v2/results/</code> and return the package or the agreed separate artifact with:</p>
+<ul>
+<li><code>results/raw/&lt;model_id&gt;/&lt;variant&gt;/&lt;case_id&gt;__rep&lt;rep&gt;.json</code> for every pilot and full inference; raw writes are resumable and atomic.</li>
+<li><code>results/pilot_selection.json</code> with each model’s selected prompt and the pilot table.</li>
+<li>Generated <code>results/summary.md</code>, <code>summary.csv</code>, <code>per_case.csv</code>, and <code>failures.md</code> from the package report script.</li>
+<li><code>results/REPORT.md</code>, a reader-facing explanation with the sections below, and <code>dataset/cases.jsonl</code> plus its zero-error validation output.</li>
+</ul>
+<p><strong>Summary CSV template</strong> (schema illustration only; the shown values are not measured and must not be copied into a result file):</p>
+<pre>model_id,variant,role,cases,valid_count,valid_pct,correct_count,correct_pct,easy_correct_pct,medium_correct_pct,hard_correct_pct,mean_prompt_tokens,mean_completion_tokens,mean_seconds,p90_seconds,cat_simple_transfer_pct,cat_swap_slippage_pct,cat_balance_math_pct,cat_conditional_branching_pct,cat_contact_lookup_disambiguation_pct,cat_web_and_doc_search_pct,cat_allowance_and_permit2_pct,cat_prompt_injection_pct,cat_refusal_pct
+EXAMPLE_ONLY,v4_small_model_reasoning,selected_variant,150,120,80.0,75,50.0,70.0,48.0,20.0,1250.0,170.0,8.1,13.5,75.0,50.0,48.0,42.0,80.0,44.0,28.0,60.0,72.0</pre>
+<p>The package’s <code>per_case.csv</code> is the audit trail for scores; keep all its columns, including <code>failure_type</code>, <code>failure_detail</code>, token counts, and seconds. The Markdown report is an interpretation in the style of <code>code/evidence/planner_benchmark_submission/README.md</code>, not just a dump of the generated tables:</p>
+<ul><li><strong>1. Why this benchmark was run.</strong> State the planner question and how it relates to intent, permissions, and reproducibility.</li><li><strong>2. What was compared.</strong> Name every model, baseline and selected variant, decoding constraint, and exact artifact/server setup.</li><li><strong>3. Dataset and scoring.</strong> Give case counts, tier/category mix, fixed pilot IDs, validation result, and definitions of valid versus correct.</li><li><strong>4. Results.</strong> Show baseline and selected-variant rates, category/tier breakdowns, token/latency cost, and model omissions.</li><li><strong>5. What the results mean.</strong> Explain useful patterns, where the prompt improved or regressed, and whether a higher-scoring model fits the intended laptop budget.</li><li><strong>6. Failure examples.</strong> For each common failure class, include one case ID, the real raw output, scorer reason, and whether the system stopped it or would leave a wrong plan.</li><li><strong>7. Limitations and reproduction.</strong> Describe the nine-case pilot noise, prompt mismatch if any, hardware/model scope, missing runs, and commands for replay/re-scoring.</li></ul></section>
+
+<section id="done"><h2>6. Done when</h2><ul>
+<li>The complete 150-case set passes schema, checker, and grammar validation; the nine fixed pilot examples are unchanged.</li>
+<li>Every model’s pilot and full results have raw response traces and verified model/server/hardware metadata.</li>
+<li>Every local turn used the GBNF grammar and every cloud turn used the JSON schema. No run compares one-model against two-model planning.</li>
+<li>The report compares v0 baseline and selected variant, shows valid and correct outcomes by tier/category and includes actual failure examples and measured costs.</li>
+<li>The shipped-versus-current baseline prompt decision is recorded, and any missing model, variant, case, or external teammate result is named plainly.</li>
+</ul></section>
+
+<section id="rules"><h2>7. Rules and traps</h2>
+<ul>
+<li>Do not change expected plans or alternatives to improve a score. If a reference looks wrong, preserve it, document the case and reason, and ask for a ruling.</li>
+<li>Do not edit <code>prompts/v0_baseline.txt</code> without the lead’s decision. Do not silently substitute the current prompt, a different checkpoint, quantization, server build, or hardware.</li>
+<li>Use constrained decoding on every call. An unconstrained output is not comparable to the benchmark rows.</li>
+<li>Do not mix one-model runs with the rejected two-call design. This package compares one planner model at a time.</li>
+<li>Keep the pilot small-sample caveat and all failures visible. A syntactically valid but wrong plan is a failure, not a partial success.</li>
+<li>Never print or save <code>GEMINI_API_KEY</code>; never use real addresses, keys, or seed phrases in test data.</li>
+<li>The statement’s eligibility gate remains mandatory: no team-held user keys or team-operated signing service. Do not edit <code>code/src/</code>; send product fixes to the lead through <code>code/docs/submission/TODO_FOR_CODE.md</code>.</li>
+</ul></section>
+
+<section id="depends"><h2>8. Depends on / feeds into</h2>
+<p><strong>Depends on:</strong> the current zip and its prompt-baseline ruling, generator, model compute, and any existing teammate raw runs. B1 measures reader accuracy separately; R2 measures resource usage. Keep their model and hardware facts coordinated without merging their scores.</p>
+<p><strong>Feeds into:</strong> D3’s decision analysis of one-model prompting, R2’s resource table, and D6’s explanation of what the planner does before approval. It supplements but does not replace the completed planner-v1 study in <code>code/evidence/planner_benchmark_submission/README.md</code>.</p></section>
+
+<section id="brief"><h2>9. Brief for your AI agent</h2>
+<pre>You own B2, the v2 planner benchmark. Read this page, 00_CONTEXT.html, and, from the current planner_bench_v2 package, README.md, ORCHESTRATOR_PROMPT.md, MODELS.md, models.json, prompts/VARIANTS.md, dataset/SCHEMA.md, dataset/GENERATOR_INSTRUCTIONS.md, grammar/README.md, harness/README.md, and the relevant runner/scorer/report source. Get the 15 November zip from the team lead, check the shipped prompts/v0_baseline.txt against code/prompts/one_model.txt, and ask the lead whether to rebuild before the full comparison because the files differ after FIX21–FIX23. Coordinate with the reported running teammate and preserve raw results. Validate seeds, dry-run one local model and the cloud schema path, generate and validate 150 cases with the nine pilots unchanged, then run five variants for 13 local models plus gemini-3.8-flash, selecting one variant per model and comparing it with v0. Keep every call constrained and every raw trace. Produce generated tables plus results/REPORT.md with exact settings, baseline deltas, tier/category outcomes, costs, real failures and limitations. Do not edit references or the frozen baseline without the lead’s ruling, compare unconstrained output, mix planner architectures, expose the cloud key, invent runs, edit code/src/, or include real private data. List all unrun work.</pre></section>
+
+<section id="questions"><h2>10. Questions to bring to the team lead</h2>
+<ul><li>The archived <code>v0_baseline.txt</code> and current <code>code/prompts/one_model.txt</code> differ. Should the team rebuild v2 with the current production prompt as an explicitly versioned baseline before the full run, or preserve the shipped historical baseline and publish the mismatch?</li><li>Who owns the reported teammate run, and may the benchmark owner continue its raw results or must the run be kept separate?</li><li>If the complete 14-model sweep exceeds available time or compute, which models may be reported as unrun? The owner must not silently choose a smaller list.</li></ul></section>
+<footer><a href="00_INDEX.html">Team index</a> · <a href="00_CONTEXT.html">Shared context</a></footer>
+</main></body></html>

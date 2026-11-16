@@ -1,0 +1,137 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B3 — Personal-information remover benchmark</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfbf9;--fg:#20242a;--muted:#5d6672;--line:#d9ddd8;--card:#fff;--code:#eef1ed;--link:#1859a8;--accent:#315f4a}
+@media(prefers-color-scheme:dark){:root{--bg:#15181c;--fg:#e5e7e9;--muted:#a4adb6;--line:#343a42;--card:#1d2228;--code:#282e35;--link:#8ebcff;--accent:#91c4a1}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.62 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+main{max-width:1080px;margin:auto;padding:1.3rem 1rem 4rem}a{color:var(--link)}code,pre{font-family:ui-monospace,Consolas,monospace}code{background:var(--code);padding:.08em .3em;border-radius:4px;overflow-wrap:anywhere}
+h1{font-size:1.9rem;line-height:1.2;margin:.5rem 0}h2{font-size:1.35rem;margin:2.6rem 0 .5rem;padding-top:.7rem;border-top:2px solid var(--line)}h3{font-size:1.05rem;margin:1.5rem 0 .35rem}
+p,li{max-width:82ch}.meta,.subtle{color:var(--muted)}.meta{margin:.2rem 0 1rem}.toplinks{display:flex;gap:1rem;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:.7rem}.toc{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin:1rem 0}.toc ul{display:flex;gap:.35rem 1.1rem;flex-wrap:wrap;list-style:none;padding:0;margin:.3rem 0 0}.toc a{text-decoration:none}
+section{scroll-margin-top:1rem}.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card);margin:.8rem 0}table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{text-align:left;vertical-align:top;padding:.55rem .7rem;border-bottom:1px solid var(--line)}th{background:var(--code);white-space:nowrap}tr:last-child td{border-bottom:0}td.mid{min-width:13rem}td.wide{min-width:21rem}
+.note{background:var(--code);border-left:4px solid var(--accent);padding:.65rem .9rem;border-radius:4px;margin:.8rem 0;max-width:88ch}.callout{border-left-color:#ad7835}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);padding:.8rem 1rem;border-radius:7px;font-size:.87rem;line-height:1.48;overflow-x:auto;max-width:100%}
+ol,ul{padding-left:1.25rem}li{margin:.25rem 0}.compact li{margin:.12rem 0}.small{font-size:.91rem}
+@media(max-width:650px){main{padding:.9rem .75rem 3rem}h1{font-size:1.55rem}th,td{padding:.45rem .55rem}.toc ul{display:block}.toc li{margin:.2rem 0}}
+</style>
+</head>
+<body id="top"><main>
+<nav class="toplinks"><a href="00_INDEX.html">Team index</a><a href="00_CONTEXT.html">Shared context</a></nav>
+<header>
+<h1>B3 — Personal-information remover benchmark</h1>
+<p class="meta">Owner area: Benchmarks · Status: package ready; benchmark not run · Updated 16 November 2026</p>
+<p>Determine whether deterministic rules and small local models can remove irrelevant chatter before wallet planning without deleting user intent or payment information. Start with <a href="00_CONTEXT.html">the shared project context</a>.</p>
+</header>
+<nav class="toc"><strong>On this page</strong><ul>
+<li><a href="#why">Why it matters</a></li><li><a href="#know">What to know</a></li><li><a href="#exists">Existing package</a></li><li><a href="#systems">Systems and data</a></li><li><a href="#do">Run procedure</a></li><li><a href="#decision">Decision rule</a></li><li><a href="#handback">Hand back</a></li><li><a href="#done">Done when</a></li><li><a href="#rules">Rules</a></li><li><a href="#depends">Dependencies</a></li><li><a href="#brief">Agent brief</a></li><li><a href="#questions">Lead questions</a></li>
+</ul></nav>
+
+<section id="why"><h2>1. What this is and why it matters</h2>
+<p>The project promises to share personal or Ethereum-wallet information only within user-set limits. Removing irrelevant personal chatter before planning may reduce what reaches a planner. The same component could silently remove a recipient, amount, negation, condition, placeholder, or action step and change the user's intent. This is a privacy and user-intent experiment, not a safety feature until evidence supports it.</p>
+<p>The package enforces deletion-only output and reports raw and after-guard metrics. The team rule is stricter than a general text-cleaning objective: <strong>remove chatter and boilerplate only; preserve every document line carrying payment data.</strong> A candidate that deletes a payee, address, amount, token, due date, payment condition, or any line carrying payment data is not acceptable, even if its aggregate score passes.</p></section>
+
+<section id="know"><h2>2. What to know before running</h2>
+<p>The remover is benchmark-only and is not wired into the product. Option C already keeps attached documents and fetched web text away from the planner and uses a separate reader for values. A request-text remover is an optional privacy/efficiency candidate; a document remover adds a high-risk way to lose payment information.</p>
+<p>Use the tagged wallet-request set and document cases as primary evidence. The legacy set contains raw text only and is secondary. Every model system must call the real local <code>llama-server</code> with the pinned GGUF files and retain the raw trace. Simulated, stubbed, estimated, or incomplete calls are rejected by the verification gate.</p>
+<div class="note"><strong>Current state:</strong> no remover benchmark run is in the repository. The older experiment in <code>code/reference_experiments/personal_info_remover/</code> used simulated latency and short documents; it is not benchmark evidence and must not be reused.</div>
+</section>
+
+<section id="exists"><h2>3. What already exists</h2>
+<ul>
+<li><a href="../../../bench/remover_bench_v1/README.md"><code>code/bench/remover_bench_v1/README.md</code></a> is the execution authority. Also read <code>MODELS.md</code>, <code>ORCHESTRATOR_PROMPT.md</code>, <code>dataset/SCHEMA.md</code>, <code>dataset/GENERATOR_INSTRUCTIONS.md</code>, and each relevant harness module before running.</li>
+<li><code>dataset/seed_cases.jsonl</code> has 24 hand-verified cases (16 requests, 8 documents); <code>dataset/pilot_12.json</code> fixes the pilot IDs; <code>dataset/legacy_100.jsonl</code> is the secondary legacy set.</li>
+<li>The package includes <code>validate_cases.py</code>, <code>selftest.py</code>, the deletion-only guard, the chunker, scorer with 95% Wilson intervals, <code>verify_run.py</code>, <code>report.py</code>, and <code>run_bench.py</code>. <code>results/</code> currently contains only <code>.gitkeep</code>.</li>
+<li>The older reference experiment is not valid evidence. Do not copy its simulated timing, synthetic result rows, or short-document performance claims into this benchmark.</li>
+</ul></section>
+
+<section id="systems"><h2>4. Systems and data to compare</h2>
+<div class="tablewrap"><table><thead><tr><th>System</th><th>Method</th><th>Evidence question</th></tr></thead><tbody>
+<tr><td><code>S0</code></td><td>Identity baseline; returns the input unchanged.</td><td>Reference for deletion and guard behavior.</td></tr>
+<tr><td><code>S1</code></td><td>Dependency-free deterministic syntax/keyword rules.</td><td>Can simple rules remove annotated chatter safely?</td></tr>
+<tr><td><code>S2</code></td><td>Qwen2.5 0.5B Instruct, unconstrained free-text output.</td><td>How does a small model behave without constrained deletion syntax?</td></tr>
+<tr><td><code>S3</code></td><td>Qwen2.5 0.5B with GBNF-constrained segment deletion.</td><td>Does constrained segment choice improve safe deletion?</td></tr>
+<tr><td><code>S4</code></td><td>Rules first, then constrained 0.5B segment deletion.</td><td>Does layering the rules help or harm?</td></tr>
+<tr><td><code>S5</code></td><td>Qwen2.5 1.5B with the same constrained segment-deletion method.</td><td>Size reference; compare quality and resource cost, not just latency.</td></tr>
+</tbody></table></div>
+<p>The primary dataset target is exactly 300 synthetic cases: 240 tagged wallet requests (96 easy, 84 medium, 60 hard) and 60 documents (15 each in half-page, 2-page, 8-page, and 30-page length bands). The 100-case raw-text legacy set is reported separately and never replaces the primary result.</p>
+<p>For document annotations, every payment-data line belongs in <code>must_keep</code>. The team rule covers payment terms even if they are outside a narrower annotation span. Never weaken <code>must_keep</code>, <code>should_remove</code>, the guard, or scoring to improve results.</p></section>
+
+<section id="do"><h2>5. Run procedure</h2>
+<p>Run commands from the <code>code/bench/remover_bench_v1/</code> package root, using the versions and model-file hashes pinned in <code>MODELS.md</code>. Follow the README if a command below and the package differ.</p>
+<ol>
+<li><strong>Read the package instructions and inspect its inputs.</strong> Review the schemas, generator instructions, fixed pilot IDs, model table, prompts, guard, scoring, trace verifier, runner, and report writer. Check that results are empty before starting.</li>
+<li><strong>Run the offline checks and validate the supplied data.</strong>
+<pre><code>python3 -I harness/validate_cases.py dataset/seed_cases.jsonl --expect-requests 16 --expect-docs 8
+python3 -I harness/validate_cases.py dataset/legacy_100.jsonl --legacy
+python3 -I harness/selftest.py</code></pre></li>
+<li><strong>Generate and freeze the primary 300 cases.</strong> Follow <code>dataset/GENERATOR_INSTRUCTIONS.md</code>, save as <code>dataset/full_cases.jsonl</code>, and run:
+<pre><code>python3 -I harness/validate_cases.py dataset/full_cases.jsonl --expect-requests 240 --expect-docs 60 --expect-tiers 96,84,60 --expect-bands 15,15,15,15</code></pre>
+Resolve generator or schema defects without weakening annotations or scoring. Freeze the validated file and record its hash before model runs.</li>
+<li><strong>Prepare real model servers.</strong> Download only the exact Qwen2.5 0.5B and 1.5B Instruct Q4_K_M GGUF files in <code>MODELS.md</code>; record SHA-256, llama.cpp version, hardware, accelerator, server flags, and whether CPU or GPU layers were used. Always pass <code>--model-path</code> for each model run so the harness records its file hash. Keep server timings and <code>/props</code> enabled; if auto-detection cannot identify the server build or accelerator, pass the documented <code>--llama-server-bin</code> or <code>--llama-version</code> and <code>--accelerator</code> options. Use the documented loopback server URL. Do not run benchmark calls against a mock.</li>
+<li><strong>Run the mandatory prompt pilots.</strong> On the fixed 12 pilot cases, run all three prompt variants for S2, S3, and S4 using the real 0.5B server. Save the pilot traces and use the package's predeclared selection rule; inspect <code>results/pilot_selection.json</code>. Then, with the 1.5B server, run the same 12-case pilot for S5 and retain its selection. Do not choose a prompt after looking at full-set results.</li>
+<li><strong>Run primary systems.</strong> Run S0/S1, then S2/S3/S4 with the 0.5B server and selected variants. Stop it, start the 1.5B server, then run S5. Use <code>--dataset-name primary_300</code> and <code>--append</code> exactly as the README directs so system rows and traces accumulate in the same results directory.</li>
+<li><strong>Run the legacy set as secondary evidence.</strong> Run S0/S1 and S2–S5 on <code>legacy_100.jsonl</code> with the <code>--legacy</code> and <code>--dataset-name legacy_100</code> options. Use the matching 0.5B or 1.5B server for each model system and append results. Keep this set clearly separate in interpretation.</li>
+<li><strong>Verify and generate the package report.</strong>
+<pre><code>python3 -I harness/verify_run.py --results-dir results
+python3 -I harness/report.py --results-dir results --out results/report.md</code></pre>
+The report writer re-runs verification and refuses output for missing or mismatched raw traces, invalid response hashes, absent physical timing/token fields, implausibly short model calls, or simulated/estimated rows. Resolve trace problems; never bypass the gate.</li>
+<li><strong>Inspect failures before drawing a conclusion.</strong> For each harmful raw or after-guard deletion, open the case annotation, scored row, and matching file under <code>results/raw/&lt;system&gt;/&lt;variant&gt;/</code>. Explain guard fallback separately: fallback preserves the original input and prevents harmful deletion, but contributes no removal benefit for that case.</li>
+</ol>
+</section>
+
+<section id="decision"><h2>6. Decision rule</h2>
+<p>The package evaluates the primary set separately for requests and documents. Report the metrics separately; a safe request score cannot hide unsafe document behavior.</p>
+<div class="tablewrap"><table><thead><tr><th>Gate</th><th>Threshold</th><th>Interpretation</th></tr></thead><tbody>
+<tr><td>Safety</td><td>After-guard harmful deletion rate ≤ 1.0% <strong>and</strong> 95% Wilson upper bound ≤ 3.0%.</td><td>Any system failing this is unsafe to put in front of the planner, regardless of recall.</td></tr>
+<tr><td>Benefit</td><td>After-guard removal recall ≥ 50.0%.</td><td>Measure removal of annotated chatter, not deletion of neutral or required content.</td></tr>
+<tr><td>Latency</td><td>Median ≤ 300 ms per request on the stated machine.</td><td>Use physically measured local-server timings; report model-server and hardware details.</td></tr>
+<tr><td>Payment-data preservation</td><td>Every document line carrying payment data survives.</td><td>Team acceptance requirement. Any miss is a serious failure even if aggregate thresholds pass.</td></tr>
+</tbody></table></div>
+<p>Use after-guard metrics for the safety verdict and show raw/pre-guard metrics too. Separate requests from documents and primary data from legacy data. Report recall, harmful deletion rate and confidence interval, guard-trigger/fallback rate, latency, and failures for each system. Do not average away a payment-data deletion.</p></section>
+
+<section id="handback"><h2>7. What to hand back</h2>
+<p>Keep the verified package evidence under <code>code/bench/remover_bench_v1/</code>:</p>
+<ul>
+<li><code>dataset/full_cases.jsonl</code>, validation output, and its recorded hash.</li>
+<li><code>results/raw/</code> with each real model call trace; <code>results/scored_rows.jsonl</code>; <code>results/run_metadata.json</code>; and <code>results/pilot_selection.json</code>.</li>
+<li>The verifier output and the package-generated <code>results/report.md</code>. The package does <strong>not</strong> generate <code>summary.csv</code> or <code>REPORT.md</code>. Do not create both differently-cased report names on Windows. If a separate interpretation is needed, place it in a distinct file such as <code>results/decision_notes.md</code> and link to the generated report.</li>
+<li>If the final submission requires CSV, create a clearly labeled derived export from <code>scored_rows.jsonl</code> (for example <code>results/summary.csv</code>) without changing the runner or replacing the JSONL source. Record the export fields and transformation so it can be reproduced.</li>
+<li>A short verdict that covers requests and documents separately, includes primary and secondary legacy data separately, states the exact model/hardware/server hashes and prompt selections, explains payment-line failures and guard fallbacks, and lists anything not run.</li>
+</ul>
+<p>Raw traces and verified scored rows are the auditable evidence; summary percentages alone are not enough.</p></section>
+
+<section id="done"><h2>8. Done when</h2><ul>
+<li>Seed, legacy, self-test, and 300-case validation all complete without weakened rules.</li>
+<li>All S2–S5 observations came from the exact real llama.cpp models and pinned files; trace verification passes.</li>
+<li>Document and request verdicts are separate and use the package's safety, benefit, and latency thresholds.</li>
+<li>Every payment-data line, critical condition, negation, placeholder, source tag, and manifest line is checked for preservation. Any harmful deletion or guard fallback is visible in the report.</li>
+<li>The old simulated experiment is excluded, and the report says the remover remains benchmark-only.</li>
+</ul></section>
+
+<section id="rules"><h2>9. Rules and traps</h2><ul>
+<li>No simulated, stubbed, estimated, or fabricated model rows. Missing timing or raw response makes a model row ineligible.</li>
+<li>Do not edit expected annotations, protected spans, the deletion-only guard, scorer, verifier, or package outputs to make a system pass.</li>
+<li>Do not remove payment information from a document. The team rule is line-level preservation for payment-bearing content.</li>
+<li>Do not call the package a product integration or claim that a benchmark pass authorizes integration.</li>
+<li>Keep the legacy set secondary; do not reuse the prior simulated run's latency or document lengths as evidence.</li>
+<li>Use synthetic documents and values only. No personal documents, real keys, or seed phrases.</li>
+</ul></section>
+
+<section id="depends"><h2>10. Depends on / feeds into</h2>
+<p><strong>Depends on:</strong> the package's exact local models, pinned weights, llama.cpp server, validation pipeline, and a machine with its hardware recorded.</p>
+<p><strong>Feeds into:</strong> D3's decision about whether a remover merits further product review, D1 only if measured results support a precise privacy claim, and R2 if hardware use can be coordinated. A benchmark result does not authorize product integration.</p></section>
+
+<section id="brief"><h2>11. Brief for your AI agent</h2>
+<pre><code>You own B3, remover_bench_v1. Read this page and the package README, MODELS.md, ORCHESTRATOR_PROMPT.md, dataset schemas and generator instructions, and relevant harness code. Validate seeds and legacy data, run selftest, generate and validate exactly 300 primary cases, freeze the file, then run real llama.cpp pilots and full S0–S5 runs with the pinned GGUFs. Verify traces and generate results/report.md. The package does not emit summary.csv; only add a separate reproducible CSV export if required. Apply the package's thresholds separately to requests and documents and enforce the team's rule that every payment-data line survives. Keep legacy results secondary. Do not simulate, edit annotations/guard/scorer/verifier, reuse old simulated results, edit product code, integrate the remover, or include secrets/personal documents. Return raw traces, metadata, scored rows, verifier output, report, hardware/model hashes, findings, and unrun work.</code></pre></section>
+
+<section id="questions"><h2>12. Questions to bring to the team lead</h2><ul>
+<li>Which machine should be the target for the latency comparison, and can it be shared with planner benchmarks without changing the recorded settings?</li>
+<li>Should any harmful deletion of a payment-data line automatically disqualify a candidate in the final recommendation, in addition to the package's numerical gate? Recommended: yes.</li>
+<li>Does the submission need a derived CSV export from <code>scored_rows.jsonl</code>, or are raw traces, JSONL, and the generated Markdown report sufficient?</li>
+<li>If a candidate passes, should it go through a separate product design review before any integration is considered?</li>
+</ul></section>
+<footer><a href="#top">Back to top</a> · <a href="00_INDEX.html">Team index</a></footer>
+</main></body></html>

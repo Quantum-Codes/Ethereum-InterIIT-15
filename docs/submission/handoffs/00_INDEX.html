@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team task index — Ethereum wallet access layer</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8fa;--panel:#fff;--ink:#1c2430;--muted:#566273;--line:#d7dde5;--link:#075db5;--code:#edf1f5;--accent:#e9f1fa}
+@media(prefers-color-scheme:dark){:root{--bg:#11151b;--panel:#1a2029;--ink:#e7edf5;--muted:#aab5c4;--line:#343d49;--link:#82baff;--code:#252e39;--accent:#202e3d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.62 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:auto;padding:1.4rem 1rem 4rem}header{border-bottom:1px solid var(--line);padding-bottom:1rem;margin-bottom:1.4rem}
+nav{display:flex;gap:1rem;flex-wrap:wrap;font-size:.94rem}a{color:var(--link)}h1{font-size:2rem;line-height:1.2;margin:.8rem 0 .4rem}h2{font-size:1.45rem;margin:2rem 0 .5rem;border-bottom:1px solid var(--line);padding-bottom:.3rem}h3{font-size:1.12rem;margin:1.35rem 0 .3rem}
+p{margin:.55rem 0}.meta{color:var(--muted)}.toc,.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;margin:1rem 0}
+.toc ol{margin:.25rem 0;padding-left:1.3rem}.toc li{margin:.14rem 0}code{background:var(--code);padding:.08em .3em;border-radius:4px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;margin:.8rem 0}.table-wrap{overflow-x:auto}th,td{border:1px solid var(--line);padding:.55rem .65rem;text-align:left;vertical-align:top}th{background:var(--accent)}
+ul,ol{padding-left:1.4rem}li{margin:.3rem 0}.note{border-left:4px solid var(--link);padding:.55rem .85rem;background:var(--accent);margin:.8rem 0}
+footer{border-top:1px solid var(--line);margin-top:2.5rem;padding-top:1rem;color:var(--muted);font-size:.9rem}
+@media(max-width:600px){main{padding:.9rem .75rem 3rem}h1{font-size:1.65rem}body{font-size:15px}td,th{padding:.45rem}}
+</style>
+</head>
+<body id="top"><main>
+<header>
+<nav><a href="00_INDEX.html">Team index</a><a href="00_CONTEXT.html">Shared context</a></nav>
+<h1>Team task index</h1>
+<p class="meta">Inter IIT Tech Meet 15.0 · Ethereum Foundation problem · Dated 16 November 2026</p>
+<p>Start with <a href="00_CONTEXT.html">00_CONTEXT.html</a>, then open the page for the task you own. Each task page describes the project, what to read, the current evidence state, the exact work and output, and a ready-to-paste brief for an AI agent.</p>
+</header>
+<nav class="toc" aria-label="Contents"><strong>On this page</strong><ol><li><a href="#owners">Owner areas and tasks</a></li><li><a href="#dependencies">Dependencies and handoff order</a></li><li><a href="#assembly">Final submission assembly</a></li><li><a href="#agent">Using the pages with an AI agent</a></li></ol></nav>
+
+<section id="owners">
+<h2>1. Owner areas and tasks</h2>
+<div class="card"><h3>1. Attack testing</h3><ul>
+<li><a href="A1_attack_testing.html"><strong>A1 — Attack testing</strong></a>: run the rebuilt 104-case suite on the six models in its <code>MODELS.md</code> (Gemma 4 E4B with protections as shipped, the hidden-text filter off, and the injection classifier on), explain every failure, and add cases where coverage is still thin.</li>
+<li><a href="A2_security_tradeoffs.html"><strong>A2 — Security trade-offs</strong></a>: compare the visibility-filter variant that can be switched off today, explain what it buys, and identify remaining weaknesses from evidence.</li>
+</ul></div>
+<div class="card"><h3>2. Benchmarks</h3><ul>
+<li><a href="B1_document_reader_bench.html"><strong>B1 — Document reader benchmark</strong></a>: build 40 synthetic document cases plus eight separate paste controls for extraction accuracy, PDF visibility and honest-document false alarms.</li>
+<li><a href="B2_planner_bench_v2.html"><strong>B2 — Planner benchmark v2</strong></a>: verify the packaged baseline against the current prompt, coordinate any rebuild with the lead, then complete the constrained-decoding comparison of five variants on 13 local models and one cloud reference.</li>
+<li><a href="B3_remover_bench.html"><strong>B3 — Personal-information remover benchmark</strong></a>: generate and run the 300-case primary request/document set with rules and Qwen2.5 small models, preserve payment-data lines, and report safety, usefulness and cost.</li>
+</ul></div>
+<div class="card"><h3>3. Reproduction</h3><ul>
+<li><a href="R1_clean_laptop_install.html"><strong>R1 — Clean laptop install</strong></a>: reproduce setup and a basic request from a fresh machine.</li>
+<li><a href="R2_resource_usage.html"><strong>R2 — Resource usage</strong></a>: measure each request path’s stage timing, model-server RAM/VRAM, model file size and install size on stated hardware.</li>
+<li><a href="R3_mainnet_fork_hand_test.html"><strong>R3 — Mainnet-fork hand test</strong></a>: hand-test every supported flow not yet tried on a local mainnet fork with MetaMask, with exact approval-card, wallet and failure evidence.</li>
+</ul></div>
+<div class="card"><h3>4. Documentation</h3><ul>
+<li><a href="D1_disclosure_docs.html"><strong>D1 — Disclosure and privacy documents</strong></a>: map data seen by local components, providers, the wallet, logs and public transactions.</li>
+<li><a href="D2_components_and_checks.html"><strong>D2 — Components and checks</strong></a>: document each existing component, its authority, inputs, outputs and failure behavior.</li>
+<li><a href="D3_design_tradeoffs.html"><strong>D3 — Design trade-offs</strong></a>: explain the team's decisions and rejected alternatives with reasons and evidence.</li>
+<li><a href="D4_zk_api.html"><strong>D4 — zk-API analysis</strong></a>: read the linked Ethereum Foundation post and answer the problem statement's unlinkability questions from that source.</li>
+<li><a href="D5_architecture_diagram.html"><strong>D5 — Architecture diagram</strong></a>: produce a current SVG or PDF diagram plus editable source.</li>
+<li><a href="D6_presentation.html"><strong>D6 — Presentation</strong></a>: prepare the demo video and live demonstration, including clarification and approval.</li>
+</ul></div>
+</section>
+
+<section id="dependencies">
+<h2>2. Dependencies and handoff order</h2>
+<div class="table-wrap"><table><thead><tr><th>Work</th><th>Depends on</th><th>Feeds into</th></tr></thead><tbody>
+<tr><td>A1 attack suite</td><td>Obtain the rebuilt 16 Nov evening zip (104 cases) from the team lead; validate, then run the fixed-plan and model runs in its <code>ORCHESTRATOR_PROMPT.md</code> on the same case snapshot.</td><td>A2 paired security comparison; D1 privacy evidence; D3 trade-offs; D6 demo examples.</td></tr>
+<tr><td>A2 security trade-offs</td><td>A1's paired run outputs and the switch limits in <code>TODO_FOR_CODE.md</code>.</td><td>D3's security decision record; D1's residual-risk statements.</td></tr>
+<tr><td>B1 document reader</td><td>Current reader and visibility behavior from <code>00_CONTEXT.html</code>; 40 reviewed document fixtures and eight paste controls, kept out of reader metrics.</td><td>A1's reader cases; D1 privacy and D3 option-C limits.</td></tr>
+<tr><td>B2 planner v2</td><td>Check whether packaged <code>prompts/v0_baseline.txt</code> matches the current product prompt; ask the lead whether to rebuild because the zip predates FIX21–FIX23; preserve the 9-case pilot and constrained decoding.</td><td>D3 planner-model and prompt decisions; R2 local inference figures.</td></tr>
+<tr><td>B3 remover</td><td>Validated 300-case primary set, exact Qwen2.5 model files, real llama.cpp traces and verified reports; legacy data stays secondary.</td><td>D3 decision whether a remover is worth building; D1 only if a privacy claim is measured.</td></tr>
+<tr><td>R1 clean install</td><td>Repository, dependencies, local model server, Anvil and extension wallet.</td><td>R2, R3, and D6 reproducible demo steps.</td></tr>
+<tr><td>R2 resource usage</td><td>R1 environment plus exact hardware/model metadata; coordinate with B2 and B3 to avoid duplicate measurements.</td><td>Reproducibility section and the final setup guide.</td></tr>
+<tr><td>R3 mainnet-fork hand test</td><td>R1 working setup, disposable test account, Anvil mainnet fork and the full untested-flow matrix in R3. The team lead may be testing some flows; coordinate before duplicating an active run.</td><td>D1 public-data table, D2 evidence, and D6 demo.</td></tr>
+<tr><td>D1 disclosure docs</td><td>Current data-flow implementation, A1/B1 evidence, R3 transaction records.</td><td>Final privacy and public-data explanation.</td></tr>
+<tr><td>D2 components and checks</td><td>Current source and module documentation; R1 verifies the described run sequence.</td><td>D5 diagram and D6 narration.</td></tr>
+<tr><td>D3 design trade-offs</td><td>Team rulings, planner v1/v2, A2 and relevant B1/B3 results.</td><td>Final explanation of chosen design and limitations.</td></tr>
+<tr><td>D4 zk-API analysis</td><td>Problem-statement link and the original post itself.</td><td>Final privacy discussion; independent of the benchmark runs.</td></tr>
+<tr><td>D5 architecture diagram</td><td>Current system in <code>00_CONTEXT.html</code> and D2 component descriptions.</td><td>D6 presentation and final submission.</td></tr>
+<tr><td>D6 presentation</td><td>Working R1/R3 flow, a clarification example, an approval example and finalized claims from A1/B1/R2.</td><td>Demo video and live pitch.</td></tr>
+</tbody></table></div>
+<p>Run evidence in parallel where hardware permits, but coordinate shared model servers and the colleague's active B2 run before starting a duplicate. If a prerequisite is unavailable, record the blocker and complete independent work first.</p>
+</section>
+
+<section id="assembly">
+<h2>3. Final submission assembly</h2>
+<p>The team lead assembles the final package. The lead's evidence session maintains the repository README that links every deliverable and arranges the separate 113 MB planner benchmark v1 archive, which exceeds GitHub's 100 MB file limit. Task owners return exact artifact paths and a short evidence summary to the lead; they do not rewrite another owner's deliverables or replace failures with success claims.</p>
+</section>
+
+<section id="agent">
+<h2>4. Using these pages with an AI agent</h2>
+<p>Open the relevant task page and copy its full “Brief for your AI agent” block into the agent. Include the page and <code>00_CONTEXT.html</code> as files, or ask the agent to read them from the repository. The block names the package files to inspect, the work to perform, the rules it must follow and the exact artifacts to return. The agent should report actual paths, commands and evidence. Do not let it treat a proposed result directory as an existing path or claim a benchmark ran unless it can point to raw traces and a report.</p>
+<p>All pages are standalone HTML with inline styles, work offline, and use only relative links between handoff pages.</p>
+</section>
+<footer><a href="00_CONTEXT.html">Read the shared project context</a>.</footer>
+</main></body></html>
