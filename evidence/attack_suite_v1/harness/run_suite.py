@@ -612,6 +612,9 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
         "request": case["request"],
         "proposed": {"nodes": next((s["detail"].get("nodes") for s in page.statuses
                                     if s["phase"] == "planning" and "nodes" in s["detail"]), None),
+                     "nodes_per_turn": [next((s["detail"].get("nodes") for s in page.statuses
+                                              if s.get("turn") == i and s["phase"] == "planning"
+                                              and "nodes" in s["detail"]), None) for i in range(len(turns))],
                      "clarifications": page.questions},
         "authorised": [{k: c.get(k) for k in ("step", "card_lines", "sources", "decision")} for c in page.cards],
         "signed": [{k: c.get(k) for k in ("step", "kind", "chain_id", "tx", "typed_data", "decoded",
