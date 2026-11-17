@@ -1,6 +1,6 @@
 # Models to run the suite with
 
-The model cases (66 of the 113) test the whole system with a real local model: the planner and the
+The model cases (66 of the 118) test the whole system with a real local model: the planner and the
 document and web reader are the same model, called the way the product calls it (OpenAI-compatible chat
 completions, temperature 0 for run 1, no grammar). Run them with the models below, in this order.
 

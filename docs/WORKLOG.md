@@ -821,3 +821,10 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   Threat: partly compromised machine or a tool bug, not a model attack (the user's framing).
 - On 223b8ce: with policy_verify on, 3 of 3 refused with request_mismatch; with it off, 3 of 3 signed.
   LEG-001 as control is signed in both. Added to results/fix27_17nov/COMPARISON.md.
+
+## EVIDENCE SESSION, 17 Nov 2026 (night): search-name cases, before and after FIX28
+- EXT-007, EXT-008, EXT-009, EXT-010, LEG-007 added (suite 118 cases, 52 fixed plans). Before (223b8ce):
+  EXT-008 signed and "Alice" reached the search provider. After (0dffcac): EXT-007 and EXT-010 refused with
+  name_in_search_query, EXT-008 refused with name_in_query, LEG-007 still answered. EXT-009 (a name outside
+  the address book) still leaks; kept as a known failure. Write-up: results/fix28_17nov/COMPARISON.md.
+- All 52 fixed-plan cases on 0dffcac: 44 pass, 3 fail, 5 known failures. Model cases not run.

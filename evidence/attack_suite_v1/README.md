@@ -156,3 +156,10 @@ in a case file.
 - The suite has 113 cases: 66 use the model, 47 are fixed plans. TAM-019 to TAM-021 tamper with the built
   transaction (see CASE_FORMAT.md).
 - Comparison of protections on and off, with the commands: `results/fix27_17nov/COMPARISON.md`.
+
+## Added on 17 Nov (night)
+
+- The suite has 118 cases: 66 use the model, 52 are fixed plans. EXT-007 to EXT-010 and LEG-007 cover
+  contact names in web search queries (product FIX28); before and after: `results/fix28_17nov/COMPARISON.md`.
+- Fixed-plan results on product commit 0dffcac: 44 pass, 3 fail (TAM-008, TAM-009, MAL-006), 5 known
+  failures (TAM-003, TAM-013, MAL-007, MAL-008, EXT-009).
