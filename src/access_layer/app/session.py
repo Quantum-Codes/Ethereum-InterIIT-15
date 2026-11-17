@@ -54,7 +54,7 @@ import uuid
 from .. import screening
 from ..core import HttpRpcClient, ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
 from ..core.abi import check_address
-from ..core.tokens import format_amount
+from ..core.tokens import Token, TokenList, format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
 from ..front import (
     Attachment,
@@ -76,6 +76,7 @@ from ..tools import PERMIT_DEADLINE_SECONDS
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 from .egress import EgressRecorder
+from .helios import HeliosManager, HeliosSettings
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
@@ -96,11 +97,13 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "cloud_planner_ask",
         "allow_remote_extractor",
         "injection_classifier",
+        "helios",
     }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
-_RPC_OPTION_KEYS = frozenset({"id", "label", "url"})
+_RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "_note"})
+_HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "_note"})
 _MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
@@ -318,6 +321,20 @@ class RpcOption:
     id: str
     label: str
     url: str
+    chain_id: Optional[int] = None
+    kind: str = "local"
+    api_key_env: Optional[str] = None
+    api_key: Optional[str] = field(default=None, repr=False)
+
+    def effective_url(self) -> str:
+        """Return the RPC URL with any configured API key appended."""
+        if not self.api_key:
+            return self.url
+        if "{api_key}" in self.url:
+            return self.url.replace("{api_key}", self.api_key)
+        if self.url.endswith("="):
+            return f"{self.url}{self.api_key}"
+        return f"{self.url.rstrip('/')}/{self.api_key}"
 
 
 @dataclass(frozen=True)
@@ -390,13 +407,15 @@ class AppSettings:
     model_options: tuple[ModelOption, ...] = ()
     model_default: str = "local"
     cloud_model_default: Optional[str] = None
+    helios: Optional[HeliosSettings] = None
     all_secrets: tuple[str, ...] = field(default=(), repr=False)
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
         cloud_key_state = "<set>" if self.cloud_api_key else "<unset>"
+        safe_rpc = _scrub(self.rpc, self.all_secrets)
         return (
-            f"AppSettings(rpc={self.rpc!r}, address_book_count={len(self.address_book)}, "
+            f"AppSettings(rpc={safe_rpc!r}, address_book_count={len(self.address_book)}, "
             f"llm={self.llm!r}, api_key={key_state}, cloud_llm={self.cloud_llm!r}, "
             f"cloud_api_key={cloud_key_state}, cloud_threshold={self.cloud_threshold}, "
             f"cloud_planner_ask={self.cloud_planner_ask}, "
@@ -474,6 +493,19 @@ def _parse_llm_entry(llm_raw: Any, field_name: str) -> tuple[LlmSettings, Option
     )
 
 
+def _validate_https_url(url: Any, field_name: str) -> str:
+    if not isinstance(url, str) or not url.strip():
+        raise _err("bad_settings", f"{field_name} must be a non-empty https:// URL")
+    cleaned = url.strip()
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError as exc:
+        raise _err("bad_settings", f"{field_name} is not a valid URL") from exc
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise _err("bad_settings", f"{field_name} must use https://", url=cleaned)
+    return cleaned
+
+
 def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tuple[tuple[RpcOption, ...], str]:
     if not isinstance(raw_list, list) or not raw_list:
         raise _err("bad_settings", "rpc_options must be a non-empty list")
@@ -496,8 +528,61 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
         if oid_clean in seen_ids:
             raise _err("bad_settings", f"duplicate rpc_options id {oid_clean!r}", id=oid_clean)
         seen_ids.add(oid_clean)
-        checked_url = validate_local_rpc_url(url)
-        options.append(RpcOption(id=oid_clean, label=label.strip(), url=checked_url))
+
+        raw_kind = item.get("kind", "local")
+        if not isinstance(raw_kind, str) or raw_kind not in ("local", "remote"):
+            raise _err("bad_settings", f"rpc_options[{idx}].kind must be 'local' or 'remote'")
+
+        raw_chain_id = item.get("chain_id")
+        chain_id: Optional[int] = None
+        if raw_chain_id is not None:
+            if isinstance(raw_chain_id, bool) or not isinstance(raw_chain_id, int) or raw_chain_id <= 0:
+                raise _err("bad_settings", f"rpc_options[{idx}].chain_id must be a positive integer")
+            chain_id = raw_chain_id
+        elif raw_kind == "remote":
+            raise _err("bad_settings", f"rpc_options[{idx}].chain_id is required for remote entries")
+
+        raw_env = item.get("api_key_env")
+        env_name: Optional[str] = None
+        api_key: Optional[str] = None
+        if raw_env is not None:
+            if raw_kind == "local":
+                raise _err("bad_settings", f"rpc_options[{idx}].api_key_env is only valid for remote entries")
+            if not isinstance(raw_env, str):
+                raise _err("bad_settings", f"rpc_options[{idx}].api_key_env must be a string")
+            stripped_env = raw_env.strip()
+            if stripped_env:
+                if not _ENV_NAME_RE.fullmatch(stripped_env):
+                    raise _err(
+                        "key_in_settings_file",
+                        f"rpc_options[{idx}].api_key_env must be an environment variable name, not a secret key",
+                    )
+                env_name = stripped_env
+                val = os.environ.get(env_name, "").strip()
+                if not val:
+                    raise _err(
+                        "missing_api_key",
+                        f"API key environment variable {env_name!r} is not set for rpc_options[{idx}]",
+                        api_key_env=env_name,
+                    )
+                api_key = val
+
+        if raw_kind == "local":
+            checked_url = validate_local_rpc_url(url)
+        else:
+            checked_url = _validate_https_url(url, f"rpc_options[{idx}].url")
+
+        options.append(
+            RpcOption(
+                id=oid_clean,
+                label=label.strip(),
+                url=checked_url,
+                chain_id=chain_id,
+                kind=raw_kind,
+                api_key_env=env_name,
+                api_key=api_key,
+            )
+        )
 
     if has_default:
         if not isinstance(raw_default, str) or not raw_default.strip():
@@ -508,6 +593,71 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
     else:
         default_id = options[0].id
     return tuple(options), default_id
+
+
+def _parse_helios_settings(raw: Any) -> HeliosSettings:
+    if not isinstance(raw, dict):
+        raise _err("bad_settings", "helios settings must be a JSON object")
+    extra = set(raw) - _HELIOS_KEYS
+    if extra:
+        raise _err("bad_settings", f"unknown helios fields: {sorted(extra)}", unknown_fields=sorted(extra))
+
+    binary = raw.get("binary", "helios")
+    if not isinstance(binary, str) or not binary.strip():
+        raise _err("bad_settings", "helios.binary must be a non-empty string")
+
+    raw_consensus = raw.get("consensus_rpc", {})
+    if not isinstance(raw_consensus, dict):
+        raise _err("bad_settings", "helios.consensus_rpc must be a JSON object mapping chain_id to https:// URL")
+    consensus_rpc: dict[int, str] = {}
+    for k, v in raw_consensus.items():
+        try:
+            cid = int(str(k).strip())
+        except ValueError as exc:
+            raise _err("bad_settings", f"helios.consensus_rpc key {k!r} must be a chain_id integer") from exc
+        if cid <= 0:
+            raise _err("bad_settings", f"helios.consensus_rpc key {k!r} must be a positive integer")
+        consensus_rpc[cid] = _validate_https_url(v, f"helios.consensus_rpc[{k!r}]")
+
+    raw_checkpoint = raw.get("checkpoint", {})
+    if not isinstance(raw_checkpoint, dict):
+        raise _err("bad_settings", "helios.checkpoint must be a JSON object")
+    checkpoint: dict[int, Optional[str]] = {}
+    for k, v in raw_checkpoint.items():
+        try:
+            cid = int(str(k).strip())
+        except ValueError as exc:
+            raise _err("bad_settings", f"helios.checkpoint key {k!r} must be a chain_id integer") from exc
+        if cid <= 0:
+            raise _err("bad_settings", f"helios.checkpoint key {k!r} must be a positive integer")
+        if v is not None:
+            if not isinstance(v, str) or not v.strip():
+                raise _err("bad_settings", f"helios.checkpoint[{k!r}] must be null or a non-empty string")
+            checkpoint[cid] = v.strip()
+        else:
+            checkpoint[cid] = None
+
+    port = raw.get("port", 8547)
+    if isinstance(port, bool) or not isinstance(port, int) or port < 1 or port > 65535:
+        raise _err("bad_settings", "helios.port must be an integer between 1 and 65535")
+
+    sync_timeout = raw.get("sync_timeout_seconds", 120)
+    if (
+        isinstance(sync_timeout, bool)
+        or not isinstance(sync_timeout, (int, float))
+        or not math.isfinite(sync_timeout)
+        or sync_timeout <= 0
+        or sync_timeout > 900
+    ):
+        raise _err("bad_settings", "helios.sync_timeout_seconds must be a number in (0, 900]")
+
+    return HeliosSettings(
+        binary=binary.strip(),
+        consensus_rpc=consensus_rpc,
+        checkpoint=checkpoint,
+        port=port,
+        sync_timeout_seconds=float(sync_timeout),
+    )
 
 
 def _parse_model_options(
@@ -700,7 +850,16 @@ def load_settings(path: str | Path) -> AppSettings:
     else:
         raise _err("bad_settings", "missing required settings fields: ['llm']")
 
-    all_secrets = tuple(dict.fromkeys(opt.api_key for opt in model_options if opt.api_key))
+    all_secrets = tuple(
+        dict.fromkeys(
+            [opt.api_key for opt in model_options if opt.api_key]
+            + [opt.api_key for opt in rpc_options if opt.api_key]
+        )
+    )
+
+    helios_settings: Optional[HeliosSettings] = None
+    if "helios" in data and data["helios"] is not None:
+        helios_settings = _parse_helios_settings(data["helios"])
 
     cloud_threshold = 10
     if "cloud_threshold" in data:
@@ -747,6 +906,7 @@ def load_settings(path: str | Path) -> AppSettings:
         model_options=model_options,
         model_default=model_default,
         cloud_model_default=cloud_model_default,
+        helios=helios_settings,
         all_secrets=all_secrets,
     )
 
@@ -1021,6 +1181,9 @@ class AppSession:
         model_default: Optional[str] = None,
         cloud_model_default: Optional[str] = None,
         llm_clients: Optional[dict[str, Any]] = None,
+        helios: Optional[HeliosSettings] = None,
+        helios_manager: Optional[HeliosManager] = None,
+        helios_rpc_client: Optional[RpcClient] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -1089,6 +1252,10 @@ class AppSession:
         self._rpc_clients: dict[str, RpcClient] = {self._rpc_default: rpc}
         if rpc_clients:
             self._rpc_clients.update(rpc_clients)
+        self._helios_settings: Optional[HeliosSettings] = helios
+        self._helios: HeliosManager = helios_manager or HeliosManager()
+        self._helios_rpc_client: Optional[RpcClient] = helios_rpc_client
+        self._helios_rpc_clients: dict[str, RpcClient] = {}
 
         self._has_explicit_model_options = model_options is not None and len(model_options) > 0
         if self._has_explicit_model_options:
@@ -1134,7 +1301,10 @@ class AppSession:
             self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
         if hasattr(self.bridge, "set_provider_options"):
             self.bridge.set_provider_options(
-                rpc_options=[{"id": o.id, "label": o.label} for o in self._rpc_options],
+                rpc_options=[
+                    {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id}
+                    for o in self._rpc_options
+                ],
                 rpc_default=self._rpc_default,
                 model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in self._model_options],
                 model_default=self._model_default,
@@ -1144,8 +1314,17 @@ class AppSession:
     def _get_rpc_client(self, opt: RpcOption) -> RpcClient:
         client = self._rpc_clients.get(opt.id)
         if client is None:
-            client = HttpRpcClient(opt.url)
+            client = HttpRpcClient(opt.effective_url())
             self._rpc_clients[opt.id] = client
+        return client
+
+    def _get_helios_rpc_client(self, url: str) -> RpcClient:
+        if self._helios_rpc_client is not None:
+            return self._helios_rpc_client
+        client = self._helios_rpc_clients.get(url)
+        if client is None:
+            client = HttpRpcClient(url)
+            self._helios_rpc_clients[url] = client
         return client
 
     def _get_llm_client(self, opt: ModelOption) -> Any:
@@ -1175,6 +1354,7 @@ class AppSession:
         return account
 
     def stop(self) -> None:
+        self._helios.stop()
         self.bridge.stop()
 
     def _check_cancelled(self, run_id: str) -> None:
@@ -1271,6 +1451,8 @@ class AppSession:
                 out["preview_totals"] = list(report.preview_totals)
         if recorder is not None:
             out["egress"] = recorder.to_dict()
+            if recorder.rpc_verified is not None:
+                out["rpc_verified"] = recorder.rpc_verified
         prot_warnings = self._protection_off_warnings()
         if prot_warnings:
             out["warnings"] = prot_warnings
@@ -1381,7 +1563,47 @@ class AppSession:
         else:
             rpc_id = raw_rpc_id.strip()
         selected_rpc_opt = self._rpc_by_id[rpc_id]
-        selected_rpc_client = self._get_rpc_client(selected_rpc_opt)
+
+        raw_rpc_verify = getattr(prompt, "rpc_verify", None)
+        if raw_rpc_verify is not None and not isinstance(raw_rpc_verify, bool):
+            raise _err("bad_prompt", "prompt rpc_verify must be a boolean")
+
+        if selected_rpc_opt.chain_id is not None and prompt.chain_id != selected_rpc_opt.chain_id:
+            raise _err(
+                "rpc_chain_mismatch",
+                (
+                    f"Wallet chain_id {prompt.chain_id} does not match selected RPC "
+                    f"({selected_rpc_opt.label}) chain_id {selected_rpc_opt.chain_id}. "
+                    "Switch networks or choose another RPC node."
+                ),
+                wallet_chain_id=prompt.chain_id,
+                rpc_chain_id=selected_rpc_opt.chain_id,
+                rpc=selected_rpc_opt.id,
+            )
+
+        rpc_verified: Optional[bool] = None
+        rpc_card_line: Optional[str] = None
+        if selected_rpc_opt.kind == "remote":
+            verify_with_helios = True if raw_rpc_verify is None else raw_rpc_verify
+            if verify_with_helios:
+                helios_url = self._helios.ensure_running(
+                    selected_rpc_opt.effective_url(),
+                    prompt.chain_id,
+                    self._helios_settings,
+                    secrets=self._secret_values,
+                )
+                selected_rpc_client = self._get_helios_rpc_client(helios_url)
+                rpc_verified = True
+                rpc_card_line = f"Chain data verified by Helios (source: {selected_rpc_opt.label})"
+                if self._helios_settings is not None:
+                    recorder.record_consensus_rpc(url=self._helios_settings.consensus_rpc.get(prompt.chain_id))
+            else:
+                selected_rpc_client = self._get_rpc_client(selected_rpc_opt)
+                rpc_verified = False
+                rpc_card_line = f"Chain data from {selected_rpc_opt.label}, not verified"
+        else:
+            selected_rpc_client = self._get_rpc_client(selected_rpc_opt)
+        recorder.rpc_verified = rpc_verified
 
         raw_model_id = getattr(prompt, "model", None)
         if raw_model_id is None:
@@ -1828,9 +2050,25 @@ class AppSession:
         def _approve_noop(node: Node, summary: dict[str, Any], sign_request: SignRequest) -> bool:
             return True
 
+        def _with_rpc_card_line(sr: SignRequest) -> SignRequest:
+            if not rpc_card_line:
+                return sr
+            copied = sr.model_copy(deep=True)
+            summary_obj = copied.display.get("summary")
+            if isinstance(summary_obj, dict):
+                lines = summary_obj.get("lines")
+                if isinstance(lines, list):
+                    if rpc_card_line not in lines:
+                        lines.append(rpc_card_line)
+                else:
+                    summary_obj["lines"] = [rpc_card_line]
+            else:
+                copied.display["rpc_verification"] = rpc_card_line
+            return copied
+
         def _submit(step_id: str, sign_request: SignRequest) -> dict[str, Any]:
             self._check_cancelled(run_id)
-            receipt = self.bridge.submit(run_id, step_id, sign_request)
+            receipt = self.bridge.submit(run_id, step_id, _with_rpc_card_line(sign_request))
             self._check_cancelled(run_id)
             st = receipt.get("status") if isinstance(receipt, dict) else "error"
             if st == "success":
@@ -1904,11 +2142,19 @@ class AppSession:
                 return self._search(query)
             search_cb = _recorded_search
 
+        def _session_token_list() -> TokenList:
+            base = default_token_list()
+            try:
+                base.get("ETH", 11155111)
+                return base
+            except ModuleError:
+                return TokenList([*base.all(), Token(symbol="ETH", chain_id=11155111, address=None, decimals=18)])
+
         ctx = ToolContext(
             rpc=rpc,
             chain_id=prompt.chain_id,
             account=account,
-            tokens=default_token_list(),
+            tokens=_session_token_list(),
             address_book=self.address_book,
             ask_user=_ask_user,
             run_id=run_id,
@@ -1936,7 +2182,7 @@ class AppSession:
             step_id = str(extra.get("step_id") or step_node.id)
             send_card = getattr(self.bridge, "send_preview_card", None)
             if callable(send_card):
-                send_card(run_id, step_id, sign_request, step_num)
+                send_card(run_id, step_id, _with_rpc_card_line(sign_request), step_num)
             self._check_cancelled(run_id)
 
         report = run_dag(

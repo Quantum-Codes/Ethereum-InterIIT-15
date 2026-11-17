@@ -77,6 +77,8 @@ export function App() {
           cloudReaderAvailable={state.connection.cloudReaderAvailable}
           rpcOptions={state.connection.rpcOptions}
           selectedRpc={state.composer.rpc}
+          rpcVerify={state.composer.rpcVerify}
+          walletChainId={state.wallet.chainId}
           modelOptions={state.connection.modelOptions}
           selectedModel={state.composer.model}
           selectedCloudModel={state.composer.cloudModel}
@@ -93,6 +95,9 @@ export function App() {
           onReaderChange={(reader) => dispatch({ type: "SET_COMPOSER_READER", reader })}
           onPreviewChange={(preview) => dispatch({ type: "SET_COMPOSER_PREVIEW", preview })}
           onRpcChange={(rpc) => dispatch({ type: "SET_COMPOSER_RPC", rpc })}
+          onRpcVerifyChange={(rpcVerify) =>
+            dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify })
+          }
           onModelChange={(model) => dispatch({ type: "SET_COMPOSER_MODEL", model })}
           onCloudModelChange={(cloudModel) =>
             dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel })
@@ -100,8 +105,8 @@ export function App() {
           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
           onError={(error) => dispatch({ type: "SET_COMPOSER_ERROR", error })}
-          onRun={(wireText, attachments, reader, preview, rpc, model, cloudModel) =>
-            ctrl.sendPrompt(wireText, attachments, reader, preview, rpc, model, cloudModel)
+          onRun={(wireText, attachments, reader, preview, rpc, model, cloudModel, rpcVerify) =>
+            ctrl.sendPrompt(wireText, attachments, reader, preview, rpc, model, cloudModel, rpcVerify)
           }
           onStop={() => ctrl.sendStop()}
         />

@@ -212,7 +212,8 @@ def test_fix31_settings_legacy_and_lists(tmp_path: Path, monkeypatch: pytest.Mon
 
     # 5. Example settings load as lists
     ex_local = load_settings(REPO_ROOT / "examples" / "app_settings.json")
-    assert len(ex_local.rpc_options) == 1
+    assert len(ex_local.rpc_options) >= 1
+    assert ex_local.rpc_default == "anvil"
     assert len(ex_local.model_options) == 1
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "sk-test-123")
     ex_cloud = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
@@ -492,7 +493,7 @@ def test_fix31_bridge_hello_carries_no_urls_keys_or_env_names() -> None:
     assert "generativelanguage" not in serialized
     assert "ACCESS_LAYER_LLM_API_KEY" not in serialized
     assert "sk-top-secret" not in serialized
-    assert hello_msg["rpc_options"] == [{"id": "anvil", "label": "Local Anvil"}]
+    assert hello_msg["rpc_options"] == [{"id": "anvil", "label": "Local Anvil", "kind": "local"}]
     assert hello_msg["model_options"] == [{"id": "gemini", "label": "Gemini Flash (cloud)", "kind": "cloud"}]
 
     assert received[1]["phase"] == "error" and received[1]["detail"]["code"] == "bad_prompt"

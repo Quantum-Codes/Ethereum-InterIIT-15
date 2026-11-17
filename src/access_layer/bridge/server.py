@@ -76,7 +76,7 @@ DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
-_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "rpc", "model", "cloud_model"})
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "rpc", "rpc_verify", "model", "cloud_model"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
@@ -105,6 +105,7 @@ class BridgePrompt(BaseModel):
     reader: Literal["local", "cloud"] = "local"
     preview: bool = False
     rpc: Optional[str] = None
+    rpc_verify: Optional[bool] = None
     model: Optional[str] = None
     cloud_model: Optional[str] = None
 
@@ -132,10 +133,20 @@ def _validate_nonempty(value: Any, code: str, label: str) -> str:
     return value
 
 
-def _sanitize_rpc_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, str]]]:
+def _sanitize_rpc_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, Any]]]:
     if options is None:
         return None
-    return [{"id": str(o["id"]), "label": str(o["label"])} for o in options]
+    out: list[dict[str, Any]] = []
+    for o in options:
+        entry: dict[str, Any] = {
+            "id": str(o["id"]),
+            "label": str(o["label"]),
+            "kind": str(o.get("kind") or "local"),
+        }
+        if o.get("chain_id") is not None:
+            entry["chain_id"] = int(o["chain_id"])
+        out.append(entry)
+    return out
 
 
 def _sanitize_model_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, str]]]:
@@ -198,7 +209,7 @@ class BridgeServer:
         self._cloud_reader_available: Optional[bool] = (
             bool(cloud_reader_available) if cloud_reader_available is not None else None
         )
-        self._rpc_options: Optional[list[dict[str, str]]] = _sanitize_rpc_options(rpc_options)
+        self._rpc_options: Optional[list[dict[str, Any]]] = _sanitize_rpc_options(rpc_options)
         self._rpc_default: Optional[str] = str(rpc_default) if rpc_default is not None else None
         self._model_options: Optional[list[dict[str, str]]] = _sanitize_model_options(model_options)
         self._model_default: Optional[str] = str(model_default) if model_default is not None else None
@@ -591,6 +602,14 @@ class BridgeServer:
                         log.warning("bridge: prompt with unknown rpc rejected")
                         self._send_prompt_error("bad_prompt", f"unknown rpc option: {rpc_val!r}")
                         return
+                rpc_verify_val: Optional[bool] = None
+                if "rpc_verify" in msg:
+                    raw_rpc_verify = msg.get("rpc_verify")
+                    if not isinstance(raw_rpc_verify, bool):
+                        log.warning("bridge: prompt with non-bool rpc_verify rejected")
+                        self._send_prompt_error("bad_prompt", "prompt rpc_verify must be a boolean")
+                        return
+                    rpc_verify_val = raw_rpc_verify
                 model_val: Optional[str] = None
                 if "model" in msg:
                     raw_model = msg.get("model")
@@ -656,6 +675,7 @@ class BridgeServer:
                         reader=reader_val,
                         preview=preview_val,
                         rpc=rpc_val,
+                        rpc_verify=rpc_verify_val,
                         model=model_val,
                         cloud_model=cloud_model_val,
                     )

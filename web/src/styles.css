@@ -1780,3 +1780,12 @@ pre {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+.rpc-verify-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text);
+  cursor: pointer;
+}

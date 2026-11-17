@@ -57,6 +57,7 @@ class EgressRecorder:
         self._max_records = max_records
         self._max_sent_chars = max_sent_chars
         self.rpc_label = rpc_label
+        self.rpc_verified: bool | None = None
         self.model_label = model_label
         self.cloud_model_label = cloud_model_label
         self.cloud_model_used: bool = False
@@ -66,6 +67,7 @@ class EgressRecorder:
         self._rpc_count: int = 0
         self._rpc_methods: list[str] = []
         self._rpc_host: str = ""
+        self._consensus_recorded: bool = False
 
     def _scrub(self, text: str) -> str:
         out = text
@@ -187,6 +189,23 @@ class EgressRecorder:
             self._rpc_record.pop("original_length", None)
             self._rpc_record.update(self._sent_fields(summary))
 
+    def record_consensus_rpc(self, *, url: str | None) -> None:
+        """Record the Helios consensus (beacon) RPC host once per run."""
+        if not url or self._consensus_recorded:
+            return
+        host = extract_host(url)
+        if not host or is_loopback_host(host):
+            return
+        self._consensus_recorded = True
+        record: dict[str, Any] = {
+            "kind": "consensus_rpc",
+            "host": self._scrub(host),
+            "label": "Helios consensus RPC",
+            "purpose": "beacon verification (Helios)",
+        }
+        record.update(self._sent_fields("beacon headers and state proofs"))
+        self._append_record(record)
+
     def has_activity(self) -> bool:
         """Return True if any outbound record or local model call was observed."""
         return bool(self.records or self.local_model_calls)
@@ -199,6 +218,8 @@ class EgressRecorder:
         }
         if self.rpc_label:
             out["rpc_label"] = self.rpc_label
+        if self.rpc_verified is not None:
+            out["rpc_verified"] = self.rpc_verified
         if self.model_label:
             out["model_label"] = self.model_label
         if self.cloud_model_used and self.cloud_model_label:

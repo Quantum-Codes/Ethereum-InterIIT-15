@@ -26,6 +26,8 @@ export type ReaderChoice = "local" | "cloud";
 export interface ProviderOption {
   id: string;
   label: string;
+  kind?: "local" | "remote";
+  chain_id?: number | null;
 }
 
 export interface ModelOption {
@@ -173,6 +175,7 @@ export interface AppState {
     reader: ReaderChoice;
     preview: boolean;
     rpc: string | null;
+    rpcVerify: boolean;
     model: string | null;
     cloudModel: string | null;
     error: string | null;
@@ -208,7 +211,7 @@ export interface AppState {
   logs: string[];
 }
 
-export type EgressKind = "cloud_model" | "search" | "web_page" | "rpc";
+export type EgressKind = "cloud_model" | "search" | "web_page" | "rpc" | "consensus_rpc";
 
 export interface EgressRecord {
   kind: EgressKind | string;
@@ -224,6 +227,7 @@ export interface EgressSummary {
   records: EgressRecord[];
   local_model_calls: number;
   rpc_label?: string;
+  rpc_verified?: boolean;
   model_label?: string;
   cloud_model_label?: string;
 }
@@ -255,6 +259,7 @@ export type AppAction =
   | { type: "SET_COMPOSER_READER"; reader: ReaderChoice }
   | { type: "SET_COMPOSER_PREVIEW"; preview: boolean }
   | { type: "SET_COMPOSER_RPC"; rpc: string }
+  | { type: "SET_COMPOSER_RPC_VERIFY"; rpcVerify: boolean }
   | { type: "SET_COMPOSER_MODEL"; model: string }
   | { type: "SET_COMPOSER_CLOUD_MODEL"; cloudModel: string }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }

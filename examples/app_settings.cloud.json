@@ -3,10 +3,48 @@
     {
       "id": "anvil",
       "label": "Local Anvil (test chain)",
+      "kind": "local",
+      "chain_id": 31337,
       "url": "http://127.0.0.1:8545"
+    },
+    {
+      "id": "pocket-sepolia",
+      "label": "Pocket Network (Sepolia)",
+      "kind": "remote",
+      "chain_id": 11155111,
+      "url": "https://eth-sepolia-testnet.api.pocket.network",
+      "_note": "verify before use"
+    },
+    {
+      "id": "ankr-sepolia",
+      "label": "Ankr (Sepolia)",
+      "kind": "remote",
+      "chain_id": 11155111,
+      "url": "https://rpc.ankr.com/eth_sepolia",
+      "_note": "verify before use"
+    },
+    {
+      "id": "drpc-sepolia",
+      "label": "dRPC (Sepolia)",
+      "kind": "remote",
+      "chain_id": 11155111,
+      "url": "https://sepolia.drpc.org",
+      "_note": "verify before use"
     }
   ],
   "rpc_default": "anvil",
+  "helios": {
+    "binary": "helios",
+    "consensus_rpc": {
+      "11155111": "https://ethereum-sepolia-beacon-api.publicnode.com"
+    },
+    "checkpoint": {
+      "11155111": null
+    },
+    "port": 8547,
+    "sync_timeout_seconds": 120,
+    "_note": "verify before use"
+  },
   "address_book": "send_eth/address_book.json",
   "policy": "send_eth/policy.json",
   "model_options": [

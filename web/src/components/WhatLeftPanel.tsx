@@ -65,7 +65,14 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                   {egress.rpc_label ? (
                     <div className="kv-row">
                       <dt>RPC node</dt>
-                      <dd>{egress.rpc_label}</dd>
+                      <dd>
+                        {egress.rpc_label}
+                        {egress.rpc_verified === true
+                          ? " (verified by Helios)"
+                          : egress.rpc_verified === false
+                            ? " (not verified)"
+                            : ""}
+                      </dd>
                     </div>
                   ) : null}
                   {egress.model_label ? (
@@ -115,6 +122,12 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                       {isCloudReaderRecord(rec) ? (
                         <p className="what-left-reader-note">
                           This includes the text of your document or the web page.
+                        </p>
+                      ) : null}
+
+                      {rec.kind === "rpc" ? (
+                        <p className="what-left-reader-note">
+                          This remote RPC provider sees your account address and the read requests.
                         </p>
                       ) : null}
 

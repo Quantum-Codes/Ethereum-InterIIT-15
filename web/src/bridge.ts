@@ -163,7 +163,8 @@ export interface BridgeController {
     preview?: boolean,
     rpc?: string | null,
     model?: string | null,
-    cloudModel?: string | null
+    cloudModel?: string | null,
+    rpcVerify?: boolean
   ) => void;
   sendStop: () => void;
   resetRun: () => void;
@@ -702,7 +703,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         const rpcOptions = Array.isArray(parsed.rpc_options)
           ? parsed.rpc_options
               .filter((o): o is Record<string, unknown> => isPlainRecord(o) && typeof o.id === "string" && typeof o.label === "string")
-              .map((o) => ({ id: String(o.id), label: String(o.label) }))
+              .map((o) => ({
+                id: String(o.id),
+                label: String(o.label),
+                ...(o.kind === "remote" || o.kind === "local" ? { kind: o.kind as "local" | "remote" } : {}),
+                ...(typeof o.chain_id === "number" && Number.isFinite(o.chain_id)
+                  ? { chain_id: o.chain_id }
+                  : o.chain_id === null
+                    ? { chain_id: null }
+                    : {}),
+              }))
           : undefined;
         const modelOptions = Array.isArray(parsed.model_options)
           ? parsed.model_options
@@ -904,7 +914,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       preview = false,
       rpc?: string | null,
       model?: string | null,
-      cloudModel?: string | null
+      cloudModel?: string | null,
+      rpcVerify?: boolean
     ) {
       const acct = getAccount(config);
       const cid = getChainId(config);
@@ -928,6 +939,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       };
       if (typeof rpc === "string" && rpc.trim()) {
         payload.rpc = rpc.trim();
+      }
+      if (typeof rpcVerify === "boolean") {
+        payload.rpc_verify = rpcVerify;
       }
       if (typeof model === "string" && model.trim()) {
         payload.model = model.trim();

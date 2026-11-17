@@ -9,6 +9,7 @@ import type {
   PasteRange,
   PendingRequestState,
   PlannedNode,
+  ProviderOption,
   RunPhase,
   StepKind,
   WalletPreviewField,
@@ -81,6 +82,7 @@ export function createInitialState(): AppState {
       reader: "local",
       preview: false,
       rpc: null,
+      rpcVerify: true,
       model: null,
       cloudModel: null,
       error: null,
@@ -123,6 +125,42 @@ function emptyRunState(): AppState["run"] {
 
 function isRequestActiveInWallet(req: PendingRequestState | null): boolean {
   return req !== null && (req.phase === "awaiting_wallet" || req.phase === "awaiting_receipt");
+}
+
+export function chainDisplayName(chainId: number): string {
+  if (chainId === 31337) return "Anvil";
+  if (chainId === 11155111) return "Sepolia";
+  if (chainId === 1) return "Mainnet";
+  if (chainId === 17000) return "Holesky";
+  return `Chain ${chainId}`;
+}
+
+export function isRpcOptionAvailable(
+  opt: ProviderOption,
+  walletChainId: number | null
+): boolean {
+  if (walletChainId === null || opt.chain_id == null) {
+    return true;
+  }
+  return opt.chain_id === walletChainId;
+}
+
+function pickAvailableRpcId(
+  rpcOptions: ProviderOption[],
+  preferredId: string | null,
+  fallbackDefault: string | null,
+  walletChainId: number | null
+): string | null {
+  const available = rpcOptions.filter((o) => isRpcOptionAvailable(o, walletChainId));
+  const pool = available.length > 0 ? available : rpcOptions;
+  const poolIds = new Set(pool.map((o) => o.id));
+  if (preferredId && poolIds.has(preferredId)) {
+    return preferredId;
+  }
+  if (fallbackDefault && poolIds.has(fallbackDefault)) {
+    return fallbackDefault;
+  }
+  return pool[0]?.id ?? null;
 }
 
 export function isPlainRecord(val: unknown): val is Record<string, unknown> {
@@ -190,14 +228,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ? action.cloudModelDefault
           : state.connection.cloudModelDefault;
 
-      const rpcIds = new Set(rpcOptions.map((o) => o.id));
       const localIds = new Set(modelOptions.filter((o) => o.kind === "local").map((o) => o.id));
       const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud").map((o) => o.id));
 
-      const nextRpc =
-        state.composer.rpc && rpcIds.has(state.composer.rpc)
-          ? state.composer.rpc
-          : rpcDefault ?? rpcOptions[0]?.id ?? null;
+      const nextRpc = pickAvailableRpcId(
+        rpcOptions,
+        state.composer.rpc,
+        rpcDefault,
+        state.wallet.chainId
+      );
       const nextModel =
         state.composer.model && localIds.has(state.composer.model)
           ? state.composer.model
@@ -235,7 +274,13 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
-    case "SET_WALLET":
+    case "SET_WALLET": {
+      const nextRpc = pickAvailableRpcId(
+        state.connection.rpcOptions,
+        state.composer.rpc,
+        state.connection.rpcDefault,
+        action.chainId
+      );
       return {
         ...state,
         wallet: {
@@ -251,7 +296,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
                 : state.wallet.activeConnectorId,
           connectError: null,
         },
+        composer:
+          nextRpc !== state.composer.rpc
+            ? { ...state.composer, rpc: nextRpc }
+            : state.composer,
       };
+    }
 
     case "SET_WALLET_ERROR":
       return {
@@ -341,6 +391,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
         composer: {
           ...state.composer,
           rpc: action.rpc,
+        },
+      };
+
+    case "SET_COMPOSER_RPC_VERIFY":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          rpcVerify: action.rpcVerify,
         },
       };
 
@@ -654,7 +713,13 @@ export function reducer(state: AppState, action: AppAction): AppState {
           docs: [],
           reader: "local",
           preview: false,
-          rpc: state.connection.rpcDefault ?? state.composer.rpc,
+          rpc: pickAvailableRpcId(
+            state.connection.rpcOptions,
+            state.composer.rpc,
+            state.connection.rpcDefault,
+            state.wallet.chainId
+          ),
+          rpcVerify: true,
           model: state.connection.modelDefault ?? state.composer.model,
           cloudModel: state.connection.cloudModelDefault ?? state.composer.cloudModel,
           error: null,
@@ -1517,6 +1582,21 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "rpc_unreachable") {
     return "The selected RPC node did not answer. Choose another RPC node from the list or check that it is running.";
   }
+  if (code === "helios_not_installed") {
+    return message && message.trim()
+      ? message.trim()
+      : "Helios is not installed. Install Helios or untick 'Verify with Helios' to use the remote RPC directly.";
+  }
+  if (code === "helios_not_synced") {
+    return message && message.trim()
+      ? message.trim()
+      : "Helios did not finish syncing in time. Try again or untick 'Verify with Helios'.";
+  }
+  if (code === "helios_failed") {
+    return message && message.trim()
+      ? message.trim()
+      : "Helios exited unexpectedly before the run could start.";
+  }
   if (code === "stopped") {
     return "This run was stopped by your request.";
   }
@@ -1727,6 +1807,9 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
   if (typeof raw.rpc_label === "string" && raw.rpc_label.trim()) {
     out.rpc_label = raw.rpc_label.trim();
   }
+  if (typeof raw.rpc_verified === "boolean") {
+    out.rpc_verified = raw.rpc_verified;
+  }
   if (typeof raw.model_label === "string" && raw.model_label.trim()) {
     out.model_label = raw.model_label.trim();
   }
@@ -1752,6 +1835,7 @@ export function formatEgressKindLabel(kind: string): string {
   if (kind === "search") return "web search";
   if (kind === "web_page") return "web page";
   if (kind === "rpc") return "chain RPC";
+  if (kind === "consensus_rpc") return "consensus RPC";
   return kind;
 }
 
@@ -1797,6 +1881,9 @@ export function formatEgressSummaryLine(
     }
     if (g.kind === "rpc") {
       return `chain RPC (${g.host})`;
+    }
+    if (g.kind === "consensus_rpc") {
+      return `consensus RPC (${g.host})`;
     }
     return `${g.kind} (${g.host})`;
   });

@@ -14,10 +14,12 @@ import {
   MAX_PROMPT_CHARS,
   buildDocAttachments,
   buildWireTextWithPastes,
+  chainDisplayName,
   cleanPastedText,
-   getPastePositionError,
+  getPastePositionError,
   hasLiteralPasteTag,
   insertPasteRange,
+  isRpcOptionAvailable,
 } from "../state";
 import type {
   DocAttachment,
@@ -38,6 +40,8 @@ export interface ComposerPanelProps {
   cloudReaderAvailable: boolean;
   rpcOptions: ProviderOption[];
   selectedRpc: string | null;
+  rpcVerify: boolean;
+  walletChainId: number | null;
   modelOptions: ModelOption[];
   selectedModel: string | null;
   selectedCloudModel: string | null;
@@ -52,6 +56,7 @@ export interface ComposerPanelProps {
   onReaderChange: (reader: ReaderChoice) => void;
   onPreviewChange: (preview: boolean) => void;
   onRpcChange: (rpc: string) => void;
+  onRpcVerifyChange: (rpcVerify: boolean) => void;
   onModelChange: (model: string) => void;
   onCloudModelChange: (cloudModel: string) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
@@ -64,7 +69,8 @@ export interface ComposerPanelProps {
     preview: boolean,
     rpc: string | null,
     model: string | null,
-    cloudModel: string | null
+    cloudModel: string | null,
+    rpcVerify?: boolean
   ) => void;
   onStop: () => void;
 }
@@ -147,6 +153,8 @@ export function ComposerPanel({
   cloudReaderAvailable,
   rpcOptions,
   selectedRpc,
+  rpcVerify,
+  walletChainId,
   modelOptions,
   selectedModel,
   selectedCloudModel,
@@ -161,6 +169,7 @@ export function ComposerPanel({
   onReaderChange,
   onPreviewChange,
   onRpcChange,
+  onRpcVerifyChange,
   onModelChange,
   onCloudModelChange,
   onAddDoc,
@@ -175,6 +184,9 @@ export function ComposerPanel({
 
   const localModelOptions = modelOptions.filter((o) => o.kind === "local");
   const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud");
+  const selectedRpcOption =
+    rpcOptions.find((o) => o.id === selectedRpc) ?? rpcOptions[0] ?? null;
+  const isRemoteRpcSelected = selectedRpcOption?.kind === "remote";
   const composerDisabled = disabledReason !== null;
   const totalAttachments = docs.length;
   const wireTextPreview = buildWireTextWithPastes(text, pastes);
@@ -344,7 +356,8 @@ export function ComposerPanel({
       preview,
       selectedRpc,
       selectedModel,
-      selectedCloudModel
+      selectedCloudModel,
+      isRemoteRpcSelected ? rpcVerify : undefined
     );
   };
 
@@ -462,8 +475,10 @@ export function ComposerPanel({
       {rpcOptions.length > 0 || localModelOptions.length > 0 || cloudModelOptions.length > 0 ? (
         <div className="provider-selects-row">
           {rpcOptions.length > 0 ? (
-            <label className="provider-select-group" htmlFor="rpc-select">
-              <span className="provider-select-label">RPC node:</span>
+            <div className="provider-select-group">
+              <label className="provider-select-label" htmlFor="rpc-select">
+                RPC node:
+              </label>
               <select
                 id="rpc-select"
                 className="provider-select"
@@ -471,13 +486,35 @@ export function ComposerPanel({
                 disabled={composerDisabled}
                 onChange={(e) => onRpcChange(e.target.value)}
               >
-                {rpcOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
+                {rpcOptions.map((opt) => {
+                  const available = isRpcOptionAvailable(opt, walletChainId);
+                  const chainName =
+                    opt.chain_id != null ? chainDisplayName(opt.chain_id) : null;
+                  const optionLabel =
+                    chainName &&
+                    !opt.label.toLowerCase().includes(chainName.toLowerCase())
+                      ? `${opt.label} (${chainName})`
+                      : opt.label;
+                  return (
+                    <option key={opt.id} value={opt.id} disabled={!available}>
+                      {optionLabel}
+                    </option>
+                  );
+                })}
               </select>
-            </label>
+              {isRemoteRpcSelected ? (
+                <label className="rpc-verify-toggle" htmlFor="rpc-verify-checkbox">
+                  <input
+                    id="rpc-verify-checkbox"
+                    type="checkbox"
+                    checked={rpcVerify}
+                    disabled={composerDisabled}
+                    onChange={(e) => onRpcVerifyChange(e.target.checked)}
+                  />
+                  <span>Verify with Helios</span>
+                </label>
+              ) : null}
+            </div>
           ) : null}
 
           {localModelOptions.length > 0 ? (

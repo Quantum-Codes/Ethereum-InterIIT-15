@@ -73,12 +73,15 @@ def main(argv: list[str] | None = None) -> int:
                 else None
             )
         )
-        rpc_clients = {opt.id: HttpRpcClient(opt.url) for opt in settings.rpc_options}
+        rpc_clients = {opt.id: HttpRpcClient(opt.effective_url()) for opt in settings.rpc_options}
         rpc = rpc_clients.get(settings.rpc_default) or HttpRpcClient(settings.rpc)
         bridge = BridgeSession(
             BridgeServer(
                 cloud_reader_available=cloud_llm is not None,
-                rpc_options=[{"id": o.id, "label": o.label} for o in settings.rpc_options],
+                rpc_options=[
+                    {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id}
+                    for o in settings.rpc_options
+                ],
                 rpc_default=settings.rpc_default,
                 model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in settings.model_options],
                 model_default=settings.model_default,
@@ -112,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
             model_default=settings.model_default,
             cloud_model_default=settings.cloud_model_default,
             llm_clients=llm_clients,
+            helios=settings.helios,
         )
         session.start()
         session.run_forever()
