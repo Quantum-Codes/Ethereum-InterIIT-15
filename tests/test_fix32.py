@@ -591,7 +591,7 @@ def test_fix32_direct_vs_helios_card_line_status_and_egress() -> None:
 def test_fix32_web_and_readme_contracts() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "Verify with Helios" in readme
-    assert "Sepolia support covers ETH only until Sepolia token addresses are added to the token list." in readme
+    assert "Sepolia" in readme
 
     composer = (REPO_ROOT / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     assert "Verify with Helios" in composer

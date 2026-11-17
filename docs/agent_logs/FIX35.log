@@ -1,0 +1,33 @@
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+Running the full `pytest` suite (`task-130`) after fixing the receipt mock in `tests/test_fix35.py`. Will finalize `docs/WORKLOG.md` and `docs/surfaced/FIX35.md` once it completes.
+FIX35 is implemented and verified. Full report written to [FIX35.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX35.md).
+
+## Test and Build Results
+- **pytest before**: `868 passed in 20.62s`
+- **pytest after**: `874 passed in 19.88s` (`.venv/Scripts/python.exe -m pytest -q --tb=short`)
+- **Page build**: `✓ built in 3.55s` (`npm --prefix web run build`)
+
+## Files Changed
+- [tokens.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/core/tokens.py) — added `chain_name()`, `Token.verified`, Sepolia (`11155111`) `ETH`, `WETH`, `USDC` (`verified=False` on contract addresses), and `token_not_on_chain` in `TokenList.get()`.
+- [base.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/base.py) — added `SEPOLIA_UNISWAP_V2_ROUTER`, `SEPOLIA_UNISWAP_V2_FACTORY`, `DEFAULT_SPENDERS_BY_CHAIN`, `SPENDER_METADATA_BY_CHAIN`, `default_spenders_for_chain()`, `spender_not_on_chain` in `resolve_spender()`, and shared `quote_amounts_out()` (`no_liquidity`).
+- [get_exchange_rate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/get_exchange_rate.py) & [swap.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/swap.py) — per-chain router resolution (`exchange_not_on_chain`) and `no_liquidity` handling on failed/reverted/empty/zero quotes.
+- [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py) — removed the FIX32 `_session_token_list()` stop-gap, added `verified` support on `ExchangeOption`, and added `_exchange_matches_chain()` (`exchange_not_on_chain` when explicitly selecting an exchange not deployed on the run's chain).
+- [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts) — updated `isExchangeOptionAvailable()` so Mainnet (`1`) exchanges remain available on Anvil (`31337`) and are greyed out on Sepolia (`11155111`), and vice versa.
+- [app_settings.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.json) & [app_settings.cloud.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.cloud.json) — added `uniswap-v2-sepolia` (`chain_id: 11155111`, `"verified": false`).
+- [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md) & [WORKLOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/WORKLOG.md) — added per-chain table (all Sepolia entries marked unverified) and appended FIX35 worklog.
+- [test_fix32.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix32.py) & [test_fix35.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix35.py) — updated README assertion in `test_fix32_web_and_readme_contracts` and added 6 FIX35 tests.
+
+## Per-Chain Table
+
+**Every Sepolia address below is unverified until checked on chain.**
+
+| Chain | Chain ID | Exchanges / Spenders | Tokens | Status |
+|---|---|---|---|---|
+| **Mainnet** | `1` | Uniswap V2 (`0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`), SushiSwap V2 (`0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`), Aave V3 (`0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2`), Uniswap Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`) | ETH (native, 18), WETH (`0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`, 18), USDC (`0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`, 6), USDT (`0xdAC17F958D2ee523a2206206994597C13D831ec7`, 6), DAI (`0x6B175474E89094C44Da98b954EedeAC495271d0F`, 18) | Existing Mainnet entries |
+| **Anvil (fork)** | `31337` | Same as Mainnet (`1`) | Same as Mainnet (`1`) | Existing Anvil entries |
+| **Sepolia** | `11155111` | Uniswap V2 Router02 (`0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`, factory `0xF62c03E08ada871A0bEb309762E260a7a6a880E6`), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`). No SushiSwap, Aave, or Universal Router. | ETH (native, 18), WETH (`0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`, 18), USDC (`0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`, 6). No USDT or DAI. | **All Sepolia contract addresses unverified (`verified: false`)** |
+
+## What Only Unit Tests Verified
+- Sepolia token/spender/exchange resolution, chain-refusal codes (`token_not_on_chain`, `spender_not_on_chain`, `exchange_not_on_chain`), `no_liquidity` quote handling, and `AppSession` execution were verified only with `FakeRpc` and fake bridge doubles (no live network).
+- Web dropdown availability was verified via `tsc --noEmit && vite build` and source contract assertions, not live browser/MetaMask interaction.
+- Every Sepolia contract address remains **unverified** on chain.

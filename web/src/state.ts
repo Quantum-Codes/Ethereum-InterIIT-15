@@ -158,6 +158,9 @@ export function isExchangeOptionAvailable(
   if (walletChainId === null || opt.chain_id == null) {
     return true;
   }
+  if (opt.chain_id === 1 && walletChainId === 31337) {
+    return true;
+  }
   return opt.chain_id === walletChainId;
 }
 

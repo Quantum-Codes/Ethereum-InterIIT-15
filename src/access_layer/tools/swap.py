@@ -3,25 +3,37 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
-from ..core import ArgSpec, ModuleError, SignRequest, ToolContext, ToolResult, ToolSpec
-from ..core.abi import SELECTORS, dec_uint, enc_address, enc_address_array, enc_uint
+from ..core import ArgSpec, SignRequest, ToolContext, ToolResult, ToolSpec
+from ..core.abi import SELECTORS, enc_address, enc_address_array, enc_uint
+from ..core.tokens import chain_name
 from .base import (
     SUSHISWAP_V2_ROUTER,
     SWAP_DEADLINE_SECONDS,
-    UNISWAP_V2_ROUTER,
     TOOLS,
     Tool,
     address,
     base_amount,
     deadline,
+    default_spenders_for_chain,
     format_amount,
     hex_wei,
+    quote_amounts_out,
     resolve_token,
 )
 
 
 def router_address(tool: Tool, ctx: ToolContext) -> str:
-    raw = ctx.config.get("exchange_router") or ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER)
+    raw = (
+        ctx.config.get("exchange_router")
+        or ctx.spenders.get("uniswap_v2_router")
+        or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
+    )
+    if not raw:
+        raise tool.error(
+            "exchange_not_on_chain",
+            f"no Uniswap V2 router configured for {chain_name(ctx.chain_id)} (chain {ctx.chain_id})",
+            chain_id=ctx.chain_id,
+        )
     return address(tool, raw, "uniswap_v2_router")
 
 
@@ -31,7 +43,10 @@ def exchange_label(ctx: ToolContext, router: Optional[str] = None) -> str:
     if isinstance(label, str) and label.strip():
         return label.strip()
     resolved = router or str(
-        ctx.config.get("exchange_router") or ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER)
+        ctx.config.get("exchange_router")
+        or ctx.spenders.get("uniswap_v2_router")
+        or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
+        or ""
     ).strip()
     if resolved.lower() == SUSHISWAP_V2_ROUTER.lower():
         return "SushiSwap V2"
@@ -76,25 +91,6 @@ def _path(tool: Tool, src, dst, ctx: ToolContext) -> list[str]:
     return [a, weth.address, b]
 
 
-def _quote(tool: Tool, ctx: ToolContext, router: str, amount_in: int, path: list[str]) -> int:
-    rpc = tool.require(ctx.rpc, "rpc")
-    data = SELECTORS["getAmountsOut(uint256,address[])"] + enc_uint(amount_in) + enc_uint(0x40) \
-        + enc_address_array(path)
-    try:
-        res = rpc.call("eth_call", [{"to": router, "data": data}, "latest"])
-        n = dec_uint(res, 1)
-        if n != len(path):
-            raise tool.error("bad_quote", f"router returned {n} amounts for a {len(path)}-hop path")
-        out = dec_uint(res, 2 + n - 1)
-    except ModuleError as e:
-        if e.module == tool.module:
-            raise
-        raise tool.error("quote_failed", e.message, **e.details)
-    if out <= 0:
-        raise tool.error("bad_quote", "router quoted zero output")
-    return out
-
-
 def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: str) -> ToolResult:
     """Public builder shared by swap and swap_and_send. Returns the unsigned router call."""
     recipient = address(tool, recipient, "recipient")
@@ -105,11 +101,16 @@ def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: st
     path = _path(tool, src, dst, ctx)
     if ctx.rpc is None:
         raise tool.error("missing_context", "rpc is required to quote amountOutMin (never 0 silently)")
-    quoted = _quote(tool, ctx, router, amount_in, path)
+    quoted = quote_amounts_out(tool, ctx, router, amount_in, path, src.symbol, dst.symbol)
     bps, requested_bps, clamped, slippage_source = _resolve_slippage(tool, args, ctx)
     min_out = quoted * (10000 - bps) // 10000
     if min_out <= 0:
-        raise tool.error("bad_quote", "amountOutMin would be zero")
+        raise tool.error(
+            "no_liquidity",
+            f"No pool with enough liquidity for {src.symbol} to {dst.symbol} on {chain_name(ctx.chain_id)}",
+            router=router,
+            path=path,
+        )
     dl = deadline(ctx, SWAP_DEADLINE_SECONDS)
     arr = enc_address_array(path)
     if src.is_native:

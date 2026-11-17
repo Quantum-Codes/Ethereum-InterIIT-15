@@ -71,6 +71,14 @@
       "router": "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F",
       "chain_id": 1,
       "_note": "verify on chain"
+    },
+    {
+      "id": "uniswap-v2-sepolia",
+      "label": "Uniswap V2 (Sepolia)",
+      "router": "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3",
+      "chain_id": 11155111,
+      "verified": false,
+      "_note": "verify on chain"
     }
   ],
   "exchange_default": "uniswap-v2",

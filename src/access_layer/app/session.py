@@ -54,7 +54,7 @@ import uuid
 from .. import screening
 from ..core import HttpRpcClient, ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
 from ..core.abi import check_address
-from ..core.tokens import Token, TokenList, format_amount
+from ..core.tokens import chain_name, format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
 from ..front import (
     Attachment,
@@ -73,7 +73,7 @@ from ..runner import (
     validate_local_rpc_url,
 )
 from ..tools import PERMIT_DEADLINE_SECONDS
-from ..tools.base import UNISWAP_V2_ROUTER
+from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 from .egress import EgressRecorder
@@ -107,7 +107,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
 _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "_note"})
-_EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "_note"})
+_EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "_note"})
 _MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
@@ -350,6 +350,7 @@ class ExchangeOption:
     label: str
     router: str
     chain_id: Optional[int] = None
+    verified: bool = True
 
 
 @dataclass(frozen=True)
@@ -613,6 +614,13 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
     return tuple(options), default_id
 
 
+def _exchange_matches_chain(opt_chain_id: Optional[int], run_chain_id: int) -> bool:
+    if opt_chain_id is None or opt_chain_id == run_chain_id:
+        return True
+    # Chain 31337 (Anvil) is a mainnet fork, so mainnet (1) deployments apply.
+    return opt_chain_id == 1 and run_chain_id == 31337
+
+
 def _parse_exchange_options(
     raw_list: Any,
     raw_default: Any,
@@ -650,12 +658,16 @@ def _parse_exchange_options(
             raise _err("bad_settings", exc.message) from exc
         if isinstance(chain_id, bool) or not isinstance(chain_id, int) or chain_id <= 0:
             raise _err("bad_settings", f"exchange_options[{idx}].chain_id must be a positive integer")
+        verified = item.get("verified", True)
+        if not isinstance(verified, bool):
+            raise _err("bad_settings", f"exchange_options[{idx}].verified must be a boolean")
         options.append(
             ExchangeOption(
                 id=oid_clean,
                 label=label.strip(),
                 router=checked_router,
                 chain_id=chain_id,
+                verified=verified,
             )
         )
 
@@ -1795,7 +1807,14 @@ class AppSession:
 
         raw_exchange_id = getattr(prompt, "exchange", None)
         if raw_exchange_id is None:
-            exchange_id = self._exchange_default
+            default_opt = self._exchange_by_id[self._exchange_default]
+            if _exchange_matches_chain(default_opt.chain_id, prompt.chain_id):
+                selected_exchange_opt: Optional[ExchangeOption] = default_opt
+            else:
+                selected_exchange_opt = next(
+                    (o for o in self._exchange_options if _exchange_matches_chain(o.chain_id, prompt.chain_id)),
+                    None,
+                )
         elif (
             not isinstance(raw_exchange_id, str)
             or not raw_exchange_id.strip()
@@ -1803,9 +1822,18 @@ class AppSession:
         ):
             raise _err("bad_prompt", f"unknown or invalid exchange option: {raw_exchange_id!r}")
         else:
-            exchange_id = raw_exchange_id.strip()
-        selected_exchange_opt = self._exchange_by_id[exchange_id]
-        recorder.exchange_label = selected_exchange_opt.label
+            selected_exchange_opt = self._exchange_by_id[raw_exchange_id.strip()]
+            if not _exchange_matches_chain(selected_exchange_opt.chain_id, prompt.chain_id):
+                raise _err(
+                    "exchange_not_on_chain",
+                    (
+                        f"Exchange {selected_exchange_opt.label!r} is not deployed on "
+                        f"{chain_name(prompt.chain_id)} (chain {prompt.chain_id})."
+                    ),
+                    exchange=selected_exchange_opt.id,
+                    chain_id=prompt.chain_id,
+                )
+        recorder.exchange_label = selected_exchange_opt.label if selected_exchange_opt is not None else None
 
         rpc = _RecordedRpc(selected_rpc_client, url=selected_rpc_opt.url, recorder=recorder)
         account = check_address(prompt.account, "wallet account")
@@ -2308,19 +2336,22 @@ class AppSession:
                 return self._search(query)
             search_cb = _recorded_search
 
-        def _session_token_list() -> TokenList:
-            base = default_token_list()
-            try:
-                base.get("ETH", 11155111)
-                return base
-            except ModuleError:
-                return TokenList([*base.all(), Token(symbol="ETH", chain_id=11155111, address=None, decimals=18)])
+        effective_exchange_router: Optional[str] = None
+        if selected_exchange_opt is not None:
+            if (
+                selected_exchange_opt.chain_id is None
+                and selected_exchange_opt.id == "uniswap_v2"
+                and prompt.chain_id not in (1, 31337)
+            ):
+                effective_exchange_router = default_spenders_for_chain(prompt.chain_id).get("uniswap_v2_router")
+            else:
+                effective_exchange_router = selected_exchange_opt.router
 
         ctx = ToolContext(
             rpc=rpc,
             chain_id=prompt.chain_id,
             account=account,
-            tokens=_session_token_list(),
+            tokens=default_token_list(),
             address_book=self.address_book,
             ask_user=_ask_user,
             run_id=run_id,
@@ -2335,9 +2366,9 @@ class AppSession:
                 "_injection_classifier": self._injection_classifier,
                 "_screening_warn": _on_runtime_warning,
                 "_masked_prompt": str(getattr(tagged, "text", "") or ""),
-                "exchange_id": selected_exchange_opt.id,
-                "exchange_label": selected_exchange_opt.label,
-                "exchange_router": selected_exchange_opt.router,
+                "exchange_id": selected_exchange_opt.id if selected_exchange_opt is not None else None,
+                "exchange_label": selected_exchange_opt.label if selected_exchange_opt is not None else None,
+                "exchange_router": effective_exchange_router,
             },
         )
         def _show_preview(

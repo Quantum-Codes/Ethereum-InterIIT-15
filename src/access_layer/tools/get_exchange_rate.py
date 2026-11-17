@@ -7,8 +7,9 @@ from decimal import Decimal
 from typing import Any
 
 from ..core import ArgSpec, ToolContext, ToolResult, ToolSpec
-from ..core.abi import SELECTORS, check_address, dec_uint, enc_address, enc_uint
-from .base import UNISWAP_V2_ROUTER, TOOLS, Tool
+from ..core.abi import check_address
+from ..core.tokens import chain_name
+from .base import TOOLS, Tool, default_spenders_for_chain, quote_amounts_out, resolve_token
 
 
 class GetExchangeRateTool(Tool):
@@ -23,10 +24,10 @@ class GetExchangeRateTool(Tool):
 
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         self.check_args(args)
-        rpc = self.require(ctx.rpc, "rpc")
-        base = ctx.tokens.get(args["base"], ctx.chain_id)
-        quote = ctx.tokens.get(args["quote"], ctx.chain_id)
-        weth = ctx.tokens.get("WETH", ctx.chain_id)
+        self.require(ctx.rpc, "rpc")
+        base = resolve_token(self, args["base"], ctx)
+        quote = resolve_token(self, args["quote"], ctx)
+        weth = resolve_token(self, "WETH", ctx)
         a = weth.address if base.is_native else base.address
         b = weth.address if quote.is_native else quote.address
         if a == b:
@@ -34,20 +35,19 @@ class GetExchangeRateTool(Tool):
                               meta={"path": [a]})
         path = [a, b] if weth.address in (a, b) else [a, weth.address, b]
         amount_in = 10 ** base.decimals
-        data = (SELECTORS["getAmountsOut(uint256,address[])"] + enc_uint(amount_in) + enc_uint(64)
-                + enc_uint(len(path)) + "".join(enc_address(p) for p in path))
-        router = check_address(
-            ctx.config.get("exchange_router") or ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER),
-            "exchange_router",
+        raw_router = (
+            ctx.config.get("exchange_router")
+            or ctx.spenders.get("uniswap_v2_router")
+            or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
         )
-        ret = rpc.call("eth_call", [{"to": router, "data": data}, "latest"])
-        # returns uint256[]: offset, length, then one amount per path element; the last is the output
-        n = dec_uint(ret, 1)
-        if n != len(path):
-            raise self.error("bad_rpc_result", f"expected {len(path)} amounts, got {n}")
-        out = dec_uint(ret, 1 + n)
-        if out == 0:
-            raise self.error("no_liquidity", f"router quoted 0 for {base.symbol}->{quote.symbol}")
+        if not raw_router:
+            raise self.error(
+                "exchange_not_on_chain",
+                f"no Uniswap V2 router configured for {chain_name(ctx.chain_id)} (chain {ctx.chain_id})",
+                chain_id=ctx.chain_id,
+            )
+        router = check_address(raw_router, "exchange_router")
+        out = quote_amounts_out(self, ctx, router, amount_in, path, base.symbol, quote.symbol)
         return ToolResult(tool=self.spec.name, value=ctx.tokens.from_base_units(out, quote), trusted=False,
                           origins={"chain"}, meta={"path": path, "router": router, "source": "uniswap_v2_router.getAmountsOut"})
 

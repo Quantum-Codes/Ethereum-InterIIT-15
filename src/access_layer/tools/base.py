@@ -28,13 +28,16 @@ from ..core.abi import (
     dec_permit2_allowance,
     dec_uint,
     enc_address,
+    enc_address_array,
     enc_uint,
 )
-from ..core.tokens import format_amount
+from ..core.tokens import chain_name, format_amount
 
 UNLIMITED_WORDS = {"max", "unlimited", "infinite", "infinity", "all", "inf"}
 UNISWAP_V2_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 SUSHISWAP_V2_ROUTER = "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F"
+SEPOLIA_UNISWAP_V2_ROUTER = "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3"
+SEPOLIA_UNISWAP_V2_FACTORY = "0xF62c03E08ada871A0bEb309762E260a7a6a880E6"
 PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
 PERMIT_DEADLINE_SECONDS = 1800
 SWAP_DEADLINE_SECONDS = 600
@@ -46,6 +49,33 @@ DEFAULT_SPENDERS = {
     "permit2": PERMIT2,
     "uniswap_universal_router": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
 }
+_SEPOLIA_SPENDERS = {
+    "uniswap": SEPOLIA_UNISWAP_V2_ROUTER,
+    "uniswap_v2_router": SEPOLIA_UNISWAP_V2_ROUTER,
+    "permit2": PERMIT2,
+}
+DEFAULT_SPENDERS_BY_CHAIN: dict[int, dict[str, str]] = {
+    1: DEFAULT_SPENDERS,
+    31337: DEFAULT_SPENDERS,
+    11155111: _SEPOLIA_SPENDERS,
+}
+# Sepolia contract addresses are unverified until checked on chain.
+SPENDER_METADATA_BY_CHAIN: dict[int, dict[str, dict[str, Any]]] = {
+    11155111: {
+        "uniswap": {"address": SEPOLIA_UNISWAP_V2_ROUTER, "factory": SEPOLIA_UNISWAP_V2_FACTORY, "verified": False},
+        "uniswap_v2_router": {
+            "address": SEPOLIA_UNISWAP_V2_ROUTER,
+            "factory": SEPOLIA_UNISWAP_V2_FACTORY,
+            "verified": False,
+        },
+        "permit2": {"address": PERMIT2, "verified": False},
+    },
+}
+
+
+def default_spenders_for_chain(chain_id: int) -> dict[str, str]:
+    """Return the built-in spender table for `chain_id` (empty if none)."""
+    return dict(DEFAULT_SPENDERS_BY_CHAIN.get(chain_id, {}))
 
 
 class Tool(ABC):
@@ -178,11 +208,55 @@ def resolve_spender(
         if len(s) == 42:
             a = address(tool, s, "spender")
             return a, a
-    table = {**DEFAULT_SPENDERS, **{k.lower(): v for k, v in ctx.spenders.items()}}
+    chain_spenders = default_spenders_for_chain(ctx.chain_id)
+    table = {**chain_spenders, **{k.lower(): v for k, v in ctx.spenders.items()}}
     name = s.lower()
     if name not in table:
+        if any(name in sp for sp in DEFAULT_SPENDERS_BY_CHAIN.values()) or name in DEFAULT_SPENDERS:
+            raise tool.error(
+                "spender_not_on_chain",
+                f"spender {spender!r} is not available on {chain_name(ctx.chain_id)} (chain {ctx.chain_id})",
+                spender=name,
+                chain_id=ctx.chain_id,
+                known=sorted(table),
+            )
         raise tool.error("unknown_spender", f"no known spender named {spender!r}", known=sorted(table))
     return address(tool, table[name], f"spender {name}"), name
+
+
+def quote_amounts_out(
+    tool: Tool,
+    ctx: ToolContext,
+    router: str,
+    amount_in: int,
+    path: list[str],
+    from_symbol: str,
+    to_symbol: str,
+) -> int:
+    """Call Uniswap V2 Router02 getAmountsOut and return the final output amount."""
+    rpc = tool.require(ctx.rpc, "rpc")
+    data = (
+        SELECTORS["getAmountsOut(uint256,address[])"]
+        + enc_uint(amount_in)
+        + enc_uint(0x40)
+        + enc_address_array(path)
+    )
+    no_liq_msg = f"No pool with enough liquidity for {from_symbol} to {to_symbol} on {chain_name(ctx.chain_id)}"
+    try:
+        res = rpc.call("eth_call", [{"to": router, "data": data}, "latest"])
+        n = dec_uint(res, 1)
+        if n != len(path):
+            raise tool.error("no_liquidity", no_liq_msg, router=router, path=path)
+        out = dec_uint(res, 1 + n)
+    except ModuleError as e:
+        if e.module == tool.module:
+            raise
+        if e.code in ("rpc_unreachable", "bad_url"):
+            raise tool.error(e.code, e.message, **e.details)
+        raise tool.error("no_liquidity", no_liq_msg, router=router, path=path, cause=e.message)
+    if out <= 0:
+        raise tool.error("no_liquidity", no_liq_msg, router=router, path=path)
+    return out
 
 
 def resolve_account_or_address(tool: Tool, value: Any, ctx: ToolContext, what: str) -> str:

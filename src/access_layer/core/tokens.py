@@ -23,6 +23,18 @@ from .errors import ModuleError
 
 MODULE = "core.tokens"
 
+CHAIN_NAMES: dict[int, str] = {
+    1: "Mainnet",
+    31337: "Anvil",
+    11155111: "Sepolia",
+    17000: "Holesky",
+}
+
+
+def chain_name(chain_id: int) -> str:
+    """Return a human-readable network name for `chain_id`."""
+    return CHAIN_NAMES.get(chain_id, f"Chain {chain_id}")
+
 
 def format_amount(amount: Decimal | int | str) -> str:
     """Format a finite human-unit amount as plain decimal with no exponent or superfluous trailing zeros."""
@@ -49,6 +61,7 @@ class Token(BaseModel):
     permit_name: str = ""
     permit_version: str = "1"
     approve_zero_first: bool = False  # reset non-zero ERC-20 allowance to 0 before setting a new value
+    verified: bool = True
 
     @property
     def is_native(self) -> bool:
@@ -75,8 +88,17 @@ class TokenList:
     def get(self, symbol: str, chain_id: int) -> Token:
         if not isinstance(symbol, str):
             raise ModuleError(MODULE, "bad_symbol", f"symbol must be a string, got {type(symbol).__name__}")
-        t = self._by_key.get((symbol.strip().upper(), chain_id))
+        key = symbol.strip().upper()
+        t = self._by_key.get((key, chain_id))
         if t is None:
+            if key in self._by_symbol:
+                canonical = self._by_symbol[key]
+                raise ModuleError(
+                    MODULE,
+                    "token_not_on_chain",
+                    f"token {canonical} is not available on {chain_name(chain_id)} (chain {chain_id})",
+                    {"symbol": canonical, "chain_id": chain_id},
+                )
             raise ModuleError(MODULE, "unknown_token",
                               f"token {symbol!r} is not in the local list for chain {chain_id}")
         return t
@@ -130,5 +152,16 @@ _MAINNET = [
 ]
 
 
+# Sepolia (chain 11155111) addresses: unverified until checked on chain.
+_SEPOLIA = [
+    dict(symbol="ETH", address=None, decimals=18, verified=True),
+    dict(symbol="WETH", address="0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals=18, verified=False),
+    dict(symbol="USDC", address="0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals=6, verified=False),
+]
+
+
 def default_token_list() -> TokenList:
-    return TokenList([Token(chain_id=c, **t) for c in (1, 31337) for t in _MAINNET])
+    return TokenList(
+        [Token(chain_id=c, **t) for c in (1, 31337) for t in _MAINNET]
+        + [Token(chain_id=11155111, **t) for t in _SEPOLIA]
+    )
