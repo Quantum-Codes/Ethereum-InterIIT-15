@@ -10,9 +10,21 @@ The request path is: page paste confirmation and attachment selection; authentic
 PDF visibility filtering to visible text; secret scan; injection screening; provenance tagging and
 placeholder masking; optional clarification;
 local planner (or cloud planner after per-run approval); placeholder validation; DAG/static plan checks;
-DAG execution, with document and web nodes reading through visibility filters and the selected reader;
-policy and request verification for each signing node; approval card; browser wallet signing; result and
+plan-against-request check (after planning, before any card);
+DAG execution, with document and web nodes reading through visibility filters and the selected reader
+(keeping contact names out of web searches);
+policy and request verification for each signing node; approval card (or, on a preview run, each signing
+card without an Approve button, a running assumed-state table, a first-step network-fee estimate, and a
+closing totals card without contacting the wallet); browser wallet signing; result and
 receipt; then the per-run “What left this computer” record.
+
+- **Plan-against-request check:** After planning and before any card, refuses a plan that pays a document
+  or web address when a named contact is never paid, exceeds the spending cap in total, uses a token the
+  user never typed, adds an unrequested approval/permit/revoke, or repeats the same action.
+- **Preview runs:** Turning on *"Preview only"* on the page (or `preview: true` from the planner) runs the
+  whole plan and every check, shows each signing card with no Approve button, never contacts the wallet,
+  carries assumed balances and allowances across steps, estimates network fees on the first transaction
+  step, and ends with a totals card.
 
 Signing tools produce unsigned requests for the browser wallet. `send` authorizes one native or ERC-20
 transfer; `swap` authorizes a token exchange and any required allowance transaction; `swap_and_send`
