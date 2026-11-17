@@ -50,7 +50,7 @@ cd evidence/attack_suite_v1 && python harness/run_suite.py --validate && python 
 - Never put a real private key, seed phrase or API key in a file, a request or a log. The Anvil keys are
   public test keys.
 - Never publish project documents online.
-- Benchmark packages live in `bench/` (not tracked by git) and as zips one level up; teammates run
+- Benchmark packages live in `bench/` (tracked in git, except raw planner-v2 traces and scratch) and as zips one level up; teammates run
   them on GPUs.
 - Project documents that used to live only outside the repository (problem statement, organisers' Q&A
   transcript, Solution breakdown, READ_FIRST snapshot, gap check, draft report sections, research notes)
