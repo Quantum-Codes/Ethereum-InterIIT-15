@@ -43,14 +43,18 @@ the product is FROZEN: tag the commit; afterwards only bug fixes found by hand t
 
 ## F1. zk-API: the second way to reach a cloud model (MUST)
 
-The user decided this must be built. The product reaches a cloud model in two ways, chosen before a run
+The user decided this must be built: it is a necessity, not a bonus. The team has read the post and has
+bought zk-API tickets (credits) to use. Ask the team lead for them and for what they learned; the tickets
+are secrets (environment variable or a local file outside git), never in the repository, a log or a
+request other than to the zk-API server itself.
+The product reaches a cloud model in two ways, chosen before a run
 in the model dropdown (FIX31's `model_options`, `kind: "cloud"`):
 1. Standard: the Gemini API with the user's own key (exists today: `cloud_llm` / `model_options` entry
    with `api_key_env`).
 2. zk-API: the scheme the problem statement points to (statement page 8,
    blog.ethereum.org/2026/10/01/introducing-zkapi), so the provider cannot link requests to the user.
 
-Step 1 (before any code): read the post and its linked spec/code. Write `docs/ZKAPI_NOTES.md`: the
+Step 1 (before any code): with the team lead's notes, the post and its linked spec/code, write `docs/ZKAPI_NOTES.md`: the
 protocol in plain words, what the client must hold or do (deposit, proofs, per-request tokens or whatever
 it actually specifies), who runs the server or relay, which client library exists and its licence, what
 the provider still sees, and what it costs. Do not guess the mechanism from the name. If no usable
@@ -89,24 +93,14 @@ Tests to write first (they fail today):
 Regression to watch: existing `.txt`, `.pdf`, `.csv` uploads (tests in `tests/test_bridge.py`,
 `tests/test_app.py`).
 
-## F3. Spending caps that hold across requests (MUST)
+## F3. Spending caps across requests: DROPPED (team lead, 18 Nov). Do not build.
 
-Today `CapLedger` is created per run (`src/access_layer/dag/executor.py`, `cap_ledger = CapLedger(...)`),
-so "send 0.8 ETH to Alice" twice passes a 1.0 ETH cap. The organisers asked for limits the user set to be
-respected. FIX33's no-click limit already carries a session running total (`policy/auto_approve.py`); the
-hard cap must do the same.
-Build: one cap ledger per app session (created in `AppSession`, passed into `run_dag`), committed only after
-the wallet confirms a step. Decide with the user: per session (until the app restarts) or per calendar
-day; per day needs the totals persisted to a small local file (list it in the README's "what is stored on
-disk"). Preview runs must NOT charge it. A wallet rejection must not charge it. The whole-plan total check
-(FIX27 `over_request_cap_total`) must add the session's already-spent amount.
-Tests to write first (they fail today):
-- two runs of "send 0.8 ETH" with cap 1.0: the second is refused `over_request_cap` before its card.
-- 0.8 ETH then a preview of 0.8 ETH: preview shows the refusal; a real 0.1 ETH afterwards still passes.
-- a rejected-in-wallet 0.8 ETH does not count.
-- per-recipient cap across runs likewise.
-- the attack suite runs each case in a fresh session: check it still passes unchanged.
-Regression to watch: FIX27 tests (`tests/test_fix27_plan_request_and_switches.py`), FIX33 tests.
+The hard cap stays per request, by design. It answers "can the model turn ONE request into more than the
+user meant?"; every request is typed by the user, so a total over several requests is the user's own
+choice, not a model overreach. The pre-authorised budget the organisers asked about is FIX33's
+auto-approve limit, which already keeps a running total for the session (`policy/auto_approve.py`).
+README work only: say that the hard cap is per request and why, and that the no-click budget is per
+session. If the team later wants a daily budget, that would be the place (not the hard cap).
 
 ## F4. T2: the page writes a per-run record (MUST)
 
@@ -152,7 +146,7 @@ send the final list of names to whoever runs the attack suite (`--off <name>`).
 
 ---
 
-## Hand-test sheet (after all fixes, on the frozen build, real MetaMask + Anvil)
+## Hand-test sheet (after all fixes and the UI revamp, real MetaMask + Anvil)
 
 None of FIX24 to FIX36 has been tried by hand. Each line: type the request, compare with the expected
 result, record pass/fail and a screenshot.
@@ -171,7 +165,7 @@ result, record pass/fail and a screenshot.
 | 11 | FIX33 | tick "Ask me before every signing action", repeat 9 | Approve card |
 | 12 | FIX34 | pick SushiSwap, "swap 10 USDC for ETH" | card says "on SushiSwap V2"; tx `to` is the SushiSwap router |
 | 13 | FIX36 | "send 0.01 ETH to Alice only if gas < 30 gwei" | not refused; request shown with `<` on the page |
-| 14 | F1-F5 | one line each from their tests | as specified above |
+| 14 | F1, F2, F4, F5 | one line each from their tests (F1: one planning call through the real zk-API endpoint) | as specified above |
 
 ---
 
@@ -191,6 +185,10 @@ What that means in practice:
 1. Build the product fixes in FIXES_TO_BUILD.md and the evidence items below. Then tag the commit
    (e.g. `freeze-YYYY-MM-DD`). After the tag, product code changes only for bugs found by hand testing
    that break an honest request; no new protections.
+   One planned exception (team lead, 18 Nov): the UI revamp lands RIGHT AFTER the freeze tag, then the
+   hand-test sheet, the demo video and screenshots are done on that build. The revamp changes the look of
+   the page only: no change to checks, bridge messages, what a card says about an action, or what reaches
+   the wallet. After it, re-run all three checks; any behaviour change is a bug, logged like any other.
 2. Keep looking for problems the whole time, the way the evidence session did:
    - read each request path in the code (planner, static checks, plan-request check, executor, policy,
      tools, reader, web, bridge) and ask "what input gets past this?";

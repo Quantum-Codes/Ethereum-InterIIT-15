@@ -7,18 +7,19 @@ Written by the code session from READ_FIRST.html, `docs/submission/TODO_FOR_CODE
 ## 1. Product code still to build, then FREEZE (full detail: docs/FIXES_TO_BUILD.md)
 Must-have:
 - FIX37: refuse `.md` attachments; Ankr/dRPC keyed URLs; Nimbus beacon for Helios (spec ready).
-- Spending caps across requests (today they reset per request; organisers asked for pre-authorised limits
-  to be respected). Decide: per session or per day.
+- (Dropped 18 Nov: spending caps across requests. The hard cap stays per request by design; the
+  pre-authorised budget is FIX33's session total. README states it.)
 - T2: the page writes a per-run record (proposed, authorised, signed, what left) with a "Save run record"
   link (deliverable 4; the demo uses it).
 - T6: refuse to start with a clear message when the injection classifier folder does not load.
 - `guard_egress` (screening/secret_scanner.py): wire it in or delete it.
 Test-only (for benchmarks): FIX38 switches (spec ready).
 - T9 zk-API: MUST be built, as the second way to reach a cloud model next to the standard Gemini
-  key (read the linked post first, then spec it).
+  key. The team has read the post and bought tickets; notes go in `docs/ZKAPI_NOTES.md` before coding.
 Optional / decide: 0.5B remover wiring, conversation design C, DeBERTa on
 by default, local/cloud threshold (after the retry bench).
-Then: freeze = tag the commit; only bug fixes from hand testing afterwards.
+Then: freeze = tag the commit; only bug fixes from hand testing afterwards. Exception: the UI revamp lands
+right after the tag (look only), then hand tests and the demo on that build.
 
 ## 2. Benchmarks
 | Bench | State | Needs |

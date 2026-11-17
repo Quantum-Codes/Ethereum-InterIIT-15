@@ -133,7 +133,9 @@ model; both must be offered as settings choices (chosen before a run, like FIX31
 2. zk-API: access through the zk-API scheme the problem statement points to
    (blog.ethereum.org/2026/10/01/introducing-zkapi, statement page 8), so the provider cannot link the
    requests to the user.
-First step: read the post (no one has yet) and write down its protocol, what the client must hold
+Update 18 Nov: the team has read the post and bought zk-API tickets; the build is a necessity
+(`docs/FIXES_TO_BUILD.md` F1 is the current version of this item).
+First step: write down its protocol, what the client must hold
 (deposit, proofs, nullifiers or whatever it actually specifies), which provider or relay serves it, and
 what the client library is. Do not guess the mechanism from the name. Then spec the build: a
 `kind: "zkapi"` cloud model option, the client, the egress panel naming it, README provider-table row,

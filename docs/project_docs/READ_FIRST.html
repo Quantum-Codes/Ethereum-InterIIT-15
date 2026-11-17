@@ -152,13 +152,13 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 <summary>Do these next <span class="tag ask">Your turn</span></summary>
 <div class="body">
 <ol>
-<li><b>Settle three conflicts before the code person starts F1 and F3</b> (details in <code>WORK_SPLIT.md</code> section 0):
+<li><b>Settled on 18 Nov</b> (details in <code>WORK_SPLIT.md</code> section 0):
   <ul>
-  <li><b>zk-API:</b> the organisers' Q&amp;A says it is a reference, not a required build (ruling 10 in section E); you decided on 18 Nov it must be built. Both can stand if it is built as a bonus, but the written D4 analysis is what the statement asks for, and nobody has read the post yet.</li>
-  <li><b>Spending caps across requests:</b> your 17 Nov ruling says the cap holds within one prompt run only; <code>FIXES_TO_BUILD.md</code> F3 marks cross-request caps as MUST. Pick one. (The FIX33 auto-approve limit already keeps a running total for the session.)</li>
-  <li><b>The new UI must land before the freeze tag</b>, or every hand test, the demo video and the screenshots must be redone.</li>
+  <li><b>zk-API is a necessity and gets built (F1).</b> The team has read the post and bought tickets; give the code person the tickets (kept outside git) and your notes.</li>
+  <li><b>No spending caps across requests (F3 dropped).</b> The hard cap stays per request: it stops the model turning one request into more than you meant. The pre-authorised budget is FIX33's auto-approve limit, which keeps a running total for the session. The README says so.</li>
+  <li><b>The UI revamp lands right after the freeze tag</b> (look only, no change to checks or what reaches the wallet); then the hand-test sheet, demo video and screenshots on that build.</li>
   </ul></li>
-<li><b>Hand-test FIX24–FIX36</b> on real MetaMask and Anvil (none tried by hand). The 14-line sheet is at the end of <code>FIXES_TO_BUILD.md</code> Part 1; the older untried flows are in "What to test next" below.</li>
+<li><b>Hand-test FIX24–FIX36 and F1–F8</b> on real MetaMask and Anvil, on the build with the new UI (none tried by hand yet). The 14-line sheet is at the end of <code>FIXES_TO_BUILD.md</code> Part 1; the older untried flows are in "What to test next" below.</li>
 <li><b>Decisions review</b> (your task in <code>WORK_SPLIT.md</code>): close or re-mark the open questions in section 4; many are stale.</li>
 <li><b>Push from GitHub Desktop</b> when ready (nothing is pushed by the CLI; commits after your last push include <code>4ae9ee3</code>, <code>2010e4a</code>, <code>aa640f1</code> and <code>7302c7a</code>).</li>
 </ol>
@@ -191,7 +191,7 @@ dl.gloss dd { margin: 0.1rem 0 0; }
   <li>Older untried flows (mainnet-fork tokens, PDFs, web, ENS, cloud planner and reader, math node, two attachments) are listed below and in section 2.</li>
   </ul>
 </li>
-<li><b>Still to build before the freeze</b> (<code>FIXES_TO_BUILD.md</code> Part 1): F1 zk-API as the second cloud path; F2 FIX37 (<code>.md</code> refusal, keyed Ankr/dRPC URLs, Nimbus beacon for Helios); F3 caps across requests (see the conflict above); F4 per-run record with "Save run record"; F5 classifier start-up check; F6 <code>guard_egress</code>; F7 lookup guard; F8 FIX38 test-only switches.</li>
+<li><b>Still to build before the freeze</b> (<code>FIXES_TO_BUILD.md</code> Part 1): F1 zk-API as the second cloud path; F2 FIX37 (<code>.md</code> refusal, keyed Ankr/dRPC URLs, Nimbus beacon for Helios); F4 per-run record with "Save run record"; F5 classifier start-up check; F6 <code>guard_egress</code>; F7 lookup guard; F8 FIX38 test-only switches.</li>
 <li><b>Not built, decide or leave as limits:</b> the 0.5B remover (waits for remover bench v2 results), memory across requests (design C), the DeBERTa classifier by default (download needs your yes).</li>
 <li><b>Section E</b> is the evidence session's and was last refreshed on 17 Nov night; the note at its top lists what changed since.</li>
 </ul>
@@ -219,7 +219,7 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 <details class="card ask" open id="test-next">
 <summary>What to test next <span class="tag ask">Your turn</span></summary>
 <div class="body">
-<p><b>Newer features first:</b> the 14-line hand-test sheet for FIX24–FIX36 is at the end of <code>code/docs/FIXES_TO_BUILD.md</code> Part 1 (preview, token caps, the search-name question, dropdowns, Sepolia greyed out on Anvil, under-limit signing, SushiSwap, a request with <code>&lt;</code>). Run it on the frozen build, with the new UI. The list below covers the older untried flows. A screenshot of the page plus the last 30 lines of the app terminal is the most useful report for any failure.</p>
+<p><b>Newer features first:</b> the 14-line hand-test sheet for FIX24–FIX36 is at the end of <code>code/docs/FIXES_TO_BUILD.md</code> Part 1 (preview, token caps, the search-name question, dropdowns, Sepolia greyed out on Anvil, under-limit signing, SushiSwap, a request with <code>&lt;</code>). Run it on the build with the new UI (it lands right after the freeze tag). The list below covers the older untried flows. A screenshot of the page plus the last 30 lines of the app terminal is the most useful report for any failure.</p>
 <ol>
 <li><b>Preview run (FIX25):</b> type <code>"What would happen if I sent 0.01 ETH to Alice? Don't send anything."</code> (or enable the <i>"Preview only"</i> toggle) to confirm the whole plan runs, shows each signing card without an Approve button, never contacts the wallet, shows a network-fee estimate on the first transaction step, feeds later steps from assumed balances and allowances, and ends with a totals card.</li>
 <li><b>Shipped token caps (FIX26):</b> type <code>"send 1 USDC to Alice"</code> on the shipped settings to confirm token actions are no longer refused with <code>no_cap_set</code> (USDC, USDT, and DAI are capped at 500; WETH at 1).</li>
@@ -280,7 +280,7 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 
 <!-- EVIDENCE SESSION SECTION: maintained by the evidence and submission session -->
 <h2 id="evidence">E. Evidence and submission (updated 17 Nov 2026, night)</h2>
-<div class="note chg"><b>Changed since this section was written (added by the code session, 18 Nov):</b> FIX33–FIX36 are built (under-limit signing straight to the wallet, SushiSwap, Sepolia tokens and swaps, <code>&lt;</code> / <code>&gt;</code> escaped instead of refused), so the "not built yet" lines below and the "&lt; refused" remover finding are out of date. The "no pre-authorised signing" ruling is superseded by FIX33. Your 17 Nov spending-limit ruling ("holds within one prompt run") conflicts with <code>FIXES_TO_BUILD.md</code> F3; see section 0. The evidence session's hand-over is now included whole in <code>code/docs/FIXES_TO_BUILD.md</code> Part 2, which is newer than this section.</div>
+<div class="note chg"><b>Changed since this section was written (added by the code session, 18 Nov):</b> FIX33–FIX36 are built (under-limit signing straight to the wallet, SushiSwap, Sepolia tokens and swaps, <code>&lt;</code> / <code>&gt;</code> escaped instead of refused), so the "not built yet" lines below and the "&lt; refused" remover finding are out of date. The "no pre-authorised signing" ruling is superseded by FIX33. Your 17 Nov spending-limit ruling ("holds within one prompt run") stands: F3 was dropped on 18 Nov. Ruling 10 (zk-API not required) is overridden by your decision: zk-API is built (F1). The evidence session's hand-over is now included whole in <code>code/docs/FIXES_TO_BUILD.md</code> Part 2, which is newer than this section.</div>
 <p class="lead">This section belongs to the second session. Its job, as you set it: <b>prepare self-contained packages and sheets for teammates to run and read</b>. It does not run experiments itself and does not send work to the code session; what it would need from the product is kept as a todo list for you to decide on.</p>
 
 <details class="card ask" open id="ev-decisions">
