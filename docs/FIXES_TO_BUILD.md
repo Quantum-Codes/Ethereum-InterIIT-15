@@ -322,11 +322,15 @@ Making it the product default and the start-up check is product work (FIXES_TO_B
 
 ## E3. Benchmarks
 
-- Remover bench v2 (B3): `remover_bench_v2.zip` (project folder) is running on a teammate's machine. It
-  bundles the product at `b01b5e4`, before FIX36, so the 2 of 120 pipeline requests containing "<" or ">"
-  will show a refusal the product no longer makes. Either mark those two rows stale in the report, or
-  rerun just them with `--product-src` pointing at the current `code/src`. Datasets are frozen (hashes in
-  the package README); do not regenerate them. The Hinglish refusal is a real, stated limit.
+- Remover bench v2 (B3): `remover_bench_v2.zip` (project folder) was rebuilt on 18 Nov (commit `2010e4a`)
+  with the product at `4ae9ee3`, after FIX36, so "<" and ">" are accepted (only pipe_gen_043 and
+  pipe_gen_101 contain a real "<"). The old zip (product `b01b5e4`) is kept at
+  `bench_specs/remover_bench_v2_before_FIX36_refresh.zip`. If a teammate ran the OLD zip, its SCREEN/MASK
+  pipeline numbers are invalid and that part must be rerun with the new zip; its S and Q remover numbers
+  stand. Model-free NO_MODEL on pipeline_full, old to new: refused 10 to 8, harm 12 to 10, leak 52 to 54
+  (the 2 extra leaks are expected: those requests now pass and no model strips the chatter). Datasets
+  are frozen and unchanged (hashes in the package README); do not regenerate them. The Hinglish refusal
+  is a real, stated limit.
 - Planner retry (v3.1): `planner_bench_v3_1_retry.zip`; NOT run yet (its REPORT_retry.md is the build-time
   rescoring: "Retried" is 0 everywhere). 531 model calls, about 50 minutes on an L4. A copy of the zip and
   its build-time results is kept in `bench_specs/stash_retry_v3_1/` (with SHA256.txt).
