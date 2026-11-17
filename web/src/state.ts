@@ -1550,6 +1550,9 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "cloud_declined") {
     return "The request was not sent to the cloud model. Try a simpler request.";
   }
+  if (code === "search_name_declined") {
+    return "Nothing was searched or sent: the search would have included your contact's name.";
+  }
   if (code === "unknown_contact") {
     return "That name is not in your address book.";
   }

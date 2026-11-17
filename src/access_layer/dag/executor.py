@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from pydantic import BaseModel, Field
 
@@ -691,12 +691,14 @@ def run_dag(
     show_preview: Optional[Callable[[Node, dict[str, Any], SignRequest, dict[str, Any]], None]] = None,
     policy_verify: bool = True,
     masked_prompt: Optional[str] = None,
+    search_name_consent: Optional[Iterable[str]] = None,
 ) -> RunReport:
     """Validate, pre-flight, and execute a DAG with full policy enforcement."""
     if not isinstance(ctx.run_id, str) or not ctx.run_id.strip():
         raise ModuleError(MOD, "missing_run_id", "ctx.run_id must be a non-empty string")
     auto_approver = _get_auto_approver(ctx)
     tools = tools if tools is not None else default_tools()
+    consented_search_nodes: frozenset[str] = frozenset(search_name_consent or ())
 
     if check:
         known_spenders = default_spenders() | {
@@ -709,6 +711,7 @@ def run_dag(
             known_spenders=known_spenders,
             enabled_tools=ctx.policy.enabled_tools,
             attachments=set(ctx.attachments),
+            search_name_consent=consented_search_nodes,
         )
 
     preflight_values = preflight(nodes, dict_entries, ctx, tools, choose=choose)
@@ -805,7 +808,11 @@ def run_dag(
             else:
                 if pc.tool == "websearch":
                     source_val = arg_values.get("source")
-                    if source_val is not None and source_val.meta.get("has_name_placeholder"):
+                    if (
+                        source_val is not None
+                        and source_val.meta.get("has_name_placeholder")
+                        and nid not in consented_search_nodes
+                    ):
                         raise_name_in_query()
                     if isinstance(raw_args.get("source"), str) and effective_masked_prompt:
                         dict_names = [

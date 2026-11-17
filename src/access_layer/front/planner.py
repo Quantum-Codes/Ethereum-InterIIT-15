@@ -434,7 +434,7 @@ def _validate_turn(
                     raise _TurnError(f"{n.id} must not call check_registry; use resolved address placeholder")
 
         try:
-            check_dag(nodes, entries, attachments=attachment_ids)
+            check_dag(nodes, entries, attachments=attachment_ids, allow_search_name=True)
         except ModuleError as exc:
             raise _TurnError(f"[{exc.module}] {exc.code}: {exc.message}") from exc
 

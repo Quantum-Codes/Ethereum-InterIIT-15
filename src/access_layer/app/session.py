@@ -28,6 +28,7 @@ Failure codes (ModuleError with module="app"):
     - clarification_timeout: user did not answer a clarification question in time.
     - bad_clarification: clarification answer was empty, over 500 characters, or contained paste marks/wrapper tags.
     - still_unclear: request remained ambiguous after two clarification questions.
+    - search_name_declined: user declined or did not answer a websearch contact-name consent prompt.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
     - run_cancelled: run cancelled without a detailed error record.
@@ -712,6 +713,48 @@ _TX_FAILURE_CODES = frozenset(
 )
 
 
+_NAME_PH_RE = re.compile(r"<name_(\d+)>")
+
+
+def _search_name_placeholders(
+    nodes: Sequence[Node],
+    entries: Sequence[Any],
+    address_book: dict[str, str],
+) -> tuple[list[tuple[str, str]], frozenset[str]]:
+    """Return distinct (contact_name, typed_word) pairs and websearch node ids with embedded <name_k>."""
+    entries_by_ph = {
+        e.placeholder: e for e in entries if isinstance(getattr(e, "placeholder", None), str)
+    }
+    book_by_lower = {
+        k.strip().lower(): k.strip() for k in address_book if isinstance(k, str) and k.strip()
+    }
+    seen_names: dict[str, tuple[str, str]] = {}
+    node_ids: set[str] = set()
+    for n in nodes:
+        if n.type != "tool":
+            continue
+        try:
+            pc = parse_call(n.call)
+        except ModuleError:
+            continue
+        if pc.tool != "websearch" or not pc.args:
+            continue
+        src_arg = pc.args[0]
+        if src_arg.kind != "string":
+            continue
+        for m in _NAME_PH_RE.finditer(src_arg.raw):
+            entry = entries_by_ph.get(m.group(0))
+            if entry is None or not isinstance(entry.value, str) or not entry.value.strip():
+                continue
+            typed_word = entry.value
+            contact_name = book_by_lower.get(typed_word.strip().lower(), typed_word.strip())
+            key = contact_name.lower()
+            if key not in seen_names:
+                seen_names[key] = (contact_name, typed_word)
+            node_ids.add(n.id)
+    return list(seen_names.values()), frozenset(node_ids)
+
+
 class AppSession:
     """Runs the interactive prompt -> plan -> check -> execute loop over the bridge."""
 
@@ -1314,6 +1357,7 @@ class AppSession:
                 plan_res.entries,
                 enabled_tools=self.policy.enabled_tools,
                 attachments=set(tagged_attachments),
+                allow_search_name=True,
             )
         if "plan_request_check" not in self._protections_off:
             user_text = "\n".join([prompt.text, *user_clarifications])
@@ -1324,6 +1368,30 @@ class AppSession:
                 policy=self.policy,
                 address_book=self.address_book,
             )
+        search_names, search_name_nodes = _search_name_placeholders(
+            plan_res.nodes,
+            plan_res.entries,
+            self.address_book,
+        )
+        for contact_name, typed_word in search_names:
+            self._check_cancelled(run_id)
+            q_text = (
+                f"{contact_name} is one of your contacts. "
+                f'Search the web for the word "{typed_word}" anyway?'
+            )
+            try:
+                ans = self.bridge.ask_question(run_id, q_text, ["Search anyway", "Don't search"])
+            except ModuleError as exc:
+                if exc.code == "timeout":
+                    ans = None
+                else:
+                    raise
+            self._check_cancelled(run_id)
+            if ans != "Search anyway":
+                raise _err(
+                    "search_name_declined",
+                    "Nothing was searched or sent: the search would have included your contact's name.",
+                )
         tool_by_id = _node_tools(plan_res.nodes)
         if (
             reader == "local"
@@ -1486,6 +1554,7 @@ class AppSession:
             show_preview=_show_preview if preview_run else None,
             policy_verify=("policy_verify" not in self._protections_off),
             masked_prompt=str(getattr(tagged, "text", "") or ""),
+            search_name_consent=search_name_nodes,
         )
         self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:

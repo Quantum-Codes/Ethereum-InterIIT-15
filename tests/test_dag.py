@@ -3506,23 +3506,27 @@ def test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries(monkeypatch
 
 
 def test_fix28_no_names_in_search_plan_and_runtime():
-    # 1. Plan time: <name_k> in string or bare <name_k> -> name_in_search_query
-    for bad_call in (
-        "websearch('price of <name_1> services', 'amount')",
-        "websearch(<name_1>, 'text')",
-    ):
-        with pytest.raises(ModuleError) as exc_plan:
-            check_dag(
-                parse_dag(y(f'{{id: n1, type: tool, call: "{bad_call}", parents: []}}')),
-                D,
-                REAL_TOOLS,
-            )
-        assert exc_plan.value.module == "dag.static_checks"
-        assert exc_plan.value.code == "name_in_search_query"
-        assert (
-            exc_plan.value.message
-            == "websearch source must not contain a name placeholder (<name_k>); search without the name or use a URL"
+    # 1. Unconsented embedded <name_k> -> name_in_search_query; bare <name_k> -> arg_type
+    with pytest.raises(ModuleError) as exc_plan:
+        check_dag(
+            parse_dag(y('{id: n1, type: tool, call: "websearch(\'price of <name_1> services\', \'amount\')", parents: []}')),
+            D,
+            REAL_TOOLS,
         )
+    assert exc_plan.value.module == "dag.static_checks"
+    assert exc_plan.value.code == "name_in_search_query"
+    assert (
+        exc_plan.value.message
+        == "websearch source must not contain a name placeholder (<name_k>); search without the name or use a URL"
+    )
+    with pytest.raises(ModuleError) as exc_bare:
+        check_dag(
+            parse_dag(y('{id: n1, type: tool, call: "websearch(<name_1>, \'text\')", parents: []}')),
+            D,
+            REAL_TOOLS,
+        )
+    assert exc_bare.value.module == "dag.static_checks"
+    assert exc_bare.value.code == "arg_type"
 
     # 2. Runtime defence in depth (check=False): address-book name in substituted query or URL query string
     calls: list[str] = []
@@ -3673,3 +3677,54 @@ def test_fix29_search_name_runtime_rule():
     assert rep_miss.errors[0]["module"] == "tool.websearch"
     assert rep_miss.errors[0]["code"] == "name_in_query"
     assert blocked_calls == []
+
+
+def test_fix30_search_name_consent_per_node():
+    d_max = [DictEntry(placeholder="<name_1>", value="max", origins={"user", "address_book"})]
+    two_searches = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "websearch(\'<name_1> supply of USDC\', \'amount\')", parents: []}',
+            '{id: n2, type: tool, call: "websearch(\'<name_1> news\', \'text\')", parents: []}',
+        )
+    )
+    # 1. Consented n1 does NOT allow unconsented n2 at static check time
+    with pytest.raises(ModuleError) as exc_static:
+        check_dag(two_searches, d_max, REAL_TOOLS, search_name_consent=frozenset({"n1"}))
+    assert exc_static.value.code == "name_in_search_query"
+    assert exc_static.value.details["node_id"] == "n2"
+
+    # 2. With check=False (static_checks off), n1 runs and n2 is refused by runtime rule 1.1
+    calls: list[str] = []
+
+    def rec_search(q: str) -> str:
+        calls.append(q)
+        return "1000000"
+
+    ctx = ToolContext(
+        run_id="r-fix30-per-node",
+        address_book={"Max": ALICE},
+        search=rec_search,
+        extract=lambda _t, _q, _d: "1000000",
+    )
+    rep = run_dag(
+        two_searches,
+        d_max,
+        ctx,
+        REAL_TOOLS,
+        check=False,
+        masked_prompt="<user>what is the <name_1> supply of USDC</user>",
+        search_name_consent=frozenset({"n1"}),
+    )
+    assert calls == ["max supply of USDC"]
+    assert rep.status["n1"] == "ok"
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "name_in_query"
+    assert rep.errors[0]["module"] == "tool.websearch"
+    assert rep.errors[0]["code"] == "name_in_query"
+
+    # 3. Bare <name_1> is still refused with arg_type even with allow_search_name or consent
+    bare = parse_dag(y('{id: n1, type: tool, call: "websearch(<name_1>, \'text\')", parents: []}'))
+    for kwargs in ({"allow_search_name": True}, {"search_name_consent": frozenset({"n1"})}):
+        with pytest.raises(ModuleError) as exc_bare:
+            check_dag(bare, d_max, REAL_TOOLS, **kwargs)
+        assert exc_bare.value.code == "arg_type"

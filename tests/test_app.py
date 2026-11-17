@@ -3747,6 +3747,160 @@ def test_fix23_web_code_checks():
     assert "timeout=settings.cloud_llm.timeout_seconds" in main_py
 
 
+def test_fix30_ask_before_name_search():
+    from access_layer.front import plan as real_plan
+
+    priya = "0x3333333333333333333333333333333333333333"
+    book = {"Max": ALICE, "Priya": priya}
+    rpc = _make_rpc({})
+
+    def _run_case(
+        prompt_text: str,
+        dag_yaml: str,
+        *,
+        on_question: Any = None,
+        preview: bool = False,
+        planner_override: Any = None,
+    ) -> tuple[_FakeAppBridge, list[str]]:
+        search_calls: list[str] = []
+
+        def fake_search(q: str) -> str:
+            search_calls.append(q)
+            return "1000000"
+
+        bridge = _FakeAppBridge(
+            [BridgePrompt(id="p-fix30", text=prompt_text, account=ACCOUNT, chain_id=31337, preview=preview)],
+            on_question=on_question,
+        )
+        session = AppSession(
+            bridge=bridge,
+            tagger=tag_request,
+            planner=planner_override or real_plan,
+            llm=lambda _msgs: dag_yaml,
+            rpc=rpc,
+            address_book=book,
+            policy=_send_policy(),
+            extractor_factory=lambda _llm: (lambda text, qtype, q: "1000000"),
+            search=fake_search,
+            run_id_factory=lambda: "run-fix30",
+        )
+        session.run_once(timeout=5.0)
+        return bridge, search_calls
+
+    max_dag = (
+        'action: dag\n'
+        'thought: "search max supply"\n'
+        'nodes:\n'
+        '  - {id: n1, type: tool, call: "websearch(\\"<name_1> supply of USDC\\", \'amount\')", parents: []}\n'
+    )
+    expected_q = 'Max is one of your contacts. Search the web for the word "max" anyway?'
+
+    # 1. Scripted Yes ("Search anyway"): exact question text & options, search runs with user's casing
+    b_yes, calls_yes = _run_case(
+        "what is the max supply of USDC",
+        max_dag,
+        on_question=lambda _rid, _txt, _opts: "Search anyway",
+    )
+    assert b_yes.statuses[-1][1] == "done", b_yes.statuses[-1]
+    assert b_yes.questions == [("run-fix30", expected_q, ["Search anyway", "Don't search"])]
+    assert calls_yes == ["max supply of USDC"]
+    assert b_yes.submitted == []
+
+    # 2. Scripted No ("Don't search"): refused with search_name_declined, backend never called, nothing signed
+    b_no, calls_no = _run_case(
+        "what is the max supply of USDC",
+        max_dag,
+        on_question=lambda _rid, _txt, _opts: "Don't search",
+    )
+    assert b_no.statuses[-1][1] == "error"
+    assert b_no.statuses[-1][2]["code"] == "search_name_declined"
+    assert (
+        b_no.statuses[-1][2]["message"]
+        == "Nothing was searched or sent: the search would have included your contact's name."
+    )
+    assert calls_no == []
+    assert b_no.submitted == []
+
+    # 3. Timeout (None): refused the same way
+    b_to, calls_to = _run_case(
+        "what is the max supply of USDC",
+        max_dag,
+        on_question=lambda _rid, _txt, _opts: None,
+    )
+    assert b_to.statuses[-1][1] == "error"
+    assert b_to.statuses[-1][2]["code"] == "search_name_declined"
+    assert (
+        b_to.statuses[-1][2]["message"]
+        == "Nothing was searched or sent: the search would have included your contact's name."
+    )
+    assert calls_to == []
+    assert b_to.submitted == []
+
+    # 4. Two searches with the same name: ONE question
+    two_same_dag = (
+        'action: dag\n'
+        'thought: "two searches same name"\n'
+        'nodes:\n'
+        '  - {id: n1, type: tool, call: "websearch(\\"<name_1> supply\\", \'amount\')", parents: []}\n'
+        '  - {id: n2, type: tool, call: "websearch(\\"<name_1> cap\\", \'amount\')", parents: []}\n'
+    )
+    b_same, calls_same = _run_case(
+        "what is the max supply and max cap of USDC",
+        two_same_dag,
+        on_question=lambda _rid, _txt, _opts: "Search anyway",
+    )
+    assert b_same.statuses[-1][1] == "done", b_same.statuses[-1]
+    assert len(b_same.questions) == 1
+    assert calls_same == ["max supply", "max cap"]
+
+    # 5. Two different names: TWO questions
+    two_diff_dag = (
+        'action: dag\n'
+        'thought: "two searches diff names"\n'
+        'nodes:\n'
+        '  - {id: n1, type: tool, call: "websearch(\\"<name_1> supply\\", \'amount\')", parents: []}\n'
+        '  - {id: n2, type: tool, call: "websearch(\\"<name_2> news\\", \'text\')", parents: []}\n'
+    )
+    b_diff, calls_diff = _run_case(
+        "search max supply and priya news",
+        two_diff_dag,
+        on_question=lambda _rid, _txt, _opts: "Search anyway",
+    )
+    assert b_diff.statuses[-1][1] == "done", b_diff.statuses[-1]
+    assert len(b_diff.questions) == 2
+    assert b_diff.questions[0][1] == 'Max is one of your contacts. Search the web for the word "max" anyway?'
+    assert b_diff.questions[1][1] == 'Priya is one of your contacts. Search the web for the word "priya" anyway?'
+    assert calls_diff == ["max supply", "priya news"]
+
+    # 6. Bare <name_1> source: still refused (arg_type), no question
+    b_bare, calls_bare = _run_case(
+        "search max",
+        "",
+        on_question=lambda _rid, _txt, _opts: "Search anyway",
+        planner_override=lambda tagged, _book, _llm, _choose: _FakePlan(
+            nodes=[Node(id="n1", type="tool", call='websearch(<name_1>, "text")', parents=[])],
+            entries=tagged.entries,
+            dag_text="",
+            transcript=[],
+        ),
+    )
+    assert b_bare.statuses[-1][1] == "error"
+    assert b_bare.statuses[-1][2]["code"] == "arg_type"
+    assert b_bare.questions == []
+    assert calls_bare == []
+
+    # 7. Preview run asks too and runs search on Yes
+    b_prev, calls_prev = _run_case(
+        "what is the max supply of USDC",
+        max_dag,
+        on_question=lambda _rid, _txt, _opts: "Search anyway",
+        preview=True,
+    )
+    assert b_prev.statuses[-1][1] == "done", b_prev.statuses[-1]
+    assert b_prev.questions == [("run-fix30", expected_q, ["Search anyway", "Don't search"])]
+    assert calls_prev == ["max supply of USDC"]
+
+
 
 
 

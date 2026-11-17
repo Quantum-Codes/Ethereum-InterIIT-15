@@ -988,15 +988,11 @@ def test_planner_test_cases_1_through_8():
                 '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
                 '  - {id: n2, type: tool, call: "websearch(\\"<name_2> in Wonderland\\", \'text\')", parents: []}\n'
             ),
-            (
-                'action: dag\nthought: "c4_retry"\nnodes:\n'
-                '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
-                '  - {id: n2, type: tool, call: "websearch(\\"Wonderland\\", \'text\')", parents: []}\n'
-            ),
         ]),
         lambda q, opts: None,
     )
     assert len(res4.nodes) == 2
+    assert res4.nodes[1].call == 'websearch("<name_2> in Wonderland", \'text\')'
     _assert_no_entry_values_in_transcript(res4)
 
     # Case 5: Missing information

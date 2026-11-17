@@ -9,7 +9,8 @@ Purpose:
 Inputs / Outputs:
     - dict_map(dict_entries, default_origins=None) -> dict[str, DictEntry]
     - check_dag(nodes, dict_entries, tools=None, max_nodes=40, known_spenders=None,
-                enabled_tools=None, attachments=None) -> None
+                enabled_tools=None, attachments=None, search_name_consent=None,
+                allow_search_name=False) -> None
 
 Failure codes (ModuleError with module="dag.static_checks"):
     - bad_dict, too_many_nodes, bad_id, duplicate_parent, bad_parent, grammar,
@@ -139,6 +140,8 @@ def check_dag(
     known_spenders: Optional[set[str]] = None,
     enabled_tools: Optional[set[str]] = None,
     attachments: Optional[set[str]] = None,
+    search_name_consent: Optional[Iterable[str]] = None,
+    allow_search_name: bool = False,
 ) -> None:
     """Run all static safety checks on a DAG; raises ModuleError on the first failure."""
     tools = tools if tools is not None else default_tools()
@@ -146,6 +149,7 @@ def check_dag(
     spenders = known_spenders if known_spenders is not None else default_spenders()
     spenders_lower = {s.strip().lower() for s in spenders if isinstance(s, str) and s.strip()}
     att_ids: set[str] = set(attachments) if attachments is not None else set()
+    consent_ids: frozenset[str] = frozenset(search_name_consent or ())
 
     # 9. size limit (signing-node cap removed)
     if len(nodes) > max_nodes:
@@ -349,8 +353,6 @@ def check_dag(
             return leaves
 
         for pos, (a, aspec) in enumerate(zip(pc.args, spec.args)):
-            if pc.tool == "websearch" and pos == 0 and a.kind == "placeholder" and a.ptype == "name":
-                raise _err("name_in_search_query", _NAME_IN_SEARCH_MSG, n.id, arg=a.raw, ptype=a.ptype)
             k = kind_of(a)
             if k not in aspec.accepted:
                 raise _err(
@@ -575,14 +577,15 @@ def check_dag(
                 for m in _INNER_PH.finditer(src_arg.raw):
                     ptype, ph_raw = m.group(1), m.group(0)
                     if ptype == "name":
-                        raise _err(
-                            "name_in_search_query",
-                            _NAME_IN_SEARCH_MSG,
-                            n.id,
-                            arg=ph_raw,
-                            ptype=ptype,
-                        )
-                    if ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
+                        if not allow_search_name and n.id not in consent_ids:
+                            raise _err(
+                                "name_in_search_query",
+                                _NAME_IN_SEARCH_MSG,
+                                n.id,
+                                arg=ph_raw,
+                                ptype=ptype,
+                            )
+                    elif ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
                         raise _err(
                             "wallet_data_in_query",
                             f"placeholder {ph_raw} not allowed in websearch source",
@@ -600,14 +603,6 @@ def check_dag(
                             ptype=ptype,
                         )
             elif src_arg.kind == "placeholder":
-                if src_arg.ptype == "name":
-                    raise _err(
-                        "name_in_search_query",
-                        _NAME_IN_SEARCH_MSG,
-                        n.id,
-                        arg=src_arg.raw,
-                        ptype=src_arg.ptype,
-                    )
                 if src_arg.ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
                     raise _err(
                         "wallet_data_in_query",
