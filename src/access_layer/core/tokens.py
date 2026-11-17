@@ -152,11 +152,11 @@ _MAINNET = [
 ]
 
 
-# Sepolia (chain 11155111) addresses: unverified until checked on chain.
+# Sepolia (chain 11155111) addresses: checked on chain 17 Nov 2026 (eth_getCode, decimals()).
 _SEPOLIA = [
     dict(symbol="ETH", address=None, decimals=18, verified=True),
-    dict(symbol="WETH", address="0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals=18, verified=False),
-    dict(symbol="USDC", address="0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals=6, verified=False),
+    dict(symbol="WETH", address="0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals=18, verified=True),
+    dict(symbol="USDC", address="0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals=6, verified=True),
 ]
 
 

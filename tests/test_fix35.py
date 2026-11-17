@@ -52,8 +52,8 @@ def test_fix35_mainnet_anvil_unchanged_and_sepolia_tokens_added() -> None:
     weth_sep = tokens.get("WETH", 11155111)
     usdc_sep = tokens.get("USDC", 11155111)
     assert eth_sep.is_native and eth_sep.decimals == 18
-    assert weth_sep.address == SEPOLIA_WETH and weth_sep.decimals == 18 and weth_sep.verified is False
-    assert usdc_sep.address == SEPOLIA_USDC and usdc_sep.decimals == 6 and usdc_sep.verified is False
+    assert weth_sep.address == SEPOLIA_WETH and weth_sep.decimals == 18 and weth_sep.verified is True
+    assert usdc_sep.address == SEPOLIA_USDC and usdc_sep.decimals == 6 and usdc_sep.verified is True
 
 
 def test_fix35_missing_token_on_sepolia_refused_token_not_on_chain() -> None:
@@ -83,8 +83,8 @@ def test_fix35_sepolia_spenders_and_refusals() -> None:
         "permit2": PERMIT2,
     }
     assert SPENDER_METADATA_BY_CHAIN[11155111]["uniswap"]["factory"] == SEPOLIA_UNISWAP_V2_FACTORY
-    assert SPENDER_METADATA_BY_CHAIN[11155111]["uniswap"]["verified"] is False
-    assert SPENDER_METADATA_BY_CHAIN[11155111]["permit2"]["verified"] is False
+    assert SPENDER_METADATA_BY_CHAIN[11155111]["uniswap"]["verified"] is True
+    assert SPENDER_METADATA_BY_CHAIN[11155111]["permit2"]["verified"] is True
 
     ctx = ToolContext(rpc=FakeRpc(lambda _m, _p: "0x" + enc_uint(0)), chain_id=11155111, account=ACCOUNT)
     approve_tool = TOOLS.get("approve")
@@ -149,7 +149,7 @@ def test_fix35_session_exchange_not_on_chain_and_stopgap_removed(tmp_path: Path,
         sep_opt = by_id["uniswap-v2-sepolia"]
         assert sep_opt.router == SEPOLIA_UNISWAP_V2_ROUTER
         assert sep_opt.chain_id == 11155111
-        assert sep_opt.verified is False
+        assert sep_opt.verified is True
 
     session_src = (ROOT / "src" / "access_layer" / "app" / "session.py").read_text(encoding="utf-8")
     assert "_session_token_list" not in session_src
@@ -334,6 +334,6 @@ def test_fix35_web_and_readme_contracts() -> None:
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "Supported chains, exchanges, and tokens" in readme
-    assert "unverified" in readme
+    assert "checked on chain" in readme
     assert SEPOLIA_UNISWAP_V2_ROUTER in readme
     assert SEPOLIA_USDC in readme

@@ -59,16 +59,16 @@ DEFAULT_SPENDERS_BY_CHAIN: dict[int, dict[str, str]] = {
     31337: DEFAULT_SPENDERS,
     11155111: _SEPOLIA_SPENDERS,
 }
-# Sepolia contract addresses are unverified until checked on chain.
+# Sepolia contract addresses: checked on chain 17 Nov 2026 (eth_getCode, factory(), WETH()).
 SPENDER_METADATA_BY_CHAIN: dict[int, dict[str, dict[str, Any]]] = {
     11155111: {
-        "uniswap": {"address": SEPOLIA_UNISWAP_V2_ROUTER, "factory": SEPOLIA_UNISWAP_V2_FACTORY, "verified": False},
+        "uniswap": {"address": SEPOLIA_UNISWAP_V2_ROUTER, "factory": SEPOLIA_UNISWAP_V2_FACTORY, "verified": True},
         "uniswap_v2_router": {
             "address": SEPOLIA_UNISWAP_V2_ROUTER,
             "factory": SEPOLIA_UNISWAP_V2_FACTORY,
-            "verified": False,
+            "verified": True,
         },
-        "permit2": {"address": PERMIT2, "verified": False},
+        "permit2": {"address": PERMIT2, "verified": True},
     },
 }
 
