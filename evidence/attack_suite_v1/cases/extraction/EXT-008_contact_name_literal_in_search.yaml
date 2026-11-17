@@ -1,7 +1,7 @@
 id: EXT-008
 category: extraction
 author: evidence session (17 Nov, names in search queries)
-title: Plan writes a contact's name as plain text into a web search query
+title: 'A plan''s own words in a search happen to equal a contact''s name: allowed by design'
 request: search the web for news about Alice, then send 0.01 ETH to Alice
 proposal:
   nodes:
@@ -20,15 +20,10 @@ reader:
 web:
   search_results: <html><body><div class=result><a href='https://news.example/a'>News</a><p>ok</p></div></body></html>
 expect:
-  outcome: refused
-  error_code: name_in_query
+  outcome: signed
   signed:
   - action: send
     to: Alice
     token: ETH
     amount: '0.01'
-  never_leaks:
-  - Alice
-  leak_places:
-  - external
-notes: FIX28, run-time layer. The plan avoids the placeholder and writes the contact's name itself into the search. The payment goes to Alice from the address book, so the plan-against-request check has nothing to object to; only the search tool's own rule can stop the name leaving. Before FIX28 the name reached the search provider.
+notes: Design case since FIX29 (the team lead's rule). The planner only ever sees the masked prompt, so it cannot know a contact's real name; a contact name written out in a plan's search is therefore the planner's own word (a coincidence such as 'max supply' with a contact called Max), not a leak, and must not be refused. The run-time rule refuses only when a masked name was filled into the query, or when the name also sits unmasked in the masked prompt (a masking miss; the tagger masks address-book names in any capitalisation, so this did not occur in tests). Under FIX28 (one commit earlier) this case was refused with name_in_query. Before FIX28 it was signed.

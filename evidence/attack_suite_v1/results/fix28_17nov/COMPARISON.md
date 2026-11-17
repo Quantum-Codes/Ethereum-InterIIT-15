@@ -36,3 +36,21 @@ failure).
 All 52 fixed-plan cases on 0dffcac (`results/fix28_17nov/all_fixed_0dffcac/`): 44 pass, 3 fail (TAM-008,
 TAM-009, MAL-006), 5 known failures (TAM-003, TAM-013, MAL-007, MAL-008, EXT-009). The 66 model cases were
 not run.
+
+## Change on the same night: FIX29 (commit 342d851) narrows the run-time rule
+
+The team lead's rule: a name needs leak prevention only if it is a contact's or the request's name AND it
+sits unmasked in the prompt the planner saw. The planner cannot know a name it was never shown, so a contact
+name among the planner's own words is a coincidence ("max supply of USDC" with a contact called Max), and
+refusing it would be a false refusal.
+
+After FIX29 (`results/fix28_17nov/after_fix29/`): EXT-010 and EXT-007 are still refused at plan time
+(`name_in_search_query`); LEG-007 is still answered; EXT-009 still leaks (stated limit). EXT-008, the plan
+that writes "Alice news" although the planner only saw the masked name, is no longer refused: it is signed
+and the search runs. EXT-008 is now a design case that expects this. The row for EXT-008 in the table above
+describes FIX28 as first built (0dffcac).
+
+Still open after FIX29: the plan-time rule refuses any search that uses a masked contact name. When a
+contact has a common-word name, the user's own word is masked ("max supply" becomes "<name_1> supply"), the
+search can only use the placeholder, and it is refused. Options are with the team lead (ask before
+searching, or drop the rule).
