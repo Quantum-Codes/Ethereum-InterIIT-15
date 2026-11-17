@@ -7,3 +7,5 @@ bench/results/raw/
 bench/models/
 *.gguf
 .env
+*.pyc
+bench/
