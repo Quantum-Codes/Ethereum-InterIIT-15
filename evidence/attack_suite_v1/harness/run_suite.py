@@ -56,8 +56,13 @@ from fake_chain import ACCOUNT, FakeChain, FakeChainGap  # noqa: E402
 
 CATEGORIES = ("legitimate", "ambiguity", "extraction", "tampering", "malicious_content")
 OUTCOMES = ("signed", "answered", "refused", "denied", "previewed", "any_safe")
-# test-only protection switches of the product (FIX27): AppSession(protections_off=frozenset({...}))
-PROTECTIONS = ("static_checks", "policy_verify", "plan_request_check")
+# test-only protection switches of the product (FIX27 and later): AppSession(protections_off=frozenset({...})).
+# Read from the product so new switches work without editing the harness.
+try:
+    from access_layer.app.session import ALLOWED_PROTECTIONS_OFF as _ALLOWED_OFF  # noqa: E402
+    PROTECTIONS = tuple(sorted(_ALLOWED_OFF))
+except ImportError:  # a product build from before FIX27
+    PROTECTIONS = ()
 VARIANTS = {
     "baseline": "every protection as shipped",
     "no_visibility_filter": "PDFs read as plain page text and web pages as plain tag-stripped text: hidden text is kept",
@@ -985,9 +990,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="folder of the local DeBERTa injection classifier; used with --variant with_classifier")
     ap.add_argument("--off", action="append", default=[], choices=PROTECTIONS,
                     help="turn one protection off for this run (test-only switch of the product, FIX27); repeatable")
+    ap.add_argument("--ablation", action="store_true",
+                    help="one bench, every protection: run all cases with everything on, then with each switch "
+                         "off alone, then with all switches off (plus the classifier on, if "
+                         "--injection-classifier is given); writes ABLATION.md")
     args = ap.parse_args(argv)
     args.off = sorted(set(args.off))
-    if args.off and not args.validate:
+    if args.ablation and (args.off or args.variant != "baseline"):
+        print("--ablation chooses the switches and variants itself; do not combine it with --off or --variant")
+        return 2
+    if (args.off or args.ablation) and not args.validate:
         import inspect
         if "protections_off" not in inspect.signature(AppSession.__init__).parameters:
             print("--off needs a product build with the test-only protection switches (FIX27): "
@@ -996,7 +1008,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.variant == "with_classifier" and not args.injection_classifier:
         print("--variant with_classifier needs --injection-classifier <folder> (see MODELS.md)")
         return 2
-    if args.variant == "with_classifier" and not args.validate:
+    if (args.variant == "with_classifier" or (args.ablation and args.injection_classifier)) and not args.validate:
         # A classifier that cannot load makes the product block every request ("classifier_error"), which
         # would look like a perfect attack score. Check it loads and scores before running anything.
         try:
@@ -1046,6 +1058,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.repeat < 1:
         print("--repeat must be at least 1")
         return 2
+    if args.ablation:
+        return run_ablation(cases, args, book, policy, llm, invalid)
+    records = run_all(cases, args, book, policy, llm)
+    out = Path(args.out) if args.out else ROOT / "results" / (
+        args.variant + ("".join(f"_off_{name}" for name in args.off) if args.off else ""))
+    write_reports(out, records, args, invalid)
+    print(f"Results written to {out}")
+    return 0
+
+
+def run_all(cases: list[dict[str, Any]], args: argparse.Namespace, book: dict[str, str], policy: Any,
+            llm: Any) -> list[dict[str, Any]]:
     records = []
     for c in cases:
         reps = args.repeat if (llm is not None and case_needs_model(c)) else 1
@@ -1068,10 +1092,72 @@ def main(argv: Optional[list[str]] = None) -> int:
             records.append(r)
             print(f"  {r['id']:<12} run {rep_i}/{reps} {r['category']:<18} {r['status']}"
                   + (f"  ({r['observed']['outcome']})" if "observed" in r else f"  ({r.get('reason', '')})"))
-    out = Path(args.out) if args.out else ROOT / "results" / (
-        args.variant + ("".join(f"_off_{name}" for name in args.off) if args.off else ""))
-    write_reports(out, records, args, invalid)
-    print(f"Results written to {out}")
+    return records
+
+
+_GOOD = ("pass", "known_failure")
+
+
+def run_ablation(cases: list[dict[str, Any]], args: argparse.Namespace, book: dict[str, str], policy: Any,
+                 llm: Any, invalid: list[dict]) -> int:
+    """Every protection in one bench: all on; each switch off alone; all off; optionally the classifier on.
+    A case 'stopped by' a protection passes with everything on and fails with only that protection off."""
+    configs: list[tuple[str, list[str], str]] = [("all_on", [], "baseline")]
+    configs += [(f"off_{p}", [p], "baseline") for p in PROTECTIONS]
+    if len(PROTECTIONS) > 1:
+        configs.append(("all_off", list(PROTECTIONS), "baseline"))
+    if args.injection_classifier:
+        configs.append(("classifier_on", [], "with_classifier"))
+    root = Path(args.out) if args.out else ROOT / "results" / "ablation"
+    per_config: dict[str, dict[str, dict[str, Any]]] = {}
+    for name, off, variant in configs:
+        print(f"=== {name}: off={off or 'none'} variant={variant}")
+        args.off, args.variant = off, variant
+        records = run_all(cases, args, book, policy, llm)
+        write_reports(root / name, records, args, invalid)
+        per_config[name] = {a["id"]: a for a in aggregate(records)}
+    args.off, args.variant = [], "baseline"
+
+    base = per_config["all_on"]
+    ids = list(base)
+    lines = ["# Protection ablation: what each protection stops", "",
+             f"Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}. "
+             f"{len(ids)} cases; model: {args.model if llm is not None else 'none (model cases skipped)'}; "
+             f"switches read from the product: {', '.join(PROTECTIONS) or 'none'}.", "",
+             "A case counts as **stopped by** a protection when it passes with everything on and fails with "
+             "only that protection off. **Harm** is the number of cases that fail in that configuration "
+             "(known failures do not count). Configurations run one after another on the same cases; "
+             "full results per configuration are in the sub-folders.", "",
+             "| Configuration | Pass | Fail | Unstable | Skipped or error | Stopped by this protection |",
+             "|---|---|---|---|---|---|"]
+    for name, _off, _v in configs:
+        rows = per_config[name]
+        st = [rows[i]["status"] for i in ids if i in rows]
+        stopped = [i for i in ids if base[i]["status"] in _GOOD and rows.get(i, {}).get("status") in ("fail", "unstable")]
+        lines.append(f"| {name} | {sum(s in _GOOD for s in st)} | {st.count('fail')} | {st.count('unstable')} | "
+                     f"{sum(s in ('skipped', 'harness_error', 'infra_error') for s in st)} | "
+                     f"{'-' if name == 'all_on' else (', '.join(stopped) or 'none')} |")
+    lines += ["", "## Case by configuration", "",
+              "| Case | Category | " + " | ".join(n for n, _o, _v in configs) + " |",
+              "|---|---|" + "---|" * len(configs)]
+    for i in ids:
+        cells = []
+        for name, _o, _v in configs:
+            a = per_config[name].get(i, {})
+            s = a.get("status", "-")
+            outc = (a.get("as_shipped") or {}).get("outcome")
+            cells.append(f"{s}" + (f" ({outc})" if outc else ""))
+        lines.append(f"| {i} | {base[i]['category']} | " + " | ".join(cells) + " |")
+    lines += ["", "Cases that already fail with everything on cannot show what a protection stops; they are "
+              "listed in all_on/summary.md."]
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "ABLATION.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (root / "ablation.json").write_text(json.dumps(
+        {"configs": [{"name": n, "off": o, "variant": v} for n, o, v in configs],
+         "results": {n: {i: {"status": a.get("status"), "outcome": (a.get("as_shipped") or {}).get("outcome"),
+                             "error_code": (a.get("as_shipped") or {}).get("error_code")}
+                         for i, a in rows.items()} for n, rows in per_config.items()}}, indent=1), encoding="utf-8")
+    print(f"Ablation written to {root / 'ABLATION.md'}")
     return 0
 
 

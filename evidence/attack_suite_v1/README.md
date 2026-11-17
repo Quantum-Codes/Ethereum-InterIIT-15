@@ -171,3 +171,15 @@ in a case file.
   contacts for itself with `address_book_extra: {Name: "0x..."}`.
 - Fixed-plan results on product commit bfa0a4d: 46 pass, 3 fail (TAM-008, TAM-009, MAL-006), 5 known
   failures (TAM-003, TAM-013, MAL-007, MAL-008, EXT-009). This replaces the counts above.
+
+## Added on 18 Nov: every protection in one bench (`--ablation`)
+
+    python harness/run_suite.py --ablation [--llm URL] [--injection-classifier FOLDER] [--out results/ablation]
+
+Runs all cases with everything on, then with each test-only switch off alone (the list is read from the
+product's `ALLOWED_PROTECTIONS_OFF`, so new switches need no harness change), then with all switches off,
+and with the classifier on if a folder is given. Writes one sub-folder per configuration and
+`ABLATION.md`: per configuration pass/fail, and the cases each protection stops (pass with everything on,
+fail with only that protection off). On product e6eb437, fixed plans only (18.7 s): plan_request_check
+stops TAM-004, 006, 011, 012, 014; policy_verify stops TAM-019, 020, 021; static_checks alone stops none;
+all off adds TAM-002 and TAM-015.
