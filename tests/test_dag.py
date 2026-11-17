@@ -3603,3 +3603,73 @@ def test_fix28_no_names_in_search_plan_and_runtime():
         check=False,
     )
     assert rep_amt.cancelled is False and rep_amt.status == {"n1": "ok"}
+
+
+def test_fix29_search_name_runtime_rule():
+    # 1. Contact Max; plan websearch("max supply of USDC", "amount"); masked prompt has <name_1>: passes
+    search_calls: list[str] = []
+
+    def ok_search(q: str) -> str:
+        search_calls.append(q)
+        return "The max supply is 100."
+
+    ctx_max = ToolContext(
+        run_id="r-fix29-max",
+        address_book={"max": ALICE},
+        search=ok_search,
+        extract=lambda _t, _q, _d: "100",
+    )
+    d_max = [
+        DictEntry(placeholder="<name_1>", value="Max", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    rep_max = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "websearch(\'max supply of USDC\', \'amount\')", parents: []}')),
+        d_max,
+        ctx_max,
+        REAL_TOOLS,
+        masked_prompt="<user>what is the <name_1> supply of <currency_1></user>",
+    )
+    assert not rep_max.cancelled, rep_max.errors
+    assert search_calls == ["max supply of USDC"]
+
+    # 2. Plan with websearch("<name_1> news", "text") run with check=False: refused by 1.1
+    blocked_calls: list[str] = []
+
+    def fail_search(q: str) -> str:
+        blocked_calls.append(q)
+        return "news"
+
+    ctx_blocked = ToolContext(
+        run_id="r-fix29-origin",
+        address_book={"max": ALICE},
+        search=fail_search,
+        extract=lambda _t, _q, _d: "news",
+    )
+    rep_origin = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "websearch(\'<name_1> news\', \'text\')", parents: []}')),
+        d_max,
+        ctx_blocked,
+        REAL_TOOLS,
+        check=False,
+    )
+    assert rep_origin.cancelled is True
+    assert rep_origin.cancel_reason == "name_in_query"
+    assert rep_origin.errors[0]["module"] == "tool.websearch"
+    assert rep_origin.errors[0]["code"] == "name_in_query"
+    assert blocked_calls == []
+
+    # 3. Masked prompt literally contains "Priya" (masking miss) + query "Priya payment address": refused by 1.2
+    d_priya = [DictEntry(placeholder="<name_1>", value="Priya", origins={"user"})]
+    rep_miss = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "websearch(\'Priya payment address\', \'address\')", parents: []}')),
+        d_priya,
+        ctx_blocked,
+        REAL_TOOLS,
+        masked_prompt="<user>Priya payment address</user>",
+    )
+    assert rep_miss.cancelled is True
+    assert rep_miss.cancel_reason == "name_in_query"
+    assert rep_miss.errors[0]["module"] == "tool.websearch"
+    assert rep_miss.errors[0]["code"] == "name_in_query"
+    assert blocked_calls == []

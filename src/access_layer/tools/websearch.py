@@ -20,7 +20,8 @@ Failure codes:
     - ModuleError("tool.websearch", "question_too_long", ...): search query exceeds 300 chars.
     - ModuleError("tool.websearch", "bad_url", ...): non-http/https scheme or malformed URL.
     - ModuleError("tool.websearch", "wallet_data_in_question", ...): 0x+40-hex address in query, URL query, or description.
-    - ModuleError("tool.websearch", "name_in_query", ...): contact name or Dict name value in query or URL query string.
+    - ModuleError("tool.websearch", "name_in_query", ...): source carried a <name_k> placeholder or
+      repeated a contact/Dict name literally present in the masked prompt.
     - ModuleError("tool.websearch", "missing_context", ...): required fetch_url/search/extract callback is None.
     - ModuleError("tool.websearch", "bad_backend_result", ...): fetch_url/search callback returned non-string.
     - ModuleError("tool.websearch", "bad_backend_result", ...): fetch/search/extract returned non-text.
@@ -48,13 +49,40 @@ MAX_DESCRIPTION = 80
 VALID_TYPES = frozenset({"address", "amount", "yes_no", "text"})
 
 
+_USER_BLOCK_RE = re.compile(r"<user>(.*?)</user>", re.IGNORECASE | re.DOTALL)
+
+
 def _name_pattern(name: str) -> re.Pattern[str]:
     return re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)", re.IGNORECASE)
 
 
-def check_no_names_in_source(source: str, names: Iterable[str]) -> None:
-    """Refuse if a search query or URL query string contains any contact name as a whole word."""
+def _masked_prompt_text(masked_prompt: Optional[str]) -> str:
+    if not isinstance(masked_prompt, str) or not masked_prompt.strip():
+        return ""
+    blocks = _USER_BLOCK_RE.findall(masked_prompt)
+    return "\n".join(blocks) if blocks else masked_prompt
+
+
+def raise_name_in_query() -> None:
+    """Raise the standard tool.websearch.name_in_query refusal."""
+    raise ModuleError(
+        "tool.websearch",
+        "name_in_query",
+        "A contact name cannot be sent to a search engine. Nothing was searched.",
+    )
+
+
+def check_no_names_in_source(
+    source: str,
+    names: Iterable[str],
+    *,
+    masked_prompt: Optional[str] = None,
+) -> None:
+    """Refuse if a search query or URL query string contains a name literally present in the masked prompt."""
     if not isinstance(source, str) or not source.strip():
+        return
+    prompt_text = _masked_prompt_text(masked_prompt)
+    if not prompt_text.strip():
         return
     cleaned_names = [n.strip() for n in names if isinstance(n, str) and n.strip()]
     if not cleaned_names:
@@ -67,12 +95,8 @@ def check_no_names_in_source(source: str, names: Iterable[str]) -> None:
         targets = (source,)
     for name in cleaned_names:
         pat = _name_pattern(name)
-        if any(pat.search(t) for t in targets if t):
-            raise ModuleError(
-                "tool.websearch",
-                "name_in_query",
-                "A contact name cannot be sent to a search engine. Nothing was searched.",
-            )
+        if pat.search(prompt_text) and any(pat.search(t) for t in targets if t):
+            raise_name_in_query()
 
 
 class WebSearchTool(Tool):
@@ -103,7 +127,13 @@ class WebSearchTool(Tool):
             raise self.error("wallet_data_in_question", "an address must not appear in a description")
         return desc
 
-    def _classify_source(self, source: Any, *, address_book: Optional[dict[str, str]] = None) -> tuple[str, str]:
+    def _classify_source(
+        self,
+        source: Any,
+        *,
+        address_book: Optional[dict[str, str]] = None,
+        masked_prompt: Optional[str] = None,
+    ) -> tuple[str, str]:
         if not isinstance(source, str) or not source.strip():
             raise self.error("bad_question", "source must be a non-empty string")
         trimmed = source.strip()
@@ -125,7 +155,7 @@ class WebSearchTool(Tool):
             decoded_query = urllib.parse.unquote(parsed.query)
             if _ADDR_RE.search(parsed.query) or _ADDR_RE.search(decoded_query):
                 raise self.error("wallet_data_in_question", "an address must not appear in a URL query string")
-            check_no_names_in_source(trimmed, (address_book or {}).keys())
+            check_no_names_in_source(trimmed, (address_book or {}).keys(), masked_prompt=masked_prompt)
             return "url", trimmed
 
         if parsed.netloc:
@@ -135,7 +165,7 @@ class WebSearchTool(Tool):
             raise self.error("question_too_long", f"question is over {MAX_QUESTION} characters")
         if _ADDR_RE.search(source):
             raise self.error("wallet_data_in_question", "an address must not be sent to a search engine")
-        check_no_names_in_source(source, (address_book or {}).keys())
+        check_no_names_in_source(source, (address_book or {}).keys(), masked_prompt=masked_prompt)
         return "search", source
 
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
@@ -145,7 +175,12 @@ class WebSearchTool(Tool):
             raise self.error("bad_type", f"type must be one of {sorted(VALID_TYPES)}, got {qtype!r}")
         desc: Optional[str] = self._check_description(args["description"]) if "description" in args else None
 
-        kind, target = self._classify_source(args["source"], address_book=ctx.address_book)
+        masked_prompt = ctx.config.get("_masked_prompt") if isinstance(ctx.config, dict) else None
+        kind, target = self._classify_source(
+            args["source"],
+            address_book=ctx.address_book,
+            masked_prompt=masked_prompt if isinstance(masked_prompt, str) else None,
+        )
         if kind == "url":
             fetch = self.require(ctx.fetch_url, "fetch_url callback")
             raw = fetch(target)

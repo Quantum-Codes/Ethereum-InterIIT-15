@@ -1304,6 +1304,7 @@ def test_fix28_websearch_blocks_address_book_names_whole_word():
         search=fail_backend,
         fetch_url=fail_backend,
         extract=lambda _t, _q, _d: "10",
+        config={"_masked_prompt": "<user>check alice and Al</user>"},
     )
     for bad_source in (
         "price of ALICE services",
@@ -1317,13 +1318,26 @@ def test_fix28_websearch_blocks_address_book_names_whole_word():
         assert exc.value.message == "A contact name cannot be sent to a search engine. Nothing was searched."
     assert called == []
 
-    # Whole-word control: "Al" in address_book does not block "Algorand price"
+    # Coincidental address-book word not literally in masked prompt passes
+    res_coincidental = t.run(
+        {"source": "max supply of USDC", "type": "amount"},
+        _ctx(
+            address_book={"max": "0x" + "33" * 20},
+            search=lambda _q: "The supply is 10.",
+            extract=lambda _t, _q, _d: "10",
+            config={"_masked_prompt": "<user>what is the <name_1> supply of <currency_1></user>"},
+        ),
+    )
+    assert res_coincidental.value == Decimal("10")
+
+    # Whole-word control: "Al" in address_book and masked prompt does not block "Algorand price"
     res = t.run(
         {"source": "Algorand price", "type": "amount"},
         _ctx(
             address_book={"al": "0x" + "22" * 20},
             search=lambda _q: "The price is 10.",
             extract=lambda _t, _q, _d: "10",
+            config={"_masked_prompt": "<user>Al</user>"},
         ),
     )
     assert res.value == Decimal("10")

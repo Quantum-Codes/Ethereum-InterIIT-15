@@ -120,8 +120,9 @@ Module `webfetch.validate`.
     - `//host` with no scheme.
   - `wallet_data_in_question`: `0x`/`0X` + 40 hex appears in a search query, or in a URL's query string
     (raw or percent-decoded).
-  - `name_in_query`: a contact name from `ctx.address_book` or a Dict `name` entry value appears as a whole
-    word (case-insensitive) in a search query or URL query string.
+  - `name_in_query`: `source` carried a `<name_k>` placeholder (run-time origin check), or a contact name
+    from `ctx.address_book` or a Dict `name` entry value appears as a whole word (case-insensitive) in both
+    the search query / URL query string and the masked `<user>` prompt text.
   - `question_too_long`: the search query is over 300 characters (measured untrimmed).
   - `missing_context`: `fetch_url` (URL path), `search` (query path) or `extract` is `None`.
   - `bad_backend_result`: the backend returned something other than a `str`.

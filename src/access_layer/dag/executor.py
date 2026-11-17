@@ -38,7 +38,7 @@ from ..policy import (
     summarize,
     verify_mined,
 )
-from ..tools.websearch import check_no_names_in_source
+from ..tools.websearch import check_no_names_in_source, raise_name_in_query
 from .models import Arg, DictEntry, Node, node_num
 from .parser import parse_call
 from .preflight import preflight
@@ -213,7 +213,15 @@ def _resolve_arg(
             return Value(value=a.raw, origins=frozenset({"doc"}), trusted=False)
         if a.raw not in d:
             raise ModuleError(MOD, "unknown_placeholder", f"{a.raw} not in Dict", {"node_id": node.id})
-        return from_dict_entry(d[a.raw])
+        v = from_dict_entry(d[a.raw])
+        if a.ptype == "name":
+            return Value(
+                value=v.value,
+                origins=v.origins,
+                trusted=v.trusted,
+                meta={**v.meta, "has_name_placeholder": True},
+            )
+        return v
     if a.kind == "output":
         return out_val(a.index or 0, a.raw)
     if a.kind == "literal":
@@ -230,8 +238,10 @@ def _resolve_arg(
                 )
             return from_literal(a.raw)
         embedded: list[Value] = []
+        has_name_placeholder = False
 
         def sub(m: re.Match[str]) -> str:
+            nonlocal has_name_placeholder
             if m.group(1) in ("doc", "paste"):
                 raise ModuleError(
                     MOD,
@@ -241,6 +251,8 @@ def _resolve_arg(
                 )
             if m.group(1) == "output":
                 v = out_val(int(m.group(2)), m.group(0))
+                if v.meta.get("has_name_placeholder"):
+                    has_name_placeholder = True
             else:
                 if m.group(0) not in d:
                     raise ModuleError(
@@ -250,6 +262,8 @@ def _resolve_arg(
                         {"node_id": node.id},
                     )
                 v = from_dict_entry(d[m.group(0)])
+                if m.group(1) == "name":
+                    has_name_placeholder = True
             embedded.append(v)
             if tag_untrusted and not v.trusted and not _is_chain_marker(v):
                 return f"{v.value} ({source_label(v)})"
@@ -260,7 +274,8 @@ def _resolve_arg(
             return from_literal(text)
         origins = frozenset().union(*(v.origins for v in embedded))
         trusted = all(v.trusted for v in embedded)
-        return Value(value=text, origins=origins, trusted=trusted)
+        meta = {"has_name_placeholder": True} if has_name_placeholder else {}
+        return Value(value=text, origins=origins, trusted=trusted, meta=meta)
     raise ModuleError(MOD, "bad_arg", f"cannot resolve {a.kind}", {"node_id": node.id})
 
 
@@ -675,6 +690,7 @@ def run_dag(
     preview: bool = False,
     show_preview: Optional[Callable[[Node, dict[str, Any], SignRequest, dict[str, Any]], None]] = None,
     policy_verify: bool = True,
+    masked_prompt: Optional[str] = None,
 ) -> RunReport:
     """Validate, pre-flight, and execute a DAG with full policy enforcement."""
     if not isinstance(ctx.run_id, str) or not ctx.run_id.strip():
@@ -704,6 +720,15 @@ def run_dag(
     preview_state = PreviewState(ctx) if preview else None
     output_values: dict[str, Value] = {}
     cond_branch_causes: dict[str, tuple[dict[str, Any], ...]] = {}
+    effective_masked_prompt: Optional[str] = (
+        masked_prompt
+        if isinstance(masked_prompt, str)
+        else (
+            ctx.config.get("_masked_prompt")
+            if isinstance(ctx.config, dict) and isinstance(ctx.config.get("_masked_prompt"), str)
+            else None
+        )
+    )
 
     for nid, val in preflight_values.items():
         output_values[nid] = val
@@ -778,15 +803,24 @@ def run_dag(
                     meta={"symbol": bal_sym, "about": True, "preview": True},
                 )
             else:
-                if pc.tool == "websearch" and isinstance(raw_args.get("source"), str):
-                    dict_names = [
-                        entry.value
-                        for entry in d.values()
-                        if _NAME_PLACEHOLDER_RE.fullmatch(entry.placeholder)
-                        and isinstance(entry.value, str)
-                        and entry.value.strip()
-                    ]
-                    check_no_names_in_source(raw_args["source"], dict_names)
+                if pc.tool == "websearch":
+                    source_val = arg_values.get("source")
+                    if source_val is not None and source_val.meta.get("has_name_placeholder"):
+                        raise_name_in_query()
+                    if isinstance(raw_args.get("source"), str) and effective_masked_prompt:
+                        dict_names = [
+                            entry.value
+                            for entry in d.values()
+                            if _NAME_PLACEHOLDER_RE.fullmatch(entry.placeholder)
+                            and isinstance(entry.value, str)
+                            and entry.value.strip()
+                        ]
+                        candidate_names = [*dict_names, *(ctx.address_book or {}).keys()]
+                        check_no_names_in_source(
+                            raw_args["source"],
+                            candidate_names,
+                            masked_prompt=effective_masked_prompt,
+                        )
                 result = tool.run(raw_args, ctx)
         except ModuleError as e:
             cancel_run(nid, e)

@@ -1456,6 +1456,7 @@ class AppSession:
                 "auto_approver": self._auto_approver,
                 "_injection_classifier": self._injection_classifier,
                 "_screening_warn": _on_runtime_warning,
+                "_masked_prompt": str(getattr(tagged, "text", "") or ""),
             },
         )
         def _show_preview(
@@ -1484,6 +1485,7 @@ class AppSession:
             preview=preview_run,
             show_preview=_show_preview if preview_run else None,
             policy_verify=("policy_verify" not in self._protections_off),
+            masked_prompt=str(getattr(tagged, "text", "") or ""),
         )
         self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:
