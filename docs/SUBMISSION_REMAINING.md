@@ -54,3 +54,12 @@ Same as the attack-suite row above: the frozen build, teammate GPU.
 Demo video (D6), architecture diagram SVG + source (D5), final README (machine and OS, scope boundary,
 what is stored on disk, provider table already there), reproducibility (R1-R3), laptop specs. No licence
 (user's decision).
+
+## 8. Before submitting: clean-up pass
+The working repository holds internal documents and personal details that must not go to the judges:
+`docs/project_docs/` (READ_FIRST, Solution breakdown, the organisers' Q&A transcript), `docs/gap_check/`,
+`docs/report_evidence/` drafts, `docs/research/`, Windows paths with team members' names (search for
+`C:\Users`, `/mnt/c/Users`, `Ankit`, `Shreyansh`), and the organiser's email in the Q&A transcript.
+Plan: search again, remove these, and submit from a FRESH repository (new history), because they stay in
+the git history of this one. The organisers said GitHub is mandatory and raw zip files are not accepted
+("Do not submit raw zip files"), so the clean repository is what gets submitted (a zip only as an extra).
