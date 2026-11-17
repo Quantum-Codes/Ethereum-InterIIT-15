@@ -33,7 +33,7 @@ An access layer between an AI model and an Ethereum wallet. This folder is the g
    and one line in `evidence/FAILURE_LOG.md` (columns in `FIXES_TO_BUILD.md`, Part 2 section 0).
    Hand-test failures and harness mistakes are logged too.
 
-## Checks to run after every change (from ``)
+## Checks to run after every change (from this folder)
 
 ```
 .venv/Scripts/python.exe -m pytest -q --tb=short
