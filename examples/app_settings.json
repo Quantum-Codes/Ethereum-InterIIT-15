@@ -1,12 +1,25 @@
 {
-  "rpc": "http://127.0.0.1:8545",
+  "rpc_options": [
+    {
+      "id": "anvil",
+      "label": "Local Anvil (test chain)",
+      "url": "http://127.0.0.1:8545"
+    }
+  ],
+  "rpc_default": "anvil",
   "address_book": "send_eth/address_book.json",
   "policy": "send_eth/policy.json",
-  "llm": {
-    "base_url": "http://127.0.0.1:8080/v1",
-    "model": "local-model",
-    "timeout_seconds": 180
-  },
+  "model_options": [
+    {
+      "id": "gemma-e4b",
+      "label": "Gemma 4 E4B (local)",
+      "kind": "local",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "model": "local-model",
+      "timeout_seconds": 180
+    }
+  ],
+  "model_default": "gemma-e4b",
   "allow_remote_extractor": false,
   "injection_classifier": null
 }

@@ -59,6 +59,11 @@ export function createInitialState(): AppState {
       bridgeStatus: "disconnected",
       statusMessage: "Starting...",
       cloudReaderAvailable: false,
+      rpcOptions: [],
+      rpcDefault: null,
+      modelOptions: [],
+      modelDefault: null,
+      cloudModelDefault: null,
     },
     wallet: {
       connectors: [],
@@ -75,6 +80,9 @@ export function createInitialState(): AppState {
       docs: [],
       reader: "local",
       preview: false,
+      rpc: null,
+      model: null,
+      cloudModel: null,
       error: null,
     },
     run: emptyRunState(),
@@ -127,6 +135,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         connection: {
+          ...state.connection,
           tokenPresent: action.tokenPresent,
           port: action.port,
           bridgeStatus: action.tokenPresent ? "disconnected" : "missing_token",
@@ -168,6 +177,54 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ? state.composer
           : { ...state.composer, reader: "local" },
       };
+
+    case "SET_PROVIDER_OPTIONS": {
+      const rpcOptions = action.rpcOptions ?? state.connection.rpcOptions;
+      const rpcDefault =
+        action.rpcDefault !== undefined ? action.rpcDefault : state.connection.rpcDefault;
+      const modelOptions = action.modelOptions ?? state.connection.modelOptions;
+      const modelDefault =
+        action.modelDefault !== undefined ? action.modelDefault : state.connection.modelDefault;
+      const cloudModelDefault =
+        action.cloudModelDefault !== undefined
+          ? action.cloudModelDefault
+          : state.connection.cloudModelDefault;
+
+      const rpcIds = new Set(rpcOptions.map((o) => o.id));
+      const localIds = new Set(modelOptions.filter((o) => o.kind === "local").map((o) => o.id));
+      const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud").map((o) => o.id));
+
+      const nextRpc =
+        state.composer.rpc && rpcIds.has(state.composer.rpc)
+          ? state.composer.rpc
+          : rpcDefault ?? rpcOptions[0]?.id ?? null;
+      const nextModel =
+        state.composer.model && localIds.has(state.composer.model)
+          ? state.composer.model
+          : modelDefault ?? modelOptions.find((o) => o.kind === "local")?.id ?? null;
+      const nextCloudModel =
+        state.composer.cloudModel && cloudIds.has(state.composer.cloudModel)
+          ? state.composer.cloudModel
+          : cloudModelDefault ?? modelOptions.find((o) => o.kind === "cloud")?.id ?? null;
+
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          rpcOptions,
+          rpcDefault,
+          modelOptions,
+          modelDefault,
+          cloudModelDefault,
+        },
+        composer: {
+          ...state.composer,
+          rpc: nextRpc,
+          model: nextModel,
+          cloudModel: nextCloudModel,
+        },
+      };
+    }
 
     case "SET_CONNECTORS":
       return {
@@ -275,6 +332,33 @@ export function reducer(state: AppState, action: AppAction): AppState {
         composer: {
           ...state.composer,
           preview: action.preview,
+        },
+      };
+
+    case "SET_COMPOSER_RPC":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          rpc: action.rpc,
+        },
+      };
+
+    case "SET_COMPOSER_MODEL":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          model: action.model,
+        },
+      };
+
+    case "SET_COMPOSER_CLOUD_MODEL":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          cloudModel: action.cloudModel,
         },
       };
 
@@ -570,6 +654,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
           docs: [],
           reader: "local",
           preview: false,
+          rpc: state.connection.rpcDefault ?? state.composer.rpc,
+          model: state.connection.modelDefault ?? state.composer.model,
+          cloudModel: state.connection.cloudModelDefault ?? state.composer.cloudModel,
           error: null,
         },
         run: emptyRunState(),
@@ -1424,6 +1511,12 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "chain_mismatch") {
     return "Your wallet is on a different chain than the local node. Switch networks and try again.";
   }
+  if (code === "rpc_chain_mismatch") {
+    return "Your wallet is on a different network than the selected RPC node. Switch networks in your wallet or choose another RPC node from the list.";
+  }
+  if (code === "rpc_unreachable") {
+    return "The selected RPC node did not answer. Choose another RPC node from the list or check that it is running.";
+  }
   if (code === "stopped") {
     return "This run was stopped by your request.";
   }
@@ -1612,6 +1705,9 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
       const sent = typeof item.sent === "string" ? item.sent : "";
       if (!kind || !host) continue;
       const rec: EgressRecord = { kind, host, purpose, sent };
+      if (typeof item.label === "string" && item.label.trim()) {
+        rec.label = item.label.trim();
+      }
       if (item.truncated === true) {
         rec.truncated = true;
         if (typeof item.original_length === "number" && Number.isFinite(item.original_length)) {
@@ -1627,7 +1723,17 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
     raw.local_model_calls >= 0
       ? Math.floor(raw.local_model_calls)
       : 0;
-  return { records, local_model_calls: localCalls };
+  const out: EgressSummary = { records, local_model_calls: localCalls };
+  if (typeof raw.rpc_label === "string" && raw.rpc_label.trim()) {
+    out.rpc_label = raw.rpc_label.trim();
+  }
+  if (typeof raw.model_label === "string" && raw.model_label.trim()) {
+    out.model_label = raw.model_label.trim();
+  }
+  if (typeof raw.cloud_model_label === "string" && raw.cloud_model_label.trim()) {
+    out.cloud_model_label = raw.cloud_model_label.trim();
+  }
+  return out;
 }
 
 function egressDisplayHost(rec: EgressRecord): string {
@@ -1659,26 +1765,28 @@ export function formatEgressSummaryLine(
   if (!egress || egress.records.length === 0) {
     const calls = egress ? egress.local_model_calls : 0;
     const noun = calls === 1 ? "call" : "calls";
-    return `Nothing left this computer. Planning ran on this computer's model (${calls} ${noun}).`;
+    const modelPart = egress?.model_label ? ` (${egress.model_label})` : "";
+    const rpcPart = egress?.rpc_label ? ` RPC: ${egress.rpc_label}.` : "";
+    return `Nothing left this computer. Planning ran on this computer's model${modelPart} (${calls} ${noun}).${rpcPart}`;
   }
 
-  const groups: Array<{ kind: string; host: string; count: number }> = [];
+  const groups: Array<{ kind: string; host: string; label?: string; count: number }> = [];
   const indexByKey = new Map<string, number>();
   for (const rec of egress.records) {
     const summaryHost = egressDisplayHost(rec);
-    const key = `${rec.kind}\u0000${summaryHost}`;
+    const key = `${rec.kind}\u0000${summaryHost}\u0000${rec.label ?? ""}`;
     const existingIdx = indexByKey.get(key);
     if (existingIdx !== undefined) {
       groups[existingIdx].count += 1;
     } else {
       indexByKey.set(key, groups.length);
-      groups.push({ kind: rec.kind, host: summaryHost, count: 1 });
+      groups.push({ kind: rec.kind, host: summaryHost, label: rec.label, count: 1 });
     }
   }
 
   const parts = groups.map((g) => {
     if (g.kind === "cloud_model") {
-      return `cloud model (${g.host})`;
+      return `${g.label ?? "cloud model"} (${g.host})`;
     }
     if (g.kind === "web_page") {
       const noun = g.count === 1 ? "web page" : "web pages";

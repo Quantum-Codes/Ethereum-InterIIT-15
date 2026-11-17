@@ -231,6 +231,23 @@ class BridgeSession:
     def set_cloud_reader_available(self, available: bool) -> None:
         self.server.set_cloud_reader_available(available)
 
+    def set_provider_options(
+        self,
+        *,
+        rpc_options: Optional[Sequence[dict[str, Any]]] = None,
+        rpc_default: Optional[str] = None,
+        model_options: Optional[Sequence[dict[str, Any]]] = None,
+        model_default: Optional[str] = None,
+        cloud_model_default: Optional[str] = None,
+    ) -> None:
+        self.server.set_provider_options(
+            rpc_options=rpc_options,
+            rpc_default=rpc_default,
+            model_options=model_options,
+            model_default=model_default,
+            cloud_model_default=cloud_model_default,
+        )
+
     def start(self) -> None:
         self._runner.start()
 

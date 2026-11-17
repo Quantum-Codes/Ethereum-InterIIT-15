@@ -19,7 +19,14 @@ import {
   hasLiteralPasteTag,
   insertPasteRange,
 } from "../state";
-import type { DocAttachment, PasteRange, ReaderChoice, WireAttachment } from "../types";
+import type {
+  DocAttachment,
+  ModelOption,
+  PasteRange,
+  ProviderOption,
+  ReaderChoice,
+  WireAttachment,
+} from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
 export interface ComposerPanelProps {
@@ -29,6 +36,11 @@ export interface ComposerPanelProps {
   reader: ReaderChoice;
   preview: boolean;
   cloudReaderAvailable: boolean;
+  rpcOptions: ProviderOption[];
+  selectedRpc: string | null;
+  modelOptions: ModelOption[];
+  selectedModel: string | null;
+  selectedCloudModel: string | null;
   error: string | null;
   disabledReason: string | null;
   runActive: boolean;
@@ -39,6 +51,9 @@ export interface ComposerPanelProps {
   onRemovePaste: (id: string) => void;
   onReaderChange: (reader: ReaderChoice) => void;
   onPreviewChange: (preview: boolean) => void;
+  onRpcChange: (rpc: string) => void;
+  onModelChange: (model: string) => void;
+  onCloudModelChange: (cloudModel: string) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
   onRemoveDoc: (id: string) => void;
   onError: (error: string | null) => void;
@@ -46,7 +61,10 @@ export interface ComposerPanelProps {
     wireText: string,
     attachments: WireAttachment[],
     reader: ReaderChoice,
-    preview: boolean
+    preview: boolean,
+    rpc: string | null,
+    model: string | null,
+    cloudModel: string | null
   ) => void;
   onStop: () => void;
 }
@@ -127,6 +145,11 @@ export function ComposerPanel({
   reader,
   preview,
   cloudReaderAvailable,
+  rpcOptions,
+  selectedRpc,
+  modelOptions,
+  selectedModel,
+  selectedCloudModel,
   error,
   disabledReason,
   runActive,
@@ -137,6 +160,9 @@ export function ComposerPanel({
   onRemovePaste,
   onReaderChange,
   onPreviewChange,
+  onRpcChange,
+  onModelChange,
+  onCloudModelChange,
   onAddDoc,
   onRemoveDoc,
   onError,
@@ -147,6 +173,8 @@ export function ComposerPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
 
+  const localModelOptions = modelOptions.filter((o) => o.kind === "local");
+  const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud");
   const composerDisabled = disabledReason !== null;
   const totalAttachments = docs.length;
   const wireTextPreview = buildWireTextWithPastes(text, pastes);
@@ -309,7 +337,15 @@ export function ComposerPanel({
       onError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
       return;
     }
-    onRun(wireText, buildDocAttachments(docs), cloudReaderAvailable ? reader : "local", preview);
+    onRun(
+      wireText,
+      buildDocAttachments(docs),
+      cloudReaderAvailable ? reader : "local",
+      preview,
+      selectedRpc,
+      selectedModel,
+      selectedCloudModel
+    );
   };
 
   return (
@@ -421,6 +457,69 @@ export function ComposerPanel({
         <p className="inline-error" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {rpcOptions.length > 0 || localModelOptions.length > 0 || cloudModelOptions.length > 0 ? (
+        <div className="provider-selects-row">
+          {rpcOptions.length > 0 ? (
+            <label className="provider-select-group" htmlFor="rpc-select">
+              <span className="provider-select-label">RPC node:</span>
+              <select
+                id="rpc-select"
+                className="provider-select"
+                value={selectedRpc ?? rpcOptions[0]?.id ?? ""}
+                disabled={composerDisabled}
+                onChange={(e) => onRpcChange(e.target.value)}
+              >
+                {rpcOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          {localModelOptions.length > 0 ? (
+            <label className="provider-select-group" htmlFor="model-select">
+              <span className="provider-select-label">
+                {cloudModelOptions.length > 0 ? "Local model:" : "Model:"}
+              </span>
+              <select
+                id="model-select"
+                className="provider-select"
+                value={selectedModel ?? localModelOptions[0]?.id ?? ""}
+                disabled={composerDisabled}
+                onChange={(e) => onModelChange(e.target.value)}
+              >
+                {localModelOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          {cloudModelOptions.length > 0 ? (
+            <label className="provider-select-group" htmlFor="cloud-model-select">
+              <span className="provider-select-label">Cloud model:</span>
+              <select
+                id="cloud-model-select"
+                className="provider-select"
+                value={selectedCloudModel ?? cloudModelOptions[0]?.id ?? ""}
+                disabled={composerDisabled}
+                onChange={(e) => onCloudModelChange(e.target.value)}
+              >
+                {cloudModelOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="composer-controls-row">

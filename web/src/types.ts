@@ -23,6 +23,17 @@ export type WireAttachment = { kind: "doc"; mime: string; data_b64: string };
 
 export type ReaderChoice = "local" | "cloud";
 
+export interface ProviderOption {
+  id: string;
+  label: string;
+}
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  kind: "local" | "cloud";
+}
+
 export type RunPhase =
   | "idle"
   | "submitting"
@@ -140,6 +151,11 @@ export interface AppState {
     bridgeStatus: BridgeConnectionState;
     statusMessage: string;
     cloudReaderAvailable: boolean;
+    rpcOptions: ProviderOption[];
+    rpcDefault: string | null;
+    modelOptions: ModelOption[];
+    modelDefault: string | null;
+    cloudModelDefault: string | null;
   };
   wallet: {
     connectors: DiscoveredWallet[];
@@ -156,6 +172,9 @@ export interface AppState {
     docs: DocAttachment[];
     reader: ReaderChoice;
     preview: boolean;
+    rpc: string | null;
+    model: string | null;
+    cloudModel: string | null;
     error: string | null;
   };
   run: {
@@ -196,6 +215,7 @@ export interface EgressRecord {
   host: string;
   purpose: string;
   sent: string;
+  label?: string;
   truncated?: boolean;
   original_length?: number;
 }
@@ -203,12 +223,23 @@ export interface EgressRecord {
 export interface EgressSummary {
   records: EgressRecord[];
   local_model_calls: number;
+  rpc_label?: string;
+  model_label?: string;
+  cloud_model_label?: string;
 }
 
 export type AppAction =
   | { type: "INIT_CONNECTION"; tokenPresent: boolean; port: string; statusMessage: string }
   | { type: "SET_BRIDGE_STATUS"; status: BridgeConnectionState; message: string }
   | { type: "SET_CLOUD_READER_AVAILABLE"; available: boolean }
+  | {
+      type: "SET_PROVIDER_OPTIONS";
+      rpcOptions?: ProviderOption[];
+      rpcDefault?: string | null;
+      modelOptions?: ModelOption[];
+      modelDefault?: string | null;
+      cloudModelDefault?: string | null;
+    }
   | { type: "SET_CONNECTORS"; connectors: DiscoveredWallet[] }
   | {
       type: "SET_WALLET";
@@ -223,6 +254,9 @@ export type AppAction =
   | { type: "REMOVE_PASTE"; id: string }
   | { type: "SET_COMPOSER_READER"; reader: ReaderChoice }
   | { type: "SET_COMPOSER_PREVIEW"; preview: boolean }
+  | { type: "SET_COMPOSER_RPC"; rpc: string }
+  | { type: "SET_COMPOSER_MODEL"; model: string }
+  | { type: "SET_COMPOSER_CLOUD_MODEL"; cloudModel: string }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
   | { type: "SET_COMPOSER_ERROR"; error: string | null }

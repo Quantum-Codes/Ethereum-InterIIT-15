@@ -75,6 +75,11 @@ export function App() {
           reader={state.composer.reader}
           preview={state.composer.preview}
           cloudReaderAvailable={state.connection.cloudReaderAvailable}
+          rpcOptions={state.connection.rpcOptions}
+          selectedRpc={state.composer.rpc}
+          modelOptions={state.connection.modelOptions}
+          selectedModel={state.composer.model}
+          selectedCloudModel={state.composer.cloudModel}
           error={state.composer.error}
           disabledReason={composerDisabledReason}
           runActive={state.run.active}
@@ -87,11 +92,16 @@ export function App() {
           onRemovePaste={(id) => dispatch({ type: "REMOVE_PASTE", id })}
           onReaderChange={(reader) => dispatch({ type: "SET_COMPOSER_READER", reader })}
           onPreviewChange={(preview) => dispatch({ type: "SET_COMPOSER_PREVIEW", preview })}
+          onRpcChange={(rpc) => dispatch({ type: "SET_COMPOSER_RPC", rpc })}
+          onModelChange={(model) => dispatch({ type: "SET_COMPOSER_MODEL", model })}
+          onCloudModelChange={(cloudModel) =>
+            dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel })
+          }
           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
           onError={(error) => dispatch({ type: "SET_COMPOSER_ERROR", error })}
-          onRun={(wireText, attachments, reader, preview) =>
-            ctrl.sendPrompt(wireText, attachments, reader, preview)
+          onRun={(wireText, attachments, reader, preview, rpc, model, cloudModel) =>
+            ctrl.sendPrompt(wireText, attachments, reader, preview, rpc, model, cloudModel)
           }
           onStop={() => ctrl.sendStop()}
         />

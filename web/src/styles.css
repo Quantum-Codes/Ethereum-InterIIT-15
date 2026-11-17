@@ -1746,3 +1746,37 @@ pre {
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
+
+.provider-selects-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.provider-select-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.provider-select-label {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.provider-select {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.provider-select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

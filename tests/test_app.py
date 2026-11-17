@@ -2772,7 +2772,9 @@ def test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip():
     finally:
         bridge.stop()
 
-    assert received[0] == {"v": 1, "type": "hello", "cloud_reader_available": True}
+    assert received[0]["v"] == 1
+    assert received[0]["type"] == "hello"
+    assert received[0]["cloud_reader_available"] is True
     assert seen_extractor_llms == [cloud_llm]
     assert received[-1]["phase"] == "done"
     tagging_msgs = [m for m in received if m.get("type") == "status" and m.get("phase") == "tagging"]
@@ -3705,12 +3707,12 @@ def test_fix23_timeout_seconds_settings_validation(tmp_path: Path):
 def test_fix23_app_settings_examples_and_readme():
     # Verify examples/app_settings.json
     ex_local = json.loads((REPO_ROOT / "examples" / "app_settings.json").read_text(encoding="utf-8"))
-    assert ex_local["llm"]["timeout_seconds"] == 180
+    assert ex_local["model_options"][0]["timeout_seconds"] == 180
 
     # Verify examples/app_settings.cloud.json
     ex_cloud = json.loads((REPO_ROOT / "examples" / "app_settings.cloud.json").read_text(encoding="utf-8"))
-    assert ex_cloud["llm"]["timeout_seconds"] == 180
-    assert ex_cloud["cloud_llm"]["timeout_seconds"] == 60
+    assert ex_cloud["model_options"][0]["timeout_seconds"] == 180
+    assert ex_cloud["model_options"][1]["timeout_seconds"] == 60
 
     # Verify README.md settings documentation
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")

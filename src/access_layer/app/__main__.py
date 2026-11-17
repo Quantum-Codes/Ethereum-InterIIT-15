@@ -41,28 +41,49 @@ def main(argv: list[str] | None = None) -> int:
     session: AppSession | None = None
     try:
         settings = load_settings(args.settings)
-        secrets = tuple(s for s in (settings.api_key, settings.cloud_api_key) if s)
+        secrets = settings.all_secrets or tuple(s for s in (settings.api_key, settings.cloud_api_key) if s)
         from ..front import make_llm, plan, tag_request
 
-        llm = make_llm(
+        llm_clients = {
+            opt.id: make_llm(
+                opt.base_url,
+                opt.model,
+                opt.api_key,
+                timeout=opt.timeout_seconds,
+            )
+            for opt in settings.model_options
+        }
+        llm = llm_clients.get(settings.model_default) or make_llm(
             settings.llm.base_url,
             settings.llm.model,
             settings.api_key,
             timeout=settings.llm.timeout_seconds,
         )
         cloud_llm = (
-            make_llm(
-                settings.cloud_llm.base_url,
-                settings.cloud_llm.model,
-                settings.cloud_api_key,
-                timeout=settings.cloud_llm.timeout_seconds,
+            llm_clients.get(settings.cloud_model_default)
+            if settings.cloud_model_default is not None
+            else (
+                make_llm(
+                    settings.cloud_llm.base_url,
+                    settings.cloud_llm.model,
+                    settings.cloud_api_key,
+                    timeout=settings.cloud_llm.timeout_seconds,
+                )
+                if settings.cloud_llm is not None
+                else None
             )
-            if settings.cloud_llm is not None
-            else None
         )
-        rpc = HttpRpcClient(settings.rpc)
+        rpc_clients = {opt.id: HttpRpcClient(opt.url) for opt in settings.rpc_options}
+        rpc = rpc_clients.get(settings.rpc_default) or HttpRpcClient(settings.rpc)
         bridge = BridgeSession(
-            BridgeServer(cloud_reader_available=cloud_llm is not None),
+            BridgeServer(
+                cloud_reader_available=cloud_llm is not None,
+                rpc_options=[{"id": o.id, "label": o.label} for o in settings.rpc_options],
+                rpc_default=settings.rpc_default,
+                model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in settings.model_options],
+                model_default=settings.model_default,
+                cloud_model_default=settings.cloud_model_default,
+            ),
             timeout=args.request_timeout,
         )
         session = AppSession(
@@ -84,6 +105,13 @@ def main(argv: list[str] | None = None) -> int:
             connect_timeout=args.connect_timeout,
             secret_values=secrets,
             injection_classifier=settings.injection_classifier,
+            rpc_options=settings.rpc_options,
+            rpc_default=settings.rpc_default,
+            rpc_clients=rpc_clients,
+            model_options=settings.model_options,
+            model_default=settings.model_default,
+            cloud_model_default=settings.cloud_model_default,
+            llm_clients=llm_clients,
         )
         session.start()
         session.run_forever()

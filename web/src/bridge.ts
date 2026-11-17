@@ -160,7 +160,10 @@ export interface BridgeController {
     text: string,
     attachments: WireAttachment[],
     reader?: ReaderChoice,
-    preview?: boolean
+    preview?: boolean,
+    rpc?: string | null,
+    model?: string | null,
+    cloudModel?: string | null
   ) => void;
   sendStop: () => void;
   resetRun: () => void;
@@ -696,6 +699,40 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             available: parsed.cloud_reader_available,
           });
         }
+        const rpcOptions = Array.isArray(parsed.rpc_options)
+          ? parsed.rpc_options
+              .filter((o): o is Record<string, unknown> => isPlainRecord(o) && typeof o.id === "string" && typeof o.label === "string")
+              .map((o) => ({ id: String(o.id), label: String(o.label) }))
+          : undefined;
+        const modelOptions = Array.isArray(parsed.model_options)
+          ? parsed.model_options
+              .filter(
+                (o): o is Record<string, unknown> =>
+                  isPlainRecord(o) &&
+                  typeof o.id === "string" &&
+                  typeof o.label === "string" &&
+                  (o.kind === "local" || o.kind === "cloud")
+              )
+              .map((o) => ({
+                id: String(o.id),
+                label: String(o.label),
+                kind: o.kind === "cloud" ? ("cloud" as const) : ("local" as const),
+              }))
+          : undefined;
+        const rpcDefault = typeof parsed.rpc_default === "string" ? parsed.rpc_default : undefined;
+        const modelDefault = typeof parsed.model_default === "string" ? parsed.model_default : undefined;
+        const cloudModelDefault =
+          typeof parsed.cloud_model_default === "string" ? parsed.cloud_model_default : undefined;
+        if (rpcOptions || modelOptions || rpcDefault !== undefined || modelDefault !== undefined || cloudModelDefault !== undefined) {
+          dispatch({
+            type: "SET_PROVIDER_OPTIONS",
+            ...(rpcOptions ? { rpcOptions } : {}),
+            ...(rpcDefault !== undefined ? { rpcDefault } : {}),
+            ...(modelOptions ? { modelOptions } : {}),
+            ...(modelDefault !== undefined ? { modelDefault } : {}),
+            ...(cloudModelDefault !== undefined ? { cloudModelDefault } : {}),
+          });
+        }
         return;
       }
 
@@ -864,7 +901,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       text: string,
       attachments: WireAttachment[],
       reader: ReaderChoice = "local",
-      preview = false
+      preview = false,
+      rpc?: string | null,
+      model?: string | null,
+      cloudModel?: string | null
     ) {
       const acct = getAccount(config);
       const cid = getChainId(config);
@@ -886,6 +926,15 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         text,
         reader: reader === "cloud" ? "cloud" : "local",
       };
+      if (typeof rpc === "string" && rpc.trim()) {
+        payload.rpc = rpc.trim();
+      }
+      if (typeof model === "string" && model.trim()) {
+        payload.model = model.trim();
+      }
+      if (typeof cloudModel === "string" && cloudModel.trim()) {
+        payload.cloud_model = cloudModel.trim();
+      }
       if (preview === true) {
         payload.preview = true;
       }

@@ -22,8 +22,9 @@ Failure codes (ModuleError with module="app"):
     - pdf_unreadable: application/pdf attachment raised an unexpected error while extracting visible text.
     - pdf_no_visible_text: application/pdf attachment had no visible text after filtering.
     - unsupported_attachment_type: attachment MIME type is not supported by default_doc_text.
-    - chain_mismatch: wallet chain_id does not match local RPC eth_chainId.
-    - bad_prompt: prompt failed validation (e.g. invalid reader field).
+    - rpc_chain_mismatch: wallet chain_id does not match selected RPC eth_chainId.
+    - rpc_unreachable: selected RPC did not answer eth_chainId.
+    - bad_prompt: prompt failed validation (e.g. invalid reader, rpc, model, or cloud_model field).
     - cloud_reader_unavailable: prompt requested cloud reader without cloud_llm configured.
     - clarification_timeout: user did not answer a clarification question in time.
     - bad_clarification: clarification answer was empty, over 500 characters, or contained paste marks/wrapper tags.
@@ -51,7 +52,7 @@ from urllib.parse import urlsplit
 import uuid
 
 from .. import screening
-from ..core import ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
+from ..core import HttpRpcClient, ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
 from ..core.abi import check_address
 from ..core.tokens import format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
@@ -59,6 +60,7 @@ from ..front import (
     Attachment,
     build_clarification_question,
     make_extractor,
+    make_llm,
     observe_llm_calls,
     strip_request_chars,
     suppress_llm_observer,
@@ -80,10 +82,16 @@ log = logging.getLogger("access_layer.app")
 
 _UNSET: Any = object()
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-_REQUIRED_SETTINGS_KEYS = frozenset({"rpc", "address_book", "policy", "llm"})
+_REQUIRED_SETTINGS_KEYS = frozenset({"address_book", "policy"})
 _OPTIONAL_SETTINGS_KEYS = frozenset(
     {
+        "rpc",
+        "rpc_options",
+        "rpc_default",
+        "llm",
         "cloud_llm",
+        "model_options",
+        "model_default",
         "cloud_threshold",
         "cloud_planner_ask",
         "allow_remote_extractor",
@@ -92,6 +100,8 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
+_RPC_OPTION_KEYS = frozenset({"id", "label", "url"})
+_MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
 MAX_CLARIFICATION_ROUNDS = 2
@@ -302,6 +312,37 @@ def default_doc_text(data: bytes, mime: str) -> str:
 
 
 @dataclass(frozen=True)
+class RpcOption:
+    """Validated RPC node option."""
+
+    id: str
+    label: str
+    url: str
+
+
+@dataclass(frozen=True)
+class ModelOption:
+    """Validated model option (excluding the secret key from repr)."""
+
+    id: str
+    label: str
+    kind: str
+    base_url: str
+    model: str
+    api_key_env: Optional[str] = None
+    timeout_seconds: float = 180
+    api_key: Optional[str] = field(default=None, repr=False)
+
+    def to_llm_settings(self) -> LlmSettings:
+        return LlmSettings(
+            base_url=self.base_url,
+            model=self.model,
+            api_key_env=self.api_key_env,
+            timeout_seconds=self.timeout_seconds,
+        )
+
+
+@dataclass(frozen=True)
 class LlmSettings:
     """Validated LLM endpoint settings (excluding the secret key itself)."""
 
@@ -344,6 +385,12 @@ class AppSettings:
     cloud_planner_ask: bool = True
     allow_remote_extractor: bool = False
     injection_classifier: Optional[str] = None
+    rpc_options: tuple[RpcOption, ...] = ()
+    rpc_default: str = "default"
+    model_options: tuple[ModelOption, ...] = ()
+    model_default: str = "local"
+    cloud_model_default: Optional[str] = None
+    all_secrets: tuple[str, ...] = field(default=(), repr=False)
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
@@ -354,7 +401,8 @@ class AppSettings:
             f"cloud_api_key={cloud_key_state}, cloud_threshold={self.cloud_threshold}, "
             f"cloud_planner_ask={self.cloud_planner_ask}, "
             f"allow_remote_extractor={self.allow_remote_extractor}, "
-            f"injection_classifier={self.injection_classifier!r})"
+            f"injection_classifier={self.injection_classifier!r}, "
+            f"rpc_default={self.rpc_default!r}, model_default={self.model_default!r})"
         )
 
 
@@ -426,6 +474,110 @@ def _parse_llm_entry(llm_raw: Any, field_name: str) -> tuple[LlmSettings, Option
     )
 
 
+def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tuple[tuple[RpcOption, ...], str]:
+    if not isinstance(raw_list, list) or not raw_list:
+        raise _err("bad_settings", "rpc_options must be a non-empty list")
+    options: list[RpcOption] = []
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(raw_list):
+        if not isinstance(item, dict):
+            raise _err("bad_settings", f"rpc_options[{idx}] must be a JSON object")
+        extra = set(item) - _RPC_OPTION_KEYS
+        if extra:
+            raise _err("bad_settings", f"unknown rpc_options[{idx}] fields: {sorted(extra)}", unknown_fields=sorted(extra))
+        oid = item.get("id")
+        label = item.get("label")
+        url = item.get("url")
+        if not isinstance(oid, str) or not oid.strip():
+            raise _err("bad_settings", f"rpc_options[{idx}].id must be a non-empty string")
+        if not isinstance(label, str) or not label.strip():
+            raise _err("bad_settings", f"rpc_options[{idx}].label must be a non-empty string")
+        oid_clean = oid.strip()
+        if oid_clean in seen_ids:
+            raise _err("bad_settings", f"duplicate rpc_options id {oid_clean!r}", id=oid_clean)
+        seen_ids.add(oid_clean)
+        checked_url = validate_local_rpc_url(url)
+        options.append(RpcOption(id=oid_clean, label=label.strip(), url=checked_url))
+
+    if has_default:
+        if not isinstance(raw_default, str) or not raw_default.strip():
+            raise _err("bad_settings", "rpc_default must be a non-empty string")
+        default_id = raw_default.strip()
+        if default_id not in seen_ids:
+            raise _err("bad_settings", f"rpc_default {default_id!r} does not match any id in rpc_options", rpc_default=default_id)
+    else:
+        default_id = options[0].id
+    return tuple(options), default_id
+
+
+def _parse_model_options(
+    raw_list: Any,
+    raw_default: Any,
+    has_default: bool,
+) -> tuple[tuple[ModelOption, ...], str, Optional[str]]:
+    if not isinstance(raw_list, list) or not raw_list:
+        raise _err("bad_settings", "model_options must be a non-empty list")
+    options: list[ModelOption] = []
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(raw_list):
+        if not isinstance(item, dict):
+            raise _err("bad_settings", f"model_options[{idx}] must be a JSON object")
+        extra = set(item) - _MODEL_OPTION_KEYS
+        if extra:
+            raise _err("bad_settings", f"unknown model_options[{idx}] fields: {sorted(extra)}", unknown_fields=sorted(extra))
+        oid = item.get("id")
+        label = item.get("label")
+        kind = item.get("kind")
+        if not isinstance(oid, str) or not oid.strip():
+            raise _err("bad_settings", f"model_options[{idx}].id must be a non-empty string")
+        if not isinstance(label, str) or not label.strip():
+            raise _err("bad_settings", f"model_options[{idx}].label must be a non-empty string")
+        if not isinstance(kind, str) or kind not in ("local", "cloud"):
+            raise _err("bad_settings", f"model_options[{idx}].kind must be 'local' or 'cloud'")
+        oid_clean = oid.strip()
+        if oid_clean in seen_ids:
+            raise _err("bad_settings", f"duplicate model_options id {oid_clean!r}", id=oid_clean)
+        seen_ids.add(oid_clean)
+
+        llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
+        field_name = "llm" if kind == "local" else "cloud_llm"
+        llm_cfg, api_key = _parse_llm_entry(llm_sub, f"model_options[{idx}]" if field_name == "llm" else "cloud_llm")
+        options.append(
+            ModelOption(
+                id=oid_clean,
+                label=label.strip(),
+                kind=kind,
+                base_url=llm_cfg.base_url,
+                model=llm_cfg.model,
+                api_key_env=llm_cfg.api_key_env,
+                timeout_seconds=llm_cfg.timeout_seconds,
+                api_key=api_key,
+            )
+        )
+
+    local_opts = [o for o in options if o.kind == "local"]
+    cloud_opts = [o for o in options if o.kind == "cloud"]
+    if not local_opts:
+        raise _err("bad_settings", "model_options must include at least one 'local' option")
+
+    by_id = {o.id: o for o in options}
+    if has_default:
+        if not isinstance(raw_default, str) or not raw_default.strip():
+            raise _err("bad_settings", "model_default must be a non-empty string")
+        default_id = raw_default.strip()
+        if default_id not in by_id:
+            raise _err("bad_settings", f"model_default {default_id!r} does not match any id in model_options", model_default=default_id)
+    else:
+        default_id = local_opts[0].id
+
+    local_default = default_id if by_id[default_id].kind == "local" else local_opts[0].id
+    if cloud_opts:
+        cloud_default: Optional[str] = default_id if by_id[default_id].kind == "cloud" else cloud_opts[0].id
+    else:
+        cloud_default = None
+    return tuple(options), local_default, cloud_default
+
+
 def load_settings(path: str | Path) -> AppSettings:
     """Load and validate app_settings.json, reading any API key strictly from os.environ."""
     p = Path(path)
@@ -449,7 +601,23 @@ def load_settings(path: str | Path) -> AppSettings:
     if missing:
         raise _err("bad_settings", f"missing required settings fields: {sorted(missing)}", missing=sorted(missing))
 
-    rpc_url = validate_local_rpc_url(data["rpc"])
+    if "rpc" in data and "rpc_options" in data:
+        raise _err("bad_settings", "settings cannot specify both 'rpc' and 'rpc_options'")
+    if "rpc_options" in data:
+        rpc_options, rpc_default = _parse_rpc_options(
+            data["rpc_options"],
+            data.get("rpc_default"),
+            "rpc_default" in data,
+        )
+        rpc_url = next(o.url for o in rpc_options if o.id == rpc_default)
+    elif "rpc" in data:
+        if "rpc_default" in data:
+            raise _err("bad_settings", "rpc_default requires rpc_options")
+        rpc_url = validate_local_rpc_url(data["rpc"])
+        rpc_options = (RpcOption(id="default", label="Local RPC", url=rpc_url),)
+        rpc_default = "default"
+    else:
+        raise _err("bad_settings", "missing required settings fields: ['rpc']")
 
     ab_raw = data["address_book"]
     pol_raw = data["policy"]
@@ -473,12 +641,66 @@ def load_settings(path: str | Path) -> AppSettings:
     policy = load_policy_file(_resolve_rel_path(settings_dir, pol_raw))
     _validate_policy_deadline(policy)
 
-    llm_settings, api_key = _parse_llm_entry(data["llm"], "llm")
+    if "model_options" in data and ("llm" in data or "cloud_llm" in data):
+        raise _err("bad_settings", "settings cannot specify both 'model_options' and 'llm'/'cloud_llm'")
+    if "model_options" in data:
+        model_options, model_default, cloud_model_default = _parse_model_options(
+            data["model_options"],
+            data.get("model_default"),
+            "model_default" in data,
+        )
+        by_id = {o.id: o for o in model_options}
+        local_opt = by_id[model_default]
+        llm_settings = local_opt.to_llm_settings()
+        api_key = local_opt.api_key
+        if cloud_model_default is not None:
+            cloud_opt = by_id[cloud_model_default]
+            cloud_llm_settings: Optional[LlmSettings] = cloud_opt.to_llm_settings()
+            cloud_api_key: Optional[str] = cloud_opt.api_key
+        else:
+            cloud_llm_settings = None
+            cloud_api_key = None
+    elif "llm" in data:
+        if "model_default" in data:
+            raise _err("bad_settings", "model_default requires model_options")
+        llm_settings, api_key = _parse_llm_entry(data["llm"], "llm")
+        cloud_llm_settings = None
+        cloud_api_key = None
+        if "cloud_llm" in data and data["cloud_llm"] is not None:
+            cloud_llm_settings, cloud_api_key = _parse_llm_entry(data["cloud_llm"], "cloud_llm")
+        opts_list = [
+            ModelOption(
+                id="local",
+                label="Local model",
+                kind="local",
+                base_url=llm_settings.base_url,
+                model=llm_settings.model,
+                api_key_env=llm_settings.api_key_env,
+                timeout_seconds=llm_settings.timeout_seconds,
+                api_key=api_key,
+            )
+        ]
+        cloud_model_default = None
+        if cloud_llm_settings is not None:
+            opts_list.append(
+                ModelOption(
+                    id="cloud",
+                    label="Cloud model",
+                    kind="cloud",
+                    base_url=cloud_llm_settings.base_url,
+                    model=cloud_llm_settings.model,
+                    api_key_env=cloud_llm_settings.api_key_env,
+                    timeout_seconds=cloud_llm_settings.timeout_seconds,
+                    api_key=cloud_api_key,
+                )
+            )
+            cloud_model_default = "cloud"
+        model_options = tuple(opts_list)
+        model_default = "local"
+    else:
+        raise _err("bad_settings", "missing required settings fields: ['llm']")
 
-    cloud_llm_settings: Optional[LlmSettings] = None
-    cloud_api_key: Optional[str] = None
-    if "cloud_llm" in data and data["cloud_llm"] is not None:
-        cloud_llm_settings, cloud_api_key = _parse_llm_entry(data["cloud_llm"], "cloud_llm")
+    all_secrets = tuple(dict.fromkeys(opt.api_key for opt in model_options if opt.api_key))
 
     cloud_threshold = 10
     if "cloud_threshold" in data:
@@ -520,6 +742,12 @@ def load_settings(path: str | Path) -> AppSettings:
         cloud_planner_ask=cloud_planner_ask,
         allow_remote_extractor=allow_remote_extractor,
         injection_classifier=injection_classifier,
+        rpc_options=rpc_options,
+        rpc_default=rpc_default,
+        model_options=model_options,
+        model_default=model_default,
+        cloud_model_default=cloud_model_default,
+        all_secrets=all_secrets,
     )
 
 
@@ -786,6 +1014,13 @@ class AppSession:
         secret_values: tuple[str, ...] = (),
         injection_classifier: Any = None,
         protections_off: frozenset[str] = frozenset(),
+        rpc_options: Optional[Sequence[RpcOption]] = None,
+        rpc_default: Optional[str] = None,
+        rpc_clients: Optional[dict[str, RpcClient]] = None,
+        model_options: Optional[Sequence[ModelOption]] = None,
+        model_default: Optional[str] = None,
+        cloud_model_default: Optional[str] = None,
+        llm_clients: Optional[dict[str, Any]] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -836,8 +1071,94 @@ class AppSession:
         else:
             self._injection_classifier = injection_classifier
             self._injection_classifier_active = True
+
+        # Provider option lists (RPC and models)
+        if rpc_options is not None and len(rpc_options) > 0:
+            self._rpc_options: tuple[RpcOption, ...] = tuple(rpc_options)
+            self._rpc_default: str = rpc_default or self._rpc_options[0].id
+        else:
+            self._rpc_options = (
+                RpcOption(
+                    id="default",
+                    label="Local RPC",
+                    url=self._rpc_url or "http://127.0.0.1:8545",
+                ),
+            )
+            self._rpc_default = "default"
+        self._rpc_by_id: dict[str, RpcOption] = {opt.id: opt for opt in self._rpc_options}
+        self._rpc_clients: dict[str, RpcClient] = {self._rpc_default: rpc}
+        if rpc_clients:
+            self._rpc_clients.update(rpc_clients)
+
+        self._has_explicit_model_options = model_options is not None and len(model_options) > 0
+        if self._has_explicit_model_options:
+            assert model_options is not None
+            self._model_options: tuple[ModelOption, ...] = tuple(model_options)
+            local_opts = [o for o in self._model_options if o.kind == "local"]
+            cloud_opts = [o for o in self._model_options if o.kind == "cloud"]
+            self._model_default: str = model_default or (local_opts[0].id if local_opts else self._model_options[0].id)
+            self._cloud_model_default: Optional[str] = (
+                cloud_model_default if cloud_model_default is not None else (cloud_opts[0].id if cloud_opts else None)
+            )
+        else:
+            default_opts: list[ModelOption] = [
+                ModelOption(
+                    id="local",
+                    label="Local model",
+                    kind="local",
+                    base_url=self._llm_url or "http://127.0.0.1:8080/v1",
+                    model="local-model",
+                )
+            ]
+            if self.cloud_llm is not None:
+                default_opts.append(
+                    ModelOption(
+                        id="cloud",
+                        label="Cloud model",
+                        kind="cloud",
+                        base_url=self._cloud_llm_url or "https://generativelanguage.googleapis.com/v1beta/openai",
+                        model="cloud-model",
+                    )
+                )
+            self._model_options = tuple(default_opts)
+            self._model_default = "local"
+            self._cloud_model_default = "cloud" if self.cloud_llm is not None else None
+        self._model_by_id: dict[str, ModelOption] = {opt.id: opt for opt in self._model_options}
+        self._llm_clients: dict[str, Any] = {self._model_default: llm}
+        if self._cloud_model_default is not None and self.cloud_llm is not None:
+            self._llm_clients[self._cloud_model_default] = self.cloud_llm
+        if llm_clients:
+            self._llm_clients.update(llm_clients)
+
         if hasattr(self.bridge, "set_cloud_reader_available"):
-            self.bridge.set_cloud_reader_available(self.cloud_llm is not None)
+            self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
+        if hasattr(self.bridge, "set_provider_options"):
+            self.bridge.set_provider_options(
+                rpc_options=[{"id": o.id, "label": o.label} for o in self._rpc_options],
+                rpc_default=self._rpc_default,
+                model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in self._model_options],
+                model_default=self._model_default,
+                cloud_model_default=self._cloud_model_default,
+            )
+
+    def _get_rpc_client(self, opt: RpcOption) -> RpcClient:
+        client = self._rpc_clients.get(opt.id)
+        if client is None:
+            client = HttpRpcClient(opt.url)
+            self._rpc_clients[opt.id] = client
+        return client
+
+    def _get_llm_client(self, opt: ModelOption) -> Any:
+        client = self._llm_clients.get(opt.id)
+        if client is None:
+            client = make_llm(
+                opt.base_url,
+                opt.model,
+                opt.api_key,
+                timeout=opt.timeout_seconds,
+            )
+            self._llm_clients[opt.id] = client
+        return client
 
     def start(self) -> str:
         """Verify local RPC, start the bridge, print the page URL, and wait for hello."""
@@ -1050,21 +1371,94 @@ class AppSession:
     ) -> None:
         if recorder is None:
             recorder = EgressRecorder(secrets=self._secret_values)
-        rpc = _RecordedRpc(self.rpc, url=self._rpc_url, recorder=recorder)
         self._check_cancelled(run_id)
+
+        raw_rpc_id = getattr(prompt, "rpc", None)
+        if raw_rpc_id is None:
+            rpc_id = self._rpc_default
+        elif not isinstance(raw_rpc_id, str) or not raw_rpc_id.strip() or raw_rpc_id.strip() not in self._rpc_by_id:
+            raise _err("bad_prompt", f"unknown or invalid rpc option: {raw_rpc_id!r}")
+        else:
+            rpc_id = raw_rpc_id.strip()
+        selected_rpc_opt = self._rpc_by_id[rpc_id]
+        selected_rpc_client = self._get_rpc_client(selected_rpc_opt)
+
+        raw_model_id = getattr(prompt, "model", None)
+        if raw_model_id is None:
+            model_id = self._model_default
+        elif (
+            not isinstance(raw_model_id, str)
+            or not raw_model_id.strip()
+            or raw_model_id.strip() not in self._model_by_id
+            or self._model_by_id[raw_model_id.strip()].kind != "local"
+        ):
+            raise _err("bad_prompt", f"unknown or invalid model option: {raw_model_id!r}")
+        else:
+            model_id = raw_model_id.strip()
+        selected_local_opt = self._model_by_id[model_id]
+        selected_local_llm = self._get_llm_client(selected_local_opt)
+        selected_local_url = selected_local_opt.base_url if self._has_explicit_model_options else self._llm_url
+        selected_local_is_local = (
+            _is_loopback_url(selected_local_opt.base_url)
+            if self._has_explicit_model_options
+            else self._llm_is_local
+        )
+
+        raw_cloud_id = getattr(prompt, "cloud_model", None)
+        if raw_cloud_id is None:
+            cloud_id = self._cloud_model_default
+        elif (
+            not isinstance(raw_cloud_id, str)
+            or not raw_cloud_id.strip()
+            or raw_cloud_id.strip() not in self._model_by_id
+            or self._model_by_id[raw_cloud_id.strip()].kind != "cloud"
+        ):
+            raise _err("bad_prompt", f"unknown or invalid cloud_model option: {raw_cloud_id!r}")
+        else:
+            cloud_id = raw_cloud_id.strip()
+        selected_cloud_opt = self._model_by_id[cloud_id] if cloud_id is not None else None
+        selected_cloud_llm = self._get_llm_client(selected_cloud_opt) if selected_cloud_opt is not None else None
+        selected_cloud_url = (
+            selected_cloud_opt.base_url
+            if selected_cloud_opt is not None and self._has_explicit_model_options
+            else self._cloud_llm_url
+        )
+
+        recorder.rpc_label = selected_rpc_opt.label
+        recorder.model_label = selected_local_opt.label
+        recorder.cloud_model_label = selected_cloud_opt.label if selected_cloud_opt is not None else None
+
+        rpc = _RecordedRpc(selected_rpc_client, url=selected_rpc_opt.url, recorder=recorder)
         account = check_address(prompt.account, "wallet account")
-        rpc_chain_id = check_rpc_chain_id(rpc)
+        try:
+            rpc_chain_id = check_rpc_chain_id(rpc)
+        except ModuleError as exc:
+            if exc.code == "rpc_unreachable":
+                raise _err(
+                    "rpc_unreachable",
+                    (
+                        f"Selected RPC ({selected_rpc_opt.label}) did not answer. "
+                        "Choose another RPC node from the list or check that it is running."
+                    ),
+                    rpc=selected_rpc_opt.id,
+                ) from exc
+            raise
         if prompt.chain_id != rpc_chain_id:
             raise _err(
-                "chain_mismatch",
-                f"wallet chain_id {prompt.chain_id} does not match RPC chain_id {rpc_chain_id}",
+                "rpc_chain_mismatch",
+                (
+                    f"Wallet chain_id {prompt.chain_id} does not match selected RPC "
+                    f"({selected_rpc_opt.label}) chain_id {rpc_chain_id}. "
+                    "Switch networks or choose another RPC node."
+                ),
                 wallet_chain_id=prompt.chain_id,
                 rpc_chain_id=rpc_chain_id,
+                rpc=selected_rpc_opt.id,
             )
         reader = getattr(prompt, "reader", "local")
         if not isinstance(reader, str) or reader not in ("local", "cloud"):
             raise _err("bad_prompt", "prompt reader must be 'local' or 'cloud'")
-        if reader == "cloud" and self.cloud_llm is None:
+        if reader == "cloud" and selected_cloud_llm is None:
             raise _err(
                 "cloud_reader_unavailable",
                 "cloud reader requested, but cloud_llm is not configured",
@@ -1119,7 +1513,7 @@ class AppSession:
             if "reader_cloud" not in run_warnings:
                 log.warning("Run %s warning: reader_cloud", run_id)
                 run_warnings.append("reader_cloud")
-        elif raw_attachments and not self._llm_is_local and not self.allow_remote_extractor:
+        elif raw_attachments and not selected_local_is_local and not self.allow_remote_extractor:
             warned_remote_extractor = True
             log.warning("Run %s warning: extractor_not_local", run_id)
             run_warnings.append("extractor_not_local")
@@ -1194,18 +1588,22 @@ class AppSession:
         ) -> None:
             if slot == "cloud":
                 is_local: bool | None = False
-                resolved_url = url or self._cloud_llm_url
+                resolved_url = url or selected_cloud_url
+                label = selected_cloud_opt.label if selected_cloud_opt is not None else None
             elif slot == "local":
-                is_local = self._llm_is_local
-                resolved_url = url or self._llm_url
+                is_local = selected_local_is_local
+                resolved_url = url or selected_local_url
+                label = selected_local_opt.label
             else:
                 is_local = None
                 resolved_url = url
+                label = None
             recorder.record_model(
                 url=resolved_url,
                 is_local=is_local,
                 purpose=purpose or "planning",
                 messages=messages,
+                label=label,
             )
 
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
@@ -1224,9 +1622,9 @@ class AppSession:
                         self.planner,
                         tagged,
                         self.address_book,
-                        self.llm,
+                        selected_local_llm,
                         _plan_choose,
-                        cloud_llm=self.cloud_llm,
+                        cloud_llm=selected_cloud_llm,
                         threshold=self.cloud_threshold,
                         confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
                     )
@@ -1396,7 +1794,7 @@ class AppSession:
         if (
             reader == "local"
             and not warned_remote_extractor
-            and not self._llm_is_local
+            and not selected_local_is_local
             and not self.allow_remote_extractor
             and any(tool in _EXTRACTOR_TOOLS for tool in tool_by_id.values())
         ):
@@ -1467,12 +1865,12 @@ class AppSession:
 
         pending_extract_purpose: list[Optional[str]] = [None]
         active_extract_purpose: list[Optional[str]] = [None]
-        raw_extractor_llm = self.cloud_llm if reader == "cloud" else self.llm
+        raw_extractor_llm = selected_cloud_llm if reader == "cloud" else selected_local_llm
         recorded_extractor_llm = _RecordedLlm(
             raw_extractor_llm,
             recorder=recorder,
-            url=self._cloud_llm_url if reader == "cloud" else self._llm_url,
-            is_local=False if reader == "cloud" else self._llm_is_local,
+            url=selected_cloud_url if reader == "cloud" else selected_local_url,
+            is_local=False if reader == "cloud" else selected_local_is_local,
             get_purpose=lambda: active_extract_purpose[0] or "reading a document",
         )
         inner_extract_cb = self._extractor_factory(recorded_extractor_llm)

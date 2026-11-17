@@ -1,0 +1,62 @@
+root agent idle; waiting up to 1h30m0s for 2 background task(s)
+Running `pytest` and `npm --prefix web run build` to verify the changes before adding the new FIX31 tests.
+Running `pytest` to verify all tests including `tests/test_fix31.py`.
+Running `pytest` and `npm --prefix web run build` to verify all 842 tests and the page build.
+`npm --prefix web run build` passed (`✓ built in 6.81s`). Waiting for `pytest` to finish.
+Implemented **FIX31** and saved the full report to [FIX31.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX31.md).
+
+### Test and Build Results
+- **pytest before**: `835 passed in 19.75s`
+- **pytest after**: `842 passed in 27.72s`
+- **Page build (`npm --prefix web run build`) last line**: `✓ built in 6.81s`
+
+### Files Changed
+- [egress.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/egress.py)
+- [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py)
+- [__main__.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/__main__.py)
+- [server.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py)
+- [adapter.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/adapter.py)
+- [app_settings.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.json)
+- [app_settings.cloud.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.cloud.json)
+- [types.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/types.ts)
+- [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts)
+- [bridge.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/bridge.ts)
+- [ComposerPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ComposerPanel.tsx)
+- [WhatLeftPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/WhatLeftPanel.tsx)
+- [App.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/App.tsx)
+- [styles.css](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/styles.css)
+- [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md)
+- [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py)
+- [test_egress.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_egress.py)
+- [test_fix31.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix31.py)
+- [FIX31.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX31.md)
+
+### Tests Added ([test_fix31.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix31.py))
+- `test_fix31_settings_legacy_and_lists`
+- `test_fix31_prompt_selection_absent_and_bad_prompt`
+- `test_fix31_prompt_text_and_attachment_cannot_change_provider`
+- `test_fix31_rpc_chain_mismatch_and_unreachable_refusals`
+- `test_fix31_cloud_consent_and_egress_labels`
+- `test_fix31_bridge_hello_carries_no_urls_keys_or_env_names`
+- `test_fix31_readme_and_web_dropdowns`
+
+### Settings Shape
+- `rpc_options`: non-empty list of `{"id", "label", "url"}` (each `url` must be loopback via `validate_local_rpc_url`); `rpc_default` defaults to `rpc_options[0].id`.
+- `model_options`: non-empty list of `{"id", "label", "kind", "base_url", "model", "api_key_env?", "timeout_seconds?"}` (`kind` in `"local" | "cloud"`, at least one `"local"` required); `model_default` defaults to the first `"local"` option `id`.
+- Legacy single `rpc`, `llm`, and `cloud_llm` settings continue to load as one-option lists.
+
+### Bridge Messages
+- **Server → Page (`hello`)**: sends `cloud_reader_available`, `rpc_options` (`[{id, label}]`), `rpc_default`, `model_options` (`[{id, label, kind}]`), `model_default`, and `cloud_model_default` (no URLs, keys, or env var names).
+- **Page → Server (`prompt`)**: accepts optional string fields `rpc`, `model`, and `cloud_model`; absent resolves to the default, and wrong types or unknown IDs fail with `bad_prompt`.
+
+### Local and Cloud Choice Mapping
+- The selected `kind: "local"` option (`model`) replaces `llm` for that run (local planner and local reader).
+- The selected `kind: "cloud"` option (`cloud_model`, when cloud options are configured) replaces `cloud_llm` for that run (complexity routing / fallback planner with `cloud_planner_ask` consent, and cloud reader when the reader switch is `"cloud"`).
+- The page shows an **RPC node** dropdown, a **Model** (or **Local model**) dropdown, and a **Cloud model** dropdown only when cloud options are present; all dropdowns are disabled while a run is active.
+
+### Error Codes
+- `rpc_not_local` (`runner`), `bad_settings` (`app`), `bad_prompt` (`bridge` / `app`), `rpc_chain_mismatch` (`app`), `rpc_unreachable` (`app`).
+
+### Not Done and Why
+- `src/access_layer/front/llm.py` needed no changes because `make_llm(base_url, model, api_key, timeout=...)` already builds clients from option fields.
+- Live browser / Anvil / LLM E2E runs were not executed (verified via `pytest` and `npm --prefix web run build`).

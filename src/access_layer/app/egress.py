@@ -49,10 +49,17 @@ class EgressRecorder:
         secrets: tuple[str, ...] = (),
         max_records: int = MAX_RECORDS,
         max_sent_chars: int = MAX_SENT_CHARS,
+        rpc_label: str | None = None,
+        model_label: str | None = None,
+        cloud_model_label: str | None = None,
     ) -> None:
         self._secrets = tuple(s for s in secrets if s)
         self._max_records = max_records
         self._max_sent_chars = max_sent_chars
+        self.rpc_label = rpc_label
+        self.model_label = model_label
+        self.cloud_model_label = cloud_model_label
+        self.cloud_model_used: bool = False
         self.records: list[dict[str, Any]] = []
         self.local_model_calls: int = 0
         self._rpc_record: dict[str, Any] | None = None
@@ -94,6 +101,7 @@ class EgressRecorder:
         is_local: bool | None = None,
         purpose: str,
         messages: list[dict[str, Any]],
+        label: str | None = None,
     ) -> None:
         """Record a model invocation (local loopback count or remote cloud record)."""
         host = extract_host(url) if url else ""
@@ -107,12 +115,16 @@ class EgressRecorder:
         else:
             host = "cloud"
 
+        self.cloud_model_used = True
         payload = json.dumps(messages, ensure_ascii=False, indent=2)
+        resolved_label = label or self.cloud_model_label
         record: dict[str, Any] = {
             "kind": "cloud_model",
             "host": self._scrub(host),
             "purpose": purpose,
         }
+        if resolved_label:
+            record["label"] = resolved_label
         record.update(self._sent_fields(payload))
         self._append_record(record)
 
@@ -181,10 +193,17 @@ class EgressRecorder:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the egress summary payload for status messages."""
-        return {
+        out: dict[str, Any] = {
             "records": [dict(r) for r in self.records],
             "local_model_calls": self.local_model_calls,
         }
+        if self.rpc_label:
+            out["rpc_label"] = self.rpc_label
+        if self.model_label:
+            out["model_label"] = self.model_label
+        if self.cloud_model_used and self.cloud_model_label:
+            out["cloud_model_label"] = self.cloud_model_label
+        return out
 
     def log_summary(self) -> dict[str, Any]:
         """Return a safe log representation containing only counts and hostnames."""

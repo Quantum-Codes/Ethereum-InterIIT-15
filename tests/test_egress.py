@@ -361,7 +361,8 @@ def test_app_local_only_run_done_has_empty_records_and_local_count(
 
     done_details = [d for rid, phase, d in bridge.statuses if rid == run_id and phase == "done"]
     assert len(done_details) == 1, bridge.statuses[-1]
-    assert done_details[0]["egress"] == {"records": [], "local_model_calls": 2}
+    assert done_details[0]["egress"]["records"] == []
+    assert done_details[0]["egress"]["local_model_calls"] == 2
 
 
 def test_app_error_run_carries_pre_failure_records(monkeypatch: pytest.MonkeyPatch) -> None:

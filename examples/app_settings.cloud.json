@@ -1,18 +1,34 @@
 {
-  "rpc": "http://127.0.0.1:8545",
+  "rpc_options": [
+    {
+      "id": "anvil",
+      "label": "Local Anvil (test chain)",
+      "url": "http://127.0.0.1:8545"
+    }
+  ],
+  "rpc_default": "anvil",
   "address_book": "send_eth/address_book.json",
   "policy": "send_eth/policy.json",
-  "llm": {
-    "base_url": "http://127.0.0.1:8080/v1",
-    "model": "local-model",
-    "timeout_seconds": 180
-  },
-  "cloud_llm": {
-    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "model": "gemini-flash-latest",
-    "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
-    "timeout_seconds": 60
-  },
+  "model_options": [
+    {
+      "id": "gemma-e4b",
+      "label": "Gemma 4 E4B (local)",
+      "kind": "local",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "model": "local-model",
+      "timeout_seconds": 180
+    },
+    {
+      "id": "gemini-flash",
+      "label": "Gemini Flash (cloud)",
+      "kind": "cloud",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-flash-latest",
+      "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
+      "timeout_seconds": 60
+    }
+  ],
+  "model_default": "gemma-e4b",
   "cloud_threshold": 10,
   "cloud_planner_ask": true,
   "allow_remote_extractor": false,

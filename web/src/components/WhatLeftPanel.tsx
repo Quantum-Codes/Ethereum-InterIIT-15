@@ -60,6 +60,29 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                 because that is how they were sent.
               </p>
 
+              {egress?.rpc_label || egress?.model_label || egress?.cloud_model_label ? (
+                <dl className="kv-grid egress-record-meta">
+                  {egress.rpc_label ? (
+                    <div className="kv-row">
+                      <dt>RPC node</dt>
+                      <dd>{egress.rpc_label}</dd>
+                    </div>
+                  ) : null}
+                  {egress.model_label ? (
+                    <div className="kv-row">
+                      <dt>Model</dt>
+                      <dd>{egress.model_label}</dd>
+                    </div>
+                  ) : null}
+                  {egress.cloud_model_label ? (
+                    <div className="kv-row">
+                      <dt>Cloud model</dt>
+                      <dd>{egress.cloud_model_label}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              ) : null}
+
               {hasCloudReader ? (
                 <p className="what-left-reader-note">
                   This includes the text of your document or the web page.
@@ -79,6 +102,7 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                             <span className="egress-kind-pill">
                               {formatEgressKindLabel(rec.kind)}
                             </span>
+                            {rec.label ? <span>{rec.label}</span> : null}
                             <code>{rec.host}</code>
                           </dd>
                         </div>

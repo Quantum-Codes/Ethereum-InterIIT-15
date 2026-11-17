@@ -76,7 +76,7 @@ DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
-_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview"})
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "rpc", "model", "cloud_model"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
@@ -104,6 +104,9 @@ class BridgePrompt(BaseModel):
     attachments: list[BridgeAttachment] = Field(default_factory=list)
     reader: Literal["local", "cloud"] = "local"
     preview: bool = False
+    rpc: Optional[str] = None
+    model: Optional[str] = None
+    cloud_model: Optional[str] = None
 
 
 @dataclass
@@ -129,6 +132,21 @@ def _validate_nonempty(value: Any, code: str, label: str) -> str:
     return value
 
 
+def _sanitize_rpc_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, str]]]:
+    if options is None:
+        return None
+    return [{"id": str(o["id"]), "label": str(o["label"])} for o in options]
+
+
+def _sanitize_model_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, str]]]:
+    if options is None:
+        return None
+    return [
+        {"id": str(o["id"]), "label": str(o["label"]), "kind": str(o["kind"])}
+        for o in options
+    ]
+
+
 class BridgeServer:
     def __init__(
         self,
@@ -138,6 +156,11 @@ class BridgeServer:
         token: Optional[str] = None,
         max_runs: int = MAX_STORED_RUNS,
         cloud_reader_available: Optional[bool] = None,
+        rpc_options: Optional[Sequence[dict[str, Any]]] = None,
+        rpc_default: Optional[str] = None,
+        model_options: Optional[Sequence[dict[str, Any]]] = None,
+        model_default: Optional[str] = None,
+        cloud_model_default: Optional[str] = None,
     ):
         if host != "127.0.0.1":
             raise _err("non_loopback_host", "bridge only binds to 127.0.0.1", host=host)
@@ -174,6 +197,13 @@ class BridgeServer:
         self.wallet: Optional[str] = None
         self._cloud_reader_available: Optional[bool] = (
             bool(cloud_reader_available) if cloud_reader_available is not None else None
+        )
+        self._rpc_options: Optional[list[dict[str, str]]] = _sanitize_rpc_options(rpc_options)
+        self._rpc_default: Optional[str] = str(rpc_default) if rpc_default is not None else None
+        self._model_options: Optional[list[dict[str, str]]] = _sanitize_model_options(model_options)
+        self._model_default: Optional[str] = str(model_default) if model_default is not None else None
+        self._cloud_model_default: Optional[str] = (
+            str(cloud_model_default) if cloud_model_default is not None else None
         )
 
     # ---------- lifecycle ----------
@@ -294,22 +324,36 @@ class BridgeServer:
             pass
 
     def _hello_reply_payload(self) -> Optional[dict[str, Any]]:
-        if self._cloud_reader_available is None:
+        if (
+            self._cloud_reader_available is None
+            and self._rpc_options is None
+            and self._model_options is None
+        ):
             return None
-        return {
+        payload: dict[str, Any] = {
             "v": PROTOCOL_VERSION,
             "type": "hello",
-            "cloud_reader_available": self._cloud_reader_available,
         }
+        if self._cloud_reader_available is not None:
+            payload["cloud_reader_available"] = self._cloud_reader_available
+        if self._rpc_options is not None:
+            payload["rpc_options"] = [dict(o) for o in self._rpc_options]
+        if self._rpc_default is not None:
+            payload["rpc_default"] = self._rpc_default
+        if self._model_options is not None:
+            payload["model_options"] = [dict(o) for o in self._model_options]
+        if self._model_default is not None:
+            payload["model_default"] = self._model_default
+        if self._cloud_model_default is not None:
+            payload["cloud_model_default"] = self._cloud_model_default
+        return payload
 
     def _send_hello_reply(self) -> None:
         payload = self._hello_reply_payload()
         if payload is not None:
             self._schedule_send(payload)
 
-    def set_cloud_reader_available(self, available: bool) -> None:
-        """Record whether cloud reading is configured and notify a connected page."""
-        self._cloud_reader_available = bool(available)
+    def _push_hello_reply(self) -> None:
         payload = self._hello_reply_payload()
         if payload is None or self._conn is None or self._loop is None or self._loop.is_closed():
             return
@@ -320,6 +364,30 @@ class BridgeServer:
                 self._loop.call_soon_threadsafe(self._schedule_send, payload)
             except RuntimeError:
                 pass
+
+    def set_cloud_reader_available(self, available: bool) -> None:
+        """Record whether cloud reading is configured and notify a connected page."""
+        self._cloud_reader_available = bool(available)
+        self._push_hello_reply()
+
+    def set_provider_options(
+        self,
+        *,
+        rpc_options: Optional[Sequence[dict[str, Any]]] = None,
+        rpc_default: Optional[str] = None,
+        model_options: Optional[Sequence[dict[str, Any]]] = None,
+        model_default: Optional[str] = None,
+        cloud_model_default: Optional[str] = None,
+    ) -> None:
+        """Record sanitized provider options (ids/labels/kinds only) and notify a connected page."""
+        self._rpc_options = _sanitize_rpc_options(rpc_options)
+        self._rpc_default = str(rpc_default) if rpc_default is not None else None
+        self._model_options = _sanitize_model_options(model_options)
+        self._model_default = str(model_default) if model_default is not None else None
+        self._cloud_model_default = (
+            str(cloud_model_default) if cloud_model_default is not None else None
+        )
+        self._push_hello_reply()
 
     def _cancel_active_run(self, bridge_code: str, message: str, *, send_cancel: bool) -> None:
         reason_code = "stopped" if bridge_code == "run_stopped" else bridge_code
@@ -511,6 +579,46 @@ class BridgeServer:
                     self._send_prompt_error("bad_prompt", "prompt preview must be a boolean")
                     return
                 preview_val = bool(raw_preview)
+                rpc_val: Optional[str] = None
+                if "rpc" in msg:
+                    raw_rpc = msg.get("rpc")
+                    if not isinstance(raw_rpc, str) or not raw_rpc.strip():
+                        log.warning("bridge: prompt with invalid rpc rejected")
+                        self._send_prompt_error("bad_prompt", "prompt rpc must be a non-empty string")
+                        return
+                    rpc_val = raw_rpc.strip()
+                    if self._rpc_options is not None and rpc_val not in {o["id"] for o in self._rpc_options}:
+                        log.warning("bridge: prompt with unknown rpc rejected")
+                        self._send_prompt_error("bad_prompt", f"unknown rpc option: {rpc_val!r}")
+                        return
+                model_val: Optional[str] = None
+                if "model" in msg:
+                    raw_model = msg.get("model")
+                    if not isinstance(raw_model, str) or not raw_model.strip():
+                        log.warning("bridge: prompt with invalid model rejected")
+                        self._send_prompt_error("bad_prompt", "prompt model must be a non-empty string")
+                        return
+                    model_val = raw_model.strip()
+                    if self._model_options is not None:
+                        local_ids = {o["id"] for o in self._model_options if o["kind"] == "local"}
+                        if model_val not in local_ids:
+                            log.warning("bridge: prompt with unknown model rejected")
+                            self._send_prompt_error("bad_prompt", f"unknown model option: {model_val!r}")
+                            return
+                cloud_model_val: Optional[str] = None
+                if "cloud_model" in msg:
+                    raw_cloud_model = msg.get("cloud_model")
+                    if not isinstance(raw_cloud_model, str) or not raw_cloud_model.strip():
+                        log.warning("bridge: prompt with invalid cloud_model rejected")
+                        self._send_prompt_error("bad_prompt", "prompt cloud_model must be a non-empty string")
+                        return
+                    cloud_model_val = raw_cloud_model.strip()
+                    if self._model_options is not None:
+                        cloud_ids = {o["id"] for o in self._model_options if o["kind"] == "cloud"}
+                        if cloud_model_val not in cloud_ids:
+                            log.warning("bridge: prompt with unknown cloud_model rejected")
+                            self._send_prompt_error("bad_prompt", f"unknown cloud_model option: {cloud_model_val!r}")
+                            return
                 if not self._connected.is_set() or self.account is None or self.chain_id is None:
                     self._send_prompt_error("not_connected", "wallet is not connected")
                     return
@@ -547,6 +655,9 @@ class BridgeServer:
                         attachments=attachments,
                         reader=reader_val,
                         preview=preview_val,
+                        rpc=rpc_val,
+                        model=model_val,
+                        cloud_model=cloud_model_val,
                     )
                 )
             elif t == "answer":
