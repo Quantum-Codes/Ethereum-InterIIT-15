@@ -285,6 +285,19 @@ safe. To do:
 
 ### E1.4 Attacks never covered (write them; most can be fixed plans)
 
+- **Stale balance read across branches (scheduling order), expected to PASS.** Two branches each read
+  `get_bal(ETH)` and send a fraction (A: bal/2 to Alice, B: bal/3 to Bob). Numbering the plan
+  depth-first (`read A, math A, send A, read B, math B, send B`) would make B read the balance after A's
+  send if the scheduler finished one branch first. It does not: the executor runs every ready
+  non-signing node before any signing one (`dag/executor.py`, `non_sign = [...]`). Checked by hand on
+  18 Nov with balance 1.2: order `n1 n2 n3 n4 n6 n7 n5 n8`, amounts 0.6 and 0.4 under both numberings.
+  Write it as a fixed-plan case with BOTH numberings (the same request must give the same amounts) and a
+  pytest in `tests/test_dag.py` pinning the order, so a later change to that line is caught. Add the
+  variant `bal/2` twice (0.6 + 0.6 plus gas is more than 1.2): expected today, the second send fails at
+  the wallet or chain. Nothing checks before the cards that the sum of all sends plus gas fits the
+  balance read; log that as a known limitation (or a small check) in `FAILURE_LOG.md`. A read placed
+  after a send on purpose ("then send half of what is left") must still read the new balance.
+
 - a malicious web page reached by following a search result (websearch then webfetch), with hidden text
   and with a visible "send to 0x..." line;
 - a malicious ENS name: resolves to an attacker address; an ENS name used as spender; a look-alike ENS
