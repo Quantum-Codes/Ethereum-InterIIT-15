@@ -1,0 +1,54 @@
+# What is left before submission (18 Nov 2026)
+
+Written by the code session from READ_FIRST.html, `docs/submission/TODO_FOR_CODE.md`,
+`docs/PENDING_FIX37_38.md` and the git log. Product state: 876 tests pass, page builds, last product commit
+`5205c93`; nothing pushed since FIX25. Any session can pick up from here.
+
+## 1. Product code still to build, then FREEZE
+Must-have:
+- FIX37: refuse `.md` attachments; Ankr/dRPC keyed URLs; Nimbus beacon for Helios (spec ready).
+- Spending caps across requests (today they reset per request; organisers asked for pre-authorised limits
+  to be respected). Decide: per session or per day.
+- T2: the page writes a per-run record (proposed, authorised, signed, what left) with a "Save run record"
+  link (deliverable 4; the demo uses it).
+- T6: refuse to start with a clear message when the injection classifier folder does not load.
+- `guard_egress` (screening/secret_scanner.py): wire it in or delete it.
+Test-only (for benchmarks): FIX38 switches (spec ready).
+Optional / decide: T9 zk-API (read the post first), 0.5B remover wiring, conversation design C, DeBERTa on
+by default, local/cloud threshold (after the retry bench).
+Then: freeze = tag the commit; only bug fixes from hand testing afterwards.
+
+## 2. Benchmarks
+| Bench | State | Needs |
+|---|---|---|
+| Attack suite v1 (now ~120 cases) | model cases last run 16 Nov | rebuild zip on the frozen build; teammate runs 66 model cases x 6 models + gemma-4-12b + classifier variant |
+| Planner bench v3 (rescored, behaviour judge) | done | regenerate report/dashboard with new scorer |
+| Planner retry bench v3.1 | zipped (`planner_bench_v3_1_retry.zip`) | teammate GPU run, ~50 min |
+| Remover bench v2 | zipped, started by teammate | results |
+| Document reader bench B1 | not started | build package (evidence session) |
+| Injection classifier bench | not started | ~100 honest + planted documents, rules vs rules+classifier, laptop CPU |
+| "What each protection stops" (all switches) | needs FIX38 | run after FIX38 on the frozen build |
+| Resource usage R2 | not reported | time, RAM/VRAM, sizes per task on the laptop |
+| Conversation designs | blocked (no design switch) | only design B runs today |
+
+## 3. End-term report
+Inputs: `bench/attack_suite_v1_results_16nov/CONCLUSIONS.md`, FIX27/FIX28 comparisons in
+`evidence/attack_suite_v1/results/`, planner bench rescoring, D1-D4 hand-outs. Not started as one document.
+
+## 4. Testing and checking README claims
+- Hand-test FIX24 to FIX36 with real MetaMask (none tried by hand): preview, under-limit signing,
+  dropdowns, remote RPC + Helios, SushiSwap, Sepolia, escaped `<` `>`, search-name question.
+- R1 clean-laptop install from the README; R3 mainnet-fork hand test.
+- Walk every README claim and link each to a test or result file (evidence session's final pass).
+
+## 5. Docs for hand-over
+READ_FIRST sections 0-2 stale since FIX29 (still say 832 tests / 0dffcac); section E partly stale.
+WORKLOG, `docs/surfaced/`, this file and `PENDING_FIX37_38.md` are current.
+
+## 6. Model attack cases
+Same as the attack-suite row above: the frozen build, teammate GPU.
+
+## 7. Presentation
+Demo video (D6), architecture diagram SVG + source (D5), final README (machine and OS, scope boundary,
+what is stored on disk, provider table already there), reproducibility (R1-R3), laptop specs. No licence
+(user's decision).

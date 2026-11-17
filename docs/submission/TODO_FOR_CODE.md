@@ -124,3 +124,13 @@ transaction or EIP-712 fields, `web/src/bridge.ts`) and that the search provider
 (only 0x addresses are blocked from the query, `tools/websearch.py` `_classify_source`; names can reach it).
 `docs/DECISIONS_NEEDED.md` line ~120 (no rounding) is stale after FIX24.
 
+
+### T9. zk-API: implement it (added 18 Nov at the user's request)
+
+The user asked for an implementation of the zk-API idea the problem statement points to
+(blog.ethereum.org/2026/10/01/introducing-zkapi, statement page 8), not only the written analysis (D4).
+The organisers called it optional, with extra credit for hiding information from the RPC provider.
+Nobody on the team has read the post into the repository yet, so the scope is not defined: first read it
+(D4), write down what it assumes and what a minimal build in this product would be (for example
+unlinkable, pre-paid access to the RPC or model provider), then decide whether it fits before the freeze.
+Do not guess its mechanism from the name.
