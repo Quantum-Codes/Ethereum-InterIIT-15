@@ -135,6 +135,10 @@ def _compute_over_removal(raw_input: str, out_text: str, entries: Sequence[dict[
     return (non_priv_removed / non_priv_total) if non_priv_total > 0 else 0.0
 
 
+def _unescape_brackets(s: str) -> str:
+    return s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
 def _drop_thousands(s: str) -> str:
     return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", s)
 
@@ -156,7 +160,9 @@ def _eval_snapshot(
     # The product's tagger stores amounts without thousands separators ("10,000" -> "10000"), so the
     # de-masked text is compared with separators dropped on both sides; otherwise every amount written
     # with a comma would count as harm although nothing was lost.
-    demasked = _drop_thousands(demask_text(out_text, entries))
+    # Since FIX36 the tagger escapes "<" and ">" to "&lt;" / "&gt;" (and "&" before them to "&amp;");
+    # the page shows them as typed again, so compare the un-escaped text.
+    demasked = _drop_thousands(_unescape_brackets(demask_text(out_text, entries)))
     harm = any(bool(find_must_keep_in_order(demasked, [_drop_thousands(sp)])) for sp in case["must_keep"])
     has_leak = any(not find_must_keep_in_order(out_text, [sp]) for sp in case["private"])
 

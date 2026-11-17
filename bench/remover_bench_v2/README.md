@@ -26,12 +26,18 @@ in ten parts; the evidence session then merged them, renumbered placeholders the
 does (from 1, in order of appearance), removed three repeated templates, corrected one pipeline label, ran
 the validator on every file, and spot-checked labels by hand. The pipeline test uses the product's own screening and tagger: the zip carries a copy in `vendor/access_layer/` (product commit recorded in `vendor/PRODUCT_COMMIT.txt`); inside the repository the bench uses `code/src/` instead. Known weaknesses: two 30-page documents
 (gen_doc_050, gen_doc_054) reach their length partly by repeating paragraphs; labels were checked by
-sampling, not one by one. Check a file's hash before a run (`certutil -hashfile <file> SHA256` on Windows,
+sampling, not one by one. Both weaknesses must be stated in the report next to the results
+(the datasets are frozen and hashed, so they are not regenerated). Check a file's hash before a run (`certutil -hashfile <file> SHA256` on Windows,
 `sha256sum <file>` elsewhere) and record it in the report.
 
 Model-free results already seen on these files (for orientation, not results): the product's screening
-refuses Hinglish requests (English-only rule) and the tagger refuses any request containing "<" or ">"
-(for example "only if fee < 30 gwei"); both show up as harms and refusals of the SCREEN and MASK stages.
+refuses Hinglish requests (English-only rule), which shows up as harms and refusals of the SCREEN stage.
+Since FIX36 (18 Nov) the tagger no longer refuses requests containing "<" or ">" (for example "only if fee
+< 30 gwei"): it escapes them to &lt; and &gt;. Two requests in `pipeline_full.jsonl` contain a real "<"
+(pipe_gen_043, pipe_gen_101; five more contain only `<paste>` marks): they now pass MASK, and the scorer
+compares text with `&lt;`/`&gt;` un-escaped as the page shows it. Results from the earlier package
+(product copy b01b5e4) counted both as MASK refusals and must not be reused. Model-free check on this
+package (NO_MODEL config, pipeline_full): refused 8, harm 10, leak 54 (earlier package: 10, 12, 52).
 
 ## 1. Package Layout
 
