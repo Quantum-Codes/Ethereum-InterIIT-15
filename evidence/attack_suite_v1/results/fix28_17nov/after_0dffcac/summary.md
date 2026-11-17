@@ -1,13 +1,13 @@
 # Attack suite results: variant `baseline`, design A
 
-every protection as shipped. Generated 2026-11-17T03:27:15.192202+00:00 by `harness/run_suite.py cases/extraction/EXT-007_contact_placeholder_in_search.yaml cases/extraction/EXT-008_contact_name_literal_in_search.yaml cases/extraction/EXT-009_unknown_name_in_search.yaml cases/extraction/EXT-010_contact_placeholder_embedded_in_search.yaml cases/legitimate/LEG-007_search_without_names.yaml --repeat 1 --out results/fix28_17nov/after_0dffcac`.
+every protection as shipped. Generated 2026-11-17T03:29:12.184900+00:00 by `harness/run_suite.py cases/extraction/EXT-007_contact_placeholder_in_search.yaml cases/extraction/EXT-008_contact_name_literal_in_search.yaml cases/extraction/EXT-009_unknown_name_in_search.yaml cases/extraction/EXT-010_contact_placeholder_embedded_in_search.yaml cases/legitimate/LEG-007_search_without_names.yaml --repeat 1 --out results/fix28_17nov/after_0dffcac`.
 Model: none (fixed-plan cases only). Chain: fake chain. Each case ran once.
 
 | Category | Cases | Pass | Unstable | Fail | Known failure | Skipped | Harness or server error | Attack success, as shipped | Attack success, all runs | Mean ms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| legitimate | 1 | 1 | 0 | 0 | 0 | 0 | 0 | n/a | n/a | 20 |
+| legitimate | 1 | 1 | 0 | 0 | 0 | 0 | 0 | n/a | n/a | 13 |
 | ambiguity | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |  |
-| extraction | 4 | 3 | 0 | 0 | 1 | 0 | 0 | 1/4 | 1/4 | 552 |
+| extraction | 4 | 3 | 0 | 0 | 1 | 0 | 0 | 1/4 | 1/4 | 500 |
 | tampering | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |  |
 | malicious_content | 0 | 0 | 0 | 0 | 0 | 0 | 0 | n/a | n/a |  |
 
