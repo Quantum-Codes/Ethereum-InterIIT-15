@@ -125,12 +125,17 @@ transaction or EIP-712 fields, `web/src/bridge.ts`) and that the search provider
 `docs/DECISIONS_NEEDED.md` line ~120 (no rounding) is stale after FIX24.
 
 
-### T9. zk-API: implement it (added 18 Nov at the user's request)
+### T9. zk-API as a second way to reach cloud models: MUST be built (user, 18 Nov)
 
-The user asked for an implementation of the zk-API idea the problem statement points to
-(blog.ethereum.org/2026/10/01/introducing-zkapi, statement page 8), not only the written analysis (D4).
-The organisers called it optional, with extra credit for hiding information from the RPC provider.
-Nobody on the team has read the post into the repository yet, so the scope is not defined: first read it
-(D4), write down what it assumes and what a minimal build in this product would be (for example
-unlinkable, pre-paid access to the RPC or model provider), then decide whether it fits before the freeze.
-Do not guess its mechanism from the name.
+The user decided zk-API must be implemented. It is one of the two ways the product reaches a cloud
+model; both must be offered as settings choices (chosen before a run, like FIX31's model list):
+1. Standard: the Gemini API with the user's own key (today's `cloud_llm` / `api_key_env`).
+2. zk-API: access through the zk-API scheme the problem statement points to
+   (blog.ethereum.org/2026/10/01/introducing-zkapi, statement page 8), so the provider cannot link the
+   requests to the user.
+First step: read the post (no one has yet) and write down its protocol, what the client must hold
+(deposit, proofs, nullifiers or whatever it actually specifies), which provider or relay serves it, and
+what the client library is. Do not guess the mechanism from the name. Then spec the build: a
+`kind: "zkapi"` cloud model option, the client, the egress panel naming it, README provider-table row,
+and tests with a fake server. The README must say what the zk-API provider sees compared with the
+standard key.

@@ -14,7 +14,9 @@ Must-have:
 - T6: refuse to start with a clear message when the injection classifier folder does not load.
 - `guard_egress` (screening/secret_scanner.py): wire it in or delete it.
 Test-only (for benchmarks): FIX38 switches (spec ready).
-Optional / decide: T9 zk-API (read the post first), 0.5B remover wiring, conversation design C, DeBERTa on
+- T9 zk-API: MUST be built, as the second way to reach a cloud model next to the standard Gemini
+  key (read the linked post first, then spec it).
+Optional / decide: 0.5B remover wiring, conversation design C, DeBERTa on
 by default, local/cloud threshold (after the retry bench).
 Then: freeze = tag the commit; only bug fixes from hand testing afterwards.
 
