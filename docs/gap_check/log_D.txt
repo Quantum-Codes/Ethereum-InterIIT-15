@@ -1,0 +1,26 @@
+I have completed the deliverables, reproducibility, and repository audit according to [gap_check/brief_D.txt](file:///D:/Code/0%20InterIIT%20Ethereum/gap_check/brief_D.txt) and written the full analysis to [gap_check/D_deliverables.md](file:///D:/Code/0%20InterIIT%20Ethereum/gap_check/D_deliverables.md).
+
+### Summary of Findings
+
+1. **Deliverables & Repository Files:**
+   - **Demo video (`.webm` or `.mp4`):** **NOT BUILT** (none exists in the repository).
+   - **Architecture diagram (`.svg` or `.pdf` with editable source):** **PARTLY** (only a raster `Architecture_diagram.png` exists; [code/docs/submission/handoffs/D5_architecture_diagram.html](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/handoffs/D5_architecture_diagram.html#L22-L37) acknowledges no `.svg`, `.pdf`, or editable source file exists).
+   - **Runnable tests with results in `.json`, `.csv`, `.md`:** **BUILT** (113 attack suite cases in [code/evidence/attack_suite_v1/](file:///D:/Code/0%20InterIIT%20Ethereum/code/evidence/attack_suite_v1/) with multi-format result files in `results/fix27_17nov/` and `code/bench/attack_suite_v1_results_16nov/results/`).
+   - **Source, setup instructions, dependencies, and failure analysis:** **PARTLY** (setup and dependencies documented in [code/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md#L195-L236), [code/requirements.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/requirements.txt#L1-L12), and [code/web/package.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/package.json#L13-L28); memory resource usage is listed as "To be measured" and model server RAM/VRAM remains unmeasured).
+   - **Open-source licence:** **NOT BUILT** (no `LICENSE` or `LICENCE` file exists in the repository).
+
+2. **README vs. Transcript Rulings:**
+   - **Component credit and access boundaries:** **BUILT** (components and "Who sees what" table in [code/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md#L63-L78,#L163-L174)).
+   - **Compute hardware and OS specification:** **NOT BUILT** (omits CPU, GPU/VRAM, RAM, disk, and OS; listed only as "the user's laptop").
+   - **Scope boundary rationale & persistent data disclosure:** **PARTLY / NOT BUILT** (omits engineering rationale for feature boundaries and does not document persistent disk state).
+
+3. **Fresh Clone & Reproducibility:**
+   - **PARTLY:** [code/.gitignore](file:///D:/Code/0%20InterIIT%20Ethereum/code/.gitignore#L8) excludes `*.gguf`. A fresh clone contains no model weights and [code/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md#L221-L222) provides no automated download script, hash, or link for `gemma-4-E4B-it-Q4_K_M.gguf`. Python dependencies lack a locked `uv.lock`.
+
+4. **Test Network vs. Local Environment:**
+   - **PARTLY:** Local Anvil loopback execution is supported, but [code/src/access_layer/runner/run.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/runner/run.py#L242) raises `rpc_not_local` on non-loopback RPCs, preventing direct public testnet RPC configuration. No Sepolia test script or transaction hash is provided.
+
+5. **Stale Documentation vs. Recent [code/docs/WORKLOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/WORKLOG.md#L798-L823) (17 Nov 2026):**
+   - **FIX25 (Preview Runs):** [code/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md#L17-L23), [code/docs/modules/web.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/web.md#L15-L34), and [code/docs/bridge_protocol.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/bridge_protocol.md#L40) omit `prompt.preview` and preview execution; [code/docs/submission/TODO_FOR_CODE.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/TODO_FOR_CODE.md#L51-L57) (T3) and [code/docs/submission/handoffs/00_CONTEXT.html](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/handoffs/00_CONTEXT.html#L27,#L125) still claim every request goes to signing.
+   - **FIX26 (Token Caps):** [code/docs/submission/TODO_FOR_CODE.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/TODO_FOR_CODE.md#L112-L119) (T8) still lists missing token caps as an open defect, despite being resolved in [code/examples/send_eth/policy.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/send_eth/policy.json#L1-L23).
+   - **FIX27 (Plan-Against-Request Checks & Test Switches):** [code/README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md#L9-L15), [code/docs/modules/policy.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/policy.md#L8-L25), and [code/docs/modules/app.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/modules/app.md#L20-L30) omit `policy/plan_request.py` and `protections_off`; [code/docs/submission/TODO_FOR_CODE.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/TODO_FOR_CODE.md#L16-L39,#L94-L110) (T1, T7) and [code/docs/submission/handoffs/00_CONTEXT.html](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/handoffs/00_CONTEXT.html#L27,#L135) still treat these checks and switches as unbuilt/pending.

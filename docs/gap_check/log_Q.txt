@@ -1,0 +1,22 @@
+The requested review of the organizers' question-and-answer transcript rulings has been completed and written to [Q_rulings.md](file:///D:/Code/0%20InterIIT%20Ethereum/gap_check/Q_rulings.md).
+
+### Summary of Key Findings
+
+1. **Scoring & Intermediaries (FAQ 2 Rescinded)**:
+   - The 5/20 cap on the "User Control" score for using centralized intermediaries or team providers was officially eliminated ([page 1] line 27; [page 16] lines 640–650; [page 57] lines 2815–2822).
+   - [00_CONTEXT.html](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/handoffs/00_CONTEXT.html#L58) line 58 quotes this 5/20 cap as active policy, which is now stale.
+
+2. **Model Agnosticism & Architecture Coupling**:
+   - Evaluators assess the Access Layer, not the LLM or its license; closed models (Anthropic, OpenAI) are permitted provided client-side pre-model hooks sanitize PII and memos ([page 10] lines 357–364; [page 17] lines 701–707).
+   - Bespoke EVM harnesses and plugins built on existing agent harnesses (e.g., Claude Code hooks, Hermes) are evaluated at 100% equal parity ([page 53–54] lines 2626–2647).
+
+3. **Remote-Attested TEEs**:
+   - Remote-attested TEEs (AWS Nitro Enclaves, Intel SGX) do *not* count as unchecked server signing ([page 55–56] lines 2725–2747; [page 59] lines 2912–2916), contradicting the team's summary dismissal of TEEs in [00_CONTEXT.html](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/submission/handoffs/00_CONTEXT.html#L100) line 100.
+
+4. **Submission Format & Student Privacy**:
+   - Single GitHub repository submission is mandatory; raw `.zip` archive submissions are rejected ([page 30] lines 1416–1417; [page 35] lines 1686–1688).
+   - Teams may keep their repositories private during the hackathon to protect student anonymity, inviting evaluators as collaborators at judging time ([page 36] lines 1714–1719).
+
+5. **Critical Gaps Identified**:
+   - **Phishing / Typo-Squatting Detection**: No defense against lookalike domains (e.g., `uniswaps.com` vs. `uniswap.org`) in web extraction or user prompts ([page 32–33] lines 1545–1576).
+   - **Public Testnet (Sepolia) Support**: Settings enforce loopback RPC (`127.0.0.1`), preventing direct deployment or demonstration on public testnets ([page 24] lines 1060–1074; [page 52] lines 2541–2599).

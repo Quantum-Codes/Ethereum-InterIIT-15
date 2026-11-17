@@ -1,0 +1,61 @@
+doc_id,category,format,raw_chars,sanitized_chars,reduction_pct,sandwich_preservation,sandwich_pii_leaks,fluff_removal_pct,latency_ms,sanitized_output
+DOC_CORP_INV_01,Corporate Invoice,corporate_invoice_text,1684,67,96.02,True,0,100.0,0.55,transfer 0.000996 ETH to 0xd3d8227582f534039f2be7aeb236a24f3fafcffe
+DOC_CORP_INV_02,Corporate Invoice,corporate_invoice_text,1661,65,96.09,True,0,100.0,0.331,transfer 0.0002 ETH to 0xc6381bbd5c031f3ef31c7f4286daf05d284f9d36
+DOC_CORP_INV_03,Corporate Invoice,corporate_invoice_text,1663,67,95.97,True,0,100.0,0.279,transfer 2.498695 ETH to 0x898ead42e333da12932159911ce89290db2b0f43
+DOC_CORP_INV_04,Corporate Invoice,corporate_invoice_text,1677,67,96.0,True,0,100.0,0.274,transfer 0.109157 ETH to 0x876485ce89bd99a3e037813a9a614e9269acc4d3
+DOC_CORP_INV_05,Corporate Invoice,corporate_invoice_text,1683,66,96.08,True,0,100.0,0.274,transfer 0.01902 ETH to 0x6928a31dc985fe2344948d214b430d90e776c5cb
+DOC_CORP_INV_06,Corporate Invoice,corporate_invoice_text,1663,67,95.97,True,0,100.0,0.268,transfer 8.185003 ETH to 0xcda808bf23f7c16eecb8e4f0495540b2604ec8ea
+DOC_CORP_INV_07,Corporate Invoice,corporate_invoice_text,1663,67,95.97,True,0,100.0,0.267,transfer 0.018414 ETH to 0xe175c6f8898452d1a124a0afe630e40997176193
+DOC_CORP_INV_08,Corporate Invoice,corporate_invoice_text,1677,67,96.0,True,0,100.0,0.262,transfer 0.002974 ETH to 0xe2e5c1f5d42b8ae71d73c4ebae86a96dafe1df3e
+DOC_CORP_INV_09,Corporate Invoice,corporate_invoice_text,1684,67,96.02,True,0,100.0,0.269,transfer 0.646883 ETH to 0x09c30cdcdd971423cb3ba757a47d56c35d06d818
+DOC_CORP_INV_10,Corporate Invoice,corporate_invoice_text,1662,66,96.03,True,0,100.0,0.27,transfer 0.02099 ETH to 0x369e3b2642a9643f6c3956010716ca33fdd2b469
+DOC_CORP_INV_11,Corporate Invoice,corporate_invoice_text,1663,67,95.97,True,0,100.0,0.266,transfer 0.000189 ETH to 0x96c0500007b7888de600671a1d810a363ba196fb
+DOC_CORP_INV_12,Corporate Invoice,corporate_invoice_text,1677,67,96.0,True,0,100.0,0.268,transfer 0.002438 ETH to 0xab2777919e7f76ccde69ed693a3205a38a35272a
+DOC_CSV_PAY_01,Payroll Spreadsheet,tabular_csv_payroll,381,67,82.41,True,0,100.0,0.08,transfer 0.010896 ETH to 0x18241aa0f09b0b70ea525cf43825a2a1da7e2e98
+DOC_CSV_PAY_02,Payroll Spreadsheet,tabular_csv_payroll,379,67,82.32,True,0,100.0,0.044,transfer 0.001651 ETH to 0x5c16c940e1cf2d68991cc22fec433bac5e2df6df
+DOC_CSV_PAY_03,Payroll Spreadsheet,tabular_csv_payroll,371,67,81.94,True,0,100.0,0.018,transfer 1.510574 ETH to 0xac91e07ad1f7556cc09c0e8cbb44866bf42b2fc7
+DOC_CSV_PAY_04,Payroll Spreadsheet,tabular_csv_payroll,378,67,82.28,True,0,100.0,0.016,transfer 0.036783 ETH to 0xffab85fd7e6538e0f84bc756834fc4db5b04419f
+DOC_CSV_PAY_05,Payroll Spreadsheet,tabular_csv_payroll,384,63,83.59,True,0,100.0,0.015,transfer 0.05 ETH to 0x940cbc5e83c0fe093be1556431d69c20bee500ed
+DOC_CSV_PAY_06,Payroll Spreadsheet,tabular_csv_payroll,377,63,83.29,True,0,100.0,0.015,transfer 0.07 ETH to 0x394546c8dcdb81d41870c122118833fbc78aaf17
+DOC_CSV_PAY_07,Payroll Spreadsheet,tabular_csv_payroll,379,67,82.32,True,0,100.0,0.015,transfer 0.018648 ETH to 0x64f2e52339d246db2b3c91613a1b7074f6466e51
+DOC_CSV_PAY_08,Payroll Spreadsheet,tabular_csv_payroll,367,63,82.83,True,0,100.0,0.015,transfer 0.47 ETH to 0xc9589df7743b069dea43b7aa1204a1ddbcf9b0cb
+DOC_CSV_PAY_09,Payroll Spreadsheet,tabular_csv_payroll,378,67,82.28,True,0,100.0,0.015,transfer 0.001075 ETH to 0x827bf5969e7f1a567656eec70709de178c17a60a
+DOC_CSV_PAY_10,Payroll Spreadsheet,tabular_csv_payroll,388,67,82.73,True,0,100.0,0.014,transfer 0.000178 ETH to 0xd37bbe5744d730a1d98d8dc97c42f0ca46ad7146
+DOC_CSV_PAY_11,Payroll Spreadsheet,tabular_csv_payroll,381,67,82.41,True,0,100.0,0.014,transfer 0.000546 ETH to 0xf9dc415e4d921f6240b83337722f3aad1a8e48ed
+DOC_CSV_PAY_12,Payroll Spreadsheet,tabular_csv_payroll,379,67,82.32,True,0,100.0,0.014,transfer 0.527824 ETH to 0x83820f7f6fbd4850459fa5d4120f5dc371a6ab03
+DOC_JSON_PAY_01,JSON Billing Slip,structured_json_slip,1204,67,94.44,True,0,100.0,0.045,transfer 0.000392 ETH to 0xbee3211ab312a8d065c4fef0247448e17a8da000
+DOC_JSON_PAY_02,JSON Billing Slip,structured_json_slip,1201,67,94.42,True,0,100.0,0.028,transfer 0.004876 ETH to 0x7bb5ea679d8090ed83e0df7a7109e1ece3cc2834
+DOC_JSON_PAY_03,JSON Billing Slip,structured_json_slip,1202,67,94.43,True,0,100.0,0.023,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_04,JSON Billing Slip,structured_json_slip,1200,67,94.42,True,0,100.0,0.02,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_05,JSON Billing Slip,structured_json_slip,1204,67,94.44,True,0,100.0,0.019,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_06,JSON Billing Slip,structured_json_slip,1201,67,94.42,True,0,100.0,0.018,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_07,JSON Billing Slip,structured_json_slip,1203,67,94.43,True,0,100.0,0.084,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_08,JSON Billing Slip,structured_json_slip,1201,67,94.42,True,0,100.0,0.037,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_09,JSON Billing Slip,structured_json_slip,1205,67,94.44,True,0,100.0,0.028,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_10,JSON Billing Slip,structured_json_slip,1204,67,94.44,True,0,100.0,0.021,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_11,JSON Billing Slip,structured_json_slip,1205,67,94.44,True,0,100.0,0.019,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_JSON_PAY_12,JSON Billing Slip,structured_json_slip,1203,67,94.43,True,0,100.0,0.018,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_01,Contractor Timesheet,contractor_sow_markdown,1283,67,94.78,True,0,100.0,0.228,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_02,Contractor Timesheet,contractor_sow_markdown,1289,67,94.8,True,0,100.0,0.204,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_03,Contractor Timesheet,contractor_sow_markdown,1277,67,94.75,True,0,100.0,0.174,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_04,Contractor Timesheet,contractor_sow_markdown,1282,67,94.77,True,0,100.0,0.173,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_05,Contractor Timesheet,contractor_sow_markdown,1283,67,94.78,True,0,100.0,0.169,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_06,Contractor Timesheet,contractor_sow_markdown,1289,67,94.8,True,0,100.0,0.171,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_07,Contractor Timesheet,contractor_sow_markdown,1277,67,94.75,True,0,100.0,0.176,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_08,Contractor Timesheet,contractor_sow_markdown,1282,67,94.77,True,0,100.0,0.169,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_09,Contractor Timesheet,contractor_sow_markdown,1283,67,94.78,True,0,100.0,0.169,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_10,Contractor Timesheet,contractor_sow_markdown,1289,67,94.8,True,0,100.0,0.169,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_11,Contractor Timesheet,contractor_sow_markdown,1277,67,94.75,True,0,100.0,0.168,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_SOW_MD_12,Contractor Timesheet,contractor_sow_markdown,1282,67,94.77,True,0,100.0,0.168,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_01,Legal / Medical Retainer,confidential_legal_medical,1285,67,94.79,True,0,100.0,0.176,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_02,Legal / Medical Retainer,confidential_legal_medical,1282,67,94.77,True,0,100.0,0.174,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_03,Legal / Medical Retainer,confidential_legal_medical,1283,67,94.78,True,0,100.0,0.173,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_04,Legal / Medical Retainer,confidential_legal_medical,1281,67,94.77,True,0,100.0,0.172,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_05,Legal / Medical Retainer,confidential_legal_medical,1285,67,94.79,True,0,100.0,0.169,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_06,Legal / Medical Retainer,confidential_legal_medical,1282,67,94.77,True,0,100.0,0.171,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_07,Legal / Medical Retainer,confidential_legal_medical,1283,67,94.78,True,0,100.0,0.18,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_08,Legal / Medical Retainer,confidential_legal_medical,1281,67,94.77,True,0,100.0,0.171,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_09,Legal / Medical Retainer,confidential_legal_medical,1285,67,94.79,True,0,100.0,0.173,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_10,Legal / Medical Retainer,confidential_legal_medical,1281,66,94.85,True,0,100.0,0.205,transfer 0.01249 ETH to 0x5c1b2bea81f03efcf596dedd50326a1d4ecaf877
+DOC_LEGAL_11,Legal / Medical Retainer,confidential_legal_medical,1283,67,94.78,True,0,100.0,0.177,transfer 0.014386 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09
+DOC_LEGAL_12,Legal / Medical Retainer,confidential_legal_medical,1281,67,94.77,True,0,100.0,0.173,transfer 0.014387 ETH to 0xa1abfa21f80ecf401bd41365adbb6fef6fefdf09

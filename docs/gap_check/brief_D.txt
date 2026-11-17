@@ -1,0 +1,43 @@
+You are checking a student team's competition project against the competition's requirements.
+Workspace: D:\Code\0 InterIIT Ethereum. The product repository is the code\ folder.
+
+RULES
+- Read-only. Do not edit, move or delete any existing file. No git commands, no installs, no network.
+  Never publish or upload anything.
+- You may run only read-only commands (list, search, print files).
+- Write exactly one file, named at the end of this brief, inside D:\Code\0 InterIIT Ethereum\gap_check\ .
+- Never copy a private key, seed phrase, API key or email address into your output.
+- Every fact needs a source: file path and line number. Copy numbers exactly; never invent one.
+- Mark each finding: BUILT (code does it and a test or recorded run shows it), IN CODE (code does it, no
+  run seen), PARTLY, NOT BUILT, or NOT CONSIDERED (no code, no document mentions it).
+- Code and code\docs\WORKLOG.md win over older design notes. The newest work is at the END of WORKLOG.md
+  (FIX25 preview runs, FIX26 token caps, FIX27 plan-against-request check, all 17 Nov 2026).
+- Do not read "Solution breakdown.md" whole (520 KB); search it for terms.
+
+REQUIREMENT SOURCES (plain text, already extracted for you)
+- gap_check\problem_statement.txt   the official problem statement (210 lines; read all of it)
+- gap_check\qa_transcript.txt       transcript of the organisers' question-and-answer session, with
+                                    rulings that add to or CHANGE the statement (large; search it for your
+                                    topics, and read the passages you find in full)
+- gap_check\wallet_actions.txt      the organisers' list of wallet actions
+
+PROJECT STATE (read first)
+- code\README.md
+- the last 400 lines of code\docs\WORKLOG.md
+- code\docs\submission\TODO_FOR_CODE.md
+- code\docs\submission\handoffs\00_CONTEXT.html
+Then explore code\src\access_layer\, code\web\src\, code\tests\, code\docs\, code\examples\,
+code\evidence\attack_suite_v1\ as needed.
+
+OUTPUT FORMAT (plain Markdown, under 1,500 words unless your topic says otherwise)
+1. A table: requirement (short exact quote, with source file and line or page) | status | evidence
+   (file:line) | what is missing.
+2. "Critical and not built": things the requirements plainly ask for that the product does not do.
+   For each: the quote, what a judge could type or ask in a live demo that would expose it, and the
+   smallest change that would cover it.
+3. "Should have been considered": things the requirements mention that no code or document addresses.
+4. "Could not check": what you could not determine, and why.
+Be strict. Do not list something as a gap if the code handles it; do not call something built unless
+you saw the code.
+
+YOUR TOPIC: deliverables, reproducibility and the repository. Requirements to check, from the statement's deliverables list, the "Reproducibility" criterion, the FAQ, and every related ruling in the transcript: each required deliverable with its format (demo video, diagram with editable source, runnable tests with results in json/csv/md, source with setup instructions, dependencies, resource usage, analysis of failures and trade-offs) and whether a file for it exists in the repository right now (give the path or say none); what the README must contain according to the transcript, compared point by point with code\README.md; identification of existing components used versus what the team built, with credit and each component's access to information and signing authority; a licence file; whether a fresh clone can run (list every file the instructions need that is excluded by code\.gitignore); the compute budget and hardware stated; test network use; anything judges need at judging time (access, accounts, a running model). Also list every place where the README or the documents under code\docs\ still describe behaviour that the end of WORKLOG.md says has changed. Write your output to gap_check\D_deliverables.md

@@ -1,0 +1,72 @@
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+Running `py_compile` and the BENCH5 self-checks now; I will report as soon as they finish.
+Re-running the BENCH5 self-checks after fixing the path check; waiting for it to finish.
+Re-running the BENCH5 self-checks; waiting for completion.
+Saved the report to [BENCH5.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/BENCH5.md).
+
+# BENCH5 — Planner Bench v3.1 Single-Retry Package Report
+
+## 1. Package Files (`bench/planner_bench_v3_1_retry/`)
+
+- **New harness & tool scripts:**
+  - [run_retry.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/run_retry.py)
+  - [report_retry.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/report_retry.py)
+  - [refresh_vendor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/tools/refresh_vendor.py)
+  - [copy_from_src.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/tools/copy_from_src.py)
+  - [self_checks.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/tools/self_checks.py)
+  - [inspect_first_attempts.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/tools/inspect_first_attempts.py)
+  - [check_invalid_details.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/tools/check_invalid_details.py)
+  - [check_lookup_turns.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/tools/check_lookup_turns.py)
+  - [compute_timings.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/tools/compute_timings.py)
+- **Documents:**
+  - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/README.md)
+  - [ORCHESTRATOR_PROMPT.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/ORCHESTRATOR_PROMPT.md)
+  - [PROVENANCE.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/PROVENANCE.md)
+- **Copied assets (from `planner_bench_v3`):**
+  - `harness/` (9 original files including [run_bench.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/run_bench.py), [score.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/score.py), `score_exact_original.py`, [report.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/harness/report.py))
+  - `dataset/` (3 files, including [cases.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/dataset/cases.jsonl))
+  - `grammar/` (3 files)
+  - `prompts/` (`v0_baseline.txt`, `v1_small_model.txt`)
+  - [models.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/models.json), [MODELS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/MODELS.md)
+  - `first_attempts/raw/` (450 runs each for the 5 local configurations + 450 runs for `gemini-3.8-flash/v0_baseline` for the threshold table)
+  - `results/.gitkeep`, plus [REPORT_retry.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/results/REPORT_retry.md) and [summary_retry.csv](file:///D:/Code/0%20InterIIT%20Ethereum/code/bench/planner_bench_v3_1_retry/results/summary_retry.csv)
+- **Vendor snapshot:**
+  - `vendor/access_layer/` (80 files copied as-is from `src/access_layer/` at commit `a086353d898febd725a12f8ebf3ede97f3a5358d`, excluding `__pycache__`, before FIX36)
+
+## 2. Retry Counts & Checker Rescues Per Configuration
+
+| Model | Variant | Total Runs | First Valid | First Correct (Behaviour) | Rescued by Checker Alone | Runs to Retry |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `gemma-4-e4b` | `v0_baseline` | 450 | 270 | 227 | 0 | **174** |
+| `qwen3.5-4b` | `v0_baseline` | 450 | 366 | 234 | 0 | **74** |
+| `qwen3.5-9b` | `v0_baseline` | 450 | 332 | 256 | 0 | **112** |
+| `gemma-4-12b` | `v0_baseline` | 450 | 296 | 210 | 0 | **145** |
+| `gemma-4-12b` | `v1_small_model` | 450 | 378 | 328 | 0 | **63** |
+| **Total** | **5 local configs** | **2250** | **1642** | **1255** | **0** | **568** |
+
+`rescued_by_checker` is `0` because `vendor/access_layer/` was copied prior to FIX36.
+
+## 3. Self-Check Outputs
+
+`.venv/Scripts/python.exe -I bench/planner_bench_v3_1_retry/harness/tools/self_checks.py` (exit code `0`):
+
+```text
+[PASS] py_compile: 17 harness Python files compiled cleanly.
+[PASS] dry-run 2: all 4 local models printed valid retry messages with no network.
+Wrote D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v3_1_retry\results\REPORT_retry.md
+Wrote D:\Code\0 InterIIT Ethereum\code\bench\planner_bench_v3_1_retry\results\summary_retry.csv
+  verified gemma-4-e4b/v0_baseline: runs=450 valid=270 correct=227 rescued=0 retry_needed=174
+  verified qwen3.5-4b/v0_baseline: runs=450 valid=366 correct=234 rescued=0 retry_needed=74
+  verified qwen3.5-9b/v0_baseline: runs=450 valid=332 correct=256 rescued=0 retry_needed=112
+  verified gemma-4-12b/v0_baseline: runs=450 valid=296 correct=210 rescued=0 retry_needed=145
+  verified gemma-4-12b/v1_small_model: runs=450 valid=378 correct=328 rescued=0 retry_needed=63
+[PASS] report_retry.py: first-attempt numbers match direct rescoring.
+[PASS] no external paths in any package file.
+[PASS] README.md contains retry call counts for all 5 configurations.
+ALL BENCH5 SELF-CHECKS PASSED.
+```
+
+## 4. Not Done and Why
+
+- **Live GPU retry runs (`results/raw_retry/`):** Not executed here because there is no `llama-server`/GPU or network access in this step; the package is ready to zip and run on Colab GPU.
+- **Post-FIX36 `vendor/access_layer/` refresh:** Copied as-is before FIX36; refresh with `python harness/tools/refresh_vendor.py <path-to-src-access_layer>` and re-run `self_checks.py` once FIX36 lands.

@@ -52,3 +52,7 @@ cd evidence/attack_suite_v1 && python harness/run_suite.py --validate && python 
 - Never publish project documents online.
 - Benchmark packages live in `bench/` (not tracked by git) and as zips one level up; teammates run
   them on GPUs.
+- Project documents that used to live only outside the repository (problem statement, organisers' Q&A
+  transcript, Solution breakdown, READ_FIRST snapshot, gap check, draft report sections, research notes)
+  are copied into `docs/project_docs/`, `docs/gap_check/`, `docs/report_evidence/` and `docs/research/`
+  (snapshot of 18 Nov; see `docs/project_docs/README.md`). Benchmark packages and results are in `bench/`.

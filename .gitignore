@@ -8,4 +8,16 @@ bench/models/
 *.gguf
 .env
 *.pyc
-bench/
+# Bench: packages and results are tracked; raw planner-v2 traces (527 MB) and scratch binaries are not.
+bench/results/raw/
+bench/scratch/
+# Zips duplicate tracked folders.
+docs/submission/handoffs.zip
+# Agent run markers and throwaway outputs (the .log files and progress files are kept).
+docs/agent_logs/*_DONE
+docs/agent_logs/*_COMMITTED
+docs/agent_logs/*_watchdog.txt
+docs/agent_logs/*_build_1.txt
+docs/agent_logs/*_failures_1.txt
+docs/agent_logs/*_err.txt
+docs/agent_logs/*_out.txt

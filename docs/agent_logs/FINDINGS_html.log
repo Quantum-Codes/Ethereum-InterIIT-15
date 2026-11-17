@@ -1,0 +1,14 @@
+I have created the requested file [Findings for the final report.html](file:///D:/Code/0%20InterIIT%20Ethereum/Findings%20for%20the%20final%20report.html) in the project root (`../Findings for the final report.html`) adhering strictly to the specifications in [FINDINGS_html_16nov.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FINDINGS_html_16nov.md):
+
+- **Self-contained HTML:** Built with inline CSS only, zero external scripts, zero external fonts, and zero external images.
+- **Responsive & Dual Theme:** Includes complete light and dark theme support via `prefers-color-scheme`, styled for laptop readability.
+- **Top Banner:** Placed the exact required notice clarifying test provenance and scope.
+- **Card Format & Tags:** Each finding card features its explicit text tag (`Security finding`, `Bug found and fixed`, `Works as designed`, or `To test further`), avoiding reliance on color alone. Each card cleanly presents:
+  - *What was done*
+  - *What happened*
+  - *Why it happened* (where stated)
+  - *Why it matters for the report*
+  - *What to test next*
+- **Faithful Facts:** Covered all 9 recorded findings without inventing numbers or claims.
+- **How to Add a Finding:** Concludes with instructions and an HTML card template for future additions.
+- **Strict Execution Boundaries:** Ran no terminal commands, edited no other files, and created only this single local file.
