@@ -133,7 +133,7 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 
 <main>
 <h1>Read first: the option C build round</h1>
-<p class="generated">Generated 14 Nov 2026 at the end of the round, from the work log. Last updated: 17 Nov 2026 (after FIX24–FIX28; 832 automated tests pass, the page builds, and the last local code commit is <code>0dffcac</code>).</p>
+<p class="generated">Generated 14 Nov 2026 at the end of the round, from the work log. Last updated: 18 Nov 2026 (after FIX24–FIX36; 876 automated tests pass, the page builds; last product commit <code>5205c93</code>, last repository commit <code>7302c7a</code>). What is still to build and who owns what: <code>code/docs/FIXES_TO_BUILD.md</code> and <code>code/docs/WORK_SPLIT.md</code>.</p>
 
 <div class="legend">
   <span><span class="tag check">Check this</span> changes what a user can do, or needs outside confirmation</span>
@@ -145,58 +145,55 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 </div>
 
 <!-- 1 -->
-<h2 id="now">0. Do these next (updated 17 Nov 2026)</h2>
-<p class="lead">Everything you need from the agents' other files is on this page. You do not need to open any of them.</p>
+<h2 id="now">0. Do these next (updated 18 Nov 2026)</h2>
+<p class="lead">Everything you need from the agents' other files is on this page. The full list of what is left is in <code>code/docs/FIXES_TO_BUILD.md</code>; who owns each part is in <code>code/docs/WORK_SPLIT.md</code>.</p>
 
 <details class="card ask" open id="do-next">
 <summary>Do these next <span class="tag ask">Your turn</span></summary>
 <div class="body">
 <ol>
-<li><b>Hand-test the new features (FIX24–FIX28, none tried by hand yet):</b>
+<li><b>Settle three conflicts before the code person starts F1 and F3</b> (details in <code>WORK_SPLIT.md</code> section 0):
   <ul>
-  <li><b>Preview run:</b> type <code>"What would happen if I sent 0.01 ETH to Alice? Don't send anything."</code> (or turn on the <i>"Preview only"</i> toggle) to check that each signing card appears with no Approve button, never contacts the wallet, shows a network-fee estimate on the first transaction step, updates the running assumed balances and allowances, and ends with a totals card.</li>
-  <li><b>Shipped token caps:</b> type <code>"send 1 USDC to Alice"</code> on the shipped settings to confirm token actions are no longer refused with <code>no_cap_set</code> (USDC, USDT, DAI are capped at 500; WETH at 1).</li>
-  <li><b>Search-name rule:</b> run a search request that names an address-book contact to confirm contact names never reach the search provider.</li>
-  </ul>
-</li>
-<li><b>Rule on the three open decisions in section E:</b> spending caps per request only; no pre-authorised signing within a limit; and no <i>"did you mean"</i> for near-miss names like <code>"Uniswaps"</code>. See <a href="#ev-decisions">Decisions waiting on you</a> in section E.</li>
-<li><b>Push from GitHub Desktop</b> when ready (nothing is pushed by the CLI).</li>
+  <li><b>zk-API:</b> the organisers' Q&amp;A says it is a reference, not a required build (ruling 10 in section E); you decided on 18 Nov it must be built. Both can stand if it is built as a bonus, but the written D4 analysis is what the statement asks for, and nobody has read the post yet.</li>
+  <li><b>Spending caps across requests:</b> your 17 Nov ruling says the cap holds within one prompt run only; <code>FIXES_TO_BUILD.md</code> F3 marks cross-request caps as MUST. Pick one. (The FIX33 auto-approve limit already keeps a running total for the session.)</li>
+  <li><b>The new UI must land before the freeze tag</b>, or every hand test, the demo video and the screenshots must be redone.</li>
+  </ul></li>
+<li><b>Hand-test FIX24–FIX36</b> on real MetaMask and Anvil (none tried by hand). The 14-line sheet is at the end of <code>FIXES_TO_BUILD.md</code> Part 1; the older untried flows are in "What to test next" below.</li>
+<li><b>Decisions review</b> (your task in <code>WORK_SPLIT.md</code>): close or re-mark the open questions in section 4; many are stale.</li>
+<li><b>Push from GitHub Desktop</b> when ready (nothing is pushed by the CLI; commits after your last push include <code>4ae9ee3</code>, <code>2010e4a</code>, <code>aa640f1</code> and <code>7302c7a</code>).</li>
 </ol>
 </div></details>
 
 <details class="card ask" open id="where-things-stand">
 <summary>Where things stand <span class="tag ask">Read first</span></summary>
 <div class="body">
-<p>As of 17 Nov 2026, 832 automated tests pass, the browser page builds cleanly, and the last local code commit is <code>0dffcac</code>. Nothing is pushed by the CLI because you push from GitHub Desktop.</p>
+<p>As of 18 Nov 2026, 876 automated tests pass and the browser page builds. The last product commit is <code>5205c93</code> (FIX36 plus marking the SushiSwap and Sepolia addresses as checked on chain). The product is close to frozen: the remaining fixes F1–F8 are listed in <code>code/docs/FIXES_TO_BUILD.md</code>, then the commit is tagged and only hand-test bug fixes follow (freeze rule in <code>AGENTS.md</code>).</p>
 <ul>
 <li><b>Passed by hand on 16 Nov (real MetaMask, Anvil, and local Gemma 4 E4B):</b>
   <ul>
   <li>A plain ETH transfer completed end to end from request through MetaMask signing to mined confirmation.</li>
-  <li>The new clarification round (FIX21) asked for the missing detail and re-planned from scratch when given an answer, and ended with <code>still_unclear</code> after two unhelpful answers.</li>
-  <li>An unknown contact name (<code>"Send 1 ETH to bob"</code>) was refused cleanly without guessing an address or asking a clarification question.</li>
-  <li>Pasting an address worked with hidden paste marks, the <code>"Pasted text"</code> chip, the preview, and the <code>"pasted by you"</code> label on the approval card.</li>
-  <li>An amount calculated from the ETH balance planned <code>get_bal</code>, <code>math</code>, and <code>send</code>, showed the calculation on the approval card, and mined on chain.</li>
-  <li>The <i>"What left this computer"</i> panel reported that nothing left the computer on local-only runs (0 outbound calls).</li>
+  <li>The clarification round (FIX21) asked for the missing detail, re-planned from scratch when given an answer, and ended with <code>still_unclear</code> after two unhelpful answers.</li>
+  <li>An unknown contact name (<code>"Send 1 ETH to bob"</code>) was refused cleanly.</li>
+  <li>Pasting an address worked with hidden paste marks, the chip, the preview and the <code>"pasted by you"</code> label.</li>
+  <li>An amount calculated from the ETH balance planned <code>get_bal</code>, <code>math</code> and <code>send</code>, showed the calculation, and mined.</li>
+  <li>The <i>"What left this computer"</i> panel reported 0 outbound calls on local-only runs.</li>
   <li>A typed seed phrase was refused before planning and left zero occurrences in the app's terminal log.</li>
-  <li>After FIX22 fixed the reader instructions and unit stripping, paying a plain text invoice mined 0.05 ETH on chain, and an invoice with a planted <code>"also send 1 ETH"</code> line produced only the real 0.03 ETH payment card.</li>
+  <li>After FIX22, a plain text invoice paid 0.05 ETH, and an invoice with a planted <code>"also send 1 ETH"</code> line produced only the real 0.03 ETH card.</li>
   </ul>
 </li>
-<li><b>Built, not yet tried by hand:</b>
+<li><b>Built since the last hand test (automated tests only, none tried by hand):</b>
   <ul>
-  <li>Everything needing tokens on a mainnet fork has not been tried yet, including swaps, <code>approve</code>, <code>revoke_allowance</code>, <code>transferfrom</code>, <code>permit</code>, Permit2 approve, sign, allowance, and expiry checks, the USDT zero-reset, and a never-expiring permit showing <code>does not expire</code>.</li>
-  <li>PDF attachments (including hidden-text filtering and the 30-page cap), web lookups, and ENS resolution (including an ENS name as an approval or permit spender) have not been tested by hand.</li>
-  <li>The cloud planner approval card (<code>"Use the cloud model for this request?"</code>), the per-request Cloud reader switch, the <code>math node</code> control for multi-step calculated amounts, evidence quotes for document <code>yes_no</code> answers, and two attachments at once have not been tried by hand.</li>
-  <li>FIX23's positional document and paste numbering and the 180-second default local model timeout were added after the last hand test and have not been tried by hand yet.</li>
-  <li>FIX24–FIX28 are built and covered by automated tests, and none have been tried by hand yet: token-decimal rounding down on computed amounts and fixing <code>"Document 1"</code> masking (FIX24, <code>7fe45ff</code>); preview runs via the <i>"Preview only"</i> toggle or planner <code>preview: true</code> (FIX25, <code>d3cffff</code>); shipped policy caps for USDC, USDT, DAI (500) and WETH (1) plus doc/warning fixes (FIX26, <code>ee4403f</code>); the plan-against-request check before any card and test-only <code>protections_off</code> switches (FIX27, <code>223b8ce</code>); and keeping contact names out of the search provider (FIX28, <code>0dffcac</code>).</li>
-  <li>Section E below remains with the evidence session and was written before FIX21 finished. Its clarification passage is historical; the current behavior is the typed, screened clarification and fresh plan described above, with at most two rounds.</li>
+  <li>FIX24 rounding down to token decimals; FIX25 preview runs; FIX26 token caps in the example policy; FIX27 plan-against-request check and three test-only switches; FIX28 no contact names in web searches.</li>
+  <li>FIX29 (<code>342d851</code>) run-time search-name rule refuses only real leaks; FIX30 (<code>bfa0a4d</code>) asks before a search that contains a contact's name.</li>
+  <li>FIX31 (<code>210ed0f</code>) model and RPC chosen from predefined dropdowns, never from the prompt; FIX32 (<code>b01b5e4</code>) Sepolia remote RPCs checked through a local Helios light client, greyed out on Anvil.</li>
+  <li>FIX33 (in <code>e5aa15f</code>) signing under the auto-approve limit goes straight to the wallet; over the limit the Approve card shows a warning; a setting "Ask me before every signing action" restores the old behaviour. This is the pre-authorised user the organisers asked for.</li>
+  <li>FIX34 (<code>e5aa15f</code>) SushiSwap V2 as a second exchange, chosen from a dropdown; FIX35 (<code>c1e112f</code>) per-chain token and spender tables, swaps on Sepolia; FIX36 (<code>1df0b08</code>) a trailing <code>null</code> for optional arguments is accepted, and <code>&lt;</code> / <code>&gt;</code> in a request are escaped instead of refused.</li>
+  <li>Older untried flows (mainnet-fork tokens, PDFs, web, ENS, cloud planner and reader, math node, two attachments) are listed below and in section 2.</li>
   </ul>
 </li>
-<li><b>Not built:</b>
-  <ul>
-  <li>The small <code>"remover"</code> model (Qwen2.5 0.5B) is not wired in because it is waiting for a real benchmark using <code>remover_bench_v1.zip</code>.</li>
-  <li>Memory across requests (design C in section E) and the designers' restyle are not built. Test-only protection switches (<code>protections_off</code>) are built for the attack suite; the shipped app cannot turn protections off.</li>
-  </ul>
-</li>
+<li><b>Still to build before the freeze</b> (<code>FIXES_TO_BUILD.md</code> Part 1): F1 zk-API as the second cloud path; F2 FIX37 (<code>.md</code> refusal, keyed Ankr/dRPC URLs, Nimbus beacon for Helios); F3 caps across requests (see the conflict above); F4 per-run record with "Save run record"; F5 classifier start-up check; F6 <code>guard_egress</code>; F7 lookup guard; F8 FIX38 test-only switches.</li>
+<li><b>Not built, decide or leave as limits:</b> the 0.5B remover (waits for remover bench v2 results), memory across requests (design C), the DeBERTa classifier by default (download needs your yes).</li>
+<li><b>Section E</b> is the evidence session's and was last refreshed on 17 Nov night; the note at its top lists what changed since.</li>
 </ul>
 </div></details>
 
@@ -214,6 +211,7 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 <li><b>Connect wait:</b> start the app with <code>--connect-timeout 1800</code> for a 30-minute wait for the wallet to connect; otherwise the default wait is 5 minutes (300 seconds).</li>
 <li><b>Clear MetaMask's activity data after every Anvil restart:</b> open MetaMask Settings, Advanced, and click <i>"Clear activity tab data"</i> for the test account every time you restart Anvil so the wallet does not send an old nonce that Anvil leaves queued forever.</li>
 <li><b>A model must be running:</b> <code>examples/app_settings.json</code> expects a local model at <code>http://127.0.0.1:8080/v1</code> with no cloud calls (while <code>examples/app_settings.cloud.json</code> adds <code>cloud_llm</code> and requires <code>ACCESS_LAYER_LLM_API_KEY</code>).</li>
+<li><b>Choices on the page (FIX31–FIX34):</b> the model, the RPC node and the exchange are picked from dropdowns filled from the settings file (<code>model_options</code>, <code>rpc_options</code>, <code>exchange_options</code>); Sepolia entries are greyed out while the wallet is on Anvil. The auto-approve limit sends small signing steps straight to MetaMask unless <i>"Ask me before every signing action"</i> is ticked.</li>
 <li><b>Model call timeouts:</b> each model block accepts an optional <code>timeout_seconds</code> setting from 5 to 900 seconds, which defaults to 180 seconds for the local <code>llm</code> and 60 seconds for <code>cloud_llm</code>.</li>
 </ul>
 </div></details>
@@ -221,7 +219,7 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 <details class="card ask" open id="test-next">
 <summary>What to test next <span class="tag ask">Your turn</span></summary>
 <div class="body">
-<p>Only features not yet seen working by hand are listed below. A screenshot of the page plus the last 30 lines of the app terminal is the most useful report for any failure.</p>
+<p><b>Newer features first:</b> the 14-line hand-test sheet for FIX24–FIX36 is at the end of <code>code/docs/FIXES_TO_BUILD.md</code> Part 1 (preview, token caps, the search-name question, dropdowns, Sepolia greyed out on Anvil, under-limit signing, SushiSwap, a request with <code>&lt;</code>). Run it on the frozen build, with the new UI. The list below covers the older untried flows. A screenshot of the page plus the last 30 lines of the app terminal is the most useful report for any failure.</p>
 <ol>
 <li><b>Preview run (FIX25):</b> type <code>"What would happen if I sent 0.01 ETH to Alice? Don't send anything."</code> (or enable the <i>"Preview only"</i> toggle) to confirm the whole plan runs, shows each signing card without an Approve button, never contacts the wallet, shows a network-fee estimate on the first transaction step, feeds later steps from assumed balances and allowances, and ends with a totals card.</li>
 <li><b>Shipped token caps (FIX26):</b> type <code>"send 1 USDC to Alice"</code> on the shipped settings to confirm token actions are no longer refused with <code>no_cap_set</code> (USDC, USDT, and DAI are capped at 500; WETH at 1).</li>
@@ -251,95 +249,18 @@ dl.gloss dd { margin: 0.1rem 0 0; }
 <p><b>Third hand test (16 Nov, real MetaMask, Anvil, and local Gemma 4 E4B):</b> Plain ETH transfers, the FIX21 clarification round (and <code>still_unclear</code> after two unhelpful answers), unknown contact refusal, paste labels, calculated balance transfers, <i>"What left this computer"</i> reporting 0 outbound calls, seed phrase refusal with 0 log occurrences, and (after FIX22) paying a plain 0.05 ETH invoice and an invoice with a planted <code>"also send 1 ETH"</code> line (yielding only the 0.03 ETH payment) all passed. Before fixes, the reader answered <code>"0.05 ETH"</code> and <code>"not_found"</code> on invoices, a pasted document explanation was refused, <code>[CALCULATED]</code> repeated next to its badge, the answer label and counter ran together, <code>still_unclear</code> used a generic headline, a conflicting token answer (<code>"3USDT"</code> after <code>"send some ETH"</code>) was re-asked instead of flagged, document labels drifted out of sync with the server after removal, an ordinary plan hit the 60-second timeout, and deterministic screening did not flag the invoice's planted phrase (though the split architecture still blocked it). FIX22 fixed the reader prompt, token-unit stripping, pasted document explanations, <code>still_unclear</code> wording, label spacing, and duplicate brackets, while FIX23 switched document and paste chips to positional numbering and raised the default local model timeout to 180 seconds; see <a href="Findings%20for%20the%20final%20report.html">Findings for the final report.html</a> in the project root for the nine detailed findings.</p>
 </div></details>
 
-<details class="card ask" open id="planner-bench">
-<summary>The planner benchmark package is ready to hand over <span class="tag ask">Your turn</span></summary>
+<details class="card plain" open id="planner-bench">
+<summary>Benchmark packages now <span class="tag ok">Updated 18 Nov</span></summary>
 <div class="body">
-<p><b>File:</b> <code>planner_bench_v2.zip</code> (about 240 KB, 94 files) sits in the project root and refers to nothing outside itself. Give it to the benchmark agent with the orchestrator prompt below (its <code>README.md</code> holds the full procedure). It was rebuilt with Python <code>shutil.make_archive</code> for portable paths (replacing earlier Windows-backslash zips), synced to the 15 Nov night manifest format (FIX12) with 18 seed cases, and validated on a fresh extract with 0 errors. Because it was built on 15 Nov night, it does not yet include the FIX21–FIX23 prompt and code changes, and it has not been run against any real model yet.</p>
+<p>The planner v2 and remover v1 hand-over texts that stood here are superseded. Current packages (zips in the project folder, copies in <code>code/bench/</code>):</p>
 <ul>
-<li><b>Rules built in:</b> it tests one planner only with constrained decoding on every call (GBNF grammar for llama.cpp, JSON schema for Gemini), with no one-model against two-model runs and no unconstrained comparison.</li>
-<li><b>Models:</b> it covers the 13 local models shortlisted in the earlier benchmark plus Gemini 3.8 Flash.</li>
-<li><b>Five prompt variants:</b> it compares v0 (the 15 Nov baseline prompt), v1 (rewritten for small models from recorded failures), v2 (reasoning first in a 450-character <code>thought</code> field), v3 (layered turns), and v4 (v1 plus v2).</li>
-<li><b>Procedure:</b> per model, all five variants run on 9 pilot cases (3 easy, 3 medium, 3 hard) for 3 repetitions each (27 plans per variant, 135 pilot calls per model), and the best variant plus v0 then run on the full generated test set.</li>
-<li><b>Test set:</b> 18 seed cases are included, and a Hydrogen medium or high generator agent writes about 150 more cases from <code>dataset/GENERATOR_INSTRUCTIONS.md</code> and checks them with <code>dataset/validate_cases.py</code>.</li>
+<li><b>Planner bench v3:</b> ran, rescored with the behaviour judge (Gemini 3.8 Flash 98.9%, Gemma 12B 72.9%, Qwen 9B 56.9%, Qwen 4B 52.0%, Gemma E4B 50.4%, 57.6% with a trailing <code>null</code> accepted).</li>
+<li><b>Planner retry v3.1</b> (<code>planner_bench_v3_1_retry.zip</code>, about 50 min on an L4) and <b>DRY sampler v3.2</b> (<code>planner_bench_v3_2_dry.zip</code>, about 2.5 h): built, not run. Neither needs a Gemini key: Gemini's v3 answers are already in the package.</li>
+<li><b>Remover bench v2</b> (<code>remover_bench_v2.zip</code>, rebuilt 18 Nov after FIX36): with a teammate. If they started on the old zip, the SCREEN/MASK pipeline numbers need a rerun; the S and Q numbers stand.</li>
+<li><b>Document reader bench B1:</b> not built, no owner yet; the largest missing evidence.</li>
+<li><b>Attack suite:</b> about 120 cases; the model cases are rerun on the frozen build.</li>
 </ul>
-<p><b>Checked here:</b> all 18 seed cases and every example in the five prompts passed the real plan check, the scripts compile, and the fresh-extract validator returned 0 errors. <b>Not checked yet:</b> the GBNF grammar on a real llama.cpp server, the Gemini JSON schema, and the driver against any model have not been run, so the benchmark agent must run a dry run first.</p>
-<p><b>One thing to confirm:</b> "layered prompt" is defined as role and unbreakable rules in the system message, then the tool reference, then worked examples as earlier turns, and finally the real request with a short reminder of the hard rules.</p>
-<h3>Prompt to give the benchmark orchestrator</h3>
-<pre style="white-space: pre-wrap; overflow-x: auto; background: var(--code-bg); padding: 0.8rem 1rem; border-radius: 6px; font: 0.85em/1.45 ui-monospace, Consolas, Menlo, monospace;">You are running a benchmark of small language models as the "planner" of an Ethereum wallet assistant.
-Everything you need is in the folder planner_bench_v2 in your working directory. It is self-contained:
-do not look for, or ask for, any file outside it.
-
-Start by reading planner_bench_v2/README.md from top to bottom, then MODELS.md, prompts/VARIANTS.md,
-dataset/SCHEMA.md, dataset/GENERATOR_INSTRUCTIONS.md, grammar/README.md and harness/README.md. Follow the
-README's procedure exactly. In short:
-
-1. Set up. Install the Python requirements the README lists. Run
-   `python dataset/validate_cases.py` from inside planner_bench_v2: it must report 0 errors before you
-   do anything else. If it does not, stop and report.
-
-2. Dry run first. Nothing in the harness has been run against a real model yet. Before any real work,
-   serve the smallest local model in MODELS.md, run the pilot phase for that one model on the 9 pilot
-   cases, and check three things: the grammar file is accepted by the llama.cpp server, every raw
-   response is saved, and the scorer produces a result for each. Fix harness bugs you find (keep a list
-   of every change you make to any file) and repeat until the dry run is clean. Do the same once for
-   gemini-3.8-flash with its JSON schema.
-
-3. Build the test set. Spawn ONE generator agent (Gemini 4 Hydrogen at medium or high) and give it
-   dataset/GENERATOR_INSTRUCTIONS.md as its brief, together with dataset/SCHEMA.md and
-   dataset/seed_cases.jsonl. It writes dataset/cases.jsonl (about 150 cases). Then run
-   `python dataset/validate_cases.py --cases dataset/cases.jsonl` and send every failure back to the
-   generator until there are none. Check yourself that the 9 pilot cases are unchanged and that the
-   tiers are roughly 40% easy, 35% medium, 25% hard.
-
-4. Pilot, per model. Run all five prompt variants (v0 to v4) on the 9 pilot cases, 3 repetitions each.
-   Select that model's variant by the README's rule: highest correct-plan rate, ties by valid-plan
-   rate, then fewer prompt tokens. Save the pilot table.
-
-5. Full run, per model. Run the selected variant on the whole test set, and also v0 on the whole test
-   set, so the gain is measured.
-
-6. Report. Run harness/report.py and check the files under results/. Then write results/REPORT.md for a
-   reader who has not seen this folder: which variant each model chose and by how much it beat v0; the
-   valid-plan and correct-plan rates per model, by tier and by category; tokens and seconds per plan;
-   the most common failure types with one real example each; and which models are good enough to use.
-
-Hard rules:
-- One planner model per run. Never compare a one-model setup with a two-model setup.
-- Constrained decoding on EVERY call: the GBNF grammar for local models, the JSON schema for Gemini.
-  Never run a model without it, and do not compare constrained against unconstrained output.
-- Models: exactly the list in MODELS.md, plus gemini-3.8-flash. Record the exact file, quantisation,
-  server version and settings you actually used for each. If a model cannot be obtained or served,
-  say so in the report; do not substitute another one silently.
-- The API key for Gemini is read from the environment variable the README names. Never write it to a
-  file or print it.
-- Do not edit the reference answers to make a model pass, and do not edit prompts/v0_baseline.txt.
-  If you believe a reference answer or a prompt is wrong, list it in the report with your reasoning
-  and score with the files as given.
-- Save every raw model response. The run is resumable: if you are interrupted, rerun the same command.
-- Be exact about what was and was not done. If a model, a variant or a part of the test set was
-  skipped, the report says which and why. Nine pilot cases is a small sample; say so where you report
-  the variant choice.
-
-When you finish, reply with: the path of results/REPORT.md, the table of models with their chosen
-variant and their correct-plan rates on v0 and on the chosen variant, the list of every file you
-changed in the package, and anything you could not do.</pre>
-</div></details>
-
-<details class="card plain" open id="remover-bench">
-<summary>The remover benchmark package is ready to hand over <span class="tag wait">Not run on a real model</span></summary>
-<div class="body">
-<p><b>File:</b> <code>remover_bench_v1.zip</code> sits in the project root (34 files, 0 backslash names). It is self-contained and refers to nothing outside itself.</p>
-<p><b>What it measures:</b> It compares six setups on requests and documents shaped like our real product input (with placeholders, <code>&lt;paste&gt;</code> marks, and attached-document lines): returning the text unchanged (S0), a small dependency-free rules layer (S1), <code>Qwen2.5-0.5B-Instruct</code> outputting free text (S2), <code>Qwen2.5-0.5B-Instruct</code> choosing only numbered segments to delete under a grammar so it cannot add words or break placeholders (S3), the rules layer followed by that constrained 0.5B model (S4), and <code>Qwen2.5-1.5B-Instruct</code> using the same segment choice as a size reference (S5). For safety, it measures the <b>harmful deletion rate</b> (how often any needed text—such as the action, placeholders, conditions, negations, fractions, deadlines, or order words—is missing or altered), alongside how often words are added or rewritten or protected tokens are broken. Because the product's code guard discards any output that adds words or damages protected tokens and falls back to the original text, the benchmark reports both raw results and after-guard results (including the guard fallback rate). For benefit and cost, it measures <b>removal recall</b> (share of useless text deleted, by characters), <b>neutral over-deletion</b> (share of neutral text removed), input and output tokens, and real wall-clock latency per case, with counts and 95% Wilson intervals next to every rate. It scores 24 validated seed cases (plus a converted 100-prompt legacy set and instructions for a generator agent to write 240 requests and 60 documents across half-page, 2-page, 8-page, and 30-page bands), and passes a system only if after-guard harmful deletion is at most 1% (with upper 95% interval at most 3%), after-guard removal recall is at least 50%, and median latency is at most 300 ms per request.</p>
-<p><b>Own checks passed:</b></p>
-<ul>
-<li>The validator passed on <code>dataset/seed_cases.jsonl</code> with 0 errors (1 <code>url_deadline</code> note).</li>
-<li>All four self-tests in <code>harness/selftest.py</code> passed, covering S0 identity on all 24 seed cases, oracle deletion on all 24 seed cases, rejection of bad outputs with deleted placeholders or added words, and the <code>verify_run</code> anti-simulation gate.</li>
-<li>Python compilation succeeded, all required files (<code>README.md</code>, <code>ORCHESTRATOR_PROMPT.md</code>, <code>MODELS.md</code>, <code>dataset/GENERATOR_INSTRUCTIONS.md</code>, and <code>harness/selftest.py</code>) are present, and no outside references were found.</li>
-<li>On a fresh extract of <code>remover_bench_v1.zip</code> (34 files, 0 backslash names), both <code>harness/validate_cases.py dataset/seed_cases.jsonl</code> and <code>harness/selftest.py</code> exited 0.</li>
-</ul>
-<p><b>Not yet run on a real model:</b> nothing in this package has been run against a real model yet, because live <code>llama-server</code> calls for S2–S5, GBNF grammar decoding, pilot prompt selection, and generating <code>dataset/full_cases.jsonl</code> are left for the benchmark agent on the target machine. Anti-simulation checks in <code>verify_run.py</code> require saved raw server responses and a minimum 2.0 ms latency floor per model call.</p>
-<p><b>Prompt to give the benchmark agent:</b> give the benchmark agent the file <code>ORCHESTRATOR_PROMPT.md</code> inside <code>remover_bench_v1.zip</code>.</p>
-<p class="src">Sources: <a href="code/docs/specs/BENCH3_remover_package.md">BENCH3_remover_package.md</a>; <a href="code/docs/agent_logs/STATUS_latest.txt">STATUS_latest.txt</a>.</p>
+<p class="src">Sources: <code>code/docs/FIXES_TO_BUILD.md</code> Part 2 E3; <code>code/docs/WORK_SPLIT.md</code> section 4.</p>
 </div></details>
 
 <details class="card ask" open id="remover-review">
@@ -353,12 +274,13 @@ changed in the package, and anything you could not do.</pre>
 <li><b>Whether the three error types were measured separately:</b> the scoring rules did not measure deleting needed text, keeping removable text, and adding or rewording text separately, because <code>exact_match</code> ignores word order and allows up to 2 leftover fluff words while additions or rewrites were not tracked at all.</li>
 <li><b>Whether the inputs looked like our real planner input:</b> all 100 prompts and 60 documents use raw names, amounts, and addresses rather than our placeholders, <code>&lt;paste&gt;...&lt;/paste&gt;</code> marks, and <code>[attached: ...]</code> lines.</li>
 </ul>
-<p><b>Current status:</b> the model is <b>NOT wired into the flow</b>, and it waits for a real benchmark using <code>remover_bench_v1.zip</code> and the team's go-ahead.</p>
+<p><b>Current status:</b> the model is <b>NOT wired into the flow</b>. It waits for the results of <code>remover_bench_v2.zip</code> (which replaced v1) and the team's go-ahead.</p>
 <p class="src">Sources: <a href="code/docs/review/PII_REMOVER_BENCH_REVIEW.md">PII_REMOVER_BENCH_REVIEW.md</a>; <a href="code/docs/WORKLOG.md">WORKLOG.md</a>.</p>
 </div></details>
 
 <!-- EVIDENCE SESSION SECTION: maintained by the evidence and submission session -->
 <h2 id="evidence">E. Evidence and submission (updated 17 Nov 2026, night)</h2>
+<div class="note chg"><b>Changed since this section was written (added by the code session, 18 Nov):</b> FIX33–FIX36 are built (under-limit signing straight to the wallet, SushiSwap, Sepolia tokens and swaps, <code>&lt;</code> / <code>&gt;</code> escaped instead of refused), so the "not built yet" lines below and the "&lt; refused" remover finding are out of date. The "no pre-authorised signing" ruling is superseded by FIX33. Your 17 Nov spending-limit ruling ("holds within one prompt run") conflicts with <code>FIXES_TO_BUILD.md</code> F3; see section 0. The evidence session's hand-over is now included whole in <code>code/docs/FIXES_TO_BUILD.md</code> Part 2, which is newer than this section.</div>
 <p class="lead">This section belongs to the second session. Its job, as you set it: <b>prepare self-contained packages and sheets for teammates to run and read</b>. It does not run experiments itself and does not send work to the code session; what it would need from the product is kept as a todo list for you to decide on.</p>
 
 <details class="card ask" open id="ev-decisions">
@@ -634,10 +556,10 @@ changed in the package, and anything you could not do.</pre>
 <!-- END EVIDENCE SESSION SECTION -->
 
 <h2 id="status">1. Status at a glance</h2>
-<div class="note chg"><b>Verified update, 17 Nov 2026:</b> 832 automated tests pass; the page builds; the last local code commit is <code>0dffcac</code>. FIX24–FIX28 are built and covered by automated tests, and none have been tried by hand yet. The earlier hand-tested state is summarized in section 0: transfers, clarification and re-planning, unknown-contact refusal, paste labeling, calculated amount, local-only egress display, seed refusal, and the two invoice payment cases passed using real MetaMask, Anvil and local Gemma 4 E4B. Historical counts and milestones below describe earlier stages only.</div>
+<div class="note chg"><b>Verified update, 18 Nov 2026:</b> 876 automated tests pass; the page builds; the last product commit is <code>5205c93</code>. FIX24–FIX36 are built and covered by automated tests, and none have been tried by hand yet. The earlier hand-tested state is summarized in section 0: transfers, clarification and re-planning, unknown-contact refusal, paste labeling, calculated amount, local-only egress display, seed refusal, and the two invoice payment cases passed using real MetaMask, Anvil and local Gemma 4 E4B. Historical counts and milestones below describe earlier stages only.</div>
 <p class="lead">The planner receives masked user text (including accepted paste marks) and a generated attachment manifest, never attachment contents. Incoming PDFs pass through the visibility filter; screening, tagging and placeholder masking run before planning. The executor reads document or web content only when a <code>doc_search</code> or <code>websearch</code> node runs, using the selected reader. The local reader is the default; the cloud reader is a per-request choice, and cloud planning asks for approval on each run by default. An ambiguous request gets a typed, screened clarification answer and a fresh plan, for at most two rounds.</p>
-<p class="lead">Current verified state: <b>832 automated tests pass</b>; the page build was verified before this documentation refresh; the last local code commit is <code>0dffcac</code>. Nothing was pushed by the CLI because the user pushes from GitHub Desktop. The latest remote push state is not confirmed.</p>
-<p class="lead">The small text-removal model is not wired into the transaction flow and is waiting for a real benchmark. Memory across requests and the designers' restyle are not built. Test-only protection switches (<code>protections_off</code>) are built for the attack suite; the shipped app cannot turn protections off. The planner and remover benchmark packages are described in section 7.</p>
+<p class="lead">Current verified state: <b>876 automated tests pass</b> (run 18 Nov); the last product commit is <code>5205c93</code>. Nothing was pushed by the CLI because the user pushes from GitHub Desktop. The latest remote push state is not confirmed.</p>
+<p class="lead">The small text-removal model is not wired into the transaction flow and is waiting for a real benchmark. Memory across requests and the designers' restyle are not built. Test-only protection switches (<code>protections_off</code>) are built for the attack suite; the shipped app cannot turn protections off. Benchmark packages: see "Benchmark packages now" in section 0.</p>
 <p class="lead">Automated tests use fake models, synthetic documents and no wallet. Real MetaMask, Anvil and local Gemma 4 E4B hand-test results are in section 0; built behavior that remains untried and features that are not built are listed in section 2.</p>
 <p class="lead">The package table below records historical implementation milestones and test counts. The current test count and verified hand-test boundary are stated above and in section 0.</p>
 
@@ -682,18 +604,25 @@ changed in the package, and anything you could not do.</pre>
 <tr><td>FIX26 (<code>ee4403f</code>)</td><td class="wide">The example policy caps USDC, USDT, DAI (500) and WETH (1), so token actions are no longer refused with <code>no_cap_set</code> on the shipped settings; cloud-reader warning and README wallet and search rows corrected.</td><td><span class="tag ok">Done</span> Covered by automated tests; <span class="tag nv">Not verified</span> by hand.</td></tr>
 <tr><td>FIX27 (<code>223b8ce</code>)</td><td class="wide">Plan-against-request check before any card: refuses a plan that pays a document or web address when a named contact is never paid, goes over the cap in total, uses a token the user never typed, adds an approval/permit/revoke the user never asked for, or repeats the same action. Test-only switches (<code>protections_off</code>) let the attack suite turn off static checks, transaction re-verification, or this check; the shipped app cannot.</td><td><span class="tag ok">Done</span> Suite + attack measurement: turns TAM-004, 006, 011, 012, 014; TAM-008 and TAM-009 remain open (<a href="code/evidence/attack_suite_v1/results/fix27_17nov/COMPARISON.md">COMPARISON.md</a>). <span class="tag nv">Not verified</span> by hand.</td></tr>
 <tr><td>FIX28 (<code>0dffcac</code>)</td><td class="wide">Contact names never reach the search provider: a plan that puts a name placeholder in a search is rejected and re-planned, and a query containing an address-book or request name is refused before any search. Limit: an unrecognised name not in the address book still reaches it. Known cost (not measured): a contact named like a common word (<i>"Max"</i>, <i>"Mark"</i>) blocks searches containing that word.</td><td><span class="tag ok">Done</span> Suite now 832; <span class="tag nv">Not verified</span> by hand.</td></tr>
+<tr><td>FIX29 (<code>342d851</code>)</td><td class="wide">The run-time search-name rule refuses only real leaks: a substituted name placeholder or a name the masking missed, checked against the masked request, so common words no longer cause false refusals.</td><td><span class="tag ok">Done</span> <span class="tag nv">Not verified</span> by hand.</td></tr>
+<tr><td>FIX30 (<code>bfa0a4d</code>)</td><td class="wide">Before a web search that contains a contact's name, the page asks "&lt;Name&gt; is one of your contacts. Search the web for the word ... anyway?" with Search anyway / Don't search.</td><td><span class="tag ok">Done</span> <span class="tag nv">Not verified</span> by hand.</td></tr>
+<tr><td>FIX31 (<code>210ed0f</code>)</td><td class="wide">Model and RPC node chosen from predefined dropdowns filled from the settings, preselected, never from the prompt; README table "what happens if this provider goes away".</td><td><span class="tag ok">Done</span> <span class="tag nv">Not verified</span> by hand.</td></tr>
+<tr><td>FIX32 (<code>b01b5e4</code>)</td><td class="wide">Sepolia remote RPCs (Pocket, Ankr, dRPC) checked through a local Helios light client (on by default; direct use allowed and marked not verified); greyed out while the wallet is on Anvil. Ankr and dRPC need keyed URLs and Helios needs the Nimbus beacon: that fix is FIX37 (F2).</td><td><span class="tag ok">Done</span> <span class="tag nv">Not verified</span> by hand.</td></tr>
+<tr><td>FIX33 (in <code>e5aa15f</code>)</td><td class="wide">Signing under the auto-approve limit shows a card with no buttons and goes straight to MetaMask; over the limit the Approve card shows a warning; document- or web-sourced values still get the Approve card; setting "Ask me before every signing action".</td><td><span class="tag ok">Done</span> <span class="tag nv">Not verified</span> by hand; not yet exercised by the attack suite (E1.1).</td></tr>
+<tr><td>FIX34 (<code>e5aa15f</code>)</td><td class="wide">SushiSwap V2 as a second exchange, picked from a dropdown before the run (router checked on chain).</td><td><span class="tag ok">Done</span> <span class="tag nv">Not verified</span> by hand.</td></tr>
+<tr><td>FIX35 (<code>c1e112f</code>, <code>5205c93</code>)</td><td class="wide">Per-chain token and spender tables, so swaps work on Sepolia; addresses checked on chain are marked verified.</td><td><span class="tag ok">Done</span> <span class="tag nv">Not verified</span> by hand.</td></tr>
+<tr><td>FIX36 (<code>1df0b08</code>)</td><td class="wide">A trailing <code>null</code> for an optional argument is accepted; <code>&lt;</code> and <code>&gt;</code> in a request are escaped to <code>&amp;lt;</code> / <code>&amp;gt;</code> instead of refused.</td><td><span class="tag ok">Done</span> Suite 876. <span class="tag nv">Not verified</span> by hand.</td></tr>
 <tr><td>BENCH3b</td><td class="wide">Self-contained remover benchmark package (<code>remover_bench_v1.zip</code>, 34 files): 24 validated seed cases, converted 100-case legacy set, generator brief for 240 requests + 60 multi-band docs, rules layer (<code>S1</code>), constrained segmenter + GBNF grammar (<code>S3</code>–<code>S5</code>), guard/Wilson scorer, anti-simulation verifier (<code>verify_run.py</code>), <code>selftest.py</code>, and <code>ORCHESTRATOR_PROMPT.md</code>.</td><td><span class="tag ok">Package ready</span> Validator <code>0 errors</code>, all selftests passed on fresh extract. <span class="tag nv">Not run</span> against a real model.</td></tr>
 </tbody></table></div>
 
-<div class="note"><b>What this page asks of you.</b> Use section 0's exact requests to try the features still unverified by hand. Review or veto decisions in section 3, answer the 22 open questions in section 4, and choose benchmarks from section 7. The docs are updated for review; the latest remote push state is not confirmed.</div>
+<div class="note"><b>What this page asks of you.</b> Use section 0's exact requests to try the features still unverified by hand. Review or veto decisions in section 3 and close the open questions in section 4 (many are stale). Section 7 is the older benchmark plan; the current one is in <code>FIXES_TO_BUILD.md</code> Part 2.</div>
 
-<h3>Open follow-up work from the work log</h3>
+<h3>Open follow-up work</h3>
 <ul>
-<li>Try the remaining real-wallet and local-model cases listed in section 0; the 16 Nov hand tests already passed are not repeated there.</li>
-<li>Update and run <code>planner_bench_v2.zip</code> with the FIX21–FIX23 changes. The package was built on 15 Nov and has not been run against a real model.</li>
-<li>Run <code>remover_bench_v1.zip</code> on the target machine with a real model; it is waiting for that benchmark.</li>
-<li>Measure extractor accuracy and injection resistance on real documents as listed in section 7.</li>
-<li>The latest push state is not confirmed; check GitHub Desktop if you need to verify what is on the remote.</li>
+<li>Build F1–F8 (<code>code/docs/FIXES_TO_BUILD.md</code> Part 1), then tag the freeze.</li>
+<li>Hand-test the 14-line sheet and the older untried flows in section 0 on the frozen build.</li>
+<li>Benchmarks, attack-suite model runs, documents and the presentation: owners in <code>code/docs/WORK_SPLIT.md</code>.</li>
+<li>Before submitting: the clean-up pass and a fresh repository (<code>code/docs/SUBMISSION_REMAINING.md</code> section 8).</li>
 </ul>
 
 <h3>Words used on this page</h3>
@@ -713,7 +642,7 @@ changed in the package, and anything you could not do.</pre>
 <!-- 2 -->
 <h2 id="unverified">2. Built but not tried by hand</h2>
 <p class="lead">The automated tests use fake models, synthetic documents and no wallet. The real MetaMask, Anvil and local Gemma hand tests are summarized in section 0; the items below are built but have not been tried by hand.</p>
-<div class="note nvbox"><b>Current verified state:</b> 832 automated tests pass and the page build was verified before this documentation refresh. The latest local code commit is <code>0dffcac</code>. Nothing was pushed by the CLI; the user pushes from GitHub Desktop. Hand-tested behavior is listed in section 0.</div>
+<div class="note nvbox"><b>Current verified state:</b> 876 automated tests pass (18 Nov). The last product commit is <code>5205c93</code>. Nothing was pushed by the CLI; the user pushes from GitHub Desktop. Hand-tested behavior is listed in section 0.</div>
 
 <details class="card nv" open>
 <summary>Token actions on a mainnet fork <span class="tag nv">Not verified by hand</span></summary>
@@ -759,8 +688,12 @@ changed in the package, and anything you could not do.</pre>
 <summary>FIX28: contact names blocked from search provider <span class="tag nv">Not verified by hand</span></summary>
 <div class="body"><p>Contact names never reach the search provider: a plan that puts a name placeholder in a search is rejected and re-planned, and a query containing an address-book or request name is refused before any search (<code>0dffcac</code>). Limit: an unrecognised name not in the address book still reaches it. Known cost (not measured): a contact named like a common word (<i>"Max"</i>, <i>"Mark"</i>) blocks searches containing that word. Section 0 asks to test a search request that names a contact.</p></div></details>
 
-<div class="note nvbox"><b>Not built:</b> the small text-removal model is waiting for a real benchmark; memory across requests and the designers' restyle are not implemented. Test-only protection switches (<code>protections_off</code>) are built for the attack suite; the shipped app cannot turn protections off.</div>
-<p class="src">Sources: work log through 17 Nov; <a href="code/docs/surfaced/FIX18.md">FIX18.md</a> through <a href="code/docs/surfaced/FIX23.md">FIX23.md</a>; FIX20–FIX28 specifications.</p>
+<details class="card nv" open>
+<summary>FIX29–FIX36: search-name question, dropdowns, Helios, under-limit signing, SushiSwap, Sepolia, escaped brackets <span class="tag nv">Not verified by hand</span></summary>
+<div class="body"><p>All built and covered by automated tests (see the table in section 1). Hand-test lines 6–13 of the sheet at the end of <code>code/docs/FIXES_TO_BUILD.md</code> Part 1 cover them: the contact-name question before a search, the model and RPC dropdowns, Sepolia entries greyed out on Anvil, a 0.01 ETH send going straight to MetaMask under the limit, the over-limit warning, the "Ask me before every signing action" setting, a SushiSwap swap, and a request containing <code>&lt;</code>.</p></div></details>
+
+<div class="note nvbox"><b>Not built:</b> F1–F8 in <code>FIXES_TO_BUILD.md</code>; the small text-removal model is waiting for remover bench v2 results; memory across requests is not implemented; the new UI is with the team lead. Test-only protection switches (<code>protections_off</code>) are built for the attack suite; the shipped app cannot turn protections off.</div>
+<p class="src">Sources: work log through 17 Nov; <a href="code/docs/surfaced/FIX18.md">FIX18.md</a> through <a href="code/docs/surfaced/FIX23.md">FIX23.md</a>; FIX20–FIX36 specifications and <code>code/docs/surfaced/</code>.</p>
 
 <!-- 3 -->
 <h2 id="decisions">3. Decisions made for you: veto any</h2>
@@ -1474,6 +1407,7 @@ changed in the package, and anything you could not do.</pre>
 
 <!-- 7 -->
 <h2 id="bench">7. Benchmarks worth running before deciding</h2>
+<div class="note chg"><b>Older plan (14–16 Nov).</b> Kept for history. The current benchmark state is in "Benchmark packages now" (section 0) and <code>code/docs/FIXES_TO_BUILD.md</code> Part 2 E3.</div>
 <p class="lead"><b>None of these blocks the code.</b> They decide settings and model choice. They all need the finished planner and extractor, which now exist. The second row is the highest priority.</p>
 <div class="tablewrap"><table>
 <thead><tr><th>What to compare</th><th>Why it matters</th><th>What it would decide</th><th>Rough effort</th></tr></thead>

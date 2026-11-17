@@ -1,9 +1,9 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>D4 — zk-API privacy analysis</title>
+  <title>[OUTDATED] D4 — zk-API privacy analysis</title>
   <style>
     :root{color-scheme:light dark;--bg:#fbfaf7;--fg:#20262d;--muted:#59636e;--panel:#f0eee8;--line:#d5d1c8;--link:#155e9a;--accent:#315c47}
     @media(prefers-color-scheme:dark){:root{--bg:#171a1d;--fg:#e8e8e5;--muted:#b1b5ba;--panel:#24292e;--line:#444b52;--link:#8bc5ff;--accent:#9ad0ae}}
@@ -19,6 +19,8 @@
 <header><a href="00_INDEX.html">Team task index</a> · <a href="00_CONTEXT.html#architecture">Shared context: current data flows</a></header>
 <main>
   <h1>D4 — Analyze the zk-API privacy hint</h1>
+<div data-outdated-banner style="background:#fff3cd;color:#4a3700;border:2px solid #c99a00;border-radius:6px;padding:.7rem 1rem;margin:.8rem 0;max-width:82ch"><b>OUTDATED (marked 18 Nov 2026).</b> This page was written on 16&ndash;17 Nov. Since then FIX29&ndash;FIX36 were built (876 tests), the organisers' Q&amp;A withdrew the 5-of-20 user-control cap, and owners changed. Where this page disagrees, <code>code/docs/FIXES_TO_BUILD.md</code> (what is left) and <code>code/docs/WORK_SPLIT.md</code> (who owns what) win. For this task the newer instructions are in <code>code/docs/WORK_SPLIT.md section 0 and 5 (the zk-API build is now wanted as well; this analysis comes first)</code>.</div>
+
   <p class="status">Owner area: Documentation · Status: Not started; the linked post has not been reviewed by the team · 16 Nov 2026</p>
   <nav class="toc" aria-label="Contents"><strong>On this page</strong><ol><li><a href="#why">Why it matters</a></li><li><a href="#first">What to know first</a></li><li><a href="#exists">What exists</a></li><li><a href="#do">Work plan</a></li><li><a href="#handback">Hand back</a></li><li><a href="#done">Done when</a></li><li><a href="#rules">Rules and traps</a></li><li><a href="#dependencies">Dependencies</a></li><li><a href="#agent">AI agent brief</a></li><li><a href="#questions">Questions for the lead</a></li></ol></nav>
 
