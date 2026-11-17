@@ -4,7 +4,7 @@ Written by the code session from READ_FIRST.html, `docs/submission/TODO_FOR_CODE
 `docs/PENDING_FIX37_38.md` and the git log. Product state: 876 tests pass, page builds, last product commit
 `5205c93`; nothing pushed since FIX25. Any session can pick up from here.
 
-## 1. Product code still to build, then FREEZE
+## 1. Product code still to build, then FREEZE (full detail: docs/FIXES_TO_BUILD.md)
 Must-have:
 - FIX37: refuse `.md` attachments; Ankr/dRPC keyed URLs; Nimbus beacon for Helios (spec ready).
 - Spending caps across requests (today they reset per request; organisers asked for pre-authorised limits
