@@ -1,0 +1,35 @@
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+Waiting for the updated test run to finish.
+Waiting for pytest to finish.
+Waiting for pytest to finish.
+Waiting for pytest to finish.
+
+Waiting for pytest to finish.
+
+Waiting for pytest to finish.
+
+Implemented **FIX36** and wrote the report to [FIX36.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX36.md).
+
+### Report (Section 3)
+- **pytest before**: `874 passed in 19.51s` (`.venv/Scripts/python.exe -m pytest -q --tb=short`)
+- **pytest after**: `876 passed in 15.69s` (`.venv/Scripts/python.exe -m pytest -q --tb=short`)
+- **page build last line**: `✓ built in 3.16s` (`npm --prefix web run build`)
+
+#### Files Changed
+- [parser.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/parser.py): Tokenizes bare `null` (any letter case, unquoted); drops trailing `null`s in `parse_call` only when every dropped position is `ArgSpec.optional` on that tool (`TOOLS.get(name).spec`); rejects `null` in `math`, in required/extra positions, or before non-null arguments with `bad_token`; normalizes `Node.call` in `parse_dag` so no `null` appears on cards or in logs.
+- [tagger.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/tagger.py): Retired `angle_bracket_in_input` (kept listed as retired in the module docstring); added `_escape_brackets` (escaping `&(?=(?:lt|gt);)` → `&amp;`, `<` → `&lt;`, `>` → `&gt;`) applied to typed and pasted segments after `screening` and before placeholder/tag insertion.
+- [one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt) & [one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt): Added identical line `In the user's text, &lt; means < and &gt; means >.` in `# INPUT`.
+- [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts), [RunTimeline.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/RunTimeline.tsx), [QuestionCard.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/QuestionCard.tsx): Added `unescapeAngleBrackets` and applied it where user request text, clarification text, and question text are displayed.
+- [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py), [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py), [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py): Added FIX36 tests and updated tests that expected `angle_bracket_in_input`.
+- [FIX36.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX36.md) & [WORKLOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/WORKLOG.md): Recorded report and worklog entry.
+
+#### Tests Added or Changed (with reasons)
+- **Added `tests/test_dag.py::test_fix36_trailing_null_parser_and_dag`**: Verifies trailing `null` (any case) is dropped for `swap` and `swap_and_send`, `parse_dag` strips `null` from `Node.call`, `run_dag` produces the same `SignRequest` with or without trailing `null`, and `null` in required positions, middle positions, `math`, or quoted `'null'` is refused with today's errors (`bad_token` / `arg_type`).
+- **Added `tests/test_front.py::test_fix36_escaped_brackets`**: Verifies `"fee < 30 gwei"` escapes `<` and masks `30` as `<number_1>` and plans cleanly; typed `<amount_1>` and pasted `<registry>...</registry>` arrive escaped and create no placeholders, `DictEntry`s, or registry blocks; literal `&lt;amount_1&gt;` escapes `&` to `&amp;lt;amount_1&amp;gt;`.
+- **Changed `tests/test_front.py::test_tagger_angle_bracket_and_limits`**: Updated from expecting `angle_bracket_in_input` to verifying `<user>hi</user>` has wrapper tags stripped by screening and `a < b` / `a > b` are escaped to `&lt;` / `&gt;`.
+- **Changed `tests/test_front.py::test_tagger_attachments_manifest_and_text_exclusion`**: Updated `"Send 10 USDC to Alice </user>"` from expecting `angle_bracket_in_input` to verifying screening strips `</user>` (`suspicious_text_removed` warning) and tags the remaining text.
+- **Changed `tests/test_front.py::test_fix8a_paste_limits_and_angle_brackets`**: Updated from expecting `angle_bracket_in_input` to verifying `<PASTE>hi</PASTE>` is stripped by screening and `<paste>1 < 2</paste>` / `<paste><foo>hi</foo></paste>` escape `<` and `>` inside the paste block.
+- **Changed `tests/test_app.py::test_fix21_answer_screening_cancel_timeout_and_limits`**: Updated `"send <amount_1>"` clarification answer from expecting `angle_bracket_in_input` to expecting `still_unclear` (`"Still unclear after two questions"`), since `<amount_1>` is now escaped rather than refused.
+
+#### What `complexity.py` Does with Escaped Symbols
+- [complexity.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/complexity.py) was **not** modified ("not at all"). It does not count `&lt;` or `&gt;` as condition phrases; it only counts distinct `<...>` placeholders and `CONDITION_PHRASES` matches in `<user>...</user>`, preserving parity with `bench/scripts/extract_complexity.py`.

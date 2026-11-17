@@ -1,3 +1,4 @@
+import { unescapeAngleBrackets } from "../state";
 import type { ClarificationTurn, RunPhase } from "../types";
 
 export interface RunTimelineProps {
@@ -135,12 +136,12 @@ export function RunTimeline({
       {clarifications.length > 0 ? (
         <div id="run-clarifications" className="clarifications-box">
           {requestText ? (
-            <p className="clarification-request-line">{requestText}</p>
+            <p className="clarification-request-line">{unescapeAngleBrackets(requestText)}</p>
           ) : null}
           <ul className="clarification-list">
             {clarifications.map((item, idx) => (
               <li key={`${idx}-${item.answer.slice(0, 16)}`} className="clarification-line">
-                {`You were asked: ${item.question} You answered: ${item.answer}`}
+                {`You were asked: ${unescapeAngleBrackets(item.question)} You answered: ${unescapeAngleBrackets(item.answer)}`}
               </li>
             ))}
           </ul>

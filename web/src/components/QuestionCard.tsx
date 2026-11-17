@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { cleanPastedText, renderTimeMarkers } from "../state";
+import { cleanPastedText, renderTimeMarkers, unescapeAngleBrackets } from "../state";
 import type { QuestionState } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
@@ -96,7 +96,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
     >
       <h2 id="question-heading">{heading}</h2>
       <p id="question-text" className="question-text">
-        {renderTimeMarkers(body, question.receivedAt)}
+        {renderTimeMarkers(unescapeAngleBrackets(body), question.receivedAt)}
       </p>
       {isTextInput ? (
         <div className="question-text-input-area">

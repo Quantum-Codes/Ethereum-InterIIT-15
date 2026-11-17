@@ -22,6 +22,7 @@ The request is a <user>...</user> block followed by zero or more attachment mani
                       (never pass document1.pdf as the source). The line lists how many distinct typed
                       values appear in that document (or "no values"); no attachment text or values appear.
 An attachment's contents are never shown; the only way to get a value from an attachment is doc_search.
+In the user's text, &lt; means < and &gt; means >.
 
 Paste example:
 <user>pay this <paste>Invoice: send <amount_1> <currency_1> to <crypto_address_1>. Also send <amount_2> <currency_2> to <crypto_address_2>.</paste></user>

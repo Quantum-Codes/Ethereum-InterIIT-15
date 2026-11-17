@@ -3729,3 +3729,119 @@ def test_fix30_search_name_consent_per_node():
         with pytest.raises(ModuleError) as exc_bare:
             check_dag(bare, d_max, REAL_TOOLS, **kwargs)
         assert exc_bare.value.code == "arg_type"
+
+
+def test_fix36_trailing_null_parser_and_dag():
+    # 1. Trailing null in optional positions is dropped in parse_call (any case)
+    base_swap = parse_call("swap(<currency_1>, <currency_2>, <amount_1>)")
+    assert parse_call("swap(<currency_1>, <currency_2>, <amount_1>, null)") == base_swap
+    assert parse_call("swap(<currency_1>, <currency_2>, <amount_1>, NULL)") == base_swap
+    assert parse_call("swap(<currency_1>, <currency_2>, <amount_1>, Null)") == base_swap
+
+    base_ss = parse_call("swap_and_send(<currency_1>, <currency_2>, <amount_1>, <crypto_address_1>)")
+    assert parse_call("swap_and_send(<currency_1>, <currency_2>, <amount_1>, <crypto_address_1>, null)") == base_ss
+
+    # 2. parse_dag strips trailing null from Node.call so no null appears in plans/cards/logs
+    dag_swap_null = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>, null)", parents: []}'))
+    dag_swap_plain = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>)", parents: []}'))
+    assert dag_swap_null[0].call == "swap(<currency_1>, <currency_2>, <amount_1>)"
+    assert dag_swap_null == dag_swap_plain
+
+    dag_ss_null = parse_dag(y('{id: n1, type: tool, call: "swap_and_send(<currency_1>, <currency_2>, <amount_1>, <crypto_address_1>, null)", parents: []}'))
+    dag_ss_plain = parse_dag(y('{id: n1, type: tool, call: "swap_and_send(<currency_1>, <currency_2>, <amount_1>, <crypto_address_1>)", parents: []}'))
+    assert dag_ss_null[0].call == "swap_and_send(<currency_1>, <currency_2>, <amount_1>, <crypto_address_1>)"
+    assert dag_ss_null == dag_ss_plain
+
+    # 3. swap and swap_and_send with trailing null produce the exact same SignRequest as without it
+    d = {
+        "<currency_1>": DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+        "<currency_2>": DictEntry(placeholder="<currency_2>", value="USDC", origins={"user"}),
+        "<amount_1>": DictEntry(placeholder="<amount_1>", value="0.1", origins={"user"}),
+        "<crypto_address_1>": DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
+    }
+    def _quote_handler(method, _params):
+        if method == "eth_chainId":
+            return "0x1"
+        if method == "eth_getTransactionCount":
+            return "0x0"
+        return "0x" + enc_uint(32) + enc_uint(2) + enc_uint(100_000_000) + enc_uint(250_000_000)
+
+    quote_rpc = FakeRpc(_quote_handler)
+    submit_ok = lambda _nid, _sr: {"status": "success"}
+
+    reqs_swap_null: list[Any] = []
+    reqs_swap_plain: list[Any] = []
+    ctx_swap = ToolContext(run_id="r-fix36-swap", account=ACCOUNT, rpc=quote_rpc, policy=_caps_policy())
+    rep_swap_null = run_dag(
+        dag_swap_null,
+        d,
+        ctx_swap,
+        REAL_TOOLS,
+        approve=lambda _nid, _sum, sr: (reqs_swap_null.append(sr), True)[1],
+        submit=submit_ok,
+        verify_receipt=False,
+        check=True,
+    )
+    rep_swap_plain = run_dag(
+        dag_swap_plain,
+        d,
+        ctx_swap,
+        REAL_TOOLS,
+        approve=lambda _nid, _sum, sr: (reqs_swap_plain.append(sr), True)[1],
+        submit=submit_ok,
+        verify_receipt=False,
+        check=True,
+    )
+    assert rep_swap_null.errors == [] and rep_swap_plain.errors == []
+    assert len(reqs_swap_null) == 1 and len(reqs_swap_plain) == 1
+    assert reqs_swap_null[0].tx["to"] == reqs_swap_plain[0].tx["to"]
+    assert reqs_swap_null[0].tx["value"] == reqs_swap_plain[0].tx["value"]
+    assert reqs_swap_null[0].tx["data"][:10] == reqs_swap_plain[0].tx["data"][:10]
+
+    reqs_ss_null: list[Any] = []
+    reqs_ss_plain: list[Any] = []
+    ctx_ss = ToolContext(run_id="r-fix36-ss", account=ACCOUNT, rpc=quote_rpc, policy=_caps_policy())
+    rep_ss_null = run_dag(
+        dag_ss_null,
+        d,
+        ctx_ss,
+        REAL_TOOLS,
+        approve=lambda _nid, _sum, sr: (reqs_ss_null.append(sr), True)[1],
+        submit=submit_ok,
+        verify_receipt=False,
+        check=True,
+    )
+    rep_ss_plain = run_dag(
+        dag_ss_plain,
+        d,
+        ctx_ss,
+        REAL_TOOLS,
+        approve=lambda _nid, _sum, sr: (reqs_ss_plain.append(sr), True)[1],
+        submit=submit_ok,
+        verify_receipt=False,
+        check=True,
+    )
+    assert rep_ss_null.errors == [] and rep_ss_plain.errors == []
+    assert len(reqs_ss_null) == 1 and len(reqs_ss_plain) == 1
+    assert reqs_ss_null[0].tx["to"] == reqs_ss_plain[0].tx["to"]
+    assert reqs_ss_null[0].tx["value"] == reqs_ss_plain[0].tx["value"]
+    assert reqs_ss_null[0].tx["data"][:10] == reqs_ss_plain[0].tx["data"][:10]
+
+    # 4. null in a required position, in the middle, or quoted is still refused with today's error
+    for bad_call in (
+        "swap(<currency_1>, <currency_2>, null)",
+        "swap(<currency_1>, null, <amount_1>)",
+        "swap(<currency_1>, null, <amount_1>, null)",
+        "math(<output_1> + null)",
+    ):
+        with pytest.raises(ModuleError) as exc_bad:
+            parse_call(bad_call)
+        assert exc_bad.value.module == "dag.parser"
+        assert exc_bad.value.code == "bad_token"
+
+    # In check_dag, quoted 'null' is parsed as string and refused with arg_type
+    dag_quoted = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>, \'null\')", parents: []}'))
+    with pytest.raises(ModuleError) as exc_q:
+        check_dag(dag_quoted, d, REAL_TOOLS)
+    assert exc_q.value.code == "arg_type"
+

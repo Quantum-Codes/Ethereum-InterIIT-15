@@ -856,3 +856,10 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - Added clear chain-refusal codes (`token_not_on_chain`, `spender_not_on_chain`, `exchange_not_on_chain`) naming the chain, updated `web/src/state.ts` (`isExchangeOptionAvailable`) so Anvil (`31337`) accepts Mainnet (`1`) exchanges while Sepolia (`11155111`) greys them out, and added `uniswap-v2-sepolia` (`"verified": false`) to `examples/app_settings*.json`.
 - Converted failed/reverted/empty/zero quotes in `get_exchange_Rate` and `swap` into `no_liquidity` (`"No pool with enough liquidity for <A> to <B> on <chain>"`).
 - Updated `README.md` with the per-chain table (every Sepolia entry marked unverified), added 6 tests in `tests/test_fix35.py`, and wrote `docs/surfaced/FIX35.md` (`874 passed in 19.88s`, `npm --prefix web run build` passed).
+
+### 17 Nov 2026: FIX36, trailing `null` args and escaped `<` / `>` brackets
+- `src/access_layer/dag/parser.py`: `parse_call` drops one or more trailing unquoted `null` (any case) when every dropped position is `ArgSpec.optional` on that tool; `parse_dag` normalizes `Node.call` so no `null` appears on cards or in logs; `null` in required/middle/math/quoted positions still fails with today's error (`bad_token` / `arg_type`).
+- `src/access_layer/front/tagger.py`: Retired `angle_bracket_in_input`; escaped `&(?=(?:lt|gt);)` -> `&amp;`, `<` -> `&lt;`, and `>` -> `&gt;` in typed and pasted segments after `screening` and before placeholder/tag insertion.
+- `prompts/one_model.txt` & `prompts/parts/one_head.txt`: Added `In the user's text, &lt; means < and &gt; means >.` in `# INPUT`.
+- `web/src/state.ts`, `RunTimeline.tsx`, `QuestionCard.tsx`: Unescaped `&lt;` / `&gt;` / `&amp;lt;` / `&amp;gt;` where user request/clarification/question text is displayed.
+- `complexity.py` left unchanged (does not count `&lt;` / `&gt;` as condition phrases, matching `bench/scripts/extract_complexity.py`). Report in `docs/surfaced/FIX36.md` (`876 passed in 15.69s`, `npm --prefix web run build` `✓ built in 3.16s`).

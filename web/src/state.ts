@@ -2025,3 +2025,10 @@ export function formatEgressSummaryLine(
 
   return `Sent to: ${parts.join(", ")}`;
 }
+
+export function unescapeAngleBrackets(text: string): string {
+  return text
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;(lt|gt);/g, "&$1;");
+}

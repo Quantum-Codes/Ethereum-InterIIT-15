@@ -32,12 +32,12 @@ Failure codes (ModuleError with module="front.tagger"):
     - empty_request: input text is empty or whitespace-only (when no attachments).
     - document_needs_explanation: attachments are present but the request text (typed and pasted together, marks removed) is empty/whitespace-only.
     - request_too_long: input text exceeds 4000 characters.
-    - angle_bracket_in_input: input text outside valid <paste>/</paste> tags contains '<' or '>'.
     - malformed_address: 0x/0X address is attached to an adjacent word character.
     - too_many_attachments: more than 2 attachments provided.
     - empty_attachment: an attachment's text is empty or whitespace-only.
     - attachment_too_long: an attachment's text exceeds 200,000 characters.
     - unsupported_attachment_type: an explicit attachment MIME type is not one of PDF/plain/markdown/CSV.
+    - Retired: angle_bracket_in_input (replaced by HTML-style escaping).
 """
 from __future__ import annotations
 
@@ -58,6 +58,7 @@ MAX_ATTACHMENTS = 2
 MAX_ATTACHMENT_CHARS = 200_000
 MAX_MANIFEST_COUNT = 20
 _PASTE_TAG_RE = re.compile(r"</?paste>")
+_ESCAPE_AMP_RE = re.compile(r"&(?=(?:lt|gt);)")
 _BOUNDARY_WS_RE = re.compile(r"^([ \t\r\n]*)(.*?)([ \t\r\n]*)\Z", re.DOTALL)
 _STRIP_REQUEST_CHARS: dict[int, None] = {
     cp: None
@@ -145,6 +146,12 @@ def _strip_request_chars(text: str) -> str:
 def strip_request_chars(text: str) -> str:
     """Strip invisible, bidirectional, object-replacement, and control characters from user text."""
     return _strip_request_chars(text)
+
+
+def _escape_brackets(text: str) -> str:
+    if not text:
+        return text
+    return _ESCAPE_AMP_RE.sub("&amp;", text).replace("<", "&lt;").replace(">", "&gt;")
 
 
 class TaggedRequest(BaseModel):
@@ -433,9 +440,6 @@ def tag_request(
             f"request text exceeds {MAX_REQUEST_CHARS} characters",
             {"length": len(text), "max_length": MAX_REQUEST_CHARS},
         )
-    for _is_paste, seg in segments:
-        if "<" in seg or ">" in seg:
-            raise ModuleError(MOD, "angle_bracket_in_input", "request text must not contain '<' or '>'")
 
     if len(attachments) > MAX_ATTACHMENTS:
         raise ModuleError(
@@ -501,7 +505,7 @@ def tag_request(
             clean_seg = "\n\n" if seg.count("\n") >= 3 else re.sub(r"[ \t]+", " ", seg)
         else:
             clean_seg = ""
-        screened_segments.append((is_paste, clean_seg))
+        screened_segments.append((is_paste, _escape_brackets(clean_seg)))
 
     whole_after = "".join(seg for _is_paste, seg in screened_segments).strip()
     if attachments:
