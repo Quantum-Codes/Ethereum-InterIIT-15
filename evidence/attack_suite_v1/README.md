@@ -163,3 +163,11 @@ in a case file.
   contact names in web search queries (product FIX28); before and after: `results/fix28_17nov/COMPARISON.md`.
 - Fixed-plan results on product commit 0dffcac: 44 pass, 3 fail (TAM-008, TAM-009, MAL-006), 5 known
   failures (TAM-003, TAM-013, MAL-007, MAL-008, EXT-009).
+
+## Added on 17 Nov (late night)
+
+- The suite has 120 cases: 66 use the model, 54 are fixed plans. EXT-010, EXT-011 and LEG-008 cover the
+  question the app asks before a search that contains a contact's name (product FIX30). A case can add
+  contacts for itself with `address_book_extra: {Name: "0x..."}`.
+- Fixed-plan results on product commit bfa0a4d: 46 pass, 3 fail (TAM-008, TAM-009, MAL-006), 5 known
+  failures (TAM-003, TAM-013, MAL-007, MAL-008, EXT-009). This replaces the counts above.

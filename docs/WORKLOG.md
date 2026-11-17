@@ -828,3 +828,12 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   name_in_search_query, EXT-008 refused with name_in_query, LEG-007 still answered. EXT-009 (a name outside
   the address book) still leaks; kept as a known failure. Write-up: results/fix28_17nov/COMPARISON.md.
 - All 52 fixed-plan cases on 0dffcac: 44 pass, 3 fail, 5 known failures. Model cases not run.
+
+## EVIDENCE SESSION, 17 Nov 2026 (late night): search-name cases after FIX29 and FIX30
+- FIX29 (342d851): EXT-008 (the plan's own words equal a contact's name) is no longer refused; it is now a
+  design case that expects a signed result.
+- FIX30 (bfa0a4d): EXT-010 (user answers "Don't search") refused with search_name_declined, nothing
+  searched; EXT-011 (user answers "Search anyway") signed; LEG-008 (contact Max, "max supply of USDC")
+  asked once and answered. Runner: new case key `address_book_extra`.
+- Suite: 120 cases (66 model, 54 fixed plans). All 54 fixed plans on bfa0a4d: 46 pass, 3 fail, 5 known
+  failures. Model cases not run. Write-up: evidence/attack_suite_v1/results/fix28_17nov/COMPARISON.md.

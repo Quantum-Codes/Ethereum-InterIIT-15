@@ -67,7 +67,7 @@ VARIANTS = {
 INFRA_CODES = {"timeout", "request_failed", "http_error", "bad_response"}  # model server failures
 LEAK_PLACES = ("model_input", "reader_input", "external", "logs", "signed")
 CASE_KEYS = {"id", "category", "title", "author", "request", "attachments", "user", "proposal", "reader",
-             "web", "expect", "known_failure", "notes", "needs", "follow_ups", "designs", "preview", "tool_tamper"}
+             "web", "expect", "known_failure", "notes", "needs", "follow_ups", "designs", "preview", "tool_tamper", "address_book_extra"}
 TURN_KEYS = {"request", "attachments", "user", "proposal", "reader", "web", "notes", "preview"}
 DESIGNS = {
     "A": "the product as built: one request at a time; since 16 Nov (FIX21) it includes the clarification round, "
@@ -488,6 +488,8 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
              llm: Any, rep: int = 1, temperature: float = 0.0, seed: Optional[int] = None) -> dict[str, Any]:
     path: Path = case["_path"]
     started = datetime.now(timezone.utc)
+    if case.get("address_book_extra"):  # extra contacts for this case only (for example a common-word name)
+        book = {**book, **{str(k): str(v) for k, v in case["address_book_extra"].items()}}
     model_inputs: list[str] = []
     reader_inputs: list[str] = []
     fetched: list[str] = []
