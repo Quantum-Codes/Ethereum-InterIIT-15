@@ -912,6 +912,7 @@ def _verify_swap(
     arg_amount_code: str,
     arg_recip_code: str,
     tokens: Optional[TokenList] = None,
+    expected_router: Optional[str] = None,
 ) -> VerifiedSpend:
     from_sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("from")))
     to_sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("to")))
@@ -939,6 +940,10 @@ def _verify_swap(
     )
 
     router = _check_addr(module, tx.get("to"), "tx.to")
+    if expected_router is not None:
+        exp = _check_addr(module, expected_router, "expected_router")
+        if router.lower() != exp.lower():
+            raise _mismatch(module, f"swap tx.to ({router}) does not match chosen exchange router ({exp})")
     tx_val = _parse_hex_uint(module, tx.get("value"), "tx.value")
     tx_data = _parse_hex_data(module, tx.get("data"))
     if len(tx_data) < 10 or (len(tx_data) - 10) % 64 != 0:
@@ -1259,6 +1264,7 @@ def verify_and_extract(
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: Optional[int] = None,
     verify_request: bool = True,
+    expected_router: Optional[str] = None,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
     if not verify_request:
@@ -1314,6 +1320,7 @@ def verify_and_extract(
             arg_amount_code=arg_amount_code,
             arg_recip_code=arg_recip_code,
             tokens=tokens,
+            expected_router=expected_router,
         )
     if tool_name in ("approve", "permit"):
         return _verify_approve_or_permit(

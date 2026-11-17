@@ -167,6 +167,7 @@ def summarize(
     max_permit_deadline_seconds: Optional[int] = None,
     branch_causes: Optional[Sequence[dict[str, Any]]] = None,
     policy_verify: bool = True,
+    expected_router: Optional[str] = None,
 ) -> dict[str, Any]:
     """Build a deterministic approval summary dict from fixed templates."""
     if tool_name not in _REQUIRED_ARGS:
@@ -201,6 +202,7 @@ def summarize(
         tokens=tokens,
         max_permit_deadline_seconds=max_permit_deadline_seconds,
         verify_request=policy_verify,
+        expected_router=expected_router,
     )
 
     display = sign_request.display if (sign_request is not None and sign_request.display) else {}
@@ -285,6 +287,9 @@ def summarize(
             _append_arg_line(lines, line_math, f"Slippage: {slip_val}{_provenance_tag('slippage', args, sources)}", "slippage", args)
         elif slippage_bps is not None:
             lines.append(f"Slippage: {slippage_bps} bps")
+        ex_label = str(display.get("exchange_label") or "").strip()
+        if ex_label:
+            lines.append(f"Exchange: {ex_label}")
         lines.append(f"Router: {router}")
         _append_arg_line(lines, line_math, recip_line, recip_arg, args)
         lines.append(f"Chain ID: {chain_id}")

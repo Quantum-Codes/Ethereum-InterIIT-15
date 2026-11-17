@@ -5,6 +5,7 @@ import type {
   DoneRow,
   EgressRecord,
   EgressSummary,
+  ExchangeOption,
   NodeProgress,
   PasteRange,
   PendingRequestState,
@@ -65,6 +66,9 @@ export function createInitialState(): AppState {
       modelOptions: [],
       modelDefault: null,
       cloudModelDefault: null,
+      exchangeOptions: [],
+      exchangeDefault: null,
+      askBeforeEverySigning: false,
     },
     wallet: {
       connectors: [],
@@ -81,10 +85,12 @@ export function createInitialState(): AppState {
       docs: [],
       reader: "local",
       preview: false,
+      askBeforeEvery: false,
       rpc: null,
       rpcVerify: true,
       model: null,
       cloudModel: null,
+      exchange: null,
       error: null,
     },
     run: emptyRunState(),
@@ -145,6 +151,16 @@ export function isRpcOptionAvailable(
   return opt.chain_id === walletChainId;
 }
 
+export function isExchangeOptionAvailable(
+  opt: ExchangeOption,
+  walletChainId: number | null
+): boolean {
+  if (walletChainId === null || opt.chain_id == null) {
+    return true;
+  }
+  return opt.chain_id === walletChainId;
+}
+
 function pickAvailableRpcId(
   rpcOptions: ProviderOption[],
   preferredId: string | null,
@@ -153,6 +169,24 @@ function pickAvailableRpcId(
 ): string | null {
   const available = rpcOptions.filter((o) => isRpcOptionAvailable(o, walletChainId));
   const pool = available.length > 0 ? available : rpcOptions;
+  const poolIds = new Set(pool.map((o) => o.id));
+  if (preferredId && poolIds.has(preferredId)) {
+    return preferredId;
+  }
+  if (fallbackDefault && poolIds.has(fallbackDefault)) {
+    return fallbackDefault;
+  }
+  return pool[0]?.id ?? null;
+}
+
+function pickAvailableExchangeId(
+  exchangeOptions: ExchangeOption[],
+  preferredId: string | null,
+  fallbackDefault: string | null,
+  walletChainId: number | null
+): string | null {
+  const available = exchangeOptions.filter((o) => isExchangeOptionAvailable(o, walletChainId));
+  const pool = available.length > 0 ? available : exchangeOptions;
   const poolIds = new Set(pool.map((o) => o.id));
   if (preferredId && poolIds.has(preferredId)) {
     return preferredId;
@@ -216,6 +250,19 @@ export function reducer(state: AppState, action: AppAction): AppState {
           : { ...state.composer, reader: "local" },
       };
 
+    case "SET_ASK_BEFORE_EVERY_SIGNING":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          askBeforeEverySigning: action.value,
+        },
+        composer: {
+          ...state.composer,
+          askBeforeEvery: action.value,
+        },
+      };
+
     case "SET_PROVIDER_OPTIONS": {
       const rpcOptions = action.rpcOptions ?? state.connection.rpcOptions;
       const rpcDefault =
@@ -227,6 +274,11 @@ export function reducer(state: AppState, action: AppAction): AppState {
         action.cloudModelDefault !== undefined
           ? action.cloudModelDefault
           : state.connection.cloudModelDefault;
+      const exchangeOptions = action.exchangeOptions ?? state.connection.exchangeOptions;
+      const exchangeDefault =
+        action.exchangeDefault !== undefined
+          ? action.exchangeDefault
+          : state.connection.exchangeDefault;
 
       const localIds = new Set(modelOptions.filter((o) => o.kind === "local").map((o) => o.id));
       const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud").map((o) => o.id));
@@ -245,6 +297,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
         state.composer.cloudModel && cloudIds.has(state.composer.cloudModel)
           ? state.composer.cloudModel
           : cloudModelDefault ?? modelOptions.find((o) => o.kind === "cloud")?.id ?? null;
+      const nextExchange = pickAvailableExchangeId(
+        exchangeOptions,
+        state.composer.exchange,
+        exchangeDefault,
+        state.wallet.chainId
+      );
 
       return {
         ...state,
@@ -255,12 +313,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
           modelOptions,
           modelDefault,
           cloudModelDefault,
+          exchangeOptions,
+          exchangeDefault,
         },
         composer: {
           ...state.composer,
           rpc: nextRpc,
           model: nextModel,
           cloudModel: nextCloudModel,
+          exchange: nextExchange,
         },
       };
     }
@@ -281,6 +342,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
         state.connection.rpcDefault,
         action.chainId
       );
+      const nextExchange = pickAvailableExchangeId(
+        state.connection.exchangeOptions,
+        state.composer.exchange,
+        state.connection.exchangeDefault,
+        action.chainId
+      );
       return {
         ...state,
         wallet: {
@@ -297,8 +364,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
           connectError: null,
         },
         composer:
-          nextRpc !== state.composer.rpc
-            ? { ...state.composer, rpc: nextRpc }
+          nextRpc !== state.composer.rpc || nextExchange !== state.composer.exchange
+            ? { ...state.composer, rpc: nextRpc, exchange: nextExchange }
             : state.composer,
       };
     }
@@ -385,6 +452,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
+    case "SET_COMPOSER_ASK_BEFORE_EVERY":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          askBeforeEvery: action.askBeforeEvery,
+        },
+      };
+
     case "SET_COMPOSER_RPC":
       return {
         ...state,
@@ -418,6 +494,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
         composer: {
           ...state.composer,
           cloudModel: action.cloudModel,
+        },
+      };
+
+    case "SET_COMPOSER_EXCHANGE":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          exchange: action.exchange,
         },
       };
 
@@ -652,6 +737,28 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
+    case "REQUEST_MINED":
+      return {
+        ...state,
+        pending: {
+          ...state.pending,
+          request: state.pending.request
+            ? { ...state.pending.request, phase: "mined" }
+            : null,
+        },
+      };
+
+    case "REQUEST_REJECTED":
+      return {
+        ...state,
+        pending: {
+          ...state.pending,
+          request: state.pending.request
+            ? { ...state.pending.request, phase: "rejected" }
+            : null,
+        },
+      };
+
     case "REQUEST_CLEARED":
       return {
         ...state,
@@ -713,6 +820,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           docs: [],
           reader: "local",
           preview: false,
+          askBeforeEvery: state.connection.askBeforeEverySigning,
           rpc: pickAvailableRpcId(
             state.connection.rpcOptions,
             state.composer.rpc,
@@ -722,6 +830,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
           rpcVerify: true,
           model: state.connection.modelDefault ?? state.composer.model,
           cloudModel: state.connection.cloudModelDefault ?? state.composer.cloudModel,
+          exchange: pickAvailableExchangeId(
+            state.connection.exchangeOptions,
+            state.composer.exchange,
+            state.connection.exchangeDefault,
+            state.wallet.chainId
+          ),
           error: null,
         },
         run: emptyRunState(),
@@ -1554,6 +1668,7 @@ export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[
       tool: String(r.tool ?? ""),
       status: String(r.status ?? ""),
       autoApproved: r.auto_approved === true,
+      approval: typeof r.approval === "string" && r.approval ? r.approval : undefined,
       output: !hasError && r.output !== undefined ? formatDetailValue(r.output) : undefined,
       source:
         !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
@@ -1815,6 +1930,23 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
   }
   if (typeof raw.cloud_model_label === "string" && raw.cloud_model_label.trim()) {
     out.cloud_model_label = raw.cloud_model_label.trim();
+  }
+  if (typeof raw.exchange_label === "string" && raw.exchange_label.trim()) {
+    out.exchange_label = raw.exchange_label.trim();
+  }
+  if (Array.isArray(raw.signing_steps)) {
+    const steps = raw.signing_steps
+      .filter(
+        (s): s is Record<string, unknown> =>
+          isPlainRecord(s) &&
+          typeof s.id === "string" &&
+          typeof s.tool === "string" &&
+          typeof s.approval === "string"
+      )
+      .map((s) => ({ id: s.id as string, tool: s.tool as string, approval: s.approval as string }));
+    if (steps.length > 0) {
+      out.signing_steps = steps;
+    }
   }
   return out;
 }

@@ -60,7 +60,7 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                 because that is how they were sent.
               </p>
 
-              {egress?.rpc_label || egress?.model_label || egress?.cloud_model_label ? (
+              {egress?.rpc_label || egress?.model_label || egress?.cloud_model_label || egress?.exchange_label ? (
                 <dl className="kv-grid egress-record-meta">
                   {egress.rpc_label ? (
                     <div className="kv-row">
@@ -87,6 +87,12 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                       <dd>{egress.cloud_model_label}</dd>
                     </div>
                   ) : null}
+                  {egress.exchange_label ? (
+                    <div className="kv-row">
+                      <dt>Exchange</dt>
+                      <dd>{egress.exchange_label}</dd>
+                    </div>
+                  ) : null}
                 </dl>
               ) : null}
 
@@ -94,6 +100,22 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                 <p className="what-left-reader-note">
                   This includes the text of your document or the web page.
                 </p>
+              ) : null}
+
+              {egress?.signing_steps && egress.signing_steps.length > 0 ? (
+                <div className="egress-signing-steps">
+                  <h4>Signing actions</h4>
+                  <dl className="kv-grid egress-record-meta">
+                    {egress.signing_steps.map((step) => (
+                      <div className="kv-row" key={step.id}>
+                        <dt>
+                          <code>{step.id}</code> ({step.tool})
+                        </dt>
+                        <dd>{step.approval}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
               ) : null}
 
               {records.length === 0 ? (

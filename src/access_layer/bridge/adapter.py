@@ -231,6 +231,9 @@ class BridgeSession:
     def set_cloud_reader_available(self, available: bool) -> None:
         self.server.set_cloud_reader_available(available)
 
+    def set_ask_before_every_signing(self, value: bool) -> None:
+        self.server.set_ask_before_every_signing(value)
+
     def set_provider_options(
         self,
         *,
@@ -239,6 +242,8 @@ class BridgeSession:
         model_options: Optional[Sequence[dict[str, Any]]] = None,
         model_default: Optional[str] = None,
         cloud_model_default: Optional[str] = None,
+        exchange_options: Optional[Sequence[dict[str, Any]]] = None,
+        exchange_default: Optional[str] = None,
     ) -> None:
         self.server.set_provider_options(
             rpc_options=rpc_options,
@@ -246,6 +251,8 @@ class BridgeSession:
             model_options=model_options,
             model_default=model_default,
             cloud_model_default=cloud_model_default,
+            exchange_options=exchange_options,
+            exchange_default=exchange_default,
         )
 
     def start(self) -> None:

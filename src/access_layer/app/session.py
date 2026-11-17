@@ -73,6 +73,7 @@ from ..runner import (
     validate_local_rpc_url,
 )
 from ..tools import PERMIT_DEADLINE_SECONDS
+from ..tools.base import UNISWAP_V2_ROUTER
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 from .egress import EgressRecorder
@@ -93,16 +94,20 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "cloud_llm",
         "model_options",
         "model_default",
+        "exchange_options",
+        "exchange_default",
         "cloud_threshold",
         "cloud_planner_ask",
         "allow_remote_extractor",
         "injection_classifier",
         "helios",
+        "ask_before_every_signing",
     }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
 _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "_note"})
+_EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "_note"})
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "_note"})
 _MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
@@ -338,6 +343,16 @@ class RpcOption:
 
 
 @dataclass(frozen=True)
+class ExchangeOption:
+    """Validated exchange router option."""
+
+    id: str
+    label: str
+    router: str
+    chain_id: Optional[int] = None
+
+
+@dataclass(frozen=True)
 class ModelOption:
     """Validated model option (excluding the secret key from repr)."""
 
@@ -407,7 +422,10 @@ class AppSettings:
     model_options: tuple[ModelOption, ...] = ()
     model_default: str = "local"
     cloud_model_default: Optional[str] = None
+    exchange_options: tuple[ExchangeOption, ...] = ()
+    exchange_default: str = "uniswap_v2"
     helios: Optional[HeliosSettings] = None
+    ask_before_every_signing: bool = False
     all_secrets: tuple[str, ...] = field(default=(), repr=False)
 
     def __repr__(self) -> str:
@@ -595,6 +613,67 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
     return tuple(options), default_id
 
 
+def _parse_exchange_options(
+    raw_list: Any,
+    raw_default: Any,
+    has_default: bool,
+) -> tuple[tuple[ExchangeOption, ...], str]:
+    if not isinstance(raw_list, list) or len(raw_list) == 0:
+        raise _err("bad_settings", "exchange_options must be a non-empty list")
+    options: list[ExchangeOption] = []
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(raw_list):
+        if not isinstance(item, dict):
+            raise _err("bad_settings", f"exchange_options[{idx}] must be a JSON object")
+        extra = set(item) - _EXCHANGE_OPTION_KEYS
+        if extra:
+            raise _err(
+                "bad_settings",
+                f"unknown exchange_options[{idx}] fields: {sorted(extra)}",
+                unknown_fields=sorted(extra),
+            )
+        oid = item.get("id")
+        label = item.get("label")
+        router = item.get("router")
+        chain_id = item.get("chain_id")
+        if not isinstance(oid, str) or not oid.strip():
+            raise _err("bad_settings", f"exchange_options[{idx}].id must be a non-empty string")
+        if not isinstance(label, str) or not label.strip():
+            raise _err("bad_settings", f"exchange_options[{idx}].label must be a non-empty string")
+        oid_clean = oid.strip()
+        if oid_clean in seen_ids:
+            raise _err("bad_settings", f"duplicate exchange_options id {oid_clean!r}", id=oid_clean)
+        seen_ids.add(oid_clean)
+        try:
+            checked_router = check_address(router, f"exchange_options[{idx}].router")
+        except ModuleError as exc:
+            raise _err("bad_settings", exc.message) from exc
+        if isinstance(chain_id, bool) or not isinstance(chain_id, int) or chain_id <= 0:
+            raise _err("bad_settings", f"exchange_options[{idx}].chain_id must be a positive integer")
+        options.append(
+            ExchangeOption(
+                id=oid_clean,
+                label=label.strip(),
+                router=checked_router,
+                chain_id=chain_id,
+            )
+        )
+
+    if has_default:
+        if not isinstance(raw_default, str) or not raw_default.strip():
+            raise _err("bad_settings", "exchange_default must be a non-empty string")
+        default_id = raw_default.strip()
+        if default_id not in seen_ids:
+            raise _err(
+                "bad_settings",
+                f"exchange_default {default_id!r} does not match any id in exchange_options",
+                exchange_default=default_id,
+            )
+    else:
+        default_id = options[0].id
+    return tuple(options), default_id
+
+
 def _parse_helios_settings(raw: Any) -> HeliosSettings:
     if not isinstance(raw, dict):
         raise _err("bad_settings", "helios settings must be a JSON object")
@@ -769,6 +848,25 @@ def load_settings(path: str | Path) -> AppSettings:
     else:
         raise _err("bad_settings", "missing required settings fields: ['rpc']")
 
+    if "exchange_options" in data:
+        exchange_options, exchange_default = _parse_exchange_options(
+            data["exchange_options"],
+            data.get("exchange_default"),
+            "exchange_default" in data,
+        )
+    else:
+        if "exchange_default" in data:
+            raise _err("bad_settings", "exchange_default requires exchange_options")
+        exchange_options = (
+            ExchangeOption(
+                id="uniswap_v2",
+                label="Uniswap V2",
+                router=UNISWAP_V2_ROUTER,
+                chain_id=None,
+            ),
+        )
+        exchange_default = "uniswap_v2"
+
     ab_raw = data["address_book"]
     pol_raw = data["policy"]
     if not isinstance(ab_raw, str) or not ab_raw.strip():
@@ -882,6 +980,13 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", "allow_remote_extractor must be a boolean")
         allow_remote_extractor = raw_allow
 
+    ask_before_every_signing = False
+    if "ask_before_every_signing" in data:
+        raw_ask_every = data["ask_before_every_signing"]
+        if not isinstance(raw_ask_every, bool):
+            raise _err("bad_settings", "ask_before_every_signing must be a boolean")
+        ask_before_every_signing = raw_ask_every
+
     injection_classifier: Optional[str] = None
     if "injection_classifier" in data and data["injection_classifier"] is not None:
         raw_cls = data["injection_classifier"]
@@ -906,7 +1011,10 @@ def load_settings(path: str | Path) -> AppSettings:
         model_options=model_options,
         model_default=model_default,
         cloud_model_default=cloud_model_default,
+        exchange_options=exchange_options,
+        exchange_default=exchange_default,
         helios=helios_settings,
+        ask_before_every_signing=ask_before_every_signing,
         all_secrets=all_secrets,
     )
 
@@ -1181,9 +1289,12 @@ class AppSession:
         model_default: Optional[str] = None,
         cloud_model_default: Optional[str] = None,
         llm_clients: Optional[dict[str, Any]] = None,
+        exchange_options: Optional[Sequence[ExchangeOption]] = None,
+        exchange_default: Optional[str] = None,
         helios: Optional[HeliosSettings] = None,
         helios_manager: Optional[HeliosManager] = None,
         helios_rpc_client: Optional[RpcClient] = None,
+        ask_before_every_signing: bool = False,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -1211,6 +1322,7 @@ class AppSession:
         self.cloud_threshold = cloud_threshold
         self.cloud_planner_ask = bool(cloud_planner_ask)
         self.allow_remote_extractor = bool(allow_remote_extractor)
+        self.ask_before_every_signing = bool(ask_before_every_signing)
         self._llm_is_local = bool(llm_is_local)
         self._llm_url = llm_url or getattr(llm, "base_url", None)
         self._cloud_llm_url = cloud_llm_url or getattr(cloud_llm, "base_url", None)
@@ -1297,8 +1409,25 @@ class AppSession:
         if llm_clients:
             self._llm_clients.update(llm_clients)
 
+        if exchange_options is not None and len(exchange_options) > 0:
+            self._exchange_options: tuple[ExchangeOption, ...] = tuple(exchange_options)
+            self._exchange_default: str = exchange_default or self._exchange_options[0].id
+        else:
+            self._exchange_options = (
+                ExchangeOption(
+                    id="uniswap_v2",
+                    label="Uniswap V2",
+                    router=UNISWAP_V2_ROUTER,
+                    chain_id=None,
+                ),
+            )
+            self._exchange_default = "uniswap_v2"
+        self._exchange_by_id: dict[str, ExchangeOption] = {opt.id: opt for opt in self._exchange_options}
+
         if hasattr(self.bridge, "set_cloud_reader_available"):
             self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
+        if hasattr(self.bridge, "set_ask_before_every_signing"):
+            self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
         if hasattr(self.bridge, "set_provider_options"):
             self.bridge.set_provider_options(
                 rpc_options=[
@@ -1309,6 +1438,11 @@ class AppSession:
                 model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in self._model_options],
                 model_default=self._model_default,
                 cloud_model_default=self._cloud_model_default,
+                exchange_options=[
+                    {"id": o.id, "label": o.label, "chain_id": o.chain_id}
+                    for o in self._exchange_options
+                ],
+                exchange_default=self._exchange_default,
             )
 
     def _get_rpc_client(self, opt: RpcOption) -> RpcClient:
@@ -1437,6 +1571,13 @@ class AppSession:
                 "status": status,
                 "auto_approved": sid in report.auto_approved,
             }
+            if sid in report.summaries and not report.preview:
+                is_auto = sid in report.auto_approved
+                row["approval"] = (
+                    "sent without a click (under limit)" if is_auto else "approved by you"
+                )
+                if recorder is not None:
+                    recorder.record_signing_step(step_id=sid, tool=tname, auto_approved=is_auto)
             if err is not None:
                 row["error"] = _scrub(f"{err['module']}.{err['code']}: {err['message']}", self._secret_values)
             elif sid in report.outputs:
@@ -1451,6 +1592,8 @@ class AppSession:
                 out["preview_totals"] = list(report.preview_totals)
         if recorder is not None:
             out["egress"] = recorder.to_dict()
+            if recorder.exchange_label:
+                out["exchange_label"] = recorder.exchange_label
             if recorder.rpc_verified is not None:
                 out["rpc_verified"] = recorder.rpc_verified
         prot_warnings = self._protection_off_warnings()
@@ -1650,6 +1793,20 @@ class AppSession:
         recorder.model_label = selected_local_opt.label
         recorder.cloud_model_label = selected_cloud_opt.label if selected_cloud_opt is not None else None
 
+        raw_exchange_id = getattr(prompt, "exchange", None)
+        if raw_exchange_id is None:
+            exchange_id = self._exchange_default
+        elif (
+            not isinstance(raw_exchange_id, str)
+            or not raw_exchange_id.strip()
+            or raw_exchange_id.strip() not in self._exchange_by_id
+        ):
+            raise _err("bad_prompt", f"unknown or invalid exchange option: {raw_exchange_id!r}")
+        else:
+            exchange_id = raw_exchange_id.strip()
+        selected_exchange_opt = self._exchange_by_id[exchange_id]
+        recorder.exchange_label = selected_exchange_opt.label
+
         rpc = _RecordedRpc(selected_rpc_client, url=selected_rpc_opt.url, recorder=recorder)
         account = check_address(prompt.account, "wallet account")
         try:
@@ -1689,6 +1846,15 @@ class AppSession:
         if not isinstance(raw_preview, bool):
             raise _err("bad_prompt", "prompt preview must be a boolean")
         preview_run = bool(raw_preview)
+
+        raw_ask_before_every = getattr(prompt, "ask_before_every", None)
+        if raw_ask_before_every is not None and not isinstance(raw_ask_before_every, bool):
+            raise _err("bad_prompt", "prompt ask_before_every must be a boolean")
+        ask_before_every_run = (
+            self.ask_before_every_signing
+            if raw_ask_before_every is None
+            else bool(raw_ask_before_every)
+        )
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
@@ -2169,6 +2335,9 @@ class AppSession:
                 "_injection_classifier": self._injection_classifier,
                 "_screening_warn": _on_runtime_warning,
                 "_masked_prompt": str(getattr(tagged, "text", "") or ""),
+                "exchange_id": selected_exchange_opt.id,
+                "exchange_label": selected_exchange_opt.label,
+                "exchange_router": selected_exchange_opt.router,
             },
         )
         def _show_preview(
@@ -2199,6 +2368,7 @@ class AppSession:
             policy_verify=("policy_verify" not in self._protections_off),
             masked_prompt=str(getattr(tagged, "text", "") or ""),
             search_name_consent=search_name_nodes,
+            ask_before_every=ask_before_every_run,
         )
         self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:

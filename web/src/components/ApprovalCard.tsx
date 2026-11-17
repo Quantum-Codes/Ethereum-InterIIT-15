@@ -117,11 +117,15 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
               : "Wallet signing request"}
           </span>
           <h2 id="approval-heading">
-            {request.phase === "awaiting_receipt"
-              ? "Waiting for confirmation"
-              : request.autoApproved || request.phase === "awaiting_wallet"
-                ? "Confirm in wallet"
-                : "Approval required"}
+            {request.phase === "mined"
+              ? "Mined"
+              : request.phase === "rejected"
+                ? "Rejected in wallet"
+                : request.phase === "awaiting_receipt"
+                  ? "Sent"
+                  : request.autoApproved || request.phase === "awaiting_wallet"
+                    ? "Waiting for wallet"
+                    : "Approval required"}
           </h2>
         </div>
 
@@ -344,7 +348,7 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
       ) : request.phase === "awaiting_wallet" ? (
         <div className="wallet-handoff-status">
           <p className="muted-text" role="status">
-            Waiting for your wallet
+            Waiting for wallet
           </p>
           <div className="wallet-pointer" role="status" aria-live="polite">
             <span className="wallet-pointer-text">
@@ -354,9 +358,17 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
             <span className="wallet-pointer-arrow" aria-hidden="true" />
           </div>
         </div>
+      ) : request.phase === "mined" ? (
+        <p className="muted-text" role="status">
+          Mined
+        </p>
+      ) : request.phase === "rejected" ? (
+        <p className="muted-text" role="status">
+          Rejected in wallet
+        </p>
       ) : (
         <p className="muted-text" role="status">
-          Transaction submitted; waiting for confirmation...
+          Sent; waiting to be mined...
         </p>
       )}
     </section>

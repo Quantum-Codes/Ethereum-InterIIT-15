@@ -6,6 +6,7 @@ from typing import Any, Optional
 from ..core import ArgSpec, ModuleError, SignRequest, ToolContext, ToolResult, ToolSpec
 from ..core.abi import SELECTORS, dec_uint, enc_address, enc_address_array, enc_uint
 from .base import (
+    SUSHISWAP_V2_ROUTER,
     SWAP_DEADLINE_SECONDS,
     UNISWAP_V2_ROUTER,
     TOOLS,
@@ -20,7 +21,21 @@ from .base import (
 
 
 def router_address(tool: Tool, ctx: ToolContext) -> str:
-    return address(tool, ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER), "uniswap_v2_router")
+    raw = ctx.config.get("exchange_router") or ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER)
+    return address(tool, raw, "uniswap_v2_router")
+
+
+def exchange_label(ctx: ToolContext, router: Optional[str] = None) -> str:
+    """Return the human-readable exchange label for the run."""
+    label = ctx.config.get("exchange_label")
+    if isinstance(label, str) and label.strip():
+        return label.strip()
+    resolved = router or str(
+        ctx.config.get("exchange_router") or ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER)
+    ).strip()
+    if resolved.lower() == SUSHISWAP_V2_ROUTER.lower():
+        return "SushiSwap V2"
+    return "Uniswap V2"
 
 
 def _fmt_pct(bps: int) -> str:
@@ -110,8 +125,10 @@ def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: st
     h_in = format_amount(ctx.tokens.from_base_units(amount_in, src))
     h_out = format_amount(ctx.tokens.from_base_units(min_out, dst))
     h_quote = format_amount(ctx.tokens.from_base_units(quoted, dst))
+    ex_label = exchange_label(ctx, router)
     meta: dict[str, Any] = {
         "router": router,
+        "exchange_label": ex_label,
         "path": path,
         "quoted_out": str(quoted),
         "slippage_bps": bps,
@@ -133,7 +150,7 @@ def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: st
                      f"reduced from requested {_fmt_pct(requested_bps)}% [{requested_bps} bps])")
     else:
         slip_note = f" (max slippage {_fmt_pct(bps)}% [{bps} bps] from prompt)"
-    summary = (f"Swap {h_in} {src.symbol} for at least {h_out} {dst.symbol} on Uniswap V2"
+    summary = (f"Swap {h_in} {src.symbol} for at least {h_out} {dst.symbol} on {ex_label}"
                + ("" if to_self else f", sent to {recipient}") + slip_note)
     display: dict[str, Any] = {
         "action": tool.spec.name,
@@ -144,6 +161,7 @@ def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: st
         "quoted_amount_out": h_quote,
         "recipient": recipient,
         "router": router,
+        "exchange_label": ex_label,
         "slippage_bps": bps,
         "slippage_used_bps": bps,
         "slippage_source": slippage_source,

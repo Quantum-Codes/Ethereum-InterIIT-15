@@ -86,6 +86,12 @@ def main(argv: list[str] | None = None) -> int:
                 model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in settings.model_options],
                 model_default=settings.model_default,
                 cloud_model_default=settings.cloud_model_default,
+                exchange_options=[
+                    {"id": o.id, "label": o.label, "chain_id": o.chain_id}
+                    for o in settings.exchange_options
+                ],
+                exchange_default=settings.exchange_default,
+                ask_before_every_signing=settings.ask_before_every_signing,
             ),
             timeout=args.request_timeout,
         )
@@ -115,7 +121,10 @@ def main(argv: list[str] | None = None) -> int:
             model_default=settings.model_default,
             cloud_model_default=settings.cloud_model_default,
             llm_clients=llm_clients,
+            exchange_options=settings.exchange_options,
+            exchange_default=settings.exchange_default,
             helios=settings.helios,
+            ask_before_every_signing=settings.ask_before_every_signing,
         )
         session.start()
         session.run_forever()

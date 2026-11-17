@@ -19,10 +19,12 @@ import {
   getPastePositionError,
   hasLiteralPasteTag,
   insertPasteRange,
+  isExchangeOptionAvailable,
   isRpcOptionAvailable,
 } from "../state";
 import type {
   DocAttachment,
+  ExchangeOption,
   ModelOption,
   PasteRange,
   ProviderOption,
@@ -37,6 +39,7 @@ export interface ComposerPanelProps {
   docs: DocAttachment[];
   reader: ReaderChoice;
   preview: boolean;
+  askBeforeEvery: boolean;
   cloudReaderAvailable: boolean;
   rpcOptions: ProviderOption[];
   selectedRpc: string | null;
@@ -45,6 +48,8 @@ export interface ComposerPanelProps {
   modelOptions: ModelOption[];
   selectedModel: string | null;
   selectedCloudModel: string | null;
+  exchangeOptions: ExchangeOption[];
+  selectedExchange: string | null;
   error: string | null;
   disabledReason: string | null;
   runActive: boolean;
@@ -55,10 +60,12 @@ export interface ComposerPanelProps {
   onRemovePaste: (id: string) => void;
   onReaderChange: (reader: ReaderChoice) => void;
   onPreviewChange: (preview: boolean) => void;
+  onAskBeforeEveryChange: (askBeforeEvery: boolean) => void;
   onRpcChange: (rpc: string) => void;
   onRpcVerifyChange: (rpcVerify: boolean) => void;
   onModelChange: (model: string) => void;
   onCloudModelChange: (cloudModel: string) => void;
+  onExchangeChange: (exchange: string) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
   onRemoveDoc: (id: string) => void;
   onError: (error: string | null) => void;
@@ -70,7 +77,9 @@ export interface ComposerPanelProps {
     rpc: string | null,
     model: string | null,
     cloudModel: string | null,
-    rpcVerify?: boolean
+    rpcVerify?: boolean,
+    askBeforeEvery?: boolean,
+    exchange?: string | null
   ) => void;
   onStop: () => void;
 }
@@ -150,6 +159,7 @@ export function ComposerPanel({
   docs,
   reader,
   preview,
+  askBeforeEvery,
   cloudReaderAvailable,
   rpcOptions,
   selectedRpc,
@@ -158,6 +168,8 @@ export function ComposerPanel({
   modelOptions,
   selectedModel,
   selectedCloudModel,
+  exchangeOptions,
+  selectedExchange,
   error,
   disabledReason,
   runActive,
@@ -168,10 +180,12 @@ export function ComposerPanel({
   onRemovePaste,
   onReaderChange,
   onPreviewChange,
+  onAskBeforeEveryChange,
   onRpcChange,
   onRpcVerifyChange,
   onModelChange,
   onCloudModelChange,
+  onExchangeChange,
   onAddDoc,
   onRemoveDoc,
   onError,
@@ -357,7 +371,9 @@ export function ComposerPanel({
       selectedRpc,
       selectedModel,
       selectedCloudModel,
-      isRemoteRpcSelected ? rpcVerify : undefined
+      isRemoteRpcSelected ? rpcVerify : undefined,
+      askBeforeEvery,
+      selectedExchange
     );
   };
 
@@ -472,7 +488,7 @@ export function ComposerPanel({
         </p>
       ) : null}
 
-      {rpcOptions.length > 0 || localModelOptions.length > 0 || cloudModelOptions.length > 0 ? (
+      {rpcOptions.length > 0 || localModelOptions.length > 0 || cloudModelOptions.length > 0 || exchangeOptions.length > 0 ? (
         <div className="provider-selects-row">
           {rpcOptions.length > 0 ? (
             <div className="provider-select-group">
@@ -556,6 +572,35 @@ export function ComposerPanel({
               </select>
             </label>
           ) : null}
+
+          {exchangeOptions.length > 0 ? (
+            <label className="provider-select-group" htmlFor="exchange-select">
+              <span className="provider-select-label">Exchange:</span>
+              <select
+                id="exchange-select"
+                className="provider-select"
+                value={selectedExchange ?? exchangeOptions[0]?.id ?? ""}
+                disabled={composerDisabled}
+                onChange={(e) => onExchangeChange(e.target.value)}
+              >
+                {exchangeOptions.map((opt) => {
+                  const available = isExchangeOptionAvailable(opt, walletChainId);
+                  const chainName =
+                    opt.chain_id != null ? chainDisplayName(opt.chain_id) : null;
+                  const optionLabel =
+                    chainName &&
+                    !opt.label.toLowerCase().includes(chainName.toLowerCase())
+                      ? `${opt.label} (${chainName})`
+                      : opt.label;
+                  return (
+                    <option key={opt.id} value={opt.id} disabled={!available}>
+                      {optionLabel}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          ) : null}
         </div>
       ) : null}
 
@@ -633,6 +678,16 @@ export function ComposerPanel({
 
       <div className="composer-actions">
         <div className="composer-right-actions">
+          <label className="preview-toggle">
+            <input
+              id="ask-before-every-toggle"
+              type="checkbox"
+              checked={askBeforeEvery}
+              disabled={composerDisabled}
+              onChange={(e) => onAskBeforeEveryChange(e.target.checked)}
+            />
+            <span>Ask me before every signing action</span>
+          </label>
           <label className="preview-toggle">
             <input
               id="preview-toggle"

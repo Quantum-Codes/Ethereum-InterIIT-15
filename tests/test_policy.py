@@ -346,34 +346,36 @@ def test_auto_approve_passing_and_cumulative_limit():
 
     # Cumulative 15 + 10 + 1 = 26 > 25
     ok3, reason3 = approver.eligible("send", args, "USDC", Decimal("1"))
-    assert ok3 is False and "rule 5" in reason3
+    assert ok3 is False and reason3 == (
+        "Over your no-click limit: limit 25 USDC, already sent this session 25, this step 1, over by 1."
+    )
 
 
 def test_auto_approve_failing_rules():
     approver = AutoApprover(_policy_with_caps())
     addr_book_to = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
 
-    # Rule 1: non-send tool
-    ok1, r1 = approver.eligible("swap", _send_args(addr_book_to), "USDC", Decimal("5"))
-    assert ok1 is False and "rule 1" in r1
+    # Rule 1 (FIX33): swap is eligible when args have allowed origins and are under limit
+    ok1, r1 = approver.eligible("swap", {"from": _u("USDC"), "to": _u("ETH"), "amount": _u("5")}, "USDC", Decimal("5"))
+    assert ok1 is True and r1 == ""
 
-    # Rule 2a: typed raw address (user origin, not address_book)
+    # Rule 2a (FIX33): typed raw address (user origin) is allowed straight through
     ok2a, r2a = approver.eligible(
         "send",
         _send_args(Value(value=BOB, origins=frozenset({"user"}), trusted=True)),
         "USDC",
         Decimal("5"),
     )
-    assert ok2a is False and "rule 2" in r2a
+    assert ok2a is True and r2a == ""
 
-    # Rule 2b: mixed origins including address_book (must be strictly {"address_book"})
+    # Rule 2b (FIX33): typed contact resolved via address book ({"address_book", "user"}) is allowed
     ok2b, r2b = approver.eligible(
         "send",
         _send_args(Value(value=BOB, origins=frozenset({"address_book", "user"}), trusted=True)),
         "USDC",
         Decimal("5"),
     )
-    assert ok2b is False and "rule 2" in r2b
+    assert ok2b is True and r2b == ""
 
     # Rule 3: untrusted argument (e.g. amount from web)
     ok3, r3 = approver.eligible(
@@ -382,15 +384,15 @@ def test_auto_approve_failing_rules():
         "USDC",
         Decimal("5"),
     )
-    assert ok3 is False and "rule 3" in r3
+    assert ok3 is False and "web" in r3
 
     # Rule 4: no auto-approve limit for token
     ok4, r4 = approver.eligible("send", _send_args(addr_book_to), "ETH", Decimal("0.1"))
-    assert ok4 is False and "rule 4" in r4
+    assert ok4 is False and "no no-click limit" in r4
 
     # Rule 5: single amount over limit
     ok5, r5 = approver.eligible("send", _send_args(addr_book_to), "USDC", Decimal("26"))
-    assert ok5 is False and "rule 5" in r5
+    assert ok5 is False and r5.startswith("Over your no-click limit:")
 
 
 # --- summaries.py ---
@@ -1304,8 +1306,9 @@ def test_wp8_auto_approve_rejects_new_tools_and_untrusted_origins():
         ("approve_permit2", {"token": _u("USDC"), "amount": _u("5")}),
         ("sign_permit2_permit", {"token": _u("USDC"), "spender": _u("uniswap"), "amount": _u("5")}),
     ]:
-        ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
-        assert ok is False and "rule 1" in reason
+        expected_amt = Decimal("0") if tool_name == "revoke_allowance" else Decimal("5")
+        ok, reason = approver.eligible(tool_name, args, "USDC", expected_amt)
+        assert ok is True and reason == ""
 
     for origin in ("doc", "web"):
         ok_rec, _ = approver.eligible(
@@ -1706,10 +1709,10 @@ def test_fix7a_reset_allowance_verification_caps_auto_approve_and_summary():
     ledger.check(sym, amt, recip)
     ledger.commit(sym, amt, recip)
 
-    # Never auto-approved
+    # Eligible under FIX33 (reset_allowance counts 0 against limit)
     approver = AutoApprover(pol)
-    ok, _reason = approver.eligible("reset_allowance", args, sym, amt)
-    assert ok is False
+    ok, reason = approver.eligible("reset_allowance", args, sym, amt)
+    assert ok is True and reason == ""
 
     # Summary explains reset to zero first and why
     s = summarize("reset_allowance", args, reset_sr, account=ACCOUNT)
@@ -1760,7 +1763,7 @@ def test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary():
     assert s_app["sources"]["spender"] == "pasted by you"
     assert all("[UNTRUSTED]" not in line for line in s_app["lines"])
 
-    # AutoApprover: address_book recipient + pasted amount/token is eligible; raw pasted recipient is not
+    # AutoApprover (FIX33): both address_book and pasted recipients are eligible under limit
     approver = AutoApprover(_policy_with_caps())
     ab_rec = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
     assert approver.eligible("send", {"to": ab_rec, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")) == (
@@ -1770,7 +1773,7 @@ def test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary():
     ok_raw, _ = approver.eligible(
         "send", {"to": paste_spender, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")
     )
-    assert ok_raw is False
+    assert ok_raw is True
 
     # Send summary labels pasted values as "pasted by you" without [UNTRUSTED]
     sr_send = SignRequest(
@@ -2092,9 +2095,9 @@ def test_fix18_ens_spender_policy_verification_and_summaries(monkeypatch: pytest
             args = {"token": _u("USDC"), "spender": ens_spender, "amount": _u("5")}
             assert spend_of(tool_name, args, sr, account=ACCOUNT) == ("USDC", Decimal("5"), BOB)
 
-            # Never auto-approved, whatever the limits say
+            # Never auto-approved, whatever the limits say (ENS spender)
             ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
-            assert ok is False and "rule 1" in reason
+            assert ok is False and "ens" in reason.lower()
 
             # Summary lines
             s = summarize(tool_name, args, sr, account=ACCOUNT)

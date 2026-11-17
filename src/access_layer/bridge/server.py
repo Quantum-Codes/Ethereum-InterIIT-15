@@ -76,7 +76,7 @@ DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
-_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "rpc", "rpc_verify", "model", "cloud_model"})
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
@@ -104,10 +104,12 @@ class BridgePrompt(BaseModel):
     attachments: list[BridgeAttachment] = Field(default_factory=list)
     reader: Literal["local", "cloud"] = "local"
     preview: bool = False
+    ask_before_every: Optional[bool] = None
     rpc: Optional[str] = None
     rpc_verify: Optional[bool] = None
     model: Optional[str] = None
     cloud_model: Optional[str] = None
+    exchange: Optional[str] = None
 
 
 @dataclass
@@ -158,6 +160,21 @@ def _sanitize_model_options(options: Optional[Sequence[dict[str, Any]]]) -> Opti
     ]
 
 
+def _sanitize_exchange_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, Any]]]:
+    if options is None:
+        return None
+    out: list[dict[str, Any]] = []
+    for o in options:
+        entry: dict[str, Any] = {
+            "id": str(o["id"]),
+            "label": str(o["label"]),
+        }
+        if o.get("chain_id") is not None:
+            entry["chain_id"] = int(o["chain_id"])
+        out.append(entry)
+    return out
+
+
 class BridgeServer:
     def __init__(
         self,
@@ -172,6 +189,9 @@ class BridgeServer:
         model_options: Optional[Sequence[dict[str, Any]]] = None,
         model_default: Optional[str] = None,
         cloud_model_default: Optional[str] = None,
+        exchange_options: Optional[Sequence[dict[str, Any]]] = None,
+        exchange_default: Optional[str] = None,
+        ask_before_every_signing: Optional[bool] = None,
     ):
         if host != "127.0.0.1":
             raise _err("non_loopback_host", "bridge only binds to 127.0.0.1", host=host)
@@ -215,6 +235,11 @@ class BridgeServer:
         self._model_default: Optional[str] = str(model_default) if model_default is not None else None
         self._cloud_model_default: Optional[str] = (
             str(cloud_model_default) if cloud_model_default is not None else None
+        )
+        self._exchange_options: Optional[list[dict[str, Any]]] = _sanitize_exchange_options(exchange_options)
+        self._exchange_default: Optional[str] = str(exchange_default) if exchange_default is not None else None
+        self._ask_before_every_signing: Optional[bool] = (
+            bool(ask_before_every_signing) if ask_before_every_signing is not None else None
         )
 
     # ---------- lifecycle ----------
@@ -339,6 +364,8 @@ class BridgeServer:
             self._cloud_reader_available is None
             and self._rpc_options is None
             and self._model_options is None
+            and self._exchange_options is None
+            and self._ask_before_every_signing is None
         ):
             return None
         payload: dict[str, Any] = {
@@ -357,6 +384,12 @@ class BridgeServer:
             payload["model_default"] = self._model_default
         if self._cloud_model_default is not None:
             payload["cloud_model_default"] = self._cloud_model_default
+        if self._exchange_options is not None:
+            payload["exchange_options"] = [dict(o) for o in self._exchange_options]
+        if self._exchange_default is not None:
+            payload["exchange_default"] = self._exchange_default
+        if self._ask_before_every_signing is not None:
+            payload["ask_before_every_signing"] = self._ask_before_every_signing
         return payload
 
     def _send_hello_reply(self) -> None:
@@ -381,6 +414,11 @@ class BridgeServer:
         self._cloud_reader_available = bool(available)
         self._push_hello_reply()
 
+    def set_ask_before_every_signing(self, value: bool) -> None:
+        """Record the default ask_before_every_signing setting and notify a connected page."""
+        self._ask_before_every_signing = bool(value)
+        self._push_hello_reply()
+
     def set_provider_options(
         self,
         *,
@@ -389,8 +427,10 @@ class BridgeServer:
         model_options: Optional[Sequence[dict[str, Any]]] = None,
         model_default: Optional[str] = None,
         cloud_model_default: Optional[str] = None,
+        exchange_options: Optional[Sequence[dict[str, Any]]] = None,
+        exchange_default: Optional[str] = None,
     ) -> None:
-        """Record sanitized provider options (ids/labels/kinds only) and notify a connected page."""
+        """Record sanitized provider options (ids/labels/kinds/chain_ids only) and notify a connected page."""
         self._rpc_options = _sanitize_rpc_options(rpc_options)
         self._rpc_default = str(rpc_default) if rpc_default is not None else None
         self._model_options = _sanitize_model_options(model_options)
@@ -398,6 +438,8 @@ class BridgeServer:
         self._cloud_model_default = (
             str(cloud_model_default) if cloud_model_default is not None else None
         )
+        self._exchange_options = _sanitize_exchange_options(exchange_options)
+        self._exchange_default = str(exchange_default) if exchange_default is not None else None
         self._push_hello_reply()
 
     def _cancel_active_run(self, bridge_code: str, message: str, *, send_cancel: bool) -> None:
@@ -590,6 +632,14 @@ class BridgeServer:
                     self._send_prompt_error("bad_prompt", "prompt preview must be a boolean")
                     return
                 preview_val = bool(raw_preview)
+                ask_before_every_val: Optional[bool] = None
+                if "ask_before_every" in msg:
+                    raw_ask_before_every = msg.get("ask_before_every")
+                    if not isinstance(raw_ask_before_every, bool):
+                        log.warning("bridge: prompt with non-bool ask_before_every rejected")
+                        self._send_prompt_error("bad_prompt", "prompt ask_before_every must be a boolean")
+                        return
+                    ask_before_every_val = raw_ask_before_every
                 rpc_val: Optional[str] = None
                 if "rpc" in msg:
                     raw_rpc = msg.get("rpc")
@@ -638,6 +688,18 @@ class BridgeServer:
                             log.warning("bridge: prompt with unknown cloud_model rejected")
                             self._send_prompt_error("bad_prompt", f"unknown cloud_model option: {cloud_model_val!r}")
                             return
+                exchange_val: Optional[str] = None
+                if "exchange" in msg:
+                    raw_exchange = msg.get("exchange")
+                    if not isinstance(raw_exchange, str) or not raw_exchange.strip():
+                        log.warning("bridge: prompt with invalid exchange rejected")
+                        self._send_prompt_error("bad_prompt", "prompt exchange must be a non-empty string")
+                        return
+                    exchange_val = raw_exchange.strip()
+                    if self._exchange_options is not None and exchange_val not in {o["id"] for o in self._exchange_options}:
+                        log.warning("bridge: prompt with unknown exchange rejected")
+                        self._send_prompt_error("bad_prompt", f"unknown exchange option: {exchange_val!r}")
+                        return
                 if not self._connected.is_set() or self.account is None or self.chain_id is None:
                     self._send_prompt_error("not_connected", "wallet is not connected")
                     return
@@ -674,10 +736,12 @@ class BridgeServer:
                         attachments=attachments,
                         reader=reader_val,
                         preview=preview_val,
+                        ask_before_every=ask_before_every_val,
                         rpc=rpc_val,
                         rpc_verify=rpc_verify_val,
                         model=model_val,
                         cloud_model=cloud_model_val,
+                        exchange=exchange_val,
                     )
                 )
             elif t == "answer":
@@ -1096,6 +1160,11 @@ class BridgeServer:
             ) from None
 
     def _build_payload(self, wire_id: str, run_id: str, node_id: str, sign_request: SignRequest) -> dict[str, Any]:
+        auto_flag = bool(
+            isinstance(sign_request.display, dict)
+            and isinstance(sign_request.display.get("summary"), dict)
+            and sign_request.display["summary"].get("auto_approved") is True
+        )
         payload: dict[str, Any] = {
             "v": PROTOCOL_VERSION,
             "type": "request",
@@ -1104,6 +1173,7 @@ class BridgeServer:
             "chain_id": sign_request.chain_id,
             "summary": sign_request.summary,
             "display": sign_request.display,
+            "auto": auto_flag,
         }
         if sign_request.kind == "transaction":
             if not sign_request.tx:

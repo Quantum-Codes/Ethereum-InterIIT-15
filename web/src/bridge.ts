@@ -116,7 +116,7 @@ function parseSummaryPayload(display: Record<string, unknown>): SummaryPayload |
 function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState {
   const display = isPlainRecord(msg.display) ? msg.display : {};
   const summary = parseSummaryPayload(display);
-  const autoApproved = summary !== null && summary.autoApproved === true;
+  const autoApproved = msg.auto === true;
 
   const extraDisplay: Array<[string, string]> = [];
   for (const [k, v] of Object.entries(display)) {
@@ -164,7 +164,9 @@ export interface BridgeController {
     rpc?: string | null,
     model?: string | null,
     cloudModel?: string | null,
-    rpcVerify?: boolean
+    rpcVerify?: boolean,
+    askBeforeEvery?: boolean,
+    exchange?: string | null
   ) => void;
   sendStop: () => void;
   resetRun: () => void;
@@ -498,6 +500,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     busy = true;
     activeId = id;
     let txHash: string | undefined;
+    let keepTerminalCard = false;
 
     try {
       const pending = buildPendingRequest(msg);
@@ -565,6 +568,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           logLine(`ignored late receipt for abandoned request ${id} (${txHash})`);
           return;
         }
+        if (r.status === "success") {
+          keepTerminalCard = true;
+          dispatch({ type: "REQUEST_MINED" });
+        }
         send({
           type: "result",
           id,
@@ -592,6 +599,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           logLine(`ignored late signature for abandoned request ${id}`);
           return;
         }
+        keepTerminalCard = true;
+        dispatch({ type: "REQUEST_MINED" });
         send({ type: "result", id, status: "success", signature });
       } else {
         send({ type: "result", id, status: "error", error: "unknown kind" });
@@ -616,6 +625,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         });
       } else {
         const rejected = /reject|denied/i.test(`${err.name ?? ""} ${err.message ?? ""}`);
+        if (rejected) {
+          keepTerminalCard = true;
+          dispatch({ type: "REQUEST_REJECTED" });
+        }
         send({
           type: "result",
           id,
@@ -625,7 +638,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
     } finally {
       if (isCurrent()) {
-        dispatch({ type: "REQUEST_CLEARED" });
+        if (!keepTerminalCard) {
+          dispatch({ type: "REQUEST_CLEARED" });
+        }
         busy = false;
         activeId = null;
         cancelPrompt = null;
@@ -700,6 +715,12 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             available: parsed.cloud_reader_available,
           });
         }
+        if (typeof parsed.ask_before_every_signing === "boolean") {
+          dispatch({
+            type: "SET_ASK_BEFORE_EVERY_SIGNING",
+            value: parsed.ask_before_every_signing,
+          });
+        }
         const rpcOptions = Array.isArray(parsed.rpc_options)
           ? parsed.rpc_options
               .filter((o): o is Record<string, unknown> => isPlainRecord(o) && typeof o.id === "string" && typeof o.label === "string")
@@ -733,7 +754,33 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         const modelDefault = typeof parsed.model_default === "string" ? parsed.model_default : undefined;
         const cloudModelDefault =
           typeof parsed.cloud_model_default === "string" ? parsed.cloud_model_default : undefined;
-        if (rpcOptions || modelOptions || rpcDefault !== undefined || modelDefault !== undefined || cloudModelDefault !== undefined) {
+        const exchangeOptions = Array.isArray(parsed.exchange_options)
+          ? parsed.exchange_options
+              .filter(
+                (o): o is Record<string, unknown> =>
+                  isPlainRecord(o) && typeof o.id === "string" && typeof o.label === "string"
+              )
+              .map((o) => ({
+                id: String(o.id),
+                label: String(o.label),
+                ...(typeof o.chain_id === "number" && Number.isFinite(o.chain_id)
+                  ? { chain_id: o.chain_id }
+                  : o.chain_id === null
+                    ? { chain_id: null }
+                    : {}),
+              }))
+          : undefined;
+        const exchangeDefault =
+          typeof parsed.exchange_default === "string" ? parsed.exchange_default : undefined;
+        if (
+          rpcOptions ||
+          modelOptions ||
+          exchangeOptions ||
+          rpcDefault !== undefined ||
+          modelDefault !== undefined ||
+          cloudModelDefault !== undefined ||
+          exchangeDefault !== undefined
+        ) {
           dispatch({
             type: "SET_PROVIDER_OPTIONS",
             ...(rpcOptions ? { rpcOptions } : {}),
@@ -741,6 +788,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             ...(modelOptions ? { modelOptions } : {}),
             ...(modelDefault !== undefined ? { modelDefault } : {}),
             ...(cloudModelDefault !== undefined ? { cloudModelDefault } : {}),
+            ...(exchangeOptions ? { exchangeOptions } : {}),
+            ...(exchangeDefault !== undefined ? { exchangeDefault } : {}),
           });
         }
         return;
@@ -915,7 +964,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       rpc?: string | null,
       model?: string | null,
       cloudModel?: string | null,
-      rpcVerify?: boolean
+      rpcVerify?: boolean,
+      askBeforeEvery?: boolean,
+      exchange?: string | null
     ) {
       const acct = getAccount(config);
       const cid = getChainId(config);
@@ -949,8 +1000,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (typeof cloudModel === "string" && cloudModel.trim()) {
         payload.cloud_model = cloudModel.trim();
       }
+      if (typeof exchange === "string" && exchange.trim()) {
+        payload.exchange = exchange.trim();
+      }
       if (preview === true) {
         payload.preview = true;
+      }
+      if (typeof askBeforeEvery === "boolean") {
+        payload.ask_before_every = askBeforeEvery;
       }
       if (attachments.length > 0) {
         payload.attachments = attachments;

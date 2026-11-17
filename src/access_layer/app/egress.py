@@ -52,6 +52,7 @@ class EgressRecorder:
         rpc_label: str | None = None,
         model_label: str | None = None,
         cloud_model_label: str | None = None,
+        exchange_label: str | None = None,
     ) -> None:
         self._secrets = tuple(s for s in secrets if s)
         self._max_records = max_records
@@ -60,6 +61,7 @@ class EgressRecorder:
         self.rpc_verified: bool | None = None
         self.model_label = model_label
         self.cloud_model_label = cloud_model_label
+        self.exchange_label = exchange_label
         self.cloud_model_used: bool = False
         self.records: list[dict[str, Any]] = []
         self.local_model_calls: int = 0
@@ -68,6 +70,7 @@ class EgressRecorder:
         self._rpc_methods: list[str] = []
         self._rpc_host: str = ""
         self._consensus_recorded: bool = False
+        self.signing_steps: list[dict[str, str]] = []
 
     def _scrub(self, text: str) -> str:
         out = text
@@ -206,6 +209,16 @@ class EgressRecorder:
         record.update(self._sent_fields("beacon headers and state proofs"))
         self._append_record(record)
 
+    def record_signing_step(self, *, step_id: str, tool: str, auto_approved: bool) -> None:
+        """Record how a signing step was authorised for the run record and What left panel."""
+        self.signing_steps.append(
+            {
+                "id": step_id,
+                "tool": tool,
+                "approval": "sent without a click (under limit)" if auto_approved else "approved by you",
+            }
+        )
+
     def has_activity(self) -> bool:
         """Return True if any outbound record or local model call was observed."""
         return bool(self.records or self.local_model_calls)
@@ -224,6 +237,10 @@ class EgressRecorder:
             out["model_label"] = self.model_label
         if self.cloud_model_used and self.cloud_model_label:
             out["cloud_model_label"] = self.cloud_model_label
+        if self.exchange_label:
+            out["exchange_label"] = self.exchange_label
+        if self.signing_steps:
+            out["signing_steps"] = [dict(s) for s in self.signing_steps]
         return out
 
     def log_summary(self) -> dict[str, Any]:

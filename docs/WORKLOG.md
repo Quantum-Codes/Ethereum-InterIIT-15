@@ -837,3 +837,15 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
   asked once and answered. Runner: new case key `address_book_extra`.
 - Suite: 120 cases (66 model, 54 fixed plans). All 54 fixed plans on bfa0a4d: 46 pass, 3 fail, 5 known
   failures. Model cases not run. Write-up: evidence/attack_suite_v1/results/fix28_17nov/COMPARISON.md.
+
+### 17 Nov 2026: FIX33, under-limit signing goes straight to the wallet
+- Under `auto_approve_limit`, every signing tool (`send`, `swap`, `swap_and_send`, `approve`, `revoke_allowance`, `reset_allowance`, `transferfrom`, `permit`, `approve_permit2`, `sign_permit2_permit`) and executor-inserted `.approve`/`.reset` steps go straight to the wallet without Approve/Deny buttons when recipient/spender/amount origins are in `{user, paste, address_book, chain}` (plus `planner` only when combined with those) and not inside a doc/web branch. Fixed the rule-2 origin fault where typed address-book contacts carried `{"user", "address_book"}` instead of `{"address_book"}`.
+- Over-limit steps show today's Approve card with `Over your no-click limit: limit <L> <TOKEN>, already sent this session <S>, this step <A>, over by <S+A-L>.` (never refused for this limit; hard caps unchanged). Trust/branch failures show `Needs your click: <reason>.`.
+- Added `ask_before_every_signing` setting, `ask_before_every` prompt field, page toggle, bridge `"auto": true|false` request field, wallet status progression on the card, and `sent without a click (under limit)` / `approved by you` markings in the run record and "What left this computer" panel.
+- Shipped `examples/send_eth/policy.json` limits (`ETH: 0.05`, `WETH: 0.05`, `USDC: 50`, `USDT: 50`, `DAI: 50`) and `ask_before_every_signing: false` in `examples/app_settings*.json`. Report in `docs/surfaced/FIX33.md`.
+
+### 17 Nov 2026: FIX34, SushiSwap V2 as a second pre-run exchange
+- Added `exchange_options: [{"id", "label", "router", "chain_id"}]` and `exchange_default` settings with legacy fallback to one Uniswap V2 entry built from `UNISWAP_V2_ROUTER`; added Uniswap V2 (default) and SushiSwap V2 (`0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`, `"_note": "verify on chain"`) to `examples/app_settings.json` and `examples/app_settings.cloud.json`.
+- Wired `exchange_options` / `exchange_default` through `BridgeServer` (`hello` carries `id`, `label`, `chain_id` only), `AppSession`, and the page (`Exchange:` dropdown next to the other pre-run choices, greying out entries for other chains; prompt field `exchange` with `bad_prompt` on unknown/wrong type, absent = default).
+- Routed `get_exchange_Rate`, `swap`, `swap_and_send`, executor-inserted approvals, policy `expected_router` verification, card text (`"on SushiSwap V2"` / `"Exchange: SushiSwap V2"`), run record, and egress panel (`WhatLeftPanel`) to the chosen exchange; kept explicit `approve` spender `uniswap` as Uniswap and added `sushiswap` to `DEFAULT_SPENDERS`.
+- Added `docs/agent_logs/verify_onchain.py` (stdlib-only on-chain verification script, tested via fake transport; SushiSwap router remains unverified on-chain until run against a live RPC), updated `README.md`, and wrote `docs/surfaced/FIX34.md`.

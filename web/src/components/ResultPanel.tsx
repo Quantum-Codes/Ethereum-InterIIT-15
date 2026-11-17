@@ -108,8 +108,10 @@ export function ResultPanel({
                     <td><code>{row.tool}</code></td>
                     <td>
                       <span>{row.status}</span>
-                      {row.autoApproved ? (
-                        <span className="auto-approved">auto-approved</span>
+                      {row.approval ? (
+                        <span className="auto-approved">{row.approval}</span>
+                      ) : row.autoApproved ? (
+                        <span className="auto-approved">sent without a click (under limit)</span>
                       ) : null}
                     </td>
                     <td>

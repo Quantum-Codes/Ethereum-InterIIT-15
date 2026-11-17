@@ -510,6 +510,7 @@ def _run_signing_step(
     assumes_steps: Optional[list[int]] = None,
     not_checked_steps: Optional[list[int]] = None,
     policy_verify: bool = True,
+    ask_before_every: bool = False,
 ) -> dict[str, Any]:
     if preview_state is None and submit is None:
         raise ModuleError(
@@ -621,13 +622,24 @@ def _run_signing_step(
         rep.status[step_id] = "preview"
         return stand_in
 
-    is_auto, _reason = auto_approver.eligible(
-        step_tool_name,
-        step_arg_values,
-        sym,
-        spend_amt,
-        branch_causes=branch_causes or None,
-    )
+    if ask_before_every:
+        is_auto = False
+        reason = ""
+    else:
+        is_auto, reason = auto_approver.eligible(
+            step_tool_name,
+            step_arg_values,
+            sym,
+            spend_amt,
+            branch_causes=branch_causes or None,
+        )
+        if not is_auto and reason:
+            if reason.startswith("Over your no-click limit:"):
+                extra_line = reason
+            else:
+                clean_reason = reason.rstrip(".")
+                extra_line = f"Needs your click: {clean_reason}."
+            summary["lines"] = [*summary["lines"], extra_line]
     step_sr_copy = step_sr.model_copy(deep=True)
     summary_copy = {
         **summary,
@@ -692,6 +704,7 @@ def run_dag(
     policy_verify: bool = True,
     masked_prompt: Optional[str] = None,
     search_name_consent: Optional[Iterable[str]] = None,
+    ask_before_every: bool = False,
 ) -> RunReport:
     """Validate, pre-flight, and execute a DAG with full policy enforcement."""
     if not isinstance(ctx.run_id, str) or not ctx.run_id.strip():
@@ -859,7 +872,11 @@ def run_dag(
             if result.reset_sign_request is not None:
                 tok_v = arg_values.get("token")
                 if tok_v is not None:
-                    spender_v = arg_values["spender"] if "spender" in arg_values else from_literal("permit2")
+                    spender_v = (
+                        arg_values["spender"]
+                        if "spender" in arg_values
+                        else Value(value="permit2", origins=frozenset({"address_book"}), trusted=True)
+                    )
                     skip_reset = False
                     if preview_state is not None:
                         spender_addr = str(result.sign_request.display.get("spender") or spender_v.value)
@@ -934,7 +951,11 @@ def run_dag(
                                 trusted=from_v.trusted,
                                 meta=dict(from_v.meta),
                             ),
-                            "spender": from_literal(needed["spender"]),
+                            "spender": Value(
+                                value=needed["spender"],
+                                origins=frozenset({"address_book"}),
+                                trusted=True,
+                            ),
                             "amount": Value(
                                 value=needed["amount"],
                                 origins=amt_v.origins,
@@ -996,6 +1017,7 @@ def run_dag(
                         assumes_steps=step_assumes,
                         not_checked_steps=step_not_checked,
                         policy_verify=policy_verify,
+                        ask_before_every=ask_before_every,
                     )
                 except _StepDenied:
                     cancel_run(
@@ -1048,6 +1070,7 @@ def run_dag(
                     assumes_steps=step_assumes,
                     not_checked_steps=step_not_checked,
                     policy_verify=policy_verify,
+                    ask_before_every=ask_before_every,
                 )
             except _StepDenied:
                 cancel_run(nid, ModuleError(MOD, "denied", "user denied signing", {"node_id": nid}), status="denied")

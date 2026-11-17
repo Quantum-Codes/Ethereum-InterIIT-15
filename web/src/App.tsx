@@ -74,6 +74,7 @@ export function App() {
           docs={state.composer.docs}
           reader={state.composer.reader}
           preview={state.composer.preview}
+          askBeforeEvery={state.composer.askBeforeEvery}
           cloudReaderAvailable={state.connection.cloudReaderAvailable}
           rpcOptions={state.connection.rpcOptions}
           selectedRpc={state.composer.rpc}
@@ -82,6 +83,8 @@ export function App() {
           modelOptions={state.connection.modelOptions}
           selectedModel={state.composer.model}
           selectedCloudModel={state.composer.cloudModel}
+          exchangeOptions={state.connection.exchangeOptions}
+          selectedExchange={state.composer.exchange}
           error={state.composer.error}
           disabledReason={composerDisabledReason}
           runActive={state.run.active}
@@ -94,6 +97,9 @@ export function App() {
           onRemovePaste={(id) => dispatch({ type: "REMOVE_PASTE", id })}
           onReaderChange={(reader) => dispatch({ type: "SET_COMPOSER_READER", reader })}
           onPreviewChange={(preview) => dispatch({ type: "SET_COMPOSER_PREVIEW", preview })}
+          onAskBeforeEveryChange={(askBeforeEvery) =>
+            dispatch({ type: "SET_COMPOSER_ASK_BEFORE_EVERY", askBeforeEvery })
+          }
           onRpcChange={(rpc) => dispatch({ type: "SET_COMPOSER_RPC", rpc })}
           onRpcVerifyChange={(rpcVerify) =>
             dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify })
@@ -102,11 +108,14 @@ export function App() {
           onCloudModelChange={(cloudModel) =>
             dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel })
           }
+          onExchangeChange={(exchange) =>
+            dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange })
+          }
           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
           onError={(error) => dispatch({ type: "SET_COMPOSER_ERROR", error })}
-          onRun={(wireText, attachments, reader, preview, rpc, model, cloudModel, rpcVerify) =>
-            ctrl.sendPrompt(wireText, attachments, reader, preview, rpc, model, cloudModel, rpcVerify)
+          onRun={(wireText, attachments, reader, preview, rpc, model, cloudModel, rpcVerify, askBeforeEvery, exchange) =>
+            ctrl.sendPrompt(wireText, attachments, reader, preview, rpc, model, cloudModel, rpcVerify, askBeforeEvery, exchange)
           }
           onStop={() => ctrl.sendStop()}
         />

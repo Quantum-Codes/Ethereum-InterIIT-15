@@ -25,6 +25,7 @@ from access_layer.tools.base import (
     DEFAULT_SPENDERS,
     PERMIT2,
     PERMIT_DEADLINE_SECONDS,
+    SUSHISWAP_V2_ROUTER,
     SWAP_DEADLINE_SECONDS,
     UNISWAP_V2_ROUTER,
     deadline,
@@ -108,6 +109,7 @@ def test_spender_table_and_changed_uniswap_mapping():
         "aave": AAVE,
         "uniswap": UNISWAP_V2_ROUTER,
         "uniswap_v2_router": UNISWAP_V2_ROUTER,
+        "sushiswap": SUSHISWAP_V2_ROUTER,
         "permit2": PERMIT2,
         "uniswap_universal_router": UNIVERSAL_ROUTER,
     }

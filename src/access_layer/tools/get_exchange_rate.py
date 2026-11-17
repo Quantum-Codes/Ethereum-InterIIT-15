@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from ..core import ArgSpec, ToolContext, ToolResult, ToolSpec
-from ..core.abi import SELECTORS, dec_uint, enc_address, enc_uint
+from ..core.abi import SELECTORS, check_address, dec_uint, enc_address, enc_uint
 from .base import UNISWAP_V2_ROUTER, TOOLS, Tool
 
 
@@ -36,7 +36,10 @@ class GetExchangeRateTool(Tool):
         amount_in = 10 ** base.decimals
         data = (SELECTORS["getAmountsOut(uint256,address[])"] + enc_uint(amount_in) + enc_uint(64)
                 + enc_uint(len(path)) + "".join(enc_address(p) for p in path))
-        router = ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER)
+        router = check_address(
+            ctx.config.get("exchange_router") or ctx.spenders.get("uniswap_v2_router", UNISWAP_V2_ROUTER),
+            "exchange_router",
+        )
         ret = rpc.call("eth_call", [{"to": router, "data": data}, "latest"])
         # returns uint256[]: offset, length, then one amount per path element; the last is the output
         n = dec_uint(ret, 1)
@@ -46,7 +49,7 @@ class GetExchangeRateTool(Tool):
         if out == 0:
             raise self.error("no_liquidity", f"router quoted 0 for {base.symbol}->{quote.symbol}")
         return ToolResult(tool=self.spec.name, value=ctx.tokens.from_base_units(out, quote), trusted=False,
-                          origins={"chain"}, meta={"path": path, "source": "uniswap_v2_router.getAmountsOut"})
+                          origins={"chain"}, meta={"path": path, "router": router, "source": "uniswap_v2_router.getAmountsOut"})
 
 
 TOOLS.register("get_exchange_Rate")(GetExchangeRateTool())

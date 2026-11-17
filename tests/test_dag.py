@@ -1031,7 +1031,7 @@ def test_executor_auto_approve_only_eligible_send():
     )
     assert rep2.status == {"n1": "ok"} and rep2.auto_approved == [] and callbacks == ["n1"]
 
-    # Ineligible: user-origin recipient (not address_book) -> calls approve callback
+    # Eligible under FIX33: user-origin recipient under limit -> auto-approved
     d_user = [
         DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"}),
         DictEntry(placeholder="<amount_2>", value=Decimal(2), origins={"user"}),
@@ -1046,9 +1046,9 @@ def test_executor_auto_approve_only_eligible_send():
         approve=lambda n, s, r: callbacks_user.append(n.id) or True,
         submit=lambda i, r: {"status": "success"},
     )
-    assert rep3.auto_approved == [] and callbacks_user == ["n1"]
+    assert rep3.auto_approved == ["n1"] and callbacks_user == []
 
-    # Ineligible: swap -> never auto-approved
+    # Eligible under FIX33: swap with non-planner origins under limit -> auto-approved
     swap_nodes = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_2>)", parents: []}'))
     callbacks_swap = []
     rep4 = run_dag(
@@ -1063,7 +1063,7 @@ def test_executor_auto_approve_only_eligible_send():
         approve=lambda n, s, r: callbacks_swap.append(n.id) or True,
         submit=lambda i, r: {"status": "success"},
     )
-    assert rep4.auto_approved == [] and callbacks_swap == ["n1"]
+    assert rep4.auto_approved == ["n1"] and callbacks_swap == []
 
 
 def test_executor_receipt_mismatch_cancels():
@@ -1736,6 +1736,7 @@ def test_wp7_static_rule7_spenders_and_me_strings():
         "aave",
         "uniswap",
         "uniswap_v2_router",
+        "sushiswap",
         "permit2",
         "uniswap_universal_router",
     }
@@ -2830,7 +2831,7 @@ def test_fix6_half_of_amount_behaves_as_before():
     }
 
     rep, calls = _half_run("user", "user")
-    assert rep.auto_approved == [] and len(calls) == 1
+    assert rep.auto_approved == ["n2"] and len(calls) == 0
     assert rep.summaries["n2"]["lines"][2] == f"Recipient: {typed} (typed by you)"
 
     rep, calls = _half_run("address_book", "doc")

@@ -34,6 +34,7 @@ from ..core.tokens import format_amount
 
 UNLIMITED_WORDS = {"max", "unlimited", "infinite", "infinity", "all", "inf"}
 UNISWAP_V2_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
+SUSHISWAP_V2_ROUTER = "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F"
 PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
 PERMIT_DEADLINE_SECONDS = 1800
 SWAP_DEADLINE_SECONDS = 600
@@ -41,6 +42,7 @@ DEFAULT_SPENDERS = {
     "aave": "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2",        # Aave V3 Pool (mainnet)
     "uniswap": UNISWAP_V2_ROUTER,                                # Uniswap V2 Router02
     "uniswap_v2_router": UNISWAP_V2_ROUTER,
+    "sushiswap": SUSHISWAP_V2_ROUTER,                            # SushiSwap V2 Router02
     "permit2": PERMIT2,
     "uniswap_universal_router": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
 }

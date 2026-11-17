@@ -36,6 +36,12 @@ export interface ModelOption {
   kind: "local" | "cloud";
 }
 
+export interface ExchangeOption {
+  id: string;
+  label: string;
+  chain_id?: number | null;
+}
+
 export type RunPhase =
   | "idle"
   | "submitting"
@@ -69,6 +75,7 @@ export interface DoneRow {
   tool: string;
   status: string;
   autoApproved: boolean;
+  approval?: string;
   output?: string;
   source?: string;
   error?: string;
@@ -129,7 +136,7 @@ export interface PendingRequestState {
   walletPreview: WalletPreviewField[];
   rawJson: string;
   autoApproved: boolean;
-  phase: "awaiting_user" | "awaiting_wallet" | "awaiting_receipt";
+  phase: "awaiting_user" | "awaiting_wallet" | "awaiting_receipt" | "mined" | "rejected";
   receivedAt: number;
 }
 
@@ -158,6 +165,9 @@ export interface AppState {
     modelOptions: ModelOption[];
     modelDefault: string | null;
     cloudModelDefault: string | null;
+    exchangeOptions: ExchangeOption[];
+    exchangeDefault: string | null;
+    askBeforeEverySigning: boolean;
   };
   wallet: {
     connectors: DiscoveredWallet[];
@@ -174,10 +184,12 @@ export interface AppState {
     docs: DocAttachment[];
     reader: ReaderChoice;
     preview: boolean;
+    askBeforeEvery: boolean;
     rpc: string | null;
     rpcVerify: boolean;
     model: string | null;
     cloudModel: string | null;
+    exchange: string | null;
     error: string | null;
   };
   run: {
@@ -223,6 +235,12 @@ export interface EgressRecord {
   original_length?: number;
 }
 
+export interface EgressSigningStep {
+  id: string;
+  tool: string;
+  approval: string;
+}
+
 export interface EgressSummary {
   records: EgressRecord[];
   local_model_calls: number;
@@ -230,12 +248,15 @@ export interface EgressSummary {
   rpc_verified?: boolean;
   model_label?: string;
   cloud_model_label?: string;
+  exchange_label?: string;
+  signing_steps?: EgressSigningStep[];
 }
 
 export type AppAction =
   | { type: "INIT_CONNECTION"; tokenPresent: boolean; port: string; statusMessage: string }
   | { type: "SET_BRIDGE_STATUS"; status: BridgeConnectionState; message: string }
   | { type: "SET_CLOUD_READER_AVAILABLE"; available: boolean }
+  | { type: "SET_ASK_BEFORE_EVERY_SIGNING"; value: boolean }
   | {
       type: "SET_PROVIDER_OPTIONS";
       rpcOptions?: ProviderOption[];
@@ -243,6 +264,8 @@ export type AppAction =
       modelOptions?: ModelOption[];
       modelDefault?: string | null;
       cloudModelDefault?: string | null;
+      exchangeOptions?: ExchangeOption[];
+      exchangeDefault?: string | null;
     }
   | { type: "SET_CONNECTORS"; connectors: DiscoveredWallet[] }
   | {
@@ -258,10 +281,12 @@ export type AppAction =
   | { type: "REMOVE_PASTE"; id: string }
   | { type: "SET_COMPOSER_READER"; reader: ReaderChoice }
   | { type: "SET_COMPOSER_PREVIEW"; preview: boolean }
+  | { type: "SET_COMPOSER_ASK_BEFORE_EVERY"; askBeforeEvery: boolean }
   | { type: "SET_COMPOSER_RPC"; rpc: string }
   | { type: "SET_COMPOSER_RPC_VERIFY"; rpcVerify: boolean }
   | { type: "SET_COMPOSER_MODEL"; model: string }
   | { type: "SET_COMPOSER_CLOUD_MODEL"; cloudModel: string }
+  | { type: "SET_COMPOSER_EXCHANGE"; exchange: string }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
   | { type: "SET_COMPOSER_ERROR"; error: string | null }
@@ -291,6 +316,8 @@ export type AppAction =
   | { type: "REQUEST_RECEIVED"; request: PendingRequestState }
   | { type: "REQUEST_HANDED_TO_WALLET" }
   | { type: "REQUEST_WALLET_SETTLED" }
+  | { type: "REQUEST_MINED" }
+  | { type: "REQUEST_REJECTED" }
   | { type: "REQUEST_CLEARED" }
   | { type: "NOTICE_RECEIVED"; notice: RunError; endSubmitting?: boolean }
   | { type: "DISMISS_NOTICE" }
