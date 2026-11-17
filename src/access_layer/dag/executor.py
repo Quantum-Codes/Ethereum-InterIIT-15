@@ -38,6 +38,7 @@ from ..policy import (
     summarize,
     verify_mined,
 )
+from ..tools.websearch import check_no_names_in_source
 from .models import Arg, DictEntry, Node, node_num
 from .parser import parse_call
 from .preflight import preflight
@@ -46,6 +47,7 @@ from .scheduler import Scheduler
 from .static_checks import check_dag, default_spenders, default_tools, dict_map
 
 MOD = "dag.executor"
+_NAME_PLACEHOLDER_RE = re.compile(r"^<name_\d+>$")
 _INNER = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
 
 
@@ -776,6 +778,15 @@ def run_dag(
                     meta={"symbol": bal_sym, "about": True, "preview": True},
                 )
             else:
+                if pc.tool == "websearch" and isinstance(raw_args.get("source"), str):
+                    dict_names = [
+                        entry.value
+                        for entry in d.values()
+                        if _NAME_PLACEHOLDER_RE.fullmatch(entry.placeholder)
+                        and isinstance(entry.value, str)
+                        and entry.value.strip()
+                    ]
+                    check_no_names_in_source(raw_args["source"], dict_names)
                 result = tool.run(raw_args, ctx)
         except ModuleError as e:
             cancel_run(nid, e)

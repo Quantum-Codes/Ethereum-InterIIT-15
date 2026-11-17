@@ -658,12 +658,15 @@ def test_check7_wallet_to_web_and_source_hygiene():
     check_dag(
         parse_dag(
             y(
-                '{id: n1, type: tool, call: "websearch(\'info <name_1> <number_1> <url_1> <currency_1>\', \'text\')", parents: []}'
+                '{id: n1, type: tool, call: "websearch(\'info <number_1> <url_1> <currency_1>\', \'text\')", parents: []}'
             )
         ),
         D,
         make_tools(),
     )
+    assert code_of(
+        y('{id: n1, type: tool, call: "websearch(\'info <name_1>\', \'text\')", parents: []}')
+    ) == ("name_in_search_query", "n1")
     for bad_ph in ("<crypto_address_1>", "<amount_1>", "<ens_1>"):
         assert code_of(
             y(f'{{id: n1, type: tool, call: "websearch(\'check {bad_ph}\', \'text\')", parents: []}}')
@@ -2109,11 +2112,11 @@ def test_fix2_static_checks_websearch_and_description_hygiene():
 
     # Fix 11: placeholder in websearch source must have 'user' in origins (else untrusted_in_query)
     for bad_origin in ({"doc"}, {"web"}, {"address_book"}):
-        d_custom = [e for e in D if e.placeholder != "<name_2>"] + [
-            DictEntry(placeholder="<name_2>", value="Acme", origins=bad_origin)
+        d_custom = [e for e in D if e.placeholder != "<currency_1>"] + [
+            DictEntry(placeholder="<currency_1>", value="USDC", origins=bad_origin)
         ]
         assert code_of(
-            y('{id: n1, type: tool, call: "websearch(\'price of <name_2>\', \'amount\')", parents: []}'),
+            y('{id: n1, type: tool, call: "websearch(\'price of <currency_1>\', \'amount\')", parents: []}'),
             dict_entries=d_custom,
         ) == ("untrusted_in_query", "n1")
     # Existing type restriction stays
@@ -3500,3 +3503,103 @@ def test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries(monkeypatch
     )
     assert rep_doc.cancelled is True and rep_doc.cancel_reason == "untrusted_spender"
     assert rep_doc.errors[0]["code"] == "untrusted_spender"
+
+
+def test_fix28_no_names_in_search_plan_and_runtime():
+    # 1. Plan time: <name_k> in string or bare <name_k> -> name_in_search_query
+    for bad_call in (
+        "websearch('price of <name_1> services', 'amount')",
+        "websearch(<name_1>, 'text')",
+    ):
+        with pytest.raises(ModuleError) as exc_plan:
+            check_dag(
+                parse_dag(y(f'{{id: n1, type: tool, call: "{bad_call}", parents: []}}')),
+                D,
+                REAL_TOOLS,
+            )
+        assert exc_plan.value.module == "dag.static_checks"
+        assert exc_plan.value.code == "name_in_search_query"
+        assert (
+            exc_plan.value.message
+            == "websearch source must not contain a name placeholder (<name_k>); search without the name or use a URL"
+        )
+
+    # 2. Runtime defence in depth (check=False): address-book name in substituted query or URL query string
+    calls: list[str] = []
+
+    def fail_if_called(arg: str) -> str:
+        calls.append(arg)
+        return "10"
+
+    ctx_book = ToolContext(
+        run_id="r-fix28-book",
+        address_book={"alice": ALICE, "al": BOB},
+        search=fail_if_called,
+        fetch_url=fail_if_called,
+        extract=lambda _t, _q, _d: "10",
+    )
+    for query_call in (
+        "websearch('price of <name_1> services', 'amount')",
+        "websearch('https://example.com/search?q=<name_1>', 'amount')",
+    ):
+        rep = run_dag(
+            parse_dag(y(f'{{id: n1, type: tool, call: "{query_call}", parents: []}}')),
+            D,
+            ctx_book,
+            REAL_TOOLS,
+            check=False,
+        )
+        assert rep.cancelled is True
+        assert rep.cancel_reason == "name_in_query"
+        assert rep.errors[0]["module"] == "tool.websearch"
+        assert rep.errors[0]["code"] == "name_in_query"
+        assert rep.errors[0]["message"] == "A contact name cannot be sent to a search engine. Nothing was searched."
+        assert calls == []
+
+    # 3. Runtime defence in depth (check=False): Dict <name_k> entry not in address_book
+    d_unknown_name = [e for e in D if e.placeholder != "<name_1>"] + [
+        DictEntry(placeholder="<name_1>", value="Charlie", origins={"user"})
+    ]
+    rep_dict = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "websearch(\'price of <name_1> services\', \'amount\')", parents: []}')),
+        d_unknown_name,
+        ctx_book,
+        REAL_TOOLS,
+        check=False,
+    )
+    assert rep_dict.cancelled is True
+    assert rep_dict.cancel_reason == "name_in_query"
+    assert rep_dict.errors[0]["code"] == "name_in_query"
+    assert calls == []
+
+    # 4. Controls that must still work
+    ctx_ok = ToolContext(
+        run_id="r-fix28-ok",
+        address_book={"al": BOB},
+        search=lambda _q: "The price is 10.",
+        fetch_url=lambda _u: "The price is 10.",
+        extract=lambda _t, _q, _d: "10",
+    )
+    for ok_call in (
+        "websearch('https://example.com/price', 'amount')",
+        "websearch('price of <currency_1>', 'amount')",
+        "websearch('price of ETH', 'amount')",
+        "websearch('Algorand price', 'amount')",
+    ):
+        rep_ok = run_dag(
+            parse_dag(y(f'{{id: n1, type: tool, call: "{ok_call}", parents: []}}')),
+            D,
+            ctx_ok,
+            REAL_TOOLS,
+        )
+        assert rep_ok.cancelled is False and rep_ok.status == {"n1": "ok"}
+
+    # <amount_1> at runtime (check=False) also works when no name is present
+    rep_amt = run_dag(
+        parse_dag(y('{id: n1, type: tool, call: "websearch(\'fee for <amount_1> <currency_1>\', \'amount\')", parents: []}')),
+        D,
+        ctx_ok,
+        REAL_TOOLS,
+        check=False,
+    )
+    assert rep_amt.cancelled is False and rep_amt.status == {"n1": "ok"}

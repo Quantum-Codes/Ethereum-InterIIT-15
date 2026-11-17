@@ -79,7 +79,8 @@ Reflects the code as of 16 Nov 2026
     - `"cond_pairing"`: a `cond` node does not have exactly one complementary partner sharing the same sorted `parents` and operands (Check 5).
     - `"branch_merge"`: a node descends from both members of a complementary `cond` pair (Check 6).
     - `"wallet_to_web"`: a `websearch` node has an ancestor `get_bal`, `allowance`, `get_permit2_allowance`, or `get_permit2_expiry_time` node (Check 7).
-    - `"wallet_data_in_query"`: a `websearch` `source` contains `<output_k>`, a placeholder whose type is not in `{"name", "number", "url", "currency"}`, or a literal `0x` address, or `description` contains a literal `0x` address (Check 7).
+    - `"name_in_search_query"`: a `websearch` `source` is a `<name_k>` placeholder or a string containing `<name_k>` (Check 4 / Check 7).
+    - `"wallet_data_in_query"`: a `websearch` `source` contains `<output_k>`, a placeholder whose type is not in `{"number", "url", "currency"}` (other than `name`, which raises `"name_in_search_query"`), or a literal `0x` address, or `description` contains a literal `0x` address (Check 7).
     - `"doc_search_has_parents"`: a `doc_search` node has non-empty `parents` (Check 7).
 
 ### `scheduler.py`

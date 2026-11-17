@@ -19,7 +19,7 @@ Failure codes (ModuleError with module="dag.static_checks"):
       bad_websearch_type, bad_doc_search_type, bad_description, description_too_long,
       untrusted_in_description, unknown_spender, bad_string_argument, untrusted_from,
       untrusted_spender, text_output_used, cond_pairing, branch_merge, wallet_to_web,
-      wallet_data_in_query, untrusted_in_query, doc_search_has_parents, bad_display,
+      wallet_data_in_query, name_in_search_query, untrusted_in_query, doc_search_has_parents, bad_display,
       planner_only_amount.
 """
 from __future__ import annotations
@@ -36,7 +36,10 @@ COMPLEMENT = {">": "<=", "<=": ">", ">=": "<", "<": ">=", "==": "!=", "!=": "=="
 STRING_TOOLS = {"websearch", "doc_search", "ask_user"}  # where a quoted string may hold placeholders
 WEBSEARCH_TYPES = frozenset({"address", "amount", "yes_no", "text"})
 DOC_SEARCH_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
-WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"name", "number", "url", "currency"})
+WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"number", "url", "currency"})
+_NAME_IN_SEARCH_MSG = (
+    "websearch source must not contain a name placeholder (<name_k>); search without the name or use a URL"
+)
 MAX_DESCRIPTION = 80
 YES_NO_OUTPUT_KINDS = frozenset({"output:ask_user", "output:websearch:yes_no", "output:doc_search:yes_no"})
 WALLET_READ_TOOLS = frozenset({"get_bal", "allowance", "get_permit2_allowance", "get_permit2_expiry_time"})
@@ -346,6 +349,8 @@ def check_dag(
             return leaves
 
         for pos, (a, aspec) in enumerate(zip(pc.args, spec.args)):
+            if pc.tool == "websearch" and pos == 0 and a.kind == "placeholder" and a.ptype == "name":
+                raise _err("name_in_search_query", _NAME_IN_SEARCH_MSG, n.id, arg=a.raw, ptype=a.ptype)
             k = kind_of(a)
             if k not in aspec.accepted:
                 raise _err(
@@ -569,6 +574,14 @@ def check_dag(
                     )
                 for m in _INNER_PH.finditer(src_arg.raw):
                     ptype, ph_raw = m.group(1), m.group(0)
+                    if ptype == "name":
+                        raise _err(
+                            "name_in_search_query",
+                            _NAME_IN_SEARCH_MSG,
+                            n.id,
+                            arg=ph_raw,
+                            ptype=ptype,
+                        )
                     if ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
                         raise _err(
                             "wallet_data_in_query",
@@ -587,6 +600,14 @@ def check_dag(
                             ptype=ptype,
                         )
             elif src_arg.kind == "placeholder":
+                if src_arg.ptype == "name":
+                    raise _err(
+                        "name_in_search_query",
+                        _NAME_IN_SEARCH_MSG,
+                        n.id,
+                        arg=src_arg.raw,
+                        ptype=src_arg.ptype,
+                    )
                 if src_arg.ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
                     raise _err(
                         "wallet_data_in_query",

@@ -988,6 +988,11 @@ def test_planner_test_cases_1_through_8():
                 '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
                 '  - {id: n2, type: tool, call: "websearch(\\"<name_2> in Wonderland\\", \'text\')", parents: []}\n'
             ),
+            (
+                'action: dag\nthought: "c4_retry"\nnodes:\n'
+                '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
+                '  - {id: n2, type: tool, call: "websearch(\\"Wonderland\\", \'text\')", parents: []}\n'
+            ),
         ]),
         lambda q, opts: None,
     )

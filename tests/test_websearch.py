@@ -1289,3 +1289,42 @@ def test_fix22_validate_and_websearch_amount_defensive_normalization():
     custom = TokenList([Token(symbol="stETH", chain_id=1, address="0x" + "11" * 20, decimals=18)])
     assert validate_answer("0.05 steth", "amount", "Fee: 0.05 stETH", tokens=custom) == Decimal("0.05")
 
+
+def test_fix28_websearch_blocks_address_book_names_whole_word():
+    t = TOOLS.get("websearch")
+    called: list[str] = []
+
+    def fail_backend(arg: str) -> str:
+        called.append(arg)
+        return "10"
+
+    ctx_book = ToolContext(
+        run_id="r-fix28-ws",
+        address_book={"alice": "0x" + "11" * 20, "al": "0x" + "22" * 20},
+        search=fail_backend,
+        fetch_url=fail_backend,
+        extract=lambda _t, _q, _d: "10",
+    )
+    for bad_source in (
+        "price of ALICE services",
+        "https://example.com/search?q=alice%20fee",
+        "https://example.com/search?q=Al+price",
+    ):
+        with pytest.raises(ModuleError) as exc:
+            t.run({"source": bad_source, "type": "amount"}, ctx_book)
+        assert exc.value.module == "tool.websearch"
+        assert exc.value.code == "name_in_query"
+        assert exc.value.message == "A contact name cannot be sent to a search engine. Nothing was searched."
+    assert called == []
+
+    # Whole-word control: "Al" in address_book does not block "Algorand price"
+    res = t.run(
+        {"source": "Algorand price", "type": "amount"},
+        _ctx(
+            address_book={"al": "0x" + "22" * 20},
+            search=lambda _q: "The price is 10.",
+            extract=lambda _t, _q, _d: "10",
+        ),
+    )
+    assert res.value == Decimal("10")
+
