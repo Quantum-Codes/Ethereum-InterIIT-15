@@ -1617,6 +1617,13 @@ pre {
   line-height: 1.4;
 }
 
+.what-left-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 .egress-record-list {
   display: grid;
   gap: 12px;
@@ -1651,6 +1658,28 @@ pre {
   background: var(--code-bg);
   border: 1px solid var(--border-strong);
   color: var(--text);
+}
+
+.egress-source-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.tag-wallet {
+  background: rgba(234, 179, 8, 0.15);
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  color: #eab308;
+}
+
+.tag-access-layer {
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #60a5fa;
 }
 
 .egress-truncated {

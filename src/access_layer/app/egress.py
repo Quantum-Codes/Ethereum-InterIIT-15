@@ -107,6 +107,8 @@ class EgressRecorder:
         purpose: str,
         messages: list[dict[str, Any]],
         label: str | None = None,
+        unlinkable: bool = False,
+        provider: str | None = None,
     ) -> None:
         """Record a model invocation (local loopback count or remote cloud record)."""
         host = extract_host(url) if url else ""
@@ -127,7 +129,17 @@ class EgressRecorder:
             "kind": "cloud_model",
             "host": self._scrub(host),
             "purpose": purpose,
+            "source": "access_layer",
+            "disclosed": (
+                "User IP address and masked prompt text (short-lived zk-API key: not tied to your payment or your other requests)"
+                if unlinkable
+                else "User IP address and masked prompt text"
+            ),
         }
+        if unlinkable:
+            record["unlinkable"] = True
+        if provider:
+            record["provider"] = provider
         if resolved_label:
             record["label"] = resolved_label
         record.update(self._sent_fields(payload))
@@ -142,6 +154,8 @@ class EgressRecorder:
             "kind": "search",
             "host": self._scrub(host),
             "purpose": "search",
+            "source": "access_layer",
+            "disclosed": "User IP address and search query",
         }
         record.update(self._sent_fields(query))
         self._append_record(record)
@@ -156,6 +170,8 @@ class EgressRecorder:
             "kind": "web_page",
             "host": cleaned_url,
             "purpose": "reading a web page",
+            "source": "access_layer",
+            "disclosed": "User IP address and requested URL",
         }
         record.update(self._sent_fields(cleaned_url))
         self._append_record(record)
@@ -183,6 +199,8 @@ class EgressRecorder:
                 "kind": "rpc",
                 "host": self._rpc_host,
                 "purpose": "chain",
+                "source": "access_layer",
+                "disclosed": "User IP address, account address, and RPC read calls",
             }
             record.update(self._sent_fields(summary))
             if self._append_record(record):
@@ -200,13 +218,43 @@ class EgressRecorder:
         if not host or is_loopback_host(host):
             return
         self._consensus_recorded = True
+        is_unencrypted = url.strip().lower().startswith("http://")
         record: dict[str, Any] = {
             "kind": "consensus_rpc",
             "host": self._scrub(host),
-            "label": "Helios consensus RPC",
+            "label": "Helios consensus RPC (unencrypted)" if is_unencrypted else "Helios consensus RPC",
             "purpose": "beacon verification (Helios)",
+            "source": "access_layer",
+            "disclosed": "User IP address and beacon header queries",
         }
+        if is_unencrypted:
+            record["unencrypted"] = True
         record.update(self._sent_fields("beacon headers and state proofs"))
+        self._append_record(record)
+
+    def record_wallet_rpc(self, *, host: str = "wallet RPC provider (e.g. MetaMask / Infura)") -> None:
+        """Record unpreventable wallet-originated RPC activity (outside access-layer control)."""
+        record: dict[str, Any] = {
+            "kind": "wallet_rpc",
+            "host": host,
+            "purpose": "wallet chain lookups and transaction submission",
+            "source": "wallet",
+            "disclosed": "User IP address, account address, and wallet RPC traffic",
+        }
+        record.update(self._sent_fields("account address and read/submission RPC queries sent directly by browser wallet"))
+        self._append_record(record)
+
+    def record_wallet_broadcast(self, *, tx_hash: str | None = None) -> None:
+        """Record public on-chain transaction broadcast by wallet (outside access-layer control)."""
+        record: dict[str, Any] = {
+            "kind": "wallet_broadcast",
+            "host": "Ethereum peer-to-peer network / public mempool",
+            "purpose": "broadcast signed transaction publicly",
+            "source": "wallet",
+            "disclosed": "Public on-chain transaction: sender, recipient/contract, value, calldata",
+        }
+        hash_msg = f" (tx hash: {tx_hash})" if tx_hash else ""
+        record.update(self._sent_fields(f"signed transaction broadcast to Ethereum network{hash_msg}"))
         self._append_record(record)
 
     def record_signing_step(self, *, step_id: str, tool: str, auto_approved: bool) -> None:

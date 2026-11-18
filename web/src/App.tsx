@@ -251,6 +251,7 @@ export function App() {
         <WhatLeftPanel
           phase={state.run.phase}
           egress={state.run.egress}
+          runRecord={state.run.runRecord}
         />
 
         <ActivityLog logs={state.logs} />

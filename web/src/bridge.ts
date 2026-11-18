@@ -265,6 +265,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     const runId = typeof msg.run === "string" ? msg.run : "";
     const detail = isPlainRecord(msg.detail) ? msg.detail : {};
     const egress = normalizeEgress(detail.egress);
+    const runRecord = isPlainRecord(detail.run_record)
+      ? (detail.run_record as Record<string, unknown>)
+      : egress?.run_record;
     const warnings = Array.isArray(detail.warnings)
       ? detail.warnings.filter(
           (item): item is string => typeof item === "string" && item.length > 0
@@ -326,6 +329,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         warnings,
         error: runError,
         egress,
+        ...(runRecord ? { runRecord } : {}),
       });
       return;
     }
@@ -422,11 +426,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       activeRunId = null;
       activeQuestionId = null;
       abandonActiveRequest("run done");
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows, egress, preview });
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows, egress, preview, ...(runRecord ? { runRecord } : {}) });
       return;
     }
 
-    dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings });
+    dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, ...(runRecord ? { runRecord } : {}) });
   }
 
   function handleQuestion(msg: Record<string, unknown>) {
@@ -742,12 +746,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   isPlainRecord(o) &&
                   typeof o.id === "string" &&
                   typeof o.label === "string" &&
-                  (o.kind === "local" || o.kind === "cloud")
+                  (o.kind === "local" || o.kind === "cloud" || o.kind === "zkapi")
               )
               .map((o) => ({
                 id: String(o.id),
                 label: String(o.label),
-                kind: o.kind === "cloud" ? ("cloud" as const) : ("local" as const),
+                kind:
+                  o.kind === "zkapi"
+                    ? ("zkapi" as const)
+                    : o.kind === "cloud"
+                      ? ("cloud" as const)
+                      : ("local" as const),
               }))
           : undefined;
         const rpcDefault = typeof parsed.rpc_default === "string" ? parsed.rpc_default : undefined;
@@ -825,6 +834,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           ? parsed.lines.map((line) => String(line))
           : [];
         dispatch({ type: "PREVIEW_TOTALS_RECEIVED", lines });
+        return;
+      }
+      if (parsed.type === "run_record") {
+        const runId = typeof parsed.run === "string" ? parsed.run : "";
+        const runRecord = isPlainRecord(parsed.record) ? (parsed.record as Record<string, unknown>) : null;
+        if (runRecord) {
+          dispatch({ type: "RUN_RECORD_RECEIVED", runId, runRecord });
+        }
         return;
       }
       if (parsed.type === "request" && typeof parsed.id === "string") {

@@ -19,7 +19,7 @@ export interface DocAttachment {
   dataB64: string;
 }
 
-export type WireAttachment = { kind: "doc"; mime: string; data_b64: string };
+export type WireAttachment = { kind: "doc"; mime: string; data_b64: string; name?: string };
 
 export type ReaderChoice = "local" | "cloud";
 
@@ -33,7 +33,7 @@ export interface ProviderOption {
 export interface ModelOption {
   id: string;
   label: string;
-  kind: "local" | "cloud";
+  kind: "local" | "cloud" | "zkapi";
 }
 
 export interface ExchangeOption {
@@ -213,6 +213,7 @@ export interface AppState {
     preview: boolean;
     previewCards: PreviewCardState[];
     previewTotals: string[];
+    runRecord?: Record<string, unknown> | null;
   };
   pending: {
     question: QuestionState | null;
@@ -233,6 +234,11 @@ export interface EgressRecord {
   label?: string;
   truncated?: boolean;
   original_length?: number;
+  unencrypted?: boolean;
+  unlinkable?: boolean;
+  provider?: string;
+  source?: "access_layer" | "wallet" | string;
+  disclosed?: string;
 }
 
 export interface EgressSigningStep {
@@ -250,6 +256,7 @@ export interface EgressSummary {
   cloud_model_label?: string;
   exchange_label?: string;
   signing_steps?: EgressSigningStep[];
+  run_record?: Record<string, unknown>;
 }
 
 export type AppAction =
@@ -307,7 +314,9 @@ export type AppAction =
       egress?: EgressSummary;
       clarificationRound?: number;
       preview?: boolean;
+      runRecord?: Record<string, unknown>;
     }
+  | { type: "RUN_RECORD_RECEIVED"; runId: string; runRecord: Record<string, unknown> }
   | { type: "QUESTION_RECEIVED"; question: QuestionState }
   | { type: "QUESTION_CLEARED" }
   | { type: "CLARIFICATION_ANSWERED"; answer: string }

@@ -5,6 +5,24 @@ import type { EgressRecord, EgressSummary, RunPhase } from "../types";
 export interface WhatLeftPanelProps {
   phase: RunPhase;
   egress: EgressSummary | null;
+  runRecord?: Record<string, unknown> | null;
+}
+
+function downloadRunRecord(record: Record<string, unknown>) {
+  const id = typeof record.id === "string" && record.id.trim() ? record.id.trim() : "run";
+  const blob = new Blob([JSON.stringify(record, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${id}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function sourceLabel(source: string | undefined): string | null {
+  if (source === "wallet") return "leaked by wallet";
+  if (source === "access_layer") return "sent by access layer";
+  return null;
 }
 
 function isCloudReaderRecord(rec: EgressRecord): boolean {
@@ -14,9 +32,10 @@ function isCloudReaderRecord(rec: EgressRecord): boolean {
   );
 }
 
-export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
+export function WhatLeftPanel({ phase, egress, runRecord }: WhatLeftPanelProps) {
   const [open, setOpen] = useState(false);
   const finished = phase === "done" || phase === "error";
+  const recordToSave = runRecord ?? egress?.run_record ?? null;
 
   useEffect(() => {
     if (!finished) {
@@ -36,15 +55,34 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
     <section className="card what-left-card" aria-labelledby="what-left-heading">
       <div className="section-header">
         <h2 id="what-left-heading">What left this computer</h2>
-        <button
-          type="button"
-          className="btn btn-secondary what-left-toggle"
-          aria-expanded={open}
-          aria-controls="what-left-details"
-          onClick={() => setOpen((prev) => !prev)}
-        >
-          {open ? "Hide details" : "Show details"}
-        </button>
+        <div className="what-left-actions">
+          {finished && recordToSave ? (
+            <a
+              href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(recordToSave, null, 2))}`}
+              download={`run-record-${typeof recordToSave.id === "string" ? recordToSave.id : "run"}.json`}
+              className="btn btn-secondary what-left-toggle save-run-record-link"
+              onClick={(e) => {
+                try {
+                  downloadRunRecord(recordToSave);
+                  e.preventDefault();
+                } catch {
+                  // Fall back to native data URI download
+                }
+              }}
+            >
+              Save run record
+            </a>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-secondary what-left-toggle"
+            aria-expanded={open}
+            aria-controls="what-left-details"
+            onClick={() => setOpen((prev) => !prev)}
+          >
+            {open ? "Hide details" : "Show details"}
+          </button>
+        </div>
       </div>
 
       <p className="what-left-summary">{summaryLine}</p>
@@ -131,6 +169,11 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                             <span className="egress-kind-pill">
                               {formatEgressKindLabel(rec.kind)}
                             </span>
+                            {rec.source ? (
+                              <span className={`egress-source-tag ${rec.source === "wallet" ? "tag-wallet" : "tag-access-layer"}`}>
+                                {rec.source === "wallet" ? "wallet leak" : "access layer"}
+                              </span>
+                            ) : null}
                             {rec.label ? <span>{rec.label}</span> : null}
                             <code>{rec.host}</code>
                           </dd>
@@ -139,11 +182,36 @@ export function WhatLeftPanel({ phase, egress }: WhatLeftPanelProps) {
                           <dt>Why</dt>
                           <dd>{rec.purpose}</dd>
                         </div>
+                        {rec.source ? (
+                          <div className="kv-row">
+                            <dt>Origin</dt>
+                            <dd>
+                              {rec.source === "wallet"
+                                ? "Leaked by wallet (unpreventable by access layer)"
+                                : "Sent by access layer"}
+                            </dd>
+                          </div>
+                        ) : null}
+                        {rec.disclosed ? (
+                          <div className="kv-row">
+                            <dt>What left</dt>
+                            <dd>
+                              {rec.disclosed}
+                              {sourceLabel(rec.source) ? ` (${sourceLabel(rec.source)})` : ""}
+                            </dd>
+                          </div>
+                        ) : null}
                       </dl>
 
                       {isCloudReaderRecord(rec) ? (
                         <p className="what-left-reader-note">
                           This includes the text of your document or the web page.
+                        </p>
+                      ) : null}
+
+                      {rec.unlinkable ? (
+                        <p className="what-left-reader-note">
+                          Sent unlinkably via {rec.provider ?? "Open Anonymity (zk-API)"}. The short-lived key is not tied to your payment or to your other requests, but the provider still sees this computer's IP address and the masked prompt text shown below.
                         </p>
                       ) : null}
 

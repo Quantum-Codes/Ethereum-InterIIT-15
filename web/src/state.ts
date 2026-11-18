@@ -126,6 +126,7 @@ function emptyRunState(): AppState["run"] {
     preview: false,
     previewCards: [],
     previewTotals: [],
+    runRecord: null,
   };
 }
 
@@ -284,7 +285,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           : state.connection.exchangeDefault;
 
       const localIds = new Set(modelOptions.filter((o) => o.kind === "local").map((o) => o.id));
-      const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud").map((o) => o.id));
+      const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi").map((o) => o.id));
 
       const nextRpc = pickAvailableRpcId(
         rpcOptions,
@@ -299,7 +300,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
       const nextCloudModel =
         state.composer.cloudModel && cloudIds.has(state.composer.cloudModel)
           ? state.composer.cloudModel
-          : cloudModelDefault ?? modelOptions.find((o) => o.kind === "cloud")?.id ?? null;
+          : cloudModelDefault ?? modelOptions.find((o) => o.kind === "cloud" || o.kind === "zkapi")?.id ?? null;
       const nextExchange = pickAvailableExchangeId(
         exchangeOptions,
         state.composer.exchange,
@@ -642,6 +643,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           preview: action.preview === true ? true : state.run.preview,
           previewCards: state.run.previewCards,
           previewTotals: state.run.previewTotals,
+          runRecord: action.runRecord !== undefined ? action.runRecord : state.run.runRecord,
         },
         pending: terminal
           ? {
@@ -651,6 +653,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
           : state.pending,
       };
     }
+
+    case "RUN_RECORD_RECEIVED":
+      return {
+        ...state,
+        run: {
+          ...state.run,
+          runRecord: action.runRecord,
+        },
+      };
 
     case "QUESTION_RECEIVED":
       return {
@@ -1752,7 +1763,7 @@ export function explainRunError(moduleName: string, code: string, message?: stri
     return "An empty file cannot be attached.";
   }
   if (code === "unsupported_attachment_type") {
-    return "Unsupported attachment type. Allowed file types are .txt, .md, .csv, and .pdf.";
+    return "Unsupported attachment type. Allowed file types are .txt, .csv, and .pdf.";
   }
   if (code === "bad_attachment_encoding") {
     return "An attached text file could not be decoded as valid UTF-8.";
@@ -1906,6 +1917,21 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
       if (typeof item.label === "string" && item.label.trim()) {
         rec.label = item.label.trim();
       }
+      if (typeof item.source === "string" && item.source.trim()) {
+        rec.source = item.source.trim();
+      }
+      if (typeof item.disclosed === "string" && item.disclosed.trim()) {
+        rec.disclosed = item.disclosed.trim();
+      }
+      if (item.unencrypted === true) {
+        rec.unencrypted = true;
+      }
+      if (item.unlinkable === true) {
+        rec.unlinkable = true;
+      }
+      if (typeof item.provider === "string" && item.provider.trim()) {
+        rec.provider = item.provider.trim();
+      }
       if (item.truncated === true) {
         rec.truncated = true;
         if (typeof item.original_length === "number" && Number.isFinite(item.original_length)) {
@@ -1922,6 +1948,9 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
       ? Math.floor(raw.local_model_calls)
       : 0;
   const out: EgressSummary = { records, local_model_calls: localCalls };
+  if (isPlainRecord(raw.run_record)) {
+    out.run_record = raw.run_record;
+  }
   if (typeof raw.rpc_label === "string" && raw.rpc_label.trim()) {
     out.rpc_label = raw.rpc_label.trim();
   }
@@ -1971,6 +2000,8 @@ export function formatEgressKindLabel(kind: string): string {
   if (kind === "web_page") return "web page";
   if (kind === "rpc") return "chain RPC";
   if (kind === "consensus_rpc") return "consensus RPC";
+  if (kind === "wallet_broadcast") return "wallet broadcast";
+  if (kind === "wallet_rpc") return "wallet RPC";
   return kind;
 }
 
