@@ -46,6 +46,7 @@ import math
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any, Callable, Optional, Sequence
 import unicodedata
 from urllib.parse import urlsplit
@@ -78,6 +79,7 @@ from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 from .egress import EgressRecorder
 from .helios import HeliosManager, HeliosSettings
+from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
@@ -102,15 +104,16 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "injection_classifier",
         "helios",
         "ask_before_every_signing",
+        "run_record_dir",
     }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
 _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
-_HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "_note"})
-_MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds"})
-_TEXT_DOC_MIMES = frozenset({"text/plain", "text/markdown", "text/csv"})
+_HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
+_MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "_note"})
+_TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
 MAX_CLARIFICATION_ROUNDS = 2
 MAX_CLARIFICATION_ANSWER_CHARS = 500
@@ -142,11 +145,25 @@ _FORBIDDEN_KEY_NAMES = frozenset(
         "access_token",
         "auth_token",
         "password",
+        "ticket",
+        "tickets",
+        "tickets_file",
+        "ticket_file",
     }
 )
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
-ALLOWED_PROTECTIONS_OFF = frozenset({"static_checks", "policy_verify", "plan_request_check"})
+ALLOWED_PROTECTIONS_OFF = frozenset(
+    {
+        "static_checks",
+        "policy_verify",
+        "plan_request_check",
+        "injection_screening",
+        "secret_screening",
+        "origin_rules",
+        "visibility_filter",
+    }
+)
 
 
 def _err(code: str, message: str, **details: Any) -> ModuleError:
@@ -270,7 +287,7 @@ class _PdfVisibleText(str):
         return obj
 
 
-def default_doc_text(data: bytes, mime: str) -> str:
+def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) -> str:
     """Default app-side document text decoder for plain-text and PDF attachments."""
     if not isinstance(data, (bytes, bytearray)):
         raise _err("bad_attachment_encoding", "attachment payload must be bytes")
@@ -282,6 +299,21 @@ def default_doc_text(data: bytes, mime: str) -> str:
             raise _err("bad_attachment_encoding", "attachment text is not valid UTF-8") from exc
         return _strip_doc_chars(decoded)
     if base_mime == "application/pdf":
+        if not visibility_filter:
+            try:
+                import pymupdf  # noqa: PLC0415
+                with pymupdf.open(stream=bytes(data), filetype="pdf") as doc:
+                    extracted = "\n".join(page.get_text() for page in doc)
+            except Exception as exc:  # noqa: BLE001
+                raise _err(
+                    "pdf_unreadable",
+                    "PDF document could not be read",
+                    exception=type(exc).__name__,
+                ) from exc
+            cleaned = _strip_doc_chars(extracted)
+            if not cleaned.strip():
+                raise _err("pdf_no_visible_text", "PDF document contains no visible text")
+            return cleaned
         try:
             pdf_res = pdf_visible_text(bytes(data))
         except PdfTooManyPages as exc:
@@ -337,6 +369,10 @@ class RpcOption:
             return self.url
         if "{api_key}" in self.url:
             return self.url.replace("{api_key}", self.api_key)
+        if "{key}" in self.url:
+            return self.url.replace("{key}", self.api_key)
+        if "<key>" in self.url:
+            return self.url.replace("<key>", self.api_key)
         if self.url.endswith("="):
             return f"{self.url}{self.api_key}"
         return f"{self.url.rstrip('/')}/{self.api_key}"
@@ -365,6 +401,7 @@ class ModelOption:
     api_key_env: Optional[str] = None
     timeout_seconds: float = 180
     api_key: Optional[str] = field(default=None, repr=False)
+    tickets_env: Optional[str] = None
 
     def to_llm_settings(self) -> LlmSettings:
         return LlmSettings(
@@ -428,6 +465,7 @@ class AppSettings:
     helios: Optional[HeliosSettings] = None
     ask_before_every_signing: bool = False
     all_secrets: tuple[str, ...] = field(default=(), repr=False)
+    run_record_dir: Optional[str] = None
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
@@ -525,6 +563,24 @@ def _validate_https_url(url: Any, field_name: str) -> str:
     return cleaned
 
 
+def _validate_consensus_url(url: Any, field_name: str, allow_http: bool = False) -> str:
+    if not isinstance(url, str) or not url.strip():
+        raise _err("bad_settings", f"{field_name} must be a non-empty URL")
+    cleaned = url.strip()
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError as exc:
+        raise _err("bad_settings", f"{field_name} is not a valid URL") from exc
+    scheme = parsed.scheme.lower()
+    if allow_http:
+        if scheme not in ("https", "http") or not parsed.hostname:
+            raise _err("bad_settings", f"{field_name} must use https:// or http://", url=cleaned)
+    else:
+        if scheme != "https" or not parsed.hostname:
+            raise _err("bad_settings", f"{field_name} must use https://", url=cleaned)
+    return cleaned
+
+
 def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tuple[tuple[RpcOption, ...], str]:
     if not isinstance(raw_list, list) or not raw_list:
         raise _err("bad_settings", "rpc_options must be a non-empty list")
@@ -578,13 +634,13 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
                     )
                 env_name = stripped_env
                 val = os.environ.get(env_name, "").strip()
-                if not val:
+                api_key = val or None
+                if has_default and raw_default == oid_clean and api_key is None:
                     raise _err(
                         "missing_api_key",
-                        f"API key environment variable {env_name!r} is not set for rpc_options[{idx}]",
+                        f"API key environment variable {env_name!r} is not set for default rpc_options[{idx}]",
                         api_key_env=env_name,
                     )
-                api_key = val
 
         if raw_kind == "local":
             checked_url = validate_local_rpc_url(url)
@@ -697,6 +753,10 @@ def _parse_helios_settings(raw: Any) -> HeliosSettings:
     if not isinstance(binary, str) or not binary.strip():
         raise _err("bad_settings", "helios.binary must be a non-empty string")
 
+    raw_allow_http = raw.get("allow_http", False)
+    if not isinstance(raw_allow_http, bool):
+        raise _err("bad_settings", "helios.allow_http must be a boolean")
+
     raw_consensus = raw.get("consensus_rpc", {})
     if not isinstance(raw_consensus, dict):
         raise _err("bad_settings", "helios.consensus_rpc must be a JSON object mapping chain_id to https:// URL")
@@ -708,7 +768,7 @@ def _parse_helios_settings(raw: Any) -> HeliosSettings:
             raise _err("bad_settings", f"helios.consensus_rpc key {k!r} must be a chain_id integer") from exc
         if cid <= 0:
             raise _err("bad_settings", f"helios.consensus_rpc key {k!r} must be a positive integer")
-        consensus_rpc[cid] = _validate_https_url(v, f"helios.consensus_rpc[{k!r}]")
+        consensus_rpc[cid] = _validate_consensus_url(v, f"helios.consensus_rpc[{k!r}]", allow_http=raw_allow_http)
 
     raw_checkpoint = raw.get("checkpoint", {})
     if not isinstance(raw_checkpoint, dict):
@@ -748,7 +808,34 @@ def _parse_helios_settings(raw: Any) -> HeliosSettings:
         checkpoint=checkpoint,
         port=port,
         sync_timeout_seconds=float(sync_timeout),
+        allow_http=raw_allow_http,
     )
+
+
+def _extract_ticket_secrets_from_file(path: str | Path) -> list[str]:
+    p = Path(path)
+    if not p.is_file():
+        return []
+    try:
+        raw = p.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except Exception:
+        return []
+    secrets: list[str] = []
+
+    def _collect(obj: Any) -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if k in ("finalized_ticket", "blinded_request", "signed_response") and isinstance(v, str) and v.strip():
+                    secrets.append(v.strip())
+                else:
+                    _collect(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                _collect(item)
+
+    _collect(data)
+    return secrets
 
 
 def _parse_model_options(
@@ -773,31 +860,76 @@ def _parse_model_options(
             raise _err("bad_settings", f"model_options[{idx}].id must be a non-empty string")
         if not isinstance(label, str) or not label.strip():
             raise _err("bad_settings", f"model_options[{idx}].label must be a non-empty string")
-        if not isinstance(kind, str) or kind not in ("local", "cloud"):
-            raise _err("bad_settings", f"model_options[{idx}].kind must be 'local' or 'cloud'")
+        if not isinstance(kind, str) or kind not in ("local", "cloud", "zkapi"):
+            raise _err("bad_settings", f"model_options[{idx}].kind must be 'local', 'cloud', or 'zkapi'")
         oid_clean = oid.strip()
         if oid_clean in seen_ids:
             raise _err("bad_settings", f"duplicate model_options id {oid_clean!r}", id=oid_clean)
         seen_ids.add(oid_clean)
 
-        llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
-        field_name = "llm" if kind == "local" else "cloud_llm"
-        llm_cfg, api_key = _parse_llm_entry(llm_sub, f"model_options[{idx}]" if field_name == "llm" else "cloud_llm")
-        options.append(
-            ModelOption(
-                id=oid_clean,
-                label=label.strip(),
-                kind=kind,
-                base_url=llm_cfg.base_url,
-                model=llm_cfg.model,
-                api_key_env=llm_cfg.api_key_env,
-                timeout_seconds=llm_cfg.timeout_seconds,
-                api_key=api_key,
+        if kind == "zkapi":
+            if "api_key_env" in item:
+                raise _err("bad_settings", f"model_options[{idx}].api_key_env is not allowed for zkapi; use tickets_env instead")
+            base_url = item.get("base_url")
+            model = item.get("model")
+            if not isinstance(base_url, str) or not base_url.strip():
+                raise _err("bad_settings", f"model_options[{idx}].base_url must be a non-empty string")
+            if not isinstance(model, str) or not model.strip():
+                raise _err("bad_settings", f"model_options[{idx}].model must be a non-empty string")
+            raw_tickets_env = item.get("tickets_env", "ZKAPI_TICKETS_FILE")
+            if not isinstance(raw_tickets_env, str):
+                raise _err("bad_settings", f"model_options[{idx}].tickets_env must be a string")
+            tickets_env = raw_tickets_env.strip()
+            if not tickets_env or not _ENV_NAME_RE.fullmatch(tickets_env):
+                raise _err(
+                    "key_in_settings_file",
+                    f"model_options[{idx}].tickets_env must be an environment variable name, not a ticket, key, or file path",
+                    field="tickets_env",
+                )
+            raw_timeout = item.get("timeout_seconds", 180)
+            if (
+                isinstance(raw_timeout, bool)
+                or not isinstance(raw_timeout, (int, float))
+                or not math.isfinite(raw_timeout)
+                or raw_timeout < 5
+                or raw_timeout > 900
+            ):
+                raise _err(
+                    "bad_settings",
+                    f"model_options[{idx}].timeout_seconds must be a number from 5 to 900",
+                )
+            options.append(
+                ModelOption(
+                    id=oid_clean,
+                    label=label.strip(),
+                    kind=kind,
+                    base_url=base_url.strip(),
+                    model=model.strip(),
+                    timeout_seconds=float(raw_timeout),
+                    tickets_env=tickets_env,
+                )
             )
-        )
+        else:
+            if "tickets_env" in item:
+                raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for zkapi options")
+            llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
+            field_name = "llm" if kind == "local" else "cloud_llm"
+            llm_cfg, api_key = _parse_llm_entry(llm_sub, f"model_options[{idx}]" if field_name == "llm" else "cloud_llm")
+            options.append(
+                ModelOption(
+                    id=oid_clean,
+                    label=label.strip(),
+                    kind=kind,
+                    base_url=llm_cfg.base_url,
+                    model=llm_cfg.model,
+                    api_key_env=llm_cfg.api_key_env,
+                    timeout_seconds=llm_cfg.timeout_seconds,
+                    api_key=api_key,
+                )
+            )
 
     local_opts = [o for o in options if o.kind == "local"]
-    cloud_opts = [o for o in options if o.kind == "cloud"]
+    cloud_opts = [o for o in options if o.kind in ("cloud", "zkapi")]
     if not local_opts:
         raise _err("bad_settings", "model_options must include at least one 'local' option")
 
@@ -813,7 +945,7 @@ def _parse_model_options(
 
     local_default = default_id if by_id[default_id].kind == "local" else local_opts[0].id
     if cloud_opts:
-        cloud_default: Optional[str] = default_id if by_id[default_id].kind == "cloud" else cloud_opts[0].id
+        cloud_default: Optional[str] = default_id if (by_id[default_id].kind in ("cloud", "zkapi")) else cloud_opts[0].id
     else:
         cloud_default = None
     return tuple(options), local_default, cloud_default
@@ -960,10 +1092,18 @@ def load_settings(path: str | Path) -> AppSettings:
     else:
         raise _err("bad_settings", "missing required settings fields: ['llm']")
 
+    zkapi_ticket_secrets: list[str] = []
+    for opt in model_options:
+        if opt.kind == "zkapi" and opt.tickets_env:
+            tf = os.environ.get(opt.tickets_env, "").strip()
+            if tf:
+                zkapi_ticket_secrets.extend(_extract_ticket_secrets_from_file(tf))
+
     all_secrets = tuple(
         dict.fromkeys(
             [opt.api_key for opt in model_options if opt.api_key]
             + [opt.api_key for opt in rpc_options if opt.api_key]
+            + zkapi_ticket_secrets
         )
     )
 
@@ -1006,6 +1146,13 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", "injection_classifier must be a non-empty path string when set")
         injection_classifier = str(_resolve_rel_path(settings_dir, raw_cls.strip()))
 
+    run_record_dir: Optional[str] = None
+    if "run_record_dir" in data and data["run_record_dir"] is not None:
+        raw_rrd = data["run_record_dir"]
+        if not isinstance(raw_rrd, str) or not raw_rrd.strip():
+            raise _err("bad_settings", "run_record_dir must be a non-empty path string when set")
+        run_record_dir = str(_resolve_rel_path(settings_dir, raw_rrd.strip()))
+
     return AppSettings(
         rpc=rpc_url,
         address_book=address_book,
@@ -1028,6 +1175,7 @@ def load_settings(path: str | Path) -> AppSettings:
         helios=helios_settings,
         ask_before_every_signing=ask_before_every_signing,
         all_secrets=all_secrets,
+        run_record_dir=run_record_dir,
     )
 
 
@@ -1067,6 +1215,7 @@ def _call_tagger(
     attachments: list[Attachment],
     *,
     injection_classifier: Any = None,
+    protections_off: frozenset[str] = frozenset(),
 ) -> Any:
     try:
         sig = inspect.signature(tagger)
@@ -1078,6 +1227,8 @@ def _call_tagger(
     kwargs: dict[str, Any] = {}
     if has_varkw or "injection_classifier" in sig.parameters:
         kwargs["injection_classifier"] = injection_classifier
+    if has_varkw or "protections_off" in sig.parameters:
+        kwargs["protections_off"] = protections_off
     if "attachments" in sig.parameters or has_varargs or len(params) >= 3:
         return tagger(text, address_book, attachments, **kwargs)
     return tagger(text, address_book, **kwargs)
@@ -1150,12 +1301,18 @@ class _RecordedLlm:
         url: str | None,
         is_local: bool,
         get_purpose: Callable[[], str],
+        label: str | None = None,
+        unlinkable: bool = False,
+        provider: str | None = None,
     ) -> None:
         self._inner = inner
         self._recorder = recorder
         self._url = getattr(inner, "base_url", None) or url
         self._is_local = is_local
         self._get_purpose = get_purpose
+        self._label = label
+        self._unlinkable = unlinkable
+        self._provider = provider
 
     def __call__(self, messages: list[dict[str, str]]) -> str:
         self._recorder.record_model(
@@ -1163,6 +1320,9 @@ class _RecordedLlm:
             is_local=self._is_local,
             purpose=self._get_purpose(),
             messages=messages,
+            label=self._label,
+            unlinkable=self._unlinkable,
+            provider=self._provider,
         )
         with suppress_llm_observer():
             return self._inner(messages)
@@ -1171,6 +1331,108 @@ class _RecordedLlm:
         if isinstance(other, _RecordedLlm):
             return self._inner == other._inner
         return self._inner == other
+
+
+class ZkApiLlm:
+    """OpenAI-compatible LLM client using unlinkable ephemeral keys minted via oa-sdk."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        tickets_env: str,
+        timeout_seconds: float,
+        register_secret: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        self.base_url = base_url
+        self.model = model
+        self.tickets_env = tickets_env
+        self.timeout_seconds = timeout_seconds
+        self._register_secret = register_secret
+        self._active_key: Optional[str] = None
+        self._active_client: Optional[Any] = None
+        self._expires_at_unix: Optional[float] = None
+
+    def _acquire_key(self) -> str:
+        now = time.time()
+        if self._active_key is not None and self._expires_at_unix is not None:
+            if now < (self._expires_at_unix - 30):
+                return self._active_key
+
+        try:
+            import oa  # type: ignore[import-untyped]
+            from oa_sdk.errors import (  # type: ignore[import-untyped]
+                InsufficientTicketsError,
+                TicketError,
+                TicketFormatError,
+                TicketUsedError,
+                OAError,
+                OAHTTPError,
+            )
+        except (ImportError, TypeError) as exc:
+            raise _err(
+                "zkapi_library_missing",
+                (
+                    "zk-API model option requires the 'oa-sdk' library. "
+                    "Install it with: pip install -r requirements-zkapi.txt "
+                    "(or uv pip install git+https://github.com/OpenAnonymity/oa-sdk.git)"
+                ),
+                error=str(exc),
+            ) from exc
+
+        tickets_env = self.tickets_env or "ZKAPI_TICKETS_FILE"
+        tickets_path_raw = os.environ.get(tickets_env, "").strip()
+        if not tickets_path_raw:
+            raise _err(
+                "zkapi_tickets_missing",
+                f"zk-API tickets file environment variable {tickets_env!r} is not set",
+                tickets_env=tickets_env,
+            )
+        tickets_path = Path(tickets_path_raw)
+        if not tickets_path.is_file():
+            raise _err(
+                "zkapi_tickets_missing",
+                f"zk-API tickets file not found at {str(tickets_path)!r}",
+                tickets_file=str(tickets_path),
+            )
+
+        try:
+            lease = oa.request_unlinkable_key(
+                ticket_file=tickets_path,
+                ticket_count=1,
+            )
+        except InsufficientTicketsError as exc:
+            raise _err("zkapi_exhausted", f"zk-API credits exhausted: {exc}", error=str(exc)) from exc
+        except TicketUsedError as exc:
+            raise _err("zkapi_exhausted", f"zk-API tickets already spent: {exc}", error=str(exc)) from exc
+        except (TicketFormatError, json.JSONDecodeError, ValueError) as exc:
+            raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} is malformed: {exc}", error=str(exc)) from exc
+        except (FileNotFoundError, PermissionError) as exc:
+            raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} cannot be read: {exc}", error=str(exc)) from exc
+        except (OAHTTPError, OAError) as exc:
+            raise _err("zkapi_unreachable", f"zk-API station request failed: {exc}", error=str(exc)) from exc
+        except Exception as exc:
+            raise _err("zkapi_failed", f"zk-API error: {exc}", error=str(exc)) from exc
+
+        key = lease.get("key") if isinstance(lease, dict) else None
+        if not isinstance(key, str) or not key.strip():
+            raise _err("zkapi_failed", "zk-API station did not return an ephemeral key")
+
+        key_clean = key.strip()
+        if self._register_secret is not None:
+            self._register_secret(key_clean)
+
+        self._active_key = key_clean
+        exp = lease.get("expires_at_unix") if isinstance(lease, dict) else None
+        self._expires_at_unix = float(exp) if isinstance(exp, (int, float)) else (now + 1200)
+        self._active_client = make_llm(self.base_url, self.model, key_clean, timeout=self.timeout_seconds)
+        return key_clean
+
+    def __call__(self, messages: list[dict[str, str]]) -> str:
+        self._acquire_key()
+        assert self._active_client is not None
+        return self._active_client(messages)
 
 
 class _RecordedRpc:
@@ -1307,6 +1569,7 @@ class AppSession:
         helios_manager: Optional[HeliosManager] = None,
         helios_rpc_client: Optional[RpcClient] = None,
         ask_before_every_signing: bool = False,
+        run_record_dir: Optional[str] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -1335,29 +1598,57 @@ class AppSession:
         self.cloud_planner_ask = bool(cloud_planner_ask)
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self.ask_before_every_signing = bool(ask_before_every_signing)
+        self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
         self._llm_is_local = bool(llm_is_local)
         self._llm_url = llm_url or getattr(llm, "base_url", None)
         self._cloud_llm_url = cloud_llm_url or getattr(cloud_llm, "base_url", None)
         self._rpc_url = rpc_url or getattr(rpc, "url", None)
-        self._doc_text = doc_text if doc_text is not None else default_doc_text
+        self._protections_off: frozenset[str] = frozenset(protections_off)
+        for sw in sorted(self._protections_off):
+            log.warning("Protection switch off at start-up: protection_off:%s", sw)
+        vis_filter = "visibility_filter" not in self._protections_off
+        if doc_text is not None:
+            self._doc_text = doc_text
+        else:
+            self._doc_text = lambda data, mime: default_doc_text(data, mime, visibility_filter=vis_filter)
         self._extractor_factory = extractor_factory if extractor_factory is not None else make_extractor
-        self._fetch_url = make_fetcher() if fetch_url is _UNSET else fetch_url
+        self._fetch_url = make_fetcher(visibility_filter=vis_filter) if fetch_url is _UNSET else fetch_url
         self._search = _default_search() if search is _UNSET else search
         self.connect_timeout = connect_timeout
         self._run_id_factory = run_id_factory or (lambda: f"run-{uuid.uuid4().hex[:12]}")
         self._write = write_line or print
         self._secret_values = tuple(s for s in secret_values if s)
         self._auto_approver = AutoApprover(policy)
-        self._protections_off: frozenset[str] = frozenset(protections_off)
-        for sw in sorted(self._protections_off):
-            log.warning("Protection switch off at start-up: protection_off:%s", sw)
         if injection_classifier is None or isinstance(injection_classifier, (str, Path)):
             self._injection_classifier, self._injection_classifier_active = screening.make_injection_classifier(
                 None if injection_classifier is None else str(injection_classifier)
             )
+            if self._injection_classifier_active:
+                folder = str(injection_classifier)
+                try:
+                    if hasattr(self._injection_classifier, "_load"):
+                        self._injection_classifier._load()
+                except Exception as exc:
+                    raise _err(
+                        "classifier_load_failed",
+                        f"Failed to load injection classifier from {folder!r}: {exc}. Install requirements-classifier.txt or set injection_classifier to null in settings.",
+                        folder=folder,
+                        error=str(exc),
+                    ) from exc
         else:
             self._injection_classifier = injection_classifier
             self._injection_classifier_active = True
+            try:
+                if hasattr(self._injection_classifier, "_load"):
+                    self._injection_classifier._load()
+            except Exception as exc:
+                folder = getattr(self._injection_classifier, "model_path", str(injection_classifier))
+                raise _err(
+                    "classifier_load_failed",
+                    f"Failed to load injection classifier from {folder!r}: {exc}. Install requirements-classifier.txt or set injection_classifier to null in settings.",
+                    folder=folder,
+                    error=str(exc),
+                ) from exc
 
         # Provider option lists (RPC and models)
         if rpc_options is not None and len(rpc_options) > 0:
@@ -1386,7 +1677,7 @@ class AppSession:
             assert model_options is not None
             self._model_options: tuple[ModelOption, ...] = tuple(model_options)
             local_opts = [o for o in self._model_options if o.kind == "local"]
-            cloud_opts = [o for o in self._model_options if o.kind == "cloud"]
+            cloud_opts = [o for o in self._model_options if o.kind in ("cloud", "zkapi")]
             self._model_default: str = model_default or (local_opts[0].id if local_opts else self._model_options[0].id)
             self._cloud_model_default: Optional[str] = (
                 cloud_model_default if cloud_model_default is not None else (cloud_opts[0].id if cloud_opts else None)
@@ -1473,15 +1764,28 @@ class AppSession:
             self._helios_rpc_clients[url] = client
         return client
 
+    def _register_secret(self, secret: str) -> None:
+        if secret and secret not in self._secret_values:
+            self._secret_values = tuple(dict.fromkeys(self._secret_values + (secret,)))
+
     def _get_llm_client(self, opt: ModelOption) -> Any:
         client = self._llm_clients.get(opt.id)
         if client is None:
-            client = make_llm(
-                opt.base_url,
-                opt.model,
-                opt.api_key,
-                timeout=opt.timeout_seconds,
-            )
+            if opt.kind == "zkapi":
+                client = ZkApiLlm(
+                    base_url=opt.base_url,
+                    model=opt.model,
+                    tickets_env=opt.tickets_env or "ZKAPI_TICKETS_FILE",
+                    timeout_seconds=opt.timeout_seconds,
+                    register_secret=self._register_secret,
+                )
+            else:
+                client = make_llm(
+                    opt.base_url,
+                    opt.model,
+                    opt.api_key,
+                    timeout=opt.timeout_seconds,
+                )
             self._llm_clients[opt.id] = client
         return client
 
@@ -1623,20 +1927,35 @@ class AppSession:
             summary["local_model_calls"],
             summary["hosts"],
         )
+        for rec in recorder.records:
+            source_lbl = "leaked by wallet" if rec.get("source") == "wallet" else "sent by access layer"
+            log.info(
+                "Run %s egress item [%s]: %s host=%s disclosed=%s",
+                run_id,
+                source_lbl,
+                rec.get("kind"),
+                rec.get("host"),
+                rec.get("disclosed", rec.get("purpose", "")),
+            )
 
     def run_once(self, timeout: Optional[float] = None) -> str:
         """Wait for one prompt from the page and execute it end-to-end."""
         prompt = self.bridge.next_prompt(timeout=timeout)
         run_id = self._run_id_factory()
         recorder = EgressRecorder(secrets=self._secret_values)
+        capture = RunLogCapture(self._secret_values)
+        log_logger = logging.getLogger("access_layer")
+        log_logger.addHandler(capture)
+        tracking = RunTracking(run_id=run_id, prompt=prompt, recorder=recorder, log_capture=capture)
         self.bridge.begin_run(run_id, account=prompt.account, chain_id=prompt.chain_id)
         try:
-            self._execute_prompt(run_id, prompt, recorder=recorder)
+            self._execute_prompt(run_id, prompt, recorder=recorder, tracking=tracking)
         except ModuleError as exc:
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None:
                 code, msg = reason
                 detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
+                tracking.outcome = "denied" if "denied" in code else "cancelled"
             else:
                 if exc.code == "plan_failed":
                     log.warning(
@@ -1667,32 +1986,68 @@ class AppSession:
                     tx_hash = exc.details.get("hash") or exc.details.get("tx_hash")
                     if isinstance(tx_hash, str) and tx_hash.strip():
                         detail["hash"] = _scrub(tx_hash.strip(), self._secret_values)
+                if exc.code == "denied":
+                    tracking.outcome = "denied"
+                elif exc.code in ("run_cancelled", "cancelled"):
+                    tracking.outcome = "cancelled"
+                else:
+                    tracking.outcome = "error"
             if recorder.has_activity():
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
             if prot_warnings:
                 detail["warnings"] = prot_warnings
+            tracking.error = detail
+            run_rec = finalize_and_save_run_record(
+                tracking,
+                address_book=self.address_book,
+                secret_values=self._secret_values,
+                protections_off=list(self._protections_off),
+                run_record_dir=self.run_record_dir,
+            )
+            self.last_run_record = run_rec
+            send_rec = getattr(self.bridge, "send_run_record", None)
+            if callable(send_rec):
+                send_rec(run_id, run_rec)
             self.bridge.send_status(run_id, "error", detail)
         except Exception as exc:  # noqa: BLE001
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None:
                 code, msg = reason
                 detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
+                tracking.outcome = "denied" if "denied" in code else "cancelled"
             else:
                 detail = {
                     "module": MOD,
                     "code": "internal_error",
                     "message": _scrub(str(exc), self._secret_values),
                 }
+                tracking.outcome = "error"
             if recorder.has_activity():
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
             if prot_warnings:
                 detail["warnings"] = prot_warnings
+            tracking.error = detail
+            run_rec = finalize_and_save_run_record(
+                tracking,
+                address_book=self.address_book,
+                secret_values=self._secret_values,
+                protections_off=list(self._protections_off),
+                run_record_dir=self.run_record_dir,
+            )
+            self.last_run_record = run_rec
+            send_rec = getattr(self.bridge, "send_run_record", None)
+            if callable(send_rec):
+                send_rec(run_id, run_rec)
             self.bridge.send_status(run_id, "error", detail)
         finally:
+            try:
+                log_logger.removeHandler(capture)
+            except Exception:
+                pass
             try:
                 self.bridge.forget_run(run_id)
             finally:
@@ -1705,6 +2060,7 @@ class AppSession:
         prompt: Any,
         *,
         recorder: Optional[EgressRecorder] = None,
+        tracking: Optional[RunTracking] = None,
     ) -> None:
         if recorder is None:
             recorder = EgressRecorder(secrets=self._secret_values)
@@ -1718,6 +2074,14 @@ class AppSession:
         else:
             rpc_id = raw_rpc_id.strip()
         selected_rpc_opt = self._rpc_by_id[rpc_id]
+
+        if selected_rpc_opt.api_key_env and not selected_rpc_opt.api_key:
+            raise _err(
+                "missing_api_key",
+                f"API key environment variable {selected_rpc_opt.api_key_env!r} is not set for RPC {selected_rpc_opt.id!r}",
+                api_key_env=selected_rpc_opt.api_key_env,
+                rpc=selected_rpc_opt.id,
+            )
 
         raw_rpc_verify = getattr(prompt, "rpc_verify", None)
         if raw_rpc_verify is not None and not isinstance(raw_rpc_verify, bool):
@@ -1788,7 +2152,7 @@ class AppSession:
             not isinstance(raw_cloud_id, str)
             or not raw_cloud_id.strip()
             or raw_cloud_id.strip() not in self._model_by_id
-            or self._model_by_id[raw_cloud_id.strip()].kind != "cloud"
+            or self._model_by_id[raw_cloud_id.strip()].kind not in ("cloud", "zkapi")
         ):
             raise _err("bad_prompt", f"unknown or invalid cloud_model option: {raw_cloud_id!r}")
         else:
@@ -1895,6 +2259,9 @@ class AppSession:
             else:
                 kind = getattr(att, "kind", None)
                 if kind == "doc":
+                    att_name = getattr(att, "name", None)
+                    if att_name and isinstance(att_name, str) and att_name.strip().lower().endswith((".md", ".markdown")):
+                        raise _err("unsupported_attachment_type", f"unsupported attachment type: {att_name}")
                     raw_data = getattr(att, "data", None)
                     mime = getattr(att, "mime", None)
                     if not isinstance(raw_data, (bytes, bytearray)) or not isinstance(mime, str):
@@ -1941,6 +2308,8 @@ class AppSession:
         if run_warnings:
             tagging_detail["warnings"] = run_warnings
         def _run_tagging_stage(request_text: str, initial_detail: dict[str, Any]) -> Any:
+            if tracking is not None:
+                tracking.statuses.append("tagging")
             self.bridge.send_status(run_id, "tagging", initial_detail)
             tagged_res = _call_tagger(
                 self.tagger,
@@ -1948,7 +2317,10 @@ class AppSession:
                 self.address_book,
                 front_attachments,
                 injection_classifier=self._injection_classifier,
+                protections_off=self._protections_off,
             )
+            if tracking is not None:
+                tracking.dict_entries = list(getattr(tagged_res, "entries", []) or [])
             self._check_cancelled(run_id)
             new_tag_warnings: list[str] = []
             for raw_w in getattr(tagged_res, "warnings", None) or ():
@@ -1961,11 +2333,15 @@ class AppSession:
             manifest_detail: dict[str, Any] = {"manifest": manifest}
             if new_tag_warnings:
                 manifest_detail["warnings"] = new_tag_warnings
+            if tracking is not None:
+                tracking.statuses.append("tagging")
             self.bridge.send_status(run_id, "tagging", manifest_detail)
             return tagged_res
 
         def _plan_choose(question: str, options: list[str]) -> Optional[str]:
             self._check_cancelled(run_id)
+            if tracking is not None:
+                tracking.asked_count += 1
             ans = self.bridge.ask_question(run_id, question, options)
             self._check_cancelled(run_id)
             return ans
@@ -1988,6 +2364,8 @@ class AppSession:
                 "What will be sent: your request with addresses, amounts and names replaced by "
                 "placeholders, and one line per attached document giving counts only; no document text."
             )
+            if tracking is not None:
+                tracking.asked_count += 1
             ans = self.bridge.ask_question(run_id, q_text, ["Approve", "Deny"])
             self._check_cancelled(run_id)
             if ans == "Approve":
@@ -2002,24 +2380,34 @@ class AppSession:
             slot: str | None = None,
             purpose: str | None = None,
         ) -> None:
-            if slot == "cloud":
+            if tracking is not None:
+                tracking.model_inputs.append(json.dumps(messages, ensure_ascii=False))
+            if slot == "cloud" or (slot is None and selected_cloud_opt and (url == selected_cloud_url or url == selected_cloud_opt.base_url)):
                 is_local: bool | None = False
                 resolved_url = url or selected_cloud_url
                 label = selected_cloud_opt.label if selected_cloud_opt is not None else None
+                is_unlinkable = bool(selected_cloud_opt and selected_cloud_opt.kind == "zkapi")
+                provider_name = "Open Anonymity zk-API" if is_unlinkable else None
             elif slot == "local":
                 is_local = selected_local_is_local
                 resolved_url = url or selected_local_url
                 label = selected_local_opt.label
+                is_unlinkable = False
+                provider_name = None
             else:
                 is_local = None
                 resolved_url = url
                 label = None
+                is_unlinkable = False
+                provider_name = None
             recorder.record_model(
                 url=resolved_url,
                 is_local=is_local,
                 purpose=purpose or "planning",
                 messages=messages,
                 label=label,
+                unlinkable=is_unlinkable,
+                provider=provider_name,
             )
 
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
@@ -2115,16 +2503,26 @@ class AppSession:
                         "bad_clarification",
                         "Clarification answer must not contain paste marks or wrapper tags.",
                     ) from None
-                sec_res = screening.screen_secrets(trimmed_ans, source="user")
-                inj_res = screening.screen_injection(
-                    sec_res.clean_text,
-                    source="user",
-                    classifier=self._injection_classifier,
-                )
-                if inj_res.suspicious_removed and "suspicious_text_removed" not in emitted_warnings:
-                    emitted_warnings.add("suspicious_text_removed")
-                    log.warning("Run %s warning: suspicious_text_removed", run_id)
-                if not inj_res.clean_text.strip():
+                if "secret_screening" not in self._protections_off:
+                    sec_res = screening.screen_secrets(trimmed_ans, source="user")
+                    ans_after_sec = sec_res.clean_text
+                else:
+                    ans_after_sec = trimmed_ans
+
+                if "injection_screening" not in self._protections_off:
+                    inj_res = screening.screen_injection(
+                        ans_after_sec,
+                        source="user",
+                        classifier=self._injection_classifier,
+                    )
+                    if inj_res.suspicious_removed and "suspicious_text_removed" not in emitted_warnings:
+                        emitted_warnings.add("suspicious_text_removed")
+                        log.warning("Run %s warning: suspicious_text_removed", run_id)
+                    final_ans = inj_res.clean_text
+                else:
+                    final_ans = ans_after_sec
+
+                if not final_ans.strip():
                     raise _err(
                         "bad_clarification",
                         "Clarification answer was empty after screening.",
@@ -2132,7 +2530,9 @@ class AppSession:
                 log.info("Run %s clarification round %d answered", run_id, next_round)
                 safe_q = re.sub(r"[\r\n]+", " ", question_text).replace('"', "'")
                 safe_a = re.sub(r"[\r\n]+", " ", trimmed_ans).replace('"', "'")
-                user_clarifications.append(inj_res.clean_text.strip())
+                user_clarifications.append(final_ans.strip())
+                if tracking is not None:
+                    tracking.clarifications.append({"question": question_text, "answer": final_ans.strip()})
                 clarification_lines.append(
                     f'[clarification {next_round}] The assistant asked: "{safe_q}" The user answered: "{safe_a}"'
                 )
@@ -2147,6 +2547,8 @@ class AppSession:
             {"id": n.id, "type": n.type, "call": n.call, "parents": list(n.parents)}
             for n in plan_res.nodes
         ]
+        if tracking is not None:
+            tracking.proposed_nodes = dag_nodes
         planning_done_detail: dict[str, Any] = {
             "nodes": dag_nodes,
             "model": getattr(plan_res, "used", "local"),
@@ -2156,6 +2558,8 @@ class AppSession:
             planning_done_detail["clarification_round"] = round_num
         if preview_run:
             planning_done_detail["preview"] = True
+        if tracking is not None:
+            tracking.statuses.append("planning")
         self.bridge.send_status(
             run_id,
             "planning",
@@ -2164,6 +2568,8 @@ class AppSession:
 
         tagged_attachments = dict(getattr(tagged, "attachments", None) or {})
         tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
+        if tracking is not None:
+            tracking.statuses.append("checking")
         self.bridge.send_status(run_id, "checking", {})
         if "static_checks" not in self._protections_off:
             check_dag(
@@ -2172,6 +2578,7 @@ class AppSession:
                 enabled_tools=self.policy.enabled_tools,
                 attachments=set(tagged_attachments),
                 allow_search_name=True,
+                origin_rules=("origin_rules" not in self._protections_off),
             )
         if "plan_request_check" not in self._protections_off:
             user_text = "\n".join([prompt.text, *user_clarifications])
@@ -2181,6 +2588,7 @@ class AppSession:
                 user_text,
                 policy=self.policy,
                 address_book=self.address_book,
+                origin_rules=("origin_rules" not in self._protections_off),
             )
         search_names, search_name_nodes = _search_name_placeholders(
             plan_res.nodes,
@@ -2193,6 +2601,8 @@ class AppSession:
                 f"{contact_name} is one of your contacts. "
                 f'Search the web for the word "{typed_word}" anyway?'
             )
+            if tracking is not None:
+                tracking.asked_count += 1
             try:
                 ans = self.bridge.ask_question(run_id, q_text, ["Search anyway", "Don't search"])
             except ModuleError as exc:
@@ -2262,10 +2672,44 @@ class AppSession:
 
         def _submit(step_id: str, sign_request: SignRequest) -> dict[str, Any]:
             self._check_cancelled(run_id)
-            receipt = self.bridge.submit(run_id, step_id, _with_rpc_card_line(sign_request))
+            with_rpc = _with_rpc_card_line(sign_request)
+            receipt = self.bridge.submit(run_id, step_id, with_rpc)
             self._check_cancelled(run_id)
             st = receipt.get("status") if isinstance(receipt, dict) else "error"
+            if tracking is not None:
+                summary_obj = with_rpc.display.get("summary") or {}
+                card_lines = summary_obj.get("lines", [])
+                sources = summary_obj.get("sources", {})
+                is_auto = summary_obj.get("auto_approved", False)
+                decision = ("auto" if is_auto else "approved") if st == "success" else ("denied" if st in ("denied", "rejected") else "error")
+                tracking.authorised.append({
+                    "step": step_id,
+                    "card_lines": list(card_lines),
+                    "sources": dict(sources),
+                    "decision": decision,
+                })
+                if st == "success":
+                    tracking.signed.append({
+                        "step": step_id,
+                        "kind": with_rpc.kind,
+                        "chain_id": with_rpc.chain_id,
+                        "tx": with_rpc.tx,
+                        "typed_data": with_rpc.typed_data,
+                        "decoded": {
+                            "action": with_rpc.display.get("action"),
+                            "to": with_rpc.display.get("recipient"),
+                            "spender": with_rpc.display.get("spender"),
+                            "token": with_rpc.display.get("token"),
+                            "amount": with_rpc.display.get("amount"),
+                        },
+                        "wallet_result": receipt.get("status"),
+                        "hash": receipt.get("hash"),
+                    })
+                    recorder.record_wallet_broadcast(tx_hash=receipt.get("hash"))
+                    recorder.record_wallet_rpc()
             if st == "success":
+                if tracking is not None:
+                    tracking.statuses.append("running")
                 self.bridge.send_status(
                     run_id,
                     "running",
@@ -2282,6 +2726,8 @@ class AppSession:
                         _scrub(str(err_msg), self._secret_values),
                     )
                 status_text = str(st or "error")
+                if tracking is not None:
+                    tracking.statuses.append("running")
                 self.bridge.send_status(
                     run_id,
                     "running",
@@ -2293,17 +2739,23 @@ class AppSession:
             if code and code not in emitted_warnings:
                 emitted_warnings.add(code)
                 log.warning("Run %s warning: %s", run_id, code)
+                if tracking is not None:
+                    tracking.warnings.append(code)
                 self.bridge.send_status(run_id, "running", {"warnings": [code]})
 
         pending_extract_purpose: list[Optional[str]] = [None]
         active_extract_purpose: list[Optional[str]] = [None]
         raw_extractor_llm = selected_cloud_llm if reader == "cloud" else selected_local_llm
+        is_cloud_zkapi = bool(reader == "cloud" and selected_cloud_opt and selected_cloud_opt.kind == "zkapi")
         recorded_extractor_llm = _RecordedLlm(
             raw_extractor_llm,
             recorder=recorder,
             url=selected_cloud_url if reader == "cloud" else selected_local_url,
             is_local=False if reader == "cloud" else selected_local_is_local,
             get_purpose=lambda: active_extract_purpose[0] or "reading a document",
+            label=selected_cloud_opt.label if reader == "cloud" and selected_cloud_opt else selected_local_opt.label,
+            unlinkable=is_cloud_zkapi,
+            provider="Open Anonymity zk-API" if is_cloud_zkapi else None,
         )
         inner_extract_cb = self._extractor_factory(recorded_extractor_llm)
 
@@ -2311,6 +2763,8 @@ class AppSession:
             purpose = pending_extract_purpose[0] or "reading a document"
             pending_extract_purpose[0] = None
             active_extract_purpose[0] = purpose
+            if tracking is not None and args:
+                tracking.reader_inputs.append(str(args[0]))
             try:
                 return inner_extract_cb(*args, **kwargs)
             finally:
@@ -2321,6 +2775,8 @@ class AppSession:
         else:
             def _recorded_fetch_url(url: str) -> str:
                 recorder.record_web_page(url=url)
+                if tracking is not None:
+                    tracking.pages_fetched.append(url)
                 pending_extract_purpose[0] = "reading a web page"
                 return self._fetch_url(url)
             fetch_url_cb = _recorded_fetch_url
@@ -2332,6 +2788,8 @@ class AppSession:
 
             def _recorded_search(query: str) -> str:
                 recorder.record_search(url=search_endpoint, query=query)
+                if tracking is not None:
+                    tracking.searches.append(query)
                 pending_extract_purpose[0] = "reading a web page"
                 return self._search(query)
             search_cb = _recorded_search
@@ -2369,6 +2827,7 @@ class AppSession:
                 "exchange_id": selected_exchange_opt.id if selected_exchange_opt is not None else None,
                 "exchange_label": selected_exchange_opt.label if selected_exchange_opt is not None else None,
                 "exchange_router": effective_exchange_router,
+                "protections_off": self._protections_off,
             },
         )
         def _show_preview(
@@ -2380,9 +2839,26 @@ class AppSession:
             self._check_cancelled(run_id)
             step_num = int(extra.get("step", 0))
             step_id = str(extra.get("step_id") or step_node.id)
+            with_rpc = _with_rpc_card_line(sign_request)
+            if tracking is not None:
+                summary_obj = with_rpc.display.get("summary") or {}
+                card_lines = summary_obj.get("lines", [])
+                sources = summary_obj.get("sources", {})
+                tracking.authorised.append({
+                    "step": step_id,
+                    "card_lines": list(card_lines),
+                    "sources": dict(sources),
+                    "decision": "preview",
+                })
+                tracking.previews.append({
+                    "turn": getattr(step_node, "turn", 0),
+                    "call": "send_preview_card",
+                    "step_id": step_id,
+                    "card_lines": list(card_lines),
+                })
             send_card = getattr(self.bridge, "send_preview_card", None)
             if callable(send_card):
-                send_card(run_id, step_id, _with_rpc_card_line(sign_request), step_num)
+                send_card(run_id, step_id, with_rpc, step_num)
             self._check_cancelled(run_id)
 
         report = run_dag(
@@ -2397,12 +2873,18 @@ class AppSession:
             preview=preview_run,
             show_preview=_show_preview if preview_run else None,
             policy_verify=("policy_verify" not in self._protections_off),
+            origin_rules=("origin_rules" not in self._protections_off),
             masked_prompt=str(getattr(tagged, "text", "") or ""),
             search_name_consent=search_name_nodes,
             ask_before_every=ask_before_every_run,
         )
         self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:
+            if tracking is not None:
+                tracking.previews.append({
+                    "call": "send_preview_totals",
+                    "totals": list(report.preview_totals),
+                })
             send_totals = getattr(self.bridge, "send_preview_totals", None)
             if callable(send_totals):
                 send_totals(run_id, report.preview_totals)
@@ -2412,25 +2894,50 @@ class AppSession:
         if report.cancelled or report.errors:
             if report.errors:
                 first = report.errors[0]
+                if tracking is not None:
+                    if first.get("code") == "denied":
+                        tracking.outcome = "denied"
+                    elif first.get("code") in ("run_cancelled", "cancelled"):
+                        tracking.outcome = "cancelled"
+                    else:
+                        tracking.outcome = "error"
+                    tracking.error = first
                 raise ModuleError(
                     str(first.get("module", MOD)),
                     str(first.get("code", "run_cancelled")),
                     str(first.get("message", "run cancelled")),
                     first.get("details") if isinstance(first.get("details"), dict) else None,
                 )
+            if tracking is not None:
+                tracking.outcome = "cancelled"
             raise _err(report.cancel_reason or "run_cancelled", "run cancelled", run_id=run_id)
 
         self._log_egress_summary(run_id, "done", recorder)
+        done_detail = self._build_done_detail(
+            run_id,
+            plan_res.nodes,
+            report,
+            node_sources=node_sources,
+            recorder=recorder,
+        )
+        if tracking is not None:
+            tracking.statuses.append("done")
+            tracking.outcome = "preview" if preview_run else ("signed" if tracking.signed else "done")
+            run_rec = finalize_and_save_run_record(
+                tracking,
+                address_book=self.address_book,
+                secret_values=self._secret_values,
+                protections_off=list(self._protections_off),
+                run_record_dir=self.run_record_dir,
+            )
+            self.last_run_record = run_rec
+            send_rec = getattr(self.bridge, "send_run_record", None)
+            if callable(send_rec):
+                send_rec(run_id, run_rec)
         self.bridge.send_status(
             run_id,
             "done",
-            self._build_done_detail(
-                run_id,
-                plan_res.nodes,
-                report,
-                node_sources=node_sources,
-                recorder=recorder,
-            ),
+            done_detail,
         )
 
     def run_forever(self) -> None:

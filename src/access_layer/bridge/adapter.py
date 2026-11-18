@@ -292,6 +292,13 @@ class BridgeSession:
             loop,
         ).result()
 
+    def send_run_record(self, run_id: str, record: dict[str, Any]) -> None:
+        loop = self._runner.get_loop({"run_id": run_id})
+        asyncio.run_coroutine_threadsafe(
+            self.server.send_run_record(run_id, record),
+            loop,
+        ).result()
+
     def ask_question(self, run_id: str, text: str, options: Sequence[str]) -> Optional[str]:
         loop = self._runner.get_loop({"run_id": run_id})
         try:

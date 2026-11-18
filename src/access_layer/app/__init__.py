@@ -7,6 +7,13 @@ from .egress import (
     is_loopback_host,
     is_loopback_url,
 )
+from .run_record import (
+    RunLogCapture,
+    RunTracking,
+    build_and_scrub_run_record,
+    finalize_and_save_run_record,
+    save_run_record,
+)
 from .session import AppSession, AppSettings, LlmSettings, default_doc_text, load_settings
 
 __all__ = [
@@ -16,9 +23,14 @@ __all__ = [
     "LlmSettings",
     "MAX_RECORDS",
     "MAX_SENT_CHARS",
+    "RunLogCapture",
+    "RunTracking",
+    "build_and_scrub_run_record",
     "default_doc_text",
     "extract_host",
+    "finalize_and_save_run_record",
     "is_loopback_host",
     "is_loopback_url",
     "load_settings",
+    "save_run_record",
 ]

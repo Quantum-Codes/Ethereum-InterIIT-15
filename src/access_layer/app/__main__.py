@@ -125,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             exchange_default=settings.exchange_default,
             helios=settings.helios,
             ask_before_every_signing=settings.ask_before_every_signing,
+            run_record_dir=settings.run_record_dir,
         )
         session.start()
         session.run_forever()

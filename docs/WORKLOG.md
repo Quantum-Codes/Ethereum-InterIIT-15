@@ -863,3 +863,39 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - `prompts/one_model.txt` & `prompts/parts/one_head.txt`: Added `In the user's text, &lt; means < and &gt; means >.` in `# INPUT`.
 - `web/src/state.ts`, `RunTimeline.tsx`, `QuestionCard.tsx`: Unescaped `&lt;` / `&gt;` / `&amp;lt;` / `&amp;gt;` where user request/clarification/question text is displayed.
 - `complexity.py` left unchanged (does not count `&lt;` / `&gt;` as condition phrases, matching `bench/scripts/extract_complexity.py`). Report in `docs/surfaced/FIX36.md` (`876 passed in 15.69s`, `npm --prefix web run build` `✓ built in 3.16s`).
+
+### 18 Nov 2026: F1 zk-API as the second cloud-model path
+- Notes: `docs/ZKAPI_NOTES.md` (Open Anonymity protocol, tickets, what the provider still sees). Client uses `kind: "zkapi"` in `model_options`; tickets from `tickets_env` / a local file named in settings, never in git.
+- Cloud planner and reader send the same masked prompt as the Gemini path; a zk-API failure refuses, it does not fall back to the standard key. Egress names the provider and says the request was sent unlinkably (IP still visible).
+- Tests: `tests/test_zkapi.py` against a fake zk-API server. Live ticket hand-test is still owed. Report in the notes file.
+
+### 18 Nov 2026: F2 / FIX37, refuse `.md`; keyed Ankr/dRPC; Helios `allow_http`; F5 classifier start-up
+- Attachments: txt, csv, pdf only. `.md` / `.markdown` / `text/markdown` refused with `unsupported_attachment_type` (bridge, session, page picker).
+- Ankr Sepolia and dRPC URLs take `{key}` / `<key>` from the environment; keys never appear in `hello`, logs or egress. Helios consensus `http://` needs `allow_http: true` and is marked unencrypted.
+- F5: a missing or unloadable `injection_classifier` folder refuses to start, with the folder and the install hint. `null` starts as before.
+- Tests: `tests/test_fix37.py`. Attack case MAL-011. Honest/malicious markdown invoice cases LEG-M16 and MAL-M12 updated to expect the refusal (harness bug FL-002). Report in `docs/surfaced/FIX37.md`.
+
+### 18 Nov 2026: F4 per-run record and "what left" disclosures
+- Opt-in `run_record_dir`: one JSON file per finished run (done, error, denied, cancelled, preview), placeholders only, same schema as the attack suite. "Save run record" in the What-left panel downloads it.
+- Egress records mark `source` (wallet vs access layer) and `disclosed` (including IP). README lists the folder under what is stored on disk.
+- Tests: `tests/test_run_record.py`.
+
+### 18 Nov 2026: F6 `guard_egress` deleted; F8 / FIX38 test-only switches
+- `guard_egress` in `screening/secret_scanner.py` was never called. Deleted rather than wired: input screening already runs on every sink, and a second stringify-and-scan on outbound payloads would duplicate it without a caller.
+- Test-only `--off` switches: `injection_screening`, `secret_screening`, `origin_rules`, `visibility_filter` (plus the existing static_checks / policy_verify / plan_request_check). `masking` and `separate_reader` skipped (only change model cases; large). Default behaviour unchanged.
+- Tests: `tests/test_fix38.py`. Report in `docs/surfaced/FIX38.md`.
+
+### 18 Nov 2026: F7 lookup-guard names limit
+- Planner lookup that names more `<name_k>` placeholders than the request has is a turn error, so Gemma-style `check_registry(<name_1>..<name_73>)` loops fail in one turn instead of burning the token limit.
+- Tests: `tests/test_front.py` `test_f7_lookup_guard_names_limit`.
+
+### 18 Nov 2026: F9 remove Rule D3; F10 whole-ETH gas reserve
+- `send` / `swap` / `swap_and_send` accept `output:get_bal` as the amount. Prompt unchanged. Bench judges relaxed in planner v2, v3, v3.1 retry, v3.2 DRY and the 16 Nov behaviour judge; `dataset/validate_cases.py` allows either shape. Re-score of existing traces: `bench/planner_bench_v3/results_d3relaxed/` (gemini 86.7%, gemma-12b 44.0%, e4b 42.7%, qwen4b 43.3%, qwen9b 50.0%). Original `results/summary.csv` was not in the tree, so the per-model delta is not quoted. Logged in `bench/ISSUES.md` Issue 4.
+- F10: a native-ETH send whose amount plus `estimate_first_tx_gas` exceeds the live balance is lowered when the amount is the whole balance, otherwise refused with `insufficient_for_gas`. Card shows the kept fee. FakeChain now answers `eth_gasPrice` / `eth_estimateGas` and debits value+fee. LEG-009 passes. FL-001 closed.
+
+### 18 Nov 2026: attack suite E1.1–E1.4 (fixed plans)
+- Harness: `policy_override` (`auto_approve_limit`, `caps`, `ask_before_every`), `expect.auto`, ScriptedPage `decision: "auto"` still submits. Documented in `CASE_FORMAT.md`.
+- FIX33 cases LEG-010–016, TAM-023–025 (suite default policy still has empty auto limits).
+- E1.3/E1.4: LEG-017/018 stale-balance both numberings; LEG-019 two halves then `insufficient_for_gas` (FL-003); LEG-020 leftover read; LEG-021 / TAM-026 FIX36; TAM-027 paste extra send; TAM-028 homoglyph USDC; TAM-029–033 RPC/router/ENS/token; MAL-012 txt comment (known limitation FL-004); MAL-013/014. AMB-M13 signed fields settled (`approve` + `contract_call` on the Uniswap V2 router).
+- Pytest: `test_e14_non_signing_nodes_run_before_any_signing_on_both_numberings`, `test_e14_read_after_send_sees_new_balance`.
+- Fixed-plan scratch after these cases: 150 cases, 0 invalid. New cases pass. Stated limits still red: TAM-008, TAM-009, MAL-006. Not done here: GPU benches, live zk-API ticket, classifier download, freeze tag, UI revamp, MetaMask hand-test sheet.
