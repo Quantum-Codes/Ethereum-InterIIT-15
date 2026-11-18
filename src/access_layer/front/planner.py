@@ -339,8 +339,6 @@ def _validate_turn(
         calls = doc.get("calls")
         if not isinstance(calls, list) or not calls:
             raise _TurnError("lookup requires a non-empty calls list")
-        _check_known_placeholders(calls, entries_by_ph)
-        names: list[str] = []
         for item in calls:
             if not isinstance(item, str):
                 raise _TurnError("each lookup call must be a string")
@@ -352,6 +350,22 @@ def _validate_turn(
                     f'No contact named "{unknown_name}" in your address book.',
                     {"name": unknown_name, "lookup_call": item},
                 )
+        name_limit = sum(1 for ph in entries_by_ph if re.match(r"^<name_\d+>$", ph))
+        if len(calls) > name_limit:
+            raise _TurnError(
+                f"lookup names {len(calls)} calls, but request has only {name_limit} <name_k> "
+                f"{'entry' if name_limit == 1 else 'entries'} (limit: {name_limit})"
+            )
+        for item in calls:
+            for m in _PH_RE.finditer(item):
+                if m.group(1) == "name" and int(m.group(2)) > name_limit:
+                    raise _TurnError(
+                        f"lookup names <name_{m.group(2)}>, but request has only {name_limit} <name_k> "
+                        f"{'entry' if name_limit == 1 else 'entries'} (limit: {name_limit})"
+                    )
+        _check_known_placeholders(calls, entries_by_ph)
+        names: list[str] = []
+        for item in calls:
             try:
                 pc = parse_call(item)
             except ModuleError as exc:

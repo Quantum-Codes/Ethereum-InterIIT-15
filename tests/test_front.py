@@ -1980,5 +1980,44 @@ def test_fix36_escaped_brackets():
     assert t_lit.entries == []
 
 
+def test_f7_lookup_guard_names_limit():
+    from access_layer.front.planner import _validate_turn, _TurnError
+
+    entries = [DictEntry(placeholder="<name_1>", value="Alice", origins={"user"})]
+    entries_by_ph = {"<name_1>": entries[0]}
+
+    # A lookup reply with <name_2> when the request has only <name_1> is a turn error naming the limit
+    bad_reply = 'action: lookup\ncalls:\n  - "check_registry(<name_2>)"\n'
+    with pytest.raises(_TurnError) as exc:
+        _validate_turn(bad_reply, entries, entries_by_ph, {}, set())
+    assert "limit: 1" in str(exc.value)
+    assert "<name_2>" in str(exc.value)
+
+    # A lookup reply with more calls than the request has name entries names the limit
+    multi_reply = 'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n  - "check_registry(<name_2>)"\n'
+    with pytest.raises(_TurnError) as exc_multi:
+        _validate_turn(multi_reply, entries, entries_by_ph, {}, set())
+    assert "limit: 1" in str(exc_multi.value)
+
+    # Zero names in request
+    with pytest.raises(_TurnError) as exc_zero:
+        _validate_turn(bad_reply, [], {}, {}, set())
+    assert "limit: 0" in str(exc_zero.value)
+
+    # When run through plan(), the model receives retry feedback containing the limit
+    seen_calls: list[list[dict[str, str]]] = []
+    book = {"Alice": ALICE}
+    tagged = tag_request("Send 1 ETH to Alice", book)
+    with pytest.raises(ModuleError) as exc_plan:
+        plan(
+            tagged,
+            book,
+            _fake_llm([bad_reply, bad_reply], seen_calls=seen_calls),
+            lambda _opts: None,
+        )
+    assert exc_plan.value.code == "plan_failed"
+    assert "limit: 1" in seen_calls[1][-1]["content"]
+
+
 
 
