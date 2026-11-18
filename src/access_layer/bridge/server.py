@@ -68,7 +68,7 @@ MAX_ATTACHMENTS = 2
 MAX_DOC_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 _ALLOWED_DOC_MIMES = frozenset(
-    ("text/plain", "text/markdown", "text/csv", "application/pdf")
+    ("text/plain", "text/csv", "application/pdf")
 )
 MAX_STORED_RUNS = 20
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0
@@ -94,6 +94,7 @@ class BridgeAttachment(BaseModel):
     kind: Literal["doc"]
     mime: Optional[str] = None
     data: Optional[bytes] = Field(default=None, repr=False)
+    name: Optional[str] = None
 
 
 class BridgePrompt(BaseModel):
@@ -501,6 +502,12 @@ class BridgeServer:
                 return [], ("bad_prompt", "each attachment must be an object")
             kind = item.get("kind")
             if kind == "doc":
+                name = item.get("name") or item.get("filename")
+                if name is not None and isinstance(name, str) and name.strip().lower().endswith((".md", ".markdown")):
+                    return [], (
+                        "unsupported_attachment_type",
+                        f"unsupported attachment type: {name}",
+                    )
                 if set(item.keys()) != _DOC_KEYS:
                     return [], ("bad_prompt", "doc attachment has invalid fields")
                 mime = item.get("mime")
@@ -683,7 +690,7 @@ class BridgeServer:
                         return
                     cloud_model_val = raw_cloud_model.strip()
                     if self._model_options is not None:
-                        cloud_ids = {o["id"] for o in self._model_options if o["kind"] == "cloud"}
+                        cloud_ids = {o["id"] for o in self._model_options if o["kind"] in ("cloud", "zkapi")}
                         if cloud_model_val not in cloud_ids:
                             log.warning("bridge: prompt with unknown cloud_model rejected")
                             self._send_prompt_error("bad_prompt", f"unknown cloud_model option: {cloud_model_val!r}")
@@ -1074,6 +1081,19 @@ class BridgeServer:
         }
         if self._conn is None:
             log.warning("bridge: preview_totals dropped (no connection)")
+            return
+        await self._send_json(payload)
+
+    async def send_run_record(self, run_id: str, record: dict[str, Any]) -> None:
+        _validate_nonempty(run_id, "bad_run_id", "run_id")
+        payload = {
+            "v": PROTOCOL_VERSION,
+            "type": "run_record",
+            "run": run_id,
+            "record": record,
+        }
+        if self._conn is None:
+            log.warning("bridge: run_record dropped (no connection)")
             return
         await self._send_json(payload)
 

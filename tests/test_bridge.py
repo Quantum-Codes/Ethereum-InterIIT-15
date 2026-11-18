@@ -1471,7 +1471,7 @@ async def test_fix16_bridge_attachment_limit_2_and_mime_allowlist(server):
 
     assert MAX_ATTACHMENTS == 2
     assert MAX_PROMPT_MESSAGE_BYTES > 0
-    assert _ALLOWED_DOC_MIMES == frozenset(("text/plain", "text/markdown", "text/csv", "application/pdf"))
+    assert _ALLOWED_DOC_MIMES == frozenset(("text/plain", "text/csv", "application/pdf"))
 
     ws = await page(server)
 

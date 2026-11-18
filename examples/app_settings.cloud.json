@@ -21,6 +21,7 @@
       "kind": "remote",
       "chain_id": 11155111,
       "url": "https://rpc.ankr.com/eth_sepolia",
+      "api_key_env": "ANKR_API_KEY",
       "_note": "verify before use"
     },
     {
@@ -28,7 +29,8 @@
       "label": "dRPC (Sepolia)",
       "kind": "remote",
       "chain_id": 11155111,
-      "url": "https://sepolia.drpc.org",
+      "url": "https://lb.drpc.org/ogrpc?network=sepolia&dkey={key}",
+      "api_key_env": "DRPC_API_KEY",
       "_note": "verify before use"
     }
   ],
@@ -36,8 +38,9 @@
   "helios": {
     "binary": "helios",
     "consensus_rpc": {
-      "11155111": "https://ethereum-sepolia-beacon-api.publicnode.com"
+      "11155111": "http://unstable.sepolia.beacon-api.nimbus.team"
     },
+    "allow_http": true,
     "checkpoint": {
       "11155111": null
     },

@@ -92,7 +92,6 @@ interface PendingPaste {
 
 const EXT_TO_MIME: Array<[string, string]> = [
   [".txt", "text/plain"],
-  [".md", "text/markdown"],
   [".csv", "text/csv"],
   [".pdf", "application/pdf"],
 ];
@@ -197,7 +196,7 @@ export function ComposerPanel({
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
 
   const localModelOptions = modelOptions.filter((o) => o.kind === "local");
-  const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud");
+  const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi");
   const selectedRpcOption =
     rpcOptions.find((o) => o.id === selectedRpc) ?? rpcOptions[0] ?? null;
   const isRemoteRpcSelected = selectedRpcOption?.kind === "remote";
@@ -309,7 +308,7 @@ export function ComposerPanel({
       const mime = inferDocMime(file);
       if (!mime) {
         onError(
-          "Unsupported or mismatched file type. Allowed types are .txt (text/plain), .md (text/markdown), .csv (text/csv), and .pdf (application/pdf)."
+          "Unsupported or mismatched file type. Allowed types are .txt (text/plain), .csv (text/csv), and .pdf (application/pdf)."
         );
         return;
       }
@@ -610,7 +609,7 @@ export function ComposerPanel({
             ref={fileInputRef}
             id="attach-file-input"
             type="file"
-            accept=".txt,.md,.csv,.pdf"
+            accept=".txt,.csv,.pdf"
             multiple
             className="visually-hidden"
             disabled={composerDisabled}

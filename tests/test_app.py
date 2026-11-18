@@ -846,7 +846,9 @@ def _make_pdf(builder) -> bytes:
 
 def test_default_doc_text_formats_and_errors():
     assert default_doc_text(b"hello world", "text/plain") == "hello world"
-    assert default_doc_text(b"# heading", "text/markdown; charset=utf-8") == "# heading"
+    with pytest.raises(ModuleError) as md_exc:
+        default_doc_text(b"# heading", "text/markdown; charset=utf-8")
+    assert md_exc.value.code == "unsupported_attachment_type"
     assert default_doc_text(b"a,b\n1,2\n", "text/csv") == "a,b\n1,2\n"
 
     bad_bytes = b"\xff\xfeSECRET_RAW_BYTES"

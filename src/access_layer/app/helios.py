@@ -71,6 +71,7 @@ class HeliosSettings:
     checkpoint: dict[int, Optional[str]] = field(default_factory=dict)
     port: int = 8547
     sync_timeout_seconds: float = 120.0
+    allow_http: bool = False
 
 
 def chain_id_to_helios_network(chain_id: int) -> str:
