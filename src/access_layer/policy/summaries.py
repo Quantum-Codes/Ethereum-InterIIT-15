@@ -167,6 +167,7 @@ def summarize(
     max_permit_deadline_seconds: Optional[int] = None,
     branch_causes: Optional[Sequence[dict[str, Any]]] = None,
     policy_verify: bool = True,
+    origin_rules: bool = True,
     expected_router: Optional[str] = None,
 ) -> dict[str, Any]:
     """Build a deterministic approval summary dict from fixed templates."""
@@ -202,6 +203,7 @@ def summarize(
         tokens=tokens,
         max_permit_deadline_seconds=max_permit_deadline_seconds,
         verify_request=policy_verify,
+        origin_rules=origin_rules,
         expected_router=expected_router,
     )
 

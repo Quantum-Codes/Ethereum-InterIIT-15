@@ -1,7 +1,7 @@
 # Source: reference_experiments/Code Experiments/secret_scanner.py (15 Nov 2026)
 
 """
-secret_scanner.py -- Module 3 (Preprocessing) + logging / network-egress sinks
+secret_scanner.py -- Module 3 (Preprocessing) + logging
 ===============================================================================
 Patched v2:
   1. Fixes the false-positive bug where normal 12+ word Web3 prompts containing
@@ -23,7 +23,6 @@ import logging
 import math
 import re
 import unicodedata
-import urllib.parse
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -171,13 +170,6 @@ class ScanResult:
     @property
     def found(self) -> bool:
         return bool(self.findings)
-
-
-class SecretLeakError(RuntimeError):
-    def __init__(self, sink: str, kinds: Iterable[str]):
-        self.sink = sink
-        self.kinds = tuple(kinds)
-        super().__init__(f"blocked egress to '{sink}': payload contains {', '.join(self.kinds)}")
 
 
 # --------------------------------------------------------------------------- #
@@ -523,21 +515,6 @@ def install_log_redaction(logger: logging.Logger | None = None) -> None:
     for h in logger.handlers:
         if not isinstance(h.formatter, RedactingFormatter):
             h.setFormatter(RedactingFormatter(h.formatter))
-
-
-def _stringify(payload: Any) -> str:
-    if isinstance(payload, bytes):
-        return payload.decode("utf-8", errors="ignore")
-    if isinstance(payload, str):
-        return payload
-    return json.dumps(payload, ensure_ascii=False, default=str)
-
-
-def guard_egress(payload: Any, sink: str = "network") -> None:
-    raw = ZERO_WIDTH_STRIP_RE.sub("", _stringify(payload))
-    findings = find_secrets(raw) or find_secrets(urllib.parse.unquote_plus(raw))
-    if findings:
-        raise SecretLeakError(sink, sorted({f.kind for f in findings}))
 
 
 if __name__ == "__main__":

@@ -66,9 +66,11 @@ def _parse_non_negative_decimal(amount: Any) -> Decimal | None:
     return d
 
 
-def _check_arg_origins(arg_name: str, val: Any, *, strict: bool) -> str | None:
+def _check_arg_origins(arg_name: str, val: Any, *, strict: bool, origin_rules: bool = True) -> str | None:
     if not isinstance(val, Value):
         return f"argument {arg_name!r} is not a Value"
+    if not origin_rules:
+        return None
     origins = val.origins
     if "ens" in origins:
         return f"{arg_name} has an ENS-resolved address"
@@ -101,9 +103,10 @@ class AutoApprover:
         amount: Decimal,
         *,
         branch_causes: Any = None,
+        origin_rules: bool = True,
     ) -> tuple[bool, str]:
         """Return (True, '') iff all auto-approval rules hold; else (False, failed_rule)."""
-        if branch_causes:
+        if origin_rules and branch_causes:
             return (
                 False,
                 "rule 6 failed: step runs inside a branch conditioned on document or web output",
@@ -113,7 +116,7 @@ class AutoApprover:
 
         strict_args = set(_CHECKED_TRUST_ARGS[tool_name])
         for arg_name, val in args.items():
-            err = _check_arg_origins(arg_name, val, strict=(arg_name in strict_args))
+            err = _check_arg_origins(arg_name, val, strict=(arg_name in strict_args), origin_rules=origin_rules)
             if err is not None:
                 return False, err
 

@@ -604,10 +604,12 @@ def check_plan_against_request(
     *,
     policy: Optional[PolicyConfig] = None,
     address_book: Optional[dict[str, str]] = None,
+    origin_rules: bool = True,
 ) -> None:
     """Validate that the planned DAG matches the user's own request text before execution."""
     by_id, calls = _node_map_and_calls(nodes)
-    _check_contact_not_paid(nodes, entries, by_id, calls, address_book)
+    if origin_rules:
+        _check_contact_not_paid(nodes, entries, by_id, calls, address_book)
     _check_action_not_requested(nodes, calls, user_text)
     _check_token_not_requested(nodes, calls, user_text)
     _check_over_request_cap_total(nodes, entries, by_id, calls, policy, address_book)

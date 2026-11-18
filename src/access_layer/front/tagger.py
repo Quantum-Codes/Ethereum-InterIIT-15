@@ -423,6 +423,7 @@ def tag_request(
     attachments: Sequence[Attachment] = (),
     *,
     injection_classifier: Any = None,
+    protections_off: frozenset[str] = frozenset(),
 ) -> TaggedRequest:
     """Tag sensitive spans in typed/pasted `text`, assign attachment ids, and build manifest lines."""
     if not isinstance(text, str):
@@ -485,23 +486,35 @@ def tag_request(
     for idx, (is_paste, seg) in enumerate(segments):
         seg_source = "paste" if is_paste else "user"
         lead_ws, core, trail_ws = _BOUNDARY_WS_RE.match(seg).groups()  # type: ignore[union-attr]
-        sec_res = screening.screen_secrets(seg, source=seg_source)
-        inj_res = screening.screen_injection(
-            sec_res.clean_text,
-            source=seg_source,
-            classifier=injection_classifier,
-        )
-        if inj_res.suspicious_removed:
-            _warn("suspicious_text_removed")
+        if "secret_screening" not in protections_off:
+            sec_res = screening.screen_secrets(seg, source=seg_source)
+            text_after_sec = sec_res.clean_text
+        else:
+            text_after_sec = seg
+
+        if "injection_screening" not in protections_off:
+            inj_res = screening.screen_injection(
+                text_after_sec,
+                source=seg_source,
+                classifier=injection_classifier,
+            )
+            if inj_res.suspicious_removed:
+                _warn("suspicious_text_removed")
+            inj_clean = inj_res.clean_text
+            suspicious_removed = inj_res.suspicious_removed
+        else:
+            inj_clean = text_after_sec
+            suspicious_removed = False
+
         # Preserve whitespace only next to internal <paste>/</paste> boundaries;
         # outer leading/trailing whitespace of <user> stays trimmed by sanitize_unicode.
         keep_lead = not is_paste and idx > 0
         keep_trail = not is_paste and idx < last_idx
-        if inj_res.clean_text:
+        if inj_clean:
             safe_lead = ("\n\n" if lead_ws.count("\n") >= 3 else re.sub(r"[ \t]+", " ", lead_ws)) if keep_lead else ""
             safe_trail = ("\n\n" if trail_ws.count("\n") >= 3 else re.sub(r"[ \t]+", " ", trail_ws)) if keep_trail else ""
-            clean_seg = f"{safe_lead}{inj_res.clean_text}{safe_trail}"
-        elif not core and not inj_res.suspicious_removed and keep_lead and keep_trail:
+            clean_seg = f"{safe_lead}{inj_clean}{safe_trail}"
+        elif not core and not suspicious_removed and keep_lead and keep_trail:
             clean_seg = "\n\n" if seg.count("\n") >= 3 else re.sub(r"[ \t]+", " ", seg)
         else:
             clean_seg = ""
@@ -523,9 +536,10 @@ def tag_request(
         clean_att, att_warnings = screening.screen_untrusted_text(
             att.text,
             source="doc",
-            classifier=injection_classifier,
+            classifier=injection_classifier if "injection_screening" not in protections_off else None,
             block_on_smuggling=True,
             warn_cb=_warn,
+            protections_off=protections_off,
         )
         _ = att_warnings
         if not clean_att.strip():

@@ -142,6 +142,7 @@ def check_dag(
     attachments: Optional[set[str]] = None,
     search_name_consent: Optional[Iterable[str]] = None,
     allow_search_name: bool = False,
+    origin_rules: bool = True,
 ) -> None:
     """Run all static safety checks on a DAG; raises ModuleError on the first failure."""
     tools = tools if tools is not None else default_tools()
@@ -435,7 +436,7 @@ def check_dag(
                             n.id,
                             arg=a.raw,
                         )
-            if pc.tool == "transferfrom" and aspec.name == "from" and k == "crypto_address":
+            if origin_rules and pc.tool == "transferfrom" and aspec.name == "from" and k == "crypto_address":
                 if not d[a.raw].trusted:
                     raise _err(
                         "untrusted_from",
@@ -444,7 +445,7 @@ def check_dag(
                         arg=a.raw,
                         origins=sorted(d[a.raw].origins),
                     )
-            if pc.tool in ("approve", "permit", "sign_permit2_permit") and aspec.name == "spender" and k == "crypto_address":
+            if origin_rules and pc.tool in ("approve", "permit", "sign_permit2_permit") and aspec.name == "spender" and k == "crypto_address":
                 entry = d[a.raw]
                 if not entry.trusted or not entry.origins.issubset({"user", "paste", "address_book"}):
                     raise _err(

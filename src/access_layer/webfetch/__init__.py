@@ -20,10 +20,11 @@ from .validate import (
     validate_answer,
     validate_yes_no_with_quote,
 )
-from .visible_text import visible_text
+from .visible_text import plain_tag_strip, visible_text
 
 __all__ = [
     "make_fetcher",
+    "plain_tag_strip",
     "visible_text",
     "SearchProvider",
     "SEARCH_PROVIDERS",

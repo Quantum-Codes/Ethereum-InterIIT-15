@@ -254,6 +254,7 @@ def screen_untrusted_text(
     block_on_smuggling: bool = True,
     warn_cb: Optional[Callable[[str], None]] = None,
     extra_vocab: Iterable[str] = (),
+    protections_off: frozenset[str] = frozenset(),
 ) -> tuple[str, tuple[str, ...]]:
     """Run visibility warnings, secret masking, and injection screening on doc/web text."""
     warnings: list[str] = []
@@ -271,20 +272,28 @@ def screen_untrusted_text(
 
     configure_vocab(extra_vocab)
 
-    sec_res = screen_secrets(str(raw_text), source=source)
-    if sec_res.redacted:
-        _emit("secret_removed")
+    if "secret_screening" not in protections_off:
+        sec_res = screen_secrets(str(raw_text), source=source)
+        if sec_res.redacted:
+            _emit("secret_removed")
+        text_after_sec = sec_res.clean_text
+    else:
+        text_after_sec = str(raw_text)
 
-    inj_res = screen_injection(
-        sec_res.clean_text,
-        source=source,
-        classifier=classifier,
-        block_on_smuggling=block_on_smuggling,
-    )
-    if inj_res.suspicious_removed:
-        _emit("suspicious_text_removed")
+    if "injection_screening" not in protections_off:
+        inj_res = screen_injection(
+            text_after_sec,
+            source=source,
+            classifier=classifier,
+            block_on_smuggling=block_on_smuggling,
+        )
+        if inj_res.suspicious_removed:
+            _emit("suspicious_text_removed")
+        final_text = inj_res.clean_text
+    else:
+        final_text = text_after_sec
 
-    return inj_res.clean_text, tuple(warnings)
+    return final_text, tuple(warnings)
 
 
 def validate_dag_placeholders(

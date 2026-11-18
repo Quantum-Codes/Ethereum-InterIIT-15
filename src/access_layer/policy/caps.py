@@ -114,6 +114,7 @@ def spend_of(
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: Optional[int] = None,
     policy_verify: bool = True,
+    origin_rules: bool = True,
     expected_router: Optional[str] = None,
 ) -> tuple[str, Decimal, str]:
     """Return (symbol, Decimal amount, recipient) from resolved_args after verifying sign_request agrees."""
@@ -126,6 +127,7 @@ def spend_of(
         tokens=tokens,
         max_permit_deadline_seconds=max_permit_deadline_seconds,
         verify_request=policy_verify,
+        origin_rules=origin_rules,
         expected_router=expected_router,
     )
     return v.token, (Decimal(0) if v.charge_zero else v.amount), v.recipient

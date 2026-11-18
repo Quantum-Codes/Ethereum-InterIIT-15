@@ -187,18 +187,24 @@ def test_recorder_all_kinds_loopback_and_host_formats() -> None:
         "host": "html.duckduckgo.com",
         "purpose": "search",
         "sent": "weth contract mainnet",
+        "source": "access_layer",
+        "disclosed": "User IP address and search query",
     }
     assert records[2] == {
         "kind": "web_page",
         "host": "https://etherscan.io/token/0xabc?tab=code",
         "purpose": "reading a web page",
         "sent": "https://etherscan.io/token/0xabc?tab=code",
+        "source": "access_layer",
+        "disclosed": "User IP address and requested URL",
     }
     assert records[3] == {
         "kind": "rpc",
         "host": "rpc.example.org",
         "purpose": "chain",
         "sent": "3 calls: eth_chainId, eth_getBalance",
+        "source": "access_layer",
+        "disclosed": "User IP address, account address, and RPC read calls",
     }
 
     log_info = rec.log_summary()

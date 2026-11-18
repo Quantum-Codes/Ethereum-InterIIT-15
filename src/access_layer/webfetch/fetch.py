@@ -32,7 +32,7 @@ import urllib.request
 
 from ..core import ModuleError
 from .. import visibility
-from .visible_text import _HtmlVisibleText, non_html_visible_text, visible_text
+from .visible_text import _HtmlVisibleText, non_html_visible_text, plain_tag_strip, visible_text
 
 MODULE = "webfetch.fetch"
 DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; AccessLayer/1.0)"
@@ -319,6 +319,7 @@ def make_fetcher(
     *,
     resolver: Optional[Callable[[str], Iterable[str]]] = None,
     opener: Any = None,
+    visibility_filter: bool = True,
 ) -> Callable[[str], str]:
     """Return a single-GET URL fetcher that blocks local/private hosts and extracts visible text."""
     if timeout <= 0 or max_bytes <= 0:
@@ -390,6 +391,8 @@ def make_fetcher(
         if mime in _HTML_MIME_TYPES:
             if time.monotonic() >= deadline:
                 raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
+            if not visibility_filter:
+                return plain_tag_strip(decoded)
             res = visibility.html_visible_text(decoded)
             if time.monotonic() >= deadline:
                 raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})

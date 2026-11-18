@@ -358,21 +358,30 @@ def test_2_1_no_settings_or_prompt_field_maps_to_protections_off(tmp_path: Path)
         encoding="utf-8",
     )
     settings_file = tmp_path / "settings.json"
-    settings_file.write_text(
-        json.dumps(
-            {
-                "rpc": "http://127.0.0.1:8545",
-                "address_book": str(ab_file),
-                "policy": str(pol_file),
-                "llm": {"base_url": "http://127.0.0.1:11434/v1", "model": "qwen3"},
-                "protections_off": ["static_checks"],
-            }
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(ModuleError) as exc_info:
-        load_settings(settings_file)
-    assert exc_info.value.code == "bad_settings"
+    for switch_name in (
+        "static_checks",
+        "policy_verify",
+        "plan_request_check",
+        "injection_screening",
+        "secret_screening",
+        "origin_rules",
+        "visibility_filter",
+    ):
+        settings_file.write_text(
+            json.dumps(
+                {
+                    "rpc": "http://127.0.0.1:8545",
+                    "address_book": str(ab_file),
+                    "policy": str(pol_file),
+                    "llm": {"base_url": "http://127.0.0.1:11434/v1", "model": "qwen3"},
+                    "protections_off": [switch_name],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ModuleError) as exc_info:
+            load_settings(settings_file)
+        assert exc_info.value.code == "bad_settings"
     from access_layer.bridge.server import _PROMPT_KEYS
 
     assert "protections_off" not in BridgePrompt.model_fields

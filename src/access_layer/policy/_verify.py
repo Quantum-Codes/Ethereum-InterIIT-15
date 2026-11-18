@@ -107,7 +107,9 @@ def _verify_typed_data_types(
                 )
 
 
-def _check_trusted_spender(module: str, raw_arg: Any) -> None:
+def _check_trusted_spender(module: str, raw_arg: Any, *, origin_rules: bool = True) -> None:
+    if not origin_rules:
+        return
     if isinstance(raw_arg, Value):
         if "ens" in raw_arg.origins:
             ens_name_origins = raw_arg.origins - {"planner", "ens"}
@@ -529,10 +531,11 @@ def _verify_approve_or_permit(
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: int = _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS,
+    origin_rules: bool = True,
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
-    _check_trusted_spender(module, resolved_args.get("spender"))
+    _check_trusted_spender(module, resolved_args.get("spender"), origin_rules=origin_rules)
     raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
     acct = _optional_account(module, account)
 
@@ -802,10 +805,11 @@ def _verify_sign_permit2_permit(
     account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: int = _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS,
+    origin_rules: bool = True,
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
-    _check_trusted_spender(module, resolved_args.get("spender"))
+    _check_trusted_spender(module, resolved_args.get("spender"), origin_rules=origin_rules)
     raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
     acct = _optional_account(module, account)
 
@@ -1264,6 +1268,7 @@ def verify_and_extract(
     tokens: Optional[TokenList] = None,
     max_permit_deadline_seconds: Optional[int] = None,
     verify_request: bool = True,
+    origin_rules: bool = True,
     expected_router: Optional[str] = None,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
@@ -1292,14 +1297,15 @@ def verify_and_extract(
             f"max_permit_deadline_seconds must be a positive integer, got {max_dl!r}",
             {"max_permit_deadline_seconds": max_dl},
         )
-    amount_arg = resolved_args.get("amount")
-    if isinstance(amount_arg, Value) and amount_arg.origins == frozenset({"planner"}):
-        raise ModuleError(
-            module,
-            "planner_only_amount",
-            "the amount was written by the planner and no user, chain, document or web value went into it",
-            {"tool": tool_name},
-        )
+    if origin_rules:
+        amount_arg = resolved_args.get("amount")
+        if isinstance(amount_arg, Value) and amount_arg.origins == frozenset({"planner"}):
+            raise ModuleError(
+                module,
+                "planner_only_amount",
+                "the amount was written by the planner and no user, chain, document or web value went into it",
+                {"tool": tool_name},
+            )
     if tool_name == "send":
         return _verify_send(
             module,
@@ -1335,6 +1341,7 @@ def verify_and_extract(
             account=account,
             tokens=tokens,
             max_permit_deadline_seconds=max_dl,
+            origin_rules=origin_rules,
         )
     if tool_name == "transferfrom":
         return _verify_transferfrom(
@@ -1377,5 +1384,6 @@ def verify_and_extract(
             account=account,
             tokens=tokens,
             max_permit_deadline_seconds=max_dl,
+            origin_rules=origin_rules,
         )
     raise ModuleError(module, unknown_code, f"unknown signing tool {tool_name!r}", {"tool": tool_name})

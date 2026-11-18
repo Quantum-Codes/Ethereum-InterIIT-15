@@ -15,6 +15,7 @@ Failure codes:
 """
 from __future__ import annotations
 from dataclasses import dataclass
+import html as html_lib
 from html.parser import HTMLParser
 import re
 import unicodedata
@@ -322,10 +323,19 @@ def non_html_visible_text(text: str) -> str:
     return _normalize_ws(_strip_invisible_unicode(raw))
 
 
-def visible_text(html: str) -> str:
+def plain_tag_strip(html: str) -> str:
+    """Extract plain text from HTML by stripping tags and script/style elements, keeping hidden text."""
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", html)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html_lib.unescape(text)).strip()
+
+
+def visible_text(html: str, *, visibility_filter: bool = True) -> str:
     """Return only the text a human reader would see in `html`, filtered via `filter_html`."""
     if not isinstance(html, str):
         raise ModuleError(MODULE, "bad_html", f"html must be a string, got {type(html).__name__}")
+    if not visibility_filter:
+        return plain_tag_strip(html)
     res = visibility.html_visible_text(html)
     return _HtmlVisibleText(
         res.text,
