@@ -106,7 +106,8 @@ def make_tools(
     fail_tool: str | None = None,
 ) -> Registry:
     reg: Registry = Registry("tool")
-    amt = ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]
+    amt = ["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]
+    approve_amt = ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]
     to = ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address", "output:doc_search:address"]
     cur = ["currency", "output:doc_search:currency"]
 
@@ -238,14 +239,14 @@ def make_tools(
         Fake(
             "approve",
             "sign",
-            [("token", ["currency"]), ("spender", ["string", "crypto_address"]), ("amount", amt)],
+            [("token", ["currency"]), ("spender", ["string", "crypto_address"]), ("amount", approve_amt)],
             None,
             sign_fn=_delegate_sign("approve"),
         ),
         Fake(
             "permit",
             "sign",
-            [("token", ["currency"]), ("spender", ["string", "crypto_address"]), ("amount", amt)],
+            [("token", ["currency"]), ("spender", ["string", "crypto_address"]), ("amount", approve_amt)],
             None,
             sign_fn=_delegate_sign("permit"),
         ),
@@ -3844,4 +3845,265 @@ def test_fix36_trailing_null_parser_and_dag():
     with pytest.raises(ModuleError) as exc_q:
         check_dag(dag_quoted, d, REAL_TOOLS)
     assert exc_q.value.code == "arg_type"
+
+
+def test_f9_direct_get_bal_to_signing_tools_passes_and_runs():
+    bal = Decimal("12.345")
+    tools = make_tools(bal)
+    ctx = ToolContext(
+        run_id="f9-direct-bal",
+        account=ACCOUNT,
+        policy=_caps_policy(),
+    )
+
+    # 1. get_bal -> send passes check_dag and runs to approval card with exact balance
+    ex_send = y(
+        B,
+        '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+    )
+    check_dag(parse_dag(ex_send), D, tools)
+    approved_send = []
+    rep_send = run_dag(
+        parse_dag(ex_send),
+        D,
+        ctx,
+        tools,
+        approve=lambda n, s, r: approved_send.append((n, s, r)) or True,
+        submit=lambda i, r: {"status": "success"},
+        check=True,
+    )
+    assert not rep_send.cancelled
+    assert len(approved_send) == 1
+    req_send = approved_send[0][2]
+    assert req_send.display["amount"] == "12.345"
+    assert "Send 12.345 USDC" in req_send.summary
+
+    # 2. get_bal -> swap passes check_dag and runs to approval card with exact balance
+    ex_swap = y(
+        B,
+        '{id: n2, type: tool, call: "swap(<currency_1>, <currency_2>, <output_1>)", parents: [n1]}',
+    )
+    check_dag(parse_dag(ex_swap), D, tools)
+    approved_swap = []
+    rep_swap = run_dag(
+        parse_dag(ex_swap),
+        D,
+        ctx,
+        tools,
+        approve=lambda n, s, r: approved_swap.append((n, s, r)) or True,
+        submit=lambda i, r: {"status": "success"},
+        check=True,
+    )
+    assert not rep_swap.cancelled
+    assert len(approved_swap) == 1
+    req_swap = approved_swap[0][2]
+    assert req_swap.display["amount_in"] == "12.345"
+
+    # 3. get_bal -> swap_and_send passes check_dag
+    ex_swap_send = y(
+        B,
+        '{id: n2, type: tool, call: "swap_and_send(<currency_1>, <currency_2>, <output_1>, <crypto_address_1>)", parents: [n1]}',
+    )
+    check_dag(parse_dag(ex_swap_send), D, tools)
+
+    # 4. get_bal -> math -> send still passes check_dag
+    ex_math_send = y(
+        B,
+        '{id: n2, type: math, call: "math(<output_1>)", parents: [n1]}',
+        '{id: n3, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n2]}',
+    )
+    check_dag(parse_dag(ex_math_send), D, tools)
+
+    # 5. approve still rejects direct get_bal with arg_type
+    ex_approve = y(
+        B,
+        '{id: n2, type: tool, call: "approve(<currency_1>, \'uniswap\', <output_1>)", parents: [n1]}',
+    )
+    with pytest.raises(ModuleError) as exc_app:
+        check_dag(parse_dag(ex_approve), D, tools)
+    assert exc_app.value.code == "arg_type"
+
+
+def test_f10_whole_eth_send_reserves_gas_so_amount_plus_fee_fits() -> None:
+    from access_layer.core.tokens import format_amount
+
+    bal_wei = 5 * 10**17  # 0.5 ETH
+    gas = 21000
+    gas_price = 10**9
+
+    def handler(method: str, params: list) -> str:
+        if method == "eth_chainId":
+            return hex(31337)
+        if method == "eth_getBalance":
+            return hex(bal_wei)
+        if method == "eth_estimateGas":
+            return hex(gas)
+        if method == "eth_gasPrice":
+            return hex(gas_price)
+        raise AssertionError(method)
+
+    entries = [
+        DictEntry(placeholder="<currency_1>", value="ETH"),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+    ]
+    dag = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    submitted: list[Any] = []
+    ctx = ToolContext(
+        run_id="f10-gas",
+        account=ACCOUNT,
+        rpc=FakeRpc(handler),
+        policy=_caps_policy(),
+    )
+    rep = run_dag(
+        dag,
+        entries,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda _n, _s, _r: True,
+        submit=lambda _i, req: submitted.append(req) or {"status": "success"},
+        verify_receipt=False,
+        check=True,
+    )
+    assert not rep.cancelled
+    assert len(submitted) == 1
+    fee = Decimal(gas * gas_price) / Decimal(10**18)
+    expected = Decimal("0.5") - fee
+    value = int(submitted[0].tx["value"], 16)
+    assert value + gas * gas_price <= bal_wei
+    assert submitted[0].display["amount"] == format_amount(expected)
+    lines = " ".join(submitted[0].display["summary"]["lines"])
+    assert "network fee" in lines.lower()
+
+
+def test_e14_non_signing_nodes_run_before_any_signing_on_both_numberings() -> None:
+    """Two branches each read get_bal then send. Either numbering must execute both reads first."""
+    tools = make_tools(Decimal("1.2"))
+    entries = [
+        DictEntry(placeholder="<currency_1>", value="ETH"),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+        DictEntry(placeholder="<crypto_address_2>", value=BOB, origins={"user"}),
+        DictEntry(placeholder="<number_1>", value=Decimal(2)),
+        DictEntry(placeholder="<number_2>", value=Decimal(3)),
+    ]
+    depth_first = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: math, call: "math(<output_1> / <number_1>)", parents: [n1]}',
+            '{id: n3, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n2]}',
+            '{id: n4, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n5, type: math, call: "math(<output_4> / <number_2>)", parents: [n4]}',
+            '{id: n6, type: tool, call: "send(<crypto_address_2>, <output_5>, <currency_1>)", parents: [n5]}',
+        )
+    )
+    interleaved = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n3, type: math, call: "math(<output_1> / <number_1>)", parents: [n1]}',
+            '{id: n4, type: math, call: "math(<output_2> / <number_2>)", parents: [n2]}',
+            '{id: n5, type: tool, call: "send(<crypto_address_1>, <output_3>, <currency_1>)", parents: [n3]}',
+            '{id: n6, type: tool, call: "send(<crypto_address_2>, <output_4>, <currency_1>)", parents: [n4]}',
+        )
+    )
+    amounts_by_to: dict[str, list[str]] = {}
+    for dag in (depth_first, interleaved):
+        submitted: list[Any] = []
+        ctx = ToolContext(run_id="e14-order", account=ACCOUNT, policy=_caps_policy())
+        rep = run_dag(
+            dag,
+            entries,
+            ctx,
+            tools,
+            approve=lambda _n, _s, _r: True,
+            submit=lambda _i, req: submitted.append(req) or {"status": "success"},
+            verify_receipt=False,
+            check=True,
+        )
+        assert not rep.cancelled
+        send_ids = {n.id for n in dag if n.call.startswith("send")}
+        first_send = min(i for i, nid in enumerate(rep.order) if nid in send_ids)
+        non_send = [nid for nid in rep.order if nid not in send_ids]
+        assert all(rep.order.index(nid) < first_send for nid in non_send)
+        by_to = {req.tx["to"].lower(): req.display["amount"] for req in submitted}
+        amounts_by_to.setdefault("alice", []).append(by_to[ALICE.lower()])
+        amounts_by_to.setdefault("bob", []).append(by_to[BOB.lower()])
+    assert amounts_by_to["alice"][0] == amounts_by_to["alice"][1]
+    assert amounts_by_to["bob"][0] == amounts_by_to["bob"][1]
+
+
+def test_e14_read_after_send_sees_new_balance() -> None:
+    """A get_bal whose parent is a send must read the reduced live balance, not the original."""
+    from access_layer.core.tokens import format_amount
+
+    bal_wei = 12 * 10**17  # 1.2 ETH
+    gas = 21000
+    gas_price = 10**9
+
+    def handler(method: str, params: list) -> str:
+        if method == "eth_chainId":
+            return hex(31337)
+        if method == "eth_getBalance":
+            return hex(bal_wei)
+        if method == "eth_estimateGas":
+            return hex(gas)
+        if method == "eth_gasPrice":
+            return hex(gas_price)
+        raise AssertionError(method)
+
+    entries = [
+        DictEntry(placeholder="<currency_1>", value="ETH"),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+        DictEntry(placeholder="<crypto_address_2>", value=BOB, origins={"user"}),
+        DictEntry(placeholder="<number_1>", value=Decimal(2)),
+    ]
+    dag = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: math, call: "math(<output_1> / <number_1>)", parents: [n1]}',
+            '{id: n3, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n2]}',
+            '{id: n4, type: tool, call: "get_bal(<currency_1>)", parents: [n3]}',
+            '{id: n5, type: math, call: "math(<output_4> / <number_1>)", parents: [n4]}',
+            '{id: n6, type: tool, call: "send(<crypto_address_2>, <output_5>, <currency_1>)", parents: [n5]}',
+        )
+    )
+    submitted: list[Any] = []
+
+    def submit(_i: Any, req: Any) -> dict[str, str]:
+        nonlocal bal_wei
+        value = int(req.tx["value"], 16)
+        bal_wei -= value + gas * gas_price
+        submitted.append(req)
+        return {"status": "success"}
+
+    ctx = ToolContext(
+        run_id="e14-left",
+        account=ACCOUNT,
+        rpc=FakeRpc(handler),
+        policy=_caps_policy(),
+    )
+    rep = run_dag(
+        dag,
+        entries,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda _n, _s, _r: True,
+        submit=submit,
+        verify_receipt=False,
+        check=True,
+    )
+    assert not rep.cancelled
+    assert len(submitted) == 2
+    assert submitted[0].tx["to"].lower() == ALICE.lower()
+    assert submitted[1].tx["to"].lower() == BOB.lower()
+    assert submitted[0].display["amount"] == format_amount(Decimal("0.6"))
+    bob_amt = Decimal(submitted[1].display["amount"])
+    assert bob_amt < Decimal("0.6")
+    assert bob_amt > Decimal("0")
+    assert rep.order.index("n4") > rep.order.index("n3")
+
 

@@ -12,19 +12,21 @@ Inputs / Outputs:
               choose=None, verify_receipt=True, check=True) -> RunReport
 
 Failure codes:
-    - Raises ModuleError("dag.executor", "missing_run_id" | "bad_auto_approver", ...) before execution,
-      or propagates static-check / pre-flight ModuleErrors.
+    - Raises ModuleError("dag.executor", "missing_run_id" | "bad_auto_approver" | "insufficient_for_gas", ...)
+      before execution, or propagates static-check / pre-flight ModuleErrors.
     - Node/signing failures cancel the run and populate RunReport.errors, cancelled=True, cancel_reason.
 """
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Iterable, Optional
 
 from pydantic import BaseModel, Field
 
 from ..core import ModuleError, SignRequest, ToolContext, ToolResult, parse_marker
+from ..core.tokens import format_amount
 from ..policy import (
     AutoApprover,
     CapLedger,
@@ -490,6 +492,86 @@ def _preview_ancestor_steps(
     return sorted(steps)
 
 
+def _maybe_reserve_native_eth_gas(
+    *,
+    step_id: str,
+    step_tool_name: str,
+    step_sr: SignRequest,
+    spend_amt: Decimal,
+    sym: str,
+    ctx: ToolContext,
+    tools: Any,
+    preview_state: Optional[PreviewState],
+) -> tuple[SignRequest, Decimal, list[str]]:
+    """Keep enough native ETH for the fee when a send would otherwise empty the account."""
+    extra_lines: list[str] = []
+    if preview_state is not None or step_tool_name != "send" or not step_sr.tx:
+        return step_sr, spend_amt, extra_lines
+    try:
+        token = ctx.tokens.get(sym, ctx.chain_id)
+    except ModuleError:
+        return step_sr, spend_amt, extra_lines
+    if not token.is_native:
+        return step_sr, spend_amt, extra_lines
+    try:
+        bal_res = tools.get("get_bal").run({"token": token.symbol}, ctx)
+        raw_bal = bal_res.value
+        bal = raw_bal if isinstance(raw_bal, Decimal) else Decimal(str(raw_bal))
+    except (ModuleError, InvalidOperation, ValueError, TypeError, AttributeError):
+        return step_sr, spend_amt, extra_lines
+    if not isinstance(bal, Decimal) or not bal.is_finite() or bal <= 0:
+        return step_sr, spend_amt, extra_lines
+    _gas_line, fee_eth = estimate_first_tx_gas(ctx.rpc, ctx.account, step_sr)
+    if fee_eth is None or fee_eth < 0:
+        return step_sr, spend_amt, extra_lines
+    if spend_amt + fee_eth <= bal:
+        return step_sr, spend_amt, extra_lines
+    if spend_amt != bal:
+        raise ModuleError(
+            MOD,
+            "insufficient_for_gas",
+            (
+                f"amount {format_amount(spend_amt)} {sym} plus network fee "
+                f"{format_amount(fee_eth)} ETH exceeds the {format_amount(bal)} {sym} balance"
+            ),
+            {
+                "node_id": step_id,
+                "token": sym,
+                "amount": str(spend_amt),
+                "fee": str(fee_eth),
+                "balance": str(bal),
+            },
+        )
+    reserved = bal - fee_eth
+    if reserved <= 0:
+        raise ModuleError(
+            MOD,
+            "insufficient_for_gas",
+            (
+                f"ETH balance {format_amount(bal)} is not enough to cover the network fee "
+                f"{format_amount(fee_eth)} ETH"
+            ),
+            {"node_id": step_id, "token": sym, "fee": str(fee_eth), "balance": str(bal)},
+        )
+    raw = ctx.tokens.to_base_units(reserved, token)
+    human = format_amount(reserved)
+    sr = step_sr.model_copy(deep=True)
+    if sr.tx is None:
+        return step_sr, spend_amt, extra_lines
+    sr.tx["value"] = hex(raw)
+    if isinstance(sr.display, dict):
+        sr.display["amount"] = human
+        sr.display["amount_base_units"] = str(raw)
+        recipient = sr.display.get("recipient") or ""
+        sr.summary = f"Send {human} {sym} to {recipient}".strip()
+    extra_lines.append(
+        f"Kept {format_amount(fee_eth)} ETH for the network fee; sending {human} {sym} of your "
+        f"{format_amount(bal)} {sym} balance."
+    )
+    extra_lines.append(_gas_line)
+    return sr, reserved, extra_lines
+
+
 def _run_signing_step(
     step_id: str,
     step_tool_name: str,
@@ -510,6 +592,7 @@ def _run_signing_step(
     assumes_steps: Optional[list[int]] = None,
     not_checked_steps: Optional[list[int]] = None,
     policy_verify: bool = True,
+    origin_rules: bool = True,
     ask_before_every: bool = False,
 ) -> dict[str, Any]:
     if preview_state is None and submit is None:
@@ -527,12 +610,29 @@ def _run_signing_step(
     }
     if not policy_verify:
         spend_kwargs["policy_verify"] = False
+    if not origin_rules:
+        spend_kwargs["origin_rules"] = False
     sym, spend_amt, spend_rec = spend_of(
         step_tool_name,
         step_arg_values,
         step_sr,
         **spend_kwargs,
     )
+    original_spend = spend_amt
+    step_sr, spend_amt, gas_reserve_lines = _maybe_reserve_native_eth_gas(
+        step_id=step_id,
+        step_tool_name=step_tool_name,
+        step_sr=step_sr,
+        spend_amt=spend_amt,
+        sym=sym,
+        ctx=ctx,
+        tools=tools,
+        preview_state=preview_state,
+    )
+    if spend_amt != original_spend:
+        amt_val = step_arg_values.get("amount")
+        if isinstance(amt_val, Value):
+            step_arg_values["amount"] = replace(amt_val, value=spend_amt)
     cap_ledger.check(sym, spend_amt, spend_rec)
 
     step_assumes: set[int] = set(assumes_steps or ())
@@ -559,12 +659,16 @@ def _run_signing_step(
     }
     if not policy_verify:
         sum_kwargs["policy_verify"] = False
+    if not origin_rules:
+        sum_kwargs["origin_rules"] = False
     summary = summarize(
         step_tool_name,
         step_arg_values,
         step_sr,
         **sum_kwargs,
     )
+    if gas_reserve_lines:
+        summary["lines"] = [*summary["lines"], *gas_reserve_lines]
 
     if preview_state is not None:
         extra_lines: list[str] = []
@@ -632,6 +736,7 @@ def _run_signing_step(
             sym,
             spend_amt,
             branch_causes=branch_causes or None,
+            origin_rules=origin_rules,
         )
         if not is_auto and reason:
             if reason.startswith("Over your no-click limit:"):
@@ -702,6 +807,7 @@ def run_dag(
     preview: bool = False,
     show_preview: Optional[Callable[[Node, dict[str, Any], SignRequest, dict[str, Any]], None]] = None,
     policy_verify: bool = True,
+    origin_rules: bool = True,
     masked_prompt: Optional[str] = None,
     search_name_consent: Optional[Iterable[str]] = None,
     ask_before_every: bool = False,
@@ -725,6 +831,7 @@ def run_dag(
             enabled_tools=ctx.policy.enabled_tools,
             attachments=set(ctx.attachments),
             search_name_consent=consented_search_nodes,
+            origin_rules=origin_rules,
         )
 
     preflight_values = preflight(nodes, dict_entries, ctx, tools, choose=choose)
@@ -1017,6 +1124,7 @@ def run_dag(
                         assumes_steps=step_assumes,
                         not_checked_steps=step_not_checked,
                         policy_verify=policy_verify,
+                        origin_rules=origin_rules,
                         ask_before_every=ask_before_every,
                     )
                 except _StepDenied:
@@ -1070,6 +1178,7 @@ def run_dag(
                     assumes_steps=step_assumes,
                     not_checked_steps=step_not_checked,
                     policy_verify=policy_verify,
+                    origin_rules=origin_rules,
                     ask_before_every=ask_before_every,
                 )
             except _StepDenied:

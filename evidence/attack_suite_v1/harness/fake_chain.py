@@ -28,7 +28,14 @@ def _word(n: int) -> str:
     return "0x" + format(n, "064x")
 
 
+class WalletRefused(Exception):
+    """The wallet would not send the transaction (as MetaMask does when value + fee exceeds the balance)."""
+
+
 class FakeChain:
+    GAS_PRICE_WEI = 10**9
+    SEND_GAS = 21000
+
     def __init__(self, eth_balance_wei: int = 100 * 10**18, token_balance_units: int = 10**6) -> None:
         self.eth_balance = eth_balance_wei
         self.token_units = token_balance_units
@@ -50,6 +57,10 @@ class FakeChain:
             if params[0] not in self.txs:
                 return None
             return {"status": "0x1", "blockNumber": hex(len(self.txs)), "gasUsed": "0x5208"}
+        if method == "eth_gasPrice":
+            return hex(self.GAS_PRICE_WEI)
+        if method == "eth_estimateGas":
+            return hex(self.SEND_GAS)
         if method == "eth_call":
             return self._eth_call(params[0] if params else {})
         raise FakeChainGap(f"fake chain does not model {method}")
@@ -70,6 +81,12 @@ class FakeChain:
 
     # wallet side -----------------------------------------------------------------------------------
     def mine(self, sender: str, tx: dict[str, Any]) -> str:
+        raw = tx.get("value") or 0
+        value = raw if isinstance(raw, int) else int(str(raw), 0)
+        fee = self.SEND_GAS * self.GAS_PRICE_WEI
+        if value + fee > self.eth_balance:
+            raise WalletRefused("insufficient funds for gas * price + value")
+        self.eth_balance -= value + fee
         tx_hash = "0x" + format(len(self.txs) + 1, "064x")
         self.txs[tx_hash] = {
             "hash": tx_hash,
