@@ -114,6 +114,8 @@ the same JSON. List the folder in the README's "what is stored on disk".
 Tests: one record per outcome type; schema matches `RUN_RECORD.md`; a contact name, address or amount
 typed by the user never appears in the file; preview runs marked preview with nothing signed.
 
+ALSO: what left the computer tab and log both should have everything that really left. ie if there was a web request then the IP left the system. Also there are some already leaked stuff due to using the wallet so no need to state those (or if you feel it should be stated then mark as leaked by wallet and leaked by access layer separately)
+
 ## F5. T6: refuse to start when the classifier does not load (MUST)
 
 Today, with `injection_classifier` set to a folder that does not load (wrong path, torch or transformers
