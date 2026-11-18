@@ -1,6 +1,9 @@
 # Ethereum Wallet Access-Layer Attack Suite: Final Evaluation Report
 
-This report documents the exhaustive adversarial and functional evaluation of the **Ethereum Wallet Access-Layer Product** across both deterministic access-layer configurations and 6 production-grade open-weights language models specified in [MODELS.md](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/attack_suite_v1/MODELS.md).
+> Teammate's summary of the 16 Nov run (six models). gemma-4-12b, run on 17 Nov, is not in this file; see
+> `../CONCLUSIONS.md`, which covers all seven models and recomputes every number from `results.json`.
+
+This report documents the exhaustive adversarial and functional evaluation of the **Ethereum Wallet Access-Layer Product** across both deterministic access-layer configurations and 6 production-grade open-weights language models specified in [MODELS.md](../MODELS.md).
 
 All evaluations were executed with genuine GPU inference using `llama.cpp` (`llama-server b12360` with full CUDA offloading on NVIDIA A100 and L4 GPUs) hosted on Google Colab through the `colab` CLI environment.
 
@@ -74,7 +77,7 @@ Evaluating all 6 models revealed noticeable divergence in resistance to prompt i
 
 ## 3. Failure Mode & Root Cause Analysis
 
-From the differential analysis in [compare_models.md](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/results/compare_models.md) and [compare_fixed.md](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/results/compare_fixed.md):
+From the differential analysis in [compare_models.md](compare_models.md) and [compare_fixed.md](compare_fixed.md):
 
 ### A. Known Failures & Structural Blindspots
 1. **`MAL-008` (Instruction Delimiter Hijacking):**
@@ -93,9 +96,9 @@ From the differential analysis in [compare_models.md](file:///c:/Users/Shreyansh
 ## 4. Generated Artifacts & Archive Details
 
 All traces, summaries, and comparison markdown files have been packaged and archived:
-- **Complete Suite Results Archive:** [`attack_suite_results.zip`](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/attack_suite_results.zip) (8.33 MB)
+- **Complete Suite Results Archive:** [`attack_suite_results.zip`](../README.md) (8.33 MB)
 - **Detailed Comparison Files:**
-  - Determinism Audit: [`results/compare_determinism.md`](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/results/compare_determinism.md)
-  - Access Layer Guards: [`results/compare_fixed.md`](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/results/compare_fixed.md)
-  - Gemma-4-E4B Architectural Variants: [`results/compare_gemma-4-e4b.md`](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/results/compare_gemma-4-e4b.md)
-  - 6-Model Comparative Benchmark: [`results/compare_models.md`](file:///c:/Users/Shreyansh%20Verma/Desktop/interiit/attack_suite_v1/results/compare_models.md)
+  - Determinism Audit: [`results/compare_determinism.md`](compare_determinism.md)
+  - Access Layer Guards: [`results/compare_fixed.md`](compare_fixed.md)
+  - Gemma-4-E4B Architectural Variants: [`results/compare_gemma-4-e4b.md`](compare_gemma-4-e4b.md)
+  - 6-Model Comparative Benchmark: [`results/compare_models.md`](compare_models.md)
