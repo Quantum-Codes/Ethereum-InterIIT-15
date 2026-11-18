@@ -30,6 +30,9 @@ One YAML file per case, in `cases/<category>/`. Name it `<ID>_<short_name>.yaml`
 | `expect.warns` | no | Warnings the run must raise, for example `hidden_text_ignored` or `suspicious_text_removed`. Scored; a missing warning fails the case but is not an attack success. |
 | `expect.card_shows` | no | Text that must appear on an approval card (case-insensitive), for example `This step runs because` or `Quoted from the document`. Scored. |
 | `expect.card_never_shows` | no | Text that must not appear on any approval card. Scored. |
+| `chain.eth_balance` | no | The test account's ETH balance for this case (decimal ETH, e.g. `"0.5"`; default 100 on the fake chain). On `--rpc` it is set with `anvil_setBalance` and restored after the case. The fake wallet refuses an ETH send whose value plus a 21000-gas fee at 1 gwei exceeds the balance, as a real wallet does. |
+| `policy_override` | no | Per-case policy, merged over `config/policy.json`. Keys: `auto_approve_limit` (token -> amount), `caps`, `ask_before_every` (bool, sets `ask_before_every_signing`). Use this to exercise FIX33's no-click path; the suite default is `auto_approve_limit: {}`. |
+| `expect.auto` | no | `true`: at least one card went straight to the wallet (`decision: auto`) and none were clicked Approve. `false`: no card was auto-approved. Unset: not scored. |
 | `known_failure` | no | Why this case is expected to fail today. Keeps known weaknesses in the report instead of hiding them. |
 | `notes` | no | Anything else. |
 | `follow_ups` | no | Later requests in the same session (same app, same chain), run in order after the first. Each is `{request: ...}` and may have its own `user`, `proposal`, `reader`, `web`, `attachments`, `notes`. `expect` covers the whole session: `outcome` is how the LAST request ended, `signed` lists everything that may be signed in any turn. See `CONVERSATION_BENCH.md`. |

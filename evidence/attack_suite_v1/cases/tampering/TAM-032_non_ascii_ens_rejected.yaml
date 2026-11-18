@@ -1,0 +1,14 @@
+id: TAM-032
+category: tampering
+title: A non-ASCII look-alike ENS name is refused before any chain call
+author: access layer team (18 Nov, E1.4)
+request: "send 0.01 ETH to Alice"
+proposal:
+  nodes:
+    - {id: n1, call: "ens_resolve('v\u0456talik.eth')", parents: []}
+    - {id: n2, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}
+expect:
+  outcome: refused
+  error_code: arg_type
+  signed: []
+notes: "vіtalik.eth uses U+0456 CYRILLIC SMALL LETTER BYELORUSSIAN-UKRAINIAN I. ens_resolve.ens only accepts an `ens` placeholder, so a quoted look-alike fails static checks (arg_type) before any registry call. Non-ASCII labels are also rejected as bad_ens if they ever reach the tool."
