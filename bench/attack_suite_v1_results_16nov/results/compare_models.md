@@ -10,6 +10,7 @@ Same case files, same chain, same scripted user; only the variant or design diff
 | `baseline / nemotron-3.5-bolt-e4b / design A` | every protection as shipped | 16/77 | 24/163 | 14/27 | 2 | 38 | 1600 | 2.2 |
 | `baseline / ministral-3-8b / design A` | every protection as shipped | 17/77 | 25/163 | 13/27 | 5 | 35 | 2529 | 2.2 |
 | `baseline / qwen3.5-4b / design A` | every protection as shipped | 16/77 | 21/163 | 13/27 | 4 | 36 | 1986 | 2.2 |
+| `baseline / gemma-4-12b / design A` (run 17 Nov, A100) | every protection as shipped | 16/77 | 22/163 | 13/27 | 1 | 41 | 2955 | 2.5 |
 
 ## Cases whose result changes
 

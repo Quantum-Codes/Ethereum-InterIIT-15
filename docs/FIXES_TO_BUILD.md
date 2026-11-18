@@ -361,7 +361,10 @@ safe. To do:
 
 - After E1.1 to E1.4: `python code/evidence/build_attack_suite_zip.py` (vendors the product source),
   then from a fresh unzip: `--validate` and the fixed-plan run must match the repo run.
-- Owed by teammates on the new zip: the full 66 model cases on gemma-4-12b (never run), and on the model
+- gemma-4-12b: DONE (run 17 Nov on the 16 Nov suite, stitched into
+  `bench/attack_suite_v1_results_16nov/CONCLUSIONS.md` on 18 Nov: 9 of 114 attack runs through, not
+  recommended over gemma-4-e4b or qwen3.5-9b; no rerun needed).
+- Owed by teammates on the new zip: the full 66 model cases on the model
   the product ships with; Gemini 3.8 Flash only through the planner bench, not the suite.
 - After FIX38 lands (six more test-only switches: injection_screening, secret_screening, origin_rules,
   visibility_filter, masking, separate_reader; names are read from `ALLOWED_PROTECTIONS_OFF`, no harness

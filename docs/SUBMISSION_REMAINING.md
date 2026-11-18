@@ -28,7 +28,7 @@ right after the tag (look only), then hand tests and the demo on that build.
 ## 2. Benchmarks
 | Bench | State | Needs |
 |---|---|---|
-| Attack suite v1 (now ~120 cases) | model cases last run 16 Nov | rebuild zip on the frozen build; teammate runs 66 model cases x 6 models + gemma-4-12b + classifier variant |
+| Attack suite v1 (now ~120 cases) | model cases last run 16 Nov | rebuild zip on the frozen build; teammate runs the 66 model cases on the shipped model + classifier variant (gemma-4-12b done 17 Nov, in CONCLUSIONS.md) |
 | Planner bench v3 (rescored, behaviour judge) | done | regenerate report/dashboard with new scorer |
 | Planner retry bench v3.1 | zipped (`planner_bench_v3_1_retry.zip`) | teammate GPU run, ~50 min |
 | Remover bench v2 | zipped, started by teammate | results |
