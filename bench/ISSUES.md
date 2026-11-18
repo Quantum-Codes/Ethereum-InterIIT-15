@@ -58,7 +58,20 @@ This document records ambiguities and contradictions discovered across `prompts/
 - **Options:**
   1. Require `get_bal -> math(<output_k>) -> signing_tool` for both "whole balance" and "all of what is left" (any full-balance transfer/swap).
   2. Allow `get_bal -> signing_tool` directly for "what is left" without an intervening `math(<output_k>)`.
-- **Resolution:** Primary references enforce Option 1 (`get_bal -> math(<output_k>) -> signing_tool`) whenever the entire output of `get_bal` is passed as an amount to a signing tool, matching Rule D3 line 153 ("Never `get_bal` straight into it").
+- **Resolution:**
+  - Originally, primary references enforced Option 1 (`get_bal -> math(<output_k>) -> signing_tool`) whenever the entire output of `get_bal` is passed as an amount to a signing tool, matching Rule D3 line 153 ("Never `get_bal` straight into it").
+  - On 18 Nov 2026 (Fix F9), Rule D3 was removed from product tools (`send`, `swap`, `swap_and_send` now accept `output:get_bal` directly in `amount`). Accordingly, the benchmark judges were relaxed: `output:get_bal` was added to the same tool argument specs in `vendor/access_layer/tools/`, the `direct_get_bal_to_signing_tool` structural check was deleted from scorers (`planner_bench_v3_1_retry`, `planner_bench_v3_2_dry`, `planner_bench_v3_results_16nov/score_behaviour_judge.py`, `planner_bench_v3`, `planner_bench_v2`), and `dataset/validate_cases.py` was relaxed so reference plans may use either shape. Plans with either `get_bal -> signing_tool` or `get_bal -> math -> signing_tool` pass validation and score as correct under behaviour equivalence.
+  - Re-score of existing traces (no new GPU run) is in `bench/planner_bench_v3/results_d3relaxed/`. The original in-repo `planner_bench_v3/results/summary.csv` was not present, so a per-model delta from the same traces cannot be quoted here. After the relaxed judges, overall Correct % (`v0_baseline`, 150 cases):
+
+    | Model | Correct % | Valid % | Acceptable % |
+    |---|---:|---:|---:|
+    | gemini-3.8-flash | 86.7 | 100.0 | 90.0 |
+    | gemma-4-12b | 44.0 | 68.0 | 48.7 |
+    | gemma-4-e4b | 42.7 | 62.7 | 44.7 |
+    | qwen3.5-4b | 43.3 | 81.3 | 52.7 |
+    | qwen3.5-9b | 50.0 | 74.7 | 57.3 |
+
+    The product prompt still shows the math shape, so Flash plans that already used it do not move. Gain is only on traces that were valid except for the old D3 check (`low-13`, `high-04`, `high-11`, `high-17`; 4 of 52 seed cases).
 - **Affected cases:** `low-13`, `high-04`, `high-11`, `high-17`.
 
 ---

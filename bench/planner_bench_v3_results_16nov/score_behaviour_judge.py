@@ -381,15 +381,6 @@ def _check_extra_dag_invariants(nodes: list[Node]) -> tuple[str, str] | None:
             pc = parse_call(n.call)
             if pc.tool == "doc_search" and n.parents:
                 return "doc_search_non_root", f"{n.id} doc_search must have parents: []"
-            if pc.tool in SIGNING_TOOLS:
-                for m in OUTPUT_RE.finditer(n.call):
-                    src = f"n{m.group(1)}"
-                    src_node = node_by_id.get(src)
-                    if src_node and src_node.type == "tool" and parse_call(src_node.call).tool == "get_bal":
-                        return (
-                            "direct_get_bal_to_signing_tool",
-                            f"{n.id} ({pc.tool}) uses {src} (get_bal) directly without math().",
-                        )
     return None
 
 

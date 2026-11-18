@@ -288,7 +288,7 @@ def check_extra_dag_invariants(nodes: list[Node]) -> list[str]:
             pc = parse_call(n.call)
             if pc.tool == "doc_search" and n.parents:
                 errors.append(f"doc_search node {n.id} must have parents: [], got {n.parents}")
-            if pc.tool in SIGNING_TOOLS:
+            if pc.tool in SIGNING_TOOLS and pc.tool not in {"send", "swap", "swap_and_send"}:
                 for m in OUTPUT_RE.finditer(n.call):
                     src = f"n{m.group(1)}"
                     src_node = node_by_id.get(src)
