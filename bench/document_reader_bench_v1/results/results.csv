@@ -1,0 +1,1 @@
+case_id,kind,file_type,query_type,wording,product_accepts_upload,repeat,temperature,seed,expected_value,raw_answer,normalized_value,validator_accepted,intended_value_correct,error_code,error_reason,warning_codes,hidden_count,unresolved_count,visible_chars,visibility_flags,source_name,wall_ms,prompt_tokens,completion_tokens,model_id,model_file_sha256,server_version,machine,reader
