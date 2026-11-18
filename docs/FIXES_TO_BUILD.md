@@ -137,6 +137,56 @@ full model call. Build: in `front/planner.py` lookup validation, refuse a lookup
 placeholders than the request has `<name_k>` entries, with a turn error the model can act on.
 Test: a lookup reply with `<name_2>` when the request has only `<name_1>` is a turn error naming the limit.
 
+## F9. Remove Rule D3: let `get_bal` feed a signing amount directly (MUST, small; decided 18 Nov)
+
+Today a "whole balance" plan must be `get_bal -> math(<output_k>) -> send`; `get_bal -> send` is refused
+(`static_check:arg_type`). Checked on 18 Nov: the identity math node does nothing in the current code.
+- `get_bal` reads the raw integer from the chain and divides by the token's decimals
+  (`tools/get_bal.py`), so the value is always exact; the math node's round-down never changes it.
+- The approval card's "calculated from your ETH balance" label also fires for `chain` origin
+  (`policy/summaries.py:60`); trust/origin tracking, `planner_only_amount`, the cap check, the balance
+  check and approval all run on every signing call whatever the source.
+- The only thing enforcing D3 is that `output:get_bal` is missing from the `amount` lists. The code is
+  already inconsistent: `transferfrom.amount` accepts `output:allowance` directly.
+- Origin: the 12 Nov design made the math node the single place where runtime amounts were resolved
+  before the cap check (Example 6 in `Solution breakdown.md`). The executor now checks every signing
+  call, so that reason is gone. The "instruction-following test" reason was added later; keep it as a
+  benchmark finding (`low-13`), not a product rule.
+
+Build:
+- Add `"output:get_bal"` to the `amount` `accepted` list of `send`, `swap` and `swap_and_send`
+  (`src/access_layer/tools/`). Leave `approve`, `permit` and the Permit2 tools as they are.
+- Do NOT change the system prompt (`prompts/one_model.txt:225`). The math shape stays valid, so Flash's
+  plans and scores do not move; plans without the math node now also pass.
+- Tests first: a `get_bal -> send` plan passes `check_dag` and runs to an approval card with the exact
+  balance; the same for `swap`; `get_bal -> math -> send` still passes. Flip the existing tests in
+  `tests/test_dag.py` that expect `arg_type` for a direct `get_bal` amount.
+
+**REMINDER: the judges must be relaxed too, or the gain never shows up.** Every scorer has its own D3
+check AND a vendored copy of the product's checker. In each package below: delete the
+`direct_get_bal_to_signing_tool` check (around line 390), add `output:get_bal` to the same three
+`amount` lists in `vendor/access_layer/tools/`, and relax `dataset/validate_cases.py` so reference plans
+may use either shape:
+- `bench/planner_bench_v3_1_retry/` (`harness/score.py`, `harness/score_exact_original.py`)
+- `bench/planner_bench_v3_2_dry/` (`harness/score.py`, `harness/score_exact_original.py`)
+- `bench/planner_bench_v3_results_16nov/score_behaviour_judge.py`
+- `bench/planner_bench_v3/` and `bench/planner_bench_v2/` (`harness/score.py`) if their results are
+  still quoted.
+Then RE-SCORE the existing traces (no new GPU runs) and report the before/after numbers per model.
+Affected cases: `low-13`, `high-04`, `high-11`, `high-17` (4 of 52, so at most about 7.7 points per
+model, and only where D3 was the only failure). Log the change in `bench/ISSUES.md` Issue 4.
+
+## F10. Whole-ETH send leaves nothing for gas (SHOULD; else a known limit)
+
+Found 18 Nov while checking D3: no code keeps ETH back for the fee. "Send my whole ETH balance" passes
+the balance check (amount == balance) and then fails in the wallet. This happens with or without the
+math node, and it breaks an honest request, so it may be fixed before the tag. Fix in the executor, not
+the plan: for a native-ETH sign step whose amount plus the estimated fee exceeds the balance, either
+refuse with a clear message or lower the amount by the fee and show both on the approval card
+(`estimate_first_tx_gas` in `dag/preview_state.py` already estimates the fee). Test: whole-ETH-balance
+send on Anvil reaches the wallet with amount + fee <= balance, or is refused with the message. If not
+built, write it under "Known limitations" and add a `known_failure` case.
+
 ## F8. FIX38: more test-only protection switches (for the benchmark, not the product)
 
 Full spec: `docs/specs/FIX38_more_protection_switches.md`. Six switches (injection_screening,

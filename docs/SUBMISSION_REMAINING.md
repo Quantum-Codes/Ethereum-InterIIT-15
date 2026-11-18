@@ -13,6 +13,10 @@ Must-have:
   link (deliverable 4; the demo uses it).
 - T6: refuse to start with a clear message when the injection classifier folder does not load.
 - `guard_egress` (screening/secret_scanner.py): wire it in or delete it.
+- Remove Rule D3 (F9): `get_bal` may feed `send`/`swap`/`swap_and_send` amounts directly; prompt
+  unchanged. REMINDER: relax every planner-bench judge too (their own D3 check + vendored checker +
+  validate_cases), then re-score existing traces.
+- Whole-ETH send has no gas reserve (F10): fix in the executor or log as a known limit.
 Test-only (for benchmarks): FIX38 switches (spec ready).
 - T9 zk-API: MUST be built, as the second way to reach a cloud model next to the standard Gemini
   key. The team has read the post and bought tickets; notes go in `docs/ZKAPI_NOTES.md` before coding.
