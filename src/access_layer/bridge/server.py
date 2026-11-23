@@ -47,7 +47,7 @@ import json
 import logging
 import secrets
 import threading
-from typing import Any, Literal, Optional, Sequence
+from typing import Any, Callable, Literal, Optional, Sequence
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, Field
@@ -77,6 +77,20 @@ _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
 _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange"})
+_SETUP_KEYS = frozenset({
+    "v",
+    "type",
+    "cloud_threshold",
+    "cloud_planner_ask",
+    "allow_remote_extractor",
+    "ask_before_every_signing",
+    "cloud_model",
+    "model",
+    "base_url",
+    "timeout_seconds",
+    "api_key",
+    "clear_api_key",
+})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
 
@@ -242,6 +256,8 @@ class BridgeServer:
         self._ask_before_every_signing: Optional[bool] = (
             bool(ask_before_every_signing) if ask_before_every_signing is not None else None
         )
+        self._setup_handler: Optional[Callable[[dict[str, Any]], str]] = None
+        self._runtime_setup: Optional[dict[str, Any]] = None
 
     # ---------- lifecycle ----------
     def page_url(self, page_origin: str | None = None) -> str:
@@ -367,6 +383,7 @@ class BridgeServer:
             and self._model_options is None
             and self._exchange_options is None
             and self._ask_before_every_signing is None
+            and self._runtime_setup is None
         ):
             return None
         payload: dict[str, Any] = {
@@ -391,6 +408,8 @@ class BridgeServer:
             payload["exchange_default"] = self._exchange_default
         if self._ask_before_every_signing is not None:
             payload["ask_before_every_signing"] = self._ask_before_every_signing
+        if self._runtime_setup is not None:
+            payload["cloud_setup"] = dict(self._runtime_setup)
         return payload
 
     def _send_hello_reply(self) -> None:
@@ -414,6 +433,52 @@ class BridgeServer:
         """Record whether cloud reading is configured and notify a connected page."""
         self._cloud_reader_available = bool(available)
         self._push_hello_reply()
+
+    def set_setup_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
+        """Register the temporary page-setup handler. The handler must not log secrets."""
+        self._setup_handler = handler
+
+    def set_runtime_setup(
+        self,
+        *,
+        cloud_threshold: int,
+        cloud_planner_ask: bool,
+        allow_remote_extractor: bool,
+        ask_before_every_signing: bool,
+        models: Sequence[dict[str, Any]],
+    ) -> None:
+        """Publish non-secret cloud setup values and notify a connected page."""
+        safe_models: list[dict[str, Any]] = []
+        for item in models:
+            safe_models.append(
+                {
+                    "id": str(item["id"]),
+                    "label": str(item["label"]),
+                    "kind": str(item["kind"]),
+                    "base_url": str(item["base_url"]),
+                    "model": str(item["model"]),
+                    "timeout_seconds": item["timeout_seconds"],
+                    "key_set": bool(item.get("key_set")),
+                }
+            )
+        self._runtime_setup = {
+            "cloud_threshold": int(cloud_threshold),
+            "cloud_planner_ask": bool(cloud_planner_ask),
+            "allow_remote_extractor": bool(allow_remote_extractor),
+            "ask_before_every_signing": bool(ask_before_every_signing),
+            "models": safe_models,
+        }
+        self._push_hello_reply()
+
+    def _send_setup_result(self, ok: bool, message: str) -> None:
+        self._schedule_send(
+            {
+                "v": PROTOCOL_VERSION,
+                "type": "setup_result",
+                "ok": bool(ok),
+                "message": message[:300],
+            }
+        )
 
     def set_ask_before_every_signing(self, value: bool) -> None:
         """Record the default ask_before_every_signing setting and notify a connected page."""
@@ -853,6 +918,28 @@ class BridgeServer:
                 return
             elif t == "pong":
                 pass
+            elif t == "setup":
+                if not set(msg.keys()).issubset(_SETUP_KEYS):
+                    log.warning("bridge: setup with unexpected fields rejected")
+                    self._send_setup_result(False, "setup has unexpected fields")
+                    return
+                if self._run_active:
+                    self._send_setup_result(False, "a run is already active")
+                    return
+                handler = self._setup_handler
+                if handler is None:
+                    self._send_setup_result(False, "setup is not available")
+                    return
+                try:
+                    note = handler(msg)
+                except ModuleError as exc:
+                    self._send_setup_result(False, exc.message)
+                    return
+                except Exception:
+                    log.warning("bridge: setup failed")
+                    self._send_setup_result(False, "setup failed")
+                    return
+                self._send_setup_result(True, note if isinstance(note, str) and note.strip() else "Saved.")
             else:
                 log.warning("bridge: unknown message type dropped")
         except Exception as e:  # noqa: BLE001

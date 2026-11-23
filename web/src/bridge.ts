@@ -168,6 +168,18 @@ export interface BridgeController {
     askBeforeEvery?: boolean,
     exchange?: string | null
   ) => void;
+  sendSetup: (payload: {
+    cloudThreshold: number;
+    cloudPlannerAsk: boolean;
+    allowRemoteExtractor: boolean;
+    askBeforeEverySigning: boolean;
+    cloudModel?: string;
+    model?: string;
+    baseUrl?: string;
+    timeoutSeconds?: number;
+    apiKey?: string;
+    clearApiKey?: boolean;
+  }) => boolean;
   sendStop: () => void;
   resetRun: () => void;
   answerQuestion: (id: string, value: string, text?: string) => void;
@@ -712,6 +724,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      if (parsed.type === "setup_result") {
+        const ok = parsed.ok === true;
+        const message = typeof parsed.message === "string" ? parsed.message : ok ? "Saved." : "Setup failed.";
+        dispatch({
+          type: "LOG",
+          entry: `${new Date().toISOString()} setup ${ok ? "saved" : "rejected"}: ${message}`,
+        });
+        dispatch({ type: "SETUP_RESULT", ok, message });
+        return;
+      }
+
       if (parsed.type === "hello") {
         if (typeof parsed.cloud_reader_available === "boolean") {
           dispatch({
@@ -724,6 +747,53 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             type: "SET_ASK_BEFORE_EVERY_SIGNING",
             value: parsed.ask_before_every_signing,
           });
+        }
+        if (isPlainRecord(parsed.cloud_setup)) {
+          const setup = parsed.cloud_setup;
+          const models = Array.isArray(setup.models)
+            ? setup.models.flatMap((item) => {
+                if (
+                  !isPlainRecord(item) ||
+                  typeof item.id !== "string" ||
+                  typeof item.label !== "string" ||
+                  (item.kind !== "cloud" && item.kind !== "zkapi") ||
+                  typeof item.base_url !== "string" ||
+                  typeof item.model !== "string" ||
+                  typeof item.timeout_seconds !== "number"
+                ) {
+                  return [];
+                }
+                const kind = item.kind === "zkapi" ? ("zkapi" as const) : ("cloud" as const);
+                return [
+                  {
+                    id: item.id,
+                    label: item.label,
+                    kind,
+                    baseUrl: item.base_url,
+                    model: item.model,
+                    timeoutSeconds: item.timeout_seconds,
+                    keySet: item.key_set === true,
+                  },
+                ];
+              })
+            : [];
+          if (
+            typeof setup.cloud_threshold === "number" &&
+            typeof setup.cloud_planner_ask === "boolean" &&
+            typeof setup.allow_remote_extractor === "boolean" &&
+            typeof setup.ask_before_every_signing === "boolean"
+          ) {
+            dispatch({
+              type: "SET_CLOUD_SETUP",
+              setup: {
+                cloudThreshold: setup.cloud_threshold,
+                cloudPlannerAsk: setup.cloud_planner_ask,
+                allowRemoteExtractor: setup.allow_remote_extractor,
+                askBeforeEverySigning: setup.ask_before_every_signing,
+                models,
+              },
+            });
+          }
         }
         const rpcOptions = Array.isArray(parsed.rpc_options)
           ? parsed.rpc_options
@@ -871,9 +941,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           walletName,
           activeConnectorId: acct.connector?.id ?? null,
         });
-        if (token) {
-          openSocket();
-        }
+      }
+      if (token) {
+        openSocket();
       }
 
       const t1 = window.setTimeout(syncConnectors, 500);
@@ -1030,6 +1100,36 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         payload.attachments = attachments;
       }
       send(payload);
+    },
+
+    sendSetup(payload: {
+      cloudThreshold: number;
+      cloudPlannerAsk: boolean;
+      allowRemoteExtractor: boolean;
+      askBeforeEverySigning: boolean;
+      cloudModel?: string;
+      model?: string;
+      baseUrl?: string;
+      timeoutSeconds?: number;
+      apiKey?: string;
+      clearApiKey?: boolean;
+    }): boolean {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      const body: Record<string, unknown> = {
+        type: "setup",
+        cloud_threshold: payload.cloudThreshold,
+        cloud_planner_ask: payload.cloudPlannerAsk,
+        allow_remote_extractor: payload.allowRemoteExtractor,
+        ask_before_every_signing: payload.askBeforeEverySigning,
+      };
+      if (payload.cloudModel) body.cloud_model = payload.cloudModel;
+      if (payload.model) body.model = payload.model;
+      if (payload.baseUrl) body.base_url = payload.baseUrl;
+      if (typeof payload.timeoutSeconds === "number") body.timeout_seconds = payload.timeoutSeconds;
+      if (payload.apiKey && payload.apiKey.trim()) body.api_key = payload.apiKey.trim();
+      if (payload.clearApiKey) body.clear_api_key = true;
+      send(body);
+      return true;
     },
 
     sendStop() {

@@ -168,6 +168,8 @@ export interface AppState {
     exchangeOptions: ExchangeOption[];
     exchangeDefault: string | null;
     askBeforeEverySigning: boolean;
+    cloudSetup: CloudSetupState | null;
+    setupNotice: { ok: boolean; message: string } | null;
   };
   wallet: {
     connectors: DiscoveredWallet[];
@@ -224,6 +226,24 @@ export interface AppState {
   logs: string[];
 }
 
+export interface CloudSetupModel {
+  id: string;
+  label: string;
+  kind: "local" | "cloud" | "zkapi";
+  baseUrl: string;
+  model: string;
+  timeoutSeconds: number;
+  keySet: boolean;
+}
+
+export interface CloudSetupState {
+  cloudThreshold: number;
+  cloudPlannerAsk: boolean;
+  allowRemoteExtractor: boolean;
+  askBeforeEverySigning: boolean;
+  models: CloudSetupModel[];
+}
+
 export type EgressKind = "cloud_model" | "search" | "web_page" | "rpc" | "consensus_rpc";
 
 export interface EgressRecord {
@@ -264,6 +284,8 @@ export type AppAction =
   | { type: "SET_BRIDGE_STATUS"; status: BridgeConnectionState; message: string }
   | { type: "SET_CLOUD_READER_AVAILABLE"; available: boolean }
   | { type: "SET_ASK_BEFORE_EVERY_SIGNING"; value: boolean }
+  | { type: "SET_CLOUD_SETUP"; setup: CloudSetupState }
+  | { type: "SETUP_RESULT"; ok: boolean; message: string }
   | {
       type: "SET_PROVIDER_OPTIONS";
       rpcOptions?: ProviderOption[];

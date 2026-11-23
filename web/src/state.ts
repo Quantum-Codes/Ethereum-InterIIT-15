@@ -69,6 +69,8 @@ export function createInitialState(): AppState {
       exchangeOptions: [],
       exchangeDefault: null,
       askBeforeEverySigning: false,
+      cloudSetup: null,
+      setupNotice: null,
     },
     wallet: {
       connectors: [],
@@ -264,6 +266,29 @@ export function reducer(state: AppState, action: AppAction): AppState {
         composer: {
           ...state.composer,
           askBeforeEvery: action.value,
+        },
+      };
+
+    case "SET_CLOUD_SETUP":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          cloudSetup: action.setup,
+          askBeforeEverySigning: action.setup.askBeforeEverySigning,
+        },
+        composer: {
+          ...state.composer,
+          askBeforeEvery: action.setup.askBeforeEverySigning,
+        },
+      };
+
+    case "SETUP_RESULT":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          setupNotice: { ok: action.ok, message: action.message },
         },
       };
 

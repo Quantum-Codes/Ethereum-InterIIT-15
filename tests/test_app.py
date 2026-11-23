@@ -684,6 +684,12 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     assert ex_local.cloud_llm is None
     assert ex_local.allow_remote_extractor is False
 
+    ex_cloud_unset = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
+    assert ex_cloud_unset.cloud_api_key is None
+    assert ex_cloud_unset.cloud_threshold == 10
+    gemini = next(opt for opt in ex_cloud_unset.model_options if opt.id == "gemini-flash")
+    assert gemini.api_key is None
+
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "sk-example-secret")
     ex_cloud = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
     assert ex_cloud.llm.base_url == "http://127.0.0.1:8080/v1"
@@ -691,6 +697,91 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     assert ex_cloud.cloud_threshold == 10
     assert ex_cloud.allow_remote_extractor is False
     assert "sk-example-secret" not in repr(ex_cloud)
+
+
+def test_page_setup_keeps_cloud_key_out_of_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import os
+
+    from access_layer.app.session import ModelOption
+
+    secret = "sk-page-setup-sentinel"
+    monkeypatch.delenv("ACCESS_LAYER_LLM_API_KEY", raising=False)
+    settings = tmp_path / "settings.json"
+    env_file = tmp_path / ".env"
+    settings.write_text(
+        json.dumps(
+            {
+                "cloud_threshold": 10,
+                "cloud_planner_ask": True,
+                "allow_remote_extractor": False,
+                "ask_before_every_signing": False,
+                "model_options": [
+                    {
+                        "id": "gemini-flash",
+                        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                        "model": "gemini-flash-latest",
+                        "timeout_seconds": 60,
+                        "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    session = AppSession(
+        bridge=_FakeAppBridge([]),
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        model_options=(
+            ModelOption(
+                id="local",
+                label="Local",
+                kind="local",
+                base_url="http://127.0.0.1:8080/v1",
+                model="local-model",
+            ),
+            ModelOption(
+                id="gemini-flash",
+                label="Gemini",
+                kind="cloud",
+                base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+                model="gemini-flash-latest",
+                api_key_env="ACCESS_LAYER_LLM_API_KEY",
+                timeout_seconds=60,
+            ),
+        ),
+        model_default="local",
+        cloud_model_default="gemini-flash",
+        settings_path=str(settings),
+        env_path=str(env_file),
+    )
+    note = session.apply_page_setup(
+        {
+            "cloud_threshold": 4,
+            "cloud_planner_ask": False,
+            "allow_remote_extractor": True,
+            "ask_before_every_signing": True,
+            "cloud_model": "gemini-flash",
+            "model": "gemini-flash-latest",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "timeout_seconds": 60,
+            "api_key": secret,
+        }
+    )
+    saved = settings.read_text(encoding="utf-8")
+    assert session.cloud_threshold == 4
+    assert session.cloud_planner_ask is False
+    assert session.allow_remote_extractor is True
+    assert json.loads(saved)["cloud_threshold"] == 4
+    assert secret not in saved
+    assert secret not in note
+    assert secret not in repr(session)
+    assert secret in env_file.read_text(encoding="utf-8")
+    assert os.environ["ACCESS_LAYER_LLM_API_KEY"] == secret
 
 
 def test_api_key_and_dict_values_never_in_messages_or_logs(

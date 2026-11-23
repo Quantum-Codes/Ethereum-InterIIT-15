@@ -897,6 +897,23 @@ def test_planner_threshold_routing_and_escalation():
     assert res_turns_esc.used == "cloud"
     _assert_no_entry_values_in_transcript(res_turns_esc)
 
+    # Local model refusing the connection escalates to cloud instead of failing the run.
+    def _local_refused(_messages):
+        raise ModuleError("front.llm", "request_failed", "LLM request failed: [Errno 111] Connection refused")
+
+    cloud_after_refuse: list[list[dict[str, str]]] = []
+    res_refuse = plan(
+        tagged_c3,
+        {},
+        _local_refused,
+        lambda q, opts: None,
+        cloud_llm=_fake_llm([simple_dag], cloud_after_refuse),
+        threshold=10,
+        confirm_cloud=lambda reason: reason == "local_failed",
+    )
+    assert res_refuse.used == "cloud"
+    assert len(cloud_after_refuse) == 1
+
     # Model-returned error (action: error) is an answer, NOT a failure -> does NOT escalate
     cloud_unused: list[list[dict[str, str]]] = []
     with pytest.raises(ModuleError) as exc_err:

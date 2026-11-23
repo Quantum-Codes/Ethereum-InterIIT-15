@@ -4,6 +4,7 @@ import { ActivityLog } from "./components/ActivityLog";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel } from "./components/ComposerPanel";
 import { HeaderBar } from "./components/HeaderBar";
+import { SetupPanel } from "./components/SetupPanel";
 import { PlanView } from "./components/PlanView";
 import { PreviewCards } from "./components/PreviewCards";
 import { QuestionCard } from "./components/QuestionCard";
@@ -66,6 +67,14 @@ export function App() {
           }}
           onRefreshWallets={() => ctrl.refreshWallets()}
           onReconnectBridge={() => ctrl.reconnectSocket()}
+        />
+
+        <SetupPanel
+          bridgeReady={state.connection.bridgeStatus === "connected" || state.connection.bridgeStatus === "awaiting_wallet"}
+          runActive={state.run.active}
+          setup={state.connection.cloudSetup}
+          notice={state.connection.setupNotice}
+          onSave={(payload) => ctrl.sendSetup(payload)}
         />
 
         <ComposerPanel

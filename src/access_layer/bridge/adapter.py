@@ -29,7 +29,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from typing import Any, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 from access_layer.core.contracts import SignRequest
 from access_layer.core.errors import ModuleError
@@ -233,6 +233,26 @@ class BridgeSession:
 
     def set_ask_before_every_signing(self, value: bool) -> None:
         self.server.set_ask_before_every_signing(value)
+
+    def set_setup_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
+        self.server.set_setup_handler(handler)
+
+    def set_runtime_setup(
+        self,
+        *,
+        cloud_threshold: int,
+        cloud_planner_ask: bool,
+        allow_remote_extractor: bool,
+        ask_before_every_signing: bool,
+        models: Sequence[dict[str, Any]],
+    ) -> None:
+        self.server.set_runtime_setup(
+            cloud_threshold=cloud_threshold,
+            cloud_planner_ask=cloud_planner_ask,
+            allow_remote_extractor=allow_remote_extractor,
+            ask_before_every_signing=ask_before_every_signing,
+            models=models,
+        )
 
     def set_provider_options(
         self,

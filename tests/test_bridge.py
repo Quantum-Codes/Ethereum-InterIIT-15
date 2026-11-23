@@ -1775,5 +1775,67 @@ def test_fix22_web_ui_still_unclear_question_gap_and_approval_brackets():
     assert "stripLineProvenanceBrackets(line)" in approval_tsx
 
 
+@pytest.mark.asyncio
+async def test_page_setup_message_does_not_echo_api_key():
+    secret = "sk-bridge-setup-sentinel"
+    seen: dict[str, str] = {}
+
+    def handler(msg: dict) -> str:
+        seen["api_key"] = msg["api_key"]
+        assert msg["cloud_threshold"] == 6
+        return "Saved."
+
+    srv = BridgeServer(port=0, token="t" * 43, cloud_reader_available=True)
+    srv.set_setup_handler(handler)
+    srv.set_runtime_setup(
+        cloud_threshold=10,
+        cloud_planner_ask=True,
+        allow_remote_extractor=False,
+        ask_before_every_signing=False,
+        models=[
+            {
+                "id": "gemini-flash",
+                "label": "Gemini",
+                "kind": "cloud",
+                "base_url": "https://example.test/v1",
+                "model": "gemini",
+                "timeout_seconds": 60,
+                "key_set": False,
+            }
+        ],
+    )
+    await srv.start()
+    try:
+        ws = await page(srv)
+        hello = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert hello["cloud_setup"]["cloud_threshold"] == 10
+        assert hello["cloud_setup"]["models"][0]["key_set"] is False
+        assert "api_key" not in json.dumps(hello)
+        await ws.send(
+            json.dumps(
+                {
+                    "v": 1,
+                    "type": "setup",
+                    "cloud_threshold": 6,
+                    "api_key": secret,
+                    "cloud_model": "gemini-flash",
+                }
+            )
+        )
+        result = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert result["type"] == "setup_result" and result["ok"] is True
+        assert secret not in json.dumps(result)
+        assert seen["api_key"] == secret
+
+        srv._run_active = True
+        await ws.send(json.dumps({"v": 1, "type": "setup", "cloud_threshold": 7, "api_key": secret}))
+        busy = json.loads(await asyncio.wait_for(ws.recv(), 2))
+        assert busy["ok"] is False
+        assert secret not in json.dumps(busy)
+        await ws.close()
+    finally:
+        await srv.stop()
+
+
 
 

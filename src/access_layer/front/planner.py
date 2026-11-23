@@ -687,11 +687,14 @@ def plan(
             tagged, exact_book, active_llm, prompt, transcript, slot=used
         )
     except ModuleError as exc:
+        local_unreachable = exc.module == "front.llm" and exc.code == "request_failed"
         if (
             not use_cloud_first
             and cloud_llm is not None
-            and exc.module == MOD
-            and exc.code in ("plan_failed", "too_many_turns")
+            and (
+                (exc.module == MOD and exc.code in ("plan_failed", "too_many_turns"))
+                or local_unreachable
+            )
         ):
             _ensure_cloud_approved("local_failed")
             used = "cloud"

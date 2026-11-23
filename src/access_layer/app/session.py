@@ -37,7 +37,7 @@ Failure codes (ModuleError with module="app"):
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 import inspect
 import json
@@ -482,7 +482,12 @@ class AppSettings:
         )
 
 
-def _parse_llm_entry(llm_raw: Any, field_name: str) -> tuple[LlmSettings, Optional[str]]:
+def _parse_llm_entry(
+    llm_raw: Any,
+    field_name: str,
+    *,
+    allow_missing_key: bool = False,
+) -> tuple[LlmSettings, Optional[str]]:
     if not isinstance(llm_raw, dict):
         raise _err("bad_settings", f"{field_name} settings must be a JSON object")
     llm_extra = set(llm_raw) - _LLM_KEYS
@@ -515,7 +520,7 @@ def _parse_llm_entry(llm_raw: Any, field_name: str) -> tuple[LlmSettings, Option
         val = os.environ.get(env_name, "").strip()
         api_key = val or None
 
-    if not _is_loopback_url(base_url) and api_key is None:
+    if not _is_loopback_url(base_url) and api_key is None and not allow_missing_key:
         raise _err(
             "missing_api_key",
             f"API key environment variable {env_name or '<unset>'!r} is not set for non-loopback {field_name} URL",
@@ -914,7 +919,11 @@ def _parse_model_options(
                 raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for zkapi options")
             llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
             field_name = "llm" if kind == "local" else "cloud_llm"
-            llm_cfg, api_key = _parse_llm_entry(llm_sub, f"model_options[{idx}]" if field_name == "llm" else "cloud_llm")
+            llm_cfg, api_key = _parse_llm_entry(
+                llm_sub,
+                f"model_options[{idx}]" if field_name == "llm" else "cloud_llm",
+                allow_missing_key=(kind == "cloud"),
+            )
             options.append(
                 ModelOption(
                     id=oid_clean,
@@ -1570,6 +1579,8 @@ class AppSession:
         helios_rpc_client: Optional[RpcClient] = None,
         ask_before_every_signing: bool = False,
         run_record_dir: Optional[str] = None,
+        settings_path: Optional[str] = None,
+        env_path: Optional[str] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -1599,6 +1610,8 @@ class AppSession:
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self.ask_before_every_signing = bool(ask_before_every_signing)
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
+        self._settings_path = str(settings_path) if settings_path else None
+        self._env_path = str(env_path) if env_path else None
         self._llm_is_local = bool(llm_is_local)
         self._llm_url = llm_url or getattr(llm, "base_url", None)
         self._cloud_llm_url = cloud_llm_url or getattr(cloud_llm, "base_url", None)
@@ -1727,6 +1740,9 @@ class AppSession:
             self._exchange_default = "uniswap_v2"
         self._exchange_by_id: dict[str, ExchangeOption] = {opt.id: opt for opt in self._exchange_options}
 
+        if hasattr(self.bridge, "set_setup_handler"):
+            self.bridge.set_setup_handler(self.apply_page_setup)
+        self._publish_page_setup()
         if hasattr(self.bridge, "set_cloud_reader_available"):
             self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
         if hasattr(self.bridge, "set_ask_before_every_signing"):
@@ -1788,6 +1804,243 @@ class AppSession:
                 )
             self._llm_clients[opt.id] = client
         return client
+
+    def _cloud_setup_models(self) -> list[dict[str, Any]]:
+        models: list[dict[str, Any]] = []
+        for opt in self._model_options:
+            if opt.kind not in ("cloud", "zkapi"):
+                continue
+            if opt.kind == "zkapi":
+                ticket_env = opt.tickets_env or "ZKAPI_TICKETS_FILE"
+                key_set = bool(os.environ.get(ticket_env, "").strip())
+            else:
+                key_set = bool(opt.api_key)
+            models.append(
+                {
+                    "id": opt.id,
+                    "label": opt.label,
+                    "kind": opt.kind,
+                    "base_url": opt.base_url,
+                    "model": opt.model,
+                    "timeout_seconds": opt.timeout_seconds,
+                    "key_set": key_set,
+                }
+            )
+        return models
+
+    def _publish_page_setup(self) -> None:
+        if not hasattr(self.bridge, "set_runtime_setup"):
+            return
+        self.bridge.set_runtime_setup(
+            cloud_threshold=self.cloud_threshold,
+            cloud_planner_ask=self.cloud_planner_ask,
+            allow_remote_extractor=self.allow_remote_extractor,
+            ask_before_every_signing=self.ask_before_every_signing,
+            models=self._cloud_setup_models(),
+        )
+
+    def apply_page_setup(self, msg: dict[str, Any]) -> str:
+        """Apply cloud key and routing options sent from the temporary page panel.
+
+        The API key is kept in memory and, when the model names an environment
+        variable, in that variable and the gitignored .env file. It is never
+        written into the settings JSON.
+        """
+        if not isinstance(msg, dict):
+            raise _err("bad_setup", "setup must be an object")
+
+        threshold = msg.get("cloud_threshold", self.cloud_threshold)
+        if isinstance(threshold, bool) or not isinstance(threshold, int) or not 1 <= threshold <= 10000:
+            raise _err("bad_setup", "cloud_threshold must be an integer from 1 to 10000")
+        for flag in ("cloud_planner_ask", "allow_remote_extractor", "ask_before_every_signing"):
+            if flag in msg and not isinstance(msg[flag], bool):
+                raise _err("bad_setup", f"{flag} must be true or false")
+
+        target: Optional[ModelOption] = None
+        raw_cloud = msg.get("cloud_model")
+        if raw_cloud is not None:
+            if not isinstance(raw_cloud, str) or not raw_cloud.strip():
+                raise _err("bad_setup", "cloud_model must be a non-empty string")
+            target = self._model_by_id.get(raw_cloud.strip())
+            if target is None or target.kind not in ("cloud", "zkapi"):
+                raise _err("bad_setup", "cloud_model must be a configured cloud model")
+        elif self._cloud_model_default is not None:
+            target = self._model_by_id.get(self._cloud_model_default)
+
+        new_secret: Optional[str] = None
+        clear_secret = msg.get("clear_api_key") is True
+        if "api_key" in msg and msg.get("api_key") not in (None, ""):
+            raw_key = msg.get("api_key")
+            if not isinstance(raw_key, str):
+                raise _err("bad_setup", "api_key must be a string")
+            cleaned = raw_key.strip()
+            if not cleaned or any(ch in cleaned for ch in ("\r", "\n", "\x00")) or len(cleaned) > 4096:
+                raise _err("bad_setup", "api_key must be a single line")
+            new_secret = cleaned
+            clear_secret = False
+
+        new_opt: Optional[ModelOption] = None
+        new_client: Any = None
+        if target is not None and any(k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key")):
+            if target.kind == "zkapi" and (new_secret is not None or clear_secret):
+                raise _err("bad_setup", "zk-API models use a tickets file, not an API key")
+            model_name = target.model
+            base_url = target.base_url
+            timeout = target.timeout_seconds
+            api_key = None if clear_secret else target.api_key
+            if "model" in msg:
+                raw_model = msg.get("model")
+                if not isinstance(raw_model, str) or not raw_model.strip():
+                    raise _err("bad_setup", "model must be a non-empty string")
+                model_name = raw_model.strip()
+            if "base_url" in msg:
+                raw_url = msg.get("base_url")
+                if not isinstance(raw_url, str) or not raw_url.strip():
+                    raise _err("bad_setup", "base_url must be a non-empty string")
+                base_url = raw_url.strip()
+            if "timeout_seconds" in msg:
+                raw_timeout = msg.get("timeout_seconds")
+                if (
+                    isinstance(raw_timeout, bool)
+                    or not isinstance(raw_timeout, (int, float))
+                    or isinstance(raw_timeout, float) and not math.isfinite(raw_timeout)
+                    or raw_timeout < 5
+                    or raw_timeout > 900
+                ):
+                    raise _err("bad_setup", "timeout_seconds must be a number from 5 to 900")
+                timeout = float(raw_timeout)
+            if new_secret is not None:
+                api_key = new_secret
+            if target.kind == "cloud":
+                new_client = make_llm(base_url, model_name, api_key, timeout=timeout)
+            new_opt = replace(
+                target,
+                model=model_name,
+                base_url=base_url,
+                timeout_seconds=timeout,
+                api_key=api_key,
+            )
+
+        self.cloud_threshold = threshold
+        if "cloud_planner_ask" in msg:
+            self.cloud_planner_ask = bool(msg["cloud_planner_ask"])
+        if "allow_remote_extractor" in msg:
+            self.allow_remote_extractor = bool(msg["allow_remote_extractor"])
+        if "ask_before_every_signing" in msg:
+            self.ask_before_every_signing = bool(msg["ask_before_every_signing"])
+            if hasattr(self.bridge, "set_ask_before_every_signing"):
+                self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
+
+        if new_opt is not None and target is not None:
+            self._model_options = tuple(new_opt if opt.id == target.id else opt for opt in self._model_options)
+            self._model_by_id[target.id] = new_opt
+            if new_client is not None:
+                self._llm_clients[target.id] = new_client
+            else:
+                self._llm_clients.pop(target.id, None)
+            if new_secret:
+                self._register_secret(new_secret)
+            if self._cloud_model_default == target.id and new_client is not None:
+                self.cloud_llm = new_client
+                self._cloud_llm_url = new_opt.base_url
+            env_name = new_opt.api_key_env
+            if env_name and (new_secret is not None or clear_secret):
+                if clear_secret:
+                    os.environ.pop(env_name, None)
+                elif new_secret is not None:
+                    os.environ[env_name] = new_secret
+                try:
+                    self._write_env_secret(env_name, None if clear_secret else new_secret)
+                except OSError:
+                    log.warning("page setup could not update the env file")
+
+        note = self._persist_public_setup(new_opt)
+        self._publish_page_setup()
+        key_note = ""
+        if new_secret is not None:
+            key_note = " The API key is saved for this running app and in .env, not in the settings file."
+        elif clear_secret:
+            key_note = " The saved API key was cleared."
+        return f"Saved.{note}{key_note}"
+
+    def _write_env_secret(self, name: str, value: Optional[str]) -> None:
+        if not self._env_path or not _ENV_NAME_RE.fullmatch(name):
+            return
+        path = Path(self._env_path)
+        existing: dict[str, str] = {}
+        if path.is_file():
+            for raw in path.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, raw_value = line.split("=", 1)
+                key = key.strip()
+                if key.startswith("export "):
+                    key = key[len("export ") :].strip()
+                if not _ENV_NAME_RE.fullmatch(key):
+                    continue
+                raw_value = raw_value.strip()
+                if len(raw_value) >= 2 and raw_value[0] == raw_value[-1] and raw_value[0] in ("'", '"'):
+                    raw_value = raw_value[1:-1]
+                existing[key] = raw_value
+        if value:
+            existing[name] = value
+        else:
+            existing.pop(name, None)
+        lines = [
+            "# Local secrets for the access layer. Gitignored. Do not commit.",
+            "# Load before the next start:  set -a && source .env && set +a",
+        ]
+        for key in sorted(existing):
+            secret = existing[key]
+            if not secret or any(ch in secret for ch in ("\n", "\r", "\x00")):
+                continue
+            escaped = secret.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'{key}="{escaped}"')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    def _persist_public_setup(self, updated: Optional[ModelOption]) -> str:
+        if not self._settings_path:
+            return ""
+        path = Path(self._settings_path)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return " The settings file could not be updated."
+        if not isinstance(data, dict):
+            return " The settings file could not be updated."
+        data["cloud_threshold"] = self.cloud_threshold
+        data["cloud_planner_ask"] = self.cloud_planner_ask
+        data["allow_remote_extractor"] = self.allow_remote_extractor
+        data["ask_before_every_signing"] = self.ask_before_every_signing
+        if updated is not None:
+            timeout: int | float = int(updated.timeout_seconds) if updated.timeout_seconds == int(updated.timeout_seconds) else updated.timeout_seconds
+            if isinstance(data.get("model_options"), list):
+                for item in data["model_options"]:
+                    if isinstance(item, dict) and item.get("id") == updated.id:
+                        item["base_url"] = updated.base_url
+                        item["model"] = updated.model
+                        item["timeout_seconds"] = timeout
+                        item.pop("api_key", None)
+            elif updated.id == "cloud" and isinstance(data.get("cloud_llm"), dict):
+                data["cloud_llm"]["base_url"] = updated.base_url
+                data["cloud_llm"]["model"] = updated.model
+                data["cloud_llm"]["timeout_seconds"] = timeout
+                data["cloud_llm"].pop("api_key", None)
+        text = json.dumps(data, indent=2) + "\n"
+        secret = updated.api_key if updated is not None else None
+        if secret and secret in text:
+            return " Refused to write the API key into the settings file."
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError:
+            return " The settings file could not be updated."
+        return " The complexity score and switches were written to the settings file."
 
     def start(self) -> str:
         """Verify local RPC, start the bridge, print the page URL, and wait for hello."""

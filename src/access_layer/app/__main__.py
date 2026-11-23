@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from pathlib import Path
 import sys
 
 from .. import screening
@@ -40,7 +41,13 @@ def main(argv: list[str] | None = None) -> int:
     secrets: tuple[str, ...] = ()
     session: AppSession | None = None
     try:
-        settings = load_settings(args.settings)
+        settings_path = Path(args.settings).expanduser().resolve()
+        env_path = (
+            settings_path.parent.parent / ".env"
+            if settings_path.parent.name == "examples"
+            else settings_path.parent / ".env"
+        )
+        settings = load_settings(settings_path)
         secrets = settings.all_secrets or tuple(s for s in (settings.api_key, settings.cloud_api_key) if s)
         from ..front import make_llm, plan, tag_request
 
@@ -126,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
             helios=settings.helios,
             ask_before_every_signing=settings.ask_before_every_signing,
             run_record_dir=settings.run_record_dir,
+            settings_path=str(settings_path),
+            env_path=str(env_path),
         )
         session.start()
         session.run_forever()
