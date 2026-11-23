@@ -6,10 +6,11 @@ described below; anything outside that grammar (such as capitalized names
 absent from the address book) stays as plain text.
 
 Purpose:
-    Replace sensitive spans in a user's plain-text request (which may include
-    <paste>...</paste> blocks) with typed placeholders (<crypto_address_i>,
-    <ens_i>, <url_i>, <email_i>, <phone_i>, <currency_i>, <amount_i>,
-    <number_i>, <name_i>), strip
+    Separate a known currency symbol glued to an amount (``1ETH`` becomes
+    ``1 ETH``) before scanning, then replace sensitive spans in a user's
+    plain-text request (which may include <paste>...</paste> blocks) with
+    typed placeholders (<crypto_address_i>, <ens_i>, <url_i>, <email_i>,
+    <phone_i>, <currency_i>, <amount_i>, <number_i>, <name_i>), strip
     invisible formatting/control characters (including U+FFFC), record
     typed-text values as DictEntry objects with origins={"user"} and
     paste-only values with origins={"paste"}, preserve <paste>...</paste>
@@ -174,6 +175,41 @@ def _default_currency_symbols() -> list[str]:
         if tok.symbol not in symbols:
             symbols.append(tok.symbol)
     return symbols
+
+
+_GLUED_AMOUNT = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
+
+
+def _separate_glued_amounts(text: str, symbols: Sequence[str]) -> str:
+    """Insert one space between a known currency symbol and an amount written against it.
+
+    ``1ETH`` and ``ETH1`` become ``1 ETH`` and ``ETH 1``. Spans that are already
+    a URL, an ENS name, or a wallet address are left unchanged, and a symbol
+    that is not in *symbols* (such as ``100LINK``) is left unchanged.
+    """
+    if not text or not symbols:
+        return text
+    protected: list[tuple[int, int]] = []
+    for m in _URL_RE.finditer(text):
+        start, end, _raw = _trim_url_match(m.start(), m.group(0))
+        protected.append((start, end))
+    protected.extend((m.start(), m.end()) for m in _ENS_RE.finditer(text))
+    protected.extend((m.start(), m.end()) for m in _ADDR_RE.finditer(text))
+    symbol = "|".join(re.escape(s) for s in sorted(set(symbols), key=len, reverse=True))
+    glued = re.compile(
+        rf"(?<![\w.-])(?<!\d,)(?P<amount>{_GLUED_AMOUNT})(?P<symbol>{symbol})(?!\w)"
+        rf"|(?<!\w)(?P<symbol2>{symbol})(?P<amount2>{_GLUED_AMOUNT})(?![\w.-])(?!\.\d)(?!,\d)",
+        re.IGNORECASE,
+    )
+
+    def _repl(match: re.Match[str]) -> str:
+        if any(start <= match.start() and match.end() <= end for start, end in protected):
+            return match.group(0)
+        if match.group("amount") is not None:
+            return f"{match.group('amount')} {match.group('symbol')}"
+        return f"{match.group('symbol2')} {match.group('amount2')}"
+
+    return glued.sub(_repl, text)
 
 
 def _trim_url_match(start: int, raw: str) -> tuple[int, int, str]:
@@ -548,9 +584,14 @@ def tag_request(
         att_items.append((doc_name, f"<doc_{doc_idx}>", clean_att))
 
     currency_re, name_re = _compile_recognisers(address_book)
+    symbols = _default_currency_symbols()
+    separated_segments = [
+        (is_paste, _separate_glued_amounts(seg, symbols))
+        for is_paste, seg in screened_segments
+    ]
     scanned = [
         (is_paste, seg, _scan_spans(seg, currency_re, name_re, reject_glued_addresses=True))
-        for is_paste, seg in screened_segments
+        for is_paste, seg in separated_segments
     ]
     typed_keys: set[tuple[str, str]] = {
         (ptype, _canon_key(ptype, raw)[0])

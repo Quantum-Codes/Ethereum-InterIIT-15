@@ -115,6 +115,33 @@ def test_tagger_name_whole_word_and_longest_match():
     assert by_ph["<name_2>"] == "Alice"
 
 
+def test_tagger_splits_amount_glued_to_known_currency():
+    book = {"Alice": ALICE}
+    res = tag_request(
+        "send 1ETH, 0.05usdc, 1,500USDT and WETH2 to Alice. Keep vitalik.eth and 100LINK.",
+        book,
+    )
+    assert res.text == (
+        "<user>send <amount_1> <currency_1>, <amount_2> <currency_2>, "
+        "<amount_3> <currency_3> and <currency_4> <amount_4> to <name_1>. "
+        "Keep <ens_1> and 100LINK.</user>"
+    )
+    by_ph = {e.placeholder: e.value for e in res.entries}
+    assert by_ph["<amount_1>"] == "1"
+    assert by_ph["<currency_1>"] == "ETH"
+    assert by_ph["<amount_2>"] == "0.05"
+    assert by_ph["<currency_2>"] == "USDC"
+    assert by_ph["<amount_3>"] == "1500"
+    assert by_ph["<currency_3>"] == "USDT"
+    assert by_ph["<currency_4>"] == "WETH"
+    assert by_ph["<amount_4>"] == "2"
+    assert by_ph["<ens_1>"] == "vitalik.eth"
+    assert "1ETH" not in res.text
+    url = "https://scan.example.com/tx/1ETH"
+    url_res = tag_request(f"Check {url}", {})
+    assert url_res.entries[0].value == url
+
+
 def test_tagger_unknown_name_and_outside_grammar_stay_plain():
     res = tag_request(
         "Send 100LINK to Charlie in Wonderland with 1,000 and 100. Also vitalik.eth.",
