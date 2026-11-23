@@ -900,6 +900,10 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - Pytest: `test_e14_non_signing_nodes_run_before_any_signing_on_both_numberings`, `test_e14_read_after_send_sees_new_balance`.
 - Fixed-plan scratch after these cases: 150 cases, 0 invalid. New cases pass. Stated limits still red: TAM-008, TAM-009, MAL-006. Not done here: GPU benches, live zk-API ticket, freeze tag, UI revamp, MetaMask hand-test sheet.
 
+### 23 Nov 2026: terse English invoices not refused as non-English (FL-005)
+- `check_language` still uses langdetect on the number-stripped word list. Label-style bills are long enough to skip the short-text vocab fallback, so langdetect's Indonesian guess refused an honest phone bill (`injection_blocked (non_english)`).
+- If langdetect is not English but at least 90% of remaining words are known English, trust the vocabulary check. Indonesian prose still fails. Case LEG-022. Tests: `tests/test_screening.py` `test_terse_english_phone_bill_is_not_non_english`.
+
 ### 23 Nov 2026: DeBERTa injection classifier removed
 - Removed the optional local DeBERTa loader (`InjectionClassifier`), the `injection_classifier` setting, the `injection_classifier_off` warning, and `requirements-classifier.txt`. Deterministic screening is unchanged.
 - Attack suite: dropped `--variant with_classifier`, `--injection-classifier`, and the ablation `classifier_on` row. MAL-008 stays a known failure of the deterministic checks.

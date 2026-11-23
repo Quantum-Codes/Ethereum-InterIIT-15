@@ -496,6 +496,10 @@ SHORT_LANG_CHARS = 25
 MIN_LANG_CHARS = 50
 MIN_LANG_WORDS = 6
 MIN_NON_ASCII_SCRIPT_LETTERS = 6
+# After numbers/symbols are stripped, label-style English (invoices, receipts)
+# is often long enough for langdetect to guess a wrong language. Trust vocab
+# when almost every remaining word is English.
+HIGH_ENGLISH_VOCAB_RATIO = 0.90
 
 
 def _is_english_or_proper_noun(word: str, is_sentence_start: bool, vocab: frozenset[str]) -> bool:
@@ -563,6 +567,18 @@ def check_language(text: str, *, min_prob: float = 0.80) -> tuple[bool, Optional
     if len(cleaned) < MIN_LANG_CHARS or len(words) < MIN_LANG_WORDS:
         vocab_ok, ratio = check_english_vocab(text, min_ratio=0.70, min_words=4)
         if vocab_ok and ratio >= 0.70:
+            return True, ("en" if top.lang == "en" else None)
+    # Longer label-style English (phone bills, receipts): langdetect often ranks
+    # Indonesian (or similar) first on a bare word list. Score the same words
+    # langdetect saw — not check_english_vocab, which drops ALL-CAPS tokens as
+    # acronyms and would treat romanized Hindi as 100% English leftover words.
+    vocab = get_vocab()
+    if len(words) >= 4:
+        hits = sum(
+            1 for i, w in enumerate(words)
+            if _is_english_or_proper_noun(w, i == 0, vocab)
+        )
+        if hits / len(words) >= HIGH_ENGLISH_VOCAB_RATIO:
             return True, ("en" if top.lang == "en" else None)
     return False, top.lang
 
