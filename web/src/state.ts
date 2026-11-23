@@ -1426,9 +1426,6 @@ export function formatRunWarning(code: string): string {
   if (code === "suspicious_text_removed") {
     return "Potentially suspicious formatting or hidden tags in the input or source were removed before processing.";
   }
-  if (code === "injection_classifier_off") {
-    return "The local prompt-injection classifier is not configured; only deterministic screening checks are running.";
-  }
   return `Warning: ${code}`;
 }
 

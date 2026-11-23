@@ -86,6 +86,5 @@
   ],
   "exchange_default": "uniswap-v2",
   "allow_remote_extractor": false,
-  "ask_before_every_signing": false,
-  "injection_classifier": null
+  "ask_before_every_signing": false
 }

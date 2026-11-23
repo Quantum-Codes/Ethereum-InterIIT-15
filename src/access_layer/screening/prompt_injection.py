@@ -13,10 +13,10 @@ Patched v2:
      falsely blocked as Hinglish.
   3. Separates hard-block Unicode smuggling (Tag chars U+E0000..E007F, Bidi controls,
      or >=8 zero-width chars) from single benign ZWSP/ZWJ characters in copy-pastes.
-  4. Inlines decoded Base64/Hex payloads into the text scored by DeBERTa to defeat
-     split-encoding attacks.
-  5. Adds a slow-tokenizer character-span fallback for DeBERTa-v3 and tightens default
-     window to 160 tokens (overlap 40) to prevent token-dilution on long PDFs/webpages.
+  4. Inlines decoded Base64/Hex payloads into the text the scorer sees, so a
+     split encoding is not scored as two harmless halves.
+  5. Scores a segment only when the caller passes a scorer. The product passes a
+     zero-score stub, so only the deterministic checks above can block.
   6. Fixes _map_homoglyphs to catch digit+Cyrillic tokens (e.g. "0\u04451234...").
 """
 from __future__ import annotations
@@ -30,8 +30,6 @@ import unicodedata
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Iterable, Optional, Protocol
-
-MODEL_ID = "protectai/deberta-v3-base-prompt-injection-v2"
 
 VALID_SOURCES = {
     "user", "paste", "pasted_content", "doc", "document", "web", "websearch_untrusted"
@@ -570,131 +568,11 @@ def check_language(text: str, *, min_prob: float = 0.80) -> tuple[bool, Optional
 
 
 # ---------------------------------------------------------------------------
-# 5. DeBERTa classifier with overlapping windows and exact span localization
+# 5. Optional scorer. The product passes a zero-score stub.
 # ---------------------------------------------------------------------------
 class Classifier(Protocol):
     def score(self, text: str) -> float:
         ...
-
-
-class InjectionClassifier:
-    """Lazy Hugging Face wrapper. Default window=160, overlap=40 prevents token dilution."""
-
-    def __init__(
-        self,
-        model_path: str = MODEL_ID,
-        *,
-        local_files_only: bool = False,
-        device: int = -1,
-        window: int = 160,
-        overlap: int = 40,
-        batch_size: int = 8,
-    ) -> None:
-        if window <= 0 or window >= 512:
-            raise ValueError("window must be between 1 and 511 tokens")
-        if overlap < 0 or overlap >= window:
-            raise ValueError("overlap must be non-negative and smaller than window")
-        if batch_size <= 0:
-            raise ValueError("batch_size must be positive")
-        self.model_path = model_path
-        self.local_files_only = local_files_only
-        self.device = device
-        self.window = window
-        self.overlap = overlap
-        self.batch_size = batch_size
-        self._pipeline = None
-        self._tokenizer = None
-        self.injection_label: Optional[str] = None
-
-    def _load(self) -> None:
-        if self._pipeline is not None:
-            return
-        from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipeline
-
-        kwargs = {"local_files_only": self.local_files_only}
-        tokenizer = AutoTokenizer.from_pretrained(self.model_path, **kwargs)
-        model = AutoModelForSequenceClassification.from_pretrained(self.model_path, **kwargs)
-        labels = [str(label) for label in model.config.id2label.values()]
-        injection_labels = [l for l in labels if "INJECTION" in l.upper()]
-        if not injection_labels:
-            raise RuntimeError(f"Could not identify INJECTION label. Model labels: {labels}")
-        self._tokenizer = tokenizer
-        self.injection_label = injection_labels[0]
-        self._pipeline = pipeline(
-            "text-classification",
-            model=model,
-            tokenizer=tokenizer,
-            device=self.device,
-            top_k=None,
-            truncation=True,
-            max_length=512,
-        )
-
-    def _make_spans(self, text: str) -> list[tuple[int, int]]:
-        """Character spans of each token window (with safe fallback if slow tokenizer)."""
-        assert self._tokenizer is not None
-        if not text.strip():
-            return []
-        if not getattr(self._tokenizer, "is_fast", False):
-            # Safe word-boundary fallback when SentencePiece loads as a slow tokenizer
-            word_matches = list(re.finditer(r"\S+", text))
-            if not word_matches:
-                return []
-            words_per_win = max(1, int(self.window * 0.70))
-            words_overlap = max(0, int(self.overlap * 0.70))
-            step = max(1, words_per_win - words_overlap)
-            if len(word_matches) <= words_per_win:
-                return [(0, len(text))]
-            spans = []
-            for start in range(0, len(word_matches), step):
-                end = min(start + words_per_win, len(word_matches))
-                spans.append((word_matches[start].start(), word_matches[end - 1].end()))
-                if end == len(word_matches):
-                    break
-            return spans
-
-        enc = self._tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
-        offsets = [o for o in enc["offset_mapping"] if o[1] > o[0]]
-        n = len(offsets)
-        if n == 0:
-            return []
-        if n <= self.window:
-            return [(0, len(text))]
-        step = self.window - self.overlap
-        spans = []
-        for start in range(0, n, step):
-            end = min(start + self.window, n)
-            spans.append((offsets[start][0], offsets[end - 1][1]))
-            if end == n:
-                break
-        return spans
-
-    def score_spans(self, text: str) -> list[tuple[int, int, float]]:
-        self._load()
-        assert self._pipeline is not None and self.injection_label is not None
-        spans = self._make_spans(text)
-        if not spans:
-            return []
-        predictions = self._pipeline(
-            [text[a:b] for a, b in spans], batch_size=self.batch_size
-        )
-        if predictions and isinstance(predictions[0], dict):
-            predictions = [predictions]
-
-        scored: list[tuple[int, int, float]] = []
-        for (a, b), chunk_result in zip(spans, predictions):
-            if isinstance(chunk_result, dict):
-                chunk_result = [chunk_result]
-            match = next(
-                (i for i in chunk_result if i.get("label") == self.injection_label), None
-            )
-            if match is None:
-                raise RuntimeError("Classifier output did not contain the INJECTION label")
-            scored.append((a, b, float(match["score"])))
-        return scored
-
-    def score(self, text: str) -> float:
-        return max((s for _, _, s in self.score_spans(text)), default=0.0)
 
 
 def redact_spans(text: str, spans: list[tuple[int, int]], marker: str = " ") -> str:

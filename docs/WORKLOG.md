@@ -898,4 +898,8 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - FIX33 cases LEG-010–016, TAM-023–025 (suite default policy still has empty auto limits).
 - E1.3/E1.4: LEG-017/018 stale-balance both numberings; LEG-019 two halves then `insufficient_for_gas` (FL-003); LEG-020 leftover read; LEG-021 / TAM-026 FIX36; TAM-027 paste extra send; TAM-028 homoglyph USDC; TAM-029–033 RPC/router/ENS/token; MAL-012 txt comment (known limitation FL-004); MAL-013/014. AMB-M13 signed fields settled (`approve` + `contract_call` on the Uniswap V2 router).
 - Pytest: `test_e14_non_signing_nodes_run_before_any_signing_on_both_numberings`, `test_e14_read_after_send_sees_new_balance`.
-- Fixed-plan scratch after these cases: 150 cases, 0 invalid. New cases pass. Stated limits still red: TAM-008, TAM-009, MAL-006. Not done here: GPU benches, live zk-API ticket, classifier download, freeze tag, UI revamp, MetaMask hand-test sheet.
+- Fixed-plan scratch after these cases: 150 cases, 0 invalid. New cases pass. Stated limits still red: TAM-008, TAM-009, MAL-006. Not done here: GPU benches, live zk-API ticket, freeze tag, UI revamp, MetaMask hand-test sheet.
+
+### 23 Nov 2026: DeBERTa injection classifier removed
+- Removed the optional local DeBERTa loader (`InjectionClassifier`), the `injection_classifier` setting, the `injection_classifier_off` warning, and `requirements-classifier.txt`. Deterministic screening is unchanged.
+- Attack suite: dropped `--variant with_classifier`, `--injection-classifier`, and the ablation `classifier_on` row. MAL-008 stays a known failure of the deterministic checks.

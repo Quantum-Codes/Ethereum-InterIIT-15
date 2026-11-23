@@ -13,8 +13,6 @@ Inputs / Outputs:
     - ``configure_vocab(extra_words=())``: extend ``prompt_injection`` vocabulary
       with token symbols, default spenders, and address-book words while preserving
       the base English word list.
-    - ``make_injection_classifier(model_dir=None)``: construct a strictly local
-      ``InjectionClassifier(local_files_only=True)`` when configured, or a no-op stub.
     - ``screen_injection(text, *, source, classifier=None, ...) -> InjectionScreenResult``:
       run ``prompt_injection.scan_segment`` after secret scanning.
     - ``validate_dag_placeholders(yaml_doc, valid_keys, ...) -> PlaceholderCheckResult``:
@@ -101,7 +99,7 @@ class PlaceholderCheckResult:
 
 
 class _NoopInjectionClassifier:
-    """Zero-score classifier stub when no local DeBERTa model path is configured."""
+    """Zero-score stub. Screening blocks on deterministic checks only."""
 
     def score(self, text: str) -> float:
         return 0.0
@@ -187,13 +185,6 @@ def configure_vocab(extra_words: Iterable[str] = ()) -> None:
         # leave prompt_injection to fail closed with language_detector_unavailable when scanned.
         return
     _VOCAB_INITIALIZED = True
-
-
-def make_injection_classifier(model_dir: Optional[str] = None) -> tuple[Any, bool]:
-    """Return ``(classifier, is_active)``. Uses ``local_files_only=True`` when configured."""
-    if model_dir is None or not str(model_dir).strip():
-        return _NOOP_CLASSIFIER, False
-    return prompt_injection.InjectionClassifier(model_path=str(model_dir).strip(), local_files_only=True), True
 
 
 def _has_suspicious_stripping(flags: Iterable[str]) -> bool:
@@ -323,7 +314,6 @@ __all__ = [
     "SecretScreenResult",
     "configure_vocab",
     "install_log_redaction_filter",
-    "make_injection_classifier",
     "screen_injection",
     "screen_secrets",
     "screen_untrusted_text",

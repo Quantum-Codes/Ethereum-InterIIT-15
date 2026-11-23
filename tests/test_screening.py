@@ -258,11 +258,6 @@ def test_injection_screening_blocks_strips_and_preserves_short_requests():
     assert exc_cls.value.code == "injection_blocked"
     assert secret_phrase not in exc_cls.value.message + repr(exc_cls.value.details)
 
-    # Local classifier builder enforces local_files_only=True
-    cls_obj, active = screening.make_injection_classifier("/tmp/fake-local-deberta")
-    assert active is True
-    assert getattr(cls_obj, "local_files_only", None) is True
-
 
 def test_configure_vocab_preserves_english_words():
     screening.configure_vocab(["CustomRecipientName"])
@@ -352,7 +347,7 @@ def test_html_visible_text_and_ui_strings():
     assert res.unresolved_count > 0
 
     state_ts = (REPO_ROOT / "web" / "src" / "state.ts").read_text(encoding="utf-8")
-    for w_code in ("secret_removed", "suspicious_text_removed", "injection_classifier_off"):
+    for w_code in ("secret_removed", "suspicious_text_removed"):
         assert f'code === "{w_code}"' in state_ts
     for e_code in ("secret_in_request", "injection_blocked", "placeholder_malformed"):
         assert f'code === "{e_code}"' in state_ts

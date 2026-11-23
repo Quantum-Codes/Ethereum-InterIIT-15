@@ -1,3 +1,0 @@
-# Only for --variant with_classifier (the model-based injection classifier). Not needed otherwise.
-torch
-transformers

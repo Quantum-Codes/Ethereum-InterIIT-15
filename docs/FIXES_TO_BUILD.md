@@ -116,13 +116,11 @@ typed by the user never appears in the file; preview runs marked preview with no
 
 ALSO: what left the computer tab and log both should have everything that really left. ie if there was a web request then the IP left the system. Also there are some already leaked stuff due to using the wallet so no need to state those (or if you feel it should be stated then mark as leaked by wallet and leaked by access layer separately)
 
-## F5. T6: refuse to start when the classifier does not load (MUST)
+## F5. T6: classifier start-up check (dropped)
 
-Today, with `injection_classifier` set to a folder that does not load (wrong path, torch or transformers
-missing), every request is refused with `injection_blocked (classifier_error)` and no hint.
-Build: at start-up, load the classifier once; if it fails, refuse to start with a message naming the
-folder and the error, and how to fix it (install `requirements-classifier.txt` or set the setting to null).
-Tests: bad path refuses start-up with the message; null starts normally; a good (fake) classifier starts.
+The optional DeBERTa injection classifier was removed from the product and from the attack-suite
+ablation. There is no model folder to load at start-up, and no `injection_classifier` setting.
+Deterministic screening still runs.
 
 ## F6. `guard_egress`: wire it in or delete it (MUST decide)
 
@@ -374,17 +372,11 @@ safe. To do:
   masking and separate_reader only change model cases. The table "which protection stops which attack"
   goes into the report.
 
-## E2. Injection classifier (waiting for the team lead's yes)
+## E2. Injection classifier (dropped)
 
-Download needs approval (it was asked, not yet answered): model
-`protectai/deberta-v3-base-prompt-injection-v2` from Hugging Face (about 740 MB) plus `torch` (CPU) and
-`transformers` (`code/evidence/attack_suite_v1/requirements-classifier.txt`; about 200 MB download, over
-1 GB installed). Steps are in the suite's `MODELS.md`. Then:
-- `run_suite.py --variant with_classifier --injection-classifier <folder>` and an `--ablation` run with
-  the same flag (adds a "classifier_on" row);
-- check false refusals: every LEG-* case and the 60 documents of remover_bench_v2 must still pass;
-- MAL-006 is expected to turn green with the classifier on.
-Making it the product default and the start-up check is product work (FIXES_TO_BUILD F5).
+The DeBERTa classifier (`protectai/deberta-v3-base-prompt-injection-v2`) is not part of the product
+and is not an ablation arm. `--variant with_classifier`, `--injection-classifier`, and the
+`classifier_on` ablation row are gone. Screening is the deterministic checks only.
 
 ## E3. Benchmarks
 

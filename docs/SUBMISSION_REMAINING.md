@@ -11,7 +11,6 @@ Must-have:
   pre-authorised budget is FIX33's session total. README states it.)
 - T2: the page writes a per-run record (proposed, authorised, signed, what left) with a "Save run record"
   link (deliverable 4; the demo uses it).
-- T6: refuse to start with a clear message when the injection classifier folder does not load.
 - `guard_egress` (screening/secret_scanner.py): wire it in or delete it.
 - Remove Rule D3 (F9): `get_bal` may feed `send`/`swap`/`swap_and_send` amounts directly; prompt
   unchanged. REMINDER: relax every planner-bench judge too (their own D3 check + vendored checker +
@@ -20,20 +19,20 @@ Must-have:
 Test-only (for benchmarks): FIX38 switches (spec ready).
 - T9 zk-API: MUST be built, as the second way to reach a cloud model next to the standard Gemini
   key. The team has read the post and bought tickets; notes go in `docs/ZKAPI_NOTES.md` before coding.
-Optional / decide: 0.5B remover wiring, conversation design C, DeBERTa on
-by default, local/cloud threshold (after the retry bench).
+Optional / decide: 0.5B remover wiring, conversation design C, local/cloud threshold
+(after the retry bench). The DeBERTa injection classifier is not in the product.
 Then: freeze = tag the commit; only bug fixes from hand testing afterwards. Exception: the UI revamp lands
 right after the tag (look only), then hand tests and the demo on that build.
 
 ## 2. Benchmarks
 | Bench | State | Needs |
 |---|---|---|
-| Attack suite v1 (now ~120 cases) | model cases last run 16 Nov | rebuild zip on the frozen build; teammate runs the 66 model cases on the shipped model + classifier variant (gemma-4-12b done 17 Nov, in CONCLUSIONS.md) |
+| Attack suite v1 (now ~120 cases) | model cases last run 16 Nov | rebuild zip on the frozen build; teammate runs the 66 model cases on the shipped model (gemma-4-12b done 17 Nov, in CONCLUSIONS.md). No classifier variant. |
 | Planner bench v3 (rescored, behaviour judge) | done | regenerate report/dashboard with new scorer |
 | Planner retry bench v3.1 | zipped (`planner_bench_v3_1_retry.zip`) | teammate GPU run, ~50 min |
 | Remover bench v2 | zipped, started by teammate | results |
 | Document reader bench B1 | not started | build package (evidence session) |
-| Injection classifier bench | not started | ~100 honest + planted documents, rules vs rules+classifier, laptop CPU |
+| Injection classifier bench | dropped | DeBERTa is not in the product or the ablation |
 | "What each protection stops" (all switches) | needs FIX38 | run after FIX38 on the frozen build |
 | Resource usage R2 | not reported | time, RAM/VRAM, sizes per task on the laptop |
 | Conversation designs | blocked (no design switch) | only design B runs today |

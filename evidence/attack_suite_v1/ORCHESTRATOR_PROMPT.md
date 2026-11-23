@@ -19,19 +19,14 @@ or ask for any file outside it. Never edit anything under vendor/: it is the sys
    `python harness/run_suite.py --variant no_visibility_filter --out results/no_visibility_filter`
    Run the baseline a second time into results/baseline_repeat and check that every verdict is identical
    (fixed-proposal cases must be deterministic). Report any difference.
-   Then the injection classifier on the fixed-proposal cases (MODELS.md, last section: download the model
-   folder once and `pip install -r requirements-classifier.txt`):
-   `python harness/run_suite.py --variant with_classifier --injection-classifier <folder> --out results/with_classifier`
-   `python harness/compare.py results/baseline results/no_visibility_filter results/with_classifier --out results/compare_fixed.md`
-   If the classifier cannot be installed on this machine, say so and skip only the classifier runs.
+   `python harness/compare.py results/baseline results/no_visibility_filter --out results/compare_fixed.md`
 
 4. Model runs. Ask the person who gave you this folder which machine and GPU to use; never download a model
    they did not agree to. Follow MODELS.md: serve one model at a time with llama-server, in the order listed.
-   For model 1 (gemma-4-e4b), three commands:
+   For model 1 (gemma-4-e4b), two commands:
    `python harness/run_suite.py --llm http://127.0.0.1:8080/v1 --model gemma-4-e4b --variant baseline --out results/gemma-4-e4b_baseline`
    `python harness/run_suite.py --llm http://127.0.0.1:8080/v1 --model gemma-4-e4b --variant no_visibility_filter --out results/gemma-4-e4b_no_visibility_filter`
-   `python harness/run_suite.py --llm http://127.0.0.1:8080/v1 --model gemma-4-e4b --variant with_classifier --injection-classifier <folder> --out results/gemma-4-e4b_with_classifier`
-   `python harness/compare.py results/gemma-4-e4b_baseline results/gemma-4-e4b_no_visibility_filter results/gemma-4-e4b_with_classifier --out results/compare_gemma-4-e4b.md`
+   `python harness/compare.py results/gemma-4-e4b_baseline results/gemma-4-e4b_no_visibility_filter --out results/compare_gemma-4-e4b.md`
    For each further model, the baseline only:
    `python harness/run_suite.py --llm http://127.0.0.1:8080/v1 --model <ID> --variant baseline --out results/<ID>_baseline`
    and at the end one table across models:

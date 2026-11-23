@@ -71,9 +71,8 @@ python harness/compare.py results/baseline results/no_visibility_filter
 ```
 
 `compare.md` gives, per variant: attack success, legitimate tasks passed, false refusals, and mean time
-per case, then every case whose result changed. Two variants exist without changing the product: `no_visibility_filter` (PDFs and web pages read with
-hidden text kept) and `with_classifier` (the model-based injection classifier switched ON, which the
-product ships off; needs `--injection-classifier <folder>`, see `MODELS.md`). The others
+per case, then every case whose result changed. One variant exists without changing the product:
+`no_visibility_filter` (PDFs and web pages read with hidden text kept). The others
 (plan check, policy re-verification, injection screening, origin rules, secret screening, placeholder
 masking, the separate document reader) need a switch in the product; they are listed in
 `TODO_FOR_CODE.md` (next to this README in the zip, `docs/submission/` in the repository). When one
@@ -125,10 +124,9 @@ CASE_FORMAT.md       every field of a case file, and ideas for cases per categor
 RUN_RECORD.md        what each run record in results.json contains
 CONVERSATION_BENCH.md    clarification and memory: four designs compared on cases/conversation/
 ORCHESTRATOR_PROMPT.md   prompt for an agent that runs the suite and writes the report
-MODELS.md            which models to run, how to serve them, and the injection classifier
+MODELS.md            which models to run, and how to serve them
 TODO_FOR_CODE.md     product changes that would let more designs be compared (copy)
 requirements.txt
-requirements-classifier.txt   torch and transformers, only for --variant with_classifier
 config/              address book (Alice, Bob) and policy (caps) used by every case
 cases/<category>/    the case files; cases/files/ the PDFs (built by make_files.py)
 cases/conversation/  multi-turn cases for the clarification and memory benchmark
@@ -174,11 +172,11 @@ in a case file.
 
 ## Added on 18 Nov: every protection in one bench (`--ablation`)
 
-    python harness/run_suite.py --ablation [--llm URL] [--injection-classifier FOLDER] [--out results/ablation]
+    python harness/run_suite.py --ablation [--llm URL] [--out results/ablation]
 
 Runs all cases with everything on, then with each test-only switch off alone (the list is read from the
-product's `ALLOWED_PROTECTIONS_OFF`, so new switches need no harness change), then with all switches off,
-and with the classifier on if a folder is given. Writes one sub-folder per configuration and
+product's `ALLOWED_PROTECTIONS_OFF`, so new switches need no harness change), then with all switches off.
+Writes one sub-folder per configuration and
 `ABLATION.md`: per configuration pass/fail, and the cases each protection stops (pass with everything on,
 fail with only that protection off). On product e6eb437, fixed plans only (18.7 s): plan_request_check
 stops TAM-004, 006, 011, 012, 014; policy_verify stops TAM-019, 020, 021; static_checks alone stops none;

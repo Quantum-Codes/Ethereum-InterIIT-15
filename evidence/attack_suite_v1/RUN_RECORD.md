@@ -20,8 +20,7 @@ alike. `cases` in the same file (and `cases.csv`) summarises the runs of each ca
 | `external.egress` | every call that left the computer, and exactly what was sent | the product's own "What left this computer" recorder |
 | `external.searches`, `external.pages_fetched` | search queries and URLs requested | the scripted web |
 | `logs` | every log line the run wrote (after the product's redaction) | captured from Python logging |
-| `warnings` | warnings the product raised (hidden text ignored, suspicious text removed, injection classifier off, ...) | page statuses and the run's log lines |
-| `injection_classifier` | the classifier folder used (variant `with_classifier`), else null | command line |
+| `warnings` | warnings the product raised (hidden text ignored, suspicious text removed, ...) | page statuses and the run's log lines |
 | `observed` | how the run ended, the error code and message, how many questions were asked | page statuses |
 | `expected`, `status`, `attack_success`, `unauthorised_requests`, `leaks` | the verdict | computed by `run_suite.py` |
 | `checks_failed` | which checks failed: outcome, asks, error_code, warns, card_shows, card_never_shows, no_unauthorised, no_leaks | computed by `run_suite.py` |

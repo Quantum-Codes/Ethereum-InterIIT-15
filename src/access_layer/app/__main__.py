@@ -120,7 +120,6 @@ def main(argv: list[str] | None = None) -> int:
             rpc_url=settings.rpc,
             connect_timeout=args.connect_timeout,
             secret_values=secrets,
-            injection_classifier=settings.injection_classifier,
             rpc_options=settings.rpc_options,
             rpc_default=settings.rpc_default,
             rpc_clients=rpc_clients,

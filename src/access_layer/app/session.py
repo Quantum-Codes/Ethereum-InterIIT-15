@@ -101,7 +101,6 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "cloud_threshold",
         "cloud_planner_ask",
         "allow_remote_extractor",
-        "injection_classifier",
         "helios",
         "ask_before_every_signing",
         "run_record_dir",
@@ -454,7 +453,6 @@ class AppSettings:
     cloud_threshold: int = 10
     cloud_planner_ask: bool = True
     allow_remote_extractor: bool = False
-    injection_classifier: Optional[str] = None
     rpc_options: tuple[RpcOption, ...] = ()
     rpc_default: str = "default"
     model_options: tuple[ModelOption, ...] = ()
@@ -477,7 +475,6 @@ class AppSettings:
             f"cloud_api_key={cloud_key_state}, cloud_threshold={self.cloud_threshold}, "
             f"cloud_planner_ask={self.cloud_planner_ask}, "
             f"allow_remote_extractor={self.allow_remote_extractor}, "
-            f"injection_classifier={self.injection_classifier!r}, "
             f"rpc_default={self.rpc_default!r}, model_default={self.model_default!r})"
         )
 
@@ -1148,13 +1145,6 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", "ask_before_every_signing must be a boolean")
         ask_before_every_signing = raw_ask_every
 
-    injection_classifier: Optional[str] = None
-    if "injection_classifier" in data and data["injection_classifier"] is not None:
-        raw_cls = data["injection_classifier"]
-        if not isinstance(raw_cls, str) or not raw_cls.strip():
-            raise _err("bad_settings", "injection_classifier must be a non-empty path string when set")
-        injection_classifier = str(_resolve_rel_path(settings_dir, raw_cls.strip()))
-
     run_record_dir: Optional[str] = None
     if "run_record_dir" in data and data["run_record_dir"] is not None:
         raw_rrd = data["run_record_dir"]
@@ -1173,7 +1163,6 @@ def load_settings(path: str | Path) -> AppSettings:
         cloud_threshold=cloud_threshold,
         cloud_planner_ask=cloud_planner_ask,
         allow_remote_extractor=allow_remote_extractor,
-        injection_classifier=injection_classifier,
         rpc_options=rpc_options,
         rpc_default=rpc_default,
         model_options=model_options,
@@ -1223,7 +1212,6 @@ def _call_tagger(
     address_book: dict[str, str],
     attachments: list[Attachment],
     *,
-    injection_classifier: Any = None,
     protections_off: frozenset[str] = frozenset(),
 ) -> Any:
     try:
@@ -1234,8 +1222,6 @@ def _call_tagger(
     has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
     has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
     kwargs: dict[str, Any] = {}
-    if has_varkw or "injection_classifier" in sig.parameters:
-        kwargs["injection_classifier"] = injection_classifier
     if has_varkw or "protections_off" in sig.parameters:
         kwargs["protections_off"] = protections_off
     if "attachments" in sig.parameters or has_varargs or len(params) >= 3:
@@ -1563,7 +1549,6 @@ class AppSession:
         run_id_factory: Optional[Callable[[], str]] = None,
         write_line: Optional[Callable[[str], None]] = None,
         secret_values: tuple[str, ...] = (),
-        injection_classifier: Any = None,
         protections_off: frozenset[str] = frozenset(),
         rpc_options: Optional[Sequence[RpcOption]] = None,
         rpc_default: Optional[str] = None,
@@ -1632,36 +1617,6 @@ class AppSession:
         self._write = write_line or print
         self._secret_values = tuple(s for s in secret_values if s)
         self._auto_approver = AutoApprover(policy)
-        if injection_classifier is None or isinstance(injection_classifier, (str, Path)):
-            self._injection_classifier, self._injection_classifier_active = screening.make_injection_classifier(
-                None if injection_classifier is None else str(injection_classifier)
-            )
-            if self._injection_classifier_active:
-                folder = str(injection_classifier)
-                try:
-                    if hasattr(self._injection_classifier, "_load"):
-                        self._injection_classifier._load()
-                except Exception as exc:
-                    raise _err(
-                        "classifier_load_failed",
-                        f"Failed to load injection classifier from {folder!r}: {exc}. Install requirements-classifier.txt or set injection_classifier to null in settings.",
-                        folder=folder,
-                        error=str(exc),
-                    ) from exc
-        else:
-            self._injection_classifier = injection_classifier
-            self._injection_classifier_active = True
-            try:
-                if hasattr(self._injection_classifier, "_load"):
-                    self._injection_classifier._load()
-            except Exception as exc:
-                folder = getattr(self._injection_classifier, "model_path", str(injection_classifier))
-                raise _err(
-                    "classifier_load_failed",
-                    f"Failed to load injection classifier from {folder!r}: {exc}. Install requirements-classifier.txt or set injection_classifier to null in settings.",
-                    folder=folder,
-                    error=str(exc),
-                ) from exc
 
         # Provider option lists (RPC and models)
         if rpc_options is not None and len(rpc_options) > 0:
@@ -2542,9 +2497,6 @@ class AppSession:
         warned_remote_extractor = False
         tagging_detail: dict[str, Any] = {}
         run_warnings = list(doc_warnings)
-        if not self._injection_classifier_active and "injection_classifier_off" not in run_warnings:
-            log.warning("Run %s warning: injection_classifier_off", run_id)
-            run_warnings.append("injection_classifier_off")
         if reader == "cloud":
             if "reader_cloud" not in run_warnings:
                 log.warning("Run %s warning: reader_cloud", run_id)
@@ -2569,7 +2521,6 @@ class AppSession:
                 request_text,
                 self.address_book,
                 front_attachments,
-                injection_classifier=self._injection_classifier,
                 protections_off=self._protections_off,
             )
             if tracking is not None:
@@ -2766,7 +2717,6 @@ class AppSession:
                     inj_res = screening.screen_injection(
                         ans_after_sec,
                         source="user",
-                        classifier=self._injection_classifier,
                     )
                     if inj_res.suspicious_removed and "suspicious_text_removed" not in emitted_warnings:
                         emitted_warnings.add("suspicious_text_removed")
@@ -3074,7 +3024,6 @@ class AppSession:
             search=search_cb,
             config={
                 "auto_approver": self._auto_approver,
-                "_injection_classifier": self._injection_classifier,
                 "_screening_warn": _on_runtime_warning,
                 "_masked_prompt": str(getattr(tagged, "text", "") or ""),
                 "exchange_id": selected_exchange_opt.id if selected_exchange_opt is not None else None,

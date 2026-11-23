@@ -95,11 +95,9 @@ class DocSearchTool(Tool):
 
         vocab_words = [t.symbol for t in ctx.tokens.all()] if ctx.tokens is not None else ()
         protections_off = ctx.config.get("protections_off") or frozenset()
-        classifier = None if "injection_screening" in protections_off else ctx.config.get("_injection_classifier")
         screened, warnings = screening.screen_untrusted_text(
             raw_text,
             source="doc",
-            classifier=classifier,
             block_on_smuggling=True,
             warn_cb=ctx.config.get("_screening_warn"),
             extra_vocab=vocab_words,

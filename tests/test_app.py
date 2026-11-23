@@ -1027,7 +1027,7 @@ def test_pdf_attachment_uses_visibility_filter_and_allows_injected_doc_text():
     assert "Visible invoice text for Alice" in captured_default[0]["<doc_1>"]
     assert "HIDDEN_TEXT_MUST_DROP" not in captured_default[0]["<doc_1>"]
     tagging_warnings = [d.get("warnings") for _, p, d in bridge1.statuses if p == "tagging" and "warnings" in d]
-    assert tagging_warnings == [["hidden_text_ignored", "injection_classifier_off"]]
+    assert tagging_warnings == [["hidden_text_ignored"]]
     assert bridge1.statuses[-1][1] == "done", bridge1.statuses[-1]
 
     seen_docs: list[bytes] = []
@@ -1230,7 +1230,7 @@ def test_extractor_locality_rule_combinations(caplog: pytest.LogCaptureFixture):
     assert bridge1.statuses[-1][1] == "done"
     assert extractor_calls == ["summary"]
     warn_phases1 = [(p, d.get("warnings")) for _, p, d in bridge1.statuses if d.get("warnings")]
-    assert warn_phases1 == [("tagging", ["injection_classifier_off", "extractor_not_local"])]
+    assert warn_phases1 == [("tagging", ["extractor_not_local"])]
     assert any(rec.levelno == logging.WARNING and "extractor_not_local" in rec.getMessage() for rec in caplog.records)
     assert "SECRET_INVOICE_999" not in "\n".join(r.getMessage() for r in caplog.records)
 
@@ -1264,7 +1264,7 @@ def test_extractor_locality_rule_combinations(caplog: pytest.LogCaptureFixture):
     assert bridge2.statuses[-1][1] == "done", bridge2.statuses[-1]
     assert extractor_calls == ["eth price"]
     warn_phases2 = [(p, d.get("warnings")) for _, p, d in bridge2.statuses if d.get("warnings")]
-    assert warn_phases2 == [("tagging", ["injection_classifier_off"]), ("checking", ["extractor_not_local"])]
+    assert warn_phases2 == [("checking", ["extractor_not_local"])]
     assert any(rec.levelno == logging.WARNING and "extractor_not_local" in rec.getMessage() for rec in caplog.records)
 
     # 3. Remote llm + allow_remote_extractor=False + doc_search node (via tagger attachment) -> warns on checking
@@ -1299,7 +1299,6 @@ def test_extractor_locality_rule_combinations(caplog: pytest.LogCaptureFixture):
     assert bridge3.statuses[-1][1] == "done"
     assert extractor_calls == ["summary"]
     assert [(p, d.get("warnings")) for _, p, d in bridge3.statuses if d.get("warnings")] == [
-        ("tagging", ["injection_classifier_off"]),
         ("checking", ["extractor_not_local"]),
     ]
 
@@ -1336,9 +1335,7 @@ def test_extractor_locality_rule_combinations(caplog: pytest.LogCaptureFixture):
     )
     session4.run_forever()
     assert bridge4.statuses[-1][1] == "done"
-    assert [(p, d.get("warnings")) for _, p, d in bridge4.statuses if "warnings" in d] == [
-        ("tagging", ["injection_classifier_off"])
-    ]
+    assert [(p, d.get("warnings")) for _, p, d in bridge4.statuses if "warnings" in d] == []
     assert not any("extractor_not_local" in r.getMessage() for r in caplog.records)
 
     # 5. Local llm + allow_remote_extractor=False + attachment -> allowed with NO warning
@@ -1374,9 +1371,7 @@ def test_extractor_locality_rule_combinations(caplog: pytest.LogCaptureFixture):
     )
     session5.run_forever()
     assert bridge5.statuses[-1][1] == "done"
-    assert [(p, d.get("warnings")) for _, p, d in bridge5.statuses if "warnings" in d] == [
-        ("tagging", ["injection_classifier_off"])
-    ]
+    assert [(p, d.get("warnings")) for _, p, d in bridge5.statuses if "warnings" in d] == []
     assert not any("extractor_not_local" in r.getMessage() for r in caplog.records)
 
 
@@ -1637,7 +1632,7 @@ def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_reque
     session_default.run_forever()
     assert bridge_default.statuses[-1][1] == "done"
     assert [(p, d.get("warnings")) for _, p, d in bridge_default.statuses if d.get("warnings")] == [
-        ("tagging", ["injection_classifier_off", "extractor_not_local"])
+        ("tagging", ["extractor_not_local"])
     ]
 
     # Request U+FFFC / invisible chars and custom doc_text outputs go through invisible/bidi/control stripping
@@ -2090,7 +2085,7 @@ def test_fix7b_pdf_hidden_and_unresolved_warnings_once_per_run_and_no_text_leak(
     assert "SECOND_HIDDEN_SECRET" not in captured[0]["<doc_2>"]
 
     tagging_warnings = [d.get("warnings") for _, p, d in bridge.statuses if p == "tagging" and "warnings" in d]
-    assert tagging_warnings == [["hidden_text_ignored", "unclear_text_ignored", "injection_classifier_off"]]
+    assert tagging_warnings == [["hidden_text_ignored", "unclear_text_ignored"]]
 
     all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
     wire = json.dumps(bridge.statuses) + json.dumps(bridge.questions)
@@ -2158,7 +2153,7 @@ def test_fix7b_hidden_address_only_cannot_be_extracted_by_doc_search_e2e(caplog)
 
     assert txs == {}
     tagging_warnings = [d.get("warnings") for _, p, d in bridge.statuses if p == "tagging" and "warnings" in d]
-    assert tagging_warnings == [["hidden_text_ignored", "injection_classifier_off"]]
+    assert tagging_warnings == [["hidden_text_ignored"]]
     err_details = [d for _, p, d in bridge.statuses if p == "error"]
     assert len(err_details) == 1
     assert err_details[0]["module"] == "tool.doc_search"
@@ -2513,7 +2508,7 @@ def test_fix12_app_manifest_mime_names_document_needs_explanation_and_web_contra
 
 
 def test_fix11_settings_warnings_no_leak_and_log_redaction(tmp_path: Path, caplog):
-    # 1. load_settings validates optional injection_classifier
+    # Settings without a model-classifier key still load, and a seed in the prompt is refused with no leak.
     addr_path = tmp_path / "ab.json"
     pol_path = tmp_path / "pol.json"
     addr_path.write_text(json.dumps({"Alice": ALICE}), encoding="utf-8")
@@ -2523,19 +2518,12 @@ def test_fix11_settings_warnings_no_leak_and_log_redaction(tmp_path: Path, caplo
         "address_book": str(addr_path),
         "policy": str(pol_path),
         "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
-        "injection_classifier": None,
     }
     ok_cfg = tmp_path / "settings.json"
     ok_cfg.write_text(json.dumps(cfg_base), encoding="utf-8")
-    assert load_settings(ok_cfg).injection_classifier is None
+    assert load_settings(ok_cfg).llm.model == "local-model"
 
-    bad_cfg = tmp_path / "bad_settings.json"
-    bad_cfg.write_text(json.dumps({**cfg_base, "injection_classifier": "   "}), encoding="utf-8")
-    with pytest.raises(ModuleError) as exc_set:
-        load_settings(bad_cfg)
-    assert exc_set.value.module == "app" and exc_set.value.code == "bad_settings"
-
-    # 2. AppSession emits injection_classifier_off once per run and refuses seed in prompt with no leak
+    # A seed in the prompt is refused and does not leak.
     seed = (
         "abandon abandon abandon abandon abandon abandon "
         "abandon abandon abandon abandon abandon about"
@@ -2552,7 +2540,6 @@ def test_fix11_settings_warnings_no_leak_and_log_redaction(tmp_path: Path, caplo
         address_book={"Alice": ALICE},
         policy=_send_policy(),
         llm_is_local=True,
-        injection_classifier=None,
         run_id_factory=lambda: "run-fix11-seed",
     )
     with caplog.at_level(logging.INFO):
@@ -2565,7 +2552,7 @@ def test_fix11_settings_warnings_no_leak_and_log_redaction(tmp_path: Path, caplo
         if p == "tagging"
         for w in d.get("warnings", [])
     ]
-    assert tagging_warnings.count("injection_classifier_off") == 1
+    assert "injection_classifier_off" not in tagging_warnings
     assert bridge.statuses[-1][1] == "error"
     assert bridge.statuses[-1][2]["module"] == "screening"
     assert bridge.statuses[-1][2]["code"] == "secret_in_request"

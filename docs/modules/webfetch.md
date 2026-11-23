@@ -252,7 +252,7 @@ Module `webfetch.validate`.
 
 ## 7. Configuration it reads
 - `WebSearchTool` reads `ToolContext.fetch_url`, `search`, and `extract`; it also uses `tokens` for amount
-  validation and `config["_injection_classifier"]` / `config["_screening_warn"]` for untrusted-text screening.
+  validation and `config["_screening_warn"]` for untrusted-text screening.
   It does not read `policy`, `account`, or the legacy `web_search` callback.
 - `make_fetcher` arguments: `proxy`, `timeout`, `max_bytes`, `resolver`, `opener`. Environment: when a proxy is
   given, urllib's `proxy_bypass` still reads `no_proxy` and, on Windows, the registry `ProxyOverride`.
