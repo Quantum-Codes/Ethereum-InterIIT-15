@@ -35,7 +35,9 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
     ? question.text.slice(CLOUD_PROMPT_PREFIX.length)
     : question.text;
   const isTextInput = question.input === "text";
-  const trimmedAnswer = answerText.trim();
+  // Trim only the value that will be sent. Trimming each keystroke deletes a
+  // trailing space before the next word can be typed.
+  const trimmedAnswer = cleanPastedText(answerText).trim();
   const canSubmitAnswer =
     trimmedAnswer.length >= 1 &&
     trimmedAnswer.length <= MAX_ANSWER_CHARS &&
@@ -113,7 +115,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
             className="question-answer-input"
             maxLength={MAX_ANSWER_CHARS}
             value={answerText}
-            onChange={(e) => setAnswerText(cleanPastedText(e.target.value).slice(0, MAX_ANSWER_CHARS))}
+            onChange={(e) => setAnswerText(e.target.value.slice(0, MAX_ANSWER_CHARS))}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();

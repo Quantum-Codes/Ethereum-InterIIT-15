@@ -1732,6 +1732,9 @@ def test_fix21_web_ui_clarification_contract():
     assert "Your answer" in question_tsx
     assert "MAX_ANSWER_CHARS = 500" in question_tsx
     assert "Cancel request" in question_tsx
+    # Typing must keep a trailing space; paste cleaning runs on paste and on submit only.
+    assert "setAnswerText(e.target.value.slice(0, MAX_ANSWER_CHARS))" in question_tsx
+    assert "setAnswerText(cleanPastedText(" not in question_tsx
     assert "Pasted text becomes part of your answer." in question_tsx
     assert "note?:" in paste_tsx
     assert "Waiting for your answer" in timeline_tsx
