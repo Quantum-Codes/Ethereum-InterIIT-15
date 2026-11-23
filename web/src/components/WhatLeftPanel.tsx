@@ -6,6 +6,7 @@ export interface WhatLeftPanelProps {
   phase: RunPhase;
   egress: EgressSummary | null;
   runRecord?: Record<string, unknown> | null;
+  heading?: string;
 }
 
 function downloadRunRecord(record: Record<string, unknown>) {
@@ -32,7 +33,12 @@ function isCloudReaderRecord(rec: EgressRecord): boolean {
   );
 }
 
-export function WhatLeftPanel({ phase, egress, runRecord }: WhatLeftPanelProps) {
+export function WhatLeftPanel({
+  phase,
+  egress,
+  runRecord,
+  heading = "What left this computer",
+}: WhatLeftPanelProps) {
   const [open, setOpen] = useState(false);
   const finished = phase === "done" || phase === "error";
   const recordToSave = runRecord ?? egress?.run_record ?? null;
@@ -43,18 +49,17 @@ export function WhatLeftPanel({ phase, egress, runRecord }: WhatLeftPanelProps) 
     }
   }, [finished]);
 
-  if (phase === "idle") {
-    return null;
-  }
-
   const records = egress?.records ?? [];
   const hasCloudReader = records.some(isCloudReaderRecord);
-  const summaryLine = formatEgressSummaryLine(phase, egress);
+  const summaryLine =
+    phase === "idle" && !egress
+      ? "No outbound requests yet. Run a request to inspect what leaves this computer."
+      : formatEgressSummaryLine(phase, egress);
 
   return (
     <section className="card what-left-card" aria-labelledby="what-left-heading">
       <div className="section-header">
-        <h2 id="what-left-heading">What left this computer</h2>
+        <h2 id="what-left-heading">{heading}</h2>
         <div className="what-left-actions">
           {finished && recordToSave ? (
             <a

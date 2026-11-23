@@ -15,8 +15,10 @@ export interface HeaderBarProps {
   connectError: string | null;
   nextStep: { tone: "info" | "warning" | "ready"; text: string };
   onConnectWallet: (connectorId: string) => void;
+  onDisconnectWallet?: () => void;
   onRefreshWallets: () => void;
   onReconnectBridge: () => void;
+  onClose?: () => void;
 }
 
 export function HeaderBar({
@@ -32,8 +34,10 @@ export function HeaderBar({
   connectError,
   nextStep,
   onConnectWallet,
+  onDisconnectWallet,
   onRefreshWallets,
   onReconnectBridge,
+  onClose,
 }: HeaderBarProps) {
   const [copied, setCopied] = useState(false);
 
@@ -107,6 +111,16 @@ export function HeaderBar({
           >
             Chain: {formatChainName(chainId)}
           </span>
+          {onClose ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onClose}
+              aria-label="Close wallet and permissions panel"
+            >
+              Close
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -118,23 +132,31 @@ export function HeaderBar({
         <div className="wallet-buttons">
           {connectors.length === 0 ? (
             <span className="muted-text">No EIP-6963 wallets discovered yet.</span>
-          ) : (
-            connectors.map((c) => {
-              const isActive = address !== null && activeConnectorId === c.id;
-              return (
-                <button
-                  key={`${c.id}-${c.name}`}
-                  type="button"
-                  className={isActive ? "btn btn-secondary btn-active" : "btn btn-secondary"}
-                  onClick={() => onConnectWallet(c.id)}
-                >
-                  {isActive ? `${c.name} (Connected)` : `Connect ${c.name}`}
-                </button>
-              );
-            })
-          )}
+          ) : (() => {
+            const primary =
+              connectors.find((c) => c.id !== "injected") ?? connectors[0];
+            const isActive = address !== null;
+            return (
+              <button
+                type="button"
+                className={isActive ? "btn btn-secondary btn-active" : "btn btn-secondary"}
+                onClick={() => onConnectWallet(primary.id)}
+              >
+                {isActive ? "Connected" : "Connect"}
+              </button>
+            );
+          })()}
         </div>
         <div className="wallet-actions">
+          {address && onDisconnectWallet ? (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={onDisconnectWallet}
+            >
+              Disconnect wallet
+            </button>
+          ) : null}
           <button type="button" className="btn btn-ghost" onClick={onRefreshWallets}>
             Refresh wallets
           </button>

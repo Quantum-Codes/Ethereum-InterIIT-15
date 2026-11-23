@@ -55,6 +55,13 @@ export interface ComposerPanelProps {
   runActive: boolean;
   canStop: boolean;
   stopRequested: boolean;
+  searchProviderLabel?: string;
+  webSearchEnabled?: boolean;
+  onCycleSearchProvider?: () => void;
+  onOpenSearchSettings?: () => void;
+  evmSimEnabled?: boolean;
+  mevProtected?: boolean;
+  mode?: "chat" | "settings";
   onTextChange: (text: string) => void;
   onAcceptPaste: (text: string, start: number, end: number) => void;
   onRemovePaste: (id: string) => void;
@@ -82,6 +89,7 @@ export interface ComposerPanelProps {
     exchange?: string | null
   ) => void;
   onStop: () => void;
+  onStartOver?: () => void;
 }
 
 interface PendingPaste {
@@ -174,6 +182,13 @@ export function ComposerPanel({
   runActive,
   canStop,
   stopRequested,
+  searchProviderLabel,
+  webSearchEnabled = true,
+  onCycleSearchProvider,
+  onOpenSearchSettings,
+  evmSimEnabled = true,
+  mevProtected = true,
+  mode = "chat",
   onTextChange,
   onAcceptPaste,
   onRemovePaste,
@@ -190,15 +205,19 @@ export function ComposerPanel({
   onError,
   onRun,
   onStop,
+  onStartOver,
 }: ComposerPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
+  const [showProviders, setShowProviders] = useState(false);
 
   const localModelOptions = modelOptions.filter((o) => o.kind === "local");
   const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi");
   const selectedRpcOption =
     rpcOptions.find((o) => o.id === selectedRpc) ?? rpcOptions[0] ?? null;
+  const selectedModelOption =
+    localModelOptions.find((o) => o.id === selectedModel) ?? localModelOptions[0] ?? null;
   const isRemoteRpcSelected = selectedRpcOption?.kind === "remote";
   const composerDisabled = disabledReason !== null;
   const totalAttachments = docs.length;
@@ -376,56 +395,27 @@ export function ComposerPanel({
     );
   };
 
+  const isSettingsMode = mode === "settings";
+  const showOptionsNow = isSettingsMode || showProviders;
+
   return (
-    <section className="card composer-card" aria-labelledby="composer-heading">
-      <div className="section-header">
-        <h2 id="composer-heading">Request</h2>
-        <div className="composer-meta">
-          <span
-            className={
-              charCount > MAX_PROMPT_CHARS ? "inline-count-over" : "muted-text"
-            }
-          >
-            {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
-          </span>
-          <span className="muted-text">
-            Attachments: {totalAttachments} / {MAX_ATTACHMENTS}
-          </span>
-        </div>
-      </div>
+    <section className="scs-composer-wrapper" aria-labelledby="composer-heading">
+      <h2 id="composer-heading" className="visually-hidden">
+        Request
+      </h2>
 
-      <label htmlFor="prompt-input" className="field-label">
-        What would you like to do?
-      </label>
-      <textarea
-        ref={textareaRef}
-        id="prompt-input"
-        className="prompt-textarea"
-        rows={3}
-        value={text}
-        disabled={composerDisabled}
-        placeholder="Describe what you want to do (e.g. send 10 USDC to Alice)..."
-        onChange={(e) => onTextChange(e.target.value)}
-        onPaste={handlePaste}
-        onDrop={handleDrop}
-      />
-
-      <p className="composer-note">
-        Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions.
-      </p>
-
-      {pastes.length > 0 ? (
+      {!isSettingsMode && pastes.length > 0 ? (
         <>
           <ul className="chip-list" aria-label="Pasted text blocks">
             {pastes.map((p, idx) => {
               const snippet = text.slice(p.start, p.end);
-              const preview = snippet.length > 60 ? `${snippet.slice(0, 60)}...` : snippet;
+              const snippetPreview = snippet.length > 60 ? `${snippet.slice(0, 60)}...` : snippet;
               return (
                 <li key={p.id} className="chip">
                   <div className="chip-content">
                     <span className="chip-tag">Pasted text {idx + 1}</span>
                     <span className="chip-preview">
-                      {preview} ({snippet.length} chars)
+                      {snippetPreview} ({snippet.length} chars)
                     </span>
                   </div>
                   <button
@@ -447,7 +437,7 @@ export function ComposerPanel({
         </>
       ) : null}
 
-      {docs.length > 0 ? (
+      {!isSettingsMode && docs.length > 0 ? (
         <>
           <ul className="chip-list" aria-label="Attached files">
             {docs.map((d) => (
@@ -475,194 +465,277 @@ export function ComposerPanel({
         </>
       ) : null}
 
-      {disabledReason ? (
+      {!isSettingsMode && disabledReason ? (
         <p className="disabled-reason" role="status">
           Disabled: {disabledReason}
         </p>
       ) : null}
 
-      {error ? (
+      {!isSettingsMode && error ? (
         <p className="inline-error" role="alert">
           {error}
         </p>
       ) : null}
 
-      {rpcOptions.length > 0 || localModelOptions.length > 0 || cloudModelOptions.length > 0 || exchangeOptions.length > 0 ? (
-        <div className="provider-selects-row">
-          {rpcOptions.length > 0 ? (
-            <div className="provider-select-group">
-              <label className="provider-select-label" htmlFor="rpc-select">
-                RPC node:
-              </label>
-              <select
-                id="rpc-select"
-                className="provider-select"
-                value={selectedRpc ?? rpcOptions[0]?.id ?? ""}
-                disabled={composerDisabled}
-                onChange={(e) => onRpcChange(e.target.value)}
-              >
-                {rpcOptions.map((opt) => {
-                  const available = isRpcOptionAvailable(opt, walletChainId);
-                  const chainName =
-                    opt.chain_id != null ? chainDisplayName(opt.chain_id) : null;
-                  const optionLabel =
-                    chainName &&
-                    !opt.label.toLowerCase().includes(chainName.toLowerCase())
-                      ? `${opt.label} (${chainName})`
-                      : opt.label;
-                  return (
-                    <option key={opt.id} value={opt.id} disabled={!available}>
-                      {optionLabel}
-                    </option>
-                  );
-                })}
-              </select>
-              {isRemoteRpcSelected ? (
-                <label className="rpc-verify-toggle" htmlFor="rpc-verify-checkbox">
-                  <input
-                    id="rpc-verify-checkbox"
-                    type="checkbox"
-                    checked={rpcVerify}
-                    disabled={composerDisabled}
-                    onChange={(e) => onRpcVerifyChange(e.target.checked)}
-                  />
-                  <span>Verify with Helios</span>
-                </label>
-              ) : null}
-            </div>
-          ) : null}
-
-          {localModelOptions.length > 0 ? (
-            <label className="provider-select-group" htmlFor="model-select">
-              <span className="provider-select-label">
-                {cloudModelOptions.length > 0 ? "Local model:" : "Model:"}
-              </span>
-              <select
-                id="model-select"
-                className="provider-select"
-                value={selectedModel ?? localModelOptions[0]?.id ?? ""}
-                disabled={composerDisabled}
-                onChange={(e) => onModelChange(e.target.value)}
-              >
-                {localModelOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-
-          {cloudModelOptions.length > 0 ? (
-            <label className="provider-select-group" htmlFor="cloud-model-select">
-              <span className="provider-select-label">Cloud model:</span>
-              <select
-                id="cloud-model-select"
-                className="provider-select"
-                value={selectedCloudModel ?? cloudModelOptions[0]?.id ?? ""}
-                disabled={composerDisabled}
-                onChange={(e) => onCloudModelChange(e.target.value)}
-              >
-                {cloudModelOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-
-          {exchangeOptions.length > 0 ? (
-            <label className="provider-select-group" htmlFor="exchange-select">
-              <span className="provider-select-label">Exchange:</span>
-              <select
-                id="exchange-select"
-                className="provider-select"
-                value={selectedExchange ?? exchangeOptions[0]?.id ?? ""}
-                disabled={composerDisabled}
-                onChange={(e) => onExchangeChange(e.target.value)}
-              >
-                {exchangeOptions.map((opt) => {
-                  const available = isExchangeOptionAvailable(opt, walletChainId);
-                  const chainName =
-                    opt.chain_id != null ? chainDisplayName(opt.chain_id) : null;
-                  const optionLabel =
-                    chainName &&
-                    !opt.label.toLowerCase().includes(chainName.toLowerCase())
-                      ? `${opt.label} (${chainName})`
-                      : opt.label;
-                  return (
-                    <option key={opt.id} value={opt.id} disabled={!available}>
-                      {optionLabel}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="composer-controls-row">
-        <div className="composer-left-actions">
-          <input
-            ref={fileInputRef}
-            id="attach-file-input"
-            type="file"
-            accept=".txt,.csv,.pdf"
-            multiple
-            className="visually-hidden"
-            disabled={composerDisabled}
-            onChange={(e) => {
-              void handleFilesSelected(e);
-            }}
-          />
+      {isSettingsMode ? (
+        <>
+      {false ? (
+      <div className="sayit-composer-subbar">
+        <div className="sayit-subbar-left">
           <button
             type="button"
-            className="btn btn-secondary"
-            disabled={composerDisabled || totalAttachments >= MAX_ATTACHMENTS}
-            onClick={() => fileInputRef.current?.click()}
+            className="btn btn-ghost btn-sm"
+            aria-expanded={showOptionsNow}
+            onClick={() => setShowProviders((prev) => !prev)}
           >
-            Attach file
+            Providers &amp; Run Options {showOptionsNow ? "▲" : "▼"}
           </button>
-        </div>
-
-        {cloudReaderAvailable ? (
-          <div
-            className="reader-switch-group"
-            role="group"
-            aria-labelledby="reader-switch-label"
-          >
-            <span id="reader-switch-label" className="reader-switch-label">
-              Read documents and web pages with:
+          {selectedModelOption ? (
+            <span className="badge badge-neutral">{selectedModelOption.label}</span>
+          ) : null}
+          {selectedRpcOption ? (
+            <span className="badge badge-neutral">{selectedRpcOption.label}</span>
+          ) : null}
+          {preview ? <span className="badge badge-info">Preview only</span> : null}
+          {askBeforeEvery ? (
+            <span className="badge badge-info">Ask before every</span>
+          ) : null}
+          {onCycleSearchProvider ? (
+            <button
+              type="button"
+              className="sayit-subbar-pill sayit-subbar-pill-btn"
+              onClick={onCycleSearchProvider}
+              title="Cycle web search provider"
+            >
+              Search: {webSearchEnabled ? (searchProviderLabel ?? "DuckDuckGo") : "OFF"}
+            </button>
+          ) : (
+            <span className="sayit-subbar-pill">
+              Search: {webSearchEnabled ? (searchProviderLabel ?? "DuckDuckGo") : "OFF"}
             </span>
-            <div className="reader-switch">
-              <button
-                type="button"
-                className={
-                  reader === "local" ? "reader-option reader-option-active" : "reader-option"
-                }
-                aria-pressed={reader === "local"}
-                disabled={composerDisabled}
-                onClick={() => onReaderChange("local")}
-              >
-                This computer&apos;s model
-              </button>
-              <button
-                type="button"
-                className={
-                  reader === "cloud" ? "reader-option reader-option-active" : "reader-option"
-                }
-                aria-pressed={reader === "cloud"}
-                disabled={composerDisabled}
-                onClick={() => onReaderChange("cloud")}
-              >
-                Cloud model
-              </button>
-            </div>
-          </div>
-        ) : null}
+          )}
+          {onOpenSearchSettings ? (
+            <button
+              type="button"
+              className="sayit-subbar-link"
+              onClick={onOpenSearchSettings}
+            >
+              Configure RAG
+            </button>
+          ) : null}
+          <span className="sayit-subbar-status">
+            EVM Sim: {evmSimEnabled ? "ON" : "OFF"} · MEV Shield:{" "}
+            {mevProtected ? "Flashbots" : "Off"}
+          </span>
+        </div>
+        <div className="sayit-subbar-right">
+          <span
+            className={
+              charCount > MAX_PROMPT_CHARS ? "inline-count-over" : "muted-text"
+            }
+          >
+            {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
+          </span>
+          <span className="muted-text">
+            Attachments: {totalAttachments} / {MAX_ATTACHMENTS}
+          </span>
+        </div>
       </div>
+      ) : null}
+
+      <div
+        className={
+          showOptionsNow
+            ? "scs-options-panel sayit-options-panel"
+            : "scs-options-collapsed sayit-options-collapsed"
+        }
+      >
+        {rpcOptions.length > 0 || exchangeOptions.length > 0 ? (
+          <div className="provider-selects-row">
+            {rpcOptions.length > 0 ? (
+              <div className="provider-select-group">
+                <label className="provider-select-label" htmlFor="rpc-select">
+                  RPC node:
+                </label>
+                <select
+                  id="rpc-select"
+                  className="provider-select"
+                  value={selectedRpc ?? rpcOptions[0]?.id ?? ""}
+                  disabled={composerDisabled}
+                  onChange={(e) => onRpcChange(e.target.value)}
+                >
+                  {rpcOptions.map((opt) => {
+                    const available = isRpcOptionAvailable(opt, walletChainId);
+                    const chainName =
+                      opt.chain_id != null ? chainDisplayName(opt.chain_id) : null;
+                    const optionLabel =
+                      chainName &&
+                      !opt.label.toLowerCase().includes(chainName.toLowerCase())
+                        ? `${opt.label} (${chainName})`
+                        : opt.label;
+                    return (
+                      <option key={opt.id} value={opt.id} disabled={!available}>
+                        {optionLabel}
+                      </option>
+                    );
+                  })}
+                </select>
+                {isRemoteRpcSelected ? (
+                  <label className="rpc-verify-toggle" htmlFor="rpc-verify-checkbox">
+                    <input
+                      id="rpc-verify-checkbox"
+                      type="checkbox"
+                      checked={rpcVerify}
+                      disabled={composerDisabled}
+                      onChange={(e) => onRpcVerifyChange(e.target.checked)}
+                    />
+                    <span>Verify with Helios</span>
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
+
+            {localModelOptions.length > 0 ? (
+              <label className="provider-select-group" htmlFor="model-select">
+                <span className="provider-select-label">
+                  {cloudModelOptions.length > 0 ? "Local model:" : "Model:"}
+                </span>
+                <select
+                  id="model-select"
+                  className="provider-select"
+                  value={selectedModel ?? localModelOptions[0]?.id ?? ""}
+                  disabled={composerDisabled}
+                  onChange={(e) => onModelChange(e.target.value)}
+                >
+                  {localModelOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            {cloudModelOptions.length > 0 ? (
+              <label className="provider-select-group" htmlFor="cloud-model-select">
+                <span className="provider-select-label">Cloud model:</span>
+                <select
+                  id="cloud-model-select"
+                  className="provider-select"
+                  value={selectedCloudModel ?? cloudModelOptions[0]?.id ?? ""}
+                  disabled={composerDisabled}
+                  onChange={(e) => onCloudModelChange(e.target.value)}
+                >
+                  {cloudModelOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            {exchangeOptions.length > 0 ? (
+              <label className="provider-select-group" htmlFor="exchange-select">
+                <span className="provider-select-label">Exchange:</span>
+                <select
+                  id="exchange-select"
+                  className="provider-select"
+                  value={selectedExchange ?? exchangeOptions[0]?.id ?? ""}
+                  disabled={composerDisabled}
+                  onChange={(e) => onExchangeChange(e.target.value)}
+                >
+                  {exchangeOptions.map((opt) => {
+                    const available = isExchangeOptionAvailable(opt, walletChainId);
+                    const chainName =
+                      opt.chain_id != null ? chainDisplayName(opt.chain_id) : null;
+                    const optionLabel =
+                      chainName &&
+                      !opt.label.toLowerCase().includes(chainName.toLowerCase())
+                        ? `${opt.label} (${chainName})`
+                        : opt.label;
+                    return (
+                      <option key={opt.id} value={opt.id} disabled={!available}>
+                        {optionLabel}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            ) : null}
+          </div>
+        ) : (
+          <p className="muted-text">
+            Connect the local bridge to choose an RPC node and exchange.
+          </p>
+        )}
+
+        <div className="composer-controls-row">
+          {cloudReaderAvailable ? (
+            <div
+              className="reader-switch-group"
+              role="group"
+              aria-labelledby="reader-switch-label"
+            >
+              <span id="reader-switch-label" className="reader-switch-label">
+                Read documents and web pages with:
+              </span>
+              <div className="reader-switch">
+                <button
+                  type="button"
+                  className={
+                    reader === "local" ? "reader-option reader-option-active" : "reader-option"
+                  }
+                  aria-pressed={reader === "local"}
+                  disabled={composerDisabled}
+                  onClick={() => onReaderChange("local")}
+                >
+                  This computer&apos;s model
+                </button>
+                <button
+                  type="button"
+                  className={
+                    reader === "cloud" ? "reader-option reader-option-active" : "reader-option"
+                  }
+                  aria-pressed={reader === "cloud"}
+                  disabled={composerDisabled}
+                  onClick={() => onReaderChange("cloud")}
+                >
+                  Cloud model
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="composer-right-actions">
+            <label className="preview-toggle">
+              <input
+                id="ask-before-every-toggle"
+                type="checkbox"
+                checked={askBeforeEvery}
+                disabled={composerDisabled}
+                onChange={(e) => onAskBeforeEveryChange(e.target.checked)}
+              />
+              <span>Ask me before every signing action</span>
+            </label>
+            <label className="preview-toggle">
+              <input
+                id="preview-toggle"
+                type="checkbox"
+                checked={preview}
+                disabled={composerDisabled}
+                onChange={(e) => onPreviewChange(e.target.checked)}
+              />
+              <span>Preview only</span>
+            </label>
+          </div>
+        </div>
+        <p className="composer-note">
+          Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions.
+        </p>
+      </div>
+        </>
+      ) : null}
 
       {cloudReaderAvailable && reader === "cloud" ? (
         <div className="reader-cloud-warning" role="note">
@@ -675,50 +748,171 @@ export function ComposerPanel({
         </div>
       ) : null}
 
-      <div className="composer-actions">
-        <div className="composer-right-actions">
-          <label className="preview-toggle">
-            <input
-              id="ask-before-every-toggle"
-              type="checkbox"
-              checked={askBeforeEvery}
-              disabled={composerDisabled}
-              onChange={(e) => onAskBeforeEveryChange(e.target.checked)}
-            />
-            <span>Ask me before every signing action</span>
-          </label>
-          <label className="preview-toggle">
-            <input
-              id="preview-toggle"
-              type="checkbox"
-              checked={preview}
-              disabled={composerDisabled}
-              onChange={(e) => onPreviewChange(e.target.checked)}
-            />
-            <span>Preview only</span>
-          </label>
-          <button
-            id="run-btn"
-            type="button"
-            className="btn btn-primary"
+      {!isSettingsMode ? (
+      <div className="sayit-composer-dock">
+        <input
+          ref={fileInputRef}
+          id="attach-file-input"
+          type="file"
+          accept=".txt,.csv,.pdf"
+          multiple
+          className="visually-hidden"
+          disabled={composerDisabled}
+          onChange={(e) => {
+            void handleFilesSelected(e);
+          }}
+        />
+
+        <label htmlFor="prompt-input" className="visually-hidden">
+          What would you like to do?
+        </label>
+        <div className="sayit-composer-top-row">
+          <textarea
+            ref={textareaRef}
+            id="prompt-input"
+            className="prompt-textarea"
+            rows={2}
+            value={text}
             disabled={composerDisabled}
-            onClick={handleRunClick}
-          >
-            Run
-          </button>
-          <button
-            id="stop-btn"
-            type="button"
-            className="btn btn-danger"
-            disabled={!runActive || !canStop || stopRequested}
-            onClick={onStop}
-          >
-            {stopRequested ? "Stopping..." : "Stop"}
-          </button>
+            placeholder="eg: send 5ETH to my manager"
+            onChange={(e) => onTextChange(e.target.value)}
+            onPaste={handlePaste}
+            onDrop={handleDrop}
+          />
+          <div className="sayit-composer-limits" aria-live="polite">
+            <span
+              className={
+                charCount > MAX_PROMPT_CHARS
+                  ? "inline-count-over"
+                  : "sayit-composer-limit-line"
+              }
+            >
+              {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
+            </span>
+            <span className="sayit-composer-limit-line">
+              {totalAttachments} / {MAX_ATTACHMENTS} files
+            </span>
+          </div>
+        </div>
+
+        <div className="sayit-composer-bottom-row">
+          <div className="scs-composer-circle-actions sayit-composer-circle-actions">
+            {onStartOver ? (
+              <button
+                type="button"
+                className="sayit-circle-black-btn"
+                aria-label="Start over"
+                title="Start over"
+                onClick={onStartOver}
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3 12a9 9 0 1 0 3-6.7L3 8"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M3 3v5h5"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="sayit-circle-black-btn"
+              aria-label="Attach file"
+              title="Attach .txt, .csv, or .pdf"
+              disabled={composerDisabled || totalAttachments >= MAX_ATTACHMENTS}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M21.44 11.05L12.25 20.24C10.14 22.35 6.72 22.35 4.61 20.24C2.5 18.13 2.5 14.71 4.61 12.6L13.8 3.41C15.2 2.01 17.48 2.01 18.88 3.41C20.28 4.81 20.28 7.09 18.88 8.49L9.69 17.68C8.99 18.38 7.85 18.38 7.15 17.68C6.45 16.98 6.45 15.84 7.15 15.14L15.63 6.66"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              id="run-btn"
+              type="button"
+              className={
+                runActive
+                  ? "sayit-circle-black-btn scs-btn-hidden"
+                  : "sayit-circle-black-btn"
+              }
+              aria-label="Run"
+              disabled={composerDisabled}
+              onClick={handleRunClick}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M12 19V5M12 5L5 12M12 5L19 12"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="visually-hidden">Run</span>
+            </button>
+            <button
+              id="stop-btn"
+              type="button"
+              className={
+                !runActive
+                  ? "sayit-circle-black-btn scs-btn-hidden"
+                  : "sayit-circle-black-btn"
+              }
+              aria-label={stopRequested ? "Stopping..." : "Stop"}
+              disabled={!runActive || !canStop || stopRequested}
+              onClick={onStop}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+              <span className="visually-hidden">
+                {stopRequested ? "Stopping..." : "Stop"}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
+      ) : null}
 
-      {pendingPaste ? (
+      {!isSettingsMode && pendingPaste ? (
         <PasteConfirmDialog
           text={pendingPaste.text}
           onAccept={handleAcceptPaste}

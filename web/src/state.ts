@@ -593,6 +593,9 @@ export function reducer(state: AppState, action: AppAction): AppState {
         ...state,
         composer: {
           ...state.composer,
+          text: "",
+          pastes: [],
+          docs: [],
           error: null,
         },
         run: {
@@ -1873,6 +1876,9 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   }
   if (code === "cloud_declined") {
     return "The request was not sent to the cloud model. Try a simpler request.";
+  }
+  if (code === "cloud_unconfigured") {
+    return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
   }
   if (code === "search_name_declined") {
     return "Nothing was searched or sent: the search would have included your contact's name.";

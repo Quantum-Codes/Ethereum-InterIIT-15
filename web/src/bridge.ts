@@ -1,6 +1,7 @@
 import {
   connect,
   createConfig,
+  disconnect,
   getAccount,
   getChainId,
   getConnectors,
@@ -155,6 +156,7 @@ export interface BridgeController {
   init: () => () => void;
   refreshWallets: () => void;
   connectWallet: (connectorId: string) => Promise<void>;
+  disconnectWallet: () => Promise<void>;
   reconnectSocket: () => void;
   sendPrompt: (
     text: string,
@@ -179,6 +181,8 @@ export interface BridgeController {
     timeoutSeconds?: number;
     apiKey?: string;
     clearApiKey?: boolean;
+    policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
+    autoApproveLimit?: Record<string, string>;
   }) => boolean;
   sendStop: () => void;
   resetRun: () => void;
@@ -783,6 +787,31 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             typeof setup.allow_remote_extractor === "boolean" &&
             typeof setup.ask_before_every_signing === "boolean"
           ) {
+            let policyCaps: Record<string, { perRequest: string; perRecipient: string }> | undefined;
+            if (isPlainRecord(setup.policy_caps)) {
+              policyCaps = {};
+              for (const [sym, rawVal] of Object.entries(setup.policy_caps)) {
+                if (
+                  isPlainRecord(rawVal) &&
+                  typeof rawVal.per_request === "string" &&
+                  typeof rawVal.per_recipient === "string"
+                ) {
+                  policyCaps[sym.toUpperCase()] = {
+                    perRequest: rawVal.per_request,
+                    perRecipient: rawVal.per_recipient,
+                  };
+                }
+              }
+            }
+            let autoApproveLimit: Record<string, string> | undefined;
+            if (isPlainRecord(setup.auto_approve_limit)) {
+              autoApproveLimit = {};
+              for (const [sym, rawVal] of Object.entries(setup.auto_approve_limit)) {
+                if (typeof rawVal === "string") {
+                  autoApproveLimit[sym.toUpperCase()] = rawVal;
+                }
+              }
+            }
             dispatch({
               type: "SET_CLOUD_SETUP",
               setup: {
@@ -791,6 +820,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 allowRemoteExtractor: setup.allow_remote_extractor,
                 askBeforeEverySigning: setup.ask_before_every_signing,
                 models,
+                policyCaps,
+                autoApproveLimit,
               },
             });
           }
@@ -1039,6 +1070,27 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
     },
 
+    async disconnectWallet() {
+      try {
+        await disconnect(config);
+      } catch (e) {
+        logLine(`disconnect notice: ${(e as Error).message || "disconnected locally"}`);
+      }
+      walletName = "";
+      dispatch({
+        type: "SET_WALLET",
+        address: null,
+        chainId: null,
+        walletName: "",
+        activeConnectorId: null,
+      });
+      dispatch({ type: "SET_WALLET_ERROR", error: null });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendHello(null, null);
+      }
+      logLine("disconnected wallet");
+    },
+
     reconnectSocket() {
       openSocket();
     },
@@ -1113,6 +1165,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       timeoutSeconds?: number;
       apiKey?: string;
       clearApiKey?: boolean;
+      policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
+      autoApproveLimit?: Record<string, string>;
     }): boolean {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       const body: Record<string, unknown> = {
@@ -1128,6 +1182,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (typeof payload.timeoutSeconds === "number") body.timeout_seconds = payload.timeoutSeconds;
       if (payload.apiKey && payload.apiKey.trim()) body.api_key = payload.apiKey.trim();
       if (payload.clearApiKey) body.clear_api_key = true;
+      if (payload.policyCaps) body.policy_caps = payload.policyCaps;
+      if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       send(body);
       return true;
     },

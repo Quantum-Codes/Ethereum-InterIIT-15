@@ -18,9 +18,17 @@ export interface SetupPanelProps {
     apiKey?: string;
     clearApiKey?: boolean;
   }) => boolean;
+  onThresholdDraft?: (cloudThreshold: number) => void;
 }
 
-export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: SetupPanelProps) {
+export function SetupPanel({
+  bridgeReady,
+  runActive,
+  setup,
+  notice,
+  onSave,
+  onThresholdDraft,
+}: SetupPanelProps) {
   const [cloudId, setCloudId] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
@@ -37,6 +45,7 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
   const [saving, setSaving] = useState(false);
   const okButtonRef = useRef<HTMLButtonElement | null>(null);
   const saveTicket = useRef(0);
+  const pendingSaveRef = useRef(false);
 
   useEffect(() => {
     if (!setup || seeded) return;
@@ -50,12 +59,24 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
       setModelName(first.model);
       setBaseUrl(first.baseUrl);
       setTimeoutSeconds(String(first.timeoutSeconds));
+    } else {
+      setCloudId("gemini-flash");
+      setModelName("gemini-flash-latest");
+      setBaseUrl("https://generativelanguage.googleapis.com/v1beta/openai");
+      setTimeoutSeconds("120");
     }
     setSeeded(true);
   }, [setup, seeded]);
 
   useEffect(() => {
-    if (!notice) return;
+    const parsed = Number(threshold);
+    if (!onThresholdDraft || !Number.isInteger(parsed) || parsed < 1 || parsed > 10000) return;
+    onThresholdDraft(parsed);
+  }, [threshold, onThresholdDraft]);
+
+  useEffect(() => {
+    if (!notice || !pendingSaveRef.current) return;
+    pendingSaveRef.current = false;
     saveTicket.current += 1;
     setSaving(false);
     setLocalNotice(notice);
@@ -107,8 +128,13 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
       showNotice(false, "Complexity score must be a whole number from 1 to 10000.");
       return;
     }
-    if (selected && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
+    const addingCloud = !selected && apiKey.trim().length > 0;
+    if ((selected || addingCloud) && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
       showNotice(false, "Timeout must be a number from 5 to 900 seconds.");
+      return;
+    }
+    if (addingCloud && (!modelName.trim() || !baseUrl.trim())) {
+      showNotice(false, "Model id and base URL are required to add a cloud model.");
       return;
     }
     const sent = onSave({
@@ -124,6 +150,15 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
             timeoutSeconds: parsedTimeout,
           }
         : {}),
+      ...(addingCloud
+        ? {
+            cloudModel: "gemini-flash",
+            model: modelName.trim(),
+            baseUrl: baseUrl.trim(),
+            timeoutSeconds: parsedTimeout,
+            apiKey,
+          }
+        : {}),
       ...(selected?.kind === "cloud" && apiKey.trim() ? { apiKey } : {}),
       ...(selected?.kind === "cloud" && clearKey ? { clearApiKey: true } : {}),
     });
@@ -134,6 +169,7 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
       );
       return;
     }
+    pendingSaveRef.current = true;
     setSaving(true);
     const ticket = saveTicket.current + 1;
     saveTicket.current = ticket;
@@ -166,11 +202,16 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
             ))}
           </select>
         </label>
+      ) : setup ? (
+        <p className="setup-note">
+          No cloud model is configured. Paste an API key below to add Gemini for this running app. Leave the
+          key blank to save only the complexity threshold.
+        </p>
       ) : (
         <p className="setup-note">Waiting for the bridge to report the configured cloud model.</p>
       )}
 
-      {selected?.kind === "cloud" ? (
+      {selected?.kind === "cloud" || (setup && !selected) ? (
         <>
           <label className="setup-field">
             <span>API key {keySet ? "(already set — leave blank to keep it)" : "(not set)"}</span>
@@ -181,16 +222,18 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
               onChange={(event) => setApiKey(event.target.value)}
             />
           </label>
-          <label className="check">
-            <input type="checkbox" checked={clearKey} onChange={(event) => setClearKey(event.target.checked)} />
-            <span>Clear the saved API key</span>
-          </label>
+          {selected?.kind === "cloud" ? (
+            <label className="check">
+              <input type="checkbox" checked={clearKey} onChange={(event) => setClearKey(event.target.checked)} />
+              <span>Clear the saved API key</span>
+            </label>
+          ) : null}
         </>
       ) : selected?.kind === "zkapi" ? (
         <p className="setup-note">This model uses a tickets file, not an API key.</p>
       ) : null}
 
-      {selected ? (
+      {selected || (setup && !selected) ? (
         <div className="setup-grid">
           <label className="setup-field">
             <span>Model id</span>
@@ -225,9 +268,10 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
         />
       </label>
       <p className="setup-note">
-        A request is planned by the cloud model when its score is at least this number. A score of 0,
-        such as “hello” or “what is my balance”, stays on the local model at 127.0.0.1:8080. That
-        program has to be running for those requests. The usual threshold is 10.
+        A request is planned by the cloud model when its score is at least this number. “Send 1 ETH to
+        Alice” scores above 1, so a threshold of 1 sends it to the cloud model. A score of 0, such as
+        “hello” or “what is my balance”, stays on the local model at 127.0.0.1:8080 unless that program
+        is not running and a cloud model is configured. The usual threshold is 10.
       </p>
 
       <label className="check">
@@ -248,11 +292,6 @@ export function SetupPanel({ bridgeReady, runActive, setup, notice, onSave }: Se
       </button>
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
       {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}
-      {shown && !dialogOpen ? (
-        <p className={shown.ok ? "setup-status setup-status-ok" : "setup-status setup-status-bad"} role="status">
-          {shown.message}
-        </p>
-      ) : null}
 
       {dialogOpen && shown ? (
         <div className="modal-backdrop" onMouseDown={() => setDialogOpen(false)}>

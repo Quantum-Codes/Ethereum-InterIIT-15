@@ -242,6 +242,8 @@ export interface CloudSetupState {
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];
+  policyCaps?: Record<string, { perRequest: string; perRecipient: string }>;
+  autoApproveLimit?: Record<string, string>;
 }
 
 export type EgressKind = "cloud_model" | "search" | "web_page" | "rpc" | "consensus_rpc";
