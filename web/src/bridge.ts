@@ -32,6 +32,7 @@ import type {
   SummaryPayload,
   WireAttachment,
 } from "./types";
+import { PLAN_APPROVAL_CANCEL, PLAN_APPROVAL_RUN, PLAN_APPROVAL_TEXT } from "./types";
 
 export const RECEIPT_WAIT_TIMEOUT_MS = 60_000;
 
@@ -457,6 +458,23 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     if (!qid || !text || options.length === 0) return;
 
     activeQuestionId = qid;
+    if (
+      text === PLAN_APPROVAL_TEXT &&
+      options.length === 2 &&
+      options[0] === PLAN_APPROVAL_RUN &&
+      options[1] === PLAN_APPROVAL_CANCEL
+    ) {
+      dispatch({
+        type: "PLAN_GATE",
+        question: {
+          id: qid,
+          text,
+          options,
+          receivedAt: Date.now(),
+        },
+      });
+      return;
+    }
     dispatch({
       type: "QUESTION_RECEIVED",
       question: {

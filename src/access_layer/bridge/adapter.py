@@ -323,6 +323,28 @@ class BridgeSession:
             loop,
         ).result()
 
+    def confirm_plan(self, run_id: str) -> Optional[str]:
+        """Wait until the page approves or declines the plan shown on the graph.
+
+        Returns ``"Run this plan"``, ``"Don't run"``, or ``None`` on timeout.
+        Execution must not start until this returns ``"Run this plan"``.
+        """
+        loop = self._runner.get_loop({"run_id": run_id})
+        try:
+            return asyncio.run_coroutine_threadsafe(
+                self.server.question(
+                    "Run this plan?",
+                    ["Run this plan", "Don't run"],
+                    run_id,
+                    timeout=self.timeout,
+                ),
+                loop,
+            ).result()
+        except ModuleError as exc:
+            if exc.code == "timeout":
+                return None
+            raise
+
     def ask_question(self, run_id: str, text: str, options: Sequence[str]) -> Optional[str]:
         loop = self._runner.get_loop({"run_id": run_id})
         try:

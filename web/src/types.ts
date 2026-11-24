@@ -96,6 +96,10 @@ export interface PasteRange {
   end: number;
 }
 
+export const PLAN_APPROVAL_TEXT = "Run this plan?";
+export const PLAN_APPROVAL_RUN = "Run this plan";
+export const PLAN_APPROVAL_CANCEL = "Don't run";
+
 export interface QuestionState {
   id: string;
   text: string;
@@ -205,6 +209,8 @@ export interface AppState {
     complexity: number | null;
     plannedNodes: PlannedNode[];
     nodeStatuses: Record<string, NodeProgress>;
+    graphEvents: NodeProgress[];
+    planGate: QuestionState | null;
     doneRows: DoneRow[];
     error: RunError | null;
     egress: EgressSummary | null;
@@ -342,6 +348,7 @@ export type AppAction =
     }
   | { type: "RUN_RECORD_RECEIVED"; runId: string; runRecord: Record<string, unknown> }
   | { type: "QUESTION_RECEIVED"; question: QuestionState }
+  | { type: "PLAN_GATE"; question: QuestionState }
   | { type: "QUESTION_CLEARED" }
   | { type: "CLARIFICATION_ANSWERED"; answer: string }
   | { type: "PREVIEW_CARD_RECEIVED"; card: PreviewCardState }

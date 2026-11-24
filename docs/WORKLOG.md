@@ -966,3 +966,7 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - `requirements-zkapi.txt` pins `oa-sdk` to commit `2529156e46137b716de05484ab0056aaa54a5294`. The zk-API tests install a stand-in when that library is absent.
 - Not built, written down: gas reserve does not cover a whole-ETH swap (FL-006, LEG-023); the zk-API station redemption is not in "What left this computer" (FL-007, EXT-012).
 - Contract addresses stay in the per-chain tables. That allowlist is the defence against a swapped router or token. Spending limits, thresholds, RPC endpoints and models stay in settings.
+
+### 24 Nov 2026: graph animation is on the page, and the plan waits for a click
+- Removed the Python `graph_pace` sleeps. After the plan is on screen, the live page waits for Run this plan. Don't run stops the run before any step. Tests and the scripted attack page have no `confirm_plan` hook, so they still run.
+- The page plays graph colors one step at a time. Signing cards are not in that queue: they are shown and scrolled into view as soon as the backend asks.

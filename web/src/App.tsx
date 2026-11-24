@@ -68,6 +68,7 @@ export function App() {
 
   const controllerRef = useRef<BridgeController | null>(null);
   const thresholdDraftRef = useRef<number | null>(null);
+  const signingCardRef = useRef<HTMLDivElement | null>(null);
 
   if (controllerRef.current === null) {
     controllerRef.current = createBridgeController(dispatch);
@@ -78,6 +79,12 @@ export function App() {
     if (!ctrl) return;
     return ctrl.init();
   }, []);
+
+  const signingRequestId = state.pending.request?.id ?? null;
+  useEffect(() => {
+    if (!signingRequestId) return;
+    signingCardRef.current?.scrollIntoView({ block: "center", behavior: "auto" });
+  }, [signingRequestId]);
 
   useEffect(() => {
     const setup = state.connection.cloudSetup;
@@ -593,7 +600,13 @@ export function App() {
             <div className="sayit-graph-dock">
               <PlanView
                 plannedNodes={state.run.plannedNodes}
-                nodeStatuses={state.run.nodeStatuses}
+                graphEvents={state.run.graphEvents}
+                planGate={state.run.planGate}
+                onPlanDecision={(value) => {
+                  const gate = state.run.planGate;
+                  if (!gate) return;
+                  ctrl.answerQuestion(gate.id, value);
+                }}
               />
             </div>
 
@@ -764,12 +777,14 @@ export function App() {
                   ) : null}
 
                   {state.pending.request ? (
-                    <ApprovalCard
-                      key={state.pending.request.id}
-                      request={state.pending.request}
-                      onApprove={() => ctrl.decideRequest("approved")}
-                      onDeny={() => ctrl.decideRequest("denied")}
-                    />
+                    <div ref={signingCardRef}>
+                      <ApprovalCard
+                        key={state.pending.request.id}
+                        request={state.pending.request}
+                        onApprove={() => ctrl.decideRequest("approved")}
+                        onDeny={() => ctrl.decideRequest("denied")}
+                      />
+                    </div>
                   ) : null}
 
                   <PreviewCards

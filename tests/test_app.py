@@ -253,6 +253,54 @@ def test_prompt_statuses_in_order_and_done():
     assert bridge.ended == ["run-1"]
 
 
+def test_plan_approval_is_required_before_anything_runs():
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    entries = [
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value="0.5", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+    ]
+    prompts = [
+        BridgePrompt(id="p-no", text="send 0.5 ETH to Alice", account=ACCOUNT, chain_id=31337),
+        BridgePrompt(id="p-yes", text="send 0.5 ETH to Alice", account=ACCOUNT, chain_id=31337),
+    ]
+    bridge = _FakeAppBridge(prompts, on_submit=_record_success_submit(txs))
+    answers = iter(["Don't run", "Run this plan"])
+
+    def confirm_plan(run_id: str) -> str:
+        bridge.questions.append((run_id, "Run this plan?", ["Run this plan", "Don't run"]))
+        return next(answers)
+
+    bridge.confirm_plan = confirm_plan  # type: ignore[attr-defined]
+    ids = iter(["run-no", "run-yes"])
+    session = AppSession(
+        bridge=bridge,
+        tagger=lambda text, book: _FakeTagged(
+            text="<user>send <amount_1> <currency_1> to <name_1></user>", entries=entries
+        ),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: next(ids),
+    )
+    session.run_forever()
+
+    no_phases = [phase for run_id, phase, _ in bridge.statuses if run_id == "run-no"]
+    yes_phases = [phase for run_id, phase, _ in bridge.statuses if run_id == "run-yes"]
+    assert "running" not in no_phases
+    assert no_phases[-1] == "error"
+    assert bridge.statuses[[i for i, st in enumerate(bridge.statuses) if st[0] == "run-no"][-1]][2]["code"] == (
+        "plan_declined"
+    )
+    assert [nid for run_id, nid, _ in bridge.submitted if run_id == "run-no"] == []
+    assert "running" in yes_phases
+    assert yes_phases[-1] == "done"
+    assert [nid for run_id, nid, _ in bridge.submitted if run_id == "run-yes"] == ["n2"]
+
+
 def test_planner_error_sends_status_error_and_continues():
     txs: dict[str, dict[str, Any]] = {}
     rpc = _make_rpc(txs)
@@ -348,7 +396,11 @@ def test_busy_and_not_connected_with_real_bridge():
                 while True:
                     m = json.loads(await ws.recv())
                     received.append(m)
-                    if m.get("type") == "question":
+                    if m.get("type") == "question" and m.get("text") == "Run this plan?":
+                        await ws.send(
+                            json.dumps({"v": 1, "type": "answer", "id": m["id"], "value": "Run this plan"})
+                        )
+                    elif m.get("type") == "question":
                         await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-2", "text": "second"}))
                         busy_msg = json.loads(await ws.recv())
                         received.append(busy_msg)
@@ -2958,6 +3010,11 @@ def test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip():
             while True:
                 msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
                 received.append(msg)
+                if msg.get("type") == "question" and msg.get("text") == "Run this plan?":
+                    await ws.send(
+                        json.dumps({"v": 1, "type": "answer", "id": msg["id"], "value": "Run this plan"})
+                    )
+                    continue
                 if msg.get("type") == "status" and msg.get("phase") in ("done", "error"):
                     break
 

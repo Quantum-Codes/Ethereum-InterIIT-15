@@ -118,6 +118,8 @@ function emptyRunState(): AppState["run"] {
     complexity: null,
     plannedNodes: [],
     nodeStatuses: {},
+    graphEvents: [],
+    planGate: null,
     doneRows: [],
     error: null,
     egress: null,
@@ -630,6 +632,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
             [action.nodeProgress.id]: action.nodeProgress,
           }
         : state.run.nodeStatuses;
+      const nextGraphEvents =
+        action.plannedNodes !== undefined
+          ? []
+          : action.nodeProgress
+            ? [...state.run.graphEvents, action.nodeProgress]
+            : state.run.graphEvents;
       const trackLastPhase: RunPhase | null =
         action.phase !== "error" && action.phase !== "done"
           ? action.phase
@@ -658,6 +666,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
           plannedNodes:
             action.plannedNodes !== undefined ? action.plannedNodes : state.run.plannedNodes,
           nodeStatuses: nextNodeStatuses,
+          graphEvents: nextGraphEvents,
+          planGate: terminal || action.plannedNodes !== undefined ? null : state.run.planGate,
           doneRows: action.doneRows !== undefined ? action.doneRows : state.run.doneRows,
           error: action.error !== undefined ? action.error : state.run.error,
           egress: action.egress !== undefined ? action.egress : state.run.egress,
@@ -700,9 +710,22 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
+    case "PLAN_GATE":
+      return {
+        ...state,
+        run: {
+          ...state.run,
+          planGate: action.question,
+        },
+      };
+
     case "QUESTION_CLEARED":
       return {
         ...state,
+        run: {
+          ...state.run,
+          planGate: null,
+        },
         pending: {
           ...state.pending,
           question: null,
@@ -1762,6 +1785,9 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   }
   if (code === "denied" || code === "rejected") {
     return "Signing was denied. No further transactions were submitted.";
+  }
+  if (code === "plan_declined") {
+    return "Nothing was run. Approve the plan on the graph when you want it to start.";
   }
   if (code === "angle_bracket_in_input") {
     return "Typed instructions cannot contain < or > characters.";

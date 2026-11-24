@@ -231,6 +231,18 @@ def _resolve_rel_path(settings_dir: Path, raw: str) -> Path:
     return rel_to_settings
 
 
+def _page_node_output(output: Any) -> Any:
+    """Hide a wallet's raw error string on a live graph update.
+
+    The log still records it. The page gets the later scrubbed failure message.
+    """
+    if isinstance(output, dict) and "status" in output and "error" in output:
+        safe = dict(output)
+        safe.pop("error", None)
+        return safe
+    return output
+
+
 def _json_safe(value: Any) -> Any:
     if isinstance(value, Decimal):
         return format_amount(value)
@@ -1568,7 +1580,6 @@ class AppSession:
         helios_manager: Optional[HeliosManager] = None,
         helios_rpc_client: Optional[RpcClient] = None,
         ask_before_every_signing: bool = False,
-        graph_pace: float = 0.0,
         run_record_dir: Optional[str] = None,
         settings_path: Optional[str] = None,
         env_path: Optional[str] = None,
@@ -1600,9 +1611,6 @@ class AppSession:
         self.cloud_planner_ask = bool(cloud_planner_ask)
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self.ask_before_every_signing = bool(ask_before_every_signing)
-        if isinstance(graph_pace, bool) or not isinstance(graph_pace, (int, float)) or graph_pace < 0:
-            raise _err("bad_settings", "graph_pace must be a non-negative number of seconds")
-        self._graph_pace = float(graph_pace)
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
         self._settings_path = str(settings_path) if settings_path else None
         self._env_path = str(env_path) if env_path else None
@@ -2174,6 +2182,29 @@ class AppSession:
         if reason is not None:
             code, message = reason
             raise _err(code, message, run_id=run_id)
+
+    def _await_plan_approval(self, run_id: str) -> None:
+        """Block until the page approves the plan. Bridges without this hook keep going.
+
+        The live page implements ``confirm_plan`` and shows Run / Don't run on the graph.
+        Tests and the scripted attack page do not, so they are not asked.
+        """
+        confirm = getattr(self.bridge, "confirm_plan", None)
+        if not callable(confirm):
+            return
+        try:
+            answer = confirm(run_id)
+        except ModuleError as exc:
+            if exc.code == "timeout":
+                answer = None
+            else:
+                raise
+        self._check_cancelled(run_id)
+        if answer == "Run this plan":
+            return
+        if answer is None:
+            raise _err("timeout", "You did not approve the plan in time. Nothing was run.")
+        raise _err("plan_declined", "Nothing was run: the plan was not approved.")
 
     def _log_transcript(self, run_id: str, transcript: Any) -> None:
         if not isinstance(transcript, list):
@@ -2935,10 +2966,6 @@ class AppSession:
             "planning",
             planning_done_detail,
         )
-        # Let the page paint the uncolored graph before checking or execution
-        # starts sending later statuses in the same burst.
-        if self._graph_pace > 0 and dag_nodes:
-            time.sleep(self._graph_pace)
 
         tagged_attachments = dict(getattr(tagged, "attachments", None) or {})
         tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
@@ -3002,6 +3029,8 @@ class AppSession:
             log.warning("Run %s warning: extractor_not_local", run_id)
             self.bridge.send_status(run_id, "checking", {"warnings": ["extractor_not_local"]})
         self._check_cancelled(run_id)
+        if dag_nodes:
+            self._await_plan_approval(run_id)
 
         self.bridge.send_status(run_id, "running", {})
 
@@ -3240,7 +3269,7 @@ class AppSession:
         def _on_node_live(nid: str, status: str, output: Any = None) -> None:
             detail: dict[str, Any] = {"id": nid, "status": status}
             if status != "running" and output is not None:
-                detail["output"] = _json_safe(output)
+                detail["output"] = _json_safe(_page_node_output(output))
                 if nid in node_sources:
                     detail["source"] = node_sources[nid]
             try:
@@ -3248,8 +3277,6 @@ class AppSession:
             except Exception:
                 log.warning("Run %s live graph update failed for %s", run_id, nid)
                 return
-            if status == "running" and self._graph_pace > 0:
-                time.sleep(self._graph_pace)
 
         report = run_dag(
             plan_res.nodes,

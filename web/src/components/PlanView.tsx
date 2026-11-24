@@ -8,11 +8,14 @@ import {
   normalizeNodeStatus,
   renderTimeMarkers,
 } from "../state";
-import type { NodeProgress, PlannedNode, StepKind } from "../types";
+import type { NodeProgress, PlannedNode, QuestionState, StepKind } from "../types";
+import { PLAN_APPROVAL_CANCEL, PLAN_APPROVAL_RUN } from "../types";
 
 export interface PlanViewProps {
   plannedNodes: PlannedNode[];
-  nodeStatuses: Record<string, NodeProgress>;
+  graphEvents: NodeProgress[];
+  planGate: QuestionState | null;
+  onPlanDecision: (value: string) => void;
 }
 
 const KIND_LABELS: Record<StepKind, string> = {
@@ -151,7 +154,9 @@ function buildLayeredColumns(
   return { maxLayer, columns };
 }
 
-export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
+const GRAPH_STEP_MS = 560;
+
+export function PlanView({ plannedNodes, graphEvents, planGate, onPlanDecision }: PlanViewProps) {
   const [minimized, setMinimized] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
@@ -174,10 +179,39 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
   const edgeSigRef = useRef("");
   const [edgeEnds, setEdgeEnds] = useState<EdgeEnds[]>([]);
   const [flowSize, setFlowSize] = useState({ w: 0, h: 0 });
-  const steps = mergePlanSteps(plannedNodes, nodeStatuses);
-  const planSignature = steps.map((s) => `${s.id}:${s.call}`).join("|");
+  const [shownCount, setShownCount] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const planSignature = plannedNodes.map((node) => `${node.id}:${node.call}`).join("|");
+  const visibleCount = reduceMotion ? graphEvents.length : shownCount;
+  const shownStatuses: Record<string, NodeProgress> = {};
+  for (const event of graphEvents.slice(0, visibleCount)) {
+    shownStatuses[event.id] = event;
+  }
+  const steps = mergePlanSteps(plannedNodes, shownStatuses);
   const prevPlanSignatureRef = useRef("");
   const sectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => setReduceMotion(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+
+  useEffect(() => {
+    setShownCount(0);
+  }, [planSignature]);
+
+  useEffect(() => {
+    if (reduceMotion || shownCount >= graphEvents.length) return;
+    const timer = window.setTimeout(() => {
+      setShownCount((count) => Math.min(count + 1, graphEvents.length));
+    }, GRAPH_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [reduceMotion, shownCount, graphEvents.length, planSignature]);
 
   useEffect(() => {
     if (planSignature && planSignature !== prevPlanSignatureRef.current) {
@@ -355,7 +389,9 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
           <h2 id="plan-heading" className="sayit-graph-title">
             The Graph Explorer
           </h2>
-          <span className="scs-graph-subtitle">Planned steps ({steps.length})</span>
+          <span className="scs-graph-subtitle">
+            {planGate ? "Waiting for your approval" : `Planned steps (${steps.length})`}
+          </span>
         </div>
         <div className="wallet-actions">
           {!minimized ? (
@@ -415,6 +451,28 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
           </button>
         </div>
       </div>
+
+      {planGate ? (
+        <div className="sayit-plan-gate" role="group" aria-label="Plan approval">
+          <p>Nothing runs until you approve this plan.</p>
+          <div className="sayit-plan-gate-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onPlanDecision(PLAN_APPROVAL_RUN)}
+            >
+              Run this plan
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => onPlanDecision(PLAN_APPROVAL_CANCEL)}
+            >
+              Don't run
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {!minimized ? (
         <>
