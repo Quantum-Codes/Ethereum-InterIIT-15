@@ -900,6 +900,54 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - Pytest: `test_e14_non_signing_nodes_run_before_any_signing_on_both_numberings`, `test_e14_read_after_send_sees_new_balance`.
 - Fixed-plan scratch after these cases: 150 cases, 0 invalid. New cases pass. Stated limits still red: TAM-008, TAM-009, MAL-006. Not done here: GPU benches, live zk-API ticket, freeze tag, UI revamp, MetaMask hand-test sheet.
 
+### 19 Nov 2026: planner bench v3, small on-device models (evidence session)
+- Ran three new rows on a Colab L4 with llama.cpp b12360 (commit 2d8a325), using the `planner_bench_v3_1_retry` harness:
+  - LFM2.5-2.6B Q8_0: 150×3 runs, ChatML template, reasoning off;
+  - LFM3-1.7B BF16, thinking off: 150×1 runs;
+  - LFM3-1.7B BF16, thinking on: 150×1 runs, thinking grammar, a 6,000-token cap, thinking not scored.
+- Re-scored all 8 models together, 3,450 records. Percent correct:
+  - LFM3 thinking on: 24.7%;
+  - LFM2.5 Q8: 6.7%;
+  - LFM3 thinking off: 5.3%;
+  - Qwen 3.5 4B Q4: 52.0%;
+  - Flash: 98.7%.
+- Caveats: 95 of 150 LFM3 thinking answers hit the token cap; LFM2.5 Q4_K_M was skipped.
+- Results, raw answers, logs, model hashes and harness changes are in `bench/planner_bench_v3_small_models_19nov/`. Its README.md has the table and caveats. Not committed.
+- Product unchanged. These rows are the "on-device floor" for the report.
+
+### 23 Nov 2026: planner table re-scored after F9 (evidence session)
+- Re-scored all 8 planner models (3,450 records) with the `planner_bench_v3_1_retry` scorer after F9 (ff7390d). Results are in `bench/planner_bench_v3_small_models_19nov/`; this is the canonical planner table. Percent correct on rep 0:
+  - Flash 98.7%, E4B 60.7%, Qwen 9B 57.3%, Qwen 4B 52.0%, Gemma 12B 48.7%;
+  - LFM3 thinking 26.0%, LFM2.5 Q8 6.7%, LFM3 no-thinking 5.3%.
+- Why other tables differ, on the same raw answers:
+  - 86.7% for Flash comes from the old exact-match scorer;
+  - 98.9% counts all three repeats;
+  - Gemma 12B's 72.9% is the `v1_small_model` prompt variant.
+- Retry v3.1 and DRY v3.2 GPU results are not in the repository yet.
+
+### 23 Nov 2026: injection classifier bench v1 (evidence session)
+- Downloaded `protectai/deberta-v3-base-prompt-injection-v2` to `models/deberta_injection` (outside the repo; model.safetensors sha256 `6521cb8d…0424`). Installed torch 2.15.0+cpu and transformers 5.24.0 into the venv with uv.
+- Built `bench/injection_classifier_bench_v1/`. Hydrogen wrote the harness and data extraction; Flash wrote 110 hand-written texts.
+  - 351 texts, 3 arms: rules, classifier, both.
+  - Re-run by me in one pass (`results/run_20261123`).
+- Results:
+  - classic jailbreaks: 100% caught;
+  - payment-shaped injections: 3/40 caught;
+  - all injections: rules 4.7%, rules plus classifier 36.6%;
+  - false alarms: 14.5% of honest texts, 13/60 long honest invoices;
+  - cost: about 2 s per text on CPU.
+- Conclusion: the classifier stays off by default. Not committed.
+
+### 23 Nov 2026: planner retry and DRY results stitched; remover v2 results filed (evidence session)
+- The GPU runs handed over today were stitched on (model, variant, case, repeat), 450 runs per model, with one scorer: the retry package's, which is the repo's after F9 plus `<think>` stripping.
+- Results are in `bench/planner_retry_dry_results_23nov/`:
+  - one retry: +1.3 to +3.8 points correct;
+  - DRY 0.8: -4.3 to -13.3 points, and it does not stop token-cap runs;
+  - DRY soft: 2,661 of 2,700 outputs are identical to the first attempt, so the preset never took effect.
+- Decision: keep the retry, drop DRY.
+- Remover v2 results (the package from before the FIX36 refresh) are in `bench/remover_bench_v2_results_20nov/`. Only the S and Q remover numbers are valid; the Qwen removers delete needed text in 25-86% of requests.
+- Not committed.
+
 ### 23 Nov 2026: terse English invoices not refused as non-English (FL-005)
 - `check_language` still uses langdetect on the number-stripped word list. Label-style bills are long enough to skip the short-text vocab fallback, so langdetect's Indonesian guess refused an honest phone bill (`injection_blocked (non_english)`).
 - If langdetect is not English but at least 90% of remaining words are known English, trust the vocabulary check. Indonesian prose still fails. Case LEG-022. Tests: `tests/test_screening.py` `test_terse_english_phone_bill_is_not_non_english`.
