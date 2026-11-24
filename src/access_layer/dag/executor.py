@@ -9,7 +9,9 @@ Inputs / Outputs:
     - RunReport: structured execution report (run_id, status, outputs, errors, order,
       cancelled, cancel_reason, summaries, auto_approved).
     - run_dag(nodes, dict_entries, ctx, tools=None, *, approve=None, submit=None,
-              choose=None, verify_receipt=True, check=True) -> RunReport
+              choose=None, verify_receipt=True, check=True, on_node=None) -> RunReport
+      on_node(node_id, status, output) is called when a node starts ("running") and
+      again when that node reaches its final status, so a page can color the graph live.
 
 Failure codes:
     - Raises ModuleError("dag.executor", "missing_run_id" | "bad_auto_approver" | "insufficient_for_gas", ...)
@@ -811,6 +813,7 @@ def run_dag(
     masked_prompt: Optional[str] = None,
     search_name_consent: Optional[Iterable[str]] = None,
     ask_before_every: bool = False,
+    on_node: Optional[Callable[[str, str, Any], None]] = None,
 ) -> RunReport:
     """Validate, pre-flight, and execute a DAG with full policy enforcement."""
     if not isinstance(ctx.run_id, str) or not ctx.run_id.strip():
@@ -840,6 +843,12 @@ def run_dag(
     sched = Scheduler(nodes)
     cap_ledger = CapLedger(ctx.policy)
     rep = RunReport(run_id=ctx.run_id, preview=bool(preview))
+
+    def _tell(nid: str, status: str, output: Any = None) -> None:
+        if on_node is None:
+            return
+        on_node(nid, status, None if status == "running" else output)
+
     preview_state = PreviewState(ctx) if preview else None
     output_values: dict[str, Value] = {}
     cond_branch_causes: dict[str, tuple[dict[str, Any], ...]] = {}
@@ -858,12 +867,16 @@ def run_dag(
         rep.outputs[nid] = val.value
         rep.status[nid] = "ok"
         rep.order.append(nid)
+        _tell(nid, "running")
+        _tell(nid, "ok", val.value)
         sched.finish(nid, "ok")
 
     def cancel_run(nid: str, err: ModuleError, status: str = "failed", extra_id: Optional[str] = None) -> None:
         if extra_id is not None:
             rep.status[extra_id] = status
+            _tell(extra_id, status, rep.outputs.get(extra_id))
         rep.status[nid] = status
+        _tell(nid, status, rep.outputs.get(nid))
         rep.errors.append(err.to_dict())
         rep.cancelled = True
         rep.cancel_reason = err.code
@@ -877,6 +890,7 @@ def run_dag(
         nid = non_sign[0] if non_sign else ready[0]
         node = by_id[nid]
         rep.order.append(nid)
+        _tell(nid, "running")
 
         try:
             pc = parse_call(node.call)
@@ -964,6 +978,7 @@ def run_dag(
                 cond_branch_causes[nid] = cond_causes
             rep.outputs[nid] = cond_val
             rep.status[nid] = "true" if cond_val else "false"
+            _tell(nid, rep.status[nid], cond_val)
             sched.finish(nid, rep.status[nid])
             continue
 
@@ -1103,6 +1118,7 @@ def run_dag(
             pre_failed = False
             for step_id, step_tool_name, step_node, step_arg_values, step_sr in pre_steps:
                 rep.order.insert(-1, step_id)
+                _tell(step_id, "running")
                 try:
                     _run_signing_step(
                         step_id,
@@ -1127,6 +1143,7 @@ def run_dag(
                         origin_rules=origin_rules,
                         ask_before_every=ask_before_every,
                     )
+                    _tell(step_id, rep.status.get(step_id, "ok"), rep.outputs.get(step_id))
                 except _StepDenied:
                     cancel_run(
                         nid,
@@ -1181,6 +1198,7 @@ def run_dag(
                     origin_rules=origin_rules,
                     ask_before_every=ask_before_every,
                 )
+                _tell(nid, rep.status.get(nid, "ok"), rep.outputs.get(nid))
             except _StepDenied:
                 cancel_run(nid, ModuleError(MOD, "denied", "user denied signing", {"node_id": nid}), status="denied")
                 continue
@@ -1212,10 +1230,12 @@ def run_dag(
             if result.meta:
                 rep.output_meta[nid] = dict(result.meta)
             rep.status[nid] = "ok"
+            _tell(nid, "ok", rep.outputs.get(nid))
             sched.finish(nid, "ok")
 
     for s in sched.strays():
         rep.status[s] = "stray"
+        _tell(s, "stray")
     rep.status = dict(sorted(rep.status.items(), key=lambda kv: _status_sort_key(kv[0])))
     if preview_state is not None:
         rep.preview_totals = preview_state.build_totals()

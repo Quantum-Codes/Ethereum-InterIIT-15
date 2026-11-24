@@ -131,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             exchange_default=settings.exchange_default,
             helios=settings.helios,
             ask_before_every_signing=settings.ask_before_every_signing,
+            graph_pace=0.35,
             run_record_dir=settings.run_record_dir,
             settings_path=str(settings_path),
             env_path=str(env_path),

@@ -72,11 +72,27 @@ type NodeBox = { x: number; y: number; w: number; h: number };
 type EdgeEnds = {
   key: string;
   parentId: string;
+  childId: string;
   x1: number;
   y1: number;
   x2: number;
   y2: number;
 };
+
+const EDGE_IDLE = "#6b7280";
+const EDGE_LIVE = "#4ade80";
+const EDGE_DONE = "#047857";
+const EDGE_FAIL = "#ef4444";
+const EDGE_SKIP = "#4b5563";
+
+function edgeStroke(parentCategory: string, childCategory: string): string {
+  if (childCategory === "skipped") return EDGE_SKIP;
+  if (parentCategory === "failed" || childCategory === "failed") return EDGE_FAIL;
+  if (parentCategory === "running" || childCategory === "running") return EDGE_LIVE;
+  if (parentCategory === "done" && childCategory === "waiting") return EDGE_LIVE;
+  if (parentCategory === "done") return EDGE_DONE;
+  return EDGE_IDLE;
+}
 
 function rimPoint(box: NodeBox, side: "left" | "right", index: number, count: number): { x: number; y: number } {
   const cx = box.x + box.w / 2;
@@ -141,7 +157,7 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
   const [zoomPct, setZoomPct] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
-  const [graphHeight, setGraphHeight] = useState(160);
+  const [graphHeight, setGraphHeight] = useState(240);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoverBox, setHoverBox] = useState<{ top: number; left: number } | null>(null);
@@ -161,10 +177,12 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
   const steps = mergePlanSteps(plannedNodes, nodeStatuses);
   const planSignature = steps.map((s) => `${s.id}:${s.call}`).join("|");
   const prevPlanSignatureRef = useRef("");
+  const sectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (planSignature && planSignature !== prevPlanSignatureRef.current) {
       setMinimized(false);
+      sectionRef.current?.scrollIntoView({ block: "nearest" });
     }
     prevPlanSignatureRef.current = planSignature;
   }, [planSignature]);
@@ -209,7 +227,15 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
           const siblings = outgoing.get(parentId) ?? [childId];
           const start = rimPoint(parent, "right", Math.max(0, siblings.indexOf(childId)), siblings.length);
           const end = rimPoint(child, "left", index, parents.length);
-          next.push({ key: `${parentId}->${childId}`, parentId, x1: start.x, y1: start.y, x2: end.x, y2: end.y });
+          next.push({
+            key: `${parentId}->${childId}`,
+            parentId,
+            childId,
+            x1: start.x,
+            y1: start.y,
+            x2: end.x,
+            y2: end.y,
+          });
         });
       }
       const signature = next
@@ -298,7 +324,7 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
 
   if (steps.length === 0) {
     return (
-      <section className="sayit-graph-card sayit-graph-card-empty" aria-labelledby="plan-heading">
+      <section ref={sectionRef} className="sayit-graph-card sayit-graph-card-empty" aria-labelledby="plan-heading">
         <div className="sayit-graph-header">
           <div className="title-with-id">
             <h2 id="plan-heading" className="sayit-graph-title">
@@ -320,6 +346,7 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
 
   return (
     <section
+      ref={sectionRef}
       className={minimized ? "sayit-graph-card sayit-graph-card-empty" : "sayit-graph-card"}
       aria-labelledby="plan-heading"
     >
@@ -422,9 +449,12 @@ export function PlanView({ plannedNodes, nodeStatuses }: PlanViewProps) {
             >
               {edgeEnds.map((edge) => {
                 const parent = steps.find((step) => step.id === edge.parentId);
-                const done = normalizeNodeStatus(parent?.progress?.status).category === "done";
+                const child = steps.find((step) => step.id === edge.childId);
                 const path = edgePath(edge.x1, edge.y1, edge.x2, edge.y2);
-                const color = done ? "#00bf63" : "#6b7280";
+                const color = edgeStroke(
+                  normalizeNodeStatus(parent?.progress?.status).category,
+                  normalizeNodeStatus(child?.progress?.status).category,
+                );
                 return (
                   <g key={edge.key} stroke={color} fill={color}>
                     <path d={path.d} fill="none" strokeWidth="2" />

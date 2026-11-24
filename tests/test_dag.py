@@ -843,6 +843,25 @@ def test_executor_high_balance():
     assert rep.status["n7"] == "stray" and rep.outputs["n2"] == ALICE
 
 
+def test_executor_on_node_reports_start_then_finish_in_order():
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: [n1]}',
+        )
+    )
+    seen: list[tuple[str, str]] = []
+    rep = run_dag(
+        nodes,
+        D,
+        ToolContext(run_id="live-graph", policy=_caps_policy()),
+        make_tools(Decimal(7)),
+        on_node=lambda nid, status, _output: seen.append((nid, status)),
+    )
+    assert rep.cancelled is False
+    assert seen == [("n1", "running"), ("n1", "ok"), ("n2", "running"), ("n2", "ok")]
+
+
 def test_executor_low_balance():
     rep, sent = _run(Decimal(3))
     assert sent == ["n7"] and rep.status["n6"] == "stray"

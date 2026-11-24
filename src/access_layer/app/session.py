@@ -26,6 +26,7 @@ Failure codes (ModuleError with module="app"):
     - rpc_unreachable: selected RPC did not answer eth_chainId.
     - bad_prompt: prompt failed validation (e.g. invalid reader, rpc, model, or cloud_model field).
     - cloud_reader_unavailable: prompt requested cloud reader without cloud_llm configured.
+    - cloud_unconfigured: complexity is at least cloud_threshold, but no cloud model is configured.
     - clarification_timeout: user did not answer a clarification question in time.
     - bad_clarification: clarification answer was empty, over 500 characters, or contained paste marks/wrapper tags.
     - still_unclear: request remained ambiguous after two clarification questions.
@@ -59,7 +60,9 @@ from ..core.tokens import chain_name, format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
 from ..front import (
     Attachment,
+    TaggedRequest,
     build_clarification_question,
+    complexity as compute_complexity,
     make_extractor,
     make_llm,
     observe_llm_calls,
@@ -151,6 +154,8 @@ _FORBIDDEN_KEY_NAMES = frozenset(
     }
 )
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_MODEL_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+_DEFAULT_CLOUD_ENV = "ACCESS_LAYER_LLM_API_KEY"
 _SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
 ALLOWED_PROTECTIONS_OFF = frozenset(
     {
@@ -1563,6 +1568,7 @@ class AppSession:
         helios_manager: Optional[HeliosManager] = None,
         helios_rpc_client: Optional[RpcClient] = None,
         ask_before_every_signing: bool = False,
+        graph_pace: float = 0.0,
         run_record_dir: Optional[str] = None,
         settings_path: Optional[str] = None,
         env_path: Optional[str] = None,
@@ -1594,6 +1600,9 @@ class AppSession:
         self.cloud_planner_ask = bool(cloud_planner_ask)
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self.ask_before_every_signing = bool(ask_before_every_signing)
+        if isinstance(graph_pace, bool) or not isinstance(graph_pace, (int, float)) or graph_pace < 0:
+            raise _err("bad_settings", "graph_pace must be a non-negative number of seconds")
+        self._graph_pace = float(graph_pace)
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
         self._settings_path = str(settings_path) if settings_path else None
         self._env_path = str(env_path) if env_path else None
@@ -1702,22 +1711,7 @@ class AppSession:
             self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
         if hasattr(self.bridge, "set_ask_before_every_signing"):
             self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
-        if hasattr(self.bridge, "set_provider_options"):
-            self.bridge.set_provider_options(
-                rpc_options=[
-                    {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id}
-                    for o in self._rpc_options
-                ],
-                rpc_default=self._rpc_default,
-                model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in self._model_options],
-                model_default=self._model_default,
-                cloud_model_default=self._cloud_model_default,
-                exchange_options=[
-                    {"id": o.id, "label": o.label, "chain_id": o.chain_id}
-                    for o in self._exchange_options
-                ],
-                exchange_default=self._exchange_default,
-            )
+        self._publish_provider_options()
 
     def _get_rpc_client(self, opt: RpcOption) -> RpcClient:
         client = self._rpc_clients.get(opt.id)
@@ -1738,6 +1732,25 @@ class AppSession:
     def _register_secret(self, secret: str) -> None:
         if secret and secret not in self._secret_values:
             self._secret_values = tuple(dict.fromkeys(self._secret_values + (secret,)))
+
+    def _publish_provider_options(self) -> None:
+        if not hasattr(self.bridge, "set_provider_options"):
+            return
+        self.bridge.set_provider_options(
+            rpc_options=[
+                {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id}
+                for o in self._rpc_options
+            ],
+            rpc_default=self._rpc_default,
+            model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in self._model_options],
+            model_default=self._model_default,
+            cloud_model_default=self._cloud_model_default,
+            exchange_options=[
+                {"id": o.id, "label": o.label, "chain_id": o.chain_id}
+                for o in self._exchange_options
+            ],
+            exchange_default=self._exchange_default,
+        )
 
     def _get_llm_client(self, opt: ModelOption) -> Any:
         client = self._llm_clients.get(opt.id)
@@ -1786,12 +1799,24 @@ class AppSession:
     def _publish_page_setup(self) -> None:
         if not hasattr(self.bridge, "set_runtime_setup"):
             return
+        policy_caps = {
+            sym: {
+                "per_request": str(cap.per_request),
+                "per_recipient": str(cap.per_recipient),
+            }
+            for sym, cap in self.policy.caps.items()
+        }
+        auto_approve_limit = {
+            sym: str(lim) for sym, lim in self.policy.auto_approve_limit.items()
+        }
         self.bridge.set_runtime_setup(
             cloud_threshold=self.cloud_threshold,
             cloud_planner_ask=self.cloud_planner_ask,
             allow_remote_extractor=self.allow_remote_extractor,
             ask_before_every_signing=self.ask_before_every_signing,
             models=self._cloud_setup_models(),
+            policy_caps=policy_caps,
+            auto_approve_limit=auto_approve_limit,
         )
 
     def apply_page_setup(self, msg: dict[str, Any]) -> str:
@@ -1812,13 +1837,19 @@ class AppSession:
                 raise _err("bad_setup", f"{flag} must be true or false")
 
         target: Optional[ModelOption] = None
+        create_id: Optional[str] = None
         raw_cloud = msg.get("cloud_model")
         if raw_cloud is not None:
             if not isinstance(raw_cloud, str) or not raw_cloud.strip():
                 raise _err("bad_setup", "cloud_model must be a non-empty string")
-            target = self._model_by_id.get(raw_cloud.strip())
-            if target is None or target.kind not in ("cloud", "zkapi"):
+            cloud_id_raw = raw_cloud.strip()
+            target = self._model_by_id.get(cloud_id_raw)
+            if target is not None and target.kind not in ("cloud", "zkapi"):
                 raise _err("bad_setup", "cloud_model must be a configured cloud model")
+            if target is None:
+                if _MODEL_ID_RE.fullmatch(cloud_id_raw) is None:
+                    raise _err("bad_setup", "cloud_model id is not valid")
+                create_id = cloud_id_raw
         elif self._cloud_model_default is not None:
             target = self._model_by_id.get(self._cloud_model_default)
 
@@ -1836,7 +1867,43 @@ class AppSession:
 
         new_opt: Optional[ModelOption] = None
         new_client: Any = None
-        if target is not None and any(k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key")):
+        if create_id is not None:
+            raw_model = msg.get("model")
+            raw_url = msg.get("base_url")
+            if not isinstance(raw_model, str) or not raw_model.strip():
+                raise _err("bad_setup", "model is required to add a cloud model")
+            if not isinstance(raw_url, str) or not raw_url.strip():
+                raise _err("bad_setup", "base_url is required to add a cloud model")
+            if new_secret is None:
+                raise _err("bad_setup", "api_key is required to add a cloud model")
+            timeout = 120.0
+            if "timeout_seconds" in msg:
+                raw_timeout = msg.get("timeout_seconds")
+                if (
+                    isinstance(raw_timeout, bool)
+                    or not isinstance(raw_timeout, (int, float))
+                    or isinstance(raw_timeout, float) and not math.isfinite(raw_timeout)
+                    or raw_timeout < 5
+                    or raw_timeout > 900
+                ):
+                    raise _err("bad_setup", "timeout_seconds must be a number from 5 to 900")
+                timeout = float(raw_timeout)
+            model_name = raw_model.strip()
+            base_url = raw_url.strip()
+            label = "Gemini Flash (cloud)" if create_id == "gemini-flash" else model_name
+            new_client = make_llm(base_url, model_name, new_secret, timeout=timeout)
+            new_opt = ModelOption(
+                id=create_id,
+                label=label,
+                kind="cloud",
+                base_url=base_url,
+                model=model_name,
+                api_key_env=_DEFAULT_CLOUD_ENV,
+                timeout_seconds=timeout,
+                api_key=new_secret,
+            )
+            target = new_opt
+        elif target is not None and any(k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key")):
             if target.kind == "zkapi" and (new_secret is not None or clear_secret):
                 raise _err("bad_setup", "zk-API models use a tickets file, not an API key")
             model_name = target.model
@@ -1876,6 +1943,26 @@ class AppSession:
                 api_key=api_key,
             )
 
+        policy_updated = False
+        new_policy: Optional[PolicyConfig] = None
+        if "policy_caps" in msg or "auto_approve_limit" in msg:
+            raw_caps = msg.get("policy_caps", self.policy.caps)
+            raw_auto = msg.get("auto_approve_limit", self.policy.auto_approve_limit)
+            try:
+                new_policy = PolicyConfig.model_validate(
+                    {
+                        "caps": raw_caps,
+                        "auto_approve_limit": raw_auto,
+                        "slippage_default_bps": self.policy.slippage_default_bps,
+                        "slippage_max_bps": self.policy.slippage_max_bps,
+                        "enabled_tools": self.policy.enabled_tools,
+                        "max_permit_deadline_seconds": self.policy.max_permit_deadline_seconds,
+                    }
+                )
+            except ModuleError as exc:
+                raise _err("bad_setup", exc.message) from exc
+            policy_updated = True
+
         self.cloud_threshold = threshold
         if "cloud_planner_ask" in msg:
             self.cloud_planner_ask = bool(msg["cloud_planner_ask"])
@@ -1885,9 +1972,15 @@ class AppSession:
             self.ask_before_every_signing = bool(msg["ask_before_every_signing"])
             if hasattr(self.bridge, "set_ask_before_every_signing"):
                 self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
+        if new_policy is not None:
+            self.policy = new_policy
 
         if new_opt is not None and target is not None:
-            self._model_options = tuple(new_opt if opt.id == target.id else opt for opt in self._model_options)
+            if create_id is not None:
+                self._model_options = tuple(list(self._model_options) + [new_opt])
+                self._cloud_model_default = new_opt.id
+            else:
+                self._model_options = tuple(new_opt if opt.id == target.id else opt for opt in self._model_options)
             self._model_by_id[target.id] = new_opt
             if new_client is not None:
                 self._llm_clients[target.id] = new_client
@@ -1895,7 +1988,7 @@ class AppSession:
                 self._llm_clients.pop(target.id, None)
             if new_secret:
                 self._register_secret(new_secret)
-            if self._cloud_model_default == target.id and new_client is not None:
+            if new_client is not None and (create_id is not None or self._cloud_model_default == target.id):
                 self.cloud_llm = new_client
                 self._cloud_llm_url = new_opt.base_url
             env_name = new_opt.api_key_env
@@ -1909,8 +2002,12 @@ class AppSession:
                 except OSError:
                     log.warning("page setup could not update the env file")
 
-        note = self._persist_public_setup(new_opt)
+        note = self._persist_public_setup(new_opt, policy_updated=policy_updated)
         self._publish_page_setup()
+        if create_id is not None:
+            self._publish_provider_options()
+            if hasattr(self.bridge, "set_cloud_reader_available"):
+                self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
         key_note = ""
         if new_secret is not None:
             key_note = " The API key is saved for this running app and in .env, not in the settings file."
@@ -1959,7 +2056,7 @@ class AppSession:
         except OSError:
             pass
 
-    def _persist_public_setup(self, updated: Optional[ModelOption]) -> str:
+    def _persist_public_setup(self, updated: Optional[ModelOption], *, policy_updated: bool = False) -> str:
         if not self._settings_path:
             return ""
         path = Path(self._settings_path)
@@ -1976,17 +2073,72 @@ class AppSession:
         if updated is not None:
             timeout: int | float = int(updated.timeout_seconds) if updated.timeout_seconds == int(updated.timeout_seconds) else updated.timeout_seconds
             if isinstance(data.get("model_options"), list):
+                found = False
                 for item in data["model_options"]:
                     if isinstance(item, dict) and item.get("id") == updated.id:
                         item["base_url"] = updated.base_url
                         item["model"] = updated.model
                         item["timeout_seconds"] = timeout
+                        item["label"] = updated.label
+                        item["kind"] = updated.kind
+                        if updated.api_key_env:
+                            item["api_key_env"] = updated.api_key_env
                         item.pop("api_key", None)
+                        found = True
+                        break
+                if not found:
+                    entry: dict[str, Any] = {
+                        "id": updated.id,
+                        "label": updated.label,
+                        "kind": updated.kind,
+                        "base_url": updated.base_url,
+                        "model": updated.model,
+                        "timeout_seconds": timeout,
+                    }
+                    if updated.api_key_env:
+                        entry["api_key_env"] = updated.api_key_env
+                    data["model_options"].append(entry)
             elif updated.id == "cloud" and isinstance(data.get("cloud_llm"), dict):
                 data["cloud_llm"]["base_url"] = updated.base_url
                 data["cloud_llm"]["model"] = updated.model
                 data["cloud_llm"]["timeout_seconds"] = timeout
                 data["cloud_llm"].pop("api_key", None)
+
+        policy_note = ""
+        if policy_updated:
+            caps_json = {
+                sym: {
+                    "per_request": str(cap.per_request),
+                    "per_recipient": str(cap.per_recipient),
+                }
+                for sym, cap in self.policy.caps.items()
+            }
+            auto_json = {sym: str(lim) for sym, lim in self.policy.auto_approve_limit.items()}
+            raw_policy = data.get("policy")
+            if isinstance(raw_policy, str) and raw_policy.strip():
+                pol_path = Path(raw_policy.strip())
+                if not pol_path.is_absolute():
+                    pol_path = (path.parent / pol_path).resolve()
+                try:
+                    pol_data = json.loads(pol_path.read_text(encoding="utf-8"))
+                    if isinstance(pol_data, dict):
+                        pol_data["caps"] = caps_json
+                        pol_data["auto_approve_limit"] = auto_json
+                        pol_path.write_text(json.dumps(pol_data, indent=2) + "\n", encoding="utf-8")
+                        policy_note = f" Token caps written to {pol_path.name}."
+                except (OSError, json.JSONDecodeError):
+                    policy_note = " The policy file could not be updated."
+            elif isinstance(raw_policy, dict):
+                raw_policy["caps"] = caps_json
+                raw_policy["auto_approve_limit"] = auto_json
+                policy_note = " Token caps written to the settings file."
+            else:
+                data["policy"] = {
+                    "caps": caps_json,
+                    "auto_approve_limit": auto_json,
+                }
+                policy_note = " Token caps written to the settings file."
+
         text = json.dumps(data, indent=2) + "\n"
         secret = updated.api_key if updated is not None else None
         if secret and secret in text:
@@ -1995,7 +2147,7 @@ class AppSession:
             path.write_text(text, encoding="utf-8")
         except OSError:
             return " The settings file could not be updated."
-        return " The complexity score and switches were written to the settings file."
+        return f" The complexity score and switches were written to the settings file.{policy_note}"
 
     def start(self) -> str:
         """Verify local RPC, start the bridge, print the page URL, and wait for hello."""
@@ -2624,6 +2776,19 @@ class AppSession:
                 {"clarification_round": round_num} if round_num in (1, 2) else {}
             )
             self.bridge.send_status(run_id, "planning", planning_start_detail)
+            if isinstance(tagged, TaggedRequest):
+                score = compute_complexity(tagged)
+                if score >= self.cloud_threshold and selected_cloud_llm is None:
+                    raise _err(
+                        "cloud_unconfigured",
+                        (
+                            f"This request scores {score}, which is at least the cloud threshold "
+                            f"of {self.cloud_threshold}, but no cloud model is configured. "
+                            "Open setup, add the cloud model and its API key, save, and try again."
+                        ),
+                        complexity=score,
+                        threshold=self.cloud_threshold,
+                    )
             try:
                 with observe_llm_calls(_on_planner_llm_call):
                     plan_res = _call_planner(
@@ -2768,6 +2933,10 @@ class AppSession:
             "planning",
             planning_done_detail,
         )
+        # Let the page paint the uncolored graph before checking or execution
+        # starts sending later statuses in the same burst.
+        if self._graph_pace > 0 and dag_nodes:
+            time.sleep(self._graph_pace)
 
         tagged_attachments = dict(getattr(tagged, "attachments", None) or {})
         tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
@@ -3063,6 +3232,22 @@ class AppSession:
                 send_card(run_id, step_id, with_rpc, step_num)
             self._check_cancelled(run_id)
 
+        node_sources = _node_output_sources(plan_res.nodes, plan_res.entries)
+
+        def _on_node_live(nid: str, status: str, output: Any = None) -> None:
+            detail: dict[str, Any] = {"id": nid, "status": status}
+            if status != "running" and output is not None:
+                detail["output"] = _json_safe(output)
+                if nid in node_sources:
+                    detail["source"] = node_sources[nid]
+            try:
+                self.bridge.send_status(run_id, "running", detail)
+            except Exception:
+                log.warning("Run %s live graph update failed for %s", run_id, nid)
+                return
+            if status == "running" and self._graph_pace > 0:
+                time.sleep(self._graph_pace)
+
         report = run_dag(
             plan_res.nodes,
             plan_res.entries,
@@ -3079,6 +3264,7 @@ class AppSession:
             masked_prompt=str(getattr(tagged, "text", "") or ""),
             search_name_consent=search_name_nodes,
             ask_before_every=ask_before_every_run,
+            on_node=_on_node_live,
         )
         self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:
@@ -3090,7 +3276,6 @@ class AppSession:
             send_totals = getattr(self.bridge, "send_preview_totals", None)
             if callable(send_totals):
                 send_totals(run_id, report.preview_totals)
-        node_sources = _node_output_sources(plan_res.nodes, plan_res.entries)
         self._emit_report_nodes(run_id, report, node_sources=node_sources, tool_by_id=tool_by_id)
 
         if report.cancelled or report.errors:

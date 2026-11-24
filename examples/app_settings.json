@@ -58,6 +58,15 @@
       "base_url": "http://127.0.0.1:8080/v1",
       "model": "local-model",
       "timeout_seconds": 180
+    },
+    {
+      "id": "gemini-flash",
+      "label": "Gemini Flash (cloud)",
+      "kind": "cloud",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-flash-latest",
+      "timeout_seconds": 120,
+      "api_key_env": "ACCESS_LAYER_LLM_API_KEY"
     }
   ],
   "model_default": "gemma-e4b",
@@ -86,5 +95,7 @@
   ],
   "exchange_default": "uniswap-v2",
   "allow_remote_extractor": false,
-  "ask_before_every_signing": false
+  "ask_before_every_signing": false,
+  "cloud_threshold": 1,
+  "cloud_planner_ask": true
 }

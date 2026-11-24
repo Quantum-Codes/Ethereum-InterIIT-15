@@ -90,6 +90,8 @@ _SETUP_KEYS = frozenset({
     "timeout_seconds",
     "api_key",
     "clear_api_key",
+    "policy_caps",
+    "auto_approve_limit",
 })
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 
@@ -446,6 +448,8 @@ class BridgeServer:
         allow_remote_extractor: bool,
         ask_before_every_signing: bool,
         models: Sequence[dict[str, Any]],
+        policy_caps: Optional[dict[str, dict[str, str]]] = None,
+        auto_approve_limit: Optional[dict[str, str]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -461,13 +465,26 @@ class BridgeServer:
                     "key_set": bool(item.get("key_set")),
                 }
             )
-        self._runtime_setup = {
+        runtime_setup: dict[str, Any] = {
             "cloud_threshold": int(cloud_threshold),
             "cloud_planner_ask": bool(cloud_planner_ask),
             "allow_remote_extractor": bool(allow_remote_extractor),
             "ask_before_every_signing": bool(ask_before_every_signing),
             "models": safe_models,
         }
+        if policy_caps is not None:
+            runtime_setup["policy_caps"] = {
+                str(sym): {
+                    "per_request": str(vals["per_request"]),
+                    "per_recipient": str(vals["per_recipient"]),
+                }
+                for sym, vals in policy_caps.items()
+            }
+        if auto_approve_limit is not None:
+            runtime_setup["auto_approve_limit"] = {
+                str(sym): str(val) for sym, val in auto_approve_limit.items()
+            }
+        self._runtime_setup = runtime_setup
         self._push_hello_reply()
 
     def _send_setup_result(self, ok: bool, message: str) -> None:

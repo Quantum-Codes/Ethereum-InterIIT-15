@@ -1342,8 +1342,11 @@ export function normalizeNodeStatus(rawStatus: string | undefined): {
   if (rawStatus === "submitted") {
     return { category: "running", label: "running (submitted)" };
   }
-  if (rawStatus === "ok" || rawStatus === "done") {
-    return { category: "done", label: "done" };
+  if (rawStatus === "ok" || rawStatus === "done" || rawStatus === "preview") {
+    return {
+      category: "done",
+      label: rawStatus === "preview" ? "done (preview)" : "done",
+    };
   }
   if (rawStatus === "true" || rawStatus === "false") {
     return { category: "done", label: `done (${rawStatus})` };

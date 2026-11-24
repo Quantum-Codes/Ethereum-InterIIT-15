@@ -686,7 +686,7 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
 
     ex_cloud_unset = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
     assert ex_cloud_unset.cloud_api_key is None
-    assert ex_cloud_unset.cloud_threshold == 10
+    assert ex_cloud_unset.cloud_threshold == 1
     gemini = next(opt for opt in ex_cloud_unset.model_options if opt.id == "gemini-flash")
     assert gemini.api_key is None
 
@@ -694,7 +694,7 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     ex_cloud = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
     assert ex_cloud.llm.base_url == "http://127.0.0.1:8080/v1"
     assert ex_cloud.cloud_llm is not None and ex_cloud.cloud_llm.model == "gemini-flash-latest"
-    assert ex_cloud.cloud_threshold == 10
+    assert ex_cloud.cloud_threshold == 1
     assert ex_cloud.allow_remote_extractor is False
     assert "sk-example-secret" not in repr(ex_cloud)
 
@@ -782,6 +782,124 @@ def test_page_setup_keeps_cloud_key_out_of_settings(tmp_path: Path, monkeypatch:
     assert secret not in repr(session)
     assert secret in env_file.read_text(encoding="utf-8")
     assert os.environ["ACCESS_LAYER_LLM_API_KEY"] == secret
+
+
+def test_page_setup_adds_cloud_model_when_settings_have_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import os
+
+    from access_layer.app.session import ModelOption
+
+    secret = "sk-added-from-page"
+    monkeypatch.delenv("ACCESS_LAYER_LLM_API_KEY", raising=False)
+    settings = tmp_path / "settings.json"
+    env_file = tmp_path / ".env"
+    settings.write_text(
+        json.dumps(
+            {
+                "cloud_threshold": 10,
+                "model_options": [
+                    {
+                        "id": "local",
+                        "label": "Local",
+                        "kind": "local",
+                        "base_url": "http://127.0.0.1:8080/v1",
+                        "model": "local-model",
+                        "timeout_seconds": 60,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    session = AppSession(
+        bridge=_FakeAppBridge([]),
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        model_options=(
+            ModelOption(
+                id="local",
+                label="Local",
+                kind="local",
+                base_url="http://127.0.0.1:8080/v1",
+                model="local-model",
+            ),
+        ),
+        model_default="local",
+        settings_path=str(settings),
+        env_path=str(env_file),
+    )
+    assert session.cloud_llm is None
+    note = session.apply_page_setup(
+        {
+            "cloud_threshold": 1,
+            "cloud_model": "gemini-flash",
+            "model": "gemini-flash-latest",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "timeout_seconds": 120,
+            "api_key": secret,
+        }
+    )
+    saved = json.loads(settings.read_text(encoding="utf-8"))
+    assert session.cloud_llm is not None
+    assert session.cloud_threshold == 1
+    assert session._cloud_model_default == "gemini-flash"
+    assert secret not in json.dumps(saved)
+    assert secret not in note
+    added = next(item for item in saved["model_options"] if item["id"] == "gemini-flash")
+    assert added["kind"] == "cloud"
+    assert added["model"] == "gemini-flash-latest"
+    assert "api_key" not in added
+    assert os.environ["ACCESS_LAYER_LLM_API_KEY"] == secret
+
+
+def test_threshold_without_cloud_model_does_not_call_local_planner():
+    rpc = _make_rpc({})
+    called: list[int] = []
+
+    def fake_planner(tagged, book, llm, choose, *, cloud_llm=None, threshold=10):
+        called.append(threshold)
+        return _send_plan(tagged.entries)
+
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-nocloud", text="send 0.5 ETH to Alice", account=ACCOUNT, chain_id=31337)]
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=fake_planner,
+        llm=lambda messages: "",
+        cloud_threshold=1,
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-nocloud",
+    )
+    session.run_forever()
+    assert called == []
+    errors = [detail for _, phase, detail in bridge.statuses if phase == "error"]
+    assert errors[-1]["code"] == "cloud_unconfigured"
+
+    called.clear()
+    bridge_hello = _FakeAppBridge(
+        [BridgePrompt(id="p-hello", text="hello", account=ACCOUNT, chain_id=31337)]
+    )
+    session_hello = AppSession(
+        bridge=bridge_hello,
+        tagger=tag_request,
+        planner=fake_planner,
+        llm=lambda messages: "",
+        cloud_threshold=1,
+        rpc=rpc,
+        address_book={},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-hello",
+    )
+    session_hello.run_forever()
+    assert called == [1]
 
 
 def test_api_key_and_dict_values_never_in_messages_or_logs(
@@ -1819,7 +1937,8 @@ def test_fix4a_permit2_allowance_expired_annotation_and_paste_rejection():
     assert len(done_exp) == 1
     assert done_exp[0]["rows"][0]["output"] == "5 (expired)"
     run_exp = [d for rid, p, d in bridge.statuses if rid == "run-exp" and p == "running" and d.get("id") == "n1"]
-    assert run_exp[0]["output"] == "5 (expired)"
+    assert run_exp[0]["status"] == "running"
+    assert run_exp[-1]["output"] == "5 (expired)"
 
 
 def test_fix3a_insufficient_balance_and_allowance_omit_details_on_wire(caplog: pytest.LogCaptureFixture):
@@ -3792,7 +3911,7 @@ def test_fix23_app_settings_examples_and_readme():
     # Verify examples/app_settings.cloud.json
     ex_cloud = json.loads((REPO_ROOT / "examples" / "app_settings.cloud.json").read_text(encoding="utf-8"))
     assert ex_cloud["model_options"][0]["timeout_seconds"] == 180
-    assert ex_cloud["model_options"][1]["timeout_seconds"] == 60
+    assert ex_cloud["model_options"][1]["timeout_seconds"] == 120
 
     # Verify README.md settings documentation
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
