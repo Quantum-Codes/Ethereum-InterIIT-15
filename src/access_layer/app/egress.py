@@ -54,7 +54,12 @@ class EgressRecorder:
         cloud_model_label: str | None = None,
         exchange_label: str | None = None,
     ) -> None:
-        self._secrets = tuple(s for s in secrets if s)
+        # A list argument is kept live so secrets registered after construction
+        # (the zk-API ephemeral key) are scrubbed from later records.
+        if isinstance(secrets, list):
+            self._secrets = secrets
+        else:
+            self._secrets = [s for s in secrets if s]
         self._max_records = max_records
         self._max_sent_chars = max_sent_chars
         self.rpc_label = rpc_label

@@ -677,11 +677,13 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     loaded_local = load_settings(local_settings)
     assert loaded_local.api_key is None
 
-    # 5. Default example settings are local-only; cloud example loads when env var is populated
+    # 5. Example settings keep the local model on loopback. The cloud option is listed
+    # but has no key until the env var is set. The cloud example loads that key.
     monkeypatch.delenv("ACCESS_LAYER_LLM_API_KEY", raising=False)
     ex_local = load_settings(REPO_ROOT / "examples" / "app_settings.json")
     assert ex_local.llm.base_url == "http://127.0.0.1:8080/v1"
-    assert ex_local.cloud_llm is None
+    assert ex_local.cloud_llm is not None and ex_local.cloud_llm.model == "gemini-flash-latest"
+    assert ex_local.cloud_api_key is None
     assert ex_local.allow_remote_extractor is False
 
     ex_cloud_unset = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")

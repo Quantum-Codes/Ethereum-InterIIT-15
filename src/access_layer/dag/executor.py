@@ -524,7 +524,25 @@ def _maybe_reserve_native_eth_gas(
     if not isinstance(bal, Decimal) or not bal.is_finite() or bal <= 0:
         return step_sr, spend_amt, extra_lines
     _gas_line, fee_eth = estimate_first_tx_gas(ctx.rpc, ctx.account, step_sr)
+    # A node often refuses eth_estimateGas when value equals the balance (the fee
+    # would not fit). Retry with a zero value so a whole-balance send still keeps
+    # a fee instead of going to the wallet unchanged.
+    if (fee_eth is None or fee_eth < 0) and spend_amt == bal and step_sr.tx is not None:
+        probe = step_sr.model_copy(deep=True)
+        if probe.tx is not None:
+            probe.tx["value"] = "0x0"
+            _gas_line, fee_eth = estimate_first_tx_gas(ctx.rpc, ctx.account, probe)
     if fee_eth is None or fee_eth < 0:
+        if spend_amt == bal:
+            raise ModuleError(
+                MOD,
+                "insufficient_for_gas",
+                (
+                    f"Could not estimate the network fee for a send of the whole "
+                    f"{format_amount(bal)} {sym} balance, so nothing was sent"
+                ),
+                {"node_id": step_id, "token": sym, "balance": str(bal)},
+            )
         return step_sr, spend_amt, extra_lines
     if spend_amt + fee_eth <= bal:
         return step_sr, spend_amt, extra_lines

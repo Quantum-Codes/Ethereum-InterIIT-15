@@ -214,7 +214,8 @@ def test_fix31_settings_legacy_and_lists(tmp_path: Path, monkeypatch: pytest.Mon
     ex_local = load_settings(REPO_ROOT / "examples" / "app_settings.json")
     assert len(ex_local.rpc_options) >= 1
     assert ex_local.rpc_default == "anvil"
-    assert len(ex_local.model_options) == 1
+    assert len(ex_local.model_options) == 2
+    assert {opt.id for opt in ex_local.model_options} == {"gemma-e4b", "gemini-flash"}
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "sk-test-123")
     ex_cloud = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
     assert len(ex_cloud.model_options) == 2

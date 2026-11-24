@@ -13,7 +13,7 @@
       "kind": "remote",
       "chain_id": 11155111,
       "url": "https://eth-sepolia-testnet.api.pocket.network",
-      "_note": "verify before use"
+      "_note": "checked 17 Nov 2026: answers chain 11155111"
     },
     {
       "id": "ankr-sepolia",

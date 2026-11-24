@@ -1624,7 +1624,9 @@ class AppSession:
         self.connect_timeout = connect_timeout
         self._run_id_factory = run_id_factory or (lambda: f"run-{uuid.uuid4().hex[:12]}")
         self._write = write_line or print
-        self._secret_values = tuple(s for s in secret_values if s)
+        # A list, not a copy, so a secret registered mid-run (the zk-API ephemeral
+        # key) is visible to the egress recorder and log capture created earlier.
+        self._secret_values: list[str] = [s for s in secret_values if s]
         self._auto_approver = AutoApprover(policy)
 
         # Provider option lists (RPC and models)
@@ -1731,7 +1733,7 @@ class AppSession:
 
     def _register_secret(self, secret: str) -> None:
         if secret and secret not in self._secret_values:
-            self._secret_values = tuple(dict.fromkeys(self._secret_values + (secret,)))
+            self._secret_values.append(secret)
 
     def _publish_provider_options(self) -> None:
         if not hasattr(self.bridge, "set_provider_options"):
@@ -3077,8 +3079,9 @@ class AppSession:
                         "wallet_result": receipt.get("status"),
                         "hash": receipt.get("hash"),
                     })
-                    recorder.record_wallet_broadcast(tx_hash=receipt.get("hash"))
-                    recorder.record_wallet_rpc()
+                    if with_rpc.kind == "transaction":
+                        recorder.record_wallet_broadcast(tx_hash=receipt.get("hash"))
+                        recorder.record_wallet_rpc()
             if st == "success":
                 if tracking is not None:
                     tracking.statuses.append("running")

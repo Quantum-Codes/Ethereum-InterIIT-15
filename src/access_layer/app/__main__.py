@@ -9,7 +9,7 @@ import sys
 from .. import screening
 from ..bridge import BridgeServer, BridgeSession, DEFAULT_REQUEST_TIMEOUT_SECONDS
 from ..core import HttpRpcClient, ModuleError
-from .session import AppSession, _is_loopback_url, _scrub, load_settings
+from .session import AppSession, AppSettings, _is_loopback_url, _scrub, load_settings
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -33,6 +33,28 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def build_llm_clients(settings: AppSettings) -> dict:
+    """One client per model option.
+
+    A ``kind: "zkapi"`` option is left out. ``AppSession`` builds ``ZkApiLlm`` for
+    it on first use, so the ephemeral key is registered with the run's scrubbers.
+    A plain ``make_llm`` client has no tickets and never redeems a key.
+    """
+    from ..front import make_llm
+
+    clients: dict = {}
+    for opt in settings.model_options:
+        if opt.kind == "zkapi":
+            continue
+        clients[opt.id] = make_llm(
+            opt.base_url,
+            opt.model,
+            opt.api_key,
+            timeout=opt.timeout_seconds,
+        )
+    return clients
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     screening.install_log_redaction_filter()
@@ -51,15 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         secrets = settings.all_secrets or tuple(s for s in (settings.api_key, settings.cloud_api_key) if s)
         from ..front import make_llm, plan, tag_request
 
-        llm_clients = {
-            opt.id: make_llm(
-                opt.base_url,
-                opt.model,
-                opt.api_key,
-                timeout=opt.timeout_seconds,
-            )
-            for opt in settings.model_options
-        }
+        llm_clients = build_llm_clients(settings)
         llm = llm_clients.get(settings.model_default) or make_llm(
             settings.llm.base_url,
             settings.llm.model,

@@ -94,6 +94,7 @@ _SETUP_KEYS = frozenset({
     "auto_approve_limit",
 })
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
+_DOC_OPTIONAL_KEYS = frozenset({"name"})
 
 
 class BridgeResult(BaseModel):
@@ -590,8 +591,13 @@ class BridgeServer:
                         "unsupported_attachment_type",
                         f"unsupported attachment type: {name}",
                     )
-                if set(item.keys()) != _DOC_KEYS:
+                keys = set(item.keys())
+                if not _DOC_KEYS <= keys or keys - _DOC_KEYS - _DOC_OPTIONAL_KEYS:
                     return [], ("bad_prompt", "doc attachment has invalid fields")
+                raw_name = item.get("name")
+                if raw_name is not None and not isinstance(raw_name, str):
+                    return [], ("bad_prompt", "doc attachment name must be a string")
+                stored_name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
                 mime = item.get("mime")
                 data_b64 = item.get("data_b64")
                 if not isinstance(mime, str) or not mime.strip() or not isinstance(data_b64, str):
@@ -610,7 +616,9 @@ class BridgeServer:
                     return [], ("bad_prompt", "doc attachment data must not be empty")
                 if len(raw_bytes) > MAX_DOC_BYTES:
                     return [], ("attachment_too_large", "doc attachment exceeds maximum decoded size")
-                parsed.append(BridgeAttachment(kind="doc", mime=mime.strip(), data=raw_bytes))
+                parsed.append(
+                    BridgeAttachment(kind="doc", mime=mime.strip(), data=raw_bytes, name=stored_name)
+                )
             else:
                 return [], ("bad_prompt", "unsupported attachment kind")
         return parsed, None

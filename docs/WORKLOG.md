@@ -955,3 +955,14 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 ### 23 Nov 2026: DeBERTa injection classifier removed
 - Removed the optional local DeBERTa loader (`InjectionClassifier`), the `injection_classifier` setting, the `injection_classifier_off` warning, and `requirements-classifier.txt`. Deterministic screening is unchanged.
 - Attack suite: dropped `--variant with_classifier`, `--injection-classifier`, and the ablation `classifier_on` row. MAL-008 stays a known failure of the deterministic checks.
+
+### 24 Nov 2026: review findings on zk-API, records, permits, gas, Pocket, oa-sdk
+- `__main__.py` no longer builds a plain client for `kind: "zkapi"`. The session builds `ZkApiLlm` and registers the ephemeral key on the same secret list the egress recorder and log capture already hold.
+- A doc attachment may include `name` (used to refuse `.md`). Other extra fields are still `bad_prompt`.
+- The per-run record does not globally replace pure integers or the tokens `max`, `ETH`, `WETH`, `USDC`, `USDT`, `DAI`. "Chain ID: 1" stays. Distinctive amounts, names and addresses are still replaced.
+- A successful off-chain permit is not recorded as a wallet broadcast or a wallet RPC call. A transaction still is.
+- A whole-ETH send whose `eth_estimateGas` fails at value == balance is estimated again with a zero value and the fee is kept. If the fee still cannot be estimated, the send is refused with `insufficient_for_gas` and nothing is submitted.
+- Pocket Sepolia's example note is the 17 Nov check (chain 11155111). Ankr, dRPC and Helios notes are unchanged.
+- `requirements-zkapi.txt` pins `oa-sdk` to commit `2529156e46137b716de05484ab0056aaa54a5294`. The zk-API tests install a stand-in when that library is absent.
+- Not built, written down: gas reserve does not cover a whole-ETH swap (FL-006, LEG-023); the zk-API station redemption is not in "What left this computer" (FL-007, EXT-012).
+- Contract addresses stay in the per-chain tables. That allowlist is the defence against a swapped router or token. Spending limits, thresholds, RPC endpoints and models stay in settings.

@@ -3999,6 +3999,110 @@ def test_f10_whole_eth_send_reserves_gas_so_amount_plus_fee_fits() -> None:
     assert "network fee" in lines.lower()
 
 
+def test_f10_whole_eth_send_reserves_gas_when_full_value_estimate_fails() -> None:
+    """A node that rejects eth_estimateGas at value == balance must still keep a fee."""
+    from access_layer.core.tokens import format_amount
+
+    bal_wei = 5 * 10**17  # 0.5 ETH
+    gas = 21000
+    gas_price = 10**9
+
+    def handler(method: str, params: list) -> str:
+        if method == "eth_chainId":
+            return hex(31337)
+        if method == "eth_getBalance":
+            return hex(bal_wei)
+        if method == "eth_estimateGas":
+            value = int(str(params[0].get("value") or "0x0"), 16)
+            if value >= bal_wei:
+                raise RuntimeError("insufficient funds for gas * price + value")
+            return hex(gas)
+        if method == "eth_gasPrice":
+            return hex(gas_price)
+        raise AssertionError(method)
+
+    entries = [
+        DictEntry(placeholder="<currency_1>", value="ETH"),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+    ]
+    dag = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    submitted: list[Any] = []
+    ctx = ToolContext(
+        run_id="f10-estimate-fail",
+        account=ACCOUNT,
+        rpc=FakeRpc(handler),
+        policy=_caps_policy(),
+    )
+    rep = run_dag(
+        dag,
+        entries,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda _n, _s, _r: True,
+        submit=lambda _i, req: submitted.append(req) or {"status": "success"},
+        verify_receipt=False,
+        check=True,
+    )
+    assert not rep.cancelled
+    assert len(submitted) == 1
+    fee = Decimal(gas * gas_price) / Decimal(10**18)
+    value = int(submitted[0].tx["value"], 16)
+    assert value + gas * gas_price <= bal_wei
+    assert submitted[0].display["amount"] == format_amount(Decimal("0.5") - fee)
+
+
+def test_f10_whole_eth_send_refuses_when_fee_cannot_be_estimated() -> None:
+    """If the fee still cannot be estimated, a whole-balance send is not submitted."""
+    bal_wei = 5 * 10**17
+
+    def handler(method: str, params: list) -> str:
+        if method == "eth_chainId":
+            return hex(31337)
+        if method == "eth_getBalance":
+            return hex(bal_wei)
+        if method == "eth_estimateGas":
+            raise RuntimeError("estimate failed")
+        if method == "eth_gasPrice":
+            return hex(10**9)
+        raise AssertionError(method)
+
+    entries = [
+        DictEntry(placeholder="<currency_1>", value="ETH"),
+        DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"user"}),
+    ]
+    dag = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+        )
+    )
+    submitted: list[Any] = []
+    ctx = ToolContext(
+        run_id="f10-estimate-none",
+        account=ACCOUNT,
+        rpc=FakeRpc(handler),
+        policy=_caps_policy(),
+    )
+    rep = run_dag(
+        dag,
+        entries,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda _n, _s, _r: True,
+        submit=lambda _i, req: submitted.append(req) or {"status": "success"},
+        verify_receipt=False,
+        check=True,
+    )
+    assert rep.cancelled
+    assert rep.cancel_reason == "insufficient_for_gas"
+    assert submitted == []
+
+
 def test_e14_non_signing_nodes_run_before_any_signing_on_both_numberings() -> None:
     """Two branches each read get_bal then send. Either numbering must execute both reads first."""
     tools = make_tools(Decimal("1.2"))

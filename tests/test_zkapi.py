@@ -122,6 +122,80 @@ def _base_settings_data() -> dict[str, Any]:
     }
 
 
+def _install_oa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Provide oa and oa_sdk.errors when the optional library is not installed.
+
+    The seven zk-API tests that redeem a ticket import those modules. A stand-in
+    keeps them green without oa-sdk; a real install is left untouched.
+    """
+    import sys
+    import types
+
+    need_oa = False
+    need_errors = False
+    try:
+        import oa  # noqa: F401
+    except ImportError:
+        need_oa = True
+    try:
+        import oa_sdk.errors  # noqa: F401
+    except ImportError:
+        need_errors = True
+    if not need_oa and not need_errors:
+        return
+
+    if need_errors:
+        errors = types.ModuleType("oa_sdk.errors")
+
+        class OAError(Exception):
+            pass
+
+        class OAHTTPError(OAError):
+            def __init__(self, status: int = 0, message: str = "") -> None:
+                super().__init__(message or str(status))
+                self.status = status
+
+        class InsufficientTicketsError(OAError):
+            pass
+
+        class TicketError(OAError):
+            pass
+
+        class TicketFormatError(OAError):
+            pass
+
+        class TicketUsedError(OAError):
+            pass
+
+        for cls in (
+            OAError,
+            OAHTTPError,
+            InsufficientTicketsError,
+            TicketError,
+            TicketFormatError,
+            TicketUsedError,
+        ):
+            setattr(errors, cls.__name__, cls)
+        oa_sdk_mod = types.ModuleType("oa_sdk")
+        oa_sdk_mod.errors = errors
+        monkeypatch.setitem(sys.modules, "oa_sdk", oa_sdk_mod)
+        monkeypatch.setitem(sys.modules, "oa_sdk.errors", errors)
+
+    if need_oa:
+        oa_mod = types.ModuleType("oa")
+
+        def request_unlinkable_key(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            path = kwargs.get("ticket_file")
+            if path is None and args:
+                path = args[0]
+            raw = Path(path).read_text(encoding="utf-8")
+            json.loads(raw)
+            return {"key": "oa-test-key", "expires_at_unix": 1795028400}
+
+        oa_mod.request_unlinkable_key = request_unlinkable_key
+        monkeypatch.setitem(sys.modules, "oa", oa_mod)
+
+
 def _sample_tickets_json() -> dict[str, Any]:
     return {
         "data": {
@@ -469,6 +543,7 @@ def test_zkapi_missing_library_refusal(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_zkapi_missing_tickets_file_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_oa(monkeypatch)
     # 1. Env var unset
     monkeypatch.delenv("ZKAPI_TICKETS_FILE", raising=False)
 
@@ -538,6 +613,7 @@ def test_zkapi_missing_tickets_file_refusal(tmp_path: Path, monkeypatch: pytest.
 
 
 def test_zkapi_tickets_file_unreadable_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_oa(monkeypatch)
     bad_file = tmp_path / "corrupt_tickets.json"
     bad_file.write_text("this is not json {{{", encoding="utf-8")
     monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(bad_file))
@@ -607,6 +683,7 @@ def test_zkapi_tickets_file_unreadable_refusal(tmp_path: Path, monkeypatch: pyte
 
 
 def test_zkapi_credits_exhausted_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
     monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
@@ -685,6 +762,7 @@ def test_zkapi_credits_exhausted_refusal(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_zkapi_server_unreachable_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
     monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
@@ -769,6 +847,7 @@ def test_zkapi_server_unreachable_refusal(tmp_path: Path, monkeypatch: pytest.Mo
 def test_zkapi_planning_success_and_egress_and_redaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
     monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
@@ -928,6 +1007,7 @@ def test_zkapi_planning_success_and_egress_and_redaction(
 def test_zkapi_consent_declined_aborts_without_network_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
     monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
@@ -1008,6 +1088,7 @@ def test_zkapi_consent_declined_aborts_without_network_call(
 
 
 def test_zkapi_cloud_reader_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
     monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
@@ -1116,4 +1197,57 @@ def test_zkapi_cloud_reader_success(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert "Open Anonymity" in cloud_rec.get("provider", "")
     assert cloud_rec["purpose"] == "reading a document"
     assert ephemeral_key not in cloud_rec["sent"]
+
+
+def test_app_main_leaves_zkapi_for_the_session(tmp_path: Path) -> None:
+    """python -m access_layer.app must not build a keyless client for kind zkapi."""
+    from access_layer.app.__main__ import build_llm_clients
+    from access_layer.app.session import ZkApiLlm
+
+    data = _base_settings_data()
+    data["model_options"] = [
+        {
+            "id": "local-gemma",
+            "label": "Gemma Local",
+            "kind": "local",
+            "base_url": "http://127.0.0.1:8080/v1",
+            "model": "local-model",
+        },
+        {
+            "id": "zkapi-gemini",
+            "label": "Gemini via zk-API",
+            "kind": "zkapi",
+            "base_url": "https://openrouter.ai/api/v1",
+            "model": "google/gemini-2.0-flash",
+        },
+    ]
+    settings = load_settings(_write_settings(tmp_path, data))
+    clients = build_llm_clients(settings)
+    assert "zkapi-gemini" not in clients
+    assert settings.model_default in clients
+    session = AppSession(
+        bridge=_FakeBridge([]),
+        tagger=tag_request,
+        planner=lambda *args, **kwargs: None,
+        llm=clients[settings.model_default],
+        rpc=_FakeRpc(),
+        address_book={"Alice": ALICE},
+        policy=PolicyConfig(auto_approve_limit={}),
+        model_options=settings.model_options,
+        model_default=settings.model_default,
+        cloud_model_default=settings.cloud_model_default,
+        llm_clients=clients,
+    )
+    opt = next(o for o in settings.model_options if o.kind == "zkapi")
+    client = session._get_llm_client(opt)
+    assert isinstance(client, ZkApiLlm)
+    assert client._register_secret == session._register_secret
+
+
+def test_oa_sdk_requirement_is_pinned_to_a_commit() -> None:
+    text = (REPO_ROOT / "requirements-zkapi.txt").read_text(encoding="utf-8")
+    assert "@" in text
+    assert "git+https://github.com/OpenAnonymity/oa-sdk.git@" in text
+    pin = text.strip().split("@")[-1].strip()
+    assert len(pin) == 40 and all(ch in "0123456789abcdef" for ch in pin)
 

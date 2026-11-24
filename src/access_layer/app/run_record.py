@@ -28,7 +28,10 @@ class RunLogCapture(logging.Handler):
     def __init__(self, secrets: tuple[str, ...] = ()) -> None:
         super().__init__()
         self.lines: list[str] = []
-        self._secrets = tuple(s for s in secrets if s)
+        if isinstance(secrets, list):
+            self._secrets = secrets
+        else:
+            self._secrets = [s for s in secrets if s]
         self.setFormatter(
             secret_scanner.RedactingFormatter(
                 logging.Formatter("%(levelname)s %(name)s: %(message)s")
@@ -44,6 +47,21 @@ class RunLogCapture(logging.Handler):
             self.lines.append(msg)
         except Exception:  # noqa: BLE001
             pass
+
+
+# Short or ubiquitous tokens collide with card text ("Chain ID: 1", "ETH", "max").
+# Distinctive amounts, contact names and addresses are still replaced.
+_GENERIC_RECORD_TOKENS = frozenset({"max", "eth", "weth", "usdc", "usdt", "dai"})
+_PURE_INT = re.compile(r"\d{1,12}")
+
+
+def _is_generic_record_value(src: str) -> bool:
+    text = src.strip()
+    if not text:
+        return True
+    if text.lower() in _GENERIC_RECORD_TOKENS:
+        return True
+    return _PURE_INT.fullmatch(text) is not None
 
 
 def _scrub_string(
@@ -129,7 +147,7 @@ def build_and_scrub_run_record(
     for entry in dict_entries:
         ph = entry.placeholder
         val = str(entry.value).strip() if entry.value is not None else ""
-        if val:
+        if val and not _is_generic_record_value(val):
             replacements_dict[val] = ph
             # If entry maps to an address in address book, replace address too
             if val in book:

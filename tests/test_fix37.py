@@ -437,6 +437,8 @@ def test_example_settings_endpoints_and_allow_http():
         data = json.loads(path.read_text(encoding="utf-8"))
         rpc_opts = {o["id"]: o for o in data["rpc_options"]}
 
+        assert "11155111" in rpc_opts["pocket-sepolia"]["_note"]
+        assert "verify before use" not in rpc_opts["pocket-sepolia"]["_note"].lower()
         assert rpc_opts["ankr-sepolia"]["api_key_env"] == "ANKR_API_KEY"
         assert rpc_opts["drpc-sepolia"]["api_key_env"] == "DRPC_API_KEY"
         assert "{key}" in rpc_opts["drpc-sepolia"]["url"]

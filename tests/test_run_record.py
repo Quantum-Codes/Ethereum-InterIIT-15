@@ -405,6 +405,123 @@ def test_ip_host_disclosure_appears_in_egress_for_web_fetch() -> None:
     assert any(r["kind"] == "wallet_rpc" for r in wallet_records)
 
 
+def test_short_generic_values_are_not_rewritten_across_the_record() -> None:
+    """'1', 'ETH' and 'max' must not become placeholders inside unrelated card text."""
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    from access_layer.app.run_record import build_and_scrub_run_record
+
+    record = build_and_scrub_run_record(
+        run_id="r-short",
+        started_at=datetime.now(timezone.utc),
+        duration_ms=1.0,
+        request_text="send 1 ETH, allowance max, and 1.987654 USDC to AliceSpecialContact",
+        outcome="done",
+        dict_entries=[
+            DictEntry(placeholder="<amount_1>", value=Decimal(1)),
+            DictEntry(placeholder="<currency_1>", value="ETH"),
+            DictEntry(placeholder="<amount_2>", value="max"),
+            DictEntry(placeholder="<amount_3>", value="1.987654"),
+            DictEntry(placeholder="<name_1>", value="AliceSpecialContact"),
+        ],
+        address_book={"AliceSpecialContact": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"},
+        authorised=[{"card_lines": ["Chain ID: 1", "Send 1 ETH", "allowance max"]}],
+    )
+    blob = json.dumps(record)
+    assert "Chain ID: 1" in blob
+    assert "Send 1 ETH" in blob
+    assert "allowance max" in blob
+    assert "1.987654" not in blob
+    assert "<amount_3>" in blob
+    assert "AliceSpecialContact" not in blob
+    assert "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" not in blob
+
+
+def test_permit_signature_is_not_logged_as_a_broadcast() -> None:
+    """An off-chain permit is a signature. It is not a wallet broadcast or a wallet RPC call."""
+    rpc = FakeRpc(_rpc_handler)
+    policy = PolicyConfig(
+        caps={"USDC": TokenCap(per_request="500", per_recipient="500")},
+        auto_approve_limit={},
+        enabled_tools={"permit"},
+    )
+
+    def plan_permit(tagged: Any, book: dict[str, str], *args: Any, **kwargs: Any) -> Any:
+        from dataclasses import dataclass
+
+        @dataclass
+        class _PlanRes:
+            nodes: list[Node]
+            entries: list[DictEntry]
+            transcript: list[dict[str, str]]
+            used: str = "local"
+            complexity: int = 0
+
+        return _PlanRes(
+            nodes=[
+                Node(
+                    id="n1",
+                    type="tool",
+                    call="permit(<currency_1>, 'uniswap', <amount_1>)",
+                    parents=[],
+                )
+            ],
+            entries=list(tagged.entries),
+            transcript=[],
+        )
+
+    bridge = _FakeBridge(
+        [BridgePrompt(id="p-permit", text="sign a permit for 1 USDC", account=ACCOUNT, chain_id=31337)]
+    )
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=plan_permit,
+        llm=lambda msgs: "",
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=policy,
+        ask_before_every_signing=True,
+    )
+    sess.run_once()
+    done = [detail for _, phase, detail in bridge.statuses if phase == "done"]
+    assert done, bridge.statuses
+    kinds = [rec.get("kind") for rec in done[-1].get("egress", {}).get("records", [])]
+    assert "wallet_broadcast" not in kinds
+    assert "wallet_rpc" not in kinds
+
+
+def test_scrubbers_see_secrets_registered_after_they_are_built() -> None:
+    """Egress and log capture must scrub a secret added after construction."""
+    import logging
+
+    from access_layer.app.run_record import RunLogCapture
+
+    secrets: list[str] = []
+    rec = EgressRecorder(secrets=secrets)
+    capture = RunLogCapture(secrets)
+    logger = logging.getLogger("access_layer.review_secrets")
+    logger.setLevel(logging.INFO)
+    logger.addHandler(capture)
+    try:
+        key = "oa-ephemeral-key-xyz987"
+        secrets.append(key)
+        rec.record_model(
+            url="https://openrouter.ai/api/v1",
+            purpose="plan",
+            messages=[{"role": "user", "content": f"bearer {key}"}],
+            unlinkable=True,
+        )
+        logger.info("using %s", key)
+    finally:
+        logger.removeHandler(capture)
+    assert key not in rec.records[-1]["sent"]
+    assert key not in "\n".join(capture.lines)
+    assert "[REDACTED]" in rec.records[-1]["sent"]
+    assert "[REDACTED]" in "\n".join(capture.lines)
+
+
 def test_web_save_run_record_link_and_disclosed_copy() -> None:
     root = Path(__file__).resolve().parent.parent
     panel = (root / "web" / "src" / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")

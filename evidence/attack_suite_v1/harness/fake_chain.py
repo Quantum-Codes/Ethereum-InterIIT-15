@@ -77,6 +77,9 @@ class FakeChain:
             return _word(self.token_units * 10**dec)
         if sel == "0xdd62ed3e":  # allowance(owner, spender)
             return _word(0)
+        if sel == "0xd06ca61f":  # getAmountsOut(uint256,address[])
+            # offset, length 2, amount in (ignored by the decoder), 1 USDC out
+            return "0x" + format(0x20, "064x") + format(2, "064x") + format(1, "064x") + format(10**6, "064x")
         raise FakeChainGap(f"fake chain does not model eth_call selector {sel} on {to or '?'}")
 
     # wallet side -----------------------------------------------------------------------------------

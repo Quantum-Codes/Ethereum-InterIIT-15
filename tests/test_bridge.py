@@ -989,9 +989,43 @@ async def test_prompt_accepts_paste_and_doc_attachments(server):
     assert p2.attachments[0].mime == "text/plain"
     assert p2.attachments[0].data == doc_bytes
     assert "Invoice #104" not in repr(p2)
+    assert p2.attachments[0].name is None
 
     server.begin_run("run-a2", account=p2.account, chain_id=p2.chain_id)
     server.end_run("run-a2")
+    await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_prompt_accepts_doc_attachment_name(server):
+    """A doc attachment may carry name so the bridge can see .md. The bytes still parse."""
+    ws = await page(server)
+    doc_bytes = b"hello bill"
+    await ws.send(
+        json.dumps(
+            {
+                "v": 1,
+                "type": "prompt",
+                "id": "p-named",
+                "text": "pay this",
+                "attachments": [
+                    {
+                        "kind": "doc",
+                        "mime": "text/plain",
+                        "name": "bill.txt",
+                        "data_b64": base64.b64encode(doc_bytes).decode("ascii"),
+                    }
+                ],
+            }
+        )
+    )
+    prompt = await asyncio.wait_for(server.next_prompt(), 2)
+    assert len(prompt.attachments) == 1
+    assert prompt.attachments[0].name == "bill.txt"
+    assert prompt.attachments[0].data == doc_bytes
+    assert prompt.attachments[0].mime == "text/plain"
+    server.begin_run("run-named", account=prompt.account, chain_id=prompt.chain_id)
+    server.end_run("run-named")
     await ws.close()
 
 
@@ -1024,7 +1058,8 @@ async def test_prompt_rejects_bad_attachments_and_limits(server):
         },
         "bad_prompt",
     )
-    # Extra field on doc attachment (e.g. file name must never be accepted)
+    # Unknown attachment fields are still refused, and the value is not echoed.
+    # `name` is allowed (used only to refuse .md); see test_prompt_accepts_doc_attachment_name.
     await send_and_expect_error(
         {
             "v": 1,
@@ -1036,7 +1071,7 @@ async def test_prompt_rejects_bad_attachments_and_limits(server):
                     "kind": "doc",
                     "mime": "text/plain",
                     "data_b64": base64.b64encode(b"ok").decode("ascii"),
-                    "name": "evil_invoice_name.txt",
+                    "path": "/tmp/evil_invoice_name.txt",
                 }
             ],
         },
