@@ -2,9 +2,8 @@
 """
 pdf_visibility_filter.py -- PDF counterpart of hidden_text_filter.py
 
-Returns the same FilteredPage / WebExtraction types as hidden_text_filter.py (which is left
-untouched), so everything downstream
-(address extraction, provenance, to_safe_dto, injection detector) is shared.
+Returns the same FilteredPage type as hidden_text_filter.py, so the
+downstream visibility interface is shared.
 
   VISIBLE     text a human reading the rendered page would see
   HIDDEN      confidently not visible: invisible render mode (Tr 3), transparent,
@@ -32,8 +31,6 @@ Requires: pip install pymupdf
 from __future__ import annotations
 
 import hashlib
-import json
-import sys
 import unicodedata
 from dataclasses import dataclass
 from typing import Optional, Union
@@ -43,13 +40,11 @@ try:
 except ImportError:                      # older installs
     import fitz as pymupdf               # type: ignore
 
-from dataclasses import replace
-
 # Only names that already exist in hidden_text_filter.py.
 from .hidden_text_filter import (
-    _ETH_ADDR_RE, MAX_VISIBLE_CHARS, MIN_CONTRAST, FilteredPage, HiddenFinding, WebExtraction,
+    MIN_CONTRAST, FilteredPage, HiddenFinding,
     _HOMOGLYPH_RE, _blend, _contrast, _decode_tag_smuggling, _normalise_ws,
-    _strip_invisible, extract_wallet_candidates,
+    _strip_invisible,
 )
 
 TINY_PT = 2.0            # effective font size at or below this is unreadable
@@ -388,41 +383,3 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
         visible_text=visible_text, findings=tuple(findings),
         hidden_text="\n".join(hidden_chunks), unresolved_text="\n".join(unresolved_chunks),
         external_stylesheets=False, unresolved_css=False)
-
-
-def extract_from_pdf(source, *, max_chars: int = MAX_VISIBLE_CHARS, **kw) -> WebExtraction:
-    """PDF equivalent of extract_from_html (same WebExtraction, same safe DTO)."""
-    page = filter_pdf(source, **kw)
-    visible = page.visible_text[:max_chars]
-
-    def addrs(t: str) -> set[str]:
-        return {a.lower() for a in _ETH_ADDR_RE.findall(t)}
-
-    vis, hid, unres = addrs(page.visible_text), addrs(page.hidden_text), addrs(page.unresolved_text)
-    provenance = {a: {"visible": a in vis, "hidden": a in hid, "unresolved": a in unres}
-                  for a in sorted(vis | hid | unres)}
-    cands = tuple(
-        replace(c, also_hidden=c.address.lower() in hid, also_unresolved=c.address.lower() in unres)
-        for c in extract_wallet_candidates(visible)
-    )
-    return WebExtraction(
-        visible_text=visible, candidates=cands,
-        hidden_only_addresses=tuple(sorted(hid - vis)),
-        unresolved_only_addresses=tuple(sorted(unres - vis - hid)),
-        address_provenance=provenance, page=page)
-
-
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: python pdf_visibility_filter.py file.pdf")
-    from pathlib import Path
-    r = extract_from_pdf(Path(sys.argv[1]).read_bytes())
-    print(json.dumps({
-        "safe_dto": r.to_safe_dto(),
-        "audit": {
-            "visible_text": r.visible_text,
-            "hidden_only_addresses": r.hidden_only_addresses,
-            "unresolved_only_addresses": r.unresolved_only_addresses,
-            "findings": [f.__dict__ for f in r.page.findings],
-        },
-    }, indent=2))
