@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import logging
 import math
 import re
@@ -26,7 +25,6 @@ import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable
 
 # --------------------------------------------------------------------------- #
 # Configuration
@@ -114,7 +112,6 @@ def _load_wordlists() -> dict[str, tuple[str, ...]]:
 WORDLISTS = _load_wordlists()
 WORD_INDEX = {lang: {w: i for i, w in enumerate(ws)} for lang, ws in WORDLISTS.items()}
 WORDLIST = WORDLISTS["english"]
-ENGLISH_INDEX = WORD_INDEX["english"]
 
 
 def _build_lenient() -> dict[str, dict[str, int]]:
@@ -156,10 +153,6 @@ class Finding:
     start: int
     end: int
     confidence: str
-
-    @property
-    def length(self) -> int:
-        return self.end - self.start
 
 
 @dataclass(frozen=True)
@@ -495,10 +488,6 @@ def scan_and_redact(text: str, placeholder: str = "") -> ScanResult:
 
     clean = re.sub(r"[ \t]{2,}", " ", "".join(parts))
     return ScanResult(clean, tuple(findings))
-
-
-def contains_secret(text: str) -> bool:
-    return bool(scan_and_redact(text).findings)
 
 
 class RedactingFormatter(logging.Formatter):

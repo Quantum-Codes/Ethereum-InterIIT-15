@@ -156,7 +156,6 @@ _FORBIDDEN_KEY_NAMES = frozenset(
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 _DEFAULT_CLOUD_ENV = "ACCESS_LAYER_LLM_API_KEY"
-_SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
 ALLOWED_PROTECTIONS_OFF = frozenset(
     {
         "static_checks",

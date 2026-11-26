@@ -25,7 +25,6 @@ from .trust import Value
 
 MODULE = "policy.auto_approve"
 _ALLOWED_ORIGINS = frozenset({"user", "paste", "address_book", "chain"})
-_UNTRUSTED_ORIGINS = frozenset({"doc", "web", "ens"})
 _AUTO_APPROVE_TOOLS = frozenset(
     {
         "send",

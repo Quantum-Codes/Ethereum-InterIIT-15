@@ -5,7 +5,6 @@ from .egress import (
     EgressRecorder,
     extract_host,
     is_loopback_host,
-    is_loopback_url,
 )
 from .run_record import (
     RunLogCapture,
@@ -30,7 +29,6 @@ __all__ = [
     "extract_host",
     "finalize_and_save_run_record",
     "is_loopback_host",
-    "is_loopback_url",
     "load_settings",
     "save_run_record",
 ]

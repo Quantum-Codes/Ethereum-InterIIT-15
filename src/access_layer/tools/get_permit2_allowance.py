@@ -15,7 +15,6 @@ Failure codes:
       | "unknown_spender" | "allowance_failed", ...)
 """
 from __future__ import annotations
-from decimal import Decimal
 import time
 from typing import Any
 

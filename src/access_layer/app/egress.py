@@ -35,11 +35,6 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
-def is_loopback_url(url: str) -> bool:
-    """Return True when *url* targets a loopback address."""
-    return is_loopback_host(extract_host(url))
-
-
 class EgressRecorder:
     """Records outbound non-loopback requests made during a single run."""
 

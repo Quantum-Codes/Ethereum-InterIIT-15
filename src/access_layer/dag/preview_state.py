@@ -98,10 +98,6 @@ class PreviewState:
         self.step_count += 1
         return self.step_count
 
-    def label_for_address(self, addr: str) -> str:
-        low = addr.strip().lower()
-        return self.recipient_labels.get(low, addr)
-
     def get_balance(self, step_id: str, sym: str, tools: Any) -> tuple[Decimal, Optional[int]]:
         """Return (balance, changed_by_step_num_or_None), loading from chain lazily."""
         key = sym.strip().upper()

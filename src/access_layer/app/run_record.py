@@ -17,7 +17,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
-from access_layer.core import ModuleError
 from access_layer.dag.models import DictEntry
 from access_layer.screening import secret_scanner
 

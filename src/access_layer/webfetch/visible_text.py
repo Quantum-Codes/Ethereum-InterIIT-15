@@ -262,9 +262,6 @@ class _VisibleTextParser(HTMLParser):
         if self._can_emit():
             self._chunks.append(data)
 
-    def handle_comment(self, data: str) -> None:
-        return
-
     def text(self) -> str:
         return "".join(self._chunks)
 
