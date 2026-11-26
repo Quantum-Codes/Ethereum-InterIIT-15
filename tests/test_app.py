@@ -4221,6 +4221,46 @@ def test_new02_model_options_local_default_timeout(tmp_path: Path):
     assert "model_options[0].timeout_seconds" in exc_info.value.message
 
 
+def test_new04_app_session_bare_number_clarification_story6():
+    from access_layer.front import plan, tag_request
+
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    turns = iter(
+        [
+            "action: error\nerror: ambiguous_prompt\nmissing: how much <currency_1> to send to <name_1>\n",
+            'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
+            'action: dag\nthought: "send clarified bare amount"\nnodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n',
+        ]
+    )
+
+    def _llm(_messages: list[dict[str, str]]) -> str:
+        return next(turns)
+
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-new04", text="send some ETH to Alice", account=ACCOUNT, chain_id=31337)],
+        on_ask_text=lambda rid, text: "0.01",
+        on_submit=_record_success_submit(txs),
+    )
+    sess = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=plan,
+        llm=_llm,
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-new04",
+    )
+    sess.run_once(timeout=5.0)
+    assert bridge.statuses[-1][1] == "done", bridge.statuses[-1]
+    assert len(txs) == 1
+    sent_tx = next(iter(txs.values()))
+    assert sent_tx["to"].lower() == ALICE.lower()
+    assert int(sent_tx["value"], 16) == 10**16
+
+
+
 
 
 
