@@ -922,15 +922,6 @@ export function reducer(state: AppState, action: AppAction): AppState {
   }
 }
 
-export function isWalletReady(state: AppState): boolean {
-  return Boolean(
-    state.connection.bridgeStatus === "connected" &&
-      state.wallet.address &&
-      typeof state.wallet.chainId === "number" &&
-      state.wallet.chainId > 0
-  );
-}
-
 export function getNextStepHint(state: AppState): {
   tone: "info" | "warning" | "ready";
   text: string;
@@ -1202,19 +1193,6 @@ export function getPastePositionError(
 
 export function hasLiteralPasteTag(text: string): boolean {
   return LITERAL_PASTE_TAG_RE.test(text);
-}
-
-export function getTypedTextOutsidePastes(text: string, pastes: PasteRange[]): string {
-  let out = "";
-  let cursor = 0;
-  for (const paste of pastes) {
-    const start = Math.max(cursor, Math.min(paste.start, text.length));
-    const end = Math.max(start, Math.min(paste.end, text.length));
-    out += text.slice(cursor, start);
-    cursor = end;
-  }
-  out += text.slice(cursor);
-  return out;
 }
 
 /**

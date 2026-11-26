@@ -8,7 +8,6 @@ export interface HeaderBarProps {
   bridgeStatus: BridgeConnectionState;
   statusMessage: string;
   connectors: DiscoveredWallet[];
-  activeConnectorId: string | null;
   walletName: string;
   address: string | null;
   chainId: number | null;
@@ -27,7 +26,6 @@ export function HeaderBar({
   bridgeStatus,
   statusMessage,
   connectors,
-  activeConnectorId,
   walletName,
   address,
   chainId,
