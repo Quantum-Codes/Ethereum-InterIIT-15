@@ -4161,6 +4161,67 @@ def test_fix30_ask_before_name_search():
     assert calls_prev == ["max supply of USDC"]
 
 
+def test_new02_model_options_local_default_timeout(tmp_path: Path):
+    addr_path = tmp_path / "ab.json"
+    pol_path = tmp_path / "pol.json"
+    addr_path.write_text(json.dumps({"Alice": ALICE}), encoding="utf-8")
+    pol_path.write_text(json.dumps({"enabled_tools": ["send"]}), encoding="utf-8")
+
+    cfg = {
+        "rpc": "http://127.0.0.1:8545",
+        "address_book": str(addr_path),
+        "policy": str(pol_path),
+        "model_options": [
+            {
+                "id": "local-default",
+                "label": "Local Default",
+                "kind": "local",
+                "base_url": "http://127.0.0.1:8080/v1",
+                "model": "local-model",
+            },
+            {
+                "id": "cloud-default",
+                "label": "Cloud Default",
+                "kind": "cloud",
+                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                "model": "gemini-flash-latest",
+                "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
+            },
+        ],
+    }
+    p = tmp_path / "settings_model_opts.json"
+    p.write_text(json.dumps(cfg), encoding="utf-8")
+    loaded = load_settings(p)
+    assert loaded.model_options[0].timeout_seconds == 180
+    assert loaded.llm.timeout_seconds == 180
+    assert loaded.model_options[1].timeout_seconds == 60
+    assert loaded.cloud_llm is not None
+    assert loaded.cloud_llm.timeout_seconds == 60
+
+    cfg_bad = {
+        "rpc": "http://127.0.0.1:8545",
+        "address_book": str(addr_path),
+        "policy": str(pol_path),
+        "model_options": [
+            {
+                "id": "local-bad",
+                "label": "Local Bad",
+                "kind": "local",
+                "base_url": "http://127.0.0.1:8080/v1",
+                "model": "local-model",
+                "timeout_seconds": 2,
+            }
+        ],
+    }
+    p_bad = tmp_path / "settings_bad_local_timeout.json"
+    p_bad.write_text(json.dumps(cfg_bad), encoding="utf-8")
+    with pytest.raises(ModuleError) as exc_info:
+        load_settings(p_bad)
+    assert exc_info.value.code == "bad_settings"
+    assert "model_options[0].timeout_seconds" in exc_info.value.message
+
+
+
 
 
 

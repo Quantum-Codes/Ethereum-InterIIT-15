@@ -500,6 +500,7 @@ def _parse_llm_entry(
     field_name: str,
     *,
     allow_missing_key: bool = False,
+    default_timeout: Optional[float] = None,
 ) -> tuple[LlmSettings, Optional[str]]:
     if not isinstance(llm_raw, dict):
         raise _err("bad_settings", f"{field_name} settings must be a JSON object")
@@ -540,8 +541,8 @@ def _parse_llm_entry(
             api_key_env=env_name or "",
         )
 
-    default_timeout = 180 if field_name == "llm" else 60
-    timeout_seconds: float = default_timeout
+    effective_default = default_timeout if default_timeout is not None else (180 if field_name == "llm" else 60)
+    timeout_seconds: float = effective_default
     if "timeout_seconds" in llm_raw:
         raw_timeout = llm_raw.get("timeout_seconds")
         if (
@@ -931,11 +932,11 @@ def _parse_model_options(
             if "tickets_env" in item:
                 raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for zkapi options")
             llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
-            field_name = "llm" if kind == "local" else "cloud_llm"
             llm_cfg, api_key = _parse_llm_entry(
                 llm_sub,
-                f"model_options[{idx}]" if field_name == "llm" else "cloud_llm",
+                f"model_options[{idx}]" if kind == "local" else "cloud_llm",
                 allow_missing_key=(kind == "cloud"),
+                default_timeout=180 if kind == "local" else 60,
             )
             options.append(
                 ModelOption(
