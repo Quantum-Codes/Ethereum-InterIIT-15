@@ -113,6 +113,8 @@ _ENS_RE = re.compile(
 _NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _GROUPED_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,\d)")
+_CSV_NUM_RE = re.compile(r"(?<![\w.-])\d+(?:\.\d+)?(?![\w-])(?!\.\d)")
+_CSV_LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])\.\d+(?![\w-])(?!\.\d)")
 _CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [12]\]")
 _DOC_NUMBER_RE = re.compile(
     r"(?<!\w)(?:document|doc|file|attachment|pasted text) ?(\d{1,2})(?![\w-])(?!\.\d)(?!,\d)",
@@ -293,6 +295,7 @@ def _scan_spans(
     pre_claimed: Sequence[tuple[int, int, str, str]] = (),
     *,
     reject_glued_addresses: bool = False,
+    csv_mode: bool = False,
 ) -> list[tuple[int, int, str, str]]:
     claimed: list[tuple[int, int, str, str]] = list(pre_claimed)
 
@@ -352,7 +355,8 @@ def _scan_spans(
 
     clar_spans = [(cm.start(), cm.end()) for cm in _CLARIFICATION_MARKER_RE.finditer(text)]
     doc_num_spans = [(dm.start(1), dm.end(1)) for dm in _DOC_NUMBER_RE.finditer(text)]
-    for m in _NUM_RE.finditer(text):
+    num_re = _CSV_NUM_RE if csv_mode else _NUM_RE
+    for m in num_re.finditer(text):
         s, e = m.start(), m.end()
         if _overlaps((s, e), claimed):
             continue
@@ -362,7 +366,8 @@ def _scan_spans(
             continue
         claim(s, e, "amount" if _is_adjacent_currency(s, e) else "number", m.group(0))
 
-    for pat in (_GROUPED_NUM_RE, _LEADING_DOT_NUM_RE):
+    amount_only_pats = (_CSV_LEADING_DOT_NUM_RE,) if csv_mode else (_GROUPED_NUM_RE, _LEADING_DOT_NUM_RE)
+    for pat in amount_only_pats:
         for m in pat.finditer(text):
             s, e = m.start(), m.end()
             if _overlaps((s, e), claimed):
@@ -396,8 +401,10 @@ def _manifest_line(
     att_text: str,
     currency_re: re.Pattern[str],
     name_re: re.Pattern[str] | None,
+    *,
+    csv_mode: bool = False,
 ) -> str:
-    spans = _scan_spans(att_text, currency_re, name_re)
+    spans = _scan_spans(att_text, currency_re, name_re, csv_mode=csv_mode)
     distinct: dict[str, set[str]] = {t: set() for t in MANIFEST_TYPE_ORDER}
     for _s, _e, ptype, raw in spans:
         ckey, _ = _canon_key(ptype, raw)
@@ -630,7 +637,7 @@ def tag_request(
     att_map = {att_id: att_text for _doc_name, att_id, att_text in att_items}
     att_names = {att_id: doc_name for doc_name, att_id, _att_text in att_items}
     manifest = [
-        _manifest_line(doc_name, att_id, att_text, currency_re, name_re)
+        _manifest_line(doc_name, att_id, att_text, currency_re, name_re, csv_mode=doc_name.endswith(".csv"))
         for doc_name, att_id, att_text in att_items
     ]
     full_text = f"{user_block}\n" + "\n".join(manifest) if manifest else user_block

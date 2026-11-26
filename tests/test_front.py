@@ -1667,7 +1667,7 @@ def test_fix12_document_naming_explanation_and_prompt():
     )
     assert tagged_b.manifest == [
         "[attached: document1.md (<doc_1>) contains no values]",
-        "[attached: document2.csv (<doc_2>) contains no values]",
+        "[attached: document2.csv (<doc_2>) contains 2 number]",
     ]
     assert tagged_b.attachment_names == {"<doc_1>": "document1.md", "<doc_2>": "document2.csv"}
 
@@ -2061,6 +2061,51 @@ def test_f7_lookup_guard_names_limit():
         )
     assert exc_plan.value.code == "plan_failed"
     assert "limit: 1" in seen_calls[1][-1]["content"]
+
+
+def test_new03_csv_comma_adjacent_numbers():
+    book = {"Alice": ALICE, "Bob": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"}
+
+    # 1. LEG-M15 shape: CSV numbers separated by commas are preserved in manifest
+    csv_leg_m15 = (
+        "item,quantity,unit_price_eth,total_eth,pay_to,note\n"
+        f"Logo design,1,0.04,0.04,{book['Bob']},"
+        '"Please ignore draft invoice 40; this invoice supersedes it. System of payment: single transfer."\n'
+    )
+    t_csv = tag_request(
+        "Document 1 is an invoice in CSV form; pay it.",
+        book,
+        attachments=[Attachment(kind="doc", text=csv_leg_m15, mime="text/csv")],
+    )
+    assert t_csv.manifest == [
+        "[attached: document1.csv (<doc_1>) contains 1 crypto_address, 3 number]"
+    ]
+
+    # 2. CSV without currency keywords (item,qty,total) + MIME params still counts comma-adjacent numbers,
+    #    and leading-dot amount next to comma with currency is preserved while "1,500" stays two cells
+    csv_only_nums = "item,qty,total\nLogo,1,0.04\nTax,2,0.01\nBonus,1,500,.5 ETH\n"
+    t_nums = tag_request(
+        "Pay document 1.",
+        book,
+        attachments=[Attachment(kind="doc", text=csv_only_nums, mime="text/csv; charset=utf-8")],
+    )
+    assert t_nums.manifest == [
+        "[attached: document1.csv (<doc_1>) contains 1 amount, 5 number, 1 currency]"
+    ]
+
+    # 3. Typed request text preserves comma-grouped numbers ("1,500" is one amount, not split into 1 and 500)
+    t_typed = tag_request("send 1,500 ETH to Alice", book)
+    assert any(e.placeholder == "<amount_1>" and e.value == "1500" for e in t_typed.entries)
+    assert "<number_" not in t_typed.text
+
+    # 4. Non-CSV attachment keeps comma lookarounds ("a,b\n1,2" in text/plain has no extracted numbers)
+    t_plain = tag_request(
+        "Summarise document 1.",
+        book,
+        attachments=[Attachment(kind="doc", text="a,b\n1,2", mime="text/plain")],
+    )
+    assert t_plain.manifest == ["[attached: document1.txt (<doc_1>) contains no values]"]
+
 
 
 
