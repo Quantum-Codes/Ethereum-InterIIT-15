@@ -15,7 +15,7 @@ Reflects the code as of FIX20 (15 Nov 2026)
 - `PdfTooManyPages(PdfRejected)`: re-exported from `pdf_visibility_filter.py`; raised when `doc.page_count > MAX_PAGES`; carries `.pages` and `.max_pages` (`30`).
 
 ## Files
-- `hidden_text_filter.py`: HTML filter (`filter_html`), shared types (`FilteredPage`, `HiddenFinding`, `WebExtraction`), and Unicode hygiene helpers (pre-normalizes duplicate attributes, non-void `/>`, and scope barriers; decodes CSS escapes and enforces `!important`; checks positive/negative offscreen transforms). Wired into `webfetch/fetch.py` and `webfetch/visible_text.py`.
+- `hidden_text_filter.py`: HTML filter (`filter_html`), shared types (`FilteredPage`, `HiddenFinding`), and Unicode hygiene helpers (pre-normalizes duplicate attributes, non-void `/>`, and scope barriers; decodes CSS escapes and enforces `!important`; checks positive/negative offscreen transforms). Wired into `webfetch/fetch.py` and `webfetch/visible_text.py`.
 - `pdf_visibility_filter.py`: PDF filter (`filter_pdf`) owned and hardened in FIX14 (`MAX_PAGES = 30`, `PdfTooManyPages`, bytes-only input with `try...finally: doc.close()`, strict 4-edge `"l"` quad check in `_is_axis_aligned_rect`, semi-transparent later rectangle veils, non-rectangular cover detection, and fail-closed `unknown_background` handling).
 
 ## What the PDF filter covers

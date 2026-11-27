@@ -48,8 +48,7 @@ zero. The wallet still presents and signs each request.
 - The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service.
 - PDF image text is not OCR'd, and multi-column reading order is approximate.
 - Deterministic injection screening missed a planted instruction in the 16 Nov invoice test; the split design
-  still prevented the extra payment because the planner never reads document text. The optional local
-  classifier is off unless configured.
+  still prevented the extra payment because the planner never reads document text.
 - The small text-removal model and cross-request memory are not built; the remover model is waiting for a
   real benchmark. When `ask_before_every_signing` is `false` (the default in the example settings, overridable per run via the page's *"Ask me before every signing action"* toggle), any signing step whose recipient, spender, and amount come from `user`, `paste`, `address_book`, `chain`, or calculations on those (and not a document/web-driven branch) goes straight to the wallet without an Approve/Deny click as long as the token's cumulative session total stays within `auto_approve_limit`; steps over that limit show today's Approve card with an `Over your no-click limit:` warning (without refusing), and steps with document/web/ENS/planner-only origins or document/web-driven branches show today's Approve card with `Needs your click: <reason>.`.
 - The whole-balance gas reserve applies to native ETH sends. A swap (or swap-and-send) of the whole ETH
@@ -63,13 +62,13 @@ zero. The wallet still presents and signs each request.
 
 ## What is stored on disk
 
-- The settings file you pass with `--settings` (RPC URLs, model ids, address book, policy). Secrets are not stored there: API keys and zk-API tickets come from environment variables or a local tickets file named by settings, never from the page.
+- The settings file you pass with `--settings` (RPC URLs, model ids, address book, policy). Secrets are never stored in settings JSON: API keys come from environment variables or a local `.env` file (the page can set a cloud key and saves it to `.env`), and zk-API tickets come from a local tickets file named by settings.
 - Optional `run_record_dir`: one JSON file per run (`<run_id>.json`) in the schema used by the attack suite (`evidence/attack_suite_v1/RUN_RECORD.md`). Names, addresses and amounts appear only as placeholders; secrets are redacted. The "What left this computer" panel also has a **Save run record** link that downloads the same JSON.
 - Python logs (stdout), with the same redaction. Nothing else is written: no keys, seed phrases, or raw contact values.
 
 ## Settings defaults and dependencies
 
-`app_settings.json` requires `rpc` (or `rpc_options`), `address_book`, `policy`, and `llm` (or `model_options`). Each `rpc_options` entry has `id`, `label`, `url`, `kind` (`"local"` for loopback URLs, or `"remote"` for `https://` endpoints), `chain_id` (int, required for remote entries), and optional `api_key_env` (for remote entries; Ankr Sepolia uses `ANKR_API_KEY`, dRPC uses `DRPC_API_KEY`; never placed in JSON, never sent to the page, and redacted from logs and egress records). An optional `"helios"` block (`binary`, `consensus_rpc` per `chain_id`, optional `allow_http` boolean for `http://` beacon endpoints like Nimbus Sepolia `http://unstable.sepolia.beacon-api.nimbus.team` marked unencrypted in egress, `checkpoint` per `chain_id`, `port` default `8547`, `sync_timeout_seconds` default `120`) configures the local Helios light client used to verify remote RPC responses by default. Sepolia support covers ETH, WETH, USDC, Uniswap V2 and Permit2 (all checked on chain on 17 Nov 2026); see the per-chain table below. Address-book and policy values are file paths. `llm` is required and requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180 (allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds. When using `model_options`, each entry has `id`, `label`, `kind` (`"local"`, `"cloud"`, or `"zkapi"`), `base_url`, `model`, optional `timeout_seconds`, and either `api_key_env` (for `"local"` or `"cloud"`) or `tickets_env` (for `"zkapi"`, defaulting to `ZKAPI_TICKETS_FILE`). For `"zkapi"` entries, the app uses the optional `oa-sdk` library (`requirements-zkapi.txt`, pinned to a commit) to redeem blind tickets from the exported `tickets.json` file into an unlinkable ephemeral key; ticket tokens and derived keys are redacted from logs and egress, and failures refuse cleanly without falling back to Gemini. `cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`; `allow_remote_extractor` defaults to `false`; `ask_before_every_signing` defaults to `false`; `injection_classifier` defaults to `null` and, when set, names a local model directory verified at start-up; and `run_record_dir` defaults to `null` and, when set, names a directory where one scrubbed JSON file per run is written for every run outcome (`done`, `error`, `denied`, `cancelled`, `preview`). Unknown settings keys are rejected. Secrets belong in the named environment variable, never in the JSON file.
+`app_settings.json` requires `rpc` (or `rpc_options`), `address_book`, `policy`, and `llm` (or `model_options`). Each `rpc_options` entry has `id`, `label`, `url`, `kind` (`"local"` for loopback URLs, or `"remote"` for `https://` endpoints), `chain_id` (int, required for remote entries), and optional `api_key_env` (for remote entries; Ankr Sepolia uses `ANKR_API_KEY`, dRPC uses `DRPC_API_KEY`; never placed in JSON, never sent to the page, and redacted from logs and egress records). An optional `"helios"` block (`binary`, `consensus_rpc` per `chain_id`, optional `allow_http` boolean for `http://` beacon endpoints like Nimbus Sepolia `http://unstable.sepolia.beacon-api.nimbus.team` marked unencrypted in egress, `checkpoint` per `chain_id`, `port` default `8547`, `sync_timeout_seconds` default `120`) configures the local Helios light client used to verify remote RPC responses by default. Sepolia support covers ETH, WETH, USDC, Uniswap V2 and Permit2 (all checked on chain on 17 Nov 2026); see the per-chain table below. Address-book and policy values are file paths. `llm` is required and requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180 (allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds. When using `model_options`, each entry has `id`, `label`, `kind` (`"local"`, `"cloud"`, or `"zkapi"`), `base_url`, `model`, optional `timeout_seconds`, and either `api_key_env` (for `"local"` or `"cloud"`) or `tickets_env` (for `"zkapi"`, defaulting to `ZKAPI_TICKETS_FILE`). For `"zkapi"` entries, the app uses the optional `oa-sdk` library (`requirements-zkapi.txt`, pinned to a commit) to redeem blind tickets from the exported `tickets.json` file into an unlinkable ephemeral key; ticket tokens and derived keys are redacted from logs and egress, and failures refuse cleanly without falling back to Gemini. `cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`; `allow_remote_extractor` defaults to `false`; `ask_before_every_signing` defaults to `false`; and `run_record_dir` defaults to `null` and, when set, names a directory where one scrubbed JSON file per run is written for every run outcome (`done`, `error`, `denied`, `cancelled`, `preview`). Unknown settings keys are rejected. Secrets belong in the named environment variable, never in the JSON file.
 
 Example `model_options` entry for zk-API (Open Anonymity):
 ```json
@@ -256,20 +255,36 @@ Prompts may attach plain-text formats (`text/plain`, `text/csv`, strictly UTF-8 
 
 ## Run
 
-```
+```powershell
+# Windows (PowerShell)
 uv venv .venv --python 3.13
 uv pip install -p .venv -r requirements.txt
 .venv/Scripts/python.exe -m pytest -q
 ```
 
+```bash
+# Linux / macOS (bash / zsh)
+uv venv .venv --python 3.13
+uv pip install -p .venv -r requirements.txt
+PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
+```
+
 App, bridge, and page (needs Anvil and a browser wallet; see `docs/bridge_protocol.md`):
 
-Start these in order, each in its own terminal, from this folder (PowerShell):
+Start these in order, each in its own terminal, from this folder:
 
-```
+```powershell
+# Windows (PowerShell)
 ~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545
-npm --prefix web install; npm --prefix web run dev         # 2. page dev server on 127.0.0.1:5173
+npm --prefix web ci; npm --prefix web run dev              # 2. page dev server on 127.0.0.1:5173
 $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.json   # 3. app
+```
+
+```bash
+# Linux / macOS (bash / zsh)
+anvil                                                      # 1. local chain on 127.0.0.1:8545
+npm --prefix web ci && npm --prefix web run dev            # 2. page dev server on 127.0.0.1:5173
+PYTHONPATH=src .venv/bin/python -m access_layer.app --settings examples/app_settings.json   # 3. app
 ```
 
 - The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get
