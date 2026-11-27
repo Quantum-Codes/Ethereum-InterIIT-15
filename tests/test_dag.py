@@ -5,6 +5,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 import json
+import time
 import pytest
 
 from access_layer.core import (
@@ -4293,5 +4294,230 @@ def test_new05_swap_refuses_when_token_has_no_contract_code():
     assert rep.errors[0]["code"] == "no_contract_code"
     assert approvals == []
 
+
+def test_new06_pending_tx_polls_until_mined_and_commits(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "11" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    tx_records: dict[str, dict] = {}
+    receipt_calls = 0
+
+    def submit_pending(nid: str, sr: SignRequest) -> dict:
+        assert sr.tx is not None
+        tx_records[tx_hash] = {
+            "from": ACCOUNT,
+            "to": sr.tx["to"],
+            "value": sr.tx["value"],
+            "input": sr.tx["data"],
+        }
+        return {"status": "pending", "hash": tx_hash}
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            if receipt_calls < 3:
+                return None
+            return {"status": "0x1", "blockNumber": "0x10"}
+        if method == "eth_getTransactionByHash":
+            if receipt_calls < 3:
+                return None
+            return tx_records.get(params[0])
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-mined",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 0.5, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=submit_pending,
+        verify_receipt=True,
+    )
+    assert rep.cancelled is False
+    assert rep.errors == []
+    assert rep.status == {"n1": "ok"}
+    assert rep.outputs["n1"]["status"] == "success"
+    assert rep.outputs["n1"]["receipt"]["status"] == "0x1"
+    assert receipt_calls >= 3
+    assert len(cap_commits) == 1 and len(aa_commits) == 1
+
+
+def test_new06_pending_tx_polls_and_raises_tx_reverted(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "22" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    receipt_calls = 0
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            return None if receipt_calls == 1 else {"status": "0x0"}
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-reverted",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 0.5, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_reverted"
+    assert rep.errors[0]["code"] == "tx_reverted"
+    assert receipt_calls == 2
+    assert cap_commits == [] and aa_commits == []
+
+
+def test_new06_pending_tx_poll_timeout_raises_tx_pending(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "33" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    receipt_calls = 0
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-timeout",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 0.05, "receipt_poll_interval_s": 0.01},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert receipt_calls > 1
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_pending"
+    assert rep.errors[0]["code"] == "tx_pending"
+    assert cap_commits == [] and aa_commits == []
+
+
+def test_new06_pending_tx_poll_respects_cancellation(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "44" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    def rpc_handler(method: str, params: list) -> object:
+        if method == "eth_getTransactionReceipt":
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    cancel_checks = 0
+
+    def check_cancelled() -> None:
+        nonlocal cancel_checks
+        cancel_checks += 1
+        if cancel_checks >= 2:
+            raise ModuleError("app", "stopped", "Run stopped by user.")
+
+    started = time.monotonic()
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-cancel",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 5.0, "receipt_poll_interval_s": 0.01},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+        check_cancelled=check_cancelled,
+    )
+    elapsed = time.monotonic() - started
+    assert elapsed < 1.0
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "stopped"
+    assert rep.errors[0]["code"] == "stopped"
+    assert cap_commits == [] and aa_commits == []
 
 

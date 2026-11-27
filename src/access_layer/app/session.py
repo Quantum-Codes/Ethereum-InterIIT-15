@@ -3295,6 +3295,7 @@ class AppSession:
             search_name_consent=search_name_nodes,
             ask_before_every=ask_before_every_run,
             on_node=_on_node_live,
+            check_cancelled=lambda: self._check_cancelled(run_id),
         )
         self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:
