@@ -12,8 +12,8 @@ Reflects the code as of the 16 Nov 2026 refresh
 - `src/access_layer/app/egress.py`: Per-run outbound call recorder (`EgressRecorder`) recording non-loopback `cloud_model`, `search`, `web_page`, and summarised `rpc` entries (capped at `50` records and `20,000` chars per `sent` with `truncated`/`original_length`, never including API keys/headers or resolving placeholders), counting local loopback model calls (`local_model_calls`), and producing safe log summaries (`record_count`, `local_model_calls`, hostnames only).
 - `src/access_layer/app/session.py`: Implements `default_doc_text`, `LlmSettings`, `AppSettings`, `load_settings`, and `AppSession` (`start`, `run_once`, `run_forever`, `stop`).
 - `src/access_layer/app/__main__.py`: CLI entrypoint parsing `--settings`, `--connect-timeout`, and `--request-timeout`, wiring `access_layer.front` (`make_llm`, `tag_request`, `plan`), `HttpRpcClient`, `BridgeServer`/`BridgeSession`, and `AppSession`.
-- `examples/app_settings.json`: Default local-only example settings pointing to `http://127.0.0.1:8545`, `send_eth/address_book.json`, `send_eth/policy.json`, loopback local `llm` (`http://127.0.0.1:8080/v1`, `local-model`), `allow_remote_extractor: false`, and no `cloud_llm`.
-- `examples/app_settings.cloud.json`: Optional cloud-enabled example settings adding Gemini `cloud_llm` (`gemini-flash-latest` via `ACCESS_LAYER_LLM_API_KEY`) and `cloud_threshold: 10`.
+- `examples/app_settings.json`: Default example settings pointing to `http://127.0.0.1:8545` (plus Sepolia `rpc_options`), `send_eth/address_book.json`, `send_eth/policy.json`, loopback local `llm` (`http://127.0.0.1:8080/v1`, `local-model`), `allow_remote_extractor: false`, and a listed `gemini-flash` option (`gemini-flash-latest` via `ACCESS_LAYER_LLM_API_KEY`, inactive without the env var) with `cloud_threshold: 5`.
+- `examples/app_settings.cloud.json`: Optional cloud-enabled example settings adding Gemini `cloud_llm` (`gemini-flash-latest` via `ACCESS_LAYER_LLM_API_KEY`) and `cloud_threshold: 5`.
 
 ## 3. Public Interface
 

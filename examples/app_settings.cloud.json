@@ -94,7 +94,7 @@
     }
   ],
   "exchange_default": "uniswap-v2",
-  "cloud_threshold": 1,
+  "cloud_threshold": 5,
   "cloud_planner_ask": true,
   "allow_remote_extractor": false,
   "ask_before_every_signing": false

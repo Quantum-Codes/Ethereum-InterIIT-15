@@ -737,10 +737,11 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     assert ex_local.cloud_llm is not None and ex_local.cloud_llm.model == "gemini-flash-latest"
     assert ex_local.cloud_api_key is None
     assert ex_local.allow_remote_extractor is False
+    assert ex_local.cloud_threshold == 5
 
     ex_cloud_unset = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
     assert ex_cloud_unset.cloud_api_key is None
-    assert ex_cloud_unset.cloud_threshold == 1
+    assert ex_cloud_unset.cloud_threshold == 5
     gemini = next(opt for opt in ex_cloud_unset.model_options if opt.id == "gemini-flash")
     assert gemini.api_key is None
 
@@ -748,7 +749,7 @@ def test_settings_key_in_file_and_missing_api_key(tmp_path: Path, monkeypatch: p
     ex_cloud = load_settings(REPO_ROOT / "examples" / "app_settings.cloud.json")
     assert ex_cloud.llm.base_url == "http://127.0.0.1:8080/v1"
     assert ex_cloud.cloud_llm is not None and ex_cloud.cloud_llm.model == "gemini-flash-latest"
-    assert ex_cloud.cloud_threshold == 1
+    assert ex_cloud.cloud_threshold == 5
     assert ex_cloud.allow_remote_extractor is False
     assert "sk-example-secret" not in repr(ex_cloud)
 
