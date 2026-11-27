@@ -194,23 +194,27 @@ def _classify_non_success_tx(
             {"node_id": step_id, "receipt": receipt, **({"hash": tx_hash} if tx_hash else {})},
         )
 
-    tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
-    if isinstance(tx_receipt, dict):
-        return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
-
-    tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
-    if isinstance(tx, dict):
-        _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
-
-    if isinstance(receipt, dict) and receipt.get("status") == "pending":
+    is_pending = isinstance(receipt, dict) and receipt.get("status") == "pending"
+    if is_pending:
         cfg = ctx.config if isinstance(ctx.config, dict) else {}
         timeout = max(0.0, float(cfg.get("receipt_poll_timeout_s", RECEIPT_POLL_TIMEOUT_SECONDS)))
         interval = max(0.0, float(cfg.get("receipt_poll_interval_s", RECEIPT_POLL_INTERVAL_SECONDS)))
 
-        # The wallet has already broadcast this transaction. If polling is interrupted (an RPC
-        # error, Stop, a page reload or a wallet change), still report tx_pending with the hash,
-        # so the user is told it was sent and does not send it again.
+        # The wallet has already broadcast this transaction. If any confirmation lookup or
+        # polling step is interrupted (an RPC error, Stop, a page reload or a wallet change),
+        # still report tx_pending with the hash, so the user is told it was sent and does not
+        # send it again.
         try:
+            if callable(check_cancelled):
+                check_cancelled()
+            tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
+            if isinstance(tx_receipt, dict):
+                return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
+
+            tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+            if isinstance(tx, dict):
+                _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
+
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 if callable(check_cancelled):
@@ -223,8 +227,10 @@ def _classify_non_success_tx(
 
             if not isinstance(tx, dict):
                 tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+                if isinstance(tx, dict):
+                    _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
         except ModuleError as exc:
-            if exc.code == "tx_reverted":
+            if exc.code in ("tx_reverted", "tx_stuck_nonce_gap"):
                 raise
             raise ModuleError(
                 MOD,
@@ -239,6 +245,14 @@ def _classify_non_success_tx(
                 "The transaction was sent but could not be confirmed. Check your wallet before sending it again.",
                 {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "poll_interrupted": type(exc).__name__},
             ) from exc
+    else:
+        tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
+        if isinstance(tx_receipt, dict):
+            return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
+
+        tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+        if isinstance(tx, dict):
+            _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
 
     if not isinstance(tx, dict):
         raise ModuleError(
@@ -250,8 +264,6 @@ def _classify_non_success_tx(
             ),
             {"node_id": step_id, "hash": tx_hash, "receipt": receipt},
         )
-
-    _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
 
     raise ModuleError(
         MOD,
@@ -1010,6 +1022,10 @@ def run_dag(
         _tell(nid, "running")
 
         try:
+            # Stop, a page reload or a wallet change ends the run before the next step,
+            # including non-signing steps (web, cloud model) after a broadcast.
+            if callable(effective_check_cancelled):
+                effective_check_cancelled()
             pc = parse_call(node.call)
             if ctx.policy.enabled_tools is not None and pc.tool not in ctx.policy.enabled_tools:
                 raise ModuleError(

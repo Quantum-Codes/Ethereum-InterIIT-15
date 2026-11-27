@@ -120,7 +120,11 @@ _CLARIFICATION_LINE_RE = re.compile(
     r'(?m)^\[clarification [12]\] The assistant asked: "(?P<q>[^"]*)" The user answered: "(?P<a>[^"]*)"$'
 )
 _CLARIFICATION_ANY_LINE_RE = re.compile(r"(?m)^\[clarification [12]\][^\n]*")
-_BARE_CLARIFICATION_NUM_RE =re.compile(r"^\s*(?P<num>\d+(?:\.\d+)?|\.\d+)(?:\s+(?P<rest>\S+))?\s*$")
+# The session turns any double quote the user typed around the answer into "'", so allow one
+# pair of single quotes around the whole answer ("0.01" -> '0.01').
+_BARE_CLARIFICATION_NUM_RE = re.compile(
+    r"^\s*'?\s*(?P<num>\d+(?:\.\d+)?|\.\d+)(?:\s+(?P<rest>[^\s']+))?\s*'?\s*$"
+)
 _DOC_NUMBER_RE = re.compile(
     r"(?<!\w)(?:document|doc|file|attachment|pasted text) ?(\d{1,2})(?![\w-])(?!\.\d)(?!,\d)",
     re.IGNORECASE,

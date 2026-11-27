@@ -1890,6 +1890,9 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "search_name_declined") {
     return "Nothing was searched or sent: the search would have included your contact's name.";
   }
+  if (code === "search_blocked") {
+    return "The search engine answered with a bot check instead of results. Try again later, or give the page URL instead of a search.";
+  }
   if (code === "unknown_contact") {
     return "That name is not in your address book.";
   }

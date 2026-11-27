@@ -4463,6 +4463,45 @@ def test_new06_pending_tx_poll_timeout_raises_tx_pending(monkeypatch):
     assert cap_commits == [] and aa_commits == []
 
 
+def test_stop_after_a_broadcast_stops_before_the_next_step():
+    """Stop pressed after the wallet returned a hash must end the run before any further step runs."""
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: [n1]}',
+        )
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    stopped = {"flag": False}
+
+    def submit(_nid, _sr):
+        stopped["flag"] = True  # the user presses Stop while the wallet is broadcasting
+        return {"status": "success", "hash": "0x" + "66" * 32}
+
+    def check_cancelled() -> None:
+        if stopped["flag"]:
+            raise ModuleError("app", "stopped", "Run stopped by user.")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(run_id="stop-after-broadcast", account=ACCOUNT, policy=policy),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=submit,
+        check_cancelled=check_cancelled,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "stopped"
+    assert rep.status.get("n2") != "ok", rep.status
+    assert "n2" not in rep.outputs
+
+
 def test_new06_pending_tx_poll_respects_cancellation(monkeypatch):
     nodes = parse_dag(
         y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
@@ -4579,5 +4618,58 @@ def test_new06_rpc_error_while_polling_still_reports_tx_pending_with_hash(monkey
     assert tx_hash in json.dumps(err)
     assert "rpc_unreachable" in json.dumps(err)
     assert cap_commits == [] and aa_commits == []
+
+
+@pytest.mark.parametrize("fail_method", ["eth_getTransactionReceipt", "eth_getTransactionByHash", "eth_getTransactionCount"])
+def test_new06_early_rpc_error_after_broadcast_reports_tx_pending_with_hash(monkeypatch, fail_method):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "66" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    def rpc_handler(method: str, params: list) -> object:
+        if method == fail_method:
+            raise ModuleError("rpc", "rpc_unreachable", "HTTP 429 rate limited")
+        if method == "eth_getTransactionReceipt":
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id=f"new06-early-rpc-{fail_method}",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 5.0, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_pending"
+    err = rep.errors[0]
+    assert err["code"] == "tx_pending"
+    assert err["details"]["hash"] == tx_hash
+    assert err["details"]["poll_interrupted"] == "rpc_unreachable"
+    assert cap_commits == [] and aa_commits == []
+
 
 

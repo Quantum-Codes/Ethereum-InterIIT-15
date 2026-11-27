@@ -4263,6 +4263,215 @@ def test_new04_app_session_bare_number_clarification_story6():
     assert int(sent_tx["value"], 16) == 10**16
 
 
+def test_curly_quotes_in_clarification_question_preserve_user_amount():
+    from access_layer.front import plan, tag_request
+
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    tagged_calls: list[Any] = []
+
+    def _recording_tagger(*args: Any, **kwargs: Any) -> Any:
+        res = tag_request(*args, **kwargs)
+        tagged_calls.append(res)
+        return res
+
+    turns = iter(
+        [
+            "action: error\nerror: ambiguous_prompt\nmissing: how much <currency_1> to send to \u201c<name_1>\u201d\n",
+            'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n',
+            'action: dag\nthought: "send clarified bare amount"\nnodes:\n  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n',
+        ]
+    )
+
+    def _llm(_messages: list[dict[str, str]]) -> str:
+        return next(turns)
+
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-curly-q", text="send some ETH to Alice", account=ACCOUNT, chain_id=31337)],
+        on_ask_text=lambda rid, text: "0.01",
+        on_submit=_record_success_submit(txs),
+    )
+    sess = AppSession(
+        bridge=bridge,
+        tagger=_recording_tagger,
+        planner=plan,
+        llm=_llm,
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-curly-q",
+    )
+    sess.run_once(timeout=5.0)
+    assert bridge.statuses[-1][1] == "done", bridge.statuses[-1]
+    assert any(
+        e.placeholder == "<amount_1>" and e.value == "0.01" and e.origins == {"user"}
+        for e in tagged_calls[-1].entries
+    ), tagged_calls[-1].entries
+    assert len(txs) == 1
+    sent_tx = next(iter(txs.values()))
+    assert sent_tx["to"].lower() == ALICE.lower()
+    assert int(sent_tx["value"], 16) == 10**16
+
+
+def test_curly_quotes_in_clarification_answer_preserve_user_origin():
+    from access_layer.front import plan, tag_request
+
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    tagged_calls: list[Any] = []
+
+    def _recording_tagger(*args: Any, **kwargs: Any) -> Any:
+        res = tag_request(*args, **kwargs)
+        tagged_calls.append(res)
+        return res
+
+    turns = iter(
+        [
+            "action: error\nerror: ambiguous_prompt\nmissing: how much <currency_1> to send to <name_1>\n",
+            'action: answer\nanswer: "ok"\n',
+        ]
+    )
+
+    def _llm(_messages: list[dict[str, str]]) -> str:
+        return next(turns)
+
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-curly-a", text="send some ETH to Alice", account=ACCOUNT, chain_id=31337)],
+        on_ask_text=lambda rid, text: "\u201c0.01\u201d",
+        on_submit=_record_success_submit(txs),
+    )
+    sess = AppSession(
+        bridge=bridge,
+        tagger=_recording_tagger,
+        planner=plan,
+        llm=_llm,
+        rpc=rpc,
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        run_id_factory=lambda: "run-curly-a",
+    )
+    sess.run_once(timeout=5.0)
+    assert len(tagged_calls) == 2
+    assert any(
+        e.placeholder.startswith("<amount_") and e.value == "0.01" and e.origins == {"user"}
+        for e in tagged_calls[-1].entries
+    ), tagged_calls[-1].entries
+
+
+@pytest.mark.parametrize(
+    ("cancel_code", "cancel_msg"),
+    [
+        ("stopped", "run stopped by user"),
+        ("wallet_changed", "wallet account or chain changed during run"),
+    ],
+)
+def test_new06_session_cancel_during_pending_poll_reports_tx_pending_with_hash(
+    monkeypatch,
+    cancel_code: str,
+    cancel_msg: str,
+):
+    from decimal import Decimal
+    import time
+
+    from access_layer.dag import executor as dag_executor
+    from access_layer.policy import AutoApprover, CapLedger
+
+    monkeypatch.setattr(dag_executor, "RECEIPT_POLL_TIMEOUT_SECONDS", 5.0)
+    monkeypatch.setattr(dag_executor, "RECEIPT_POLL_INTERVAL_SECONDS", 0.01)
+
+    tx_hash = "0xa1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef01122334455667788"
+    cap_commits: list[Any] = []
+    aa_commits: list[Any] = []
+
+    class _TrackingCapLedger(CapLedger):
+        def commit(self, *args: Any, **kwargs: Any) -> Any:
+            cap_commits.append(args)
+            return super().commit(*args, **kwargs)
+
+    monkeypatch.setattr(dag_executor, "CapLedger", _TrackingCapLedger)
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    receipt_calls = 0
+
+    def rpc_handler(method: str, params: list[Any]) -> Any:
+        nonlocal receipt_calls
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_getBalance":
+            return hex(10 * 10**18)
+        if method == "eth_estimateGas":
+            return hex(21000)
+        if method == "eth_gasPrice":
+            return hex(10**9)
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            if receipt_calls == 2:
+                bridge.set_cancel_reason("run-pending-cancel", cancel_code, cancel_msg)
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    entries = [
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+        DictEntry(placeholder="<amount_1>", value="0.1", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+    ]
+    bridge = _FakeAppBridge(
+        [BridgePrompt(id="p-pending", text="send 0.1 ETH to Alice", account=ACCOUNT, chain_id=31337)],
+        on_submit=lambda rid, nid, sr: {
+            "id": f"{rid}:{nid}",
+            "status": "pending",
+            "hash": tx_hash,
+            "receipt": None,
+            "signature": None,
+            "error": None,
+            "account": ACCOUNT,
+        },
+    )
+    policy = PolicyConfig(
+        caps={"ETH": TokenCap(per_request="5.0", per_recipient="5.0")},
+        auto_approve_limit={"ETH": Decimal("5.0")},
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=lambda text, book: _FakeTagged(
+            text="<user>send <amount_1> <currency_1> to <name_1></user>", entries=entries
+        ),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=FakeRpc(rpc_handler),
+        address_book={"Alice": ALICE},
+        policy=policy,
+        llm_is_local=True,
+        run_id_factory=lambda: "run-pending-cancel",
+    )
+
+    started = time.monotonic()
+    session.run_once(timeout=5.0)
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 1.0
+    assert receipt_calls >= 2
+    err_statuses = [d for rid, p, d in bridge.statuses if rid == "run-pending-cancel" and p == "error"]
+    assert len(err_statuses) == 1, bridge.statuses
+    err_detail = err_statuses[0]
+    assert err_detail["code"] == "tx_pending", err_detail
+    assert err_detail.get("hash") == tx_hash, err_detail
+    assert cap_commits == [] and aa_commits == []
+
+    rec = session.last_run_record
+    assert rec is not None
+    assert rec["observed"]["outcome"] == "cancelled"
+    assert rec["observed"]["error"]["code"] == "tx_pending"
+    # The record keeps a hash field, but the private-key scrubber redacts it: a tx hash has the
+    # same shape as a private key (0x + 64 hex). The page error above carries the real hash.
+    assert "hash" in rec["observed"]["error"]
+
+
+
 
 
 
