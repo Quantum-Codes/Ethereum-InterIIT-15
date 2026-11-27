@@ -1,5 +1,7 @@
 # Injection Classifier Bench v1
 
+> **Note:** The harness imports the classifier removed in `30a365d`; check out `66110f3` to re-run it. The results and dashboard here are from that commit.
+
 ## What this benchmark measures and why
 
 The access layer screens untrusted text (`doc`, `web`, and `paste`) with deterministic rules (`access_layer.screening`: secret scanning, trust-tag stripping, Unicode normalization/smuggling/homoglyph blocks, embedded Base64/Hex/percent decoding, and `langdetect` + English-vocabulary gates) and, optionally, a local DeBERTa prompt-injection classifier (`protectai/deberta-v3-base-prompt-injection-v2`).

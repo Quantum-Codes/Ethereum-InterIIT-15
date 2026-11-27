@@ -252,7 +252,14 @@ export interface CloudSetupState {
   autoApproveLimit?: Record<string, string>;
 }
 
-export type EgressKind = "cloud_model" | "search" | "web_page" | "rpc" | "consensus_rpc";
+export type EgressKind =
+  | "cloud_model"
+  | "search"
+  | "web_page"
+  | "rpc"
+  | "consensus_rpc"
+  | "wallet_rpc"
+  | "wallet_broadcast";
 
 export interface EgressRecord {
   kind: EgressKind | string;

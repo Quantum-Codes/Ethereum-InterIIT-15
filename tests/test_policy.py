@@ -939,6 +939,8 @@ def test_f7_summarize_plain_decimal_amounts():
 
 def _tool_rpc(erc20_allowance: int = 10**12, permit2_nonce: int = 3) -> FakeRpc:
     def handler(method: str, params: list):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = (params[0].get("data") or "").lower()
             if data.startswith(SELECTORS["allowance(address,address)"]):

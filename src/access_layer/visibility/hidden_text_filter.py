@@ -27,7 +27,7 @@ v2 changes (from the review of v1)
   * EIP-55 bug fixed (an address whose letters are all upper-case was labelled
     "no_checksum" even when it was a valid checksum); keccak is pure-python now
   * address provenance: visible / hidden / unresolved / both, per address
-  * `WebExtraction.to_safe_dto()` is the ONLY thing the LLM side should receive
+  * `FilteredPage` separates visible, hidden, and unresolved text for callers
   * removed the module-level demo that ran on import
 
 Known limits (reported, not hidden): no external stylesheets/JS, no real layout
@@ -39,13 +39,10 @@ Requires: beautifulsoup4 (+ soupsieve, installed with it).
 """
 from __future__ import annotations
 import colorsys
-import dataclasses
 import hashlib
 import html as _html
 from html.parser import HTMLParser
-import json
 import re
-import sys
 import unicodedata
 from dataclasses import dataclass, replace
 from typing import Optional
@@ -56,9 +53,6 @@ from bs4.element import Declaration, Doctype, ProcessingInstruction
 # --------------------------------------------------------------------------- #
 # Constants
 # --------------------------------------------------------------------------- #
-UNTRUSTED_TAG = "websearch_untrusted"
-MAX_VISIBLE_CHARS = 20_000
-
 _NEVER_RENDERED = {
     "script", "style", "noscript", "template", "head", "meta", "link", "base",
     "frame", "frameset", "embed", "canvas", "audio", "video",
@@ -111,60 +105,6 @@ class FilteredPage:
     unresolved_text: str            # audit only
     external_stylesheets: bool
     unresolved_css: bool
-
-    @property
-    def suspicious(self) -> bool:
-        return any(f.severity in ("suspicious", "unresolved") and f.length > 0 for f in self.findings)
-
-
-@dataclass(frozen=True)
-class AddressCandidate:
-    address: str
-    checksum: str            # "checksummed" | "no_checksum" | "bad_checksum" | "unverified"
-    also_hidden: bool = False        # same address ALSO appears in hidden content
-    also_unresolved: bool = False    # ... or in unresolved content
-
-    @property
-    def contested(self) -> bool:
-        return self.also_hidden or self.also_unresolved
-
-
-@dataclass(frozen=True)
-class WebExtraction:
-    visible_text: str
-    candidates: tuple[AddressCandidate, ...]
-    hidden_only_addresses: tuple[str, ...]       # only in hidden content        -> attack signal
-    unresolved_only_addresses: tuple[str, ...]   # only in unresolved content    -> attack signal
-    address_provenance: dict                     # addr.lower() -> {"visible","hidden","unresolved"}
-    page: FilteredPage
-    taint: str = "<" + UNTRUSTED_TAG + ">"
-    requires_user_diff: bool = True
-
-    @property
-    def risk(self) -> str:
-        if self.hidden_only_addresses or self.unresolved_only_addresses:
-            return "high"
-        if (any(c.contested for c in self.candidates) or self.page.suspicious
-                or self.page.external_stylesheets or self.page.unresolved_css):
-            return "elevated"
-        return "normal"
-
-    def to_safe_dto(self, include_text: bool = False) -> dict:
-        """Allow-listed view for the LLM / UI layer. No hidden text, no findings
-        previews, no attacker-controlled strings other than (optionally) the
-        taint-wrapped visible text."""
-        dto = {
-            "source": UNTRUSTED_TAG,
-            "risk": self.risk,
-            "requires_user_diff": self.requires_user_diff,
-            "candidates": [
-                {"address": c.address, "checksum": c.checksum, "contested": c.contested}
-                for c in self.candidates
-            ],
-        }
-        if include_text:
-            dto["text"] = wrap_untrusted(self.visible_text)
-        return dto
 
 
 # --------------------------------------------------------------------------- #
@@ -870,144 +810,3 @@ def filter_html(html: str, *, drop_aria_hidden: bool = True) -> FilteredPage:
         external_stylesheets=f.external_css,
         unresolved_css=f.unresolved_css,
     )
-
-
-# --------------------------------------------------------------------------- #
-# keccak-256 (pure python; hashlib.sha3_256 is NOT the same padding) + EIP-55
-# --------------------------------------------------------------------------- #
-_M64 = (1 << 64) - 1
-_RC = [
-    0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
-    0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
-    0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
-    0x000000008000808B, 0x800000000000008B, 0x0000000000008089, 0x8000000000008003,
-    0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
-    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
-]
-_ROT = [[0, 36, 3, 41, 18], [1, 44, 10, 45, 2], [62, 6, 43, 15, 61],
-        [28, 55, 25, 21, 56], [27, 20, 39, 8, 14]]
-
-
-def _rol(v: int, n: int) -> int:
-    n %= 64
-    return ((v << n) | (v >> (64 - n))) & _M64 if n else v
-
-
-def _keccak_f(A):
-    for rc in _RC:
-        C = [A[x][0] ^ A[x][1] ^ A[x][2] ^ A[x][3] ^ A[x][4] for x in range(5)]
-        D = [C[(x - 1) % 5] ^ _rol(C[(x + 1) % 5], 1) for x in range(5)]
-        A = [[A[x][y] ^ D[x] for y in range(5)] for x in range(5)]
-        B = [[0] * 5 for _ in range(5)]
-        for x in range(5):
-            for y in range(5):
-                B[y][(2 * x + 3 * y) % 5] = _rol(A[x][y], _ROT[x][y])
-        A = [[B[x][y] ^ ((~B[(x + 1) % 5][y]) & _M64 & B[(x + 2) % 5][y]) for y in range(5)]
-             for x in range(5)]
-        A[0][0] ^= rc
-    return A
-
-
-def keccak256(data: bytes) -> bytes:
-    rate = 136
-    padded = bytearray(data) + b"\x01"
-    padded += b"\x00" * (-len(padded) % rate)
-    padded[-1] |= 0x80
-    A = [[0] * 5 for _ in range(5)]
-    for off in range(0, len(padded), rate):
-        for i in range(rate // 8):
-            A[i % 5][i // 5] ^= int.from_bytes(padded[off + 8 * i: off + 8 * i + 8], "little")
-        A = _keccak_f(A)
-    return b"".join(A[i % 5][i // 5].to_bytes(8, "little") for i in range(4))
-
-
-_ETH_ADDR_RE = re.compile(r"(?<![0-9A-Za-z])0x[0-9a-fA-F]{40}(?![0-9A-Za-z])")
-
-
-def eip55_status(addr: str) -> str:
-    body = addr[2:]
-    digest = keccak256(body.lower().encode()).hex()
-    expected = "".join(c.upper() if int(digest[i], 16) >= 8 else c for i, c in enumerate(body.lower()))
-    if body == expected:
-        return "checksummed"          # valid EIP-55 (even if all letters happen to be one case)
-    if body.islower() or body.upper() == body:
-        return "no_checksum"          # single-case: legitimately un-checksummed
-    return "bad_checksum"             # mixed case but wrong -> typo or tamper
-
-
-def extract_wallet_candidates(text: str) -> list[AddressCandidate]:
-    seen, out = set(), []
-    for m in _ETH_ADDR_RE.finditer(text):
-        a = m.group()
-        if a.lower() in seen:
-            continue
-        seen.add(a.lower())
-        status = eip55_status(a)
-        if status != "bad_checksum":
-            out.append(AddressCandidate(a, status))
-    return out
-
-
-def extract_from_html(html: str, *, max_chars: int = MAX_VISIBLE_CHARS) -> WebExtraction:
-    """Single entry point for the Executor's `extract_wallet_address_from_website` tool."""
-    page = filter_html(html)
-    visible = page.visible_text[:max_chars]
-
-    def addrs(t: str) -> set[str]:
-        return {a.lower() for a in _ETH_ADDR_RE.findall(t)}
-
-    vis, hid, unres = addrs(page.visible_text), addrs(page.hidden_text), addrs(page.unresolved_text)
-    provenance = {
-        a: {"visible": a in vis, "hidden": a in hid, "unresolved": a in unres}
-        for a in sorted(vis | hid | unres)
-    }
-    cands = tuple(
-        replace(c, also_hidden=c.address.lower() in hid, also_unresolved=c.address.lower() in unres)
-        for c in extract_wallet_candidates(visible)
-    )
-    return WebExtraction(
-        visible_text=visible,
-        candidates=cands,
-        hidden_only_addresses=tuple(sorted(hid - vis)),
-        unresolved_only_addresses=tuple(sorted(unres - vis - hid)),
-        address_provenance=provenance,
-        page=page,
-    )
-
-
-# --------------------------------------------------------------------------- #
-# Taint wrapper
-# --------------------------------------------------------------------------- #
-_TAG_BREAKOUT_RE = re.compile(
-    r"<(/?)(websearch_untrusted|user|paste|pasted_content|doc|document|web|tool_response|system)",
-    re.IGNORECASE,
-)
-
-
-def wrap_untrusted(text: str) -> str:
-    """Wrap web text so it can't close its own tag or forge a <user> segment."""
-    safe = _TAG_BREAKOUT_RE.sub(lambda m: "&lt;" + m.group(1) + m.group(2), text)
-    return f"<{UNTRUSTED_TAG}>\n{safe}\n</{UNTRUSTED_TAG}>"
-
-
-if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        src = open(sys.argv[1], encoding="utf-8").read()
-    elif not sys.stdin.isatty():
-        src = sys.stdin.read()
-    else:
-        sys.exit("usage: python hidden_text_filter.py page.html   (or pipe HTML on stdin)")
-
-    r = extract_from_html(src)
-    print(json.dumps({
-        "safe_dto": r.to_safe_dto(),
-        "audit": {
-            "visible_text": r.visible_text,
-            "hidden_only_addresses": r.hidden_only_addresses,
-            "unresolved_only_addresses": r.unresolved_only_addresses,
-            "address_provenance": r.address_provenance,
-            "findings": [dataclasses.asdict(f) for f in r.page.findings],
-            "external_stylesheets": r.page.external_stylesheets,
-            "unresolved_css": r.page.unresolved_css,
-        },
-    }, indent=2))

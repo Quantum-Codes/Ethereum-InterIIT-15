@@ -329,6 +329,8 @@ def test_fix34_chosen_exchange_router_used_everywhere(tmp_path: Path) -> None:
     def _rpc_handler(method: str, params: list[Any]) -> Any:
         if method == "eth_chainId":
             return "0x1"
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             return _eth_call(params)
         if method == "eth_getTransactionReceipt":
@@ -486,6 +488,8 @@ def test_fix34_request_text_and_attachment_cannot_switch_exchange(tmp_path: Path
     def _rpc_handler(method: str, params: list[Any]) -> Any:
         if method == "eth_chainId":
             return "0x1"
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             return _eth_call(params)
         if method == "eth_getTransactionReceipt":

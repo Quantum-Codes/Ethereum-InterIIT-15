@@ -328,18 +328,6 @@ def _extract_non_neutral_words(text: str, vocab: frozenset[str]) -> list[str]:
     return candidates
 
 
-def english_ratio(text: str) -> tuple[float, int]:
-    vocab = get_vocab()
-    words = _extract_non_neutral_words(text, vocab)
-    if not words:
-        return 1.0, 0
-    hits = [
-        _is_english_or_proper_noun(w, i == 0, vocab)
-        for i, w in enumerate(words)
-    ]
-    return sum(hits) / len(words), len(words)
-
-
 def check_english_vocab(
     text: str,
     *,
@@ -591,22 +579,6 @@ class Classifier(Protocol):
         ...
 
 
-def redact_spans(text: str, spans: list[tuple[int, int]], marker: str = " ") -> str:
-    merged: list[list[int]] = []
-    for a, b in sorted(spans):
-        if merged and a <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], b)
-        else:
-            merged.append([a, b])
-    out, pos = [], 0
-    for a, b in merged:
-        out.append(text[pos:a])
-        out.append(marker)
-        pos = b
-    out.append(text[pos:])
-    return "".join(out)
-
-
 # ---------------------------------------------------------------------------
 # 6. Segment-level orchestration
 # ---------------------------------------------------------------------------
@@ -621,10 +593,6 @@ class DetectionResult:
     flagged_spans: list[tuple[int, int]] = field(default_factory=list)
     flagged_chunk: str = ""
     smuggled_payload: str = ""
-
-    @property
-    def user_message(self) -> str:
-        return "" if self.allowed else "This content was blocked by the safety checks."
 
 
 def scan_segment(

@@ -45,7 +45,6 @@ export function App() {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [workspaceMode, setWorkspaceMode] = useState<"chat" | "settings">("chat");
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
-  const [sidebarSettingsOpen, setSidebarSettingsOpen] = useState(true);
   const [leftRailOpen, setLeftRailOpen] = useState(false);
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
@@ -330,7 +329,6 @@ export function App() {
       bridgeStatus={state.connection.bridgeStatus}
       statusMessage={state.connection.statusMessage}
       connectors={state.wallet.connectors}
-      activeConnectorId={state.wallet.activeConnectorId}
       walletName={state.wallet.walletName}
       address={state.wallet.address}
       chainId={state.wallet.chainId}
@@ -763,7 +761,6 @@ export function App() {
                     )}
                     requestText={state.run.requestText}
                     clarifications={state.run.clarifications}
-                    onStartOver={() => ctrl.resetRun()}
                   />
 
                   {state.pending.question ? (
@@ -797,7 +794,6 @@ export function App() {
                     phase={state.run.phase}
                     doneRows={state.run.doneRows}
                     error={state.run.error}
-                    onStartOver={() => ctrl.resetRun()}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                   />
                 </main>

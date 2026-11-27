@@ -32,10 +32,6 @@ class MathExpr(BaseModel):
     op: Optional[str] = None
     right: Optional[str] = None
 
-    @property
-    def mode(self) -> str:
-        return "cond" if self.op in COND_OPS else "math"
-
 
 def parse_expression(expr: str) -> MathExpr:
     """Strict grammar: operand [op operand]. Operand = <placeholder_i> | <output_k> | number | 'string'."""

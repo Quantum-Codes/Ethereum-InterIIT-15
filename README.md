@@ -45,11 +45,10 @@ zero. The wallet still presents and signs each request.
 
 - DNS rebinding is not prevented because the fetcher checks DNS and the connection resolves the host again.
 - The standard-library fetch timeout cannot interrupt DNS lookup or an in-progress body read.
-- The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service.
+- The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service. DuckDuckGo may answer automated searches with a bot check instead of results (seen on 27 Nov 2026); the app then stops with `search_blocked` and asks for a page URL instead. It never tries to solve or bypass the check.
 - PDF image text is not OCR'd, and multi-column reading order is approximate.
 - Deterministic injection screening missed a planted instruction in the 16 Nov invoice test; the split design
-  still prevented the extra payment because the planner never reads document text. The optional local
-  classifier is off unless configured.
+  still prevented the extra payment because the planner never reads document text.
 - The small text-removal model and cross-request memory are not built; the remover model is waiting for a
   real benchmark. When `ask_before_every_signing` is `false` (the default in the example settings, overridable per run via the page's *"Ask me before every signing action"* toggle), any signing step whose recipient, spender, and amount come from `user`, `paste`, `address_book`, `chain`, or calculations on those (and not a document/web-driven branch) goes straight to the wallet without an Approve/Deny click as long as the token's cumulative session total stays within `auto_approve_limit`; steps over that limit show today's Approve card with an `Over your no-click limit:` warning (without refusing), and steps with document/web/ENS/planner-only origins or document/web-driven branches show today's Approve card with `Needs your click: <reason>.`.
 - The whole-balance gas reserve applies to native ETH sends. A swap (or swap-and-send) of the whole ETH
@@ -63,13 +62,13 @@ zero. The wallet still presents and signs each request.
 
 ## What is stored on disk
 
-- The settings file you pass with `--settings` (RPC URLs, model ids, address book, policy). Secrets are not stored there: API keys and zk-API tickets come from environment variables or a local tickets file named by settings, never from the page.
+- The settings file you pass with `--settings` (RPC URLs, model ids, address book, policy). Secrets are never stored in settings JSON: API keys come from environment variables or a local `.env` file (the page can set a cloud key and saves it to `.env`), and zk-API tickets come from a local tickets file named by settings.
 - Optional `run_record_dir`: one JSON file per run (`<run_id>.json`) in the schema used by the attack suite (`evidence/attack_suite_v1/RUN_RECORD.md`). Names, addresses and amounts appear only as placeholders; secrets are redacted. The "What left this computer" panel also has a **Save run record** link that downloads the same JSON.
 - Python logs (stdout), with the same redaction. Nothing else is written: no keys, seed phrases, or raw contact values.
 
 ## Settings defaults and dependencies
 
-`app_settings.json` requires `rpc` (or `rpc_options`), `address_book`, `policy`, and `llm` (or `model_options`). Each `rpc_options` entry has `id`, `label`, `url`, `kind` (`"local"` for loopback URLs, or `"remote"` for `https://` endpoints), `chain_id` (int, required for remote entries), and optional `api_key_env` (for remote entries; Ankr Sepolia uses `ANKR_API_KEY`, dRPC uses `DRPC_API_KEY`; never placed in JSON, never sent to the page, and redacted from logs and egress records). An optional `"helios"` block (`binary`, `consensus_rpc` per `chain_id`, optional `allow_http` boolean for `http://` beacon endpoints like Nimbus Sepolia `http://unstable.sepolia.beacon-api.nimbus.team` marked unencrypted in egress, `checkpoint` per `chain_id`, `port` default `8547`, `sync_timeout_seconds` default `120`) configures the local Helios light client used to verify remote RPC responses by default. Sepolia support covers ETH, WETH, USDC, Uniswap V2 and Permit2 (all checked on chain on 17 Nov 2026); see the per-chain table below. Address-book and policy values are file paths. `llm` is required and requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180 (allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds. When using `model_options`, each entry has `id`, `label`, `kind` (`"local"`, `"cloud"`, or `"zkapi"`), `base_url`, `model`, optional `timeout_seconds`, and either `api_key_env` (for `"local"` or `"cloud"`) or `tickets_env` (for `"zkapi"`, defaulting to `ZKAPI_TICKETS_FILE`). For `"zkapi"` entries, the app uses the optional `oa-sdk` library (`requirements-zkapi.txt`, pinned to a commit) to redeem blind tickets from the exported `tickets.json` file into an unlinkable ephemeral key; ticket tokens and derived keys are redacted from logs and egress, and failures refuse cleanly without falling back to Gemini. `cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`; `allow_remote_extractor` defaults to `false`; `ask_before_every_signing` defaults to `false`; `injection_classifier` defaults to `null` and, when set, names a local model directory verified at start-up; and `run_record_dir` defaults to `null` and, when set, names a directory where one scrubbed JSON file per run is written for every run outcome (`done`, `error`, `denied`, `cancelled`, `preview`). Unknown settings keys are rejected. Secrets belong in the named environment variable, never in the JSON file.
+`app_settings.json` requires `rpc` (or `rpc_options`), `address_book`, `policy`, and `llm` (or `model_options`). Each `rpc_options` entry has `id`, `label`, `url`, `kind` (`"local"` for loopback URLs, or `"remote"` for `https://` endpoints), `chain_id` (int, required for remote entries), and optional `api_key_env` (for remote entries; Ankr Sepolia uses `ANKR_API_KEY`, dRPC uses `DRPC_API_KEY`; never placed in JSON, never sent to the page, and redacted from logs and egress records). An optional `"helios"` block (`binary`, `consensus_rpc` per `chain_id`, optional `allow_http` boolean for `http://` beacon endpoints like Nimbus Sepolia `http://unstable.sepolia.beacon-api.nimbus.team` marked unencrypted in egress, `checkpoint` per `chain_id`, `port` default `8547`, `sync_timeout_seconds` default `120`) configures the local Helios light client used to verify remote RPC responses by default. Sepolia support covers ETH, WETH, USDC, Uniswap V2 and Permit2 (all checked on chain on 17 Nov 2026); see the per-chain table below. Address-book and policy values are file paths. `llm` is required and requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180 (allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds. When using `model_options`, each entry has `id`, `label`, `kind` (`"local"`, `"cloud"`, or `"zkapi"`), `base_url`, `model`, optional `timeout_seconds`, and either `api_key_env` (for `"local"` or `"cloud"`) or `tickets_env` (for `"zkapi"`, defaulting to `ZKAPI_TICKETS_FILE`). For `"zkapi"` entries, the app uses the optional `oa-sdk` library (`requirements-zkapi.txt`, pinned to a commit) to redeem blind tickets from the exported `tickets.json` file into an unlinkable ephemeral key; ticket tokens and derived keys are redacted from logs and egress, and failures refuse cleanly without falling back to Gemini. `cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`; `allow_remote_extractor` defaults to `false`; `ask_before_every_signing` defaults to `false`; and `run_record_dir` defaults to `null` and, when set, names a directory where one scrubbed JSON file per run is written for every run outcome (`done`, `error`, `denied`, `cancelled`, `preview`). Unknown settings keys are rejected. Secrets belong in the named environment variable, never in the JSON file.
 
 Example `model_options` entry for zk-API (Open Anonymity):
 ```json
@@ -236,6 +235,8 @@ Every contract address below that the product added for SushiSwap or Sepolia was
 | **Mainnet / Anvil (fork)** | `1` / `31337` | Uniswap V2 (`0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`), SushiSwap V2 (`0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`, checked on chain), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`), Aave V3 (`0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2`), Uniswap Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`) | ETH (native, 18), WETH (`0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`, 18), USDC (`0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`, 6), USDT (`0xdAC17F958D2ee523a2206206994597C13D831ec7`, 6), DAI (`0x6B175474E89094C44Da98b954EedeAC495271d0F`, 18) | Mainnet / Anvil entries |
 | **Sepolia** | `11155111` | Uniswap V2 Router02 (`0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`, checked on chain; factory `0xF62c03E08ada871A0bEb309762E260a7a6a880E6`, checked on chain), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`, checked on chain). No SushiSwap, Aave, or Universal Router. | ETH (native, 18), WETH (`0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`, 18, checked on chain), USDC (`0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`, 6, checked on chain). No USDT or DAI. | **All Sepolia contract addresses checked on chain** |
 
+approve and swap need an Anvil fork or Sepolia; plain Anvil refuses them.
+
 **`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when a remote `llm` endpoint is used as the reader; the endpoint receives visible, screened and masked document or fetched web text outside the machine.
 
 **Screening pipeline:** Requests, `<paste>` blocks, clarification answers (`[clarification N]` on `ambiguous_prompt`, up to 2 rounds per run), attached documents, and fetched web pages flow through `visibility -> secret_scanner -> prompt_injection` (`secret_in_request`, `secret_removed`, `injection_blocked`, `suspicious_text_removed`), log formatting installs `RedactingFormatter`, and planner DAG outputs pass `placeholder_validator` (`placeholder_malformed`) before `check_dag`.
@@ -254,20 +255,36 @@ Prompts may attach plain-text formats (`text/plain`, `text/csv`, strictly UTF-8 
 
 ## Run
 
-```
+```powershell
+# Windows (PowerShell)
 uv venv .venv --python 3.13
 uv pip install -p .venv -r requirements.txt
 .venv/Scripts/python.exe -m pytest -q
 ```
 
+```bash
+# Linux / macOS (bash / zsh)
+uv venv .venv --python 3.13
+uv pip install -p .venv -r requirements.txt
+PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
+```
+
 App, bridge, and page (needs Anvil and a browser wallet; see `docs/bridge_protocol.md`):
 
-Start these in order, each in its own terminal, from this folder (PowerShell):
+Start these in order, each in its own terminal, from this folder:
 
-```
+```powershell
+# Windows (PowerShell)
 ~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545
-npm --prefix web install; npm --prefix web run dev         # 2. page dev server on 127.0.0.1:5173
+npm --prefix web ci; npm --prefix web run dev              # 2. page dev server on 127.0.0.1:5173
 $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.json   # 3. app
+```
+
+```bash
+# Linux / macOS (bash / zsh)
+anvil                                                      # 1. local chain on 127.0.0.1:8545
+npm --prefix web ci && npm --prefix web run dev            # 2. page dev server on 127.0.0.1:5173
+PYTHONPATH=src .venv/bin/python -m access_layer.app --settings examples/app_settings.json   # 3. app
 ```
 
 - The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get

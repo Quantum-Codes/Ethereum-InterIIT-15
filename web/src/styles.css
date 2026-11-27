@@ -911,9 +911,7 @@ pre {
   border-radius: 22px !important;
 }
 
-.sayit-workspace .sayit-circle-black-btn,
-.sayit-workspace .sayit-circle-dark-btn,
-.sayit-workspace .sayit-circle-send-btn {
+.sayit-workspace .sayit-circle-black-btn {
   border-radius: 999px !important;
 }
 
@@ -1070,95 +1068,15 @@ pre {
   color: #ffffff;
 }
 
-.sayit-sidebar-collapsed .sayit-nav-btn,
-.sayit-sidebar-collapsed .sayit-nav-accordion {
+.sayit-sidebar-collapsed .sayit-nav-btn {
   justify-content: center;
   padding: 9px 6px;
-}
-
-.sayit-nav-btn-inner {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
 }
 
 .sayit-nav-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sayit-nav-accordion {
-  appearance: none;
-  background: #000000;
-  border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.25);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 0;
-  color: #ffffff;
-  width: calc(100% + 20px);
-  margin: 8px -10px 0;
-  padding: 10px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.sayit-nav-accordion:hover {
-  background: #000000;
-  color: #ffffff;
-}
-
-.sayit-nav-accordion.sayit-nav-btn-active {
-  background: #000000;
-  border-top: 1px solid #ffffff;
-  border-bottom: 1px solid #ffffff;
-  color: #00bf63;
-}
-
-.sayit-sidebar-subnav {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px 6px 6px 10px;
-  margin-top: 4px;
-  background: rgba(0, 0, 0, 0.14);
-  border-radius: 10px;
-}
-
-.sayit-subnav-btn {
-  appearance: none;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: rgba(255, 255, 255, 0.92);
-  padding: 7px 10px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.sayit-subnav-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-
-.sayit-subnav-btn-active {
-  background: #000000;
-  border-color: #ffffff;
-  color: #ffffff;
 }
 
 .sayit-sidebar-footer {
@@ -1254,89 +1172,6 @@ pre {
   overflow: hidden;
 }
 
-.sayit-rough-texture-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  opacity: 0.09;
-  z-index: 0;
-}
-
-.sayit-telemetry-bar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 24px;
-  background: #000000;
-  border-bottom: 1px solid #3a3a3a;
-}
-
-.sayit-telemetry-left,
-.sayit-telemetry-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.sayit-telemetry-title {
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.sayit-telemetry-pill {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: #1e1e1e;
-  border: 1px solid #3a3a3a;
-  color: #d1d5db;
-  font-size: 0.78rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.sayit-telemetry-pill:hover {
-  border-color: #00bf63;
-  color: #ffffff;
-}
-
-.sayit-pill-green {
-  background: #0d3320;
-  border-color: #00bf63;
-  color: #86efac;
-}
-
-.sayit-pill-sky {
-  background: #0e1d2f;
-  border-color: #38bdf8;
-  color: #bae6fd;
-}
-
-.sayit-pill-purple {
-  background: #1f1330;
-  border-color: #a855f7;
-  color: #e9d5ff;
-}
-
-.sayit-pill-red {
-  background: #2a1016;
-  border-color: #ef4444;
-  color: #fca5a5;
-}
-
 /* ==========================================================================
    Graph Explorer (PlanView — Pannable, Vertically Resizable, Circular Nodes)
    ========================================================================== */
@@ -1401,30 +1236,10 @@ pre {
   color: #f8fafc;
 }
 
-.sayit-live-badge {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #0d3320;
-  border: 1px solid #00bf63;
-  color: #86efac;
-  font-size: 0.74rem;
-  font-weight: 700;
-}
-
 .scs-graph-subtitle {
   font-size: 0.82rem;
   color: #9ca3af;
   font-weight: 600;
-}
-
-.sayit-graph-hint {
-  font-size: 0.74rem;
-  color: #9ca3af;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #242424;
-  border: 1px solid #3a3a3a;
 }
 
 .scs-zoom-controls {
@@ -1788,23 +1603,6 @@ pre {
   min-height: 220px;
 }
 
-.sayit-welcome-icon-box {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: #1e1e1e;
-  border: 2px solid #00bf63;
-  color: #00bf63;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sayit-welcome-icon-box .sayit-eth-icon {
-  width: 28px;
-  height: 28px;
-}
-
 .sayit-welcome-tagline {
   margin: 0;
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1814,33 +1612,6 @@ pre {
   max-width: none;
   white-space: nowrap;
   line-height: 1.5;
-}
-
-.sayit-suggestion-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  max-width: 720px;
-}
-
-.sayit-suggestion-chip {
-  appearance: none;
-  background: #1e1e1e;
-  border: 1px solid #3a3a3a;
-  color: #e5e7eb;
-  border-radius: 999px;
-  padding: 9px 16px;
-  font-size: 0.86rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-}
-
-.sayit-suggestion-chip:hover {
-  border-color: #00bf63;
-  color: #86efac;
-  background: #242424;
 }
 
 .sayit-status-banner {
@@ -2145,69 +1916,11 @@ pre {
   gap: 12px;
 }
 
-.sayit-tx-failed-card {
-  background: linear-gradient(to bottom, #7f1d1d, #450a0a);
-  border: 2px solid #f59e0b;
-  border-radius: 20px;
-  padding: 26px 24px;
-  color: #f8fafc;
-  max-width: 680px;
-  margin: 8px auto;
-  text-align: center;
-  box-shadow: none;
-}
-
-.sayit-tx-failed-banner {
-  margin: 0 0 8px;
-  font-size: 0.85rem;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #fcd34d;
-}
-
-.sayit-tx-failed-icon-wrap {
-  width: 52px;
-  height: 52px;
-  border-radius: 999px;
-  background: rgba(245, 158, 11, 0.14);
-  border: 1.5px solid #f59e0b;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin: 6px auto 10px;
-}
-
 .sayit-tx-failed-heading {
   margin: 0 0 10px;
   font-size: 1.15rem;
   font-weight: 800;
   color: #ffffff;
-}
-
-.sayit-tx-failed-detail-box {
-  text-align: left;
-  background: rgba(24, 24, 24, 0.72);
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  border-radius: 14px;
-  padding: 12px 14px;
-  margin: 10px 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.84rem;
-}
-
-.sayit-tx-failed-plain {
-  margin: 0;
-  color: #fef2f2;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 0.96rem;
-  font-weight: 600;
-}
-
-.sayit-tx-failed-hash {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(245, 158, 11, 0.25);
 }
 
 .sayit-tx-failed-actions {
@@ -2279,20 +1992,6 @@ pre {
 
 .sayit-embedded-slot .provider-select {
   width: 100%;
-}
-
-.sayit-options-bar,
-.scs-options-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  border-radius: 0;
-  background: #000000;
-  border: 1px solid #3a3a3a;
-  color: #f8fafc;
 }
 
 .sayit-options-panel,
@@ -2428,59 +2127,6 @@ pre {
   cursor: not-allowed;
 }
 
-.sayit-circle-dark-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: none;
-  background: #000000;
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.sayit-circle-dark-btn:hover:not(:disabled) {
-  background: #1f2937;
-}
-
-.sayit-circle-dark-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.sayit-circle-send-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: none;
-  background: #000000;
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-weight: 800;
-  transition: background-color 0.15s ease;
-}
-
-.sayit-circle-send-btn:hover:not(:disabled) {
-  background: #1f2937;
-}
-
-.sayit-circle-send-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.sayit-circle-stop-btn {
-  background: #dc2626;
-  color: #ffffff;
-}
-
-.sayit-btn-hidden,
 .scs-btn-hidden {
   display: none;
 }
@@ -3168,19 +2814,6 @@ pre {
    Existing / Shared Component Styles (#1E1E1E / #222222 / #3A3A3A, Zero Glow)
    ========================================================================== */
 
-.app-shell {
-  min-height: 100vh;
-  padding: 24px 16px 48px;
-}
-
-.app-main {
-  max-width: 920px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -3468,13 +3101,6 @@ pre {
 }
 
 /* Composer & Paste / Attachments */
-.field-label {
-  display: block;
-  margin-bottom: 6px;
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
 .prompt-textarea {
   width: 100%;
   padding: 10px 12px;
@@ -3602,25 +3228,11 @@ pre {
   overflow-wrap: anywhere;
 }
 
-.composer-actions {
-  margin-top: 8px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.composer-left-actions,
 .composer-right-actions {
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
-}
-
-.composer-actions .composer-right-actions {
-  margin-left: auto;
 }
 
 .preview-toggle {
@@ -4043,12 +3655,6 @@ pre {
 }
 
 /* Question / Plan Details */
-.question-card {
-  background: #1e1e1e;
-  border: 2px solid var(--info-border);
-  box-shadow: none;
-}
-
 .question-text {
   margin: 8px 0 12px;
   font-weight: 600;
@@ -4164,13 +3770,6 @@ pre {
   word-break: break-word;
 }
 
-.composer-meta {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .inline-count-over {
   font-size: 0.9rem;
   font-weight: 700;
@@ -4223,13 +3822,6 @@ pre {
 }
 
 /* Result Table, Errors, Logs */
-.error-panel {
-  padding: 12px;
-  border-radius: 8px;
-  background: var(--danger-bg);
-  border: 1px solid var(--danger-border);
-}
-
 .error-plain {
   margin: 0 0 8px;
   font-weight: 700;
@@ -4716,16 +4308,6 @@ pre {
   outline-offset: 1px;
 }
 
-.clarifications-box {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--code-bg);
-  display: grid;
-  gap: 6px;
-}
-
 .clarification-request-line {
   margin: 0;
   font-size: 0.92rem;
@@ -4828,24 +4410,6 @@ pre {
   color: var(--text);
 }
 
-.setup-status {
-  margin-top: 12px;
-  padding: 8px 10px;
-  border-radius: 8px;
-}
-
-.setup-status-ok {
-  background: var(--ok-bg);
-  color: var(--ok-text);
-  border: 1px solid var(--ok-border);
-}
-
-.setup-status-bad {
-  background: var(--danger-bg);
-  color: var(--danger-text);
-  border: 1px solid var(--danger-border);
-}
-
 .setup-saved-dialog {
   max-width: 440px;
 }
@@ -4894,9 +4458,7 @@ pre {
   .sayit-graph-flow,
   .scs-graph-flow,
   .sayit-login-btn,
-  .sayit-circle-black-btn,
-  .sayit-circle-dark-btn,
-  .sayit-circle-send-btn {
+  .sayit-circle-black-btn {
     transition: none;
   }
 }
@@ -4956,7 +4518,6 @@ pre {
     overflow: visible;
   }
 
-  .sayit-telemetry-bar,
   .sayit-graph-dock,
   .sayit-chat-stream,
   .sayit-composer-slot,
@@ -4973,18 +4534,10 @@ pre {
     flex-direction: column;
     overflow: visible;
   }
-
-  .sayit-chat-left-rail,
-  .sayit-chat-left-rail-collapsed {
-    width: 100%;
-    max-height: 280px;
-    border-right: none;
-    border-bottom: 1px solid #3a3a3a;
-  }
 }
 
 /* ==========================================================================
-   Left Egress Rail Next to Chat + Disconnect Controls
+   Chat Container + Disconnect Controls
    ========================================================================== */
 
 .sayit-chat-body-split {
@@ -4994,58 +4547,6 @@ pre {
   min-height: 0;
   display: flex;
   overflow: hidden;
-}
-
-.sayit-chat-left-rail {
-  width: 318px;
-  flex-shrink: 0;
-  background: #000000;
-  border-right: 1px solid #3a3a3a;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  transition: width 0.2s ease;
-}
-
-.sayit-chat-left-rail-collapsed {
-  width: 118px;
-}
-
-.sayit-left-rail-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  background: #000000;
-  border-bottom: 1px solid #3a3a3a;
-  flex-shrink: 0;
-}
-
-.sayit-left-rail-title {
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #cbd5e1;
-}
-
-.sayit-left-rail-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.sayit-left-rail-scroll .card {
-  padding: 12px 14px;
-}
-
-.sayit-left-rail-scroll .what-left-card h2,
-.sayit-left-rail-scroll .log-card h2 {
-  font-size: 0.94rem;
 }
 
 .sayit-chat-right-column {
@@ -5349,10 +4850,6 @@ pre {
 }
 
 @media (max-width: 640px) {
-  .app-shell {
-    padding: 12px 10px 32px;
-  }
-
   .card {
     padding: 12px 14px;
   }

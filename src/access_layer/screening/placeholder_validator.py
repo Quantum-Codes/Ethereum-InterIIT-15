@@ -59,23 +59,12 @@ class Violation:
     reason: str
 
 
-class PlaceholderValidationError(ValueError):
-    pass
-
-
 @dataclass
 class ValidationResult:
     valid: bool
     violations: list[Violation] = field(default_factory=list)
     parse_error: str | None = None
     table: Any = None
-
-    def __bool__(self) -> bool:
-        return self.valid
-
-    @property
-    def user_message(self) -> str:
-        return "" if self.valid else "The assistant produced an invalid reference. Please try again."
 
     def summary(self) -> str:
         if self.parse_error:
@@ -85,11 +74,6 @@ class ValidationResult:
         return "INVALID: " + "; ".join(
             f"{v.path}: '{v.tag}' ({v.reason})" for v in self.violations
         )
-
-    def raise_if_invalid(self) -> Any:
-        if not self.valid:
-            raise PlaceholderValidationError(self.summary())
-        return self.table
 
 
 def _normalize_key_set(pseudonym_dict: Mapping[str, Any] | Iterable[str]) -> set[str]:

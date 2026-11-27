@@ -68,6 +68,8 @@ def _permit2_rpc(amount: int = 0, expiration: int = 0, nonce: int = 7, fail: boo
 
 def _erc20_allowance_rpc(amount: int = 0, fail: bool = False):
     def handler(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if fail:
             raise ModuleError("core.rpc", "rpc_error", "simulated rpc error")
         return "0x" + enc_uint(amount)
@@ -801,7 +803,8 @@ def test_fix7a_approve_permit2_usdt_resets_when_existing_allowance_nonzero():
     assert reset_sr.display["action"] == "revoke_allowance"
     assert reset_sr.display["amount"] == "0"
     assert main_sr.tx["data"] == "0x095ea7b3" + PERMIT2[2:].lower().rjust(64, "0") + enc_uint(25_000_000)
-    assert rpc_nz.calls[0][1][0]["to"].lower() == usdt.lower()
+    eth_calls = [c for c in rpc_nz.calls if c[0] == "eth_call"]
+    assert len(eth_calls) == 1 and eth_calls[0][1][0]["to"].lower() == usdt.lower()
 
     # Existing allowance == 0 -> single request
     res_zero = tool.run({"token": "USDT", "amount": "25"}, ctx(_erc20_allowance_rpc(0)))
@@ -809,7 +812,10 @@ def test_fix7a_approve_permit2_usdt_resets_when_existing_allowance_nonzero():
     assert len(res_zero.sign_requests) == 1
 
     # Non-approve_zero_first token (USDC) makes no extra allowance RPC call
-    res_usdc = tool.run({"token": "USDC", "amount": "25"}, ctx(lambda m, p: (_ for _ in ()).throw(AssertionError(m))))
+    res_usdc = tool.run(
+        {"token": "USDC", "amount": "25"},
+        ctx(lambda m, p: "0x6000" if m == "eth_getCode" else (_ for _ in ()).throw(AssertionError(m))),
+    )
     assert res_usdc.reset_sign_request is None
     assert len(res_usdc.sign_requests) == 1
 
@@ -823,4 +829,63 @@ def test_fix16_sign_permit2_permit_display_includes_nonce():
     assert sr.display["nonce"] == 42
     assert isinstance(sr.display["nonce"], int)
     assert sr.typed_data["message"]["details"]["nonce"] == "42"
+
+
+def test_new05_approval_requires_contract_code_on_token_and_permit2():
+    def _code_rpc(codes: dict[str, str]):
+        def handler(method: str, params: list[Any]) -> Any:
+            if method == "eth_getCode":
+                return codes.get(str(params[0]).lower(), "0x")
+            if method == "eth_call":
+                return "0x" + enc_uint(0)
+            raise AssertionError(f"unexpected RPC method {method}")
+
+        return handler
+
+    # 1. approve refuses empty token code ("0x" and "0x0")
+    for empty_code in ("0x", "0x0"):
+        with pytest.raises(ModuleError) as e_app:
+            TOOLS.get("approve").run(
+                {"token": "USDC", "spender": "uniswap", "amount": "10"},
+                ctx(_code_rpc({USDC.lower(): empty_code, UNISWAP_V2_ROUTER.lower(): "0x6000"})),
+            )
+        assert e_app.value.module == "tool.approve"
+        assert e_app.value.code == "no_contract_code"
+
+    # 2. approve allows EOA spender (empty code at spender, non-empty code at token)
+    res_eoa = TOOLS.get("approve").run(
+        {"token": "USDC", "spender": BOB, "amount": "10"},
+        ctx(_code_rpc({USDC.lower(): "0x6000", BOB.lower(): "0x"})),
+    )
+    assert res_eoa.sign_request.display["spender"].lower() == BOB.lower()
+
+    # 3. revoke_allowance refuses empty token code, allows EOA spender
+    with pytest.raises(ModuleError) as e_rev:
+        TOOLS.get("revoke_allowance").run(
+            {"token": "USDC", "spender": "uniswap"},
+            ctx(_code_rpc({USDC.lower(): "0x"})),
+        )
+    assert e_rev.value.module == "tool.revoke_allowance" and e_rev.value.code == "no_contract_code"
+
+    res_rev_eoa = TOOLS.get("revoke_allowance").run(
+        {"token": "USDC", "spender": BOB},
+        ctx(_code_rpc({USDC.lower(): "0x6000", BOB.lower(): "0x"})),
+    )
+    assert res_rev_eoa.sign_request.display["amount"] == "0"
+
+    # 4. approve_permit2 refuses empty token code OR empty PERMIT2 code
+    with pytest.raises(ModuleError) as e_p2_tok:
+        TOOLS.get("approve_permit2").run(
+            {"token": "USDC", "amount": "10"},
+            ctx(_code_rpc({USDC.lower(): "0x", PERMIT2.lower(): "0x6000"})),
+        )
+    assert e_p2_tok.value.module == "tool.approve_permit2" and e_p2_tok.value.code == "no_contract_code"
+
+    with pytest.raises(ModuleError) as e_p2_p2:
+        TOOLS.get("approve_permit2").run(
+            {"token": "USDC", "amount": "10"},
+            ctx(_code_rpc({USDC.lower(): "0x6000", PERMIT2.lower(): "0x"})),
+        )
+    assert e_p2_p2.value.module == "tool.approve_permit2" and e_p2_p2.value.code == "no_contract_code"
+
 

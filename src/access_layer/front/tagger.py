@@ -113,7 +113,18 @@ _ENS_RE = re.compile(
 _NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _GROUPED_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,\d)")
+_CSV_NUM_RE = re.compile(r"(?<![\w.-])\d+(?:\.\d+)?(?![\w-])(?!\.\d)")
+_CSV_LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])\.\d+(?![\w-])(?!\.\d)")
 _CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [12]\]")
+_CLARIFICATION_LINE_RE = re.compile(
+    r'(?m)^\[clarification [12]\] The assistant asked: "(?P<q>[^"]*)" The user answered: "(?P<a>[^"]*)"$'
+)
+_CLARIFICATION_ANY_LINE_RE = re.compile(r"(?m)^\[clarification [12]\][^\n]*")
+# The session turns any double quote the user typed around the answer into "'", so allow one
+# pair of single quotes around the whole answer ("0.01" -> '0.01').
+_BARE_CLARIFICATION_NUM_RE = re.compile(
+    r"^\s*'?\s*(?P<num>\d+(?:\.\d+)?|\.\d+)(?:\s+(?P<rest>[^\s']+))?\s*'?\s*$"
+)
 _DOC_NUMBER_RE = re.compile(
     r"(?<!\w)(?:document|doc|file|attachment|pasted text) ?(\d{1,2})(?![\w-])(?!\.\d)(?!,\d)",
     re.IGNORECASE,
@@ -293,6 +304,9 @@ def _scan_spans(
     pre_claimed: Sequence[tuple[int, int, str, str]] = (),
     *,
     reject_glued_addresses: bool = False,
+    csv_mode: bool = False,
+    bare_amount_spans: Sequence[tuple[int, int]] = (),
+    question_spans: Sequence[tuple[int, int]] = (),
 ) -> list[tuple[int, int, str, str]]:
     claimed: list[tuple[int, int, str, str]] = list(pre_claimed)
 
@@ -350,9 +364,15 @@ def _scan_spans(
             for cs, ce in currency_spans
         )
 
+    bare_set = set(bare_amount_spans)
+
+    def _in_question(s: int, e: int) -> bool:
+        return any(s < qe and qs < e for qs, qe in question_spans)
+
     clar_spans = [(cm.start(), cm.end()) for cm in _CLARIFICATION_MARKER_RE.finditer(text)]
     doc_num_spans = [(dm.start(1), dm.end(1)) for dm in _DOC_NUMBER_RE.finditer(text)]
-    for m in _NUM_RE.finditer(text):
+    num_re = _CSV_NUM_RE if csv_mode else _NUM_RE
+    for m in num_re.finditer(text):
         s, e = m.start(), m.end()
         if _overlaps((s, e), claimed):
             continue
@@ -360,15 +380,19 @@ def _scan_spans(
             continue
         if not _is_adjacent_currency(s, e) and any(s == ds and e == de for ds, de in doc_num_spans):
             continue
-        claim(s, e, "amount" if _is_adjacent_currency(s, e) else "number", m.group(0))
+        is_amt = (not _in_question(s, e)) and ((s, e) in bare_set or _is_adjacent_currency(s, e))
+        claim(s, e, "amount" if is_amt else "number", m.group(0))
 
-    for pat in (_GROUPED_NUM_RE, _LEADING_DOT_NUM_RE):
+    amount_only_pats = (_CSV_LEADING_DOT_NUM_RE,) if csv_mode else (_GROUPED_NUM_RE, _LEADING_DOT_NUM_RE)
+    for pat in amount_only_pats:
         for m in pat.finditer(text):
             s, e = m.start(), m.end()
             if _overlaps((s, e), claimed):
                 continue
-            if _is_adjacent_currency(s, e):
+            if not _in_question(s, e) and ((s, e) in bare_set or _is_adjacent_currency(s, e)):
                 claim(s, e, "amount", m.group(0))
+            elif _in_question(s, e) and _is_adjacent_currency(s, e):
+                claim(s, e, "number", m.group(0))
 
     claimed.sort(key=lambda item: (item[0], item[1]))
     return claimed
@@ -396,8 +420,10 @@ def _manifest_line(
     att_text: str,
     currency_re: re.Pattern[str],
     name_re: re.Pattern[str] | None,
+    *,
+    csv_mode: bool = False,
 ) -> str:
-    spans = _scan_spans(att_text, currency_re, name_re)
+    spans = _scan_spans(att_text, currency_re, name_re, csv_mode=csv_mode)
     distinct: dict[str, set[str]] = {t: set() for t in MANIFEST_TYPE_ORDER}
     for _s, _e, ptype, raw in spans:
         ckey, _ = _canon_key(ptype, raw)
@@ -589,15 +615,44 @@ def tag_request(
         (is_paste, _separate_glued_amounts(seg, symbols))
         for is_paste, seg in screened_segments
     ]
-    scanned = [
-        (is_paste, seg, _scan_spans(seg, currency_re, name_re, reject_glued_addresses=True))
-        for is_paste, seg in separated_segments
-    ]
+    scanned: list[tuple[bool, str, list[tuple[int, int]], list[tuple[int, int, str, str]]]] = []
+    for is_paste, seg in separated_segments:
+        q_spans: list[tuple[int, int]] = []
+        bare_spans: list[tuple[int, int]] = []
+        if not is_paste:
+            parsed_line_starts: set[int] = set()
+            for cm in _CLARIFICATION_LINE_RE.finditer(seg):
+                parsed_line_starts.add(cm.start())
+                q_spans.append((cm.start("q"), cm.end("q")))
+                ans_text = cm.group("a")
+                bm = _BARE_CLARIFICATION_NUM_RE.fullmatch(ans_text)
+                if bm is not None:
+                    rest = bm.group("rest")
+                    if rest is None or currency_re.fullmatch(rest) is not None:
+                        a_base = cm.start("a")
+                        bare_spans.append((a_base + bm.start("num"), a_base + bm.end("num")))
+            # Fail closed: a clarification line that does not parse cannot be split into the
+            # model's question and the user's answer, so the whole line counts as question text
+            # (no amount promotion, no upgrade to user origin).
+            for lm in _CLARIFICATION_ANY_LINE_RE.finditer(seg):
+                if lm.start() not in parsed_line_starts:
+                    q_spans.append((lm.start(), lm.end()))
+        claimed = _scan_spans(
+            seg,
+            currency_re,
+            name_re,
+            reject_glued_addresses=True,
+            bare_amount_spans=bare_spans,
+            question_spans=q_spans,
+        )
+        scanned.append((is_paste, seg, q_spans, claimed))
+
     typed_keys: set[tuple[str, str]] = {
         (ptype, _canon_key(ptype, raw)[0])
-        for is_paste, _seg, claimed in scanned
+        for is_paste, _seg, q_spans, claimed in scanned
         if not is_paste
-        for _s, _e, ptype, raw in claimed
+        for s, e, ptype, raw in claimed
+        if not any(qs < e and s < qe for qs, qe in q_spans)
     }
 
     counters: dict[str, int] = {}
@@ -605,7 +660,7 @@ def tag_request(
     entries: list[DictEntry] = []
     parts: list[str] = []
 
-    for is_paste, seg, claimed in scanned:
+    for is_paste, seg, _q_spans, claimed in scanned:
         seg_parts: list[str] = []
         cursor = 0
         for s, e, ptype, raw in claimed:
@@ -630,7 +685,7 @@ def tag_request(
     att_map = {att_id: att_text for _doc_name, att_id, att_text in att_items}
     att_names = {att_id: doc_name for doc_name, att_id, _att_text in att_items}
     manifest = [
-        _manifest_line(doc_name, att_id, att_text, currency_re, name_re)
+        _manifest_line(doc_name, att_id, att_text, currency_re, name_re, csv_mode=doc_name.endswith(".csv"))
         for doc_name, att_id, att_text in att_items
     ]
     full_text = f"{user_block}\n" + "\n".join(manifest) if manifest else user_block

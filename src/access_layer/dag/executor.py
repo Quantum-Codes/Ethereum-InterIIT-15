@@ -21,6 +21,7 @@ Failure codes:
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Iterable, Optional
@@ -51,6 +52,9 @@ from .scheduler import Scheduler
 from .static_checks import check_dag, default_spenders, default_tools, dict_map
 
 MOD = "dag.executor"
+RECEIPT_POLL_TIMEOUT_SECONDS = 60.0
+RECEIPT_POLL_INTERVAL_SECONDS = 2.0
+_RECEIPT_POLL_SLEEP_SLICE_SECONDS = 0.2
 _NAME_PLACEHOLDER_RE = re.compile(r"^<name_\d+>$")
 _INNER = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
 
@@ -77,8 +81,83 @@ def _parse_rpc_int(val: Any) -> int | None:
     return None
 
 
-def _classify_non_success_tx(step_id: str, receipt: Any, ctx: ToolContext) -> bool:
-    """Inspect a non-success signing result; return True iff RPC shows mined status == 1.
+def _sleep_cancellable(
+    seconds: float,
+    deadline: float,
+    check_cancelled: Optional[Callable[[], None]],
+) -> None:
+    """Sleep up to ``seconds`` (capped at ``deadline``) in cancel-checked slices."""
+    end = min(deadline, time.monotonic() + max(0.0, seconds))
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(_RECEIPT_POLL_SLEEP_SLICE_SECONDS, remaining))
+        if callable(check_cancelled):
+            check_cancelled()
+
+
+def _check_tx_receipt(
+    step_id: str,
+    tx_hash: str,
+    receipt: Any,
+    tx_receipt: dict[str, Any],
+) -> dict[str, Any]:
+    """Return ``tx_receipt`` when mined with status == 1; otherwise raise ``tx_reverted``."""
+    status_int = _parse_rpc_int(tx_receipt.get("status"))
+    if status_int == 1:
+        return tx_receipt
+    raise ModuleError(
+        MOD,
+        "tx_reverted",
+        "The transaction was mined but reverted. Nothing was transferred.",
+        {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "tx_receipt": tx_receipt},
+    )
+
+
+def _raise_if_nonce_gap(
+    step_id: str,
+    tx_hash: str,
+    receipt: Any,
+    tx: dict[str, Any],
+    ctx: ToolContext,
+) -> None:
+    """Raise ``tx_stuck_nonce_gap`` when ``tx`` carries a nonce ahead of the chain account nonce."""
+    sender = tx.get("from")
+    if not isinstance(sender, str) or not sender.strip():
+        sender = ctx.account or ""
+    tx_nonce = _parse_rpc_int(tx.get("nonce"))
+    acct_nonce = None
+    if sender and tx_nonce is not None and ctx.rpc is not None:
+        acct_nonce = _parse_rpc_int(ctx.rpc.call("eth_getTransactionCount", [sender, "latest"]))
+
+    if tx_nonce is not None and acct_nonce is not None and tx_nonce > acct_nonce:
+        raise ModuleError(
+            MOD,
+            "tx_stuck_nonce_gap",
+            (
+                f"The wallet sent this transaction with nonce {tx_nonce} but the chain expects "
+                f"{acct_nonce}, so it will wait for ever. This usually means the local chain was "
+                "restarted. In MetaMask: Settings, Advanced, Clear activity tab data, then try again."
+            ),
+            {
+                "node_id": step_id,
+                "hash": tx_hash,
+                "tx_nonce": tx_nonce,
+                "expected_nonce": acct_nonce,
+                "receipt": receipt,
+            },
+        )
+
+
+def _classify_non_success_tx(
+    step_id: str,
+    receipt: Any,
+    ctx: ToolContext,
+    *,
+    check_cancelled: Optional[Callable[[], None]] = None,
+) -> dict[str, Any]:
+    """Inspect a non-success signing result; poll pending hashes on ``ctx.rpc`` and return receipt iff status == 1.
 
     Raises _StepDenied on wallet rejection or ModuleError with one of:
     tx_reverted, tx_stuck_nonce_gap, tx_pending, tx_not_found, tx_failed, or wallet_no_answer.
@@ -115,18 +194,65 @@ def _classify_non_success_tx(step_id: str, receipt: Any, ctx: ToolContext) -> bo
             {"node_id": step_id, "receipt": receipt, **({"hash": tx_hash} if tx_hash else {})},
         )
 
-    tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
-    tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
-    if isinstance(tx_receipt, dict):
-        status_int = _parse_rpc_int(tx_receipt.get("status"))
-        if status_int == 1:
-            return True
-        raise ModuleError(
-            MOD,
-            "tx_reverted",
-            "The transaction was mined but reverted. Nothing was transferred.",
-            {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "tx_receipt": tx_receipt},
-        )
+    is_pending = isinstance(receipt, dict) and receipt.get("status") == "pending"
+    if is_pending:
+        cfg = ctx.config if isinstance(ctx.config, dict) else {}
+        timeout = max(0.0, float(cfg.get("receipt_poll_timeout_s", RECEIPT_POLL_TIMEOUT_SECONDS)))
+        interval = max(0.0, float(cfg.get("receipt_poll_interval_s", RECEIPT_POLL_INTERVAL_SECONDS)))
+
+        # The wallet has already broadcast this transaction. If any confirmation lookup or
+        # polling step is interrupted (an RPC error, Stop, a page reload or a wallet change),
+        # still report tx_pending with the hash, so the user is told it was sent and does not
+        # send it again.
+        try:
+            if callable(check_cancelled):
+                check_cancelled()
+            tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
+            if isinstance(tx_receipt, dict):
+                return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
+
+            tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+            if isinstance(tx, dict):
+                _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
+
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if callable(check_cancelled):
+                    check_cancelled()
+                if interval > 0:
+                    _sleep_cancellable(interval, deadline, check_cancelled)
+                tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
+                if isinstance(tx_receipt, dict):
+                    return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
+
+            if not isinstance(tx, dict):
+                tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+                if isinstance(tx, dict):
+                    _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
+        except ModuleError as exc:
+            if exc.code in ("tx_reverted", "tx_stuck_nonce_gap"):
+                raise
+            raise ModuleError(
+                MOD,
+                "tx_pending",
+                "The transaction was sent but could not be confirmed. Check your wallet before sending it again.",
+                {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "poll_interrupted": exc.code},
+            ) from exc
+        except Exception as exc:  # network errors from the RPC client
+            raise ModuleError(
+                MOD,
+                "tx_pending",
+                "The transaction was sent but could not be confirmed. Check your wallet before sending it again.",
+                {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "poll_interrupted": type(exc).__name__},
+            ) from exc
+    else:
+        tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
+        if isinstance(tx_receipt, dict):
+            return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
+
+        tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+        if isinstance(tx, dict):
+            _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
 
     if not isinstance(tx, dict):
         raise ModuleError(
@@ -137,32 +263,6 @@ def _classify_non_success_tx(step_id: str, receipt: Any, ctx: ToolContext) -> bo
                 "Check that the wallet is on the same network as the app."
             ),
             {"node_id": step_id, "hash": tx_hash, "receipt": receipt},
-        )
-
-    sender = tx.get("from")
-    if not isinstance(sender, str) or not sender.strip():
-        sender = ctx.account or ""
-    tx_nonce = _parse_rpc_int(tx.get("nonce"))
-    acct_nonce = None
-    if sender and tx_nonce is not None:
-        acct_nonce = _parse_rpc_int(ctx.rpc.call("eth_getTransactionCount", [sender, "latest"]))
-
-    if tx_nonce is not None and acct_nonce is not None and tx_nonce > acct_nonce:
-        raise ModuleError(
-            MOD,
-            "tx_stuck_nonce_gap",
-            (
-                f"The wallet sent this transaction with nonce {tx_nonce} but the chain expects "
-                f"{acct_nonce}, so it will wait for ever. This usually means the local chain was "
-                "restarted. In MetaMask: Settings, Advanced, Clear activity tab data, then try again."
-            ),
-            {
-                "node_id": step_id,
-                "hash": tx_hash,
-                "tx_nonce": tx_nonce,
-                "expected_nonce": acct_nonce,
-                "receipt": receipt,
-            },
         )
 
     raise ModuleError(
@@ -614,6 +714,7 @@ def _run_signing_step(
     policy_verify: bool = True,
     origin_rules: bool = True,
     ask_before_every: bool = False,
+    check_cancelled: Optional[Callable[[], None]] = None,
 ) -> dict[str, Any]:
     if preview_state is None and submit is None:
         raise ModuleError(
@@ -800,7 +901,11 @@ def _run_signing_step(
 
     if not isinstance(receipt, dict) or receipt.get("status") != "success":
         rep.outputs[step_id] = receipt
-        _classify_non_success_tx(step_id, receipt, ctx)
+        mined_receipt = _classify_non_success_tx(
+            step_id, receipt, ctx, check_cancelled=check_cancelled
+        )
+        if isinstance(receipt, dict):
+            receipt = {**receipt, "status": "success", "receipt": mined_receipt}
 
     if step_sr_copy.kind == "transaction" and verify_receipt and ctx.rpc is not None:
         verify_mined(ctx.rpc, receipt.get("hash"), step_sr_copy, ctx.account or "")
@@ -832,10 +937,16 @@ def run_dag(
     search_name_consent: Optional[Iterable[str]] = None,
     ask_before_every: bool = False,
     on_node: Optional[Callable[[str, str, Any], None]] = None,
+    check_cancelled: Optional[Callable[[], None]] = None,
 ) -> RunReport:
     """Validate, pre-flight, and execute a DAG with full policy enforcement."""
     if not isinstance(ctx.run_id, str) or not ctx.run_id.strip():
         raise ModuleError(MOD, "missing_run_id", "ctx.run_id must be a non-empty string")
+    effective_check_cancelled: Optional[Callable[[], None]] = check_cancelled
+    if effective_check_cancelled is None and isinstance(ctx.config, dict):
+        cfg_check = ctx.config.get("check_cancelled")
+        if callable(cfg_check):
+            effective_check_cancelled = cfg_check
     auto_approver = _get_auto_approver(ctx)
     tools = tools if tools is not None else default_tools()
     consented_search_nodes: frozenset[str] = frozenset(search_name_consent or ())
@@ -911,6 +1022,10 @@ def run_dag(
         _tell(nid, "running")
 
         try:
+            # Stop, a page reload or a wallet change ends the run before the next step,
+            # including non-signing steps (web, cloud model) after a broadcast.
+            if callable(effective_check_cancelled):
+                effective_check_cancelled()
             pc = parse_call(node.call)
             if ctx.policy.enabled_tools is not None and pc.tool not in ctx.policy.enabled_tools:
                 raise ModuleError(
@@ -1160,6 +1275,7 @@ def run_dag(
                         policy_verify=policy_verify,
                         origin_rules=origin_rules,
                         ask_before_every=ask_before_every,
+                        check_cancelled=effective_check_cancelled,
                     )
                     _tell(step_id, rep.status.get(step_id, "ok"), rep.outputs.get(step_id))
                 except _StepDenied:
@@ -1215,6 +1331,7 @@ def run_dag(
                     policy_verify=policy_verify,
                     origin_rules=origin_rules,
                     ask_before_every=ask_before_every,
+                    check_cancelled=effective_check_cancelled,
                 )
                 _tell(nid, rep.status.get(nid, "ok"), rep.outputs.get(nid))
             except _StepDenied:

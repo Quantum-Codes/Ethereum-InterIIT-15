@@ -112,6 +112,8 @@ def _make_rpc(
             return hex(gas_used)
         if method == "eth_gasPrice":
             return hex(gas_price)
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             tx = params[0]
             to = str(tx.get("to", "")).lower()

@@ -11,7 +11,6 @@ export interface RunTimelineProps {
   waitingForAnswer?: boolean;
   requestText?: string;
   clarifications?: ClarificationTurn[];
-  onStartOver?: () => void;
 }
 
 const STEPPER_PHASES: Array<{ key: RunPhase; label: string; feedLabel: string }> = [
@@ -105,7 +104,6 @@ export function RunTimeline({
   waitingForAnswer = false,
   requestText = "",
   clarifications = [],
-  onStartOver,
 }: RunTimelineProps) {
   if (phase === "idle" && clarifications.length === 0) {
     return null;

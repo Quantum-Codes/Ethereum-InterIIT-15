@@ -34,7 +34,6 @@ from .parser import COND_OPS, MATH_OPS, parse_call
 
 MOD = "dag.static_checks"
 COMPLEMENT = {">": "<=", "<=": ">", ">=": "<", "<": ">=", "==": "!=", "!=": "=="}
-STRING_TOOLS = {"websearch", "doc_search", "ask_user"}  # where a quoted string may hold placeholders
 WEBSEARCH_TYPES = frozenset({"address", "amount", "yes_no", "text"})
 DOC_SEARCH_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"number", "url", "currency"})

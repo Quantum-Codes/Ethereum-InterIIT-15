@@ -5,6 +5,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 import json
+import time
 import pytest
 
 from access_layer.core import (
@@ -127,6 +128,8 @@ def make_tools(
 
     def _make_sign_rpc(inner_rpc):
         def handler(method, params):
+            if method == "eth_getCode":
+                return "0x6000"
             if method == "eth_call":
                 data = (params[0].get("data") or "").lower()
                 if data.startswith(SELECTORS["getAmountsOut(uint256,address[])"]):
@@ -952,6 +955,8 @@ def test_executor_swap_inserts_approve_when_allowance_low_and_skips_when_enough(
 
     def rpc_with_allowance(raw_allowance: int) -> FakeRpc:
         def handler(method, params):
+            if method == "eth_getCode":
+                return "0x6000"
             if method == "eth_call" and params[0]["data"].startswith("0xdd62ed3e"):
                 return "0x" + format(raw_allowance, "064x")
             raise AssertionError(f"unexpected {method}")
@@ -1462,6 +1467,8 @@ def test_executor_submit_rejected_on_auto_inserted_approve_cancels_as_denied():
     nodes = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: []}'))
 
     def rpc_low_allowance(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call" and params[0]["data"].startswith("0xdd62ed3e"):
             return "0x" + format(0, "064x")
         raise AssertionError(f"unexpected {method}")
@@ -2030,6 +2037,8 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
     monkeypatch.setattr(ex_mod, "_balance_check", lambda *a, **kw: bal_calls.append(a[0]))
 
     def rpc_handler(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = (params[0].get("data") or "").lower()
             if data.startswith("0xdd62ed3e"):  # ERC-20 allowance
@@ -2333,6 +2342,8 @@ def test_fix3a_executor_tokens_auto_approve_meta_and_generic_balance_error():
 
     # 2. Auto-inserted approve before swap preserves amount meta (sum items from doc_search)
     def swap_rpc(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = (params[0].get("data") or "").lower()
             to_addr = (params[0].get("to") or "").lower()
@@ -2901,6 +2912,8 @@ def test_fix7a_executor_rejects_description_placeholder_with_check_false():
 def test_fix7a_executor_usdt_approve_zero_first_flow():
     def _make_rpc(existing_allowance: int, sent_txs: dict[str, dict[str, Any]], *, allowance_calls: list[str], reset_status: str = "0x1"):
         def handler(method, params):
+            if method == "eth_getCode":
+                return "0x6000"
             if method == "eth_call":
                 data = (params[0].get("data") or "").lower()
                 if data.startswith("0xdd62ed3e"):
@@ -3059,7 +3072,13 @@ def test_fix7a_executor_usdt_approve_zero_first_flow():
     rep_usdc = run_dag(
         parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
         usdc_entries,
-        ToolContext(run_id="fix7a-usdc-no-rpc", account=ACCOUNT, chain_id=1, rpc=FakeRpc(lambda m, p: (_ for _ in ()).throw(AssertionError(m))), policy=pol_usdt),
+        ToolContext(
+            run_id="fix7a-usdc-no-rpc",
+            account=ACCOUNT,
+            chain_id=1,
+            rpc=FakeRpc(lambda m, p: "0x6000" if m == "eth_getCode" else (_ for _ in ()).throw(AssertionError(m))),
+            policy=pol_usdt,
+        ),
         REAL_TOOLS,
         approve=lambda n, s, r: True,
         submit=lambda sid, sr: {"status": "success", "hash": "0x" + "11" * 32},
@@ -3450,6 +3469,8 @@ def test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries(monkeypatch
     target = BOB
 
     def rpc_handler(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = params[0].get("data", "")
             if data.startswith("0x0178b8bf"):  # resolver(bytes32)
@@ -4228,5 +4249,427 @@ def test_e14_read_after_send_sees_new_balance() -> None:
     assert bob_amt < Decimal("0.6")
     assert bob_amt > Decimal("0")
     assert rep.order.index("n4") > rep.order.index("n3")
+
+
+def test_new05_swap_refuses_when_token_has_no_contract_code():
+    usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+
+    def plain_anvil_rpc(method: str, params: list) -> Any:
+        if method == "eth_getCode":
+            return "0x"
+        if method == "eth_call":
+            call = params[0]
+            to = str(call.get("to") or "").lower()
+            data = str(call.get("data") or "").lower()
+            if data.startswith("0x70a08231") and to == usdc.lower():
+                return "0x" + format(100 * 10**6, "064x")
+            if data.startswith("0xdd62ed3e"):  # allowance == 0 -> swap inserts approve
+                return "0x" + "0" * 64
+            if data.startswith("0xd06ca61f"):  # getAmountsOut
+                return "0x" + format(0x20, "064x") + format(2, "064x") + format(10**7, "064x") + format(10**16, "064x")
+            if data.startswith("0x313ce567"):
+                return "0x" + format(6, "064x")
+        raise AssertionError(f"unexpected RPC call {method} {params!r}")
+
+    approvals: list[Any] = []
+    entries = [
+        DictEntry(placeholder="<amount_1>", value="10", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        DictEntry(placeholder="<currency_2>", value="ETH", origins={"user"}),
+    ]
+    dag = parse_dag(
+        y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>)", parents: []}')
+    )
+    rep = run_dag(
+        dag,
+        entries,
+        ToolContext(run_id="new05-swap", account=ACCOUNT, rpc=FakeRpc(plain_anvil_rpc), policy=_caps_policy()),
+        REAL_TOOLS,
+        approve=lambda n, s, r: approvals.append(n) or True,
+        submit=lambda _id, _sr: {"status": "success"},
+        verify_receipt=False,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "no_contract_code"
+    assert rep.errors[0]["code"] == "no_contract_code"
+    assert approvals == []
+
+
+def test_new06_pending_tx_polls_until_mined_and_commits(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "11" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    tx_records: dict[str, dict] = {}
+    receipt_calls = 0
+
+    def submit_pending(nid: str, sr: SignRequest) -> dict:
+        assert sr.tx is not None
+        tx_records[tx_hash] = {
+            "from": ACCOUNT,
+            "to": sr.tx["to"],
+            "value": sr.tx["value"],
+            "input": sr.tx["data"],
+        }
+        return {"status": "pending", "hash": tx_hash}
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            if receipt_calls < 3:
+                return None
+            return {"status": "0x1", "blockNumber": "0x10"}
+        if method == "eth_getTransactionByHash":
+            if receipt_calls < 3:
+                return None
+            return tx_records.get(params[0])
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-mined",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 0.5, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=submit_pending,
+        verify_receipt=True,
+    )
+    assert rep.cancelled is False
+    assert rep.errors == []
+    assert rep.status == {"n1": "ok"}
+    assert rep.outputs["n1"]["status"] == "success"
+    assert rep.outputs["n1"]["receipt"]["status"] == "0x1"
+    assert receipt_calls >= 3
+    assert len(cap_commits) == 1 and len(aa_commits) == 1
+
+
+def test_new06_pending_tx_polls_and_raises_tx_reverted(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "22" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    receipt_calls = 0
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            return None if receipt_calls == 1 else {"status": "0x0"}
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-reverted",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 0.5, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_reverted"
+    assert rep.errors[0]["code"] == "tx_reverted"
+    assert receipt_calls == 2
+    assert cap_commits == [] and aa_commits == []
+
+
+def test_new06_pending_tx_poll_timeout_raises_tx_pending(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "33" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    receipt_calls = 0
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-timeout",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 0.05, "receipt_poll_interval_s": 0.01},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert receipt_calls > 1
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_pending"
+    assert rep.errors[0]["code"] == "tx_pending"
+    assert cap_commits == [] and aa_commits == []
+
+
+def test_stop_after_a_broadcast_stops_before_the_next_step():
+    """Stop pressed after the wallet returned a hash must end the run before any further step runs."""
+    nodes = parse_dag(
+        y(
+            '{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}',
+            '{id: n2, type: tool, call: "get_bal(<currency_1>)", parents: [n1]}',
+        )
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    stopped = {"flag": False}
+
+    def submit(_nid, _sr):
+        stopped["flag"] = True  # the user presses Stop while the wallet is broadcasting
+        return {"status": "success", "hash": "0x" + "66" * 32}
+
+    def check_cancelled() -> None:
+        if stopped["flag"]:
+            raise ModuleError("app", "stopped", "Run stopped by user.")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(run_id="stop-after-broadcast", account=ACCOUNT, policy=policy),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=submit,
+        check_cancelled=check_cancelled,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "stopped"
+    assert rep.status.get("n2") != "ok", rep.status
+    assert "n2" not in rep.outputs
+
+
+def test_new06_pending_tx_poll_respects_cancellation(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "44" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    def rpc_handler(method: str, params: list) -> object:
+        if method == "eth_getTransactionReceipt":
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    cancel_checks = 0
+
+    def check_cancelled() -> None:
+        nonlocal cancel_checks
+        cancel_checks += 1
+        if cancel_checks >= 2:
+            raise ModuleError("app", "stopped", "Run stopped by user.")
+
+    started = time.monotonic()
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-cancel",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 5.0, "receipt_poll_interval_s": 0.01},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+        check_cancelled=check_cancelled,
+    )
+    elapsed = time.monotonic() - started
+    assert elapsed < 1.0
+    assert rep.cancelled is True
+    # The wallet already broadcast the transaction, so Stop still ends the run but reports
+    # tx_pending with the hash: the user must be told it was sent (NEW-06 follow-up).
+    assert rep.cancel_reason == "tx_pending"
+    err = rep.errors[0]
+    assert err["code"] == "tx_pending"
+    assert tx_hash in json.dumps(err)
+    assert "stopped" in json.dumps(err)
+    assert cap_commits == [] and aa_commits == []
+
+
+def test_new06_rpc_error_while_polling_still_reports_tx_pending_with_hash(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "55" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    receipt_calls = 0
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            if receipt_calls >= 2:  # first check fine, then the RPC starts failing (e.g. HTTP 429)
+                raise ModuleError("rpc", "rpc_unreachable", "rate limited")
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-rpc-error",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 5.0, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_pending"
+    err = rep.errors[0]
+    assert err["code"] == "tx_pending"
+    assert tx_hash in json.dumps(err)
+    assert "rpc_unreachable" in json.dumps(err)
+    assert cap_commits == [] and aa_commits == []
+
+
+@pytest.mark.parametrize("fail_method", ["eth_getTransactionReceipt", "eth_getTransactionByHash", "eth_getTransactionCount"])
+def test_new06_early_rpc_error_after_broadcast_reports_tx_pending_with_hash(monkeypatch, fail_method):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "66" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    def rpc_handler(method: str, params: list) -> object:
+        if method == fail_method:
+            raise ModuleError("rpc", "rpc_unreachable", "HTTP 429 rate limited")
+        if method == "eth_getTransactionReceipt":
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id=f"new06-early-rpc-{fail_method}",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 5.0, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_pending"
+    err = rep.errors[0]
+    assert err["code"] == "tx_pending"
+    assert err["details"]["hash"] == tx_hash
+    assert err["details"]["poll_interrupted"] == "rpc_unreachable"
+    assert cap_commits == [] and aa_commits == []
+
 
 

@@ -32,7 +32,7 @@ import urllib.request
 
 from ..core import ModuleError
 from .. import visibility
-from .visible_text import _HtmlVisibleText, non_html_visible_text, plain_tag_strip, visible_text
+from .visible_text import _HtmlVisibleText, non_html_visible_text, plain_tag_strip
 
 MODULE = "webfetch.fetch"
 DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; AccessLayer/1.0)"
@@ -249,10 +249,6 @@ def _parse_content_type(content_type: str) -> tuple[str, str]:
         )
     m = _CHARSET_RE.search(content_type)
     return mime, (m.group(1) if m else "utf-8")
-
-
-def _check_content_type(content_type: str) -> str:
-    return _parse_content_type(content_type)[1]
 
 
 def _set_response_timeout(resp: Any, remaining: float) -> None:

@@ -12,7 +12,6 @@ export interface ResultPanelProps {
   phase: RunPhase;
   doneRows: DoneRow[];
   error: RunError | null;
-  onStartOver: () => void;
   onOpenCapSettings?: () => void;
 }
 
@@ -20,7 +19,6 @@ export function ResultPanel({
   phase,
   doneRows,
   error,
-  onStartOver,
   onOpenCapSettings,
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);

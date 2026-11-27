@@ -11,15 +11,25 @@ Inputs / Outputs:
 
 Failure codes:
     - ModuleError("webfetch.search", "bad_query", ...): empty or non-string search query.
+    - ModuleError("webfetch.search", "search_blocked", ...): the search engine answered with a
+      bot check instead of results. It is reported, never solved or bypassed.
 """
 from __future__ import annotations
 from typing import Callable, Optional, Protocol
+import re
 import urllib.parse
 
 from ..core import ModuleError, Registry
 from .fetch import _HtmlVisibleText, make_fetcher
 
 MODULE = "webfetch.search"
+
+# Phrases of DuckDuckGo's bot-check page ("anomaly" challenge). Both must appear, so an ordinary
+# results page that happens to mention bots is not mistaken for it.
+_DDG_BOT_CHECK_RES = (
+    re.compile(r"bots\s+use\s+duckduckgo\s+too", re.IGNORECASE),
+    re.compile(r"confirm\s+this\s+search\s+was\s+made\s+by\s+a\s+human", re.IGNORECASE),
+)
 
 
 class SearchProvider(Protocol):
@@ -63,6 +73,13 @@ class DuckDuckGoHtmlProvider:
             raise ModuleError(MODULE, "bad_query", "search query must be a non-empty string")
         fetcher = self._fetcher if self._fetcher is not None else make_fetcher(proxy=self._proxy)
         raw = fetcher(self.build_url(query.strip()))
+        if all(p.search(str(raw)) for p in _DDG_BOT_CHECK_RES):
+            raise ModuleError(
+                MODULE,
+                "search_blocked",
+                "DuckDuckGo answered with a bot check instead of search results. "
+                "Try again later, or give the page URL instead of a search.",
+            )
         return self.parse_response(raw)
 
 

@@ -499,43 +499,6 @@ def _handle_lookup(
     return "<registry>\n" + "\n".join(lines) + "\n</registry>"
 
 
-def _handle_ask_user(
-    questions: list[tuple[str, str, list[str]]],
-    entries: list[DictEntry],
-    entries_by_ph: dict[str, DictEntry],
-    resolved_by_name: dict[str, str],
-    pending_options: dict[str, dict[str, tuple[str, str]]],
-    choose: Callable[[str, list[str]], str | None],
-) -> str:
-    choice_lines: list[str] = []
-    for name_ph, q_text, opts in questions:
-        opt_map = pending_options[name_ph]
-        display_names = [opt_map[o][0] for o in opts]
-        prompt_q = _render_question_for_user(q_text, entries_by_ph)
-        try:
-            picked = choose(prompt_q, display_names)
-        except ModuleError:
-            raise
-        except Exception as exc:
-            raise ModuleError(MOD, "no_choice", f"choose callback failed: {exc}") from exc
-        if picked is None:
-            raise ModuleError(MOD, "no_choice", f"user cancelled contact choice for {name_ph}")
-        if not isinstance(picked, str) or not picked.strip():
-            raise ModuleError(MOD, "invalid_choice", "choose callback returned an empty choice")
-        selected: tuple[str, str] | None = None
-        for opt_ph in opts:
-            orig_key, addr = opt_map[opt_ph]
-            if picked == orig_key:
-                selected = (orig_key, addr)
-                break
-        if selected is None:
-            raise ModuleError(MOD, "invalid_choice", f"selected option {picked!r} was not offered")
-        addr_ph = _add_resolved_address(selected[1], name_ph, entries, entries_by_ph, resolved_by_name)
-        pending_options.pop(name_ph, None)
-        choice_lines.append(f"{name_ph}: {addr_ph}")
-    return "<choice>\n" + "\n".join(choice_lines) + "\n</choice>"
-
-
 def _run_attempt(
     tagged: TaggedRequest,
     exact_book: dict[str, tuple[str, str]],

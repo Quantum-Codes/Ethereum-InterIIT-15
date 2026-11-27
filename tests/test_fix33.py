@@ -46,6 +46,8 @@ def _eth_send_rpc(balance_wei: int = 10 * 10**18, *, tx_to: str = ALICE, tx_valu
             return {"hash": params[0], "from": ACCOUNT, "to": tx_to, "value": hex(tx_value_wei), "input": "0x", "nonce": "0x0"}
         if method == "eth_getTransactionReceipt":
             return {"status": "0x1", "blockNumber": "0x1", "gasUsed": "0x5208"}
+        if method == "eth_getCode":
+            return "0x6000"
         return "0x0"
 
     return FakeRpc(handler)

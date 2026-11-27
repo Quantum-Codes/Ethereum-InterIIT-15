@@ -156,7 +156,6 @@ _FORBIDDEN_KEY_NAMES = frozenset(
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 _DEFAULT_CLOUD_ENV = "ACCESS_LAYER_LLM_API_KEY"
-_SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
 ALLOWED_PROTECTIONS_OFF = frozenset(
     {
         "static_checks",
@@ -501,6 +500,7 @@ def _parse_llm_entry(
     field_name: str,
     *,
     allow_missing_key: bool = False,
+    default_timeout: Optional[float] = None,
 ) -> tuple[LlmSettings, Optional[str]]:
     if not isinstance(llm_raw, dict):
         raise _err("bad_settings", f"{field_name} settings must be a JSON object")
@@ -541,8 +541,8 @@ def _parse_llm_entry(
             api_key_env=env_name or "",
         )
 
-    default_timeout = 180 if field_name == "llm" else 60
-    timeout_seconds: float = default_timeout
+    effective_default = default_timeout if default_timeout is not None else (180 if field_name == "llm" else 60)
+    timeout_seconds: float = effective_default
     if "timeout_seconds" in llm_raw:
         raw_timeout = llm_raw.get("timeout_seconds")
         if (
@@ -932,11 +932,11 @@ def _parse_model_options(
             if "tickets_env" in item:
                 raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for zkapi options")
             llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
-            field_name = "llm" if kind == "local" else "cloud_llm"
             llm_cfg, api_key = _parse_llm_entry(
                 llm_sub,
-                f"model_options[{idx}]" if field_name == "llm" else "cloud_llm",
+                f"model_options[{idx}]" if kind == "local" else "cloud_llm",
                 allow_missing_key=(kind == "cloud"),
+                default_timeout=180 if kind == "local" else 60,
             )
             options.append(
                 ModelOption(
@@ -1493,6 +1493,24 @@ _REDACTED_DETAIL_CODES = frozenset({"insufficient_balance", "insufficient_allowa
 _TX_FAILURE_CODES = frozenset(
     {"tx_reverted", "tx_stuck_nonce_gap", "tx_pending", "tx_not_found", "tx_failed", "wallet_no_answer"}
 )
+
+
+def _extract_tx_hash(details: Any) -> Optional[str]:
+    if not isinstance(details, dict):
+        return None
+    tx_hash = details.get("hash") or details.get("tx_hash")
+    if isinstance(tx_hash, str) and tx_hash.strip():
+        return tx_hash.strip()
+    return None
+
+
+def _is_broadcast_tx_error(err: Any) -> bool:
+    """True when a tx failure carries a broadcast hash that cancel must not hide."""
+    if isinstance(err, ModuleError):
+        return err.code in _TX_FAILURE_CODES and _extract_tx_hash(err.details) is not None
+    if isinstance(err, dict):
+        return err.get("code") in _TX_FAILURE_CODES and _extract_tx_hash(err.get("details")) is not None
+    return False
 
 
 _NAME_PH_RE = re.compile(r"<name_(\d+)>")
@@ -2345,7 +2363,7 @@ class AppSession:
             self._execute_prompt(run_id, prompt, recorder=recorder, tracking=tracking)
         except ModuleError as exc:
             reason = self.bridge.cancel_reason(run_id)
-            if reason is not None:
+            if reason is not None and not _is_broadcast_tx_error(exc):
                 code, msg = reason
                 detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
                 tracking.outcome = "denied" if "denied" in code else "cancelled"
@@ -2375,11 +2393,13 @@ class AppSession:
                     "code": exc.code,
                     "message": wire_message,
                 }
-                if isinstance(exc.details, dict):
-                    tx_hash = exc.details.get("hash") or exc.details.get("tx_hash")
-                    if isinstance(tx_hash, str) and tx_hash.strip():
-                        detail["hash"] = _scrub(tx_hash.strip(), self._secret_values)
-                if exc.code == "denied":
+                tx_hash = _extract_tx_hash(exc.details)
+                if tx_hash is not None:
+                    detail["hash"] = _scrub(tx_hash, self._secret_values)
+                if reason is not None:
+                    code, _msg = reason
+                    tracking.outcome = "denied" if "denied" in code else "cancelled"
+                elif exc.code == "denied":
                     tracking.outcome = "denied"
                 elif exc.code in ("run_cancelled", "cancelled"):
                     tracking.outcome = "cancelled"
@@ -2929,8 +2949,19 @@ class AppSession:
                         "Clarification answer was empty after screening.",
                     ) from None
                 log.info("Run %s clarification round %d answered", run_id, next_round)
-                safe_q = re.sub(r"[\r\n]+", " ", question_text).replace('"', "'")
-                safe_a = re.sub(r"[\r\n]+", " ", trimmed_ans).replace('"', "'")
+                # NFKC first: the tagger normalises later, and a fullwidth quote (U+FF02)
+                # that survived the replace would turn into '"' there and break the line format.
+                # Also replace curly/prime double quotes that screening can turn into '"'.
+                def _sanitize_clarification_part(text: str) -> str:
+                    norm = unicodedata.normalize("NFKC", text)
+                    return re.sub(
+                        r'["“”„‟″‶]',
+                        "'",
+                        re.sub(r"[\r\n]+", " ", norm),
+                    )
+
+                safe_q = _sanitize_clarification_part(question_text)
+                safe_a = _sanitize_clarification_part(trimmed_ans)
                 user_clarifications.append(final_ans.strip())
                 if tracking is not None:
                     tracking.clarifications.append({"question": question_text, "answer": final_ans.strip()})
@@ -3077,7 +3108,8 @@ class AppSession:
             self._check_cancelled(run_id)
             with_rpc = _with_rpc_card_line(sign_request)
             receipt = self.bridge.submit(run_id, step_id, with_rpc)
-            self._check_cancelled(run_id)
+            if _extract_tx_hash(receipt) is None:
+                self._check_cancelled(run_id)
             st = receipt.get("status") if isinstance(receipt, dict) else "error"
             if tracking is not None:
                 summary_obj = with_rpc.display.get("summary") or {}
@@ -3295,8 +3327,11 @@ class AppSession:
             search_name_consent=search_name_nodes,
             ask_before_every=ask_before_every_run,
             on_node=_on_node_live,
+            check_cancelled=lambda: self._check_cancelled(run_id),
         )
-        self._check_cancelled(run_id)
+        tx_err = next((e for e in report.errors if _is_broadcast_tx_error(e)), None)
+        if tx_err is None:
+            self._check_cancelled(run_id)
         if preview_run and not (report.cancelled or report.errors) and report.preview_totals:
             if tracking is not None:
                 tracking.previews.append({
@@ -3310,7 +3345,7 @@ class AppSession:
 
         if report.cancelled or report.errors:
             if report.errors:
-                first = report.errors[0]
+                first = tx_err if tx_err is not None else report.errors[0]
                 if tracking is not None:
                     if first.get("code") == "denied":
                         tracking.outcome = "denied"

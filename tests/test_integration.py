@@ -91,6 +91,8 @@ def _make_sim_env(
     def rpc_handler(method: str, params: list[Any]) -> Any:
         if method == "eth_getBalance":
             return hex(state["eth_wei"])
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             call = params[0]
             data = (call.get("data") or "").lower()

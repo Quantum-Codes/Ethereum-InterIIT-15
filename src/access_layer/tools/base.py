@@ -157,6 +157,24 @@ def resolve_token(tool: Tool, symbol: Any, ctx: ToolContext) -> Token:
         raise tool.error(e.code, e.message, **e.details)
 
 
+def require_contract_code(tool: Tool, ctx: ToolContext, addr: str | None, label: str) -> None:
+    """Refuse when the target contract has empty bytecode (eth_getCode == 0x) on the active RPC."""
+    if ctx.rpc is None or not addr:
+        return
+    try:
+        code = ctx.rpc.call("eth_getCode", [addr, "latest"])
+    except ModuleError as e:
+        raise tool.error(e.code, e.message, **e.details)
+    if not isinstance(code, str) or code.strip().lower() in ("", "0x", "0x0"):
+        raise tool.error(
+            "no_contract_code",
+            f"No contract code at {label} ({addr}) on {chain_name(ctx.chain_id)}; approve and swap need an Anvil fork or Sepolia.",
+            address=addr,
+            target=label,
+            chain_id=ctx.chain_id,
+        )
+
+
 def base_amount(tool: Tool, amount: Any, token: Token, ctx: ToolContext) -> int:
     """Human units -> base units. Rejects bool, non-numbers, zero, negative, too many decimals.
 

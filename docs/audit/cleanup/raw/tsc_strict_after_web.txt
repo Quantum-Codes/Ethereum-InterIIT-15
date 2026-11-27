@@ -1,0 +1,12 @@
+web/src/components/LoginGate.tsx(78,3): error TS6133: 'activeConnectorId' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(463,3): error TS6133: 'onAiExecutionModeChange' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(465,3): error TS6133: 'onHybridFallbackChange' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(467,3): error TS6133: 'onSelectedCloudModelChange' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(469,3): error TS6133: 'onCloudApiKeyChange' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(471,3): error TS6133: 'onSelectedLocalModelChange' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(473,3): error TS6133: 'onLocalBackendChange' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(477,3): error TS6133: 'onSystemVramGbChange' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(484,3): error TS6133: 'onPingAllRpc' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(494,3): error TS6133: 'onSavePolicy' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(495,3): error TS6133: 'onResetPolicy' is declared but its value is never read.
+web/src/components/SettingsCenter.tsx(501,3): error TS6133: 'onBackToChat' is declared but its value is never read.
