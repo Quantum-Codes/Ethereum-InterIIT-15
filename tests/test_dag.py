@@ -4516,8 +4516,68 @@ def test_new06_pending_tx_poll_respects_cancellation(monkeypatch):
     elapsed = time.monotonic() - started
     assert elapsed < 1.0
     assert rep.cancelled is True
-    assert rep.cancel_reason == "stopped"
-    assert rep.errors[0]["code"] == "stopped"
+    # The wallet already broadcast the transaction, so Stop still ends the run but reports
+    # tx_pending with the hash: the user must be told it was sent (NEW-06 follow-up).
+    assert rep.cancel_reason == "tx_pending"
+    err = rep.errors[0]
+    assert err["code"] == "tx_pending"
+    assert tx_hash in json.dumps(err)
+    assert "stopped" in json.dumps(err)
+    assert cap_commits == [] and aa_commits == []
+
+
+def test_new06_rpc_error_while_polling_still_reports_tx_pending_with_hash(monkeypatch):
+    nodes = parse_dag(
+        y('{id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}')
+    )
+    policy = _caps_policy(auto_approve_limit={"USDC": Decimal(5)})
+    entries = [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<amount_1>", value=Decimal(2), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    tx_hash = "0x" + "55" * 32
+    cap_commits = []
+    aa_commits = []
+    monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+
+    receipt_calls = 0
+
+    def rpc_handler(method: str, params: list) -> object:
+        nonlocal receipt_calls
+        if method == "eth_getTransactionReceipt":
+            receipt_calls += 1
+            if receipt_calls >= 2:  # first check fine, then the RPC starts failing (e.g. HTTP 429)
+                raise ModuleError("rpc", "rpc_unreachable", "rate limited")
+            return None
+        if method == "eth_getTransactionByHash":
+            return {"from": ACCOUNT, "nonce": "0x2"}
+        if method == "eth_getTransactionCount":
+            return "0x2"
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    rep = run_dag(
+        nodes,
+        entries,
+        ToolContext(
+            run_id="new06-rpc-error",
+            account=ACCOUNT,
+            policy=policy,
+            rpc=FakeRpc(rpc_handler),
+            config={"receipt_poll_timeout_s": 5.0, "receipt_poll_interval_s": 0.0},
+        ),
+        make_tools(Decimal(100)),
+        approve=lambda n, s, r: True,
+        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        verify_receipt=True,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "tx_pending"
+    err = rep.errors[0]
+    assert err["code"] == "tx_pending"
+    assert tx_hash in json.dumps(err)
+    assert "rpc_unreachable" in json.dumps(err)
     assert cap_commits == [] and aa_commits == []
 
 

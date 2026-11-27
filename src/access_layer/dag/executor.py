@@ -29,7 +29,6 @@ from typing import Any, Callable, Iterable, Optional
 from pydantic import BaseModel, Field
 
 from ..core import ModuleError, SignRequest, ToolContext, ToolResult, parse_marker
-from ..core.rpc import FakeRpc
 from ..core.tokens import format_amount
 from ..policy import (
     AutoApprover,
@@ -56,7 +55,6 @@ MOD = "dag.executor"
 RECEIPT_POLL_TIMEOUT_SECONDS = 60.0
 RECEIPT_POLL_INTERVAL_SECONDS = 2.0
 _RECEIPT_POLL_SLEEP_SLICE_SECONDS = 0.2
-_FAKE_RPC_DEFAULT_MAX_POLLS = 5
 _NAME_PLACEHOLDER_RE = re.compile(r"^<name_\d+>$")
 _INNER = re.compile(r"<([a-z][a-z_]*)_(\d+)>")
 
@@ -81,18 +79,6 @@ def _parse_rpc_int(val: Any) -> int | None:
         except ValueError:
             return None
     return None
-
-
-def _is_fake_rpc(rpc: Any) -> bool:
-    """Return True if ``rpc`` or its wrapped inner client (up to 4 hops) is a FakeRpc."""
-    cur = rpc
-    for _ in range(4):
-        if isinstance(cur, FakeRpc):
-            return True
-        cur = getattr(cur, "_inner", None)
-        if cur is None:
-            break
-    return False
 
 
 def _sleep_cancellable(
@@ -218,30 +204,41 @@ def _classify_non_success_tx(
 
     if isinstance(receipt, dict) and receipt.get("status") == "pending":
         cfg = ctx.config if isinstance(ctx.config, dict) else {}
-        explicit_cfg = "receipt_poll_timeout_s" in cfg or "receipt_poll_interval_s" in cfg
-        if not explicit_cfg and _is_fake_rpc(ctx.rpc):
-            timeout = 5.0
-            interval = 0.0
-            max_polls: Optional[int] = _FAKE_RPC_DEFAULT_MAX_POLLS
-        else:
-            timeout = max(0.0, float(cfg.get("receipt_poll_timeout_s", RECEIPT_POLL_TIMEOUT_SECONDS)))
-            interval = max(0.0, float(cfg.get("receipt_poll_interval_s", RECEIPT_POLL_INTERVAL_SECONDS)))
-            max_polls = None
+        timeout = max(0.0, float(cfg.get("receipt_poll_timeout_s", RECEIPT_POLL_TIMEOUT_SECONDS)))
+        interval = max(0.0, float(cfg.get("receipt_poll_interval_s", RECEIPT_POLL_INTERVAL_SECONDS)))
 
-        deadline = time.monotonic() + timeout
-        polls = 0
-        while time.monotonic() < deadline and (max_polls is None or polls < max_polls):
-            if callable(check_cancelled):
-                check_cancelled()
-            if interval > 0:
-                _sleep_cancellable(interval, deadline, check_cancelled)
-            polls += 1
-            tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
-            if isinstance(tx_receipt, dict):
-                return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
+        # The wallet has already broadcast this transaction. If polling is interrupted (an RPC
+        # error, Stop, a page reload or a wallet change), still report tx_pending with the hash,
+        # so the user is told it was sent and does not send it again.
+        try:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if callable(check_cancelled):
+                    check_cancelled()
+                if interval > 0:
+                    _sleep_cancellable(interval, deadline, check_cancelled)
+                tx_receipt = ctx.rpc.call("eth_getTransactionReceipt", [tx_hash])
+                if isinstance(tx_receipt, dict):
+                    return _check_tx_receipt(step_id, tx_hash, receipt, tx_receipt)
 
-        if not isinstance(tx, dict):
-            tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+            if not isinstance(tx, dict):
+                tx = ctx.rpc.call("eth_getTransactionByHash", [tx_hash])
+        except ModuleError as exc:
+            if exc.code == "tx_reverted":
+                raise
+            raise ModuleError(
+                MOD,
+                "tx_pending",
+                "The transaction was sent but could not be confirmed. Check your wallet before sending it again.",
+                {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "poll_interrupted": exc.code},
+            ) from exc
+        except Exception as exc:  # network errors from the RPC client
+            raise ModuleError(
+                MOD,
+                "tx_pending",
+                "The transaction was sent but could not be confirmed. Check your wallet before sending it again.",
+                {"node_id": step_id, "hash": tx_hash, "receipt": receipt, "poll_interrupted": type(exc).__name__},
+            ) from exc
 
     if not isinstance(tx, dict):
         raise ModuleError(
