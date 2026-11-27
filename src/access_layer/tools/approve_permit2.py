@@ -23,6 +23,7 @@ from .base import (
     exact_approval_amount,
     format_amount,
     maybe_build_reset_approve_request,
+    require_contract_code,
     resolve_token,
 )
 
@@ -46,6 +47,8 @@ class ApprovePermit2Tool(Tool):
         self.check_args(args)
         token = resolve_token(self, args["token"], ctx)
         raw = exact_approval_amount(self, token, args["amount"], ctx)
+        require_contract_code(self, ctx, token.address, token.symbol)
+        require_contract_code(self, ctx, PERMIT2, "permit2")
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         reset_sr = maybe_build_reset_approve_request(self, token, PERMIT2, "permit2", raw, ctx)
         data = SELECTORS["approve(address,uint256)"] + enc_address(PERMIT2) + enc_uint(raw)

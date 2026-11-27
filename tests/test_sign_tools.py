@@ -26,6 +26,8 @@ def a(addr: str) -> str:
 
 def make_rpc(quote_out=10**18, nonce=3):
     def handler(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         data = params[0]["data"]
         if data.startswith("0xd06ca61f"):  # getAmountsOut -> uint[] [in, out]
             n = int(data[138:202], 16)
@@ -394,6 +396,8 @@ def _allowance_rpc(raw_allowance: int, *, fail: bool = False):
     calls: list[tuple[str, list]] = []
 
     def handler(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         calls.append((method, params))
         if fail:
             raise ModuleError("core.rpc", "rpc_error", "rpc down")
@@ -477,6 +481,8 @@ def test_fix24_calculated_decimal_rounding_across_all_sign_tools():
     from access_layer.tools.base import CalculatedDecimal
 
     def _full_rpc(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         data = params[0]["data"]
         if data.startswith("0xd06ca61f"):  # getAmountsOut
             n = int(data[138:202], 16)

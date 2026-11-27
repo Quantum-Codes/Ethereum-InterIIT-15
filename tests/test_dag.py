@@ -127,6 +127,8 @@ def make_tools(
 
     def _make_sign_rpc(inner_rpc):
         def handler(method, params):
+            if method == "eth_getCode":
+                return "0x6000"
             if method == "eth_call":
                 data = (params[0].get("data") or "").lower()
                 if data.startswith(SELECTORS["getAmountsOut(uint256,address[])"]):
@@ -952,6 +954,8 @@ def test_executor_swap_inserts_approve_when_allowance_low_and_skips_when_enough(
 
     def rpc_with_allowance(raw_allowance: int) -> FakeRpc:
         def handler(method, params):
+            if method == "eth_getCode":
+                return "0x6000"
             if method == "eth_call" and params[0]["data"].startswith("0xdd62ed3e"):
                 return "0x" + format(raw_allowance, "064x")
             raise AssertionError(f"unexpected {method}")
@@ -1462,6 +1466,8 @@ def test_executor_submit_rejected_on_auto_inserted_approve_cancels_as_denied():
     nodes = parse_dag(y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_5>)", parents: []}'))
 
     def rpc_low_allowance(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call" and params[0]["data"].startswith("0xdd62ed3e"):
             return "0x" + format(0, "064x")
         raise AssertionError(f"unexpected {method}")
@@ -2030,6 +2036,8 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
     monkeypatch.setattr(ex_mod, "_balance_check", lambda *a, **kw: bal_calls.append(a[0]))
 
     def rpc_handler(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = (params[0].get("data") or "").lower()
             if data.startswith("0xdd62ed3e"):  # ERC-20 allowance
@@ -2333,6 +2341,8 @@ def test_fix3a_executor_tokens_auto_approve_meta_and_generic_balance_error():
 
     # 2. Auto-inserted approve before swap preserves amount meta (sum items from doc_search)
     def swap_rpc(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = (params[0].get("data") or "").lower()
             to_addr = (params[0].get("to") or "").lower()
@@ -2901,6 +2911,8 @@ def test_fix7a_executor_rejects_description_placeholder_with_check_false():
 def test_fix7a_executor_usdt_approve_zero_first_flow():
     def _make_rpc(existing_allowance: int, sent_txs: dict[str, dict[str, Any]], *, allowance_calls: list[str], reset_status: str = "0x1"):
         def handler(method, params):
+            if method == "eth_getCode":
+                return "0x6000"
             if method == "eth_call":
                 data = (params[0].get("data") or "").lower()
                 if data.startswith("0xdd62ed3e"):
@@ -3059,7 +3071,13 @@ def test_fix7a_executor_usdt_approve_zero_first_flow():
     rep_usdc = run_dag(
         parse_dag(y('{id: n1, type: tool, call: "approve(<currency_1>, \'aave\', <amount_1>)", parents: []}')),
         usdc_entries,
-        ToolContext(run_id="fix7a-usdc-no-rpc", account=ACCOUNT, chain_id=1, rpc=FakeRpc(lambda m, p: (_ for _ in ()).throw(AssertionError(m))), policy=pol_usdt),
+        ToolContext(
+            run_id="fix7a-usdc-no-rpc",
+            account=ACCOUNT,
+            chain_id=1,
+            rpc=FakeRpc(lambda m, p: "0x6000" if m == "eth_getCode" else (_ for _ in ()).throw(AssertionError(m))),
+            policy=pol_usdt,
+        ),
         REAL_TOOLS,
         approve=lambda n, s, r: True,
         submit=lambda sid, sr: {"status": "success", "hash": "0x" + "11" * 32},
@@ -3450,6 +3468,8 @@ def test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries(monkeypatch
     target = BOB
 
     def rpc_handler(method, params):
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = params[0].get("data", "")
             if data.startswith("0x0178b8bf"):  # resolver(bytes32)
@@ -4228,5 +4248,50 @@ def test_e14_read_after_send_sees_new_balance() -> None:
     assert bob_amt < Decimal("0.6")
     assert bob_amt > Decimal("0")
     assert rep.order.index("n4") > rep.order.index("n3")
+
+
+def test_new05_swap_refuses_when_token_has_no_contract_code():
+    usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+
+    def plain_anvil_rpc(method: str, params: list) -> Any:
+        if method == "eth_getCode":
+            return "0x"
+        if method == "eth_call":
+            call = params[0]
+            to = str(call.get("to") or "").lower()
+            data = str(call.get("data") or "").lower()
+            if data.startswith("0x70a08231") and to == usdc.lower():
+                return "0x" + format(100 * 10**6, "064x")
+            if data.startswith("0xdd62ed3e"):  # allowance == 0 -> swap inserts approve
+                return "0x" + "0" * 64
+            if data.startswith("0xd06ca61f"):  # getAmountsOut
+                return "0x" + format(0x20, "064x") + format(2, "064x") + format(10**7, "064x") + format(10**16, "064x")
+            if data.startswith("0x313ce567"):
+                return "0x" + format(6, "064x")
+        raise AssertionError(f"unexpected RPC call {method} {params!r}")
+
+    approvals: list[Any] = []
+    entries = [
+        DictEntry(placeholder="<amount_1>", value="10", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+        DictEntry(placeholder="<currency_2>", value="ETH", origins={"user"}),
+    ]
+    dag = parse_dag(
+        y('{id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>)", parents: []}')
+    )
+    rep = run_dag(
+        dag,
+        entries,
+        ToolContext(run_id="new05-swap", account=ACCOUNT, rpc=FakeRpc(plain_anvil_rpc), policy=_caps_policy()),
+        REAL_TOOLS,
+        approve=lambda n, s, r: approvals.append(n) or True,
+        submit=lambda _id, _sr: {"status": "success"},
+        verify_receipt=False,
+    )
+    assert rep.cancelled is True
+    assert rep.cancel_reason == "no_contract_code"
+    assert rep.errors[0]["code"] == "no_contract_code"
+    assert approvals == []
+
 
 

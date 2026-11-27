@@ -124,6 +124,8 @@ def _make_rpc(*, eth_wei: int = 10 * 10**18, usdc_base: int = 1000 * 10**6) -> F
             return _get_tx(params)
         if method == "eth_getTransactionCount":
             return "0x0"
+        if method == "eth_getCode":
+            return "0x6000"
         return "0x0"
 
     return FakeRpc(_rpc)

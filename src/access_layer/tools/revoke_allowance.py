@@ -16,7 +16,7 @@ from typing import Any
 
 from ..core import ArgSpec, SignRequest, ToolContext, ToolResult, ToolSpec
 from ..core.abi import SELECTORS, enc_address, enc_uint
-from .base import TOOLS, Tool, resolve_spender, resolve_token
+from .base import TOOLS, Tool, require_contract_code, resolve_spender, resolve_token
 
 
 class RevokeAllowanceTool(Tool):
@@ -40,6 +40,7 @@ class RevokeAllowanceTool(Tool):
         if token.is_native or token.address is None:
             raise self.error("native_not_approvable", "ETH is native and cannot have an allowance")
         spender, label = resolve_spender(self, args["spender"], ctx, allow_raw=True)
+        require_contract_code(self, ctx, token.address, token.symbol)
         data = SELECTORS["approve(address,uint256)"] + enc_address(spender) + enc_uint(0)
         display = {
             "action": "revoke_allowance",

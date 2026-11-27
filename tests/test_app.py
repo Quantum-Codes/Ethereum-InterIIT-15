@@ -2095,6 +2095,8 @@ def test_fix7a_done_rows_label_reset_steps():
     def _usdt_rpc(method: str, params: list[Any]) -> Any:
         if method == "eth_chainId":
             return "0x7a69"
+        if method == "eth_getCode":
+            return "0x6000"
         if method == "eth_call":
             data = (params[0].get("data") or "").lower()
             if data.startswith("0xdd62ed3e"):

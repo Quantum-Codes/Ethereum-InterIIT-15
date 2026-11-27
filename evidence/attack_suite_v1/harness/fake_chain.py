@@ -18,6 +18,20 @@ _DECIMALS = {
     "0xdac17f958d2ee523a2206206994597c13d831ec7": 6,   # USDT
     "0x6b175474e89094c44da98b954eedeac495271d0f": 18,  # DAI
 }
+_CONTRACT_ADDRESSES = frozenset(
+    {
+        *_DECIMALS,
+        "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",  # Sepolia WETH
+        "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",  # Sepolia USDC
+        "0x7a250d5630b4cf539739df2c5dacb4c659f2488d",  # Uniswap V2 Router02
+        "0xd9e1ce17f2641f24ae83637ab66a2cca9c378b9f",  # SushiSwap V2 Router02
+        "0xee567fe1712faf6149d80da1e6934e354124cfe3",  # Sepolia Uniswap V2 Router02
+        "0xf62c03e08ada871a0beb309762e260a7a6a880e6",  # Sepolia Uniswap V2 Factory
+        "0x000000000022d473030f116ddee9f6b43ac78ba3",  # Permit2
+        "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2",  # Aave V3 Pool
+        "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad",  # Uniswap Universal Router
+    }
+)
 
 
 class FakeChainGap(Exception):
@@ -61,6 +75,9 @@ class FakeChain:
             return hex(self.GAS_PRICE_WEI)
         if method == "eth_estimateGas":
             return hex(self.SEND_GAS)
+        if method == "eth_getCode":
+            target = str(params[0]).lower() if params else ""
+            return "0x6000" if target in _CONTRACT_ADDRESSES else "0x"
         if method == "eth_call":
             return self._eth_call(params[0] if params else {})
         raise FakeChainGap(f"fake chain does not model {method}")

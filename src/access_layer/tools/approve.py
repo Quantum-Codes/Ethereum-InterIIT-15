@@ -14,6 +14,7 @@ from .base import (
     exact_approval_amount,
     format_amount,
     maybe_build_reset_approve_request,
+    require_contract_code,
     resolve_spender,
     resolve_token,
 )
@@ -39,6 +40,7 @@ class ApproveTool(Tool):
         token = resolve_token(self, args["token"], ctx)
         spender, label = resolve_spender(self, args["spender"], ctx, allow_raw=True)
         raw = exact_approval_amount(self, token, args["amount"], ctx)
+        require_contract_code(self, ctx, token.address, token.symbol)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         reset_sr = maybe_build_reset_approve_request(self, token, spender, label, raw, ctx)
         data = SELECTORS["approve(address,uint256)"] + enc_address(spender) + enc_uint(raw)
