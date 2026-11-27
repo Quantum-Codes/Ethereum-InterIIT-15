@@ -45,7 +45,7 @@ zero. The wallet still presents and signs each request.
 
 - DNS rebinding is not prevented because the fetcher checks DNS and the connection resolves the host again.
 - The standard-library fetch timeout cannot interrupt DNS lookup or an in-progress body read.
-- The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service.
+- The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service. DuckDuckGo may answer automated searches with a bot check instead of results (seen on 27 Nov 2026); the app then stops with `search_blocked` and asks for a page URL instead. It never tries to solve or bypass the check.
 - PDF image text is not OCR'd, and multi-column reading order is approximate.
 - Deterministic injection screening missed a planted instruction in the 16 Nov invoice test; the split design
   still prevented the extra payment because the planner never reads document text.

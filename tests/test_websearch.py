@@ -703,6 +703,36 @@ def test_search_provider_registry_and_saved_sample_response():
     assert e.value.module == "webfetch.search" and e.value.code == "bad_query"
 
 
+# Shape of DuckDuckGo's bot-check page (seen live on 27 Nov 2026 from a laptop that had made many
+# automated searches): no results, only a challenge.
+SAVED_DDG_BOT_CHECK_HTML = b"""<!DOCTYPE html>
+<html><head><title>DuckDuckGo</title></head>
+<body>
+  <div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div>
+  <div class="anomaly-modal__description">Please complete the following challenge to confirm this search was made by a human.</div>
+  <div class="anomaly-modal__instructions">Select all squares containing a duck:</div>
+  <button>Submit</button>
+  <p>Images not loading?</p>
+</body></html>
+"""
+
+
+def test_search_bot_check_page_is_reported_as_search_blocked():
+    opener = _RecordingOpener(lambda r, t: _FakeResponse(SAVED_DDG_BOT_CHECK_HTML, "text/html; charset=utf-8"))
+    fetcher = make_fetcher(resolver=lambda _h: ["93.184.216.34"], opener=opener)
+    provider = DuckDuckGoHtmlProvider(fetcher=fetcher)
+    with pytest.raises(ModuleError) as e:
+        provider.search("did Trump win the election")
+    assert e.value.module == "webfetch.search" and e.value.code == "search_blocked"
+    assert "bot check" in e.value.message and "URL" in e.value.message
+
+    # An ordinary results page that merely mentions bots is not mistaken for the challenge.
+    normal = SAVED_DDG_HTML.replace(b"Official router", b"Bots use routers too. Official router")
+    opener_ok = _RecordingOpener(lambda r, t: _FakeResponse(normal, "text/html; charset=utf-8"))
+    ok = DuckDuckGoHtmlProvider(fetcher=make_fetcher(resolver=lambda _h: ["93.184.216.34"], opener=opener_ok))
+    assert "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D" in ok.search("uniswap v2 router address")
+
+
 # ---- WP6A: websearch optional description + validate_answer currency & amount_sum ----
 
 def test_websearch_optional_description_url_and_search():
