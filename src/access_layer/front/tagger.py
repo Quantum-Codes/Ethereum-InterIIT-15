@@ -119,7 +119,8 @@ _CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [12]\]")
 _CLARIFICATION_LINE_RE = re.compile(
     r'(?m)^\[clarification [12]\] The assistant asked: "(?P<q>[^"]*)" The user answered: "(?P<a>[^"]*)"$'
 )
-_BARE_CLARIFICATION_NUM_RE = re.compile(r"^\s*(?P<num>\d+(?:\.\d+)?|\.\d+)(?:\s+(?P<rest>\S+))?\s*$")
+_CLARIFICATION_ANY_LINE_RE = re.compile(r"(?m)^\[clarification [12]\][^\n]*")
+_BARE_CLARIFICATION_NUM_RE =re.compile(r"^\s*(?P<num>\d+(?:\.\d+)?|\.\d+)(?:\s+(?P<rest>\S+))?\s*$")
 _DOC_NUMBER_RE = re.compile(
     r"(?<!\w)(?:document|doc|file|attachment|pasted text) ?(\d{1,2})(?![\w-])(?!\.\d)(?!,\d)",
     re.IGNORECASE,
@@ -615,7 +616,9 @@ def tag_request(
         q_spans: list[tuple[int, int]] = []
         bare_spans: list[tuple[int, int]] = []
         if not is_paste:
+            parsed_line_starts: set[int] = set()
             for cm in _CLARIFICATION_LINE_RE.finditer(seg):
+                parsed_line_starts.add(cm.start())
                 q_spans.append((cm.start("q"), cm.end("q")))
                 ans_text = cm.group("a")
                 bm = _BARE_CLARIFICATION_NUM_RE.fullmatch(ans_text)
@@ -624,6 +627,12 @@ def tag_request(
                     if rest is None or currency_re.fullmatch(rest) is not None:
                         a_base = cm.start("a")
                         bare_spans.append((a_base + bm.start("num"), a_base + bm.end("num")))
+            # Fail closed: a clarification line that does not parse cannot be split into the
+            # model's question and the user's answer, so the whole line counts as question text
+            # (no amount promotion, no upgrade to user origin).
+            for lm in _CLARIFICATION_ANY_LINE_RE.finditer(seg):
+                if lm.start() not in parsed_line_starts:
+                    q_spans.append((lm.start(), lm.end()))
         claimed = _scan_spans(
             seg,
             currency_re,

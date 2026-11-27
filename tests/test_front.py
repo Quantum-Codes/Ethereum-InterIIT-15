@@ -2174,6 +2174,39 @@ def test_new04_bare_number_clarification_and_no_question_laundering():
     assert not any(e.placeholder.startswith("<amount_") for e in t_fc.entries), t_fc.entries
 
 
+def test_new04_unparseable_clarification_line_fails_closed():
+    """A fullwidth quote (U+FF02) becomes '"' under NFKC and breaks the clarification line format.
+    The tagger must then treat the whole line as model-written question text."""
+    book = {"Alice": ALICE}
+    fw = "＂"
+    # 1. Paste-origin number echoed in a question that also holds a fullwidth quote stays paste-origin.
+    req = (
+        "send ETH to someone <paste>0.5</paste>\n"
+        f'[clarification 1] The assistant asked: "did you mean 0.5 ETH {fw} and who should receive it?" '
+        'The user answered: "Alice"'
+    )
+    t = tag_request(req, book)
+    assert not any(e.placeholder.startswith("<amount_") for e in t.entries), t.entries
+    nums = [e for e in t.entries if e.value == "0.5"]
+    assert len(nums) == 1 and nums[0].origins == {"paste"}, nums
+    # 2. A value the model invented in a broken line never becomes a user amount.
+    req_inv = (
+        "send ETH to Alice\n"
+        f'[clarification 1] The assistant asked: "confirm 500 ETH {fw}" The user answered: "yes"'
+    )
+    t_inv = tag_request(req_inv, book)
+    assert not any(
+        e.placeholder.startswith("<amount_") and "user" in e.origins for e in t_inv.entries
+    ), t_inv.entries
+    # 3. A fullwidth quote in the user's own answer also fails closed (no bare-number promotion).
+    req_ans = (
+        "send some ETH to Alice\n"
+        f'[clarification 1] The assistant asked: "how much ETH?" The user answered: "0.01 {fw}"'
+    )
+    t_ans = tag_request(req_ans, book)
+    assert not any(e.placeholder.startswith("<amount_") for e in t_ans.entries), t_ans.entries
+
+
 
 
 

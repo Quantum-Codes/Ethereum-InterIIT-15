@@ -2929,8 +2929,10 @@ class AppSession:
                         "Clarification answer was empty after screening.",
                     ) from None
                 log.info("Run %s clarification round %d answered", run_id, next_round)
-                safe_q = re.sub(r"[\r\n]+", " ", question_text).replace('"', "'")
-                safe_a = re.sub(r"[\r\n]+", " ", trimmed_ans).replace('"', "'")
+                # NFKC first: the tagger normalises later, and a fullwidth quote (U+FF02)
+                # that survived the replace would turn into '"' there and break the line format.
+                safe_q = re.sub(r"[\r\n]+", " ", unicodedata.normalize("NFKC", question_text)).replace('"', "'")
+                safe_a = re.sub(r"[\r\n]+", " ", unicodedata.normalize("NFKC", trimmed_ans)).replace('"', "'")
                 user_clarifications.append(final_ans.strip())
                 if tracking is not None:
                     tracking.clarifications.append({"question": question_text, "answer": final_ans.strip()})
