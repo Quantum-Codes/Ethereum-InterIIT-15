@@ -334,7 +334,7 @@ export type AppAction =
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
   | { type: "SET_COMPOSER_ERROR"; error: string | null }
-  | { type: "RUN_SUBMITTED" }
+  | { type: "RUN_SUBMITTED"; requestText?: string }
   | { type: "STOP_REQUESTED" }
   | {
       type: "STATUS_RECEIVED";

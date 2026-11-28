@@ -34,6 +34,8 @@ import {
   PLAN_APPROVAL_CANCEL,
   PLAN_APPROVAL_RUN,
   type CloudSetupState,
+  type ReaderChoice,
+  type WireAttachment,
 } from "./types";
 
 const KNOWN_TOKEN_NAMES: Record<string, string> = {
@@ -140,6 +142,11 @@ export function App() {
   const controllerRef = useRef<BridgeController | null>(null);
   const thresholdDraftRef = useRef<number | null>(null);
   const signingCardRef = useRef<HTMLDivElement | null>(null);
+  const lastSubmittedRef = useRef<{
+    displayText: string;
+    wireText: string;
+    attachments: WireAttachment[];
+  } | null>(null);
 
   if (controllerRef.current === null) {
     controllerRef.current = createBridgeController(dispatch);
@@ -211,6 +218,71 @@ export function App() {
   const openSettingsCategory = (category: SettingsCategory) => {
     setActiveCategory(category);
     setWorkspaceMode("settings");
+  };
+
+  const handleRunPrompt = (
+    wireText: string,
+    attachments: WireAttachment[],
+    reader: ReaderChoice,
+    preview: boolean,
+    rpc: string | null,
+    model: string | null,
+    cloudModel: string | null,
+    rpcVerify?: boolean,
+    askBeforeEvery?: boolean,
+    exchange?: string | null
+  ) => {
+    const displayText = state.composer.text.trim() || wireText.trim();
+    lastSubmittedRef.current = { displayText, wireText, attachments };
+    ctrl.sendPrompt(
+      wireText,
+      attachments,
+      reader,
+      preview,
+      rpc,
+      model,
+      cloudModel,
+      rpcVerify,
+      askBeforeEvery,
+      exchange,
+      displayText
+    );
+  };
+
+  const handleResetRun = () => {
+    lastSubmittedRef.current = null;
+    ctrl.resetRun();
+  };
+
+  const handleRetryPrompt = () => {
+    if (state.run.active || composerDisabledReason !== null) return;
+    const fallbackText = state.run.requestText.trim();
+    const saved = lastSubmittedRef.current;
+    const displayText = saved?.displayText || fallbackText;
+    const wireText = saved?.wireText || fallbackText;
+    if (!wireText) return;
+    const attachments = saved?.attachments ?? [];
+    const selectedRpcOpt =
+      state.connection.rpcOptions.find((o) => o.id === state.composer.rpc) ??
+      state.connection.rpcOptions[0] ??
+      null;
+    const isRemoteRpc = selectedRpcOpt?.kind === "remote";
+    const readerChoice: ReaderChoice = state.connection.cloudReaderAvailable
+      ? state.composer.reader
+      : "local";
+    ctrl.sendPrompt(
+      wireText,
+      attachments,
+      readerChoice,
+      state.composer.preview,
+      state.composer.rpc,
+      state.composer.model,
+      state.composer.cloudModel,
+      isRemoteRpc ? state.composer.rpcVerify : undefined,
+      state.composer.askBeforeEvery,
+      state.composer.exchange,
+      displayText
+    );
   };
 
   const handleUpdateToken = (symbol: string, patch: Partial<TokenCapPolicy>) => {
@@ -351,28 +423,31 @@ export function App() {
       />
 
       {isUnlocked ? (
-        <div className="sayit-workspace">
-          <aside
-            className={
-              sidebarExpanded
-                ? "sayit-sidebar"
-                : "sayit-sidebar sayit-sidebar-collapsed"
-            }
-            aria-label="Workspace navigation"
-          >
-            <div className="sayit-sidebar-inner">
-              <div className="sayit-sidebar-header">
-                <div className="sayit-sidebar-brand">
-                  <div className="sayit-brand-badge sayit-brand-badge-sm">
-                    <EthDiamond className="sayit-eth-icon" color="#090A0F" />
-                  </div>
-                  <span className="sayit-nav-label sayit-brand-wordmark">
-                    <span>SAY</span>
-                    <span className="sayit-brand-accent">it.</span>
-                  </span>
-                </div>
+        <div className="sayit-shell">
+          <header className="sayit-top-strip" aria-label="SAYit">
+            <div className="sayit-top-strip-brand">
+              <div className="sayit-brand-badge sayit-brand-badge-xs">
+                <EthDiamond className="sayit-eth-icon" color="#090A0F" />
+              </div>
+              <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
+                <span>SAY</span>
+                <span className="sayit-brand-accent">it.</span>
+              </span>
+            </div>
+          </header>
 
-                <button
+          <div className="sayit-workspace">
+            <aside
+              className={
+                sidebarExpanded
+                  ? "sayit-sidebar"
+                  : "sayit-sidebar sayit-sidebar-collapsed"
+              }
+              aria-label="Workspace navigation"
+            >
+              <div className="sayit-sidebar-inner">
+                <div className="sayit-sidebar-header">
+                  <button
                   type="button"
                   className="sayit-sidebar-toggle"
                   aria-expanded={sidebarExpanded}
@@ -391,7 +466,7 @@ export function App() {
                   data-tooltip="Clear Chat"
                   aria-label="Clear Chat"
                   onClick={() => {
-                    ctrl.resetRun();
+                    handleResetRun();
                     setWorkspaceMode("chat");
                   }}
                 >
@@ -574,14 +649,16 @@ export function App() {
               </div>
             ) : null}
 
-            <div className="sayit-graph-dock">
-              <PlanView
-                plannedNodes={state.run.plannedNodes}
-                graphEvents={state.run.graphEvents}
-                compactForSigning={Boolean(state.pending.request)}
-                runFinished={state.run.phase === "done" || state.run.phase === "error"}
-              />
-            </div>
+            {state.run.plannedNodes.length > 0 || state.run.graphEvents.length > 0 ? (
+              <div className="sayit-graph-dock">
+                <PlanView
+                  plannedNodes={state.run.plannedNodes}
+                  graphEvents={state.run.graphEvents}
+                  compactForSigning={Boolean(state.pending.request)}
+                  runFinished={state.run.phase === "done" || state.run.phase === "error"}
+                />
+              </div>
+            ) : null}
 
             <div className="sayit-chat-body-split">
               <div className="sayit-chat-right-column">
@@ -707,6 +784,33 @@ export function App() {
 
                   {state.run.requestText || state.run.phase !== "idle" ? (
                     <div className="sayit-user-msg-row">
+                      {!state.run.active && state.run.requestText ? (
+                        <button
+                          type="button"
+                          className="sayit-prompt-retry-btn"
+                          data-tooltip="Start over"
+                          aria-label="Start over"
+                          disabled={composerDisabledReason !== null}
+                          onClick={handleRetryPrompt}
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path
+                              d="M3 12a9 9 0 1 0 3-6.7L3 8"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <path
+                              d="M3 3v5h5"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
+                      ) : null}
                       <div className="sayit-user-bubble">
                         {state.run.requestText || "Current request"}
                       </div>
@@ -869,33 +973,9 @@ export function App() {
                     onError={(error) =>
                       dispatch({ type: "SET_COMPOSER_ERROR", error })
                     }
-                    onRun={(
-                      wireText,
-                      attachments,
-                      reader,
-                      preview,
-                      rpc,
-                      model,
-                      cloudModel,
-                      rpcVerify,
-                      askBeforeEvery,
-                      exchange
-                    ) =>
-                      ctrl.sendPrompt(
-                        wireText,
-                        attachments,
-                        reader,
-                        preview,
-                        rpc,
-                        model,
-                        cloudModel,
-                        rpcVerify,
-                        askBeforeEvery,
-                        exchange
-                      )
-                    }
+                    onRun={handleRunPrompt}
                     onStop={() => ctrl.sendStop()}
-                    onStartOver={() => ctrl.resetRun()}
+                    onStartOver={handleResetRun}
                   />
                 </div>
               </div>
@@ -1108,31 +1188,7 @@ export function App() {
                           onError={(error) =>
                             dispatch({ type: "SET_COMPOSER_ERROR", error })
                           }
-                          onRun={(
-                            wireText,
-                            attachments,
-                            reader,
-                            preview,
-                            rpc,
-                            model,
-                            cloudModel,
-                            rpcVerify,
-                            askBeforeEvery,
-                            exchange
-                          ) =>
-                            ctrl.sendPrompt(
-                              wireText,
-                              attachments,
-                              reader,
-                              preview,
-                              rpc,
-                              model,
-                              cloudModel,
-                              rpcVerify,
-                              askBeforeEvery,
-                              exchange
-                            )
-                          }
+                          onRun={handleRunPrompt}
                           onStop={() => ctrl.sendStop()}
                         />
                       }
@@ -1142,6 +1198,7 @@ export function App() {
               </div>
             </div>
           ) : null}
+          </div>
         </div>
       ) : null}
     </>

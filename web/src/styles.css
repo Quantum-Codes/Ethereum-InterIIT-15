@@ -895,9 +895,24 @@ pre {
    SAYit. Workspace Shell & Solid #00bf63 Collapsible Left Sidebar
    ========================================================================== */
 
+.sayit-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 100vh;
+  background: #000000;
+  color: #f8fafc;
+}
+
+.sayit-top-strip,
+.sayit-top-strip * {
+  border-radius: 0 !important;
+}
+
 .sayit-workspace {
   display: flex;
-  min-height: 100vh;
+  flex: 1;
+  min-height: 0;
   background: #000000;
   color: #f8fafc;
 }
@@ -911,7 +926,8 @@ pre {
   border-radius: 22px !important;
 }
 
-.sayit-workspace .sayit-circle-black-btn {
+.sayit-workspace .sayit-circle-black-btn,
+.sayit-workspace .sayit-prompt-retry-btn {
   border-radius: 999px !important;
 }
 
@@ -933,7 +949,7 @@ pre {
   display: flex;
   flex-direction: column;
   height: 100%;
-  min-height: 100vh;
+  min-height: 0;
   flex: 1;
 }
 
@@ -952,9 +968,9 @@ pre {
 .sayit-sidebar-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 14px 12px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.25);
 }
 
@@ -982,7 +998,7 @@ pre {
 .sayit-sidebar-collapsed .sayit-sidebar-header {
   flex-direction: column;
   justify-content: center;
-  padding: 12px 6px;
+  padding: 10px 6px;
   gap: 8px;
 }
 
@@ -1232,13 +1248,48 @@ pre {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-height: 100vh;
+  min-height: 0;
+  max-height: 100%;
   overflow: hidden;
 }
 
 /* ==========================================================================
    Graph Explorer (PlanView — Pannable, Vertically Resizable, Circular Nodes)
    ========================================================================== */
+
+.sayit-top-strip {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 8px 20px;
+  background: #000000;
+  border-bottom: 2px solid #ffffff;
+}
+
+.sayit-top-strip-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sayit-brand-badge-xs {
+  width: 26px;
+  height: 26px;
+}
+
+.sayit-brand-badge-xs .sayit-eth-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.sayit-top-strip-wordmark {
+  font-size: 1.05rem;
+  line-height: 1;
+}
 
 .sayit-graph-dock {
   position: relative;
@@ -1787,6 +1838,101 @@ pre {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.sayit-prompt-retry-btn {
+  position: relative;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  background: #141414;
+  border: 1px solid #3a3a3a;
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.14s ease,
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.sayit-user-msg-row:hover .sayit-prompt-retry-btn,
+.sayit-user-msg-row:focus-within .sayit-prompt-retry-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sayit-prompt-retry-btn:hover:not(:disabled) {
+  background: #1f2937;
+  border-color: #00bf63;
+  color: #ffffff;
+}
+
+.sayit-prompt-retry-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sayit-user-msg-row:hover .sayit-prompt-retry-btn:disabled,
+.sayit-user-msg-row:focus-within .sayit-prompt-retry-btn:disabled {
+  opacity: 0.4;
+}
+
+.sayit-prompt-retry-btn[data-tooltip]::before {
+  content: "";
+  position: absolute;
+  right: calc(100% + 2px);
+  top: 50%;
+  transform: translateY(-50%) translateX(4px);
+  border: 5px solid transparent;
+  border-left-color: #00bf63;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 60;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
+}
+
+.sayit-prompt-retry-btn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(4px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  background: #141414;
+  color: #ffffff;
+  border: 1px solid #00bf63;
+  padding: 5px 9px;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: normal;
+  text-transform: none;
+  box-shadow: var(--shadow-strong);
+  z-index: 60;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
+}
+
+.sayit-prompt-retry-btn[data-tooltip]:hover::before,
+.sayit-prompt-retry-btn[data-tooltip]:focus-visible::before,
+.sayit-prompt-retry-btn[data-tooltip]:hover::after,
+.sayit-prompt-retry-btn[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%) translateX(0);
 }
 
 /* Timeline Feed (RunTimeline) */
@@ -4692,11 +4838,21 @@ pre {
   .scs-graph-flow,
   .sayit-login-btn,
   .sayit-circle-black-btn,
+  .sayit-prompt-retry-btn,
+  .sayit-prompt-retry-btn::before,
+  .sayit-prompt-retry-btn::after,
   .sayit-sidebar-collapsed [data-tooltip]::before,
   .sayit-sidebar-collapsed [data-tooltip]::after,
   .sayit-sidebar-toggle[data-tooltip]::before,
   .sayit-sidebar-toggle[data-tooltip]::after {
     transition: none;
+  }
+}
+
+@media (hover: none) {
+  .sayit-prompt-retry-btn {
+    opacity: 0.85;
+    pointer-events: auto;
   }
 }
 
@@ -4732,6 +4888,11 @@ pre {
   .sayit-pin-box {
     width: 40px;
     height: 48px;
+  }
+
+  .sayit-shell {
+    height: auto;
+    min-height: 100vh;
   }
 
   .sayit-workspace {
@@ -4821,6 +4982,7 @@ pre {
     overflow: visible;
   }
 
+  .sayit-top-strip,
   .sayit-graph-dock,
   .sayit-chat-stream,
   .sayit-composer-slot,

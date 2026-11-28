@@ -180,7 +180,8 @@ export interface BridgeController {
     cloudModel?: string | null,
     rpcVerify?: boolean,
     askBeforeEvery?: boolean,
-    exchange?: string | null
+    exchange?: string | null,
+    displayText?: string
   ) => void;
   sendSetup: (payload: {
     cloudThreshold: number;
@@ -1232,7 +1233,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       cloudModel?: string | null,
       rpcVerify?: boolean,
       askBeforeEvery?: boolean,
-      exchange?: string | null
+      exchange?: string | null,
+      displayText?: string
     ) {
       const acct = getAccount(config);
       const cid = getChainId(config);
@@ -1246,7 +1248,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       ) {
         return;
       }
-      dispatch({ type: "RUN_SUBMITTED" });
+      dispatch({ type: "RUN_SUBMITTED", requestText: displayText });
       activeRunId = null;
       awaitingRunStart = true;
       const payload: Record<string, unknown> = {

@@ -605,7 +605,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
           active: true,
           phase: "submitting",
           lastActivePhase: "submitting",
-          requestText: state.composer.text.trim(),
+          requestText:
+            action.requestText ?? (state.composer.text.trim() || state.run.requestText),
           preview: state.composer.preview,
         },
         pending: {

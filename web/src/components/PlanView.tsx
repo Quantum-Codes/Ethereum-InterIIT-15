@@ -365,18 +365,7 @@ export function PlanView({
   };
 
   if (steps.length === 0) {
-    return (
-      <section ref={sectionRef} className="sayit-graph-card sayit-graph-card-empty" aria-labelledby="plan-heading">
-        <div className="sayit-graph-header">
-          <div className="title-with-id">
-            <h2 id="plan-heading" className="sayit-graph-title">
-              The Graph Explorer
-            </h2>
-            <span className="scs-graph-subtitle">No plan yet</span>
-          </div>
-        </div>
-      </section>
-    );
+    return null;
   }
 
   const { maxLayer, columns } = buildLayeredColumns(steps);
