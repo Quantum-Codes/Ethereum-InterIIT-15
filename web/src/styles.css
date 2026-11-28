@@ -2006,7 +2006,7 @@ pre {
   position: relative;
   z-index: 1;
   flex-shrink: 0;
-  padding: 8px 24px 28px;
+  padding: 8px 24px 10px;
   background: transparent;
   border-top: none;
 }
@@ -2016,7 +2016,7 @@ pre {
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  max-width: 780px;
+  max-width: 1080px;
   margin: 0 auto;
 }
 
@@ -2082,7 +2082,7 @@ pre {
   color: #111827;
   border: 3px solid #00bf63;
   border-radius: 18px;
-  padding: 8px 14px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2144,8 +2144,9 @@ pre {
   background: transparent;
   color: #111827;
   padding: 4px 2px;
-  min-height: 36px;
-  max-height: 180px;
+  min-height: 64px;
+  max-height: 220px;
+  height: auto;
   line-height: 1.4;
   resize: none;
   overflow-y: auto;

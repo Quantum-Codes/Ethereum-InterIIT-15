@@ -215,7 +215,8 @@ export function ComposerPanel({
   const wireTextPreview = buildWireTextWithPastes(text, pastes);
   const charCount = wireTextPreview.length;
 
-  const MAX_PROMPT_HEIGHT_PX = 180;
+  const MIN_PROMPT_HEIGHT_PX = 64;
+  const MAX_PROMPT_HEIGHT_PX = 220;
   const isSettingsMode = mode === "settings";
   const showOptionsNow = isSettingsMode || showProviders;
 
@@ -234,8 +235,11 @@ export function ComposerPanel({
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el || runActive || isSettingsMode) return;
-    el.style.height = "0px";
-    const nextHeight = Math.min(Math.max(el.scrollHeight, 36), MAX_PROMPT_HEIGHT_PX);
+    el.style.height = "auto";
+    const nextHeight = Math.min(
+      Math.max(el.scrollHeight, MIN_PROMPT_HEIGHT_PX),
+      MAX_PROMPT_HEIGHT_PX
+    );
     el.style.height = `${nextHeight}px`;
   }, [text, runActive, isSettingsMode]);
 
