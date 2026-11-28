@@ -882,7 +882,6 @@ export function App() {
                     onStartOver={() => ctrl.resetRun()}
                   />
                 </div>
-                <div className="sayit-chat-bottom-bar" aria-hidden="true" />
               </div>
             </div>
           </div>

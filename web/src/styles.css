@@ -4770,14 +4770,6 @@ pre {
   background-repeat: repeat;
 }
 
-.sayit-chat-bottom-bar {
-  height: 28px;
-  width: 100%;
-  flex-shrink: 0;
-  background: #000000;
-  border-top: 1px solid #3a3a3a;
-}
-
 .sayit-sidebar-egress-box {
   margin-top: 6px;
   display: flex;
