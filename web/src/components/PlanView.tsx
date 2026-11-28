@@ -399,7 +399,7 @@ export function PlanView({
         {minimized ? (
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-primary btn-sm"
             aria-expanded={false}
             aria-label="Maximize Graph Explorer"
             title="Maximize Graph Explorer"
@@ -563,7 +563,7 @@ export function PlanView({
               </div>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm sayit-graph-minimize-btn"
+                className="btn btn-primary btn-sm sayit-graph-minimize-btn"
                 aria-expanded={true}
                 aria-label="Minimize Graph Explorer"
                 title="Minimize Graph Explorer"
