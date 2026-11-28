@@ -1,5 +1,7 @@
 # Solution breakdown: local file vs the original Google Doc (27 Nov 2026)
 
+Read the PS here: [`../project_docs/Ethereum_Foundation.pdf`](../project_docs/Ethereum_Foundation.pdf) (plain-text copy: [`problem_statement.txt`](problem_statement.txt)).
+
 **Compared:**
 - the original Google Doc "Solution breakdown" (Drive id `1VCN9Y6w…`, read 27 Nov);
 - the local `Solution breakdown.md` in the project folder.
