@@ -2893,6 +2893,20 @@ pre {
   color: #f8fafc;
 }
 
+.sayit-subpanel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sayit-subpanel-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--warn-text);
+}
+
 .sayit-endpoint-row {
   display: flex;
   align-items: center;
