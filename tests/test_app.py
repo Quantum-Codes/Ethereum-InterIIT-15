@@ -4709,6 +4709,100 @@ def test_fl024_page_setup_logs_policy_diff_and_updates_auto_approver(tmp_path: P
     )
 
 
+def test_pin_auth_first_time_setup_and_blocks_repeat_setup(tmp_path: Path, caplog: pytest.LogCaptureFixture):
+    import logging
+    from access_layer.bridge import BridgeServer, BridgeSession
+
+    env_file = tmp_path / ".env"
+    srv = BridgeServer(port=0, token="p" * 43, pin_required=True)
+    bridge = BridgeSession(srv, timeout=5)
+    session = AppSession(
+        bridge=bridge,
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        env_path=str(env_file),
+    )
+    assert srv._pin_configured is False
+
+    ok, msg, configured = session.apply_pin_auth({"mode": "existing", "pin": "246810"})
+    assert ok is False and configured is False and "First-Time Setup" in msg
+
+    with caplog.at_level(logging.INFO, logger="access_layer.app"):
+        ok, msg, configured = session.apply_pin_auth({"mode": "setup", "pin": "246810"})
+    assert ok is True and msg == "Pincode set." and configured is True
+    assert srv._pin_configured is True
+    env_text = env_file.read_text(encoding="utf-8")
+    assert 'SAYIT_PIN_HASH="pbkdf2_sha256:200000:' in env_text
+    assert "246810" not in env_text
+    assert "246810" not in caplog.text
+
+    # Same session must reject repeat first-time setup.
+    ok2, msg2, cfg2 = session.apply_pin_auth({"mode": "setup", "pin": "999999"})
+    assert ok2 is False and cfg2 is True and "already set" in msg2.lower()
+
+    # Fresh session loading .env must also reject setup and verify against stored hash.
+    srv2 = BridgeServer(port=0, token="q" * 43, pin_required=True)
+    session2 = AppSession(
+        bridge=BridgeSession(srv2, timeout=5),
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        env_path=str(env_file),
+    )
+    assert srv2._pin_configured is True
+    ok_setup2, msg_setup2, cfg_setup2 = session2.apply_pin_auth({"mode": "setup", "pin": "999999"})
+    assert ok_setup2 is False and cfg_setup2 is True and "already set" in msg_setup2.lower()
+
+    ok_bad, msg_bad, cfg_bad = session2.apply_pin_auth({"mode": "existing", "pin": "999999"})
+    assert ok_bad is False and cfg_bad is True and msg_bad == "Incorrect pincode."
+
+    ok_good, msg_good, cfg_good = session2.apply_pin_auth({"mode": "existing", "pin": "246810"})
+    assert ok_good is True and cfg_good is True and msg_good == "Pincode verified."
+
+
+def test_pin_auth_brute_force_lockout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import access_layer.app.session as session_mod
+
+    clock = [100.0]
+    monkeypatch.setattr(session_mod.time, "monotonic", lambda: clock[0])
+
+    session = AppSession(
+        bridge=_FakeAppBridge([]),
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        env_path=str(tmp_path / ".env"),
+    )
+    assert session.apply_pin_auth({"mode": "setup", "pin": "123456"}) == (True, "Pincode set.", True)
+
+    for i in range(4):
+        ok, msg, cfg = session.apply_pin_auth({"mode": "existing", "pin": f"00000{i}"})
+        assert ok is False and cfg is True and msg == "Incorrect pincode."
+
+    ok5, msg5, cfg5 = session.apply_pin_auth({"mode": "existing", "pin": "000009"})
+    assert ok5 is False and cfg5 is True and "too many attempts" in msg5.lower()
+
+    ok_locked, msg_locked, _ = session.apply_pin_auth({"mode": "existing", "pin": "123456"})
+    assert ok_locked is False and "too many incorrect attempts" in msg_locked.lower()
+
+    clock[0] += 31.0
+    assert session.apply_pin_auth({"mode": "existing", "pin": "123456"}) == (
+        True,
+        "Pincode verified.",
+        True,
+    )
+
+
 
 
 
