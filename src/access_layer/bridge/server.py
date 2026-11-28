@@ -93,6 +93,7 @@ _SETUP_KEYS = frozenset({
     "policy_caps",
     "auto_approve_limit",
 })
+_PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 _DOC_OPTIONAL_KEYS = frozenset({"name"})
 
@@ -210,6 +211,7 @@ class BridgeServer:
         exchange_options: Optional[Sequence[dict[str, Any]]] = None,
         exchange_default: Optional[str] = None,
         ask_before_every_signing: Optional[bool] = None,
+        pin_required: bool = False,
     ):
         if host != "127.0.0.1":
             raise _err("non_loopback_host", "bridge only binds to 127.0.0.1", host=host)
@@ -261,6 +263,11 @@ class BridgeServer:
         )
         self._setup_handler: Optional[Callable[[dict[str, Any]], str]] = None
         self._runtime_setup: Optional[dict[str, Any]] = None
+        self._pin_required: bool = bool(pin_required)
+        self._pin_configured: Optional[bool] = None
+        self._pin_verified: bool = False
+        self._in_pin_auth: bool = False
+        self._pin_handler: Optional[Callable[[dict[str, Any]], tuple[bool, str, bool]]] = None
 
     # ---------- lifecycle ----------
     def page_url(self, page_origin: str | None = None) -> str:
@@ -343,6 +350,7 @@ class BridgeServer:
             self.account = None
             self.chain_id = None
             self.wallet = None
+            self._pin_verified = False
             if self._active_run_id is not None:
                 self._cancel_active_run("not_connected", "wallet page disconnected", send_cancel=False)
             elif self._run_active or not self._prompt_queue.empty():
@@ -387,6 +395,7 @@ class BridgeServer:
             and self._exchange_options is None
             and self._ask_before_every_signing is None
             and self._runtime_setup is None
+            and self._pin_configured is None
         ):
             return None
         payload: dict[str, Any] = {
@@ -413,6 +422,8 @@ class BridgeServer:
             payload["ask_before_every_signing"] = self._ask_before_every_signing
         if self._runtime_setup is not None:
             payload["cloud_setup"] = dict(self._runtime_setup)
+        if self._pin_configured is not None:
+            payload["pin_configured"] = self._pin_configured
         return payload
 
     def _send_hello_reply(self) -> None:
@@ -497,6 +508,30 @@ class BridgeServer:
                 "message": message[:300],
             }
         )
+
+    def set_pin_configured(self, configured: bool) -> None:
+        """Record whether a pincode hash is configured and notify a connected page."""
+        self._pin_configured = bool(configured)
+        if not self._in_pin_auth:
+            self._push_hello_reply()
+
+    def set_pin_handler(self, handler: Callable[[dict[str, Any]], tuple[bool, str, bool]]) -> None:
+        """Register the pincode setup/login handler. Must never log the raw PIN."""
+        self._pin_handler = handler
+
+    def _send_pin_result(self, ok: bool, message: str, pin_configured: Optional[bool]) -> None:
+        payload: dict[str, Any] = {
+            "v": PROTOCOL_VERSION,
+            "type": "pin_result",
+            "ok": bool(ok),
+            "message": message[:300],
+        }
+        if pin_configured is not None:
+            payload["pin_configured"] = bool(pin_configured)
+        self._schedule_send(payload)
+
+    def _needs_pin_verification(self) -> bool:
+        return (self._pin_required or self._pin_configured is True) and not self._pin_verified
 
     def set_ask_before_every_signing(self, value: bool) -> None:
         """Record the default ask_before_every_signing setting and notify a connected page."""
@@ -797,6 +832,9 @@ class BridgeServer:
                         log.warning("bridge: prompt with unknown exchange rejected")
                         self._send_prompt_error("bad_prompt", f"unknown exchange option: {exchange_val!r}")
                         return
+                if self._needs_pin_verification():
+                    self._send_prompt_error("pin_required", "Enter your pincode before running a request.")
+                    return
                 if not self._connected.is_set() or self.account is None or self.chain_id is None:
                     self._send_prompt_error("not_connected", "wallet is not connected")
                     return
@@ -948,6 +986,9 @@ class BridgeServer:
                     log.warning("bridge: setup with unexpected fields rejected")
                     self._send_setup_result(False, "setup has unexpected fields")
                     return
+                if self._needs_pin_verification():
+                    self._send_setup_result(False, "Enter your pincode before changing settings.")
+                    return
                 if self._run_active:
                     self._send_setup_result(False, "a run is already active")
                     return
@@ -965,6 +1006,35 @@ class BridgeServer:
                     self._send_setup_result(False, "setup failed")
                     return
                 self._send_setup_result(True, note if isinstance(note, str) and note.strip() else "Saved.")
+            elif t == "pin_auth":
+                if not set(msg.keys()).issubset(_PIN_AUTH_KEYS):
+                    log.warning("bridge: pin_auth with unexpected fields rejected")
+                    self._send_pin_result(False, "Invalid pincode request.", self._pin_configured)
+                    return
+                pin_handler = self._pin_handler
+                if pin_handler is None:
+                    self._send_pin_result(False, "Pincode check is not available.", self._pin_configured)
+                    return
+                self._in_pin_auth = True
+                try:
+                    ok, note, configured = pin_handler(msg)
+                except ModuleError as exc:
+                    self._send_pin_result(False, exc.message, self._pin_configured)
+                    return
+                except Exception:
+                    log.warning("bridge: pin_auth failed")
+                    self._send_pin_result(False, "Pincode check failed.", self._pin_configured)
+                    return
+                finally:
+                    self._in_pin_auth = False
+                self._pin_configured = bool(configured)
+                if ok:
+                    self._pin_verified = True
+                self._send_pin_result(
+                    bool(ok),
+                    note if isinstance(note, str) and note.strip() else ("Verified." if ok else "Pincode rejected."),
+                    self._pin_configured,
+                )
             else:
                 log.warning("bridge: unknown message type dropped")
         except Exception as e:  # noqa: BLE001

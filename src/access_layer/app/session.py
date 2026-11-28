@@ -40,6 +40,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+import hashlib
+import hmac
 import inspect
 import json
 import logging
@@ -47,6 +49,8 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
+import threading
 import time
 from typing import Any, Callable, Optional, Sequence
 import unicodedata
@@ -156,6 +160,11 @@ _FORBIDDEN_KEY_NAMES = frozenset(
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 _DEFAULT_CLOUD_ENV = "ACCESS_LAYER_LLM_API_KEY"
+_PIN_ENV_NAME = "SAYIT_PIN_HASH"
+_PIN_RE = re.compile(r"^[0-9]{6}$")
+_PIN_PBKDF2_ITERATIONS = 200_000
+_PIN_MAX_FAILURES = 5
+_PIN_LOCKOUT_SECONDS = 30.0
 ALLOWED_PROTECTIONS_OFF = frozenset(
     {
         "static_checks",
@@ -171,6 +180,60 @@ ALLOWED_PROTECTIONS_OFF = frozenset(
 
 def _err(code: str, message: str, **details: Any) -> ModuleError:
     return ModuleError(MOD, code, message, details)
+
+
+def _hash_pin(pin: str, *, iterations: int = _PIN_PBKDF2_ITERATIONS) -> str:
+    salt_hex = secrets.token_hex(16)
+    digest_hex = hashlib.pbkdf2_hmac(
+        "sha256",
+        pin.encode("ascii"),
+        bytes.fromhex(salt_hex),
+        iterations,
+    ).hex()
+    return f"pbkdf2_sha256:{iterations}:{salt_hex}:{digest_hex}"
+
+
+def _parse_pin_hash(stored: str) -> Optional[tuple[int, bytes, str]]:
+    if not isinstance(stored, str):
+        return None
+    parts = stored.strip().split(":")
+    if len(parts) != 4:
+        return None
+    scheme, iter_s, salt_hex, digest_hex = parts
+    if scheme != "pbkdf2_sha256" or not iter_s.isdigit():
+        return None
+    iterations = int(iter_s)
+    if not (10_000 <= iterations <= 2_000_000):
+        return None
+    if len(digest_hex) != 64 or not all(c in "0123456789abcdef" for c in digest_hex):
+        return None
+    try:
+        salt_bytes = bytes.fromhex(salt_hex)
+    except ValueError:
+        return None
+    if len(salt_bytes) < 16 or salt_bytes.hex() != salt_hex.lower():
+        return None
+    return iterations, salt_bytes, digest_hex
+
+
+def _is_valid_pin_hash(stored: str) -> bool:
+    return _parse_pin_hash(stored) is not None
+
+
+def _verify_pin_hash(pin: str, stored: str) -> bool:
+    if not isinstance(pin, str) or _PIN_RE.fullmatch(pin) is None:
+        return False
+    parsed = _parse_pin_hash(stored)
+    if parsed is None:
+        return False
+    iterations, salt_bytes, digest_hex = parsed
+    derived = hashlib.pbkdf2_hmac(
+        "sha256",
+        pin.encode("ascii"),
+        salt_bytes,
+        iterations,
+    ).hex()
+    return hmac.compare_digest(derived, digest_hex)
 
 
 def _validate_policy_deadline(policy: PolicyConfig) -> None:
@@ -1601,6 +1664,7 @@ class AppSession:
         run_record_dir: Optional[str] = None,
         settings_path: Optional[str] = None,
         env_path: Optional[str] = None,
+        pin_hash: Optional[str] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -1734,6 +1798,18 @@ class AppSession:
 
         if hasattr(self.bridge, "set_setup_handler"):
             self.bridge.set_setup_handler(self.apply_page_setup)
+        raw_pin_hash = pin_hash if pin_hash is not None else self._read_env_secret(_PIN_ENV_NAME)
+        cleaned_pin_hash = raw_pin_hash.strip() if isinstance(raw_pin_hash, str) else ""
+        self._pin_hash: Optional[str] = (
+            cleaned_pin_hash if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash) else None
+        )
+        self._pin_lock = threading.Lock()
+        self._pin_failures: int = 0
+        self._pin_locked_until: float = 0.0
+        if hasattr(self.bridge, "set_pin_handler"):
+            self.bridge.set_pin_handler(self.apply_pin_auth)
+        if hasattr(self.bridge, "set_pin_configured"):
+            self.bridge.set_pin_configured(self._pin_hash is not None)
         self._publish_page_setup()
         if hasattr(self.bridge, "set_cloud_reader_available"):
             self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
@@ -2074,26 +2150,107 @@ class AppSession:
             return "Settings saved. Saved API key cleared."
         return "Settings saved."
 
+    def apply_pin_auth(self, msg: dict[str, Any]) -> tuple[bool, str, bool]:
+        """Set a first-time 6-digit PIN or verify an existing PIN (never logging raw digits)."""
+        with self._pin_lock:
+            if not isinstance(msg, dict):
+                return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
+            now = time.monotonic()
+            if now < self._pin_locked_until:
+                wait_s = max(1, math.ceil(self._pin_locked_until - now))
+                return (
+                    False,
+                    f"Too many incorrect attempts. Try again in {wait_s}s.",
+                    self._pin_hash is not None,
+                )
+            mode = msg.get("mode")
+            pin = msg.get("pin")
+            if mode not in ("existing", "setup") or not isinstance(pin, str) or _PIN_RE.fullmatch(pin) is None:
+                return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
+            if mode == "setup":
+                if self._pin_hash is not None:
+                    log.warning("Rejected first-time pincode setup: pincode is already configured")
+                    return (
+                        False,
+                        "A pincode is already set. Switch to Existing Pincode to log in.",
+                        True,
+                    )
+                hashed = _hash_pin(pin)
+                if self._env_path:
+                    try:
+                        self._write_env_secret(_PIN_ENV_NAME, hashed)
+                    except OSError:
+                        log.warning("Pincode could not be saved to env file")
+                        return False, "Pincode could not be saved.", False
+                self._pin_hash = hashed
+                self._pin_failures = 0
+                self._pin_locked_until = 0.0
+                if hasattr(self.bridge, "set_pin_configured"):
+                    self.bridge.set_pin_configured(True)
+                log.info("Pincode configured for the first time")
+                return True, "Pincode set.", True
+            if self._pin_hash is None:
+                return (
+                    False,
+                    "No pincode is set yet. Switch to First-Time Setup to set your pincode.",
+                    False,
+                )
+            if _verify_pin_hash(pin, self._pin_hash):
+                self._pin_failures = 0
+                self._pin_locked_until = 0.0
+                log.info("Pincode verified")
+                return True, "Pincode verified.", True
+            self._pin_failures += 1
+            if self._pin_failures >= _PIN_MAX_FAILURES:
+                self._pin_locked_until = now + _PIN_LOCKOUT_SECONDS
+                self._pin_failures = 0
+                log.warning("Pincode locked out for %ds after repeated failures", int(_PIN_LOCKOUT_SECONDS))
+                return (
+                    False,
+                    f"Incorrect pincode. Too many attempts — try again in {int(_PIN_LOCKOUT_SECONDS)}s.",
+                    True,
+                )
+            log.warning("Rejected pincode login: incorrect pincode")
+            return False, "Incorrect pincode.", True
+
+    @staticmethod
+    def _read_env_file(path: Path) -> dict[str, str]:
+        existing: dict[str, str] = {}
+        if not path.is_file():
+            return existing
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, raw_value = line.split("=", 1)
+            key = key.strip()
+            if key.startswith("export "):
+                key = key[len("export ") :].strip()
+            if not _ENV_NAME_RE.fullmatch(key):
+                continue
+            raw_value = raw_value.strip()
+            if len(raw_value) >= 2 and raw_value[0] == raw_value[-1] and raw_value[0] in ("'", '"'):
+                quote = raw_value[0]
+                inner = raw_value[1:-1]
+                raw_value = re.sub(r'\\(["\\])', r"\1", inner) if quote == '"' else inner
+            existing[key] = raw_value
+        return existing
+
+    def _read_env_secret(self, name: str) -> Optional[str]:
+        if not self._env_path or not _ENV_NAME_RE.fullmatch(name):
+            return None
+        path = Path(self._env_path)
+        try:
+            return self._read_env_file(path).get(name)
+        except (OSError, UnicodeError):
+            log.warning("Could not read env file %s", path)
+            return None
+
     def _write_env_secret(self, name: str, value: Optional[str]) -> None:
         if not self._env_path or not _ENV_NAME_RE.fullmatch(name):
             return
         path = Path(self._env_path)
-        existing: dict[str, str] = {}
-        if path.is_file():
-            for raw in path.read_text(encoding="utf-8").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, raw_value = line.split("=", 1)
-                key = key.strip()
-                if key.startswith("export "):
-                    key = key[len("export ") :].strip()
-                if not _ENV_NAME_RE.fullmatch(key):
-                    continue
-                raw_value = raw_value.strip()
-                if len(raw_value) >= 2 and raw_value[0] == raw_value[-1] and raw_value[0] in ("'", '"'):
-                    raw_value = raw_value[1:-1]
-                existing[key] = raw_value
+        existing = self._read_env_file(path)
         if value:
             existing[name] = value
         else:

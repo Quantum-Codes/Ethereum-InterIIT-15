@@ -113,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
                 ],
                 exchange_default=settings.exchange_default,
                 ask_before_every_signing=settings.ask_before_every_signing,
+                pin_required=True,
             ),
             timeout=args.request_timeout,
         )
