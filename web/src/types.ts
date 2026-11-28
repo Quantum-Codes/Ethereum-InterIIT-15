@@ -174,6 +174,9 @@ export interface AppState {
     askBeforeEverySigning: boolean;
     cloudSetup: CloudSetupState | null;
     setupNotice: { ok: boolean; message: string } | null;
+    pinConfigured: boolean | null;
+    pinPending: boolean;
+    pinResult: { seq: number; ok: boolean; message: string } | null;
   };
   wallet: {
     connectors: DiscoveredWallet[];
@@ -301,6 +304,9 @@ export type AppAction =
   | { type: "SET_ASK_BEFORE_EVERY_SIGNING"; value: boolean }
   | { type: "SET_CLOUD_SETUP"; setup: CloudSetupState }
   | { type: "SETUP_RESULT"; ok: boolean; message: string }
+  | { type: "SET_PIN_CONFIGURED"; configured: boolean }
+  | { type: "PIN_SUBMITTED" }
+  | { type: "PIN_RESULT"; ok: boolean; message: string; configured?: boolean }
   | {
       type: "SET_PROVIDER_OPTIONS";
       rpcOptions?: ProviderOption[];

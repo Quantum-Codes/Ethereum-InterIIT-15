@@ -197,6 +197,7 @@ export interface BridgeController {
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
   }) => boolean;
+  sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
   sendStop: () => void;
   resetRun: () => void;
   answerQuestion: (id: string, value: string, text?: string) => void;
@@ -834,7 +835,32 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      if (parsed.type === "pin_result") {
+        const ok = parsed.ok === true;
+        const message =
+          typeof parsed.message === "string" ? parsed.message : ok ? "Pincode verified." : "Pincode rejected.";
+        const configured =
+          typeof parsed.pin_configured === "boolean" ? parsed.pin_configured : undefined;
+        dispatch({
+          type: "LOG",
+          entry: `${new Date().toISOString()} pincode ${ok ? "accepted" : "rejected"}`,
+        });
+        dispatch({
+          type: "PIN_RESULT",
+          ok,
+          message,
+          ...(configured !== undefined ? { configured } : {}),
+        });
+        return;
+      }
+
       if (parsed.type === "hello") {
+        if (typeof parsed.pin_configured === "boolean") {
+          dispatch({
+            type: "SET_PIN_CONFIGURED",
+            configured: parsed.pin_configured,
+          });
+        }
         if (typeof parsed.cloud_reader_available === "boolean") {
           dispatch({
             type: "SET_CLOUD_READER_AVAILABLE",
@@ -1315,6 +1341,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (payload.policyCaps) body.policy_caps = payload.policyCaps;
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       send(body);
+      return true;
+    },
+
+    sendPinAuth(mode: "existing" | "setup", pin: string): boolean {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      dispatch({ type: "PIN_SUBMITTED" });
+      send({ type: "pin_auth", mode, pin });
       return true;
     },
 

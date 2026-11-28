@@ -71,6 +71,9 @@ export function createInitialState(): AppState {
       askBeforeEverySigning: false,
       cloudSetup: null,
       setupNotice: null,
+      pinConfigured: null,
+      pinPending: false,
+      pinResult: null,
     },
     wallet: {
       connectors: [],
@@ -233,6 +236,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           bridgeStatus: action.status,
           statusMessage: action.message,
           cloudReaderAvailable: disconnected ? false : state.connection.cloudReaderAvailable,
+          pinPending: disconnected ? false : state.connection.pinPending,
         },
         composer: disconnected
           ? { ...state.composer, reader: "local" }
@@ -291,6 +295,40 @@ export function reducer(state: AppState, action: AppAction): AppState {
         connection: {
           ...state.connection,
           setupNotice: { ok: action.ok, message: action.message },
+        },
+      };
+
+    case "SET_PIN_CONFIGURED":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          pinConfigured: action.configured,
+        },
+      };
+
+    case "PIN_SUBMITTED":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          pinPending: true,
+        },
+      };
+
+    case "PIN_RESULT":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          pinPending: false,
+          pinConfigured:
+            action.configured !== undefined ? action.configured : state.connection.pinConfigured,
+          pinResult: {
+            seq: (state.connection.pinResult?.seq ?? 0) + 1,
+            ok: action.ok,
+            message: action.message,
+          },
         },
       };
 
@@ -1780,6 +1818,9 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   const key = `${moduleName}:${code}`;
   if (code === "not_connected") {
     return "The wallet or bridge was not connected when the request ran.";
+  }
+  if (code === "pin_required") {
+    return "Enter your pincode before running a request.";
   }
   if (code === "busy") {
     return "Another run is already in progress on the bridge.";
