@@ -514,3 +514,20 @@ def test_web_what_left_panel_contract_and_plain_text_rendering() -> None:
     )
     assert "This includes the text of your document or the web page." in panel_src
     assert "useState(false)" in panel_src
+
+
+def test_recorder_preserves_30k_cloud_prompt_with_user_block() -> None:
+    rec = EgressRecorder()
+    sys_prompt = "s" * 30_000
+    rec.record_model(
+        url="https://api.example.com/v1/chat/completions",
+        purpose="planning",
+        messages=[
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": "<user>send <amount_1> ETH to <name_1></user>"},
+        ],
+    )
+    assert len(rec.records) == 1
+    entry = rec.records[0]
+    assert "truncated" not in entry
+    assert "<user>send <amount_1> ETH to <name_1></user>" in entry["sent"]

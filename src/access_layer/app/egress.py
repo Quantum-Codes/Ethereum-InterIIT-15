@@ -7,7 +7,7 @@ import json
 from typing import Any
 from urllib.parse import urlsplit
 
-MAX_SENT_CHARS = 20_000
+MAX_SENT_CHARS = 40_000
 MAX_RECORDS = 50
 
 
