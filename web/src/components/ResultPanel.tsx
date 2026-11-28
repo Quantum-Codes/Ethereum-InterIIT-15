@@ -68,6 +68,19 @@ function isSigningTool(tool: string): boolean {
   return SIGNING_TOOLS.has(tool.trim().toLowerCase());
 }
 
+function ErrorCrossIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M4 4L12 12M12 4L4 12"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function classifyRunError(error: RunError): {
   isCapError: boolean;
   isRefusal: boolean;
@@ -135,14 +148,19 @@ export function ResultPanel({
     <section className="scs-result-section" aria-labelledby="result-heading">
       {error && errorInfo ? (
         <>
-          <div
-            id="run-error"
-            className="sayit-chat-error-rect"
-            role="alert"
-            onClick={() => setErrorOverlayOpen(true)}
-            title="Click to open error warning"
-          >
-            <p className="sayit-chat-error-rect-text">{errorExplanation}</p>
+          <div className="scs-feed-row">
+            <div className="sayit-status-circle scs-status-error" aria-hidden="true">
+              <ErrorCrossIcon />
+            </div>
+            <div
+              id="run-error"
+              className="sayit-chat-error-rect"
+              role="alert"
+              onClick={() => setErrorOverlayOpen(true)}
+              title="Click to open error warning"
+            >
+              <p className="sayit-chat-error-rect-text">{errorExplanation}</p>
+            </div>
           </div>
 
           {errorOverlayOpen && typeof document !== "undefined"
