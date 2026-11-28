@@ -158,7 +158,7 @@ export function HeaderBar({
           <button type="button" className="btn btn-ghost" onClick={onRefreshWallets}>
             Refresh wallets
           </button>
-          {tokenPresent && address && bridgeStatus === "disconnected" ? (
+          {tokenPresent && bridgeStatus === "disconnected" ? (
             <button type="button" className="btn btn-primary" onClick={onReconnectBridge}>
               Reconnect bridge
             </button>

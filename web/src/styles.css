@@ -1188,7 +1188,7 @@ pre {
   background: #000000;
   border: 1px solid #3a3a3a;
   border-radius: 0;
-  padding: 14px 18px;
+  padding: 10px 14px;
   box-shadow: none;
 }
 
@@ -1283,13 +1283,22 @@ pre {
   cursor: not-allowed;
 }
 
+.sayit-graph-body {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 8px;
+}
+
 .sayit-graph-canvas {
   position: relative;
-  margin-top: 12px;
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
   background-color: #202020;
   border: 1px solid #3a3a3a;
   border-radius: 14px;
-  padding: 16px 18px;
+  padding: 12px 14px;
   overflow: hidden;
   cursor: grab;
   user-select: none;
@@ -1297,6 +1306,25 @@ pre {
   min-height: 110px;
   display: flex;
   align-items: center;
+}
+
+.sayit-graph-side-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 6px;
+  background: #141414;
+  border: 1px solid #3a3a3a;
+  border-radius: 10px;
+}
+
+.sayit-graph-side-controls .btn-sm {
+  padding: 3px 6px;
+  font-size: 0.72rem;
+  line-height: 1.15;
 }
 
 .sayit-graph-canvas.is-panning {
@@ -2022,16 +2050,39 @@ pre {
   color: #d1d5db;
 }
 
+.sayit-composer-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .sayit-composer-dock {
   background: #ffffff;
   color: #111827;
   border: 3px solid #00bf63;
-  border-radius: 22px;
-  padding: 12px 16px;
+  border-radius: 18px;
+  padding: 8px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   box-shadow: none;
+}
+
+.sayit-composer-running-bar {
+  color: #374151;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 6px 2px;
+}
+
+.sayit-composer-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 0 4px;
 }
 
 .sayit-composer-top-row {
@@ -2042,20 +2093,19 @@ pre {
 
 .sayit-composer-limits {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
   flex-shrink: 0;
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   line-height: 1.3;
-  color: #6b7280;
-  text-align: right;
+  color: #9ca3af;
   white-space: nowrap;
 }
 
 .sayit-composer-limit-line {
-  color: #6b7280;
+  color: #9ca3af;
 }
 
 .sayit-composer-bottom-row {
@@ -2072,8 +2122,45 @@ pre {
   background: transparent;
   color: #111827;
   padding: 4px 2px;
-  min-height: 46px;
-  resize: vertical;
+  min-height: 36px;
+  max-height: 140px;
+  line-height: 1.4;
+  resize: none;
+  overflow-y: auto;
+}
+
+.sayit-paste-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sayit-paste-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sayit-paste-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-size: 0.78rem;
+}
+
+.sayit-paste-remove-btn {
+  padding: 0 5px;
+  min-width: 20px;
+  line-height: 1.2;
+}
+
+.sayit-paste-preview-toggle-item {
+  list-style: none;
 }
 
 .sayit-composer-dock #prompt-input::placeholder {
@@ -4186,6 +4273,26 @@ pre {
   align-items: center;
 }
 
+.source-arg-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  margin-right: 6px;
+}
+
+.approval-raw-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.what-left-timing {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: #9ca3af;
+}
+
 .egress-record-list {
   display: grid;
   gap: 12px;
@@ -4194,10 +4301,44 @@ pre {
 .egress-record {
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 12px;
+  padding: 10px 12px;
   background: var(--code-bg);
   display: grid;
   gap: 10px;
+}
+
+.egress-record-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.egress-record-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.egress-record-summary-text {
+  font-size: 0.82rem;
+  color: #e5e7eb;
+  overflow-wrap: anywhere;
+}
+
+.egress-record-toggle {
+  flex-shrink: 0;
+}
+
+.egress-record-details {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
 }
 
 .egress-record-meta {
@@ -4847,6 +4988,54 @@ pre {
 
 .sayit-disconnect-link {
   color: #f87171;
+}
+
+.sayit-policy-confirm-box {
+  background: #141414;
+  border: 1px solid #00bf63;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sayit-policy-confirm-warn {
+  border-color: #f59e0b;
+}
+
+.sayit-policy-confirm-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sayit-policy-confirm-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #e5e7eb;
+}
+
+.sayit-policy-confirm-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.83rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #d1d5db;
+  display: grid;
+  gap: 3px;
+}
+
+.sayit-policy-change-loosened {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.sayit-policy-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 640px) {

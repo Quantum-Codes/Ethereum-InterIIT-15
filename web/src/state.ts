@@ -1513,14 +1513,33 @@ export function formatUnixSecondsExplanation(
   return units === null ? `${date} (in less than a minute)` : `${date} (in ${units})`;
 }
 
-function formatRawPreviewValue(val: unknown): string {
+function formatPlainValue(val: unknown): string {
   if (typeof val === "string") return val;
   if (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint") {
     return String(val);
   }
   if (val === null) return "null";
   if (val === undefined) return "";
-  return JSON.stringify(val);
+  if (Array.isArray(val)) {
+    return val.map((item) => formatPlainValue(item)).filter(Boolean).join(", ");
+  }
+  if (isPlainRecord(val)) {
+    const parts: string[] = [];
+    for (const [k, v] of Object.entries(val)) {
+      const rendered = formatPlainValue(v);
+      parts.push(rendered ? `${k}: ${rendered}` : k);
+    }
+    return parts.join(", ");
+  }
+  try {
+    return JSON.stringify(val) ?? String(val);
+  } catch {
+    return String(val);
+  }
+}
+
+function formatRawPreviewValue(val: unknown): string {
+  return formatPlainValue(val);
 }
 
 function hexDataByteLength(data: string): number {
@@ -1616,7 +1635,7 @@ export function buildWalletPreview(
 export function formatDetailValue(val: unknown): string {
   if (val === null || val === undefined) return "";
   if (typeof val === "string") return val;
-  return JSON.stringify(val);
+  return formatPlainValue(val);
 }
 
 export interface SigningOutputSummary {
@@ -1833,8 +1852,14 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "no_evidence") {
     return "The document or web page did not provide enough verified evidence to answer that question.";
   }
-  if (code === "over_request_cap" || code === "over_recipient_cap" || code === "no_cap_set") {
-    return "The spending policy blocked this amount.";
+  if (
+    code === "over_request_cap" ||
+    code === "over_request_cap_total" ||
+    code === "over_recipient_cap" ||
+    code === "no_cap_set"
+  ) {
+    const clean = message?.trim();
+    return clean || "The spending policy blocked this amount.";
   }
   if (code === "insufficient_allowance") {
     return "The token allowance is not high enough for this transfer.";
@@ -1879,10 +1904,14 @@ export function explainRunError(moduleName: string, code: string, message?: stri
     return "The wallet reported a transaction that this chain does not know. Check that the wallet is on the same network as the app.";
   }
   if (code === "tx_failed") {
+    const clean = message?.trim();
+    if (clean && clean !== "The wallet could not send the transaction.") {
+      return `The wallet could not send the transaction: ${clean}`;
+    }
     return "The wallet could not send the transaction.";
   }
   if (code === "cloud_declined") {
-    return "The request was not sent to the cloud model. Try a simpler request.";
+    return "Not sent to the cloud. To plan requests like this on this computer, raise cloud_threshold in Settings or turn off the cloud model.";
   }
   if (code === "cloud_unconfigured") {
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
@@ -1894,7 +1923,8 @@ export function explainRunError(moduleName: string, code: string, message?: stri
     return "The search engine answered with a bot check instead of results. Try again later, or give the page URL instead of a search.";
   }
   if (code === "unknown_contact") {
-    return "That name is not in your address book.";
+    const clean = message?.trim();
+    return clean || "That name is not in your address book.";
   }
   if (code === "duplicate_contact" || code === "bad_settings") {
     return "Your address book settings contain duplicate or invalid contact names.";
@@ -1917,14 +1947,28 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "ambiguous_prompt") {
     return "The request is missing required details. Include the missing detail and try again.";
   }
+  const unsupportedText =
+    "This app only supports send, swap, swap and send, approve, permit, Permit2, transferFrom, revoke allowance, balance/allowance/rate checks, and ENS lookup.";
+  if (code === "unsupported_action") {
+    const clean = message?.trim();
+    return clean ? `${unsupportedText} (${clean})` : unsupportedText;
+  }
   if (code === "planner_error") {
+    if (message?.startsWith("unsupported_action")) {
+      const detail = message.slice("unsupported_action".length).replace(/^:\s*/, "").trim();
+      return detail ? `${unsupportedText} (${detail})` : unsupportedText;
+    }
     if (message?.startsWith("needs_explicit_steps")) {
       return "The planner requires explicit steps rather than letting a document decide how many actions to take.";
     }
     if (message?.startsWith("forbidden_flow")) {
       return "This request uses an untrusted value in a way that is not allowed for your safety.";
     }
-    return "The request is missing required details. Include the missing detail and try again.";
+    if (message?.startsWith("ambiguous_prompt")) {
+      return "The request is missing required details. Include the missing detail and try again.";
+    }
+    const clean = message?.trim();
+    return clean || "The request could not be planned.";
   }
   if (code === "wallet_no_answer") {
     return "The wallet did not answer in time. Check the wallet window before trying again.";
@@ -2089,7 +2133,7 @@ export function formatEgressSummaryLine(
     if (g.kind === "consensus_rpc") {
       return `consensus RPC (${g.host})`;
     }
-    return `${g.kind} (${g.host})`;
+    return `${formatEgressKindLabel(g.kind)} (${g.host})`;
   });
 
   return `Sent to: ${parts.join(", ")}`;

@@ -6,7 +6,6 @@ import { PasteConfirmDialog } from "./PasteConfirmDialog";
 export interface QuestionCardProps {
   question: QuestionState;
   onAnswer: (id: string, value: string, text?: string) => void;
-  voiceReadoutEnabled?: boolean;
 }
 
 const CLOUD_PROMPT_PREFIX = "Use the cloud model for this request?\n\n";
@@ -18,68 +17,18 @@ interface PendingAnswerPaste {
   end: number;
 }
 
-function Volume2Icon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M11 5L6 9H2V15H6L11 19V5Z"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M15.54 8.46C16.48 9.4 17 10.67 17 12C17 13.33 16.48 14.6 15.54 15.54"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M19.07 4.93C20.94 6.81 22 9.35 22 12C22 14.65 20.94 17.19 19.07 19.07"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 export function QuestionCard({
   question,
   onAnswer,
-  voiceReadoutEnabled = true,
 }: QuestionCardProps) {
   const [answerText, setAnswerText] = useState("");
   const [pendingPaste, setPendingPaste] = useState<PendingAnswerPaste | null>(null);
-  const [speakingOpt, setSpeakingOpt] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const speechSupported =
-    typeof window !== "undefined" &&
-    "speechSynthesis" in window &&
-    typeof window.SpeechSynthesisUtterance !== "undefined";
 
   useEffect(() => {
     setAnswerText("");
     setPendingPaste(null);
-    setSpeakingOpt(null);
-    if (speechSupported) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore speech synthesis errors on cleanup
-      }
-    }
-    return () => {
-      if (speechSupported) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // Ignore speech synthesis errors on unmount
-        }
-      }
-    };
-  }, [question.id, speechSupported]);
+  }, [question.id]);
 
   useEffect(() => {
     document.getElementById("question")?.scrollIntoView({ block: "nearest" });
@@ -104,24 +53,6 @@ export function QuestionCard({
   const handleSubmitTextAnswer = () => {
     if (!canSubmitAnswer) return;
     onAnswer(question.id, "__text__", trimmedAnswer);
-  };
-
-  const handleSpeakOption = (optionText: string) => {
-    if (!speechSupported || voiceReadoutEnabled === false) return;
-    try {
-      window.speechSynthesis.cancel();
-      if (speakingOpt === optionText) {
-        setSpeakingOpt(null);
-        return;
-      }
-      const utterance = new window.SpeechSynthesisUtterance(optionText);
-      utterance.onend = () => setSpeakingOpt(null);
-      utterance.onerror = () => setSpeakingOpt(null);
-      setSpeakingOpt(optionText);
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      setSpeakingOpt(null);
-    }
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -247,28 +178,6 @@ export function QuestionCard({
                     <span className="sayit-option-checkbox" aria-hidden="true" />
                     <span className="sayit-option-label">{opt}</span>
                   </button>
-                  {speechSupported && voiceReadoutEnabled !== false ? (
-                    <button
-                      type="button"
-                      className={
-                        speakingOpt === opt
-                          ? "sayit-speaker-btn sayit-speaker-btn-active"
-                          : "sayit-speaker-btn"
-                      }
-                      aria-label={
-                        speakingOpt === opt
-                          ? `Stop reading ${opt}`
-                          : `Read option aloud: ${opt}`
-                      }
-                      title="Read option aloud"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSpeakOption(opt);
-                      }}
-                    >
-                      <Volume2Icon />
-                    </button>
-                  ) : null}
                 </div>
               ))}
             </div>

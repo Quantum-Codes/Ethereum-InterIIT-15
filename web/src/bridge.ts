@@ -7,6 +7,7 @@ import {
   getConnectors,
   http,
   injected,
+  reconnect,
   sendTransaction,
   signTypedData,
   waitForTransactionReceipt,
@@ -123,7 +124,17 @@ function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState 
   const extraDisplay: Array<[string, string]> = [];
   for (const [k, v] of Object.entries(display)) {
     if (k === "summary") continue;
-    extraDisplay.push([k, typeof v === "string" ? v : JSON.stringify(v)]);
+    let formatted: string;
+    if (typeof v === "string") {
+      formatted = v;
+    } else {
+      try {
+        formatted = JSON.stringify(v) ?? String(v);
+      } catch {
+        formatted = String(v);
+      }
+    }
+    extraDisplay.push([k, formatted]);
   }
 
   const receivedAt = Date.now();
@@ -203,6 +214,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
   let activeRunId: string | null = null;
   let activeQuestionId: string | null = null;
+  let awaitingRunStart = false;
+  let disposed = false;
+  let retryTimer: number | null = null;
+  let autoRetryCount = 0;
   let promptSeq = 0;
   const abandonedRunIds = new Set<string>();
 
@@ -312,6 +327,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         : { module: mod, code, message };
 
       if (runId === "") {
+        awaitingRunStart = false;
         logLine(`prompt rejected (${mod}.${code}): ${message}`);
         dispatch({
           type: "NOTICE_RECEIVED",
@@ -322,6 +338,27 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
 
       if (runId !== activeRunId) {
+        if (activeRunId === null && awaitingRunStart) {
+          awaitingRunStart = false;
+          if (warnings && warnings.length > 0) {
+            for (const w of warnings) {
+              logLine(`warning (${phase}): ${w}`);
+            }
+          }
+          activeRunId = null;
+          activeQuestionId = null;
+          abandonActiveRequest("run error");
+          dispatch({
+            type: "STATUS_RECEIVED",
+            runId,
+            phase,
+            warnings,
+            error: runError,
+            egress,
+            ...(runRecord ? { runRecord } : {}),
+          });
+          return;
+        }
         logLine(`stray error for ${runId} (${mod}.${code}): ${message}`);
         dispatch({
           type: "NOTICE_RECEIVED",
@@ -330,6 +367,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         });
         return;
       }
+
+      awaitingRunStart = false;
 
       if (warnings && warnings.length > 0) {
         for (const w of warnings) {
@@ -352,6 +391,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
 
     if (runId) {
+      awaitingRunStart = false;
       activeRunId = runId;
     }
     if (warnings && warnings.length > 0) {
@@ -564,6 +604,19 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      const currentAcct = getAccount(config);
+      if (currentAcct.connector && typeof currentAcct.connector.getChainId !== "function") {
+        try {
+          await reconnect(config);
+        } catch {
+          // Proceed to getChainId / wallet call so any error is reported cleanly
+        }
+        if (!isCurrent()) {
+          logLine(`ignored abandoned request ${id} after wallet reconnect`);
+          return;
+        }
+      }
+
       const chainId = getChainId(config);
       if (chainId !== msg.chain_id) {
         send({
@@ -644,16 +697,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         send({ type: "result", id, status: "error", error: "unknown kind" });
       }
     } catch (e) {
-      const err = e as { name?: string; message?: string };
+      const err = e as { name?: string; message?: string; shortMessage?: string };
+      const reason = String(err.shortMessage ?? err.message ?? e).trim() || String(e);
       if (!isCurrent()) {
         logLine(
-          `ignored late wallet result for abandoned request ${id}: ${String(err.message ?? e).slice(0, 200)}`
+          `ignored late wallet result for abandoned request ${id}: ${reason.slice(0, 200)}`
         );
         return;
       }
       if (txHash) {
         logLine(
-          `receipt wait ended without final receipt for ${txHash}: ${String(err.message ?? e).slice(0, 200)}`
+          `receipt wait ended without final receipt for ${txHash}: ${reason.slice(0, 200)}`
         );
         send({
           type: "result",
@@ -662,7 +716,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           hash: txHash,
         });
       } else {
-        const rejected = /reject|denied/i.test(`${err.name ?? ""} ${err.message ?? ""}`);
+        const rejected = /reject|denied/i.test(`${err.name ?? ""} ${err.shortMessage ?? ""} ${err.message ?? ""}`);
         if (rejected) {
           keepTerminalCard = true;
           dispatch({ type: "REQUEST_REJECTED" });
@@ -671,7 +725,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           type: "result",
           id,
           status: rejected ? "rejected" : "error",
-          error: String(err.message ?? e).slice(0, 500),
+          error: reason.slice(0, 500),
         });
       }
     } finally {
@@ -712,9 +766,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
     const sock = new WebSocket(`ws://127.0.0.1:${port}/?token=${encodeURIComponent(token)}`);
     ws = sock;
+    let opened = false;
 
     sock.onopen = () => {
       if (ws !== sock) return;
+      opened = true;
+      autoRetryCount = 0;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       sendHello();
     };
 
@@ -723,7 +784,22 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       ws = null;
       activeRunId = null;
       activeQuestionId = null;
+      awaitingRunStart = false;
       abandonActiveRequest("bridge disconnected");
+      if (!opened && !disposed && autoRetryCount < 2) {
+        const delayMs = autoRetryCount === 0 ? 150 : 400;
+        autoRetryCount += 1;
+        if (retryTimer !== null) {
+          window.clearTimeout(retryTimer);
+        }
+        retryTimer = window.setTimeout(() => {
+          retryTimer = null;
+          if (!disposed) {
+            openSocket();
+          }
+        }, delayMs);
+        return;
+      }
       dispatch({
         type: "SET_BRIDGE_STATUS",
         status: "disconnected",
@@ -971,6 +1047,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
   return {
     init() {
+      disposed = false;
+      autoRetryCount = 0;
       dispatch({
         type: "INIT_CONNECTION",
         tokenPresent: Boolean(token),
@@ -991,6 +1069,27 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           activeConnectorId: acct.connector?.id ?? null,
         });
       }
+      void reconnect(config)
+        .catch(() => [])
+        .finally(() => {
+          if (disposed) return;
+          syncConnectors();
+          const rehydrated = getAccount(config);
+          const rehydratedCid = getChainId(config);
+          if (rehydrated.address) {
+            walletName = rehydrated.connector?.name ?? walletName;
+            dispatch({
+              type: "SET_WALLET",
+              address: rehydrated.address,
+              chainId: typeof rehydratedCid === "number" ? rehydratedCid : null,
+              walletName,
+              activeConnectorId: rehydrated.connector?.id ?? null,
+            });
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              sendHello(rehydrated.address, typeof rehydratedCid === "number" ? rehydratedCid : null);
+            }
+          }
+        });
       if (token) {
         openSocket();
       }
@@ -1044,6 +1143,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       });
 
       return () => {
+        disposed = true;
+        if (retryTimer !== null) {
+          window.clearTimeout(retryTimer);
+          retryTimer = null;
+        }
         window.clearTimeout(t1);
         window.clearTimeout(t2);
         unwatchAccount();
@@ -1110,6 +1214,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     },
 
     reconnectSocket() {
+      autoRetryCount = 0;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       openSocket();
     },
 
@@ -1139,6 +1248,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       dispatch({ type: "RUN_SUBMITTED" });
       activeRunId = null;
+      awaitingRunStart = true;
       const payload: Record<string, unknown> = {
         type: "prompt",
         id: `p-${++promptSeq}`,
@@ -1220,6 +1330,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       activeRunId = null;
       activeQuestionId = null;
+      awaitingRunStart = false;
       abandonActiveRequest("start over");
       dispatch({ type: "RESET_RUN" });
     },

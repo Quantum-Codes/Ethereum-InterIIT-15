@@ -15,6 +15,80 @@ export interface ResultPanelProps {
   onOpenCapSettings?: () => void;
 }
 
+const CAP_ERROR_CODES = new Set([
+  "over_request_cap",
+  "over_request_cap_total",
+  "over_recipient_cap",
+  "no_cap_set",
+]);
+
+const REFUSAL_ERROR_CODES = new Set([
+  "cloud_declined",
+  "cloud_unconfigured",
+  "cloud_reader_unavailable",
+  "search_name_declined",
+  "unsupported_action",
+  "planner_error",
+  "ambiguous_prompt",
+  "still_unclear",
+  "unknown_contact",
+  "secret_in_request",
+  "injection_blocked",
+  "bad_paste_block",
+  "document_needs_explanation",
+  "unsupported_attachment_type",
+  "too_many_attachments",
+  "attachment_too_large",
+  "pdf_too_many_pages",
+  "pdf_no_visible_text",
+  "pdf_rejected",
+  "pdf_unreadable",
+  "approval_timeout",
+  "clarification_timeout",
+  "bad_clarification",
+  "denied",
+  "run_cancelled",
+  "cancelled",
+]);
+
+const SIGNING_TOOLS = new Set([
+  "send",
+  "swap",
+  "swap_and_send",
+  "approve",
+  "permit",
+  "approve_permit2",
+  "sign_permit2_permit",
+  "transferfrom",
+  "revoke_allowance",
+  "reset_allowance",
+]);
+
+function isSigningTool(tool: string): boolean {
+  return SIGNING_TOOLS.has(tool.trim().toLowerCase());
+}
+
+function classifyRunError(error: RunError): {
+  isCapError: boolean;
+  isRefusal: boolean;
+  bannerTitle: string;
+} {
+  const isCapError = CAP_ERROR_CODES.has(error.code);
+  const mod = error.module ?? "";
+  const isRefusal =
+    isCapError ||
+    mod.startsWith("policy") ||
+    mod.startsWith("screening") ||
+    mod.startsWith("front") ||
+    REFUSAL_ERROR_CODES.has(error.code);
+  const bannerTitle = isCapError
+    ? "BLOCKED BY YOUR LIMITS"
+    : isRefusal
+      ? "REQUEST REFUSED"
+      : "TRANSACTION FAILED";
+  return { isCapError, isRefusal, bannerTitle };
+}
+
 export function ResultPanel({
   phase,
   doneRows,
@@ -23,13 +97,13 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
-  const [showErrorDetails, setShowErrorDetails] = useState(false);
+  const [showErrorDetails, setShowErrorDetails] = useState(true);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
 
   useEffect(() => {
     if (error) {
       setErrorOverlayOpen(true);
-      setShowErrorDetails(false);
+      setShowErrorDetails(true);
     } else {
       setErrorOverlayOpen(false);
     }
@@ -38,6 +112,16 @@ export function ResultPanel({
   if (phase !== "done" && phase !== "error" && doneRows.length === 0 && error === null) {
     return null;
   }
+
+  const errorInfo = error ? classifyRunError(error) : null;
+  const errorExplanation = error
+    ? explainRunError(error.module, error.code, error.message)
+    : "";
+  const hasSigningAction = doneRows.some(
+    (row) =>
+      isSigningTool(row.tool) ||
+      (row.output !== undefined && formatSigningOutputSummary(row.output)?.isSigning === true)
+  );
 
   const handleCopyHash = (key: string, hash: string) => {
     if (!navigator.clipboard) return;
@@ -49,7 +133,7 @@ export function ResultPanel({
 
   return (
     <section className="scs-result-section" aria-labelledby="result-heading">
-      {error ? (
+      {error && errorInfo ? (
         <>
           <div
             id="run-error"
@@ -58,9 +142,7 @@ export function ResultPanel({
             onClick={() => setErrorOverlayOpen(true)}
             title="Click to open error warning"
           >
-            <p className="sayit-chat-error-rect-text">
-              {explainRunError(error.module, error.code, error.message)}
-            </p>
+            <p className="sayit-chat-error-rect-text">{errorExplanation}</p>
           </div>
 
           {errorOverlayOpen && typeof document !== "undefined"
@@ -77,7 +159,7 @@ export function ResultPanel({
                     onMouseDown={(event) => event.stopPropagation()}
                   >
                     <div className="sayit-modal-top-row">
-                      <div className="sayit-error-overlay-title">TRANSACTION FAILED</div>
+                      <div className="sayit-error-overlay-title">{errorInfo.bannerTitle}</div>
                       <button
                         type="button"
                         className="sayit-modal-close-cross"
@@ -89,11 +171,11 @@ export function ResultPanel({
                     </div>
 
                     <h2 id="result-heading" className="sayit-tx-failed-heading">
-                      Run stopped with an error
+                      {errorExplanation}
                     </h2>
 
                     <div className="sayit-tx-failed-actions">
-                      {onOpenCapSettings ? (
+                      {errorInfo.isCapError && onOpenCapSettings ? (
                         <button
                           type="button"
                           className="btn btn-secondary"
@@ -137,7 +219,7 @@ export function ResultPanel({
                         ) : null}
                         {error.hash ? (
                           <div className="kv-row">
-                            <dt>Transaction</dt>
+                            <dt>Transaction hash</dt>
                             <dd>
                               <code className="tx-hash">{error.hash}</code>
                               <button
@@ -165,7 +247,9 @@ export function ResultPanel({
           {!error ? (
             <div className="section-header">
               <div className="title-with-id">
-                <span className="badge badge-ok">TRANSACTION CONFIRMED</span>
+                <span className="badge badge-ok">
+                  {hasSigningAction ? "TRANSACTION CONFIRMED" : "COMPLETED"}
+                </span>
                 <h2 id="result-heading">Result</h2>
               </div>
             </div>

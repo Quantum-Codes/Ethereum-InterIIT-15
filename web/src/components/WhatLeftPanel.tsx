@@ -40,14 +40,20 @@ export function WhatLeftPanel({
   heading = "What left this computer",
 }: WhatLeftPanelProps) {
   const [open, setOpen] = useState(false);
+  const [expandedRecords, setExpandedRecords] = useState<Record<number, boolean>>({});
   const finished = phase === "done" || phase === "error";
   const recordToSave = runRecord ?? egress?.run_record ?? null;
 
   useEffect(() => {
     if (!finished) {
       setOpen(false);
+      setExpandedRecords({});
     }
   }, [finished]);
+
+  useEffect(() => {
+    setExpandedRecords({});
+  }, [egress]);
 
   const records = egress?.records ?? [];
   const hasCloudReader = records.some(isCloudReaderRecord);
@@ -91,6 +97,11 @@ export function WhatLeftPanel({
       </div>
 
       <p className="what-left-summary">{summaryLine}</p>
+      {finished ? (
+        <p className="what-left-timing">As of the end of the run</p>
+      ) : phase !== "idle" ? (
+        <p className="what-left-timing">Updates when the run finishes</p>
+      ) : null}
 
       {open ? (
         <div id="what-left-details" className="what-left-details">
@@ -165,79 +176,132 @@ export function WhatLeftPanel({
                 <p className="muted">No outbound requests left this computer during this run.</p>
               ) : (
                 <div className="egress-record-list">
-                  {records.map((rec, index) => (
-                    <article className="egress-record" key={`${rec.kind}-${index}`}>
-                      <dl className="kv-grid egress-record-meta">
-                        <div className="kv-row">
-                          <dt>Recipient</dt>
-                          <dd className="egress-recipient-cell">
+                  {records.map((rec, index) => {
+                    const isExpanded = Boolean(expandedRecords[index]);
+                    const srcPill = sourceLabel(rec.source);
+                    const destination =
+                      rec.label && rec.label !== rec.host
+                        ? `${rec.label} (${rec.host})`
+                        : rec.host;
+                    const summaryText = rec.purpose
+                      ? `${destination} — ${rec.purpose}`
+                      : destination;
+                    const detailsId = `egress-record-details-${index}`;
+
+                    return (
+                      <article className="egress-record" key={`${rec.kind}-${index}`}>
+                        <div className="egress-record-header">
+                          <div className="egress-record-summary">
                             <span className="egress-kind-pill">
                               {formatEgressKindLabel(rec.kind)}
                             </span>
-                            {rec.source ? (
-                              <span className={`egress-source-tag ${rec.source === "wallet" ? "tag-wallet" : "tag-access-layer"}`}>
-                                {rec.source === "wallet" ? "wallet leak" : "access layer"}
+                            <span className="egress-record-summary-text">{summaryText}</span>
+                            {srcPill ? (
+                              <span
+                                className={`egress-source-tag ${
+                                  rec.source === "wallet" ? "tag-wallet" : "tag-access-layer"
+                                }`}
+                              >
+                                {srcPill}
                               </span>
                             ) : null}
-                            {rec.label ? <span>{rec.label}</span> : null}
-                            <code>{rec.host}</code>
-                          </dd>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm egress-record-toggle"
+                            aria-expanded={isExpanded}
+                            aria-controls={detailsId}
+                            onClick={() =>
+                              setExpandedRecords((prev) => ({
+                                ...prev,
+                                [index]: !prev[index],
+                              }))
+                            }
+                          >
+                            {isExpanded ? "Hide details" : "Show details"}
+                          </button>
                         </div>
-                        <div className="kv-row">
-                          <dt>Why</dt>
-                          <dd>{rec.purpose}</dd>
-                        </div>
-                        {rec.source ? (
-                          <div className="kv-row">
-                            <dt>Origin</dt>
-                            <dd>
-                              {rec.source === "wallet"
-                                ? "Leaked by wallet (unpreventable by access layer)"
-                                : "Sent by access layer"}
-                            </dd>
+
+                        {isExpanded ? (
+                          <div id={detailsId} className="egress-record-details">
+                            <dl className="kv-grid egress-record-meta">
+                              <div className="kv-row">
+                                <dt>Recipient</dt>
+                                <dd className="egress-recipient-cell">
+                                  <span className="egress-kind-pill">
+                                    {formatEgressKindLabel(rec.kind)}
+                                  </span>
+                                  {rec.source ? (
+                                    <span
+                                      className={`egress-source-tag ${
+                                        rec.source === "wallet" ? "tag-wallet" : "tag-access-layer"
+                                      }`}
+                                    >
+                                      {rec.source === "wallet" ? "wallet leak" : "access layer"}
+                                    </span>
+                                  ) : null}
+                                  {rec.label ? <span>{rec.label}</span> : null}
+                                  <code>{rec.host}</code>
+                                </dd>
+                              </div>
+                              <div className="kv-row">
+                                <dt>Why</dt>
+                                <dd>{rec.purpose}</dd>
+                              </div>
+                              {rec.source ? (
+                                <div className="kv-row">
+                                  <dt>Origin</dt>
+                                  <dd>
+                                    {rec.source === "wallet"
+                                      ? "Leaked by wallet (unpreventable by access layer)"
+                                      : "Sent by access layer"}
+                                  </dd>
+                                </div>
+                              ) : null}
+                              {rec.disclosed ? (
+                                <div className="kv-row">
+                                  <dt>What left</dt>
+                                  <dd>
+                                    {rec.disclosed}
+                                    {srcPill ? ` (${srcPill})` : ""}
+                                  </dd>
+                                </div>
+                              ) : null}
+                            </dl>
+
+                            {isCloudReaderRecord(rec) ? (
+                              <p className="what-left-reader-note">
+                                This includes the text of your document or the web page.
+                              </p>
+                            ) : null}
+
+                            {rec.unlinkable ? (
+                              <p className="what-left-reader-note">
+                                Sent unlinkably via {rec.provider ?? "Open Anonymity (zk-API)"}. The short-lived key is not tied to your payment or to your other requests, but the provider still sees this computer's IP address and the masked prompt text shown below.
+                              </p>
+                            ) : null}
+
+                            {rec.kind === "rpc" ? (
+                              <p className="what-left-reader-note">
+                                This remote RPC provider sees your account address and the read requests.
+                              </p>
+                            ) : null}
+
+                            {rec.truncated ? (
+                              <p className="egress-truncated">
+                                Truncated to {rec.sent.length.toLocaleString()} of{" "}
+                                {(rec.original_length ?? rec.sent.length).toLocaleString()} characters.
+                              </p>
+                            ) : null}
+
+                            <pre className="egress-sent-box" aria-label={`Exact text sent to ${rec.host}`}>
+                              <code>{rec.sent}</code>
+                            </pre>
                           </div>
                         ) : null}
-                        {rec.disclosed ? (
-                          <div className="kv-row">
-                            <dt>What left</dt>
-                            <dd>
-                              {rec.disclosed}
-                              {sourceLabel(rec.source) ? ` (${sourceLabel(rec.source)})` : ""}
-                            </dd>
-                          </div>
-                        ) : null}
-                      </dl>
-
-                      {isCloudReaderRecord(rec) ? (
-                        <p className="what-left-reader-note">
-                          This includes the text of your document or the web page.
-                        </p>
-                      ) : null}
-
-                      {rec.unlinkable ? (
-                        <p className="what-left-reader-note">
-                          Sent unlinkably via {rec.provider ?? "Open Anonymity (zk-API)"}. The short-lived key is not tied to your payment or to your other requests, but the provider still sees this computer's IP address and the masked prompt text shown below.
-                        </p>
-                      ) : null}
-
-                      {rec.kind === "rpc" ? (
-                        <p className="what-left-reader-note">
-                          This remote RPC provider sees your account address and the read requests.
-                        </p>
-                      ) : null}
-
-                      {rec.truncated ? (
-                        <p className="egress-truncated">
-                          Truncated to {rec.sent.length.toLocaleString()} of{" "}
-                          {(rec.original_length ?? rec.sent.length).toLocaleString()} characters.
-                        </p>
-                      ) : null}
-
-                      <pre className="egress-sent-box" aria-label={`Exact text sent to ${rec.host}`}>
-                        <code>{rec.sent}</code>
-                      </pre>
-                    </article>
-                  ))}
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </>

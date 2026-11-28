@@ -705,32 +705,12 @@ export function SettingsCenter({
             <div className="sayit-token-grid">
               {tokens.map((tok) => {
                 return (
-                  <div
-                    key={tok.symbol}
-                    className={
-                      tok.frozen
-                        ? "sayit-token-card sayit-token-card-frozen"
-                        : "sayit-token-card"
-                    }
-                  >
+                  <div key={tok.symbol} className="sayit-token-card">
                     <div className="sayit-token-top">
                       <div>
                         <span className="sayit-token-symbol">{tok.symbol}</span>
                         <span className="sayit-token-name">{tok.name}</span>
                       </div>
-                      <button
-                        type="button"
-                        className={
-                          tok.frozen
-                            ? "sayit-freeze-btn sayit-freeze-btn-active"
-                            : "sayit-freeze-btn"
-                        }
-                        onClick={() =>
-                          onUpdateToken(tok.symbol, { frozen: !tok.frozen })
-                        }
-                      >
-                        {tok.frozen ? "Unfreeze" : "Freeze"}
-                      </button>
                     </div>
 
                     <div className="sayit-slider-row">
@@ -784,7 +764,7 @@ export function SettingsCenter({
                         <input
                           type="number"
                           min={0}
-                          step={tok.step}
+                          step="any"
                           value={tok.autoSignThreshold}
                           onChange={(e) =>
                             onUpdateToken(tok.symbol, {
@@ -793,21 +773,6 @@ export function SettingsCenter({
                           }
                         />
                       </label>
-                      <button
-                        type="button"
-                        className={
-                          tok.whitelistOnly
-                            ? "sayit-toggle-pill sayit-toggle-pill-on"
-                            : "sayit-toggle-pill"
-                        }
-                        onClick={() =>
-                          onUpdateToken(tok.symbol, {
-                            whitelistOnly: !tok.whitelistOnly,
-                          })
-                        }
-                      >
-                        {tok.whitelistOnly ? "Whitelist Only" : "Any Recipient"}
-                      </button>
                     </div>
                   </div>
                 );

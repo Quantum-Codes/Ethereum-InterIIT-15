@@ -91,12 +91,112 @@ function MathNodeControl({
   );
 }
 
+const INTERNAL_EXTRA_DISPLAY_FIELDS = new Set([
+  "amount_base_units",
+  "token_address",
+  "action",
+  "spender_label",
+  "chain_id",
+  "slippage_used_bps",
+  "slippage_bps",
+  "exchange_label",
+  "recipient",
+  "amount",
+  "token",
+  "spender",
+]);
+
+function resolveArgDisplayValue(
+  arg: string,
+  request: PendingRequestState
+): string | null {
+  const displayMap = new Map<string, string>();
+  for (const [k, v] of request.extraDisplay) {
+    if (v !== "") {
+      displayMap.set(k, v);
+    }
+  }
+
+  const action = displayMap.get("action");
+  const isSwap = action === "swap" || action === "swap_and_send";
+
+  let candidateKeys: string[];
+  if (arg === "to") {
+    candidateKeys = isSwap ? ["to_token", "to", "recipient"] : ["to", "recipient", "to_token"];
+  } else if (arg === "to_address") {
+    candidateKeys = ["recipient", "to_address", "to"];
+  } else if (arg === "from") {
+    candidateKeys = isSwap ? ["from_token", "from"] : ["from", "from_token"];
+  } else if (arg === "amount") {
+    candidateKeys = ["amount", "amount_in"];
+  } else if (arg === "token") {
+    candidateKeys = ["token", "from_token"];
+  } else if (arg === "spender") {
+    candidateKeys = ["spender"];
+  } else if (arg === "deadline" || arg === "expiration") {
+    candidateKeys = [arg, "deadline", "expiration"];
+  } else {
+    candidateKeys = [arg];
+  }
+
+  for (const key of candidateKeys) {
+    const val = displayMap.get(key);
+    if (val !== undefined && val !== "") {
+      return val;
+    }
+  }
+
+  const previewFields = request.walletPreview;
+  if (previewFields.length > 0) {
+    const isTx = request.kind === "transaction";
+    const previewKeys: string[] = [];
+    if (arg === "to" || arg === "to_address") {
+      if (isTx) previewKeys.push("to");
+    } else if (arg === "amount") {
+      if (!isTx) previewKeys.push("amount", "details.amount", "value");
+    } else if (arg === "token") {
+      if (!isTx) previewKeys.push("token", "details.token");
+    } else if (arg === "spender") {
+      if (!isTx) previewKeys.push("spender");
+    } else if (arg === "deadline" || arg === "expiration") {
+      if (!isTx) {
+        previewKeys.push(arg, "details.expiration", "sigDeadline", "deadline", "expiration");
+      }
+    } else if (!isTx) {
+      previewKeys.push(arg);
+    }
+
+    for (const pKey of previewKeys) {
+      const match = previewFields.find((row) => row.field === pKey);
+      if (match && match.rawValue && match.rawValue !== "(none)") {
+        return match.rawValue;
+      }
+    }
+    if (!isTx) {
+      const leafMatch = previewFields.find(
+        (row) => !row.field.startsWith("domain.") && row.field.split(".").pop() === arg
+      );
+      if (leafMatch && leafMatch.rawValue) {
+        return leafMatch.rawValue;
+      }
+    }
+  }
+
+  return null;
+}
+
 export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) {
   const [showRaw, setShowRaw] = useState(request.summary === null);
   const [showAllData, setShowAllData] = useState(false);
 
   const summary = request.summary;
   const sourceEntries = summary ? Object.entries(summary.sources) : [];
+  const visibleExtraDisplay = request.extraDisplay.filter(
+    ([k]) => !INTERNAL_EXTRA_DISPLAY_FIELDS.has(k)
+  );
+  const internalExtraDisplay = request.extraDisplay.filter(([k]) =>
+    INTERNAL_EXTRA_DISPLAY_FIELDS.has(k)
+  );
   const anyUntrusted =
     summary !== null &&
     (summary.lines.some((l) => getLineProvenanceBadges(l).isUntrusted) ||
@@ -195,26 +295,22 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
               <dl className="kv-grid">
                 {sourceEntries.map(([arg, src]) => {
                   const { isUntrusted, badges } = getLineProvenanceBadges(src);
-                  const displaySrc = stripLineProvenanceBrackets(src);
+                  const argValue = resolveArgDisplayValue(arg, request);
+                  const badgeClass = isUntrusted
+                    ? "provenance-badge provenance-badge-danger"
+                    : badges.includes("from ENS") || badges.includes("from chain")
+                      ? "provenance-badge"
+                      : "provenance-badge provenance-badge-neutral";
                   return (
                     <div key={arg} className="kv-row">
                       <dt>{arg}</dt>
                       <dd className={isUntrusted ? "untrusted-inline" : undefined}>
-                        <span>{displaySrc}</span>
-                        {badges.map((b) => (
-                          <span
-                            key={b}
-                            className={
-                              b === "UNTRUSTED"
-                                ? "provenance-badge provenance-badge-danger"
-                                : b === "calculated"
-                                  ? "provenance-badge provenance-badge-neutral"
-                                  : "provenance-badge"
-                            }
-                          >
-                            {b}
-                          </span>
-                        ))}
+                        {argValue !== null ? (
+                          <>
+                            <span className="source-arg-value">{argValue}</span>{" "}
+                          </>
+                        ) : null}
+                        <span className={badgeClass}>{src}</span>
                       </dd>
                     </div>
                   );
@@ -236,9 +332,9 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
         </div>
       )}
 
-      {request.extraDisplay.length > 0 ? (
+      {visibleExtraDisplay.length > 0 ? (
         <dl id="req-display" className="kv-grid extra-display">
-          {request.extraDisplay.map(([k, v]) => (
+          {visibleExtraDisplay.map(([k, v]) => (
             <div key={k} className="kv-row">
               <dt>{k}</dt>
               <dd>{v}</dd>
@@ -319,9 +415,21 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
       </div>
 
       {showRaw ? (
-        <pre id="req-raw" className="raw-box">
-          {request.rawJson}
-        </pre>
+        <div className="approval-raw-details">
+          {internalExtraDisplay.length > 0 ? (
+            <dl id="req-internal-display" className="kv-grid extra-display">
+              {internalExtraDisplay.map(([k, v]) => (
+                <div key={k} className="kv-row">
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          <pre id="req-raw" className="raw-box">
+            {request.rawJson}
+          </pre>
+        </div>
       ) : null}
 
       {request.phase === "awaiting_user" ? (

@@ -211,6 +211,7 @@ export function ComposerPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
   const [showProviders, setShowProviders] = useState(false);
+  const [showPastePreview, setShowPastePreview] = useState(false);
 
   const localModelOptions = modelOptions.filter((o) => o.kind === "local");
   const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi");
@@ -229,6 +230,19 @@ export function ComposerPanel({
       setPendingPaste(null);
     }
   }, [composerDisabled, pendingPaste]);
+
+  useEffect(() => {
+    if (pastes.length === 0 && showPastePreview) {
+      setShowPastePreview(false);
+    }
+  }, [pastes.length, showPastePreview]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el || runActive) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 36), 140)}px`;
+  }, [text, runActive]);
 
   const openPasteDialog = (rawText: string, start: number, end: number) => {
     if (!rawText) return;
@@ -403,39 +417,6 @@ export function ComposerPanel({
       <h2 id="composer-heading" className="visually-hidden">
         Request
       </h2>
-
-      {!isSettingsMode && pastes.length > 0 ? (
-        <>
-          <ul className="chip-list" aria-label="Pasted text blocks">
-            {pastes.map((p, idx) => {
-              const snippet = text.slice(p.start, p.end);
-              const snippetPreview = snippet.length > 60 ? `${snippet.slice(0, 60)}...` : snippet;
-              return (
-                <li key={p.id} className="chip">
-                  <div className="chip-content">
-                    <span className="chip-tag">Pasted text {idx + 1}</span>
-                    <span className="chip-preview">
-                      {snippetPreview} ({snippet.length} chars)
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    disabled={composerDisabled}
-                    onClick={() => onRemovePaste(p.id)}
-                  >
-                    Remove
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="send-preview" aria-label="What will be sent">
-            <span className="send-preview-label">What will be sent:</span>
-            <p className="send-preview-text">{renderSendPreview(text, pastes)}</p>
-          </div>
-        </>
-      ) : null}
 
       {!isSettingsMode && docs.length > 0 ? (
         <>
@@ -749,7 +730,7 @@ export function ComposerPanel({
       ) : null}
 
       {!isSettingsMode ? (
-      <div className="sayit-composer-dock">
+      <div className="sayit-composer-shell">
         <input
           ref={fileInputRef}
           id="attach-file-input"
@@ -763,22 +744,31 @@ export function ComposerPanel({
           }}
         />
 
-        <label htmlFor="prompt-input" className="visually-hidden">
-          What would you like to do?
-        </label>
-        <div className="sayit-composer-top-row">
-          <textarea
-            ref={textareaRef}
-            id="prompt-input"
-            className="prompt-textarea"
-            rows={2}
-            value={text}
-            disabled={composerDisabled}
-            placeholder="eg: send 5ETH to my manager"
-            onChange={(e) => onTextChange(e.target.value)}
-            onPaste={handlePaste}
-            onDrop={handleDrop}
-          />
+        <div className="sayit-composer-dock">
+          <label htmlFor="prompt-input" className="visually-hidden">
+            What would you like to do?
+          </label>
+          {runActive ? (
+            <div className="sayit-composer-running-bar" role="status">
+              Run in progress… Click Stop to cancel or Start over to reset.
+            </div>
+          ) : (
+            <textarea
+              ref={textareaRef}
+              id="prompt-input"
+              className="prompt-textarea"
+              rows={1}
+              value={text}
+              disabled={composerDisabled}
+              placeholder="eg: send 5ETH to my manager"
+              onChange={(e) => onTextChange(e.target.value)}
+              onPaste={handlePaste}
+              onDrop={handleDrop}
+            />
+          )}
+        </div>
+
+        <div className="sayit-composer-meta-row">
           <div className="sayit-composer-limits" aria-live="polite">
             <span
               className={
@@ -793,9 +783,7 @@ export function ComposerPanel({
               {totalAttachments} / {MAX_ATTACHMENTS} files
             </span>
           </div>
-        </div>
 
-        <div className="sayit-composer-bottom-row">
           <div className="scs-composer-circle-actions sayit-composer-circle-actions">
             {onStartOver ? (
               <button
@@ -909,6 +897,50 @@ export function ComposerPanel({
             </button>
           </div>
         </div>
+
+        {pastes.length > 0 ? (
+          <div className="sayit-paste-strip">
+            <ul className="chip-list sayit-paste-chips" aria-label="Pasted text blocks">
+              {pastes.map((p, idx) => {
+                const snippet = text.slice(p.start, p.end);
+                const snippetPreview = snippet.length > 28 ? `${snippet.slice(0, 28)}...` : snippet;
+                return (
+                  <li key={p.id} className="chip sayit-paste-chip">
+                    <span className="chip-tag">Pasted text {idx + 1}</span>
+                    <span className="chip-preview">
+                      {snippetPreview} ({snippet.length} chars)
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm sayit-paste-remove-btn"
+                      aria-label={`Remove pasted text ${idx + 1}`}
+                      disabled={composerDisabled}
+                      onClick={() => onRemovePaste(p.id)}
+                    >
+                      ×
+                    </button>
+                  </li>
+                );
+              })}
+              <li className="sayit-paste-preview-toggle-item">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-expanded={showPastePreview}
+                  onClick={() => setShowPastePreview((prev) => !prev)}
+                >
+                  {showPastePreview ? "Hide preview" : "What will be sent:"}
+                </button>
+              </li>
+            </ul>
+            {showPastePreview ? (
+              <div className="send-preview" aria-label="What will be sent">
+                <span className="send-preview-label">What will be sent:</span>
+                <p className="send-preview-text">{renderSendPreview(text, pastes)}</p>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       ) : null}
 

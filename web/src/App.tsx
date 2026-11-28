@@ -38,6 +38,95 @@ import {
   reducer,
   shortenAddress,
 } from "./state";
+import {
+  PLAN_APPROVAL_CANCEL,
+  PLAN_APPROVAL_RUN,
+  type CloudSetupState,
+} from "./types";
+
+const KNOWN_TOKEN_NAMES: Record<string, string> = {
+  ETH: "Ether",
+  WETH: "Wrapped Ether",
+  USDC: "USD Coin",
+  USDT: "Tether USD",
+  DAI: "Dai",
+  WBTC: "Wrapped Bitcoin",
+  ARB: "Arbitrum",
+};
+
+function tokensFromCloudSetup(setup: CloudSetupState | null): TokenCapPolicy[] | null {
+  if (!setup?.policyCaps) return null;
+  const entries = Object.entries(setup.policyCaps);
+  if (entries.length === 0) return null;
+  return entries.map(([symbol, cap]) => {
+    const perReq = Math.max(0.0001, Number(cap.perRequest) || 1);
+    const perRecip = Math.max(0.0001, Number(cap.perRecipient) || perReq);
+    const autoLim = Number(setup.autoApproveLimit?.[symbol] ?? "0") || 0;
+    const maxBase = Math.max(perReq, perRecip);
+    const step = maxBase >= 100 ? 10 : maxBase >= 10 ? 1 : maxBase >= 1 ? 0.1 : 0.01;
+    const maxSlider = Math.max(maxBase * 5, step * 50);
+    return {
+      symbol,
+      name: KNOWN_TOKEN_NAMES[symbol] ?? symbol,
+      perTxCap: perReq,
+      dailyCap: perRecip,
+      dailySpent: 0,
+      maxTxSlider: maxSlider,
+      maxDailySlider: maxSlider,
+      step,
+      autoSignThreshold: autoLim,
+      frozen: false,
+      whitelistOnly: true,
+    };
+  });
+}
+
+function buildPolicyDiff(
+  setup: CloudSetupState | null,
+  policyCaps: Record<string, { per_request: string; per_recipient: string }>,
+  autoApproveLimit: Record<string, string>
+): { changes: Array<{ label: string; loosened: boolean }>; hasLoosening: boolean } {
+  const prevCaps = setup?.policyCaps ?? {};
+  const prevAuto = setup?.autoApproveLimit ?? {};
+  const syms = Array.from(
+    new Set([
+      ...Object.keys(prevCaps),
+      ...Object.keys(policyCaps),
+      ...Object.keys(prevAuto),
+      ...Object.keys(autoApproveLimit),
+    ])
+  ).sort();
+  const changes: Array<{ label: string; loosened: boolean }> = [];
+  for (const sym of syms) {
+    const oc = prevCaps[sym];
+    const nc = policyCaps[sym];
+    const oldReq = oc ? Number(oc.perRequest) : null;
+    const oldRec = oc ? Number(oc.perRecipient) : null;
+    const newReq = nc ? Number(nc.per_request) : null;
+    const newRec = nc ? Number(nc.per_recipient) : null;
+    if (oldReq !== newReq || oldRec !== newRec) {
+      const loosened =
+        (newReq !== null && (oldReq === null || newReq > oldReq)) ||
+        (newRec !== null && (oldRec === null || newRec > oldRec));
+      const oldTxt = oc ? `${oc.perRequest}/${oc.perRecipient}` : "unset";
+      const newTxt = nc ? `${nc.per_request}/${nc.per_recipient}` : "removed";
+      changes.push({ label: `${sym} caps: ${oldTxt} -> ${newTxt}`, loosened });
+    }
+    const oldAuto = prevAuto[sym] !== undefined ? Number(prevAuto[sym]) : 0;
+    const newAuto = autoApproveLimit[sym] !== undefined ? Number(autoApproveLimit[sym]) : 0;
+    if (oldAuto !== newAuto) {
+      const loosened = newAuto > oldAuto;
+      changes.push({
+        label: `${sym} auto-approve: ${oldAuto} -> ${newAuto}`,
+        loosened,
+      });
+    }
+  }
+  return {
+    changes,
+    hasLoosening: changes.some((c) => c.loosened),
+  };
+}
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
@@ -64,6 +153,12 @@ export function App() {
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
   const [showJsonModal, setShowJsonModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
+  const [pendingPolicySave, setPendingPolicySave] = useState<{
+    policyCaps: Record<string, { per_request: string; per_recipient: string }>;
+    autoApproveLimit: Record<string, string>;
+    changes: Array<{ label: string; loosened: boolean }>;
+    hasLoosening: boolean;
+  } | null>(null);
 
   const controllerRef = useRef<BridgeController | null>(null);
   const thresholdDraftRef = useRef<number | null>(null);
@@ -86,40 +181,8 @@ export function App() {
   }, [signingRequestId]);
 
   useEffect(() => {
-    const setup = state.connection.cloudSetup;
-    if (!setup?.policyCaps) return;
-    const entries = Object.entries(setup.policyCaps);
-    if (entries.length === 0) return;
-    const KNOWN_NAMES: Record<string, string> = {
-      ETH: "Ether",
-      WETH: "Wrapped Ether",
-      USDC: "USD Coin",
-      USDT: "Tether USD",
-      DAI: "Dai",
-      WBTC: "Wrapped Bitcoin",
-      ARB: "Arbitrum",
-    };
-    const synced: TokenCapPolicy[] = entries.map(([symbol, cap]) => {
-      const perReq = Math.max(0.0001, Number(cap.perRequest) || 1);
-      const perRecip = Math.max(0.0001, Number(cap.perRecipient) || perReq);
-      const autoLim = Number(setup.autoApproveLimit?.[symbol] ?? "0") || 0;
-      const maxBase = Math.max(perReq, perRecip);
-      const step = maxBase >= 100 ? 10 : maxBase >= 10 ? 1 : maxBase >= 1 ? 0.1 : 0.01;
-      const maxSlider = Math.max(maxBase * 5, step * 50);
-      return {
-        symbol,
-        name: KNOWN_NAMES[symbol] ?? symbol,
-        perTxCap: perReq,
-        dailyCap: perRecip,
-        dailySpent: 0,
-        maxTxSlider: maxSlider,
-        maxDailySlider: maxSlider,
-        step,
-        autoSignThreshold: autoLim,
-        frozen: false,
-        whitelistOnly: true,
-      };
-    });
+    const synced = tokensFromCloudSetup(state.connection.cloudSetup);
+    if (!synced) return;
     setTokens(synced);
   }, [state.connection.cloudSetup]);
 
@@ -152,8 +215,6 @@ export function App() {
     featureFlags.find((f) => f.id === "evm_simulation")?.enabled ?? true;
   const isMevProtected =
     featureFlags.find((f) => f.id === "mev_protection")?.enabled ?? true;
-  const isVoiceReadoutEnabled =
-    featureFlags.find((f) => f.id === "voice_checksum")?.enabled ?? true;
   const isPiiRedacted =
     featureFlags.find((f) => f.id === "pii_redaction")?.enabled ?? true;
 
@@ -259,7 +320,6 @@ export function App() {
     const policyCaps: Record<string, { per_request: string; per_recipient: string }> = {};
     const autoApproveLimit: Record<string, string> = {};
     for (const tok of tokens) {
-      if (tok.frozen) continue;
       if (tok.perTxCap > 0 && tok.dailyCap > 0) {
         policyCaps[tok.symbol] = {
           per_request: String(tok.perTxCap),
@@ -270,15 +330,27 @@ export function App() {
         autoApproveLimit[tok.symbol] = String(tok.autoSignThreshold);
       }
     }
+    const diff = buildPolicyDiff(state.connection.cloudSetup, policyCaps, autoApproveLimit);
+    setPendingPolicySave({
+      policyCaps,
+      autoApproveLimit,
+      changes: diff.changes,
+      hasLoosening: diff.hasLoosening,
+    });
+  };
+
+  const confirmSavePolicy = () => {
+    if (!pendingPolicySave) return;
     const setup = state.connection.cloudSetup;
     const sent = ctrl.sendSetup({
       cloudThreshold: thresholdDraftRef.current ?? setup?.cloudThreshold ?? 10,
       cloudPlannerAsk: setup?.cloudPlannerAsk ?? true,
       allowRemoteExtractor: setup?.allowRemoteExtractor ?? false,
       askBeforeEverySigning: setup?.askBeforeEverySigning ?? false,
-      policyCaps,
-      autoApproveLimit,
+      policyCaps: pendingPolicySave.policyCaps,
+      autoApproveLimit: pendingPolicySave.autoApproveLimit,
     });
+    setPendingPolicySave(null);
     setSaveBanner(
       sent
         ? "Saving token caps to backend settings..."
@@ -288,7 +360,11 @@ export function App() {
   };
 
   const handleResetPolicy = () => {
-    setTokens(INITIAL_TOKENS);
+    const liveTokens = tokensFromCloudSetup(state.connection.cloudSetup);
+    if (liveTokens) {
+      setTokens(liveTokens);
+    }
+    setPendingPolicySave(null);
     setAiExecutionMode("local");
     setHybridFallback(true);
     setSelectedCloudModel(CLOUD_MODELS[0].id);
@@ -302,7 +378,11 @@ export function App() {
     setWebSearchEnabled(true);
     setSelectedSearchProvider("duckduckgo");
     setFeatureFlags(INITIAL_FEATURE_FLAGS);
-    setSaveBanner("Policy reset to recommended defaults.");
+    setSaveBanner(
+      liveTokens
+        ? "Policy reset to current backend settings."
+        : "No backend policy loaded; kept current limits."
+    );
     window.setTimeout(() => setSaveBanner(null), 2600);
   };
 
@@ -599,12 +679,7 @@ export function App() {
               <PlanView
                 plannedNodes={state.run.plannedNodes}
                 graphEvents={state.run.graphEvents}
-                planGate={state.run.planGate}
-                onPlanDecision={(value) => {
-                  const gate = state.run.planGate;
-                  if (!gate) return;
-                  ctrl.answerQuestion(gate.id, value);
-                }}
+                compactForSigning={Boolean(state.pending.request)}
               />
             </div>
 
@@ -763,10 +838,39 @@ export function App() {
                     clarifications={state.run.clarifications}
                   />
 
+                  {state.run.planGate ? (
+                    <div className="sayit-plan-gate" role="group" aria-label="Plan approval">
+                      <p>Nothing runs until you approve this plan.</p>
+                      <div className="sayit-plan-gate-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            const gate = state.run.planGate;
+                            if (!gate) return;
+                            ctrl.answerQuestion(gate.id, PLAN_APPROVAL_RUN);
+                          }}
+                        >
+                          Run this plan
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            const gate = state.run.planGate;
+                            if (!gate) return;
+                            ctrl.answerQuestion(gate.id, PLAN_APPROVAL_CANCEL);
+                          }}
+                        >
+                          Don&apos;t run
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
                   {state.pending.question ? (
                     <QuestionCard
                       question={state.pending.question}
-                      voiceReadoutEnabled={isVoiceReadoutEnabled}
                       onAnswer={(id, value, text) =>
                         ctrl.answerQuestion(id, value, text)
                       }
@@ -975,6 +1079,61 @@ export function App() {
                     ✕
                   </button>
                   <div className="sayit-settings-scroll">
+                    {pendingPolicySave ? (
+                      <section
+                        className={
+                          pendingPolicySave.hasLoosening
+                            ? "sayit-policy-confirm-box sayit-policy-confirm-warn"
+                            : "sayit-policy-confirm-box"
+                        }
+                        role="alertdialog"
+                        aria-label="Confirm policy update"
+                      >
+                        <div className="sayit-policy-confirm-head">
+                          <strong>Confirm Policy Update</strong>
+                          {pendingPolicySave.hasLoosening ? (
+                            <span className="badge badge-warn">Loosens Limits</span>
+                          ) : null}
+                        </div>
+                        {pendingPolicySave.hasLoosening ? (
+                          <p className="sayit-policy-confirm-note">
+                            Warning: this update increases one or more spending or auto-approve limits.
+                          </p>
+                        ) : null}
+                        {pendingPolicySave.changes.length > 0 ? (
+                          <ul className="sayit-policy-confirm-list">
+                            {pendingPolicySave.changes.map((c) => (
+                              <li
+                                key={c.label}
+                                className={c.loosened ? "sayit-policy-change-loosened" : ""}
+                              >
+                                {c.label}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="sayit-policy-confirm-note">
+                            No token cap or auto-approve limit changes detected.
+                          </p>
+                        )}
+                        <div className="sayit-policy-confirm-actions">
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={confirmSavePolicy}
+                          >
+                            Confirm &amp; Save Policy
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setPendingPolicySave(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </section>
+                    ) : null}
                     <SettingsCenter
                       activeCategory={activeCategory}
                       onSelectCategory={setActiveCategory}

@@ -8,14 +8,12 @@ import {
   normalizeNodeStatus,
   renderTimeMarkers,
 } from "../state";
-import type { NodeProgress, PlannedNode, QuestionState, StepKind } from "../types";
-import { PLAN_APPROVAL_CANCEL, PLAN_APPROVAL_RUN } from "../types";
+import type { NodeProgress, PlannedNode, StepKind } from "../types";
 
 export interface PlanViewProps {
   plannedNodes: PlannedNode[];
   graphEvents: NodeProgress[];
-  planGate: QuestionState | null;
-  onPlanDecision: (value: string) => void;
+  compactForSigning?: boolean;
 }
 
 const KIND_LABELS: Record<StepKind, string> = {
@@ -156,13 +154,13 @@ function buildLayeredColumns(
 
 const GRAPH_STEP_MS = 560;
 
-export function PlanView({ plannedNodes, graphEvents, planGate, onPlanDecision }: PlanViewProps) {
+export function PlanView({ plannedNodes, graphEvents, compactForSigning = false }: PlanViewProps) {
   const [minimized, setMinimized] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
-  const [graphHeight, setGraphHeight] = useState(240);
+  const [graphHeight, setGraphHeight] = useState(140);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoverBox, setHoverBox] = useState<{ top: number; left: number } | null>(null);
@@ -220,6 +218,10 @@ export function PlanView({ plannedNodes, graphEvents, planGate, onPlanDecision }
     }
     prevPlanSignatureRef.current = planSignature;
   }, [planSignature]);
+
+  useEffect(() => {
+    if (compactForSigning) setMinimized(true);
+  }, [compactForSigning]);
 
   useLayoutEffect(() => {
     const root = flowRef.current;
@@ -344,7 +346,7 @@ export function PlanView({ plannedNodes, graphEvents, planGate, onPlanDecision }
   const handleResizerPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const drag = resizeDragRef.current;
     if (!drag) return;
-    const nextHeight = Math.max(110, Math.min(560, drag.origH + (e.clientY - drag.startY)));
+    const nextHeight = Math.max(110, Math.min(420, drag.origH + (e.clientY - drag.startY)));
     setGraphHeight(nextHeight);
   };
 
@@ -385,17 +387,172 @@ export function PlanView({ plannedNodes, graphEvents, planGate, onPlanDecision }
       aria-labelledby="plan-heading"
     >
       <div className="sayit-graph-header">
-        <div className="title-with-id">
-          <h2 id="plan-heading" className="sayit-graph-title">
-            The Graph Explorer
-          </h2>
-          <span className="scs-graph-subtitle">
-            {planGate ? "Waiting for your approval" : `Planned steps (${steps.length})`}
-          </span>
-        </div>
-        <div className="wallet-actions">
-          {!minimized ? (
-            <>
+        <h2 id="plan-heading" className="sayit-graph-title">
+          The Graph Explorer
+        </h2>
+        {minimized ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-expanded={false}
+            aria-label="Maximize Graph Explorer"
+            title="Maximize Graph Explorer"
+            onClick={() => setMinimized(false)}
+          >
+            ↓
+          </button>
+        ) : null}
+      </div>
+
+      {!minimized ? (
+        <>
+          <div className="sayit-graph-body">
+            <div
+              className={
+                isPanning
+                  ? "sayit-graph-canvas bg-grid-pattern is-panning"
+                  : "sayit-graph-canvas bg-grid-pattern"
+              }
+              style={{ height: `${graphHeight}px` }}
+              role="img"
+              aria-label="Planned execution graph"
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={handleCanvasPointerEnd}
+              onPointerCancel={handleCanvasPointerEnd}
+            >
+              <div
+                ref={flowRef}
+                className="scs-graph-flow sayit-graph-flow"
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoomPct / 100})`,
+                  transformOrigin: "left center",
+                }}
+              >
+                {flowSize.w > 0 ? (
+                  <svg
+                    className="sayit-dag-edges"
+                    width={flowSize.w}
+                    height={flowSize.h}
+                    aria-hidden="true"
+                  >
+                    {edgeEnds.map((edge) => {
+                      const parent = steps.find((step) => step.id === edge.parentId);
+                      const child = steps.find((step) => step.id === edge.childId);
+                      const path = edgePath(edge.x1, edge.y1, edge.x2, edge.y2);
+                      const color = edgeStroke(
+                        normalizeNodeStatus(parent?.progress?.status).category,
+                        normalizeNodeStatus(child?.progress?.status).category,
+                      );
+                      return (
+                        <g key={edge.key} stroke={color} fill={color}>
+                          <path d={path.d} fill="none" strokeWidth="2" />
+                          <path d={path.head} stroke="none" />
+                        </g>
+                      );
+                    })}
+                  </svg>
+                ) : null}
+                {layers.map((layerIdx) => {
+                  const colSteps = columns.get(layerIdx) ?? [];
+
+                  return (
+                    <div key={layerIdx} className="scs-graph-stage">
+                      <div className="scs-graph-layer">
+                        {colSteps.map((step) => {
+                          const status = normalizeNodeStatus(step.progress?.status);
+                          const toolName = extractToolName(step.call);
+                          const nodeLabel = friendlyToolLabel(toolName, step.type, step.id);
+                          const ordinal = (stepIndexMap.get(step.id) ?? 0) + 1;
+                          const badgeText =
+                            status.category === "done"
+                              ? "✓"
+                              : status.category === "failed"
+                                ? "✕"
+                                : String(ordinal).padStart(2, "0");
+
+                          return (
+                            <div
+                              key={step.id}
+                              ref={(el) => {
+                                nodeRefs.current[step.id] = el;
+                              }}
+                              className={`sayit-dag-node dag-${status.category}`}
+                              onMouseEnter={(event) => {
+                                hoverElRef.current = event.currentTarget;
+                                setHoveredId(step.id);
+                                setHoverBox(placeNear(event.currentTarget));
+                              }}
+                              onMouseLeave={(event) => {
+                                if (hoverElRef.current === event.currentTarget) hoverElRef.current = null;
+                                setHoveredId((current) => (current === step.id ? null : current));
+                              }}
+                            >
+                              <span className="sayit-dag-badge" aria-hidden="true">
+                                {badgeText}
+                              </span>
+                              <div className="sayit-dag-node-text">
+                                <span className="sayit-dag-node-title">{nodeLabel}</span>
+                                <span className="sayit-dag-node-sub">
+                                  {step.id} · {KIND_LABELS[step.kind]}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="sayit-graph-side-controls" aria-label="Graph controls">
+              <button
+                type="button"
+                className="sayit-zoom-btn"
+                aria-label="Zoom in"
+                title="Zoom in"
+                disabled={zoomPct >= 150}
+                onClick={() => setZoomPct((prev) => Math.min(150, prev + 10))}
+              >
+                +
+              </button>
+              <span className="scs-zoom-pct">{zoomPct}%</span>
+              <button
+                type="button"
+                className="sayit-zoom-btn"
+                aria-label="Zoom out"
+                title="Zoom out"
+                disabled={zoomPct <= 50}
+                onClick={() => setZoomPct((prev) => Math.max(50, prev - 10))}
+              >
+                -
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-expanded={true}
+                aria-label="Minimize Graph Explorer"
+                title="Minimize Graph Explorer"
+                onClick={() => setMinimized(true)}
+              >
+                ↑
+              </button>
+              {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label="Reset view"
+                  title="Reset view"
+                  onClick={() => {
+                    setPan({ x: 0, y: 0 });
+                    setZoomPct(100);
+                  }}
+                >
+                  Reset
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -404,275 +561,106 @@ export function PlanView({ plannedNodes, graphEvents, planGate, onPlanDecision }
               >
                 {showDetails ? "Hide details" : "Show details"}
               </button>
-              {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    setPan({ x: 0, y: 0 });
-                    setZoomPct(100);
-                  }}
-                >
-                  Reset view
-                </button>
-              ) : null}
-              <div className="scs-zoom-controls" aria-label="Graph zoom">
-                <button
-                  type="button"
-                  className="sayit-zoom-btn"
-                  aria-label="Zoom out"
-                  disabled={zoomPct <= 50}
-                  onClick={() => setZoomPct((prev) => Math.max(50, prev - 10))}
-                >
-                  -
-                </button>
-                <span className="scs-zoom-pct">{zoomPct}%</span>
-                <button
-                  type="button"
-                  className="sayit-zoom-btn"
-                  aria-label="Zoom in"
-                  disabled={zoomPct >= 150}
-                  onClick={() => setZoomPct((prev) => Math.min(150, prev + 10))}
-                >
-                  +
-                </button>
-              </div>
-            </>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            aria-expanded={!minimized}
-            aria-label={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
-            title={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
-            onClick={() => setMinimized((prev) => !prev)}
-          >
-            {minimized ? "↓" : "↑"}
-          </button>
-        </div>
-      </div>
-
-      {planGate ? (
-        <div className="sayit-plan-gate" role="group" aria-label="Plan approval">
-          <p>Nothing runs until you approve this plan.</p>
-          <div className="sayit-plan-gate-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => onPlanDecision(PLAN_APPROVAL_RUN)}
-            >
-              Run this plan
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onPlanDecision(PLAN_APPROVAL_CANCEL)}
-            >
-              Don't run
-            </button>
+            </div>
           </div>
-        </div>
-      ) : null}
 
-      {!minimized ? (
-        <>
-      <div
-        className={
-          isPanning
-            ? "sayit-graph-canvas bg-grid-pattern is-panning"
-            : "sayit-graph-canvas bg-grid-pattern"
-        }
-        style={{ height: `${graphHeight}px` }}
-        role="img"
-        aria-label="Planned execution graph"
-        onPointerDown={handleCanvasPointerDown}
-        onPointerMove={handleCanvasPointerMove}
-        onPointerUp={handleCanvasPointerEnd}
-        onPointerCancel={handleCanvasPointerEnd}
-      >
-        <div
-          ref={flowRef}
-          className="scs-graph-flow sayit-graph-flow"
-          style={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoomPct / 100})`,
-            transformOrigin: "left center",
-          }}
-        >
-          {flowSize.w > 0 ? (
-            <svg
-              className="sayit-dag-edges"
-              width={flowSize.w}
-              height={flowSize.h}
-              aria-hidden="true"
-            >
-              {edgeEnds.map((edge) => {
-                const parent = steps.find((step) => step.id === edge.parentId);
-                const child = steps.find((step) => step.id === edge.childId);
-                const path = edgePath(edge.x1, edge.y1, edge.x2, edge.y2);
-                const color = edgeStroke(
-                  normalizeNodeStatus(parent?.progress?.status).category,
-                  normalizeNodeStatus(child?.progress?.status).category,
-                );
-                return (
-                  <g key={edge.key} stroke={color} fill={color}>
-                    <path d={path.d} fill="none" strokeWidth="2" />
-                    <path d={path.head} stroke="none" />
-                  </g>
-                );
-              })}
-            </svg>
-          ) : null}
-          {layers.map((layerIdx) => {
-            const colSteps = columns.get(layerIdx) ?? [];
+          <div
+            className="sayit-graph-resizer"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Drag to resize graph height"
+            onPointerDown={handleResizerPointerDown}
+            onPointerMove={handleResizerPointerMove}
+            onPointerUp={handleResizerPointerEnd}
+            onPointerCancel={handleResizerPointerEnd}
+          >
+            <span className="sayit-graph-resizer-grip" aria-hidden="true" />
+          </div>
 
-            return (
-              <div key={layerIdx} className="scs-graph-stage">
-                <div className="scs-graph-layer">
-                  {colSteps.map((step) => {
-                    const status = normalizeNodeStatus(step.progress?.status);
-                    const toolName = extractToolName(step.call);
-                    const nodeLabel = friendlyToolLabel(toolName, step.type, step.id);
-                    const ordinal = (stepIndexMap.get(step.id) ?? 0) + 1;
-                    const badgeText =
-                      status.category === "done"
-                        ? "✓"
-                        : status.category === "failed"
-                          ? "✕"
-                          : String(ordinal).padStart(2, "0");
+          {showDetails ? (
+            <div className="scs-graph-details">
+              <ul id="run-dag" className="step-list">
+                {steps.map((step) => {
+                  const status = normalizeNodeStatus(step.progress?.status);
+                  const sourceBadge = formatOutputSourceBadge(step.progress?.source);
+                  const parentsText =
+                    step.parents.length > 0
+                      ? `after ${step.parents.join(", ")}`
+                      : "no dependencies";
 
-                    return (
-                      <div
-                        key={step.id}
-                        ref={(el) => {
-                          nodeRefs.current[step.id] = el;
-                        }}
-                        className={`sayit-dag-node dag-${status.category}`}
-                        onMouseEnter={(event) => {
-                          hoverElRef.current = event.currentTarget;
-                          setHoveredId(step.id);
-                          setHoverBox(placeNear(event.currentTarget));
-                        }}
-                        onMouseLeave={(event) => {
-                          if (hoverElRef.current === event.currentTarget) hoverElRef.current = null;
-                          setHoveredId((current) => (current === step.id ? null : current));
-                        }}
-                      >
-                        <span className="sayit-dag-badge" aria-hidden="true">
-                          {badgeText}
-                        </span>
-                        <div className="sayit-dag-node-text">
-                          <span className="sayit-dag-node-title">{nodeLabel}</span>
-                          <span className="sayit-dag-node-sub">
-                            {step.id} · {KIND_LABELS[step.kind]}
+                  return (
+                    <li key={step.id} className={`plan-step plan-step-${status.category}`}>
+                      <div className="plan-step-top">
+                        <div className="plan-step-id-group">
+                          <strong className="plan-step-id">{step.id}</strong>
+                          <span className={`kind-badge kind-${step.kind}`}>
+                            {KIND_LABELS[step.kind]}
                           </span>
+                          <span className="plan-step-parents">{parentsText}</span>
                         </div>
+                        <span className={`status-pill status-${status.category}`}>
+                          {status.label}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
 
-      <div
-        className="sayit-graph-resizer"
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Drag to resize graph height"
-        onPointerDown={handleResizerPointerDown}
-        onPointerMove={handleResizerPointerMove}
-        onPointerUp={handleResizerPointerEnd}
-        onPointerCancel={handleResizerPointerEnd}
-      >
-        <span className="sayit-graph-resizer-grip" aria-hidden="true" />
-      </div>
+                      <div className="plan-step-call">
+                        <code>{step.call}</code>
+                      </div>
 
-      {showDetails ? (
-        <div className="scs-graph-details">
-          <ul id="run-dag" className="step-list">
-            {steps.map((step) => {
-              const status = normalizeNodeStatus(step.progress?.status);
-              const sourceBadge = formatOutputSourceBadge(step.progress?.source);
-              const parentsText =
-                step.parents.length > 0
-                  ? `after ${step.parents.join(", ")}`
-                  : "no dependencies";
-
-              return (
-                <li key={step.id} className={`plan-step plan-step-${status.category}`}>
-                  <div className="plan-step-top">
-                    <div className="plan-step-id-group">
-                      <strong className="plan-step-id">{step.id}</strong>
-                      <span className={`kind-badge kind-${step.kind}`}>
-                        {KIND_LABELS[step.kind]}
-                      </span>
-                      <span className="plan-step-parents">{parentsText}</span>
-                    </div>
-                    <span className={`status-pill status-${status.category}`}>
-                      {status.label}
-                    </span>
-                  </div>
-
-                  <div className="plan-step-call">
-                    <code>{step.call}</code>
-                  </div>
-
-                  {step.progress?.error ? (
-                    <p className="plan-step-error">Error: {step.progress.error}</p>
-                  ) : step.progress?.output !== undefined && step.progress.output !== "" ? (
-                    (() => {
-                      const signingSummary = formatSigningOutputSummary(step.progress.output);
-                      if (signingSummary) {
-                        const isExpanded = Boolean(expandedSteps[step.id]);
-                        return (
-                          <div className="signing-output-block">
-                            <div className="signing-output-header">
-                              <span className="plan-step-output">{signingSummary.headline}</span>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                aria-expanded={isExpanded}
-                                onClick={() =>
-                                  setExpandedSteps((prev) => ({
-                                    ...prev,
-                                    [step.id]: !prev[step.id],
-                                  }))
-                                }
-                              >
-                                {isExpanded ? "Hide details" : "Show details"}
-                              </button>
-                            </div>
-                            {isExpanded ? (
-                              <pre className="raw-box">{signingSummary.rawPretty}</pre>
-                            ) : null}
-                          </div>
-                        );
-                      }
-                      if (sourceBadge) {
-                        return (
-                          <div className="sourced-output-block">
-                            <div className="sourced-output-header">
-                              <span className="provenance-badge">{sourceBadge}</span>
-                            </div>
-                            <p className="sourced-output-text">{step.progress.output}</p>
-                          </div>
-                        );
-                      }
-                      return (
-                        <p className="plan-step-output">
-                          Output: {renderTimeMarkers(step.progress.output, step.progress.receivedAt)}
-                        </p>
-                      );
-                    })()
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : null}
+                      {step.progress?.error ? (
+                        <p className="plan-step-error">Error: {step.progress.error}</p>
+                      ) : step.progress?.output !== undefined && step.progress.output !== "" ? (
+                        (() => {
+                          const signingSummary = formatSigningOutputSummary(step.progress.output);
+                          if (signingSummary) {
+                            const isExpanded = Boolean(expandedSteps[step.id]);
+                            return (
+                              <div className="signing-output-block">
+                                <div className="signing-output-header">
+                                  <span className="plan-step-output">{signingSummary.headline}</span>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    aria-expanded={isExpanded}
+                                    onClick={() =>
+                                      setExpandedSteps((prev) => ({
+                                        ...prev,
+                                        [step.id]: !prev[step.id],
+                                      }))
+                                    }
+                                  >
+                                    {isExpanded ? "Hide details" : "Show details"}
+                                  </button>
+                                </div>
+                                {isExpanded ? (
+                                  <pre className="raw-box">{signingSummary.rawPretty}</pre>
+                                ) : null}
+                              </div>
+                            );
+                          }
+                          if (sourceBadge) {
+                            return (
+                              <div className="sourced-output-block">
+                                <div className="sourced-output-header">
+                                  <span className="provenance-badge">{sourceBadge}</span>
+                                </div>
+                                <p className="sourced-output-text">{step.progress.output}</p>
+                              </div>
+                            );
+                          }
+                          return (
+                            <p className="plan-step-output">
+                              Output: {renderTimeMarkers(step.progress.output, step.progress.receivedAt)}
+                            </p>
+                          );
+                        })()
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
         </>
       ) : null}
       {hovered && hoverBox
