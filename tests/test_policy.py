@@ -2533,3 +2533,26 @@ def test_fl030_math_paste_preserves_pasted_by_you_label() -> None:
     )
 
 
+def test_send_to_me_spend_of_and_summary() -> None:
+    ctx = ToolContext(rpc=FakeRpc(lambda *_: "0x0"), chain_id=1, account=ACCOUNT)
+    sr = TOOLS.get("send").run({"to": "me", "amount": "1", "token": "ETH"}, ctx).sign_request
+    assert sr is not None
+
+    args = {
+        "to": Value("me", frozenset({"planner"}), True),
+        "amount": _u("1"),
+        "token": _u("ETH"),
+    }
+    assert spend_of("send", args, sr, account=ACCOUNT) == ("ETH", Decimal("1"), ACCOUNT)
+
+    summary = summarize("send", args, sr, account=ACCOUNT)
+    rec_line = next(line for line in summary["lines"] if line.startswith("Recipient:"))
+    assert f"your account ({ACCOUNT})" in rec_line
+    assert f"your account ({ACCOUNT})" in summary["authorises"]
+
+    with pytest.raises(ModuleError) as exc:
+        spend_of("send", args, sr)
+    assert exc.value.code == "missing_account"
+
+
+

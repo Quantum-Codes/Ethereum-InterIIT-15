@@ -2025,13 +2025,11 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   const unsupportedText =
     "This app only supports send, swap, swap and send, approve, permit, Permit2, transferFrom, revoke allowance, balance/allowance/rate checks, and ENS lookup.";
   if (code === "unsupported_action") {
-    const clean = message?.trim();
-    return clean ? `${unsupportedText} (${clean})` : unsupportedText;
+    return unsupportedText;
   }
   if (code === "planner_error") {
     if (message?.startsWith("unsupported_action")) {
-      const detail = message.slice("unsupported_action".length).replace(/^:\s*/, "").trim();
-      return detail ? `${unsupportedText} (${detail})` : unsupportedText;
+      return unsupportedText;
     }
     if (message?.startsWith("needs_explicit_steps")) {
       return "The planner requires explicit steps rather than letting a document decide how many actions to take.";

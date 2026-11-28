@@ -542,3 +542,24 @@ def test_fix24_calculated_decimal_rounding_across_all_sign_tools():
         TOOLS.get("send").run({"to": BOB, "amount": CalculatedDecimal("0.0000000000000000009"), "token": "ETH"}, c)
     assert e_zero_eth.value.module == "tool.send" and e_zero_eth.value.code == "bad_amount"
 
+
+def test_send_to_me_resolves_account_and_rejects_other_strings():
+    r_eth = TOOLS.get("send").run({"to": "me", "amount": "1", "token": "ETH"}, ctx())
+    assert r_eth.value == {"to": ACCOUNT, "amount": "1", "token": "ETH"}
+    assert r_eth.sign_request.tx == {"to": ACCOUNT, "value": hex(10**18), "data": "0x"}
+    assert r_eth.sign_request.display["recipient"] == ACCOUNT
+
+    r_usdc = TOOLS.get("send").run({"to": " ME ", "amount": "2.5", "token": "USDC"}, ctx())
+    assert r_usdc.value == {"to": ACCOUNT, "amount": "2.5", "token": "USDC"}
+    assert r_usdc.sign_request.tx["to"] == USDC
+    assert r_usdc.sign_request.display["recipient"] == ACCOUNT
+
+    with pytest.raises(ModuleError) as e_no_acct:
+        TOOLS.get("send").run({"to": "me", "amount": "1", "token": "ETH"}, ctx(account=None))
+    assert e_no_acct.value.module == "tool.send" and e_no_acct.value.code == "missing_context"
+
+    with pytest.raises(ModuleError) as e_other:
+        TOOLS.get("send").run({"to": "Alice", "amount": "1", "token": "ETH"}, ctx())
+    assert e_other.value.module == "tool.send" and e_other.value.code == "bad_address"
+
+
