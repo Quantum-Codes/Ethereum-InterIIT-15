@@ -222,6 +222,7 @@ def summarize(
 
     if tool_name == "send":
         recipient = v.recipient
+        recipient_display = f"your account ({recipient})" if v.to_is_self else recipient
         amount = format_amount(v.amount)
         token = v.token
         tok_detail = f" ({v.token_address})" if v.token_address else " (native)"
@@ -236,10 +237,10 @@ def summarize(
             rounding_line=rounding_line,
         )
         _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
-        _append_arg_line(lines, line_math, f"Recipient: {recipient}{_provenance_tag('to', args, sources)}", "to", args)
+        _append_arg_line(lines, line_math, f"Recipient: {recipient_display}{_provenance_tag('to', args, sources)}", "to", args)
         lines.append(f"Chain ID: {chain_id}")
         _append_extra_args(lines, {"to", "amount", "token"}, args, sources, line_math)
-        authorises = f"This transaction transfers {amount} {token} from your wallet to {recipient}."
+        authorises = f"This transaction transfers {amount} {token} from your wallet to {recipient_display}."
         return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
     if tool_name in ("swap", "swap_and_send"):

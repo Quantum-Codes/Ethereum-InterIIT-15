@@ -4672,4 +4672,38 @@ def test_new06_early_rpc_error_after_broadcast_reports_tx_pending_with_hash(monk
     assert cap_commits == [] and aa_commits == []
 
 
+def test_send_to_me_dag_check_and_run():
+    entries = [
+        DictEntry(placeholder="<amount_1>", value=Decimal("1"), origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+    ]
+    dag = parse_dag(y("{id: n1, type: tool, call: \"send('me', <amount_1>, <currency_1>)\", parents: []}"))
+    check_dag(dag, entries, REAL_TOOLS)
+
+    bad_dag = parse_dag(y("{id: n1, type: tool, call: \"send('Alice', <amount_1>, <currency_1>)\", parents: []}"))
+    with pytest.raises(ModuleError) as exc:
+        check_dag(bad_dag, entries, REAL_TOOLS)
+    assert exc.value.module == "dag.static_checks"
+    assert exc.value.code == "bad_string_argument"
+
+    policy = PolicyConfig(caps={"ETH": TokenCap(per_request=Decimal("5"), per_recipient=Decimal("5"))})
+    submitted: list[SignRequest] = []
+    rpc = FakeRpc(lambda m, _p: hex(10 * 10**18) if m == "eth_getBalance" else "0x1")
+    rep = run_dag(
+        dag,
+        entries,
+        ToolContext(run_id="send-to-me", account=ACCOUNT, policy=policy, rpc=rpc),
+        REAL_TOOLS,
+        approve=lambda _n, _s, _sr: True,
+        submit=lambda _id, sr: submitted.append(sr) or {"status": "success", "hash": "0x" + "77" * 32},
+        verify_receipt=False,
+    )
+    assert not rep.cancelled, rep.errors
+    assert rep.status == {"n1": "ok"}
+    assert len(submitted) == 1
+    assert submitted[0].tx["to"] == ACCOUNT
+    assert f"your account ({ACCOUNT})" in rep.summaries["n1"]["authorises"]
+
+
+
 

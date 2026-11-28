@@ -429,11 +429,21 @@ def _verify_send(
     arg_token_code: str,
     arg_amount_code: str,
     arg_recip_code: str,
+    account: Optional[str] = None,
     tokens: Optional[TokenList] = None,
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
-    rec = _check_addr(module, norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "recipient"), "recipient", code=arg_recip_code)
+    raw_to = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "recipient")
+    acct = _optional_account(module, account, code=arg_recip_code)
+    if raw_to.lower() == "me":
+        if acct is None:
+            raise ModuleError(module, "missing_account", "send with to='me' requires account")
+        rec = acct
+        to_is_self = True
+    else:
+        rec = _check_addr(module, raw_to, "recipient", code=arg_recip_code)
+        to_is_self = acct is not None and rec.lower() == acct.lower()
 
     tx, display = _require_tx_request(module, sign_request)
     assert sign_request is not None
@@ -487,6 +497,7 @@ def _verify_send(
         amount=amt,
         recipient=rec,
         token_address=token.address,
+        to_is_self=to_is_self,
         unrounded_amount=unrounded_amt,
         token_decimals=tok_decimals,
     )
@@ -1093,18 +1104,23 @@ def _extract_unverified(
     if tool_name == "send":
         sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
         amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
-        rec = _check_addr(
-            module,
-            norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "recipient"),
-            "recipient",
-            code=arg_recip_code,
-        )
+        raw_to = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "recipient")
+        acct = _optional_account(module, account, code=arg_recip_code)
+        if raw_to.lower() == "me":
+            if acct is None:
+                raise ModuleError(module, "missing_account", "send with to='me' requires account")
+            rec = acct
+            to_is_self = True
+        else:
+            rec = _check_addr(module, raw_to, "recipient", code=arg_recip_code)
+            to_is_self = acct is not None and rec.lower() == acct.lower()
         amt, unrounded_amt, tok_decimals = _round_if_calc(sym, amt)
         return VerifiedSpend(
             token=sym,
             amount=amt,
             recipient=rec,
             token_address=_tok_addr(sym),
+            to_is_self=to_is_self,
             unrounded_amount=unrounded_amt,
             token_decimals=tok_decimals,
         )
@@ -1314,6 +1330,7 @@ def verify_and_extract(
             arg_token_code=arg_token_code,
             arg_amount_code=arg_amount_code,
             arg_recip_code=arg_recip_code,
+            account=account,
             tokens=tokens,
         )
     if tool_name in ("swap", "swap_and_send"):

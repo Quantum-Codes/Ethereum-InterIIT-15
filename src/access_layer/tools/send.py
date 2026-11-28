@@ -4,7 +4,7 @@ from typing import Any
 
 from ..core import ArgSpec, SignRequest, ToolContext, ToolResult, ToolSpec
 from ..core.abi import SELECTORS, enc_address, enc_uint
-from .base import TOOLS, Tool, address, base_amount, format_amount, hex_wei, resolve_token
+from .base import TOOLS, Tool, address, base_amount, format_amount, hex_wei, resolve_account_or_address, resolve_token
 
 
 class SendTool(Tool):
@@ -14,9 +14,9 @@ class SendTool(Tool):
         exec_class="sign",
         args=[
             ArgSpec(name="to",
-                    accepted=["crypto_address", "output:check_registry", "output:ens_resolve",
+                    accepted=["string", "crypto_address", "output:check_registry", "output:ens_resolve",
                               "output:websearch:address", "output:doc_search:address"],
-                    description="recipient address"),
+                    description="recipient address or 'me'"),
             ArgSpec(name="amount",
                     accepted=["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                     description="human-unit amount"),
@@ -27,7 +27,7 @@ class SendTool(Tool):
 
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         self.check_args(args)
-        to = address(self, args["to"], "recipient")
+        to = resolve_account_or_address(self, args["to"], ctx, "recipient")
         token = resolve_token(self, args["token"], ctx)
         raw = base_amount(self, args["amount"], token, ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
