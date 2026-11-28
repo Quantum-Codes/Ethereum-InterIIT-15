@@ -1,11 +1,13 @@
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import {
@@ -55,12 +57,6 @@ export interface ComposerPanelProps {
   runActive: boolean;
   canStop: boolean;
   stopRequested: boolean;
-  searchProviderLabel?: string;
-  webSearchEnabled?: boolean;
-  onCycleSearchProvider?: () => void;
-  onOpenSearchSettings?: () => void;
-  evmSimEnabled?: boolean;
-  mevProtected?: boolean;
   mode?: "chat" | "settings";
   onTextChange: (text: string) => void;
   onAcceptPaste: (text: string, start: number, end: number) => void;
@@ -182,12 +178,6 @@ export function ComposerPanel({
   runActive,
   canStop,
   stopRequested,
-  searchProviderLabel,
-  webSearchEnabled = true,
-  onCycleSearchProvider,
-  onOpenSearchSettings,
-  evmSimEnabled = true,
-  mevProtected = true,
   mode = "chat",
   onTextChange,
   onAcceptPaste,
@@ -225,6 +215,10 @@ export function ComposerPanel({
   const wireTextPreview = buildWireTextWithPastes(text, pastes);
   const charCount = wireTextPreview.length;
 
+  const MAX_PROMPT_HEIGHT_PX = 180;
+  const isSettingsMode = mode === "settings";
+  const showOptionsNow = isSettingsMode || showProviders;
+
   useEffect(() => {
     if (composerDisabled && pendingPaste !== null) {
       setPendingPaste(null);
@@ -237,12 +231,13 @@ export function ComposerPanel({
     }
   }, [pastes.length, showPastePreview]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = textareaRef.current;
-    if (!el || runActive) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 36), 140)}px`;
-  }, [text, runActive]);
+    if (!el || runActive || isSettingsMode) return;
+    el.style.height = "0px";
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 36), MAX_PROMPT_HEIGHT_PX);
+    el.style.height = `${nextHeight}px`;
+  }, [text, runActive, isSettingsMode]);
 
   const openPasteDialog = (rawText: string, start: number, end: number) => {
     if (!rawText) return;
@@ -409,8 +404,13 @@ export function ComposerPanel({
     );
   };
 
-  const isSettingsMode = mode === "settings";
-  const showOptionsNow = isSettingsMode || showProviders;
+  const handlePromptKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    if (!composerDisabled && !runActive) {
+      handleRunClick();
+    }
+  };
 
   return (
     <section className="scs-composer-wrapper" aria-labelledby="composer-heading">
@@ -460,70 +460,6 @@ export function ComposerPanel({
 
       {isSettingsMode ? (
         <>
-      {false ? (
-      <div className="sayit-composer-subbar">
-        <div className="sayit-subbar-left">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-expanded={showOptionsNow}
-            onClick={() => setShowProviders((prev) => !prev)}
-          >
-            Providers &amp; Run Options {showOptionsNow ? "▲" : "▼"}
-          </button>
-          {selectedModelOption ? (
-            <span className="badge badge-neutral">{selectedModelOption.label}</span>
-          ) : null}
-          {selectedRpcOption ? (
-            <span className="badge badge-neutral">{selectedRpcOption.label}</span>
-          ) : null}
-          {preview ? <span className="badge badge-info">Preview only</span> : null}
-          {askBeforeEvery ? (
-            <span className="badge badge-info">Ask before every</span>
-          ) : null}
-          {onCycleSearchProvider ? (
-            <button
-              type="button"
-              className="sayit-subbar-pill sayit-subbar-pill-btn"
-              onClick={onCycleSearchProvider}
-              title="Cycle web search provider"
-            >
-              Search: {webSearchEnabled ? (searchProviderLabel ?? "DuckDuckGo") : "OFF"}
-            </button>
-          ) : (
-            <span className="sayit-subbar-pill">
-              Search: {webSearchEnabled ? (searchProviderLabel ?? "DuckDuckGo") : "OFF"}
-            </span>
-          )}
-          {onOpenSearchSettings ? (
-            <button
-              type="button"
-              className="sayit-subbar-link"
-              onClick={onOpenSearchSettings}
-            >
-              Configure RAG
-            </button>
-          ) : null}
-          <span className="sayit-subbar-status">
-            EVM Sim: {evmSimEnabled ? "ON" : "OFF"} · MEV Shield:{" "}
-            {mevProtected ? "Flashbots" : "Off"}
-          </span>
-        </div>
-        <div className="sayit-subbar-right">
-          <span
-            className={
-              charCount > MAX_PROMPT_CHARS ? "inline-count-over" : "muted-text"
-            }
-          >
-            {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
-          </span>
-          <span className="muted-text">
-            Attachments: {totalAttachments} / {MAX_ATTACHMENTS}
-          </span>
-        </div>
-      </div>
-      ) : null}
-
       <div
         className={
           showOptionsNow
@@ -540,6 +476,7 @@ export function ComposerPanel({
                 </label>
                 <select
                   id="rpc-select"
+                  name="rpc"
                   className="provider-select"
                   value={selectedRpc ?? rpcOptions[0]?.id ?? ""}
                   disabled={composerDisabled}
@@ -565,6 +502,7 @@ export function ComposerPanel({
                   <label className="rpc-verify-toggle" htmlFor="rpc-verify-checkbox">
                     <input
                       id="rpc-verify-checkbox"
+                      name="rpcVerify"
                       type="checkbox"
                       checked={rpcVerify}
                       disabled={composerDisabled}
@@ -583,6 +521,7 @@ export function ComposerPanel({
                 </span>
                 <select
                   id="model-select"
+                  name="model"
                   className="provider-select"
                   value={selectedModel ?? localModelOptions[0]?.id ?? ""}
                   disabled={composerDisabled}
@@ -602,6 +541,7 @@ export function ComposerPanel({
                 <span className="provider-select-label">Cloud model:</span>
                 <select
                   id="cloud-model-select"
+                  name="cloudModel"
                   className="provider-select"
                   value={selectedCloudModel ?? cloudModelOptions[0]?.id ?? ""}
                   disabled={composerDisabled}
@@ -621,6 +561,7 @@ export function ComposerPanel({
                 <span className="provider-select-label">Exchange:</span>
                 <select
                   id="exchange-select"
+                  name="exchange"
                   className="provider-select"
                   value={selectedExchange ?? exchangeOptions[0]?.id ?? ""}
                   disabled={composerDisabled}
@@ -692,6 +633,7 @@ export function ComposerPanel({
             <label className="preview-toggle">
               <input
                 id="ask-before-every-toggle"
+                name="askBeforeEvery"
                 type="checkbox"
                 checked={askBeforeEvery}
                 disabled={composerDisabled}
@@ -702,6 +644,7 @@ export function ComposerPanel({
             <label className="preview-toggle">
               <input
                 id="preview-toggle"
+                name="preview"
                 type="checkbox"
                 checked={preview}
                 disabled={composerDisabled}
@@ -734,6 +677,7 @@ export function ComposerPanel({
         <input
           ref={fileInputRef}
           id="attach-file-input"
+          name="attachFiles"
           type="file"
           accept=".txt,.csv,.pdf"
           multiple
@@ -756,12 +700,14 @@ export function ComposerPanel({
             <textarea
               ref={textareaRef}
               id="prompt-input"
+              name="promptText"
               className="prompt-textarea"
               rows={1}
               value={text}
               disabled={composerDisabled}
               placeholder="eg: send 5ETH to my manager"
               onChange={(e) => onTextChange(e.target.value)}
+              onKeyDown={handlePromptKeyDown}
               onPaste={handlePaste}
               onDrop={handleDrop}
             />

@@ -12,17 +12,9 @@ import { QuestionCard } from "./components/QuestionCard";
 import { ResultPanel } from "./components/ResultPanel";
 import { RunTimeline } from "./components/RunTimeline";
 import {
-  CLOUD_MODELS,
-  INITIAL_FEATURE_FLAGS,
-  INITIAL_RPC_STATE,
   INITIAL_TOKENS,
-  LOCAL_MODELS,
-  SEARCH_PROVIDERS,
   SETTINGS_CATEGORIES,
   SettingsCenter,
-  type ChainKey,
-  type FeatureFlagItem,
-  type RpcConfigMap,
   type SettingsCategory,
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
@@ -75,8 +67,6 @@ function tokensFromCloudSetup(setup: CloudSetupState | null): TokenCapPolicy[] |
       maxDailySlider: maxSlider,
       step,
       autoSignThreshold: autoLim,
-      frozen: false,
-      whitelistOnly: true,
     };
   });
 }
@@ -137,19 +127,6 @@ export function App() {
   const [leftRailOpen, setLeftRailOpen] = useState(false);
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
-  const [aiExecutionMode, setAiExecutionMode] = useState<"local" | "cloud">("local");
-  const [hybridFallback, setHybridFallback] = useState(true);
-  const [selectedCloudModel, setSelectedCloudModel] = useState(CLOUD_MODELS[0].id);
-  const [cloudApiKey, setCloudApiKey] = useState("");
-  const [selectedLocalModel, setSelectedLocalModel] = useState(LOCAL_MODELS[0].id);
-  const [localBackend, setLocalBackend] = useState<"Ollama" | "vLLM" | "llama.cpp">("llama.cpp");
-  const [localEndpoint, setLocalEndpoint] = useState("http://127.0.0.1:8080/v1");
-  const [systemVramGb, setSystemVramGb] = useState(16);
-  const [activeChainKey, setActiveChainKey] = useState<ChainKey>("ethereum");
-  const [rpcConfig, setRpcConfig] = useState<RpcConfigMap>(INITIAL_RPC_STATE);
-  const [webSearchEnabled, setWebSearchEnabled] = useState(true);
-  const [selectedSearchProvider, setSelectedSearchProvider] = useState("duckduckgo");
-  const [featureFlags, setFeatureFlags] = useState<FeatureFlagItem[]>(INITIAL_FEATURE_FLAGS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
   const [showJsonModal, setShowJsonModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
@@ -190,43 +167,38 @@ export function App() {
   const nextStep = getNextStepHint(state);
   const composerDisabledReason = getComposerDisabledReason(state);
 
-  const activeLocalModelObj =
-    LOCAL_MODELS.find((m) => m.id === selectedLocalModel) ?? LOCAL_MODELS[0];
-  const activeCloudModelObj =
-    CLOUD_MODELS.find((m) => m.id === selectedCloudModel) ?? CLOUD_MODELS[0];
-  const activeModelName =
-    aiExecutionMode === "local"
-      ? activeLocalModelObj.name
-      : activeCloudModelObj.name;
-
-  const activeChainState = rpcConfig[activeChainKey];
-  const activeChainName = activeChainState.chainName;
-  const primaryRpcNode =
-    activeChainState.nodes.find((n) => n.id === activeChainState.primaryId) ??
-    activeChainState.nodes[0];
-  const primaryRpcLatency = primaryRpcNode?.latencyMs ?? 24;
-
   const ethToken = tokens.find((t) => t.symbol === "ETH") ?? tokens[0];
-  const activeSearchProvider =
-    SEARCH_PROVIDERS.find((p) => p.id === selectedSearchProvider) ??
-    SEARCH_PROVIDERS[0];
-
-  const isEvmSimEnabled =
-    featureFlags.find((f) => f.id === "evm_simulation")?.enabled ?? true;
-  const isMevProtected =
-    featureFlags.find((f) => f.id === "mev_protection")?.enabled ?? true;
-  const isPiiRedacted =
-    featureFlags.find((f) => f.id === "pii_redaction")?.enabled ?? true;
-
-  const securityScore = Math.min(
-    100,
-    52 +
-      (isEvmSimEnabled ? 12 : 0) +
-      (isMevProtected ? 10 : 0) +
-      (isPiiRedacted ? 8 : 0) +
-      (ethToken && !ethToken.frozen ? 4 : 0) +
-      (aiExecutionMode === "local" ? 4 : 0)
-  );
+  const cloudSetup = state.connection.cloudSetup;
+  const liveConfigSnapshot: Record<string, unknown> = {
+    walletChainId: state.wallet.chainId,
+    activeProviders: {
+      rpc: state.composer.rpc,
+      rpcVerifyWithHelios: state.composer.rpcVerify,
+      localModel: state.composer.model,
+      cloudModel: state.composer.cloudModel,
+      exchange: state.composer.exchange,
+      documentReader: state.composer.reader,
+    },
+    ...(cloudSetup
+      ? {
+          backendSetup: {
+            cloudThreshold: cloudSetup.cloudThreshold,
+            cloudPlannerAsk: cloudSetup.cloudPlannerAsk,
+            allowRemoteExtractor: cloudSetup.allowRemoteExtractor,
+            askBeforeEverySigning: cloudSetup.askBeforeEverySigning,
+            models: cloudSetup.models.map((m) => ({
+              id: m.id,
+              label: m.label,
+              kind: m.kind,
+              model: m.model,
+              baseUrl: m.baseUrl,
+              timeoutSeconds: m.timeoutSeconds,
+              keySet: m.keySet,
+            })),
+          },
+        }
+      : {}),
+  };
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -241,12 +213,6 @@ export function App() {
     setWorkspaceMode("settings");
   };
 
-  const cycleSearchProviderQuick = () => {
-    const idx = SEARCH_PROVIDERS.findIndex((p) => p.id === selectedSearchProvider);
-    const nextIdx = (idx + 1) % SEARCH_PROVIDERS.length;
-    setSelectedSearchProvider(SEARCH_PROVIDERS[nextIdx].id);
-  };
-
   const handleUpdateToken = (symbol: string, patch: Partial<TokenCapPolicy>) => {
     setTokens((prev) =>
       prev.map((t) => (t.symbol === symbol ? { ...t, ...patch } : t))
@@ -255,65 +221,6 @@ export function App() {
 
   const handleAddToken = (token: TokenCapPolicy) => {
     setTokens((prev) => [...prev, token]);
-  };
-
-  const handleSetChainPrimaryRpc = (chain: ChainKey, nodeId: string) => {
-    setRpcConfig((prev) => ({
-      ...prev,
-      [chain]: { ...prev[chain], primaryId: nodeId },
-    }));
-  };
-
-  const handleSetChainFallbackRpc = (chain: ChainKey, nodeId: string) => {
-    setRpcConfig((prev) => ({
-      ...prev,
-      [chain]: { ...prev[chain], fallbackId: nodeId },
-    }));
-  };
-
-  const handleAddCustomRpc = (chain: ChainKey, label: string, endpoint: string) => {
-    const newId = `custom-${chain}-${Date.now()}`;
-    setRpcConfig((prev) => ({
-      ...prev,
-      [chain]: {
-        ...prev[chain],
-        primaryId: newId,
-        nodes: [
-          ...prev[chain].nodes,
-          {
-            id: newId,
-            label,
-            endpoint,
-            latencyMs: 18,
-            privacyNote: "Custom endpoint",
-          },
-        ],
-      },
-    }));
-  };
-
-  const handlePingAllRpc = () => {
-    setRpcConfig((prev) => {
-      const next = { ...prev } as RpcConfigMap;
-      (Object.keys(next) as ChainKey[]).forEach((chain) => {
-        next[chain] = {
-          ...next[chain],
-          nodes: next[chain].nodes.map((node, i) => ({
-            ...node,
-            latencyMs: Math.max(3, ((node.latencyMs + (i + 1) * 7) % 58) + 4),
-          })),
-        };
-      });
-      return next;
-    });
-  };
-
-  const handleToggleFeatureFlag = (id: string) => {
-    setFeatureFlags((prev) =>
-      prev.map((flag) =>
-        flag.id === id ? { ...flag, enabled: !flag.enabled } : flag
-      )
-    );
   };
 
   const handleSavePolicy = () => {
@@ -365,19 +272,6 @@ export function App() {
       setTokens(liveTokens);
     }
     setPendingPolicySave(null);
-    setAiExecutionMode("local");
-    setHybridFallback(true);
-    setSelectedCloudModel(CLOUD_MODELS[0].id);
-    setCloudApiKey("");
-    setSelectedLocalModel(LOCAL_MODELS[0].id);
-    setLocalBackend("Ollama");
-    setLocalEndpoint("http://127.0.0.1:11434");
-    setSystemVramGb(16);
-    setActiveChainKey("ethereum");
-    setRpcConfig(INITIAL_RPC_STATE);
-    setWebSearchEnabled(true);
-    setSelectedSearchProvider("duckduckgo");
-    setFeatureFlags(INITIAL_FEATURE_FLAGS);
     setSaveBanner(
       liveTokens
         ? "Policy reset to current backend settings."
@@ -442,15 +336,7 @@ export function App() {
       <LoginGate
         unlocked={isUnlocked}
         onUnlock={() => setIsUnlocked(true)}
-        onOpenPreAuthSettings={() => {
-          setIsUnlocked(true);
-          setWorkspaceMode("settings");
-          setActiveCategory("providers");
-        }}
-        bridgeStatus={state.connection.bridgeStatus}
-        port={state.connection.port}
         connectors={state.wallet.connectors}
-        activeConnectorId={state.wallet.activeConnectorId}
         walletName={state.wallet.walletName}
         address={state.wallet.address}
         chainId={state.wallet.chainId}
@@ -462,9 +348,6 @@ export function App() {
           void ctrl.disconnectWallet();
         }}
         onRefreshWallets={() => ctrl.refreshWallets()}
-        activeModelName={activeModelName}
-        activeChainName={activeChainName}
-        primaryRpcLatency={primaryRpcLatency}
       />
 
       {isUnlocked ? (
@@ -680,6 +563,7 @@ export function App() {
                 plannedNodes={state.run.plannedNodes}
                 graphEvents={state.run.graphEvents}
                 compactForSigning={Boolean(state.pending.request)}
+                runFinished={state.run.phase === "done" || state.run.phase === "error"}
               />
             </div>
 
@@ -925,12 +809,6 @@ export function App() {
                     runActive={state.run.active}
                     canStop={state.run.runId !== null}
                     stopRequested={state.run.stopRequested}
-                    searchProviderLabel={activeSearchProvider.name}
-                    webSearchEnabled={webSearchEnabled}
-                    onCycleSearchProvider={cycleSearchProviderQuick}
-                    onOpenSearchSettings={() => openSettingsCategory("search")}
-                    evmSimEnabled={isEvmSimEnabled}
-                    mevProtected={isMevProtected}
                     onTextChange={(text) =>
                       dispatch({ type: "SET_COMPOSER_TEXT", text })
                     }
@@ -1141,41 +1019,10 @@ export function App() {
                       tokens={tokens}
                       onUpdateToken={handleUpdateToken}
                       onAddToken={handleAddToken}
-                      aiExecutionMode={aiExecutionMode}
-                      onAiExecutionModeChange={setAiExecutionMode}
-                      hybridFallback={hybridFallback}
-                      onHybridFallbackChange={setHybridFallback}
-                      selectedCloudModel={selectedCloudModel}
-                      onSelectedCloudModelChange={setSelectedCloudModel}
-                      cloudApiKey={cloudApiKey}
-                      onCloudApiKeyChange={setCloudApiKey}
-                      selectedLocalModel={selectedLocalModel}
-                      onSelectedLocalModelChange={setSelectedLocalModel}
-                      localBackend={localBackend}
-                      onLocalBackendChange={setLocalBackend}
-                      localEndpoint={localEndpoint}
-                      onLocalEndpointChange={setLocalEndpoint}
-                      systemVramGb={systemVramGb}
-                      onSystemVramGbChange={setSystemVramGb}
-                      activeChainKey={activeChainKey}
-                      onActiveChainKeyChange={setActiveChainKey}
-                      rpcConfig={rpcConfig}
-                      onSetChainPrimaryRpc={handleSetChainPrimaryRpc}
-                      onSetChainFallbackRpc={handleSetChainFallbackRpc}
-                      onAddCustomRpc={handleAddCustomRpc}
-                      onPingAllRpc={handlePingAllRpc}
-                      webSearchEnabled={webSearchEnabled}
-                      onWebSearchEnabledChange={setWebSearchEnabled}
-                      selectedSearchProvider={selectedSearchProvider}
-                      onSelectedSearchProviderChange={setSelectedSearchProvider}
-                      featureFlags={featureFlags}
-                      onToggleFeatureFlag={handleToggleFeatureFlag}
                       showJsonModal={showJsonModal}
                       onShowJsonModalChange={setShowJsonModal}
                       saveBanner={saveBanner}
-                      onSavePolicy={handleSavePolicy}
-                      onResetPolicy={handleResetPolicy}
-                      securityScore={securityScore}
+                      liveConfigSnapshot={liveConfigSnapshot}
                       setupSlot={setupVisibleInSettings ? setupElement : null}
                       walletSlot={walletVisibleInSettings ? headerElement : null}
                       providersSlot={
@@ -1202,12 +1049,6 @@ export function App() {
                           runActive={state.run.active}
                           canStop={state.run.runId !== null}
                           stopRequested={state.run.stopRequested}
-                          searchProviderLabel={activeSearchProvider.name}
-                          webSearchEnabled={webSearchEnabled}
-                          onCycleSearchProvider={cycleSearchProviderQuick}
-                          onOpenSearchSettings={() => openSettingsCategory("search")}
-                          evmSimEnabled={isEvmSimEnabled}
-                          mevProtected={isMevProtected}
                           onTextChange={(text) =>
                             dispatch({ type: "SET_COMPOSER_TEXT", text })
                           }
@@ -1280,7 +1121,6 @@ export function App() {
                           onStop={() => ctrl.sendStop()}
                         />
                       }
-                      onBackToChat={() => setWorkspaceMode("chat")}
                     />
                   </div>
                 </div>
