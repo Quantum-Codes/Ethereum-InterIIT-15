@@ -76,6 +76,5 @@ None of these need restoring for the product, but they're gone from the local fi
 
 ## 4. Raw material
 
-- Line-level output, in the scratchpad (temporary):
-  - `C:\Users\ANKITS~1\AppData\Local\Temp\claude\c6e889722ed14821\0538d91c-76d0-43a4-a552-5f85b67117a7\scratchpad\sb_diff2.txt`
+- Line-level output: `SOLUTION_BREAKDOWN_vs_ORIGINAL_20261127_raw_diff.txt` (next to this file).
 - The Google Doc text was read through the Drive connector and wasn't saved to the project.
