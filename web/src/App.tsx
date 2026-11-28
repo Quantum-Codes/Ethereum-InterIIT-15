@@ -377,6 +377,7 @@ export function App() {
                   className="sayit-sidebar-toggle"
                   aria-expanded={sidebarExpanded}
                   aria-label={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
+                  data-tooltip={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
                   onClick={() => setSidebarExpanded((prev) => !prev)}
                 >
                   {sidebarExpanded ? "→ ←" : "← →"}
@@ -387,7 +388,8 @@ export function App() {
                 <button
                   type="button"
                   className="sayit-nav-btn sayit-nav-new-chat"
-                  title="Clear Chat"
+                  data-tooltip="Clear Chat"
+                  aria-label="Clear Chat"
                   onClick={() => {
                     ctrl.resetRun();
                     setWorkspaceMode("chat");
@@ -413,7 +415,8 @@ export function App() {
                       : "sayit-nav-btn"
                   }
                   onClick={() => setWorkspaceMode("chat")}
-                  title={truncatedSessionTitle}
+                  data-tooltip={truncatedSessionTitle}
+                  aria-label={truncatedSessionTitle}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path
@@ -434,6 +437,8 @@ export function App() {
                       : "sayit-nav-btn"
                   }
                   aria-expanded={leftRailOpen && sidebarExpanded}
+                  data-tooltip="What's left the system?"
+                  aria-label="What's left the system?"
                   onClick={() => {
                     if (!sidebarExpanded) {
                       setSidebarExpanded(true);
@@ -475,6 +480,8 @@ export function App() {
                       ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
                       : "sayit-nav-btn sayit-settings-footer-btn"
                   }
+                  data-tooltip="Settings"
+                  aria-label="Settings"
                   onClick={() => openSettingsCategory("providers")}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -485,7 +492,12 @@ export function App() {
 
                 <div
                   className="sayit-wallet-footer-card"
-                  title={state.connection.statusMessage}
+                  data-tooltip={
+                    state.wallet.address
+                      ? `Wallet (${shortenAddress(state.wallet.address)})`
+                      : "Wallet needed"
+                  }
+                  aria-label={state.connection.statusMessage}
                 >
                   <span className="sayit-wallet-0x">0x</span>
                   <div className="sayit-nav-label sayit-wallet-footer-meta">
@@ -503,6 +515,8 @@ export function App() {
                   <button
                     type="button"
                     className="sayit-nav-btn sayit-disconnect-btn"
+                    data-tooltip="Disconnect wallet"
+                    aria-label="Disconnect wallet"
                     onClick={() => {
                       void ctrl.disconnectWallet();
                     }}
@@ -522,6 +536,8 @@ export function App() {
                 <button
                   type="button"
                   className="sayit-nav-btn sayit-lock-btn"
+                  data-tooltip="Lock"
+                  aria-label="Lock"
                   onClick={() => {
                     setWorkspaceMode("chat");
                     setIsUnlocked(false);

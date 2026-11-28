@@ -716,23 +716,6 @@ export function ComposerPanel({
               onDrop={handleDrop}
             />
           )}
-        </div>
-
-        <div className="sayit-composer-meta-row">
-          <div className="sayit-composer-limits" aria-live="polite">
-            <span
-              className={
-                charCount > MAX_PROMPT_CHARS
-                  ? "inline-count-over"
-                  : "sayit-composer-limit-line"
-              }
-            >
-              {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
-            </span>
-            <span className="sayit-composer-limit-line">
-              {totalAttachments} / {MAX_ATTACHMENTS} files
-            </span>
-          </div>
 
           <div className="scs-composer-circle-actions sayit-composer-circle-actions">
             {onStartOver ? (
@@ -845,6 +828,23 @@ export function ComposerPanel({
                 {stopRequested ? "Stopping..." : "Stop"}
               </span>
             </button>
+          </div>
+        </div>
+
+        <div className="sayit-composer-meta-row">
+          <div className="sayit-composer-limits" aria-live="polite">
+            <span
+              className={
+                charCount > MAX_PROMPT_CHARS
+                  ? "inline-count-over"
+                  : "sayit-composer-limit-line"
+              }
+            >
+              {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
+            </span>
+            <span className="sayit-composer-limit-line">
+              {totalAttachments} / {MAX_ATTACHMENTS} files
+            </span>
           </div>
         </div>
 

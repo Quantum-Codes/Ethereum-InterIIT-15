@@ -926,7 +926,7 @@ pre {
   border-right: 2px solid #ffffff;
   transition: width 0.2s ease;
   padding-left: 0;
-  z-index: 2;
+  z-index: 50;
 }
 
 .sayit-sidebar-inner {
@@ -943,6 +943,10 @@ pre {
 
 .sayit-sidebar-collapsed .sayit-nav-label {
   display: none;
+}
+
+.sayit-sidebar-collapsed .sayit-sidebar-scroll {
+  overflow: visible;
 }
 
 .sayit-sidebar-header {
@@ -1155,6 +1159,66 @@ pre {
   background: #2a1016;
   border-color: #ef4444;
   color: #fca5a5;
+}
+
+.sayit-sidebar-collapsed [data-tooltip],
+.sayit-sidebar-toggle[data-tooltip] {
+  position: relative;
+}
+
+.sayit-sidebar-collapsed [data-tooltip]::before,
+.sayit-sidebar-toggle[data-tooltip]::before {
+  content: "";
+  position: absolute;
+  left: calc(100% + 2px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  border: 5px solid transparent;
+  border-right-color: #00bf63;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 60;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
+}
+
+.sayit-sidebar-collapsed [data-tooltip]::after,
+.sayit-sidebar-toggle[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  background: #141414;
+  color: #ffffff;
+  border: 1px solid #00bf63;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: normal;
+  text-transform: none;
+  box-shadow: var(--shadow-strong);
+  z-index: 60;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
+}
+
+.sayit-sidebar-collapsed [data-tooltip]:hover::before,
+.sayit-sidebar-collapsed [data-tooltip]:focus-visible::before,
+.sayit-sidebar-collapsed [data-tooltip]:hover::after,
+.sayit-sidebar-collapsed [data-tooltip]:focus-visible::after,
+.sayit-sidebar-toggle[data-tooltip]:hover::before,
+.sayit-sidebar-toggle[data-tooltip]:focus-visible::before,
+.sayit-sidebar-toggle[data-tooltip]:hover::after,
+.sayit-sidebar-toggle[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%) translateX(0);
 }
 
 /* ==========================================================================
@@ -2082,14 +2146,18 @@ pre {
   color: #111827;
   border: 3px solid #00bf63;
   border-radius: 18px;
-  padding: 12px 16px;
+  padding: 10px 12px 10px 16px;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 10px;
   box-shadow: none;
 }
 
 .sayit-composer-running-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: center;
   color: #374151;
   font-size: 0.9rem;
   font-weight: 600;
@@ -2137,9 +2205,9 @@ pre {
 }
 
 .sayit-composer-dock #prompt-input {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 0;
   box-sizing: border-box;
-  width: 100%;
   border: none;
   background: transparent;
   color: #111827;
@@ -2211,6 +2279,7 @@ pre {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  padding-bottom: 2px;
 }
 
 .sayit-circle-black-btn {
@@ -4622,7 +4691,11 @@ pre {
   .sayit-graph-flow,
   .scs-graph-flow,
   .sayit-login-btn,
-  .sayit-circle-black-btn {
+  .sayit-circle-black-btn,
+  .sayit-sidebar-collapsed [data-tooltip]::before,
+  .sayit-sidebar-collapsed [data-tooltip]::after,
+  .sayit-sidebar-toggle[data-tooltip]::before,
+  .sayit-sidebar-toggle[data-tooltip]::after {
     transition: none;
   }
 }
@@ -4722,6 +4795,25 @@ pre {
   .sayit-sidebar-egress-box {
     flex-basis: 100%;
     width: 100%;
+  }
+
+  .sayit-sidebar-collapsed [data-tooltip]::before,
+  .sayit-sidebar-toggle[data-tooltip]::before {
+    display: none;
+  }
+
+  .sayit-sidebar-collapsed [data-tooltip]::after,
+  .sayit-sidebar-toggle[data-tooltip]::after {
+    left: 50%;
+    top: calc(100% + 8px);
+    transform: translateX(-50%);
+  }
+
+  .sayit-sidebar-collapsed [data-tooltip]:hover::after,
+  .sayit-sidebar-collapsed [data-tooltip]:focus-visible::after,
+  .sayit-sidebar-toggle[data-tooltip]:hover::after,
+  .sayit-sidebar-toggle[data-tooltip]:focus-visible::after {
+    transform: translateX(-50%);
   }
 
   .sayit-main {
