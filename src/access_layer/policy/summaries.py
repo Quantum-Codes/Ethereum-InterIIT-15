@@ -67,7 +67,11 @@ def _classify_provenance(val: Value, *, is_approval_spender: bool = False) -> tu
         else:
             base = "calculated from your request"
         expr = val.meta.get("math_expr")
-        desc = f"{base} ({expr})" if isinstance(expr, str) and expr.strip() else base
+        has_paste = "paste" in origins
+        if isinstance(expr, str) and expr.strip():
+            desc = f"{base} ({expr}; pasted by you)" if has_paste else f"{base} ({expr})"
+        else:
+            desc = f"{base}, pasted by you" if has_paste else base
         return desc, "CALCULATED"
     return source_label(val), None
 

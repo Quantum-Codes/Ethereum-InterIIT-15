@@ -2001,8 +2001,30 @@ class AppSession:
             if hasattr(self.bridge, "set_ask_before_every_signing"):
                 self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
         if new_policy is not None:
+            old_policy = self.policy
             self.policy = new_policy
+            self._auto_approver._policy = new_policy
+            diff_parts: list[str] = []
+            for sym in sorted(set(old_policy.caps) | set(new_policy.caps)):
+                oc = old_policy.caps.get(sym)
+                nc = new_policy.caps.get(sym)
+                if oc != nc:
+                    old_s = f"{oc.per_request}/{oc.per_recipient}" if oc is not None else "unset"
+                    new_s = f"{nc.per_request}/{nc.per_recipient}" if nc is not None else "removed"
+                    diff_parts.append(f"{sym} caps {old_s} -> {new_s}")
+            for sym in sorted(set(old_policy.auto_approve_limit) | set(new_policy.auto_approve_limit)):
+                oa = old_policy.auto_approve_limit.get(sym)
+                na = new_policy.auto_approve_limit.get(sym)
+                if oa != na:
+                    old_s = str(oa) if oa is not None else "unset"
+                    new_s = str(na) if na is not None else "removed"
+                    diff_parts.append(f"{sym} auto_approve {old_s} -> {new_s}")
+            log.info(
+                "Page setup updated policy: %s",
+                "; ".join(diff_parts) if diff_parts else "no cap or limit changes",
+            )
 
+        env_failed = False
         if new_opt is not None and target is not None:
             if create_id is not None:
                 self._model_options = tuple(list(self._model_options) + [new_opt])
@@ -2028,20 +2050,29 @@ class AppSession:
                 try:
                     self._write_env_secret(env_name, None if clear_secret else new_secret)
                 except OSError:
+                    env_failed = True
                     log.warning("page setup could not update the env file")
+                else:
+                    if clear_secret:
+                        log.info("Cleared saved API key in %s and %s", env_name, self._env_path or ".env")
+                    else:
+                        log.info(
+                            "Updated API key in %s and %s (not written to settings file)",
+                            env_name,
+                            self._env_path or ".env",
+                        )
 
-        note = self._persist_public_setup(new_opt, policy_updated=policy_updated)
+        persist_ok, persist_note = self._persist_public_setup(new_opt, policy_updated=policy_updated)
         self._publish_page_setup()
         if create_id is not None:
             self._publish_provider_options()
             if hasattr(self.bridge, "set_cloud_reader_available"):
                 self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
-        key_note = ""
-        if new_secret is not None:
-            key_note = " The API key is saved for this running app and in .env, not in the settings file."
-        elif clear_secret:
-            key_note = " The saved API key was cleared."
-        return f"Saved.{note}{key_note}"
+        if env_failed or not persist_ok:
+            return persist_note or "Settings could not be saved."
+        if clear_secret:
+            return "Settings saved. Saved API key cleared."
+        return "Settings saved."
 
     def _write_env_secret(self, name: str, value: Optional[str]) -> None:
         if not self._env_path or not _ENV_NAME_RE.fullmatch(name):
@@ -2084,16 +2115,18 @@ class AppSession:
         except OSError:
             pass
 
-    def _persist_public_setup(self, updated: Optional[ModelOption], *, policy_updated: bool = False) -> str:
+    def _persist_public_setup(self, updated: Optional[ModelOption], *, policy_updated: bool = False) -> tuple[bool, str]:
         if not self._settings_path:
-            return ""
+            return True, ""
         path = Path(self._settings_path)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            return " The settings file could not be updated."
+            log.warning("Could not read settings file %s", path)
+            return False, "Settings could not be saved."
         if not isinstance(data, dict):
-            return " The settings file could not be updated."
+            log.warning("Settings file %s does not contain a JSON object", path)
+            return False, "Settings could not be saved."
         data["cloud_threshold"] = self.cloud_threshold
         data["cloud_planner_ask"] = self.cloud_planner_ask
         data["allow_remote_extractor"] = self.allow_remote_extractor
@@ -2132,7 +2165,8 @@ class AppSession:
                 data["cloud_llm"]["timeout_seconds"] = timeout
                 data["cloud_llm"].pop("api_key", None)
 
-        policy_note = ""
+        policy_log = ""
+        policy_failed = False
         if policy_updated:
             caps_json = {
                 sym: {
@@ -2153,29 +2187,35 @@ class AppSession:
                         pol_data["caps"] = caps_json
                         pol_data["auto_approve_limit"] = auto_json
                         pol_path.write_text(json.dumps(pol_data, indent=2) + "\n", encoding="utf-8")
-                        policy_note = f" Token caps written to {pol_path.name}."
+                        policy_log = f" (token caps written to {pol_path.name})"
                 except (OSError, json.JSONDecodeError):
-                    policy_note = " The policy file could not be updated."
+                    policy_failed = True
+                    log.warning("The policy file %s could not be updated", pol_path)
             elif isinstance(raw_policy, dict):
                 raw_policy["caps"] = caps_json
                 raw_policy["auto_approve_limit"] = auto_json
-                policy_note = " Token caps written to the settings file."
+                policy_log = " (token caps written to settings file)"
             else:
                 data["policy"] = {
                     "caps": caps_json,
                     "auto_approve_limit": auto_json,
                 }
-                policy_note = " Token caps written to the settings file."
+                policy_log = " (token caps written to settings file)"
 
         text = json.dumps(data, indent=2) + "\n"
         secret = updated.api_key if updated is not None else None
         if secret and secret in text:
-            return " Refused to write the API key into the settings file."
+            log.warning("Refused to write the API key into settings file %s", path)
+            return False, "Settings could not be saved."
         try:
             path.write_text(text, encoding="utf-8")
         except OSError:
-            return " The settings file could not be updated."
-        return f" The complexity score and switches were written to the settings file.{policy_note}"
+            log.warning("Settings file %s could not be updated", path)
+            return False, "Settings could not be saved."
+        log.info("Complexity score and switches written to %s%s", path, policy_log)
+        if policy_failed:
+            return False, "Settings could not be saved."
+        return True, ""
 
     def start(self) -> str:
         """Verify local RPC, start the bridge, print the page URL, and wait for hello."""

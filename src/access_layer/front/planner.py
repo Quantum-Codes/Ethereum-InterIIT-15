@@ -53,6 +53,7 @@ ALLOWED_ERROR_CODES = frozenset({
     "unknown_contact",
     "forbidden_flow",
     "needs_explicit_steps",
+    "unsupported_action",
 })
 _PROMPTS_DIR = Path(__file__).resolve().parents[3] / "prompts"
 _PH_RE = re.compile(r"<([a-z][a-z_]*)_(\d+)>")

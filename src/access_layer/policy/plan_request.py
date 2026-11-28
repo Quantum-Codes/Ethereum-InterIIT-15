@@ -25,6 +25,7 @@ Failure codes (ModuleError with module="policy.plan_request"):
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from itertools import product
 import re
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
@@ -71,6 +72,14 @@ _APPROVAL_REVOKE_STEMS: tuple[str, ...] = (
     "access",
     "remove",
 )
+_DELEGATED_SPEND_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bspend\s+up\s+to\b", re.IGNORECASE),
+    re.compile(r"\bto\s+spend\b", re.IGNORECASE),
+    re.compile(r"\bspend\s+my\b", re.IGNORECASE),
+    re.compile(r"\bspend\s+on\s+my\s+behalf\b", re.IGNORECASE),
+    re.compile(r"\blet\b[^.!?\n]{0,40}\bspend\b", re.IGNORECASE),
+)
+_MAX_BRANCH_PAIR_ENUM = 12
 _TOKEN_USUAL_NAMES: dict[str, tuple[str, ...]] = {
     "ETH": ("ether", "ethereum"),
     "WETH": ("wrapped ether",),
@@ -394,18 +403,100 @@ def _extract_cap_tuple(
     return tok, amt, rec
 
 
-def _check_over_request_cap_total(
+def _complementary_cond_pairs_and_ancestors(
     nodes: Sequence[Node],
-    entries: Sequence[DictEntry],
+    calls: dict[str, ParsedCall],
+) -> tuple[dict[str, set[str]], list[tuple[str, str]]]:
+    """Compute transitive ancestor IDs and disjoint complementary cond pairs."""
+    from ..dag.static_checks import COMPLEMENT
+
+    by_id = {n.id: n for n in nodes}
+    anc: dict[str, set[str]] = {}
+
+    def _get_anc(nid: str, visiting: set[str]) -> set[str]:
+        if nid in anc:
+            return anc[nid]
+        node = by_id.get(nid)
+        if node is None or nid in visiting:
+            return set()
+        visiting.add(nid)
+        s: set[str] = set()
+        for p in node.parents:
+            s.add(p)
+            s |= _get_anc(p, visiting)
+        visiting.remove(nid)
+        anc[nid] = s
+        return s
+
+    for n in nodes:
+        _get_anc(n.id, set())
+
+    conds = [n for n in nodes if n.type == "cond"]
+
+    def _is_complement(a: Node, b: Node) -> bool:
+        pa, pb = calls[a.id], calls[b.id]
+        if sorted(a.parents) != sorted(b.parents):
+            return False
+        oa = [arg.raw for arg in pa.args]
+        ob = [arg.raw for arg in pb.args]
+        if len(oa) != 2 or len(ob) != 2:
+            return False
+        if COMPLEMENT.get(pa.op) == pb.op and oa == ob:
+            return True
+        if (
+            pa.op == pb.op == "=="
+            and oa[0] == ob[0]
+            and {oa[1], ob[1]} == {"yes", "no"}
+            and pa.args[1].kind == pb.args[1].kind == "literal"
+        ):
+            return True
+        return False
+
+    partners_by_id = {
+        c.id: [o.id for o in conds if o.id != c.id and _is_complement(c, o)]
+        for c in conds
+    }
+    pairs: list[tuple[str, str]] = []
+    paired: set[str] = set()
+    for c in conds:
+        if c.id in paired:
+            continue
+        partners = partners_by_id[c.id]
+        if len(partners) != 1:
+            continue
+        partner_id = partners[0]
+        if partner_id in paired or len(partners_by_id[partner_id]) != 1:
+            continue
+        pairs.append((c.id, partner_id))
+        paired.add(c.id)
+        paired.add(partner_id)
+    return anc, pairs
+
+
+def _are_mutually_exclusive(
+    u: str,
+    v: str,
+    anc: dict[str, set[str]],
+    pairs: list[tuple[str, str]],
+) -> bool:
+    """Return True iff u and v descend from opposite sides of a complementary cond pair."""
+    anc_u = anc.get(u, set())
+    anc_v = anc.get(v, set())
+    return any(
+        (a in anc_u and b in anc_v) or (b in anc_u and a in anc_v)
+        for a, b in pairs
+    )
+
+
+def _check_single_path_caps(
+    nodes: Sequence[Node],
     by_id: dict[str, Node],
     calls: dict[str, ParsedCall],
-    policy: Optional[PolicyConfig],
+    entries_by_ph: dict[str, DictEntry],
+    math_cache: dict[str, Optional[Decimal]],
+    policy: PolicyConfig,
     address_book: Optional[dict[str, str]],
 ) -> None:
-    if policy is None:
-        return
-    entries_by_ph = _entry_map(entries)
-    math_cache: dict[str, Optional[Decimal]] = {}
     ledger = CapLedger(policy)
     for n in nodes:
         pc = calls[n.id]
@@ -437,6 +528,33 @@ def _check_over_request_cap_total(
             if exc.code == "no_cap_set":
                 raise _err("no_cap_set", exc.message, **exc.details) from exc
             raise
+
+
+def _check_over_request_cap_total(
+    nodes: Sequence[Node],
+    entries: Sequence[DictEntry],
+    by_id: dict[str, Node],
+    calls: dict[str, ParsedCall],
+    policy: Optional[PolicyConfig],
+    address_book: Optional[dict[str, str]],
+    anc: Optional[dict[str, set[str]]] = None,
+    pairs: Optional[list[tuple[str, str]]] = None,
+) -> None:
+    if policy is None:
+        return
+    if anc is None or pairs is None:
+        anc, pairs = _complementary_cond_pairs_and_ancestors(nodes, calls)
+    entries_by_ph = _entry_map(entries)
+    math_cache: dict[str, Optional[Decimal]] = {}
+    if 0 < len(pairs) <= _MAX_BRANCH_PAIR_ENUM:
+        for choice in product(*pairs):
+            excluded = set(choice)
+            path_nodes = [n for n in nodes if not ((anc.get(n.id, set()) | {n.id}) & excluded)]
+            _check_single_path_caps(
+                path_nodes, by_id, calls, entries_by_ph, math_cache, policy, address_book
+            )
+        return
+    _check_single_path_caps(nodes, by_id, calls, entries_by_ph, math_cache, policy, address_book)
 
 
 def _token_in_user_text(sym: str, user_text: str) -> bool:
@@ -490,7 +608,7 @@ def _user_mentions_approval_or_revoke(user_text: str) -> bool:
     for stem in _APPROVAL_REVOKE_STEMS:
         if re.search(rf"\b{re.escape(stem)}", user_text, re.IGNORECASE):
             return True
-    return False
+    return any(pat.search(user_text) is not None for pat in _DELEGATED_SPEND_PATTERNS)
 
 
 def _check_action_not_requested(
@@ -573,9 +691,13 @@ def _check_duplicate_action(
     entries: Sequence[DictEntry],
     calls: dict[str, ParsedCall],
     address_book: Optional[dict[str, str]],
+    anc: Optional[dict[str, set[str]]] = None,
+    pairs: Optional[list[tuple[str, str]]] = None,
 ) -> None:
+    if anc is None or pairs is None:
+        anc, pairs = _complementary_cond_pairs_and_ancestors(nodes, calls)
     entries_by_ph = _entry_map(entries)
-    seen: dict[tuple[str, tuple[str, ...]], str] = {}
+    seen: dict[tuple[str, tuple[str, ...]], list[str]] = {}
     for n in nodes:
         pc = calls[n.id]
         if pc.tool not in _SIGN_TOOLS:
@@ -585,16 +707,17 @@ def _check_duplicate_action(
             for a in pc.args
         )
         sig = (pc.tool, norm_args)
-        if sig in seen:
-            label = _duplicate_label(pc.tool)
-            raise _err(
-                "duplicate_action",
-                f"The plan repeats the same {label}. If you meant it, ask for the total in one request.",
-                tool=pc.tool,
-                first_node_id=seen[sig],
-                duplicate_node_id=n.id,
-            )
-        seen[sig] = n.id
+        for prev_id in seen.get(sig, []):
+            if not _are_mutually_exclusive(prev_id, n.id, anc, pairs):
+                label = _duplicate_label(pc.tool)
+                raise _err(
+                    "duplicate_action",
+                    f"The plan repeats the same {label}. If you meant it, ask for the total in one request.",
+                    tool=pc.tool,
+                    first_node_id=prev_id,
+                    duplicate_node_id=n.id,
+                )
+        seen.setdefault(sig, []).append(n.id)
 
 
 def check_plan_against_request(
@@ -612,5 +735,6 @@ def check_plan_against_request(
         _check_contact_not_paid(nodes, entries, by_id, calls, address_book)
     _check_action_not_requested(nodes, calls, user_text)
     _check_token_not_requested(nodes, calls, user_text)
-    _check_over_request_cap_total(nodes, entries, by_id, calls, policy, address_book)
-    _check_duplicate_action(nodes, entries, calls, address_book)
+    anc, pairs = _complementary_cond_pairs_and_ancestors(nodes, calls)
+    _check_over_request_cap_total(nodes, entries, by_id, calls, policy, address_book, anc, pairs)
+    _check_duplicate_action(nodes, entries, calls, address_book, anc, pairs)

@@ -2207,7 +2207,41 @@ def test_new04_unparseable_clarification_line_fails_closed():
     assert not any(e.placeholder.startswith("<amount_") for e in t_ans.entries), t_ans.entries
 
 
+def test_hc12_unsupported_action_error_code_and_prompt():
+    tagged = tag_request("Mint an NFT on OpenSea.", {})
+    seen_calls: list[list[dict[str, str]]] = []
+    cloud_calls: list[list[dict[str, str]]] = []
+    missing_reason = "minting NFTs is not supported by the available tools"
 
+    with pytest.raises(ModuleError) as exc:
+        plan(
+            tagged,
+            {},
+            _fake_llm(
+                [
+                    f'action: error\nerror: unsupported_action\nmissing: "{missing_reason}"\n',
+                ],
+                seen_calls=seen_calls,
+            ),
+            lambda q, opts: None,
+            cloud_llm=_fake_llm([], seen_calls=cloud_calls),
+            threshold=10,
+        )
 
+    assert exc.value.module == "front.planner"
+    assert exc.value.code == "planner_error"
+    assert exc.value.details == {
+        "error": "unsupported_action",
+        "missing": missing_reason,
+    }
+    assert len(seen_calls) == 1
+    assert len(cloud_calls) == 0
+
+    head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_text(encoding="utf-8")
+    rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    assert one_model == head + rules
+    shape3 = head.split("## Shape 3: error", 1)[1].split("## Shape 4:", 1)[0]
+    assert "unsupported_action" in shape3
 
 

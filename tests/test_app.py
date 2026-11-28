@@ -4471,6 +4471,244 @@ def test_new06_session_cancel_during_pending_poll_reports_tx_pending_with_hash(
     assert "hash" in rec["observed"]["error"]
 
 
+def test_hc11_page_setup_returns_clean_message(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from access_layer.app.session import ModelOption
+
+    secret = "sk-hc11-test-key"
+    monkeypatch.delenv("ACCESS_LAYER_LLM_API_KEY", raising=False)
+    settings = tmp_path / "settings.json"
+    env_file = tmp_path / ".env"
+    settings.write_text(
+        json.dumps(
+            {
+                "cloud_threshold": 10,
+                "model_options": [
+                    {
+                        "id": "local",
+                        "label": "Local",
+                        "kind": "local",
+                        "base_url": "http://127.0.0.1:8080/v1",
+                        "model": "local-model",
+                        "timeout_seconds": 60,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    session = AppSession(
+        bridge=_FakeAppBridge([]),
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        model_options=(
+            ModelOption(id="local", label="Local", kind="local", base_url="http://127.0.0.1:8080/v1", model="local-model"),
+        ),
+        model_default="local",
+        settings_path=str(settings),
+        env_path=str(env_file),
+    )
+    msg = session.apply_page_setup(
+        {
+            "cloud_threshold": 5,
+            "cloud_model": "gemini-flash",
+            "model": "gemini-flash-latest",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "timeout_seconds": 60,
+            "api_key": secret,
+        }
+    )
+    assert msg == "Settings saved."
+    assert "settings file" not in msg.lower()
+    assert ".env" not in msg.lower()
+    assert secret not in msg
+
+    settings.unlink()
+    err_msg = session.apply_page_setup({"cloud_threshold": 4})
+    assert err_msg == "Settings could not be saved."
+    assert "settings file" not in err_msg.lower()
+
+
+def test_hc14_pasted_address_requires_click():
+    from decimal import Decimal
+
+    bal_wei = 10 * 10**18
+    tx_hash = "0x" + "77" * 32
+
+    def rpc_handler(method: str, params: list[Any]) -> Any:
+        if method == "eth_chainId":
+            return "0x7a69"
+        if method == "eth_getBalance":
+            return hex(bal_wei)
+        if method == "eth_getTransactionReceipt":
+            return {"status": "0x1", "blockNumber": "0x1", "gasUsed": "0x5208"}
+        if method == "eth_getTransactionByHash":
+            to_addr = ALICE if len(bridge.submitted) == 2 else ACCOUNT_2
+            return {"from": ACCOUNT, "to": to_addr, "value": hex(10**16), "input": "0x"}
+        raise AssertionError(f"unexpected RPC call: {method} {params!r}")
+
+    def make_plan(entries: list[DictEntry]) -> _FakePlan:
+        if any(e.placeholder.startswith("<name_") for e in entries):
+            return _send_plan(entries)
+        rec_ph = next(e.placeholder for e in entries if e.placeholder.startswith("<crypto_address_"))
+        return _FakePlan(
+            nodes=[Node(id="n1", type="tool", call=f"send({rec_ph}, <amount_1>, <currency_1>)", parents=[])],
+            entries=entries,
+            dag_text="nodes: []",
+            transcript=[],
+        )
+
+    prompts = [
+        BridgePrompt(id="p1", text=f"send 0.01 ETH to <paste>{ACCOUNT_2}</paste>", account=ACCOUNT, chain_id=31337),
+        BridgePrompt(id="p2", text="send 0.01 ETH to Alice", account=ACCOUNT, chain_id=31337),
+    ]
+    bridge = _FakeAppBridge(
+        prompts,
+        on_submit=lambda rid, nid, sr: {
+            "id": f"{rid}:{nid}",
+            "status": "success",
+            "hash": tx_hash,
+            "receipt": {"status": "success", "blockNumber": "1", "gasUsed": "21000"},
+            "signature": None,
+            "error": None,
+            "account": ACCOUNT,
+        },
+    )
+    policy = PolicyConfig(
+        caps={"ETH": TokenCap(per_request="5.0", per_recipient="5.0")},
+        auto_approve_limit={"ETH": Decimal("5.0")},
+    )
+    run_counter = 0
+
+    def next_run_id() -> str:
+        nonlocal run_counter
+        run_counter += 1
+        return f"run-hc14-{run_counter}"
+
+    def fake_tagger(text: str, book: dict[str, str]):
+        if ACCOUNT_2 in text and "<paste>" in text:
+            return _FakeTagged(
+                text="<user>send <amount_1> <currency_1> to <crypto_address_1></user>",
+                entries=[
+                    DictEntry(placeholder="<crypto_address_1>", value=ACCOUNT_2, origins={"paste"}),
+                    DictEntry(placeholder="<amount_1>", value="0.01", origins={"user"}),
+                    DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+                ],
+            )
+        return _FakeTagged(
+            text="<user>send <amount_1> <currency_1> to <name_1></user>",
+            entries=[
+                DictEntry(placeholder="<name_1>", value="Alice", origins={"address_book", "user"}),
+                DictEntry(placeholder="<amount_1>", value="0.01", origins={"user"}),
+                DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+            ],
+        )
+
+    session = AppSession(
+        bridge=bridge,
+        tagger=fake_tagger,
+        planner=lambda tagged, book, llm, choose: make_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=FakeRpc(rpc_handler),
+        address_book={"Alice": ALICE},
+        policy=policy,
+        llm_is_local=True,
+        run_id_factory=next_run_id,
+    )
+
+    session.run_once(timeout=5.0)
+    session.run_once(timeout=5.0)
+
+    assert len(bridge.submitted) == 2
+    s1 = bridge.submitted[0][2].display["summary"]
+    s2 = bridge.submitted[1][2].display["summary"]
+
+    assert s1["auto_approved"] is False
+    assert any("pasted address" in line for line in s1["lines"])
+    assert "First time sending to this address" not in s1["lines"]
+
+    assert s2["auto_approved"] is True
+    assert "First time sending to this address" not in s2["lines"]
+
+
+def test_fl024_page_setup_logs_policy_diff_and_updates_auto_approver(tmp_path: Path, caplog: pytest.LogCaptureFixture):
+    from decimal import Decimal
+    from access_layer.app.session import ModelOption
+
+    settings = tmp_path / "settings.json"
+    policy_file = tmp_path / "policy.json"
+    policy_file.write_text(
+        json.dumps(
+            {
+                "caps": {"ETH": {"per_request": "1.0", "per_recipient": "1.0"}},
+                "auto_approve_limit": {"ETH": "0.05"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings.write_text(
+        json.dumps(
+            {
+                "cloud_threshold": 5,
+                "policy": "policy.json",
+                "model_options": [
+                    {
+                        "id": "local",
+                        "label": "Local",
+                        "kind": "local",
+                        "base_url": "http://127.0.0.1:8080/v1",
+                        "model": "local-model",
+                        "timeout_seconds": 60,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    session = AppSession(
+        bridge=_FakeAppBridge([]),
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=PolicyConfig(
+            caps={"ETH": TokenCap(per_request="1.0", per_recipient="1.0")},
+            auto_approve_limit={"ETH": Decimal("0.05")},
+        ),
+        model_options=(
+            ModelOption(id="local", label="Local", kind="local", base_url="http://127.0.0.1:8080/v1", model="local-model"),
+        ),
+        model_default="local",
+        settings_path=str(settings),
+    )
+
+    with caplog.at_level(logging.INFO, logger="access_layer.app"):
+        note = session.apply_page_setup(
+            {
+                "cloud_threshold": 5,
+                "policy_caps": {"ETH": {"per_request": "2.0", "per_recipient": "3.0"}},
+                "auto_approve_limit": {"ETH": "0.10"},
+            }
+        )
+
+    assert note == "Settings saved."
+    assert session.policy.caps["ETH"].per_request == Decimal("2.0")
+    assert session.policy.caps["ETH"].per_recipient == Decimal("3.0")
+    assert session.policy.auto_approve_limit["ETH"] == Decimal("0.10")
+    assert session._auto_approver._policy.auto_approve_limit["ETH"] == Decimal("0.10")
+    written_policy = json.loads(policy_file.read_text(encoding="utf-8"))
+    assert written_policy["caps"]["ETH"] == {"per_request": "2.0", "per_recipient": "3.0"}
+    assert written_policy["auto_approve_limit"]["ETH"] == "0.10"
+    assert any(
+        "ETH caps 1.0/1.0 -> 2.0/3.0" in rec.message and "ETH auto_approve 0.05 -> 0.10" in rec.message
+        for rec in caplog.records
+    )
+
+
 
 
 

@@ -1765,17 +1765,19 @@ def test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary():
     assert s_app["sources"]["spender"] == "pasted by you"
     assert all("[UNTRUSTED]" not in line for line in s_app["lines"])
 
-    # AutoApprover (FIX33): both address_book and pasted recipients are eligible under limit
+    # AutoApprover (FIX33 + HC-14): address_book recipients are eligible under limit,
+    # even with pasted amount/token, while pasted recipient addresses always require a click.
     approver = AutoApprover(_policy_with_caps())
     ab_rec = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
     assert approver.eligible("send", {"to": ab_rec, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")) == (
         True,
         "",
     )
-    ok_raw, _ = approver.eligible(
+    ok_raw, reason_raw = approver.eligible(
         "send", {"to": paste_spender, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")
     )
-    assert ok_raw is True
+    assert ok_raw is False
+    assert "pasted address" in reason_raw
 
     # Send summary labels pasted values as "pasted by you" without [UNTRUSTED]
     sr_send = SignRequest(
@@ -2306,4 +2308,228 @@ def test_example_send_eth_policy_caps_stablecoins() -> None:
     ledger = CapLedger(policy)
     for symbol in ("USDC", "USDT", "DAI"):
         ledger.check(symbol, Decimal("1"), BOB)
+
+
+def test_hc14_paste_addresses_not_auto_approved() -> None:
+    approver = AutoApprover(_policy_with_caps())
+    paste_addr = Value(value=BOB, origins=frozenset({"paste"}), trusted=True)
+    user_amt = Value(value="5", origins=frozenset({"user"}), trusted=True)
+    tok = Value(value="USDC", origins=frozenset({"planner"}), trusted=True)
+
+    for tool_name, args in [
+        ("send", {"to": paste_addr, "amount": user_amt, "token": tok}),
+        ("swap_and_send", {"from": tok, "to": Value("ETH", frozenset({"planner"}), True), "amount": user_amt, "to_address": paste_addr}),
+        ("approve", {"token": tok, "spender": paste_addr, "amount": user_amt}),
+        ("transferfrom", {"token": tok, "from": paste_addr, "to": Value(ACCOUNT, frozenset({"address_book"}), True), "amount": user_amt}),
+    ]:
+        ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
+        assert ok is False, tool_name
+        assert "pasted address" in reason
+
+    # Pasted amount/token with an address_book recipient stays auto-approvable under limit
+    ok_ab, reason_ab = approver.eligible(
+        "send",
+        {
+            "to": Value(BOB, frozenset({"address_book"}), True),
+            "amount": Value("5", frozenset({"paste"}), True),
+            "token": Value("USDC", frozenset({"paste"}), True),
+        },
+        "USDC",
+        Decimal("5"),
+    )
+    assert (ok_ab, reason_ab) == (True, "")
+
+
+def test_fl025_let_spend_allows_approve_while_bare_spend_still_refused() -> None:
+    from access_layer.dag import DictEntry, Node
+    from access_layer.policy import check_plan_against_request
+
+    policy = PolicyConfig(
+        caps={
+            "ETH": TokenCap(per_request="1.0", per_recipient="1.0"),
+            "USDC": TokenCap(per_request="100", per_recipient="100"),
+        }
+    )
+    address_book = {"Alice": BOB}
+
+    entries_approve = [
+        DictEntry(placeholder="<amount_1>", value="20", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+    ]
+    nodes_approve = [
+        Node(id="n1", type="tool", call="approve(<currency_1>, 'uniswap', <amount_1>)", parents=[]),
+    ]
+    for phrase in (
+        "Let Uniswap spend up to 20 USDC for me.",
+        "Authorize Uniswap to spend 20 USDC.",
+        "Configure Uniswap to spend my 20 USDC.",
+        "Authorize Uniswap to spend on my behalf 20 USDC.",
+        "Let Uniswap spend 20 USDC.",
+    ):
+        check_plan_against_request(
+            nodes_approve,
+            entries_approve,
+            phrase,
+            policy=policy,
+            address_book=address_book,
+        )
+
+    entries_bare = [
+        DictEntry(placeholder="<amount_1>", value="0.5", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+    ]
+    nodes_bare = [
+        Node(id="n1", type="tool", call="check_registry(<name_1>)", parents=[]),
+        Node(id="n2", type="tool", call="send(<output_1>, <amount_1>, <currency_1>)", parents=["n1"]),
+        Node(id="n3", type="tool", call="approve(<currency_1>, 'uniswap', <amount_1>)", parents=["n2"]),
+    ]
+    with pytest.raises(ModuleError) as exc_info:
+        check_plan_against_request(
+            nodes_bare,
+            entries_bare,
+            "Spend 0.5 ETH on Alice",
+            policy=policy,
+            address_book=address_book,
+        )
+    assert exc_info.value.module == "policy.plan_request"
+    assert exc_info.value.code == "action_not_requested"
+
+
+def test_fl026_mutually_exclusive_branches_duplicate_and_cap_checks() -> None:
+    from access_layer.dag import DictEntry, Node
+    from access_layer.policy import check_plan_against_request
+    from access_layer.policy.plan_request import (
+        _check_duplicate_action,
+        _check_over_request_cap_total,
+        _complementary_cond_pairs_and_ancestors,
+        _node_map_and_calls,
+    )
+
+    policy = PolicyConfig(caps={"ETH": TokenCap(per_request="1.0", per_recipient="1.0")})
+    address_book = {"Alice": BOB, "Bob": CAROL}
+    entries = [
+        DictEntry(placeholder="<amount_1>", value="0.6", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+    ]
+    branch_nodes = [
+        Node(id="n1", type="tool", call="get_bal('ETH')", parents=[]),
+        Node(id="n2", type="cond", call="math(<output_1> > 1)", parents=["n1"]),
+        Node(id="n3", type="cond", call="math(<output_1> <= 1)", parents=["n1"]),
+        Node(id="n4", type="tool", call="send(<name_1>, <amount_1>, <currency_1>)", parents=["n2"]),
+        Node(id="n5", type="tool", call="send(<name_1>, <amount_1>, <currency_1>)", parents=["n3"]),
+    ]
+    by_id, calls = _node_map_and_calls(branch_nodes)
+    anc, pairs = _complementary_cond_pairs_and_ancestors(branch_nodes, calls)
+    assert pairs == [("n2", "n3")]
+    _check_over_request_cap_total(branch_nodes, entries, by_id, calls, policy, address_book, anc, pairs)
+    _check_duplicate_action(branch_nodes, entries, calls, address_book, anc, pairs)
+    check_plan_against_request(
+        branch_nodes,
+        entries,
+        "If my ETH balance is above 1, send 0.6 ETH to Alice, otherwise send 0.6 ETH to Alice.",
+        policy=policy,
+        address_book=address_book,
+    )
+
+    # Identical sends on the SAME branch (0.4 ETH each -> under cap) still fail duplicate_action
+    same_branch_dup_entries = [
+        DictEntry(placeholder="<amount_1>", value="0.4", origins={"user"}),
+        DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+    ]
+    same_branch_nodes = [
+        Node(id="n1", type="tool", call="get_bal('ETH')", parents=[]),
+        Node(id="n2", type="cond", call="math(<output_1> > 1)", parents=["n1"]),
+        Node(id="n3", type="cond", call="math(<output_1> <= 1)", parents=["n1"]),
+        Node(id="n4", type="tool", call="send(<name_1>, <amount_1>, <currency_1>)", parents=["n2"]),
+        Node(id="n5", type="tool", call="send(<name_1>, <amount_1>, <currency_1>)", parents=["n2"]),
+    ]
+    with pytest.raises(ModuleError) as dup_exc:
+        check_plan_against_request(
+            same_branch_nodes,
+            same_branch_dup_entries,
+            "Send 0.4 ETH to Alice.",
+            policy=policy,
+            address_book=address_book,
+        )
+    assert dup_exc.value.module == "policy.plan_request"
+    assert dup_exc.value.code == "duplicate_action"
+
+    # Same-branch sends totaling 1.2 ETH still fail over_request_cap_total (and _check_duplicate_action if identical)
+    sb_by_id, sb_calls = _node_map_and_calls(same_branch_nodes)
+    sb_anc, sb_pairs = _complementary_cond_pairs_and_ancestors(same_branch_nodes, sb_calls)
+    with pytest.raises(ModuleError) as sb_dup_exc:
+        _check_duplicate_action(same_branch_nodes, entries, sb_calls, address_book, sb_anc, sb_pairs)
+    assert sb_dup_exc.value.code == "duplicate_action"
+    with pytest.raises(ModuleError) as cap_exc:
+        check_plan_against_request(
+            same_branch_nodes,
+            entries,
+            "Send 0.6 ETH to Alice.",
+            policy=policy,
+            address_book=address_book,
+        )
+    assert cap_exc.value.module == "policy.plan_request"
+    assert cap_exc.value.code == "over_request_cap_total"
+
+    # Distinct same-branch sends totaling 1.2 ETH also fail over_request_cap_total
+    same_branch_two_recip = [
+        Node(id="n1", type="tool", call="get_bal('ETH')", parents=[]),
+        Node(id="n2", type="cond", call="math(<output_1> > 1)", parents=["n1"]),
+        Node(id="n3", type="cond", call="math(<output_1> <= 1)", parents=["n1"]),
+        Node(id="n4", type="tool", call="send(<name_1>, <amount_1>, <currency_1>)", parents=["n2"]),
+        Node(id="n5", type="tool", call="send(<name_2>, <amount_1>, <currency_1>)", parents=["n2"]),
+    ]
+    entries_two = [*entries, DictEntry(placeholder="<name_2>", value="Bob", origins={"user"})]
+    with pytest.raises(ModuleError) as cap_two_exc:
+        check_plan_against_request(
+            same_branch_two_recip,
+            entries_two,
+            "Send 0.6 ETH to Alice and Bob.",
+            policy=policy,
+            address_book=address_book,
+        )
+    assert cap_two_exc.value.module == "policy.plan_request"
+    assert cap_two_exc.value.code == "over_request_cap_total"
+
+
+def test_fl030_math_paste_preserves_pasted_by_you_label() -> None:
+    ctx = ToolContext(rpc=FakeRpc(lambda *_: "0x0"), chain_id=1, account=ACCOUNT)
+    sr = TOOLS.get("send").run({"to": BOB, "amount": "5", "token": "USDC"}, ctx).sign_request
+    assert sr is not None
+
+    paste_in = Value(value=Decimal("5"), origins=frozenset({"paste"}), trusted=True)
+    math_out = from_tool_result(
+        ToolResult(tool="math", value=Decimal("5"), trusted=True, origins=set()),
+        TOOLS.get("math").spec,
+        [paste_in],
+    )
+    assert math_out.origins == frozenset({"paste"})
+    assert math_out.meta.get("calculated") is True
+
+    args = {
+        "to": _u(BOB),
+        "amount": math_out,
+        "token": _u("USDC"),
+    }
+    summary = summarize("send", args, sr, account=ACCOUNT)
+    assert "pasted by you" in summary["sources"]["amount"]
+    assert "pasted by you" in summary["lines"][0]
+    assert "[CALCULATED]" in summary["lines"][0]
+
+    math_with_expr = Value(
+        value=Decimal("5"),
+        origins=frozenset({"paste", "planner"}),
+        trusted=True,
+        meta={"calculated": True, "math_expr": "10 / 2"},
+    )
+    summary_expr = summarize("send", {**args, "amount": math_with_expr}, sr, account=ACCOUNT)
+    assert summary_expr["sources"]["amount"] == "calculated from your request (10 / 2; pasted by you)"
+    assert (
+        summary_expr["lines"][0]
+        == "Amount: 5 USDC (calculated from your request (10 / 2; pasted by you)) [CALCULATED]"
+    )
+
 

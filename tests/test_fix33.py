@@ -419,7 +419,7 @@ def test_fix33_all_signing_tools_and_inserted_approve_eligible():
     for tool_name, args, amt in [
         ("send", {"to": Value(ALICE, frozenset({"user"}), True), "amount": Value("10", frozenset({"user"}), True), "token": Value("USDC", frozenset({"planner"}), True)}, Decimal("10")),
         ("swap", {"from": Value("USDC", frozenset({"planner"}), True), "to": Value("ETH", frozenset({"planner"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
-        ("swap_and_send", {"from": Value("USDC", frozenset({"planner"}), True), "to": Value("ETH", frozenset({"planner"}), True), "amount": Value("10", frozenset({"user"}), True), "to_address": Value(ALICE, frozenset({"paste"}), True)}, Decimal("10")),
+        ("swap_and_send", {"from": Value("USDC", frozenset({"planner"}), True), "to": Value("ETH", frozenset({"planner"}), True), "amount": Value("10", frozenset({"user"}), True), "to_address": Value(ALICE, frozenset({"user"}), True)}, Decimal("10")),
         ("approve", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
         ("revoke_allowance", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True)}, Decimal("0")),
         ("reset_allowance", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True)}, Decimal("0")),
@@ -430,6 +430,21 @@ def test_fix33_all_signing_tools_and_inserted_approve_eligible():
     ]:
         ok, reason = aa.eligible(tool_name, args, "USDC", amt)
         assert ok is True, f"{tool_name} failed: {reason}"
+
+    # Pasted recipient on swap_and_send requires user confirmation (HC-14)
+    ok_paste, paste_reason = aa.eligible(
+        "swap_and_send",
+        {
+            "from": Value("USDC", frozenset({"planner"}), True),
+            "to": Value("ETH", frozenset({"planner"}), True),
+            "amount": Value("10", frozenset({"user"}), True),
+            "to_address": Value(ALICE, frozenset({"paste"}), True),
+        },
+        "USDC",
+        Decimal("10"),
+    )
+    assert ok_paste is False
+    assert "pasted address" in paste_reason
 
 
 def test_fix33_bridge_auto_field_and_ask_before_every_bad_prompt():

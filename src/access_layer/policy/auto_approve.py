@@ -25,6 +25,7 @@ from .trust import Value
 
 MODULE = "policy.auto_approve"
 _ALLOWED_ORIGINS = frozenset({"user", "paste", "address_book", "chain"})
+_ADDRESS_ARGS = frozenset({"to", "to_address", "spender", "from"})
 _AUTO_APPROVE_TOOLS = frozenset(
     {
         "send",
@@ -81,6 +82,8 @@ def _check_arg_origins(arg_name: str, val: Any, *, strict: bool, origin_rules: b
     non_planner = origins - {"planner"}
     if not non_planner:
         return f"{arg_name} has a planner-only origin"
+    if arg_name in _ADDRESS_ARGS and "paste" in non_planner:
+        return f"{arg_name} has a pasted address"
     if not non_planner.issubset(_ALLOWED_ORIGINS):
         bad = sorted(non_planner - _ALLOWED_ORIGINS)
         return f"{arg_name} has an unallowed origin ({', '.join(bad)})"
