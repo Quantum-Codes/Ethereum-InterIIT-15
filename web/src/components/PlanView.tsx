@@ -14,6 +14,7 @@ export interface PlanViewProps {
   plannedNodes: PlannedNode[];
   graphEvents: NodeProgress[];
   compactForSigning?: boolean;
+  runFinished?: boolean;
 }
 
 const KIND_LABELS: Record<StepKind, string> = {
@@ -154,7 +155,12 @@ function buildLayeredColumns(
 
 const GRAPH_STEP_MS = 560;
 
-export function PlanView({ plannedNodes, graphEvents, compactForSigning = false }: PlanViewProps) {
+export function PlanView({
+  plannedNodes,
+  graphEvents,
+  compactForSigning = false,
+  runFinished = false,
+}: PlanViewProps) {
   const [minimized, setMinimized] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
@@ -182,7 +188,7 @@ export function PlanView({ plannedNodes, graphEvents, compactForSigning = false 
     () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const planSignature = plannedNodes.map((node) => `${node.id}:${node.call}`).join("|");
-  const visibleCount = reduceMotion ? graphEvents.length : shownCount;
+  const visibleCount = reduceMotion || runFinished ? graphEvents.length : shownCount;
   const shownStatuses: Record<string, NodeProgress> = {};
   for (const event of graphEvents.slice(0, visibleCount)) {
     shownStatuses[event.id] = event;
@@ -204,12 +210,12 @@ export function PlanView({ plannedNodes, graphEvents, compactForSigning = false 
   }, [planSignature]);
 
   useEffect(() => {
-    if (reduceMotion || shownCount >= graphEvents.length) return;
+    if (reduceMotion || runFinished || shownCount >= graphEvents.length) return;
     const timer = window.setTimeout(() => {
       setShownCount((count) => Math.min(count + 1, graphEvents.length));
     }, GRAPH_STEP_MS);
     return () => window.clearTimeout(timer);
-  }, [reduceMotion, shownCount, graphEvents.length, planSignature]);
+  }, [reduceMotion, runFinished, shownCount, graphEvents.length, planSignature]);
 
   useEffect(() => {
     if (planSignature && planSignature !== prevPlanSignatureRef.current) {
@@ -508,58 +514,62 @@ export function PlanView({ plannedNodes, graphEvents, compactForSigning = false 
             </div>
 
             <div className="sayit-graph-side-controls" aria-label="Graph controls">
+              <div className="sayit-graph-zoom-row">
+                <button
+                  type="button"
+                  className="sayit-zoom-btn"
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  disabled={zoomPct <= 50}
+                  onClick={() => setZoomPct((prev) => Math.max(50, prev - 10))}
+                >
+                  -
+                </button>
+                <span className="scs-zoom-pct">{zoomPct}%</span>
+                <button
+                  type="button"
+                  className="sayit-zoom-btn"
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  disabled={zoomPct >= 150}
+                  onClick={() => setZoomPct((prev) => Math.min(150, prev + 10))}
+                >
+                  +
+                </button>
+              </div>
+              <div className="sayit-graph-side-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-expanded={showDetails}
+                  onClick={() => setShowDetails((prev) => !prev)}
+                >
+                  {showDetails ? "Hide details" : "Show details"}
+                </button>
+                {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label="Reset view"
+                    title="Reset view"
+                    onClick={() => {
+                      setPan({ x: 0, y: 0 });
+                      setZoomPct(100);
+                    }}
+                  >
+                    Reset
+                  </button>
+                ) : null}
+              </div>
               <button
                 type="button"
-                className="sayit-zoom-btn"
-                aria-label="Zoom in"
-                title="Zoom in"
-                disabled={zoomPct >= 150}
-                onClick={() => setZoomPct((prev) => Math.min(150, prev + 10))}
-              >
-                +
-              </button>
-              <span className="scs-zoom-pct">{zoomPct}%</span>
-              <button
-                type="button"
-                className="sayit-zoom-btn"
-                aria-label="Zoom out"
-                title="Zoom out"
-                disabled={zoomPct <= 50}
-                onClick={() => setZoomPct((prev) => Math.max(50, prev - 10))}
-              >
-                -
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-sm sayit-graph-minimize-btn"
                 aria-expanded={true}
                 aria-label="Minimize Graph Explorer"
                 title="Minimize Graph Explorer"
                 onClick={() => setMinimized(true)}
               >
                 ↑
-              </button>
-              {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  aria-label="Reset view"
-                  title="Reset view"
-                  onClick={() => {
-                    setPan({ x: 0, y: 0 });
-                    setZoomPct(100);
-                  }}
-                >
-                  Reset
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-expanded={showDetails}
-                onClick={() => setShowDetails((prev) => !prev)}
-              >
-                {showDetails ? "Hide details" : "Show details"}
               </button>
             </div>
           </div>

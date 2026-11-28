@@ -192,9 +192,14 @@ export function SetupPanel({
       </p>
 
       {setup && setup.models.length > 0 ? (
-        <label className="setup-field">
+        <label className="setup-field" htmlFor="setup-cloud-model-select">
           <span>Cloud model</span>
-          <select value={selected?.id ?? ""} onChange={(event) => chooseModel(event.target.value)}>
+          <select
+            id="setup-cloud-model-select"
+            name="setupCloudModel"
+            value={selected?.id ?? ""}
+            onChange={(event) => chooseModel(event.target.value)}
+          >
             {setup.models.map((model) => (
               <option key={model.id} value={model.id}>
                 {model.label}
@@ -213,9 +218,11 @@ export function SetupPanel({
 
       {selected?.kind === "cloud" || (setup && !selected) ? (
         <>
-          <label className="setup-field">
+          <label className="setup-field" htmlFor="setup-api-key-input">
             <span>API key {keySet ? "(already set — leave blank to keep it)" : "(not set)"}</span>
             <input
+              id="setup-api-key-input"
+              name="setupApiKey"
               type="password"
               autoComplete="off"
               value={apiKey}
@@ -223,8 +230,14 @@ export function SetupPanel({
             />
           </label>
           {selected?.kind === "cloud" ? (
-            <label className="check">
-              <input type="checkbox" checked={clearKey} onChange={(event) => setClearKey(event.target.checked)} />
+            <label className="check" htmlFor="setup-clear-key-checkbox">
+              <input
+                id="setup-clear-key-checkbox"
+                name="setupClearKey"
+                type="checkbox"
+                checked={clearKey}
+                onChange={(event) => setClearKey(event.target.checked)}
+              />
               <span>Clear the saved API key</span>
             </label>
           ) : null}
@@ -235,13 +248,20 @@ export function SetupPanel({
 
       {selected || (setup && !selected) ? (
         <div className="setup-grid">
-          <label className="setup-field">
+          <label className="setup-field" htmlFor="setup-model-id-input">
             <span>Model id</span>
-            <input value={modelName} onChange={(event) => setModelName(event.target.value)} />
+            <input
+              id="setup-model-id-input"
+              name="setupModelId"
+              value={modelName}
+              onChange={(event) => setModelName(event.target.value)}
+            />
           </label>
-          <label className="setup-field">
+          <label className="setup-field" htmlFor="setup-timeout-input">
             <span>Timeout (seconds)</span>
             <input
+              id="setup-timeout-input"
+              name="setupTimeoutSeconds"
               type="number"
               min={5}
               max={900}
@@ -249,16 +269,23 @@ export function SetupPanel({
               onChange={(event) => setTimeoutSeconds(event.target.value)}
             />
           </label>
-          <label className="setup-field setup-span">
+          <label className="setup-field setup-span" htmlFor="setup-base-url-input">
             <span>Base URL</span>
-            <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
+            <input
+              id="setup-base-url-input"
+              name="setupBaseUrl"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+            />
           </label>
         </div>
       ) : null}
 
-      <label className="setup-field">
+      <label className="setup-field" htmlFor="setup-threshold-input">
         <span>Complexity score threshold</span>
         <input
+          id="setup-threshold-input"
+          name="setupCloudThreshold"
           type="number"
           min={1}
           max={10000}
@@ -274,16 +301,34 @@ export function SetupPanel({
         is not running and a cloud model is configured. The usual threshold is 10.
       </p>
 
-      <label className="check">
-        <input type="checkbox" checked={askCloud} onChange={(event) => setAskCloud(event.target.checked)} />
+      <label className="check" htmlFor="setup-ask-cloud-checkbox">
+        <input
+          id="setup-ask-cloud-checkbox"
+          name="setupAskBeforeCloud"
+          type="checkbox"
+          checked={askCloud}
+          onChange={(event) => setAskCloud(event.target.checked)}
+        />
         <span>Ask before sending a request to the cloud model</span>
       </label>
-      <label className="check">
-        <input type="checkbox" checked={allowRemote} onChange={(event) => setAllowRemote(event.target.checked)} />
+      <label className="check" htmlFor="setup-allow-remote-checkbox">
+        <input
+          id="setup-allow-remote-checkbox"
+          name="setupAllowRemoteReads"
+          type="checkbox"
+          checked={allowRemote}
+          onChange={(event) => setAllowRemote(event.target.checked)}
+        />
         <span>Allow the cloud model to read documents and web pages</span>
       </label>
-      <label className="check">
-        <input type="checkbox" checked={askEvery} onChange={(event) => setAskEvery(event.target.checked)} />
+      <label className="check" htmlFor="setup-ask-every-checkbox">
+        <input
+          id="setup-ask-every-checkbox"
+          name="setupAskBeforeEverySigning"
+          type="checkbox"
+          checked={askEvery}
+          onChange={(event) => setAskEvery(event.target.checked)}
+        />
         <span>Ask before every signing action</span>
       </label>
 

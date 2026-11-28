@@ -1311,14 +1311,35 @@ pre {
 .sayit-graph-side-controls {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
   flex-shrink: 0;
-  padding: 6px;
+  padding: 8px;
   background: #141414;
   border: 1px solid #3a3a3a;
   border-radius: 10px;
+}
+
+.sayit-graph-zoom-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.sayit-graph-side-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.sayit-graph-minimize-btn {
+  margin-top: auto;
+  width: 100%;
+  justify-content: center;
 }
 
 .sayit-graph-side-controls .btn-sm {
@@ -2116,14 +2137,15 @@ pre {
 }
 
 .sayit-composer-dock #prompt-input {
-  flex: 1;
+  flex: 0 0 auto;
+  box-sizing: border-box;
   width: 100%;
   border: none;
   background: transparent;
   color: #111827;
   padding: 4px 2px;
   min-height: 36px;
-  max-height: 140px;
+  max-height: 180px;
   line-height: 1.4;
   resize: none;
   overflow-y: auto;
@@ -4651,7 +4673,54 @@ pre {
   }
 
   .sayit-sidebar-inner {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
     min-height: auto;
+  }
+
+  .sayit-sidebar-header,
+  .sayit-sidebar-collapsed .sayit-sidebar-header {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 0;
+    border-bottom: none;
+    gap: 8px;
+  }
+
+  .sayit-sidebar-scroll {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .sayit-sidebar-scroll .sayit-nav-btn,
+  .sayit-sidebar-footer .sayit-nav-btn {
+    width: auto;
+    margin-bottom: 0;
+    padding: 6px 10px;
+  }
+
+  .sayit-sidebar-footer {
+    margin-top: 0;
+    padding: 0;
+    border-top: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sayit-sidebar-egress-box {
+    flex-basis: 100%;
+    width: 100%;
   }
 
   .sayit-main {

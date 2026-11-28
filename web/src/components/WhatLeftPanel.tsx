@@ -15,7 +15,7 @@ function downloadRunRecord(record: Record<string, unknown>) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${id}.json`;
+  link.download = `run-record-${id}.json`;
   link.click();
   URL.revokeObjectURL(url);
 }

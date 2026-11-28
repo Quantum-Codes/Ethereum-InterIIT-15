@@ -631,13 +631,46 @@ export function reducer(state: AppState, action: AppAction): AppState {
             ...state.run.nodeStatuses,
             [action.nodeProgress.id]: action.nodeProgress,
           }
-        : state.run.nodeStatuses;
-      const nextGraphEvents =
+        : { ...state.run.nodeStatuses };
+      let nextGraphEvents =
         action.plannedNodes !== undefined
           ? []
           : action.nodeProgress
             ? [...state.run.graphEvents, action.nodeProgress]
             : state.run.graphEvents;
+      if (Array.isArray(action.doneRows) && action.doneRows.length > 0) {
+        const backfilled: NodeProgress[] = [];
+        for (const row of action.doneRows) {
+          const existing = nextNodeStatuses[row.id];
+          if (!existing || existing.status !== row.status) {
+            const entry: NodeProgress = {
+              id: row.id,
+              status: row.status,
+              ...(row.output !== undefined
+                ? { output: row.output }
+                : existing?.output !== undefined
+                  ? { output: existing.output }
+                  : {}),
+              ...(row.source !== undefined
+                ? { source: row.source }
+                : existing?.source !== undefined
+                  ? { source: existing.source }
+                  : {}),
+              ...(row.error !== undefined
+                ? { error: row.error }
+                : existing?.error !== undefined
+                  ? { error: existing.error }
+                  : {}),
+              receivedAt: row.receivedAt || existing?.receivedAt || Date.now(),
+            };
+            nextNodeStatuses[row.id] = entry;
+            backfilled.push(entry);
+          }
+        }
+        if (backfilled.length > 0) {
+          nextGraphEvents = [...nextGraphEvents, ...backfilled];
+        }
+      }
       const trackLastPhase: RunPhase | null =
         action.phase !== "error" && action.phase !== "done"
           ? action.phase

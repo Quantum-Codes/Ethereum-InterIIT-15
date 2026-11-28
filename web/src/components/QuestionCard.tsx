@@ -122,6 +122,7 @@ export function QuestionCard({
             <input
               ref={inputRef}
               id="question-answer-input"
+              name="questionAnswer"
               type="text"
               className="question-answer-input"
               maxLength={MAX_ANSWER_CHARS}
