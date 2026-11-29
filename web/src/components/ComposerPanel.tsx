@@ -737,7 +737,7 @@ export function ComposerPanel({
           </label>
           {runActive ? (
             <div className="sayit-composer-running-bar" role="status">
-              Run in progress… Click Stop to cancel or Start over to reset.
+              Run in progress… Click Stop to cancel or Clear Chat to reset.
             </div>
           ) : (
             <div className="sayit-prompt-editor-wrap">
@@ -778,8 +778,8 @@ export function ComposerPanel({
               <button
                 type="button"
                 className="sayit-circle-black-btn"
-                aria-label="Start over"
-                title="Start over"
+                aria-label="Clear Chat"
+                title="Clear Chat"
                 onClick={onStartOver}
               >
                 <svg
@@ -790,16 +790,9 @@ export function ComposerPanel({
                   aria-hidden="true"
                 >
                   <path
-                    d="M3 12a9 9 0 1 0 3-6.7L3 8"
+                    d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"
                     stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M3 3v5h5"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
+                    strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
