@@ -966,28 +966,11 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         composer: {
+          ...state.composer,
           text: "",
           pastes: [],
           nextPasteNum: 1,
           docs: [],
-          reader: "local",
-          preview: false,
-          askBeforeEvery: state.connection.askBeforeEverySigning,
-          rpc: pickAvailableRpcId(
-            state.connection.rpcOptions,
-            state.composer.rpc,
-            state.connection.rpcDefault,
-            state.wallet.chainId
-          ),
-          rpcVerify: true,
-          model: state.connection.modelDefault ?? state.composer.model,
-          cloudModel: state.connection.cloudModelDefault ?? state.composer.cloudModel,
-          exchange: pickAvailableExchangeId(
-            state.connection.exchangeOptions,
-            state.composer.exchange,
-            state.connection.exchangeDefault,
-            state.wallet.chainId
-          ),
           error: null,
         },
         run: emptyRunState(),
