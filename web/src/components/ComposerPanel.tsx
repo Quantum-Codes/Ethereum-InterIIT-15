@@ -143,19 +143,35 @@ function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactN
     }
     if (end > start) {
       const span = text.slice(start, end);
-      if (span.startsWith(PASTE_DISPLAY_TAG)) {
+      if (span.startsWith(PASTE_DISPLAY_PREFIX)) {
+        parts.push(
+          <span key={`p-${p.id}-tag`} className="sayit-pasted-tag">
+            {PASTE_DISPLAY_TAG}
+          </span>
+        );
+        parts.push(<Fragment key={`p-${p.id}-space`}>{" "}</Fragment>);
+        parts.push(
+          <span key={`p-${p.id}-body`} className="sayit-pasted-body">
+            {span.slice(PASTE_DISPLAY_PREFIX.length)}
+          </span>
+        );
+      } else if (span.startsWith(PASTE_DISPLAY_TAG)) {
         parts.push(
           <span key={`p-${p.id}-tag`} className="sayit-pasted-tag">
             {PASTE_DISPLAY_TAG}
           </span>
         );
         parts.push(
-          <Fragment key={`p-${p.id}-body`}>
+          <span key={`p-${p.id}-body`} className="sayit-pasted-body">
             {span.slice(PASTE_DISPLAY_TAG.length)}
-          </Fragment>
+          </span>
         );
       } else {
-        parts.push(<Fragment key={`p-${p.id}`}>{span}</Fragment>);
+        parts.push(
+          <span key={`p-${p.id}`} className="sayit-pasted-body">
+            {span}
+          </span>
+        );
       }
     }
     cursor = end;

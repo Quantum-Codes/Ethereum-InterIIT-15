@@ -2420,6 +2420,11 @@ pre {
   border-radius: 4px;
 }
 
+.sayit-pasted-body {
+  background: #dcfce7;
+  border-radius: 4px;
+}
+
 .sayit-composer-dock #prompt-input {
   position: relative;
   z-index: 1;
