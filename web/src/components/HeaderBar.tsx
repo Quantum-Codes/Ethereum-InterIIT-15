@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { EXPECTED_CHAIN_ID, formatChainName, shortenAddress } from "../state";
+import { formatChainName, isSupportedChain, shortenAddress } from "../state";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 
 export interface HeaderBarProps {
@@ -73,7 +73,7 @@ export function HeaderBar({
         : "next-step next-step-info";
 
   const wrongChain =
-    address !== null && chainId !== null && chainId !== EXPECTED_CHAIN_ID;
+    address !== null && chainId !== null && !isSupportedChain(chainId);
 
   return (
     <header className="card header-card">

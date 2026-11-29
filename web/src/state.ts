@@ -18,6 +18,12 @@ import type {
 } from "./types";
 
 export const EXPECTED_CHAIN_ID = 31337;
+// Chains the app has RPC options and contract tables for: local Anvil and Sepolia.
+export const SUPPORTED_CHAIN_IDS: readonly number[] = [31337, 11155111];
+
+export function isSupportedChain(chainId: number | null): boolean {
+  return chainId !== null && SUPPORTED_CHAIN_IDS.includes(chainId);
+}
 export const MAX_PROMPT_CHARS = 4000;
 export const MAX_ATTACHMENTS = 2;
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
@@ -1016,10 +1022,10 @@ export function getNextStepHint(state: AppState): {
       text: `Start the app (waiting for local bridge on 127.0.0.1:${state.connection.port}).`,
     };
   }
-  if (state.wallet.chainId !== EXPECTED_CHAIN_ID) {
+  if (!isSupportedChain(state.wallet.chainId)) {
     return {
       tone: "warning",
-      text: `Switch the wallet to chain ${EXPECTED_CHAIN_ID} (currently on chain ${state.wallet.chainId ?? "unknown"}).`,
+      text: `Switch the wallet to Anvil (31337) or Sepolia (11155111) (currently on chain ${state.wallet.chainId ?? "unknown"}).`,
     };
   }
   if (state.run.active) {
