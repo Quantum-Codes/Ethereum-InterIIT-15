@@ -216,7 +216,11 @@ class WebSearchTool(Tool):
         if raw_answer.strip().lower() == "not_found":
             raise self.error(
                 "not_in_page",
-                f"requested {qtype} was not found in page",
+                (
+                    "the search results or page did not answer the question"
+                    if qtype == "text"
+                    else f"requested {qtype} was not found in page"
+                ),
                 type=qtype,
                 reason="not_found",
             )

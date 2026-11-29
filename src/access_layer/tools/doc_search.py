@@ -117,7 +117,11 @@ class DocSearchTool(Tool):
         if raw_answer.strip().lower() == "not_found":
             raise self.error(
                 "not_in_source",
-                f"requested {qtype} was not found in attachment",
+                (
+                    "the document did not answer the question"
+                    if qtype == "text"
+                    else f"requested {qtype} was not found in attachment"
+                ),
                 type=qtype,
                 reason="not_found",
             )
