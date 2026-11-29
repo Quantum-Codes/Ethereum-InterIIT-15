@@ -219,6 +219,22 @@ export function App() {
     setTokens(synced);
   }, [state.connection.cloudSetup]);
 
+  useEffect(() => {
+    if (state.run.warnings.length === 0) return;
+    const timer = window.setTimeout(() => {
+      dispatch({ type: "CLEAR_RUN_WARNINGS" });
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [state.run.warnings]);
+
+  useEffect(() => {
+    if (!state.notice) return;
+    const timer = window.setTimeout(() => {
+      dispatch({ type: "DISMISS_NOTICE" });
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [state.notice]);
+
   const ctrl = controllerRef.current;
   const nextStep = getNextStepHint(state);
   const composerDisabledReason = getComposerDisabledReason(state);

@@ -967,6 +967,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
         notice: null,
       };
 
+    case "CLEAR_RUN_WARNINGS":
+      return {
+        ...state,
+        run: {
+          ...state.run,
+          warnings: [],
+        },
+      };
+
     case "STALE_TX_NOTICE": {
       const hash = action.hash.trim();
       if (!hash || state.staleTxNotices.includes(hash)) return state;

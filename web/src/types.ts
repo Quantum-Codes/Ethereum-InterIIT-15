@@ -376,6 +376,7 @@ export type AppAction =
   | { type: "REQUEST_CLEARED" }
   | { type: "NOTICE_RECEIVED"; notice: RunError; endSubmitting?: boolean }
   | { type: "DISMISS_NOTICE" }
+  | { type: "CLEAR_RUN_WARNINGS" }
   | { type: "STALE_TX_NOTICE"; hash: string }
   | { type: "DISMISS_STALE_TX_NOTICE"; hash: string }
   | { type: "RESET_RUN" }
