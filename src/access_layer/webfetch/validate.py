@@ -225,3 +225,19 @@ def validate_yes_no_with_quote(answer: Any, page_text: str) -> tuple[str, str]:
     if cleaned_quote not in cleaned_page:
         raise ModuleError(MODULE, "no_evidence", "yes_no evidence quote does not appear verbatim in text")
     return ans_val, cleaned_quote
+
+
+# Text (explanation) answers only: a page or document longer than the reader's limit is cut instead of
+# refused (lead, 29 Nov). Values that can feed a payment (address, amount, currency, yes_no) still refuse
+# long sources, so nothing a later step uses is ever read from a partial page.
+TEXT_SOURCE_LIMIT = 23_500
+TEXT_TRUNCATED_NOTE = " (Based on the first part of a long page.)"
+
+
+def cut_for_text_answer(text: str) -> tuple[str, bool]:
+    """Return (text cut at a word boundary to TEXT_SOURCE_LIMIT, was_cut)."""
+    if len(text) <= TEXT_SOURCE_LIMIT:
+        return text, False
+    cut = text[:TEXT_SOURCE_LIMIT]
+    space = cut.rfind(" ", TEXT_SOURCE_LIMIT - 500)
+    return (cut[:space] if space > 0 else cut), True

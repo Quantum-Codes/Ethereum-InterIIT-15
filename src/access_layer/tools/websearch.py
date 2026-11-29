@@ -36,6 +36,8 @@ import urllib.parse
 from .. import screening
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
 from ..webfetch.validate import (
+    TEXT_TRUNCATED_NOTE,
+    cut_for_text_answer,
     clean_untrusted_text,
     strip_tags,
     validate_answer,
@@ -204,6 +206,9 @@ class WebSearchTool(Tool):
             protections_off=protections_off,
         )
         cleaned = clean_untrusted_text(screened)
+        text_was_cut = False
+        if qtype == "text":
+            cleaned, text_was_cut = cut_for_text_answer(cleaned)
         extract = self.require(ctx.extract, "extract callback")
         raw_answer = extract(cleaned, qtype, question)
         if not isinstance(raw_answer, str):
@@ -221,6 +226,8 @@ class WebSearchTool(Tool):
                 validated, quote = validate_yes_no_with_quote(raw_answer, cleaned)
             else:
                 validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
+                if text_was_cut and isinstance(validated, str):
+                    validated = validated + TEXT_TRUNCATED_NOTE.replace("page", "page")
         except ModuleError as e:
             if e.code == "no_evidence":
                 raise self.error(

@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .boilerplate import strip_boilerplate
 from ..core import ModuleError
 from .. import visibility
 from .visible_text import _HtmlVisibleText, non_html_visible_text, plain_tag_strip
@@ -389,7 +390,9 @@ def make_fetcher(
                 raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
             if not visibility_filter:
                 return plain_tag_strip(decoded)
-            res = visibility.html_visible_text(decoded)
+            # Drop menus, headers, footers, sidebars and reference lists first (removal only), then
+            # run the hidden-text visibility filter on what is left.
+            res = visibility.html_visible_text(strip_boilerplate(decoded))
             if time.monotonic() >= deadline:
                 raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
             return _HtmlVisibleText(
