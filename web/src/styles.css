@@ -1524,7 +1524,7 @@ pre {
 
 .sayit-dag-tip {
   position: fixed;
-  z-index: 40;
+  z-index: 120;
   width: 300px;
   pointer-events: none;
   background: #1e1e1e;
@@ -1554,8 +1554,9 @@ pre {
 .sayit-dag-tip-call,
 .sayit-dag-tip-result {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.72rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  line-height: 1.35;
   color: #86efac;
   white-space: pre-wrap;
   word-break: break-word;

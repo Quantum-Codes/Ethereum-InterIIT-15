@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { describeKind, describeParents, describeResult, describeStep } from "../dagDescribe";
 import {
   extractToolName,
   formatOutputSourceBadge,
@@ -50,6 +51,9 @@ const FRIENDLY_TOOL_LABELS: Record<string, string> = {
 };
 
 function friendlyToolLabel(toolName: string, nodeType: string, fallbackId: string): string {
+  if (nodeType === "cond") {
+    return "Condition";
+  }
   if (toolName && FRIENDLY_TOOL_LABELS[toolName]) {
     return FRIENDLY_TOOL_LABELS[toolName];
   }
@@ -61,8 +65,11 @@ const TIP_HEIGHT = 168;
 
 function placeNear(el: HTMLElement): { top: number; left: number } {
   const rect = el.getBoundingClientRect();
+  const graphRect = el.closest(".sayit-graph-card")?.getBoundingClientRect();
+  const minLeft = graphRect ? Math.max(12, graphRect.left) : 12;
+  const maxLeft = Math.max(minLeft, window.innerWidth - TIP_WIDTH - 12);
   let left = rect.left + rect.width / 2 - TIP_WIDTH / 2;
-  left = Math.max(12, Math.min(left, window.innerWidth - TIP_WIDTH - 12));
+  left = Math.max(minLeft, Math.min(left, maxLeft));
   const below = rect.bottom + 10;
   const above = rect.top - TIP_HEIGHT - 10;
   const top = below + TIP_HEIGHT > window.innerHeight - 8 && above > 8 ? above : below;
@@ -120,7 +127,9 @@ function hoverResult(step: ReturnType<typeof mergePlanSteps>[number]): string | 
   const output = step.progress?.output;
   if (output === undefined || output === "") return null;
   const signing = formatSigningOutputSummary(output);
-  const text = signing ? signing.headline : renderTimeMarkers(output, step.progress?.receivedAt ?? 0);
+  const text = signing
+    ? signing.headline
+    : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0));
   const source = formatOutputSourceBadge(step.progress?.source);
   return source ? `${source} · ${text}` : text;
 }
@@ -674,15 +683,11 @@ export function PlanView({
                 {friendlyToolLabel(extractToolName(hovered.call), hovered.type, hovered.id)}
               </span>
               <span className="sayit-dag-tip-meta">
-                {hovered.id} · {KIND_LABELS[hovered.kind]} ·{" "}
+                Step {hovered.id} · {describeKind(hovered.kind)} ·{" "}
                 {normalizeNodeStatus(hovered.progress?.status).label}
               </span>
-              <p className="sayit-dag-tip-call">{hovered.call}</p>
-              <span className="sayit-dag-tip-meta">
-                {hovered.parents.length > 0
-                  ? `after ${hovered.parents.join(", ")}`
-                  : "no dependencies"}
-              </span>
+              <p className="sayit-dag-tip-call">{describeStep(hovered.type, hovered.call)}</p>
+              <span className="sayit-dag-tip-meta">{describeParents(hovered.parents)}</span>
               {hoveredResult ? <p className="sayit-dag-tip-result">{hoveredResult}</p> : null}
             </div>,
             document.body
