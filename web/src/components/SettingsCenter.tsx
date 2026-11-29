@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { ActivityLog } from "./ActivityLog";
 
 export type SettingsCategory = "providers" | "tokens" | "ai" | "wallet";
 
@@ -73,10 +74,10 @@ export interface SettingsCenterProps {
   tokens: TokenCapPolicy[];
   onUpdateToken: (symbol: string, patch: Partial<TokenCapPolicy>) => void;
   onAddToken: (token: TokenCapPolicy) => void;
-  showJsonModal: boolean;
-  onShowJsonModalChange: (open: boolean) => void;
+  showLogsModal: boolean;
+  onShowLogsModalChange: (open: boolean) => void;
+  logs: string[];
   saveBanner: string | null;
-  liveConfigSnapshot?: Record<string, unknown>;
   setupSlot: ReactNode;
   walletSlot: ReactNode;
   providersSlot?: ReactNode;
@@ -89,10 +90,10 @@ export function SettingsCenter({
   tokens,
   onUpdateToken,
   onAddToken,
-  showJsonModal,
-  onShowJsonModalChange,
+  showLogsModal,
+  onShowLogsModalChange,
+  logs,
   saveBanner,
-  liveConfigSnapshot,
   setupSlot,
   walletSlot,
   providersSlot,
@@ -109,7 +110,6 @@ export function SettingsCenter({
   const [llamaMaxTokens, setLlamaMaxTokens] = useState("2048");
   const [llamaContextSize, setLlamaContextSize] = useState("8192");
   const [llamaRepeatPenalty, setLlamaRepeatPenalty] = useState("1.1");
-  const [jsonCopied, setJsonCopied] = useState(false);
 
   const showModule = (cat: SettingsCategory) => activeCategory === cat;
 
@@ -136,28 +136,6 @@ export function SettingsCenter({
     setNewPerTx("100");
     setNewDaily("500");
     setShowAddToken(false);
-  };
-
-  const policyJson = JSON.stringify(
-    {
-      tokenCaps: tokens.map((t) => ({
-        symbol: t.symbol,
-        perRequestCap: t.perTxCap,
-        perRecipientCap: t.dailyCap,
-        autoApproveLimit: t.autoSignThreshold,
-      })),
-      ...(liveConfigSnapshot ?? {}),
-    },
-    null,
-    2
-  );
-
-  const handleCopyJson = () => {
-    if (!navigator.clipboard) return;
-    void navigator.clipboard.writeText(policyJson).then(() => {
-      setJsonCopied(true);
-      window.setTimeout(() => setJsonCopied(false), 1800);
-    });
   };
 
   const activeCategoryObj =
@@ -447,39 +425,32 @@ export function SettingsCenter({
         ) : null}
       </div>
 
-      {showJsonModal ? (
+      {showLogsModal ? (
         <div
           className="sayit-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="sayit-json-modal-title"
-          onMouseDown={() => onShowJsonModalChange(false)}
+          aria-labelledby="sayit-logs-modal-title"
+          onMouseDown={() => onShowLogsModalChange(false)}
         >
           <div
-            className="sayit-json-modal"
+            className="sayit-json-modal sayit-logs-modal"
             onMouseDown={(event) => event.stopPropagation()}
           >
             <div className="sayit-json-modal-head">
-              <h2 id="sayit-json-modal-title">Active Security Policy JSON</h2>
+              <h2 id="sayit-logs-modal-title">Activity Logs ({logs.length})</h2>
               <div className="sayit-json-modal-actions">
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={handleCopyJson}
-                >
-                  {jsonCopied ? "Copied" : "Copy JSON"}
-                </button>
-                <button
-                  type="button"
                   className="btn btn-ghost btn-sm"
-                  aria-label="Close JSON config modal"
-                  onClick={() => onShowJsonModalChange(false)}
+                  aria-label="Close activity logs modal"
+                  onClick={() => onShowLogsModalChange(false)}
                 >
                   X
                 </button>
               </div>
             </div>
-            <pre className="sayit-json-pre">{policyJson}</pre>
+            <ActivityLog logs={logs} />
           </div>
         </div>
       ) : null}

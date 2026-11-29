@@ -86,6 +86,7 @@ export function createInitialState(): AppState {
       activeConnectorId: null,
       walletName: "",
       address: null,
+      accounts: [],
       chainId: null,
       connectError: null,
     },
@@ -428,6 +429,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
         wallet: {
           ...state.wallet,
           address: action.address,
+          accounts:
+            action.accounts !== undefined
+              ? action.accounts
+              : action.address === null
+                ? []
+                : state.wallet.accounts,
           chainId: action.chainId,
           walletName: action.walletName !== undefined ? action.walletName : state.wallet.walletName,
           activeConnectorId:
@@ -959,28 +966,11 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         composer: {
+          ...state.composer,
           text: "",
           pastes: [],
           nextPasteNum: 1,
           docs: [],
-          reader: "local",
-          preview: false,
-          askBeforeEvery: state.connection.askBeforeEverySigning,
-          rpc: pickAvailableRpcId(
-            state.connection.rpcOptions,
-            state.composer.rpc,
-            state.connection.rpcDefault,
-            state.wallet.chainId
-          ),
-          rpcVerify: true,
-          model: state.connection.modelDefault ?? state.composer.model,
-          cloudModel: state.connection.cloudModelDefault ?? state.composer.cloudModel,
-          exchange: pickAvailableExchangeId(
-            state.connection.exchangeOptions,
-            state.composer.exchange,
-            state.connection.exchangeDefault,
-            state.wallet.chainId
-          ),
           error: null,
         },
         run: emptyRunState(),

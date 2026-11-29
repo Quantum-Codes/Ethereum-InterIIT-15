@@ -183,6 +183,7 @@ export interface AppState {
     activeConnectorId: string | null;
     walletName: string;
     address: string | null;
+    accounts: string[];
     chainId: number | null;
     connectError: string | null;
   };
@@ -321,6 +322,7 @@ export type AppAction =
   | {
       type: "SET_WALLET";
       address: string | null;
+      accounts?: string[];
       chainId: number | null;
       walletName?: string;
       activeConnectorId?: string | null;

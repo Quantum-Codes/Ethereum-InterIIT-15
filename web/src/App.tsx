@@ -1,6 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { createBridgeController, type BridgeController } from "./bridge";
-import { ActivityLog } from "./components/ActivityLog";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel } from "./components/ComposerPanel";
 import { EthDiamond } from "./components/EthDiamond";
@@ -145,7 +144,7 @@ export function App() {
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
-  const [showJsonModal, setShowJsonModal] = useState(false);
+  const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
   const [pendingPolicySave, setPendingPolicySave] = useState<{
@@ -192,36 +191,6 @@ export function App() {
 
   const ethToken = tokens.find((t) => t.symbol === "ETH") ?? tokens[0];
   const cloudSetup = state.connection.cloudSetup;
-  const liveConfigSnapshot: Record<string, unknown> = {
-    walletChainId: state.wallet.chainId,
-    activeProviders: {
-      rpc: state.composer.rpc,
-      rpcVerifyWithHelios: state.composer.rpcVerify,
-      localModel: state.composer.model,
-      cloudModel: state.composer.cloudModel,
-      exchange: state.composer.exchange,
-      documentReader: state.composer.reader,
-    },
-    ...(cloudSetup
-      ? {
-          backendSetup: {
-            cloudThreshold: cloudSetup.cloudThreshold,
-            cloudPlannerAsk: cloudSetup.cloudPlannerAsk,
-            allowRemoteExtractor: cloudSetup.allowRemoteExtractor,
-            askBeforeEverySigning: cloudSetup.askBeforeEverySigning,
-            models: cloudSetup.models.map((m) => ({
-              id: m.id,
-              label: m.label,
-              kind: m.kind,
-              model: m.model,
-              baseUrl: m.baseUrl,
-              timeoutSeconds: m.timeoutSeconds,
-              keySet: m.keySet,
-            })),
-          },
-        }
-      : {}),
-  };
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -446,6 +415,7 @@ export function App() {
       connectors={state.wallet.connectors}
       walletName={state.wallet.walletName}
       address={state.wallet.address}
+      accounts={state.wallet.accounts}
       chainId={state.wallet.chainId}
       connectError={state.wallet.connectError}
       nextStep={nextStep}
@@ -455,6 +425,7 @@ export function App() {
       onDisconnectWallet={() => {
         void ctrl.disconnectWallet();
       }}
+      onSelectAccount={(addr) => ctrl.selectAccount(addr)}
       onRefreshWallets={() => ctrl.refreshWallets()}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={() => setWorkspaceMode("chat")}
@@ -615,7 +586,6 @@ export function App() {
                       egress={state.run.egress}
                       runRecord={state.run.runRecord}
                     />
-                    <ActivityLog logs={state.logs} />
                   </div>
                 ) : null}
               </div>
@@ -1149,9 +1119,9 @@ export function App() {
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => setShowJsonModal(true)}
+                      onClick={() => setShowLogsModal(true)}
                     >
-                      View JSON Config
+                      Activity Logs
                     </button>
                     <button
                       type="button"
@@ -1235,10 +1205,10 @@ export function App() {
                       tokens={tokens}
                       onUpdateToken={handleUpdateToken}
                       onAddToken={handleAddToken}
-                      showJsonModal={showJsonModal}
-                      onShowJsonModalChange={setShowJsonModal}
+                      showLogsModal={showLogsModal}
+                      onShowLogsModalChange={setShowLogsModal}
+                      logs={state.logs}
                       saveBanner={saveBanner}
-                      liveConfigSnapshot={liveConfigSnapshot}
                       setupSlot={setupVisibleInSettings ? setupElement : null}
                       walletSlot={walletVisibleInSettings ? headerElement : null}
                       providersSlot={
