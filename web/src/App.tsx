@@ -420,6 +420,10 @@ export function App() {
           void ctrl.disconnectWallet();
         }}
         onRefreshWallets={() => ctrl.refreshWallets()}
+        pinConfigured={state.connection.pinConfigured}
+        pinPending={state.connection.pinPending}
+        pinResult={state.connection.pinResult}
+        onSubmitPin={(mode, pin) => ctrl.sendPinAuth(mode, pin)}
       />
 
       {isUnlocked ? (

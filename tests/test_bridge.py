@@ -1872,5 +1872,106 @@ async def test_page_setup_message_does_not_echo_api_key():
         await srv.stop()
 
 
+@pytest.mark.asyncio
+async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
+    from access_layer.app import AppSession
+    from access_layer.core import HttpRpcClient, PolicyConfig, TokenCap
+
+    env_file = tmp_path / ".env"
+    srv = BridgeServer(port=0, token="p" * 43, pin_required=True)
+    bridge = BridgeSession(srv, timeout=5)
+    AppSession(
+        bridge=bridge,
+        tagger=lambda text, book: None,
+        planner=lambda tagged, book, llm, choose: None,
+        llm=lambda msgs: "",
+        rpc=HttpRpcClient("http://127.0.0.1:8545"),
+        address_book={"Alice": "0x" + "11" * 20},
+        policy=PolicyConfig(caps={"ETH": TokenCap(per_request="1.0", per_recipient="1.0")}),
+        env_path=str(env_file),
+    )
+
+    bridge.start()
+    try:
+        async with connect(url(srv), origin=ORIGIN) as ws:
+            await ws.send(json.dumps({"v": 1, "type": "hello", "address": None}))
+            hello0 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert hello0["type"] == "hello" and hello0["pin_configured"] is False
+
+            await ws.send(
+                json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": 31337, "wallet": "Fake"})
+            )
+            hello1 = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert hello1["type"] == "hello" and hello1["pin_configured"] is False
+
+            await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-blocked", "text": "get balance"}))
+            blocked = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert blocked["phase"] == "error" and blocked["detail"]["code"] == "pin_required"
+
+            await ws.send(json.dumps({"v": 1, "type": "setup", "cloud_threshold": 5}))
+            setup_blocked = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert setup_blocked["type"] == "setup_result" and setup_blocked["ok"] is False
+
+            await ws.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "135790"}))
+            pin_set = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert pin_set == {
+                "v": 1,
+                "type": "pin_result",
+                "ok": True,
+                "message": "Pincode set.",
+                "pin_configured": True,
+            }
+
+            await ws.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "111111"}))
+            pin_repeat = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert pin_repeat["type"] == "pin_result" and pin_repeat["ok"] is False
+            assert pin_repeat["pin_configured"] is True
+            assert "already set" in pin_repeat["message"].lower()
+
+            await ws.send(json.dumps({"v": 1, "type": "setup", "cloud_threshold": 5}))
+            setup_ok = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            if setup_ok.get("type") == "hello":
+                setup_ok = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert setup_ok["type"] == "setup_result" and setup_ok["ok"] is True
+
+        # Reconnecting must require PIN verification again, disallow setup, and accept the stored PIN.
+        async with connect(url(srv), origin=ORIGIN) as ws2:
+            await ws2.send(
+                json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": 31337, "wallet": "Fake"})
+            )
+            hello2 = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            assert hello2["type"] == "hello" and hello2["pin_configured"] is True
+
+            await ws2.send(json.dumps({"v": 1, "type": "prompt", "id": "p-reblocked", "text": "get balance"}))
+            reblocked = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            assert reblocked["phase"] == "error" and reblocked["detail"]["code"] == "pin_required"
+
+            await ws2.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "222222"}))
+            setup_denied = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            assert setup_denied["type"] == "pin_result" and setup_denied["ok"] is False
+            assert "already set" in setup_denied["message"].lower()
+
+            await ws2.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "existing", "pin": "000000"}))
+            bad_pin = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            assert bad_pin["type"] == "pin_result" and bad_pin["ok"] is False
+            assert "incorrect" in bad_pin["message"].lower()
+
+            await ws2.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "existing", "pin": "135790"}))
+            good_pin = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            assert good_pin == {
+                "v": 1,
+                "type": "pin_result",
+                "ok": True,
+                "message": "Pincode verified.",
+                "pin_configured": True,
+            }
+
+            await ws2.send(json.dumps({"v": 1, "type": "prompt", "id": "p-ok", "text": "what is my ETH balance?"}))
+            queued = await asyncio.to_thread(bridge.next_prompt, 2)
+            assert queued.id == "p-ok"
+    finally:
+        bridge.stop()
+
+
 
 
