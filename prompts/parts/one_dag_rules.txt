@@ -47,7 +47,7 @@ Tool table (`tool(params) [class]: param=kind1|kind2, ...`; `?` = optional):
   websearch(source, type, description?) [read]: source=url|string, type=string, description=string
   doc_search(source, type, description) [read]: source=doc, type=string, description=string
   ask_user(question) [read]: question=string
-  check_registry(name) [lookup-only]: name=name
+  check_registry(name) [lookup]: name=name
   math(expression) [compute]: expression=amount|number|literal|output:get_bal|output:get_exchange_Rate|output:math|output:ask_user|output:websearch:yes_no|output:websearch:amount|output:doc_search:amount|output:doc_search:yes_no|output:allowance|output:get_permit2_allowance|output:get_permit2_expiry_time
   send(to, amount, token) [sign]: to=string|crypto_address|output:ens_resolve|output:websearch:address|output:doc_search:address, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, token=currency|output:doc_search:currency
   swap(from, to, amount, slippage?) [sign]: from=currency|output:doc_search:currency, to=currency|output:doc_search:currency, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, slippage=number

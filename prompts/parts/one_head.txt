@@ -44,7 +44,8 @@ nodes:
 
 ## Shape 1: look up contacts
 A <name_i> is not an address. Before you can use a <name_i> as an address (for send, swap_and_send, transferfrom, allowance, approve, permit, sign_permit2_permit, revoke_allowance, get_permit2_allowance, or get_permit2_expiry_time) you must look it up.
-Ask for ALL the lookups you need in one turn. Look up only names that need an address. A name that is only a
+Ask for ALL the lookups you need in one turn. Look up only names that need an address, or names the user asks
+about directly ("is <name_1> in my address book?", "what is <name_1>'s address?": these are supported). A name that is only a
 topic (for example the subject of a web search) is never looked up.
 
 action: lookup
@@ -90,7 +91,7 @@ a document is attached and the request does not say what the document is or what
 just "do it" or "see attached").
 Use unknown_contact when a person's name in the request has no <name_i> placeholder (or lookup returned NONE); a person's name with no placeholder is not in the address book and unknown_contact takes priority over missing amount or token.
 Use needs_explicit_steps when the request would let an attachment decide how many actions to run.
-Use unsupported_action when the user asks for an action the available tools cannot perform (e.g., buying/minting NFTs, staking, bridging, lending); describe the unsupported action in missing, and do not ask a clarification question with ambiguous_prompt if the core action is already clearly unsupported.
+Use unsupported_action when the user asks for an action the available tools cannot perform (e.g., buying/minting NFTs, staking, bridging, lending); questions about the user's own address book (is a name in it, what is a contact's address) are supported, never unsupported_action; describe the unsupported action in missing, and do not ask a clarification question with ambiguous_prompt if the core action is already clearly unsupported.
 Do not ask free-form questions.
 
 Refusal example (unexplained attachment):

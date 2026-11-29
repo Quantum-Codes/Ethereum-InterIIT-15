@@ -508,3 +508,14 @@ def test_prompt_files_contain_contact_and_explain_examples():
     one_dag_rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
     assert "check_registry" in one_dag_rules
     assert "The DAG never contains check_registry" not in one_model
+
+
+def test_prompt_does_not_call_address_book_questions_unsupported():
+    """The cloud model answered 'unsupported_action' for 'is alice in my address book' (29 Nov hand test):
+    the lookup rule and tool label must say address-book questions are supported."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    assert "[lookup-only]" not in text
+    assert "names the user asks\nabout directly" in text
+    assert "questions about the user's own address book" in text and "never unsupported_action" in text
