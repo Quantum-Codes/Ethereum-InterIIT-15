@@ -250,6 +250,13 @@ export function App() {
     });
   };
 
+  const handleRelogin = () => {
+    dispatch({ type: "DISMISS_NOTICE" });
+    dispatch({ type: "CLEAR_RUN_WARNINGS" });
+    setWorkspaceMode("chat");
+    setIsUnlocked(false);
+  };
+
   const openSettingsCategory = (category: SettingsCategory) => {
     setActiveCategory(category);
     setWorkspaceMode("settings");
@@ -260,7 +267,21 @@ export function App() {
 
   const hasConfiguredApiKey = (cloudModelId: string | null): boolean => {
     if (cloudSetup === null) return true;
-    return getTargetCloudSetup(cloudModelId)?.keySet === true;
+    const target = getTargetCloudSetup(cloudModelId);
+    if (target?.keySet === true) return true;
+    if (target?.kind === "zkapi") {
+      return cloudSetup.models.some((m) => m.kind === "cloud" && m.keySet === true);
+    }
+    return cloudSetup.models.some((m) => m.kind === "zkapi" && m.keySet === true);
+  };
+
+  const resolveConfiguredCloudModel = (cloudModelId: string | null): string | null => {
+    if (!cloudSetup) return cloudModelId;
+    const target = getTargetCloudSetup(cloudModelId);
+    if (target?.keySet === true) return cloudModelId;
+    const readyZkapi = cloudSetup.models.find((m) => m.kind === "zkapi" && m.keySet === true);
+    if (readyZkapi) return readyZkapi.id;
+    return cloudModelId;
   };
 
   useEffect(() => {
@@ -311,6 +332,7 @@ export function App() {
     const displayText =
       buildDisplayTextWithPastes(state.composer.text, state.composer.pastes).trim() ||
       wireText.trim();
+    const effectiveCloudModel = resolveConfiguredCloudModel(cloudModel);
     const sub: PendingPromptSubmission = {
       wireText,
       attachments,
@@ -318,13 +340,13 @@ export function App() {
       preview,
       rpc,
       model,
-      cloudModel,
+      cloudModel: effectiveCloudModel,
       rpcVerify,
       askBeforeEvery,
       exchange,
       displayText,
     };
-    if (!hasConfiguredApiKey(cloudModel)) {
+    if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
     }
@@ -353,6 +375,7 @@ export function App() {
     const readerChoice: ReaderChoice = state.connection.cloudReaderAvailable
       ? state.composer.reader
       : "local";
+    const effectiveCloudModel = resolveConfiguredCloudModel(state.composer.cloudModel);
     const sub: PendingPromptSubmission = {
       wireText,
       attachments,
@@ -360,13 +383,13 @@ export function App() {
       preview: state.composer.preview,
       rpc: state.composer.rpc,
       model: state.composer.model,
-      cloudModel: state.composer.cloudModel,
+      cloudModel: effectiveCloudModel,
       rpcVerify: isRemoteRpc ? state.composer.rpcVerify : undefined,
       askBeforeEvery: state.composer.askBeforeEvery,
       exchange: state.composer.exchange,
       displayText,
     };
-    if (!hasConfiguredApiKey(state.composer.cloudModel)) {
+    if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
     }
@@ -449,7 +472,13 @@ export function App() {
       runActive={state.run.active}
       setup={state.connection.cloudSetup}
       notice={state.connection.setupNotice}
-      onSave={(payload) => ctrl.sendSetup(payload)}
+      onSave={(payload) => {
+        const sent = ctrl.sendSetup(payload);
+        if (sent && payload.cloudModel && (payload.ticketCode || payload.apiKey)) {
+          dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel: payload.cloudModel });
+        }
+        return sent;
+      }}
       onThresholdDraft={(cloudThreshold) => {
         thresholdDraftRef.current = cloudThreshold;
       }}
@@ -475,7 +504,10 @@ export function App() {
       onDisconnectWallet={() => {
         void ctrl.disconnectWallet();
       }}
-      onSelectAccount={(addr) => ctrl.selectAccount(addr)}
+      onSelectAccount={(addr) => {
+        ctrl.selectAccount(addr);
+        handleResetRun();
+      }}
       onRefreshWallets={() => ctrl.refreshWallets()}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={() => setWorkspaceMode("chat")}
@@ -808,13 +840,25 @@ export function App() {
                     <section className="card notice-card" role="alert" aria-live="polite">
                       <div className="section-header">
                         <h2>Notice</h2>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => dispatch({ type: "DISMISS_NOTICE" })}
-                        >
-                          Dismiss
-                        </button>
+                        <div className="wallet-actions">
+                          {state.notice.code === "pin_required" ||
+                          state.notice.code === "wallet_changed" ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={handleRelogin}
+                            >
+                              Re-login
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => dispatch({ type: "DISMISS_NOTICE" })}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
                       </div>
                       <p className="error-plain">
                         {explainRunError(
@@ -1006,6 +1050,7 @@ export function App() {
                     error={state.run.error}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
+                    onRelogin={handleRelogin}
                   />
                 </main>
 
@@ -1015,7 +1060,7 @@ export function App() {
                       const targetCloud = getTargetCloudSetup(missingApiKeyPrompt.cloudModel);
                       const description =
                         targetCloud?.kind === "zkapi"
-                          ? `No tickets file is configured for ${targetCloud.label}. Set it up in Settings → AI Model Engine before running your prompt.`
+                          ? `No tickets file is configured for ${targetCloud.label}. Enter your ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
                           : targetCloud
                             ? `No API key is set up for ${targetCloud.label}. Add your API key in Settings → AI Model Engine before running your prompt.`
                             : "No cloud model API key is set up yet. Add your API key in Settings → AI Model Engine before running your prompt.";

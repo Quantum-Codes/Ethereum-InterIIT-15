@@ -2037,17 +2037,17 @@ export function explainRunError(moduleName: string, code: string, message?: stri
       ? message.trim()
       : "Helios exited unexpectedly before the run could start.";
   }
-  if (code === "stopped") {
-    return "This run was stopped by your request.";
+  if (code === "stopped" || code === "cancelled" || code === "run_cancelled") {
+    return "You stopped the request, so it cannot proceed.";
   }
   if (code === "wallet_changed") {
     return "The run was cancelled because your wallet account or network changed mid-run.";
   }
   if (code === "denied" || code === "rejected") {
-    return "Signing was denied. No further transactions were submitted.";
+    return "You stopped the transaction, so it cannot proceed. No further transactions were submitted.";
   }
   if (code === "plan_declined") {
-    return "Nothing was run. Approve the plan on the graph when you want it to start.";
+    return "You declined the plan, so the transaction cannot proceed.";
   }
   if (code === "angle_bracket_in_input") {
     return "Typed instructions cannot contain < or > characters.";

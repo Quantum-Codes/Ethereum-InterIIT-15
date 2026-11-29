@@ -110,6 +110,48 @@ export function SettingsCenter({
   const [llamaMaxTokens, setLlamaMaxTokens] = useState("2048");
   const [llamaContextSize, setLlamaContextSize] = useState("8192");
   const [llamaRepeatPenalty, setLlamaRepeatPenalty] = useState("1.1");
+  const [editingField, setEditingField] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
+
+  const startInlineEdit = (key: string, currentValue: number) => {
+    setEditingField({ key, value: String(currentValue) });
+  };
+
+  const commitInlineEdit = (
+    symbol: string,
+    field: "perTxCap" | "dailyCap" | "maxTxSlider" | "maxDailySlider",
+    tok: TokenCapPolicy
+  ) => {
+    if (!editingField) return;
+    const parsed = Number(editingField.value);
+    setEditingField(null);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    if (field === "perTxCap") {
+      onUpdateToken(symbol, {
+        perTxCap: parsed,
+        ...(parsed > tok.maxTxSlider ? { maxTxSlider: parsed } : {}),
+      });
+    } else if (field === "dailyCap") {
+      onUpdateToken(symbol, {
+        dailyCap: parsed,
+        ...(parsed > tok.maxDailySlider ? { maxDailySlider: parsed } : {}),
+      });
+    } else if (field === "maxTxSlider") {
+      const nextMax = Math.max(tok.step, parsed);
+      onUpdateToken(symbol, {
+        maxTxSlider: nextMax,
+        ...(tok.perTxCap > nextMax ? { perTxCap: nextMax } : {}),
+      });
+    } else if (field === "maxDailySlider") {
+      const nextMax = Math.max(tok.step, parsed);
+      onUpdateToken(symbol, {
+        maxDailySlider: nextMax,
+        ...(tok.dailyCap > nextMax ? { dailyCap: nextMax } : {}),
+      });
+    }
+  };
 
   const showModule = (cat: SettingsCategory) => activeCategory === cat;
 
@@ -258,9 +300,37 @@ export function SettingsCenter({
                     <div className="sayit-slider-row">
                       <div className="sayit-slider-labels">
                         <span>Per-Request Cap</span>
-                        <strong>
-                          {tok.perTxCap} {tok.symbol}
-                        </strong>
+                        {editingField?.key === `${tok.symbol}:perTxCap` ? (
+                          <input
+                            type="number"
+                            className="sayit-inline-cap-input"
+                            min={0.000001}
+                            step="any"
+                            autoFocus
+                            value={editingField.value}
+                            onChange={(e) =>
+                              setEditingField({ key: editingField.key, value: e.target.value })
+                            }
+                            onBlur={() => commitInlineEdit(tok.symbol, "perTxCap", tok)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                commitInlineEdit(tok.symbol, "perTxCap", tok);
+                              } else if (e.key === "Escape") {
+                                setEditingField(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <strong
+                            className="sayit-editable-cap"
+                            title="Double-click to enter a custom value"
+                            onDoubleClick={() =>
+                              startInlineEdit(`${tok.symbol}:perTxCap`, tok.perTxCap)
+                            }
+                          >
+                            {tok.perTxCap} {tok.symbol}
+                          </strong>
+                        )}
                       </div>
                       <input
                         id={`cap-per-request-${slug}`}
@@ -270,7 +340,7 @@ export function SettingsCenter({
                         min={tok.step}
                         max={tok.maxTxSlider}
                         step={tok.step}
-                        value={tok.perTxCap}
+                        value={Math.min(tok.perTxCap, tok.maxTxSlider)}
                         onChange={(e) => {
                           const nextVal = Number(e.target.value);
                           onUpdateToken(tok.symbol, {
@@ -278,14 +348,76 @@ export function SettingsCenter({
                           });
                         }}
                       />
+                      <div className="sayit-slider-bounds">
+                        <span>{tok.step}</span>
+                        {editingField?.key === `${tok.symbol}:maxTxSlider` ? (
+                          <input
+                            type="number"
+                            className="sayit-inline-cap-input sayit-inline-max-input"
+                            min={tok.step}
+                            step="any"
+                            autoFocus
+                            value={editingField.value}
+                            onChange={(e) =>
+                              setEditingField({ key: editingField.key, value: e.target.value })
+                            }
+                            onBlur={() => commitInlineEdit(tok.symbol, "maxTxSlider", tok)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                commitInlineEdit(tok.symbol, "maxTxSlider", tok);
+                              } else if (e.key === "Escape") {
+                                setEditingField(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <span
+                            className="sayit-editable-cap"
+                            title="Double-click to edit slider maximum"
+                            onDoubleClick={() =>
+                              startInlineEdit(`${tok.symbol}:maxTxSlider`, tok.maxTxSlider)
+                            }
+                          >
+                            Max: {tok.maxTxSlider} {tok.symbol}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="sayit-slider-row">
                       <div className="sayit-slider-labels">
                         <span>Per-Recipient Cap</span>
-                        <strong>
-                          {tok.dailyCap} {tok.symbol}
-                        </strong>
+                        {editingField?.key === `${tok.symbol}:dailyCap` ? (
+                          <input
+                            type="number"
+                            className="sayit-inline-cap-input"
+                            min={0.000001}
+                            step="any"
+                            autoFocus
+                            value={editingField.value}
+                            onChange={(e) =>
+                              setEditingField({ key: editingField.key, value: e.target.value })
+                            }
+                            onBlur={() => commitInlineEdit(tok.symbol, "dailyCap", tok)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                commitInlineEdit(tok.symbol, "dailyCap", tok);
+                              } else if (e.key === "Escape") {
+                                setEditingField(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <strong
+                            className="sayit-editable-cap"
+                            title="Double-click to enter a custom value"
+                            onDoubleClick={() =>
+                              startInlineEdit(`${tok.symbol}:dailyCap`, tok.dailyCap)
+                            }
+                          >
+                            {tok.dailyCap} {tok.symbol}
+                          </strong>
+                        )}
                       </div>
                       <input
                         id={`cap-per-recipient-${slug}`}
@@ -295,13 +427,47 @@ export function SettingsCenter({
                         min={tok.step}
                         max={tok.maxDailySlider}
                         step={tok.step}
-                        value={tok.dailyCap}
+                        value={Math.min(tok.dailyCap, tok.maxDailySlider)}
                         onChange={(e) =>
                           onUpdateToken(tok.symbol, {
                             dailyCap: Number(e.target.value),
                           })
                         }
                       />
+                      <div className="sayit-slider-bounds">
+                        <span>{tok.step}</span>
+                        {editingField?.key === `${tok.symbol}:maxDailySlider` ? (
+                          <input
+                            type="number"
+                            className="sayit-inline-cap-input sayit-inline-max-input"
+                            min={tok.step}
+                            step="any"
+                            autoFocus
+                            value={editingField.value}
+                            onChange={(e) =>
+                              setEditingField({ key: editingField.key, value: e.target.value })
+                            }
+                            onBlur={() => commitInlineEdit(tok.symbol, "maxDailySlider", tok)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                commitInlineEdit(tok.symbol, "maxDailySlider", tok);
+                              } else if (e.key === "Escape") {
+                                setEditingField(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <span
+                            className="sayit-editable-cap"
+                            title="Double-click to edit slider maximum"
+                            onDoubleClick={() =>
+                              startInlineEdit(`${tok.symbol}:maxDailySlider`, tok.maxDailySlider)
+                            }
+                          >
+                            Max: {tok.maxDailySlider} {tok.symbol}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="sayit-token-footer">

@@ -122,8 +122,12 @@ function edgePath(x1: number, y1: number, x2: number, y2: number): { d: string; 
   return { d, head };
 }
 
-function hoverResult(step: ReturnType<typeof mergePlanSteps>[number]): string | null {
-  if (step.progress?.error) return `Error: ${step.progress.error}`;
+function hoverResult(
+  step: ReturnType<typeof mergePlanSteps>[number]
+): { text: string; source: string | null; isError: boolean } | null {
+  if (step.progress?.error) {
+    return { text: step.progress.error, source: null, isError: true };
+  }
   const output = step.progress?.output;
   if (output === undefined || output === "") return null;
   const signing = formatSigningOutputSummary(output);
@@ -131,7 +135,7 @@ function hoverResult(step: ReturnType<typeof mergePlanSteps>[number]): string | 
     ? signing.headline
     : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0));
   const source = formatOutputSourceBadge(step.progress?.source);
-  return source ? `${source} · ${text}` : text;
+  return { text, source: source || null, isError: false };
 }
 
 function buildLayeredColumns(
@@ -171,12 +175,10 @@ export function PlanView({
   runFinished = false,
 }: PlanViewProps) {
   const [minimized, setMinimized] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const [graphHeight, setGraphHeight] = useState(140);
-  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoverBox, setHoverBox] = useState<{ top: number; left: number } | null>(null);
   const panDragRef = useRef<{
@@ -498,7 +500,7 @@ export function PlanView({
                               <div className="sayit-dag-node-text">
                                 <span className="sayit-dag-node-title">{nodeLabel}</span>
                                 <span className="sayit-dag-node-sub">
-                                  {step.id} · {KIND_LABELS[step.kind]}
+                                  {step.id} ({KIND_LABELS[step.kind]})
                                 </span>
                               </div>
                             </div>
@@ -535,16 +537,8 @@ export function PlanView({
                   +
                 </button>
               </div>
-              <div className="sayit-graph-side-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  aria-expanded={showDetails}
-                  onClick={() => setShowDetails((prev) => !prev)}
-                >
-                  {showDetails ? "Hide details" : "Show details"}
-                </button>
-                {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
+              {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
+                <div className="sayit-graph-side-actions">
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
@@ -557,8 +551,8 @@ export function PlanView({
                   >
                     Reset
                   </button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-primary btn-sm sayit-graph-minimize-btn"
@@ -584,112 +578,69 @@ export function PlanView({
           >
             <span className="sayit-graph-resizer-grip" aria-hidden="true" />
           </div>
-
-          {showDetails ? (
-            <div className="scs-graph-details">
-              <ul id="run-dag" className="step-list">
-                {steps.map((step) => {
-                  const status = normalizeNodeStatus(step.progress?.status);
-                  const sourceBadge = formatOutputSourceBadge(step.progress?.source);
-                  const parentsText =
-                    step.parents.length > 0
-                      ? `after ${step.parents.join(", ")}`
-                      : "no dependencies";
-
-                  return (
-                    <li key={step.id} className={`plan-step plan-step-${status.category}`}>
-                      <div className="plan-step-top">
-                        <div className="plan-step-id-group">
-                          <strong className="plan-step-id">{step.id}</strong>
-                          <span className={`kind-badge kind-${step.kind}`}>
-                            {KIND_LABELS[step.kind]}
-                          </span>
-                          <span className="plan-step-parents">{parentsText}</span>
-                        </div>
-                        <span className={`status-pill status-${status.category}`}>
-                          {status.label}
-                        </span>
-                      </div>
-
-                      <div className="plan-step-call">
-                        <code>{step.call}</code>
-                      </div>
-
-                      {step.progress?.error ? (
-                        <p className="plan-step-error">Error: {step.progress.error}</p>
-                      ) : step.progress?.output !== undefined && step.progress.output !== "" ? (
-                        (() => {
-                          const signingSummary = formatSigningOutputSummary(step.progress.output);
-                          if (signingSummary) {
-                            const isExpanded = Boolean(expandedSteps[step.id]);
-                            return (
-                              <div className="signing-output-block">
-                                <div className="signing-output-header">
-                                  <span className="plan-step-output">{signingSummary.headline}</span>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    aria-expanded={isExpanded}
-                                    onClick={() =>
-                                      setExpandedSteps((prev) => ({
-                                        ...prev,
-                                        [step.id]: !prev[step.id],
-                                      }))
-                                    }
-                                  >
-                                    {isExpanded ? "Hide details" : "Show details"}
-                                  </button>
-                                </div>
-                                {isExpanded ? (
-                                  <pre className="raw-box">{signingSummary.rawPretty}</pre>
-                                ) : null}
-                              </div>
-                            );
-                          }
-                          if (sourceBadge) {
-                            return (
-                              <div className="sourced-output-block">
-                                <div className="sourced-output-header">
-                                  <span className="provenance-badge">{sourceBadge}</span>
-                                </div>
-                                <p className="sourced-output-text">{step.progress.output}</p>
-                              </div>
-                            );
-                          }
-                          return (
-                            <p className="plan-step-output">
-                              Output: {renderTimeMarkers(step.progress.output, step.progress.receivedAt)}
-                            </p>
-                          );
-                        })()
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
         </>
       ) : null}
       {hovered && hoverBox
         ? createPortal(
-            <div
-              id="dag-node-tip"
-              role="tooltip"
-              className="sayit-dag-tip"
-              style={{ top: hoverBox.top, left: hoverBox.left }}
-            >
-              <span className="sayit-dag-tip-title">
-                {friendlyToolLabel(extractToolName(hovered.call), hovered.type, hovered.id)}
-              </span>
-              <span className="sayit-dag-tip-meta">
-                Step {hovered.id} · {describeKind(hovered.kind)} ·{" "}
-                {normalizeNodeStatus(hovered.progress?.status).label}
-              </span>
-              <p className="sayit-dag-tip-call">{describeStep(hovered.type, hovered.call)}</p>
-              <span className="sayit-dag-tip-meta">{describeParents(hovered.parents)}</span>
-              {hoveredResult ? <p className="sayit-dag-tip-result">{hoveredResult}</p> : null}
-            </div>,
+            (() => {
+              const hoveredStatus = normalizeNodeStatus(hovered.progress?.status);
+              const depsText =
+                hovered.parents.length > 0
+                  ? describeParents(hovered.parents)
+                  : "None";
+              return (
+                <div
+                  id="dag-node-tip"
+                  role="tooltip"
+                  className="sayit-dag-tip"
+                  style={{ top: hoverBox.top, left: hoverBox.left }}
+                >
+                  <div className="sayit-dag-tip-head">
+                    <span className="sayit-dag-tip-title">
+                      {friendlyToolLabel(extractToolName(hovered.call), hovered.type, hovered.id)}
+                    </span>
+                    <span className={`sayit-dag-tip-status status-${hoveredStatus.category}`}>
+                      {hoveredStatus.label}
+                    </span>
+                  </div>
+
+                  <p className="sayit-dag-tip-call">{describeStep(hovered.type, hovered.call)}</p>
+
+                  <dl className="sayit-dag-tip-grid">
+                    <div className="sayit-dag-tip-row">
+                      <dt>Step</dt>
+                      <dd>{hovered.id}</dd>
+                    </div>
+                    <div className="sayit-dag-tip-row">
+                      <dt>Type</dt>
+                      <dd>{describeKind(hovered.kind)}</dd>
+                    </div>
+                    <div className="sayit-dag-tip-row">
+                      <dt>Depends on</dt>
+                      <dd>{depsText}</dd>
+                    </div>
+                  </dl>
+
+                  {hoveredResult ? (
+                    <div
+                      className={
+                        hoveredResult.isError
+                          ? "sayit-dag-tip-output sayit-dag-tip-output-err"
+                          : "sayit-dag-tip-output"
+                      }
+                    >
+                      <div className="sayit-dag-tip-output-head">
+                        <span>{hoveredResult.isError ? "Error" : "Output"}</span>
+                        {hoveredResult.source ? (
+                          <span className="sayit-dag-tip-source">{hoveredResult.source}</span>
+                        ) : null}
+                      </div>
+                      <p className="sayit-dag-tip-result">{hoveredResult.text}</p>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })(),
             document.body
           )
         : null}
