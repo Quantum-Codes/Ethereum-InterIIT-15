@@ -28,15 +28,26 @@ import {
   getComposerDisabledReason,
   getNextStepHint,
   reducer,
+  renderTimeMarkers,
   shortenAddress,
 } from "./state";
 import {
   PLAN_APPROVAL_CANCEL,
   PLAN_APPROVAL_RUN,
   type CloudSetupState,
+  type DoneMessage,
   type ReaderChoice,
   type WireAttachment,
 } from "./types";
+
+function formatAssistantSourceLabel(msg: DoneMessage): string | null {
+  if (msg.source === "web") return "From the web";
+  if (msg.source === "document") {
+    const match = /^From (Document \d+)\b/i.exec(msg.text.trim());
+    return match ? `From ${match[1]}` : "From document";
+  }
+  return msg.source ? `From ${msg.source}` : null;
+}
 
 const KNOWN_TOKEN_NAMES: Record<string, string> = {
   ETH: "Ether",
@@ -918,6 +929,52 @@ export function App() {
                     totals={state.run.previewTotals}
                     isDone={state.run.phase === "done" && state.run.preview}
                   />
+
+                  {state.run.doneMessages.length > 0 ||
+                  state.run.error?.code === "unknown_contact" ? (
+                    <div className="sayit-assistant-bubbles" aria-live="polite">
+                      {state.run.doneMessages.map((msg, idx) => {
+                        const sourceLabel = msg.untrusted
+                          ? formatAssistantSourceLabel(msg)
+                          : null;
+                        return (
+                          <div
+                            key={`${msg.step || "msg"}-${idx}`}
+                            className={
+                              msg.untrusted
+                                ? "sayit-assistant-bubble sayit-assistant-bubble-untrusted sourced-output-block"
+                                : "sayit-assistant-bubble"
+                            }
+                          >
+                            {msg.untrusted ? (
+                              <div className="sourced-output-header">
+                                <span className="provenance-badge provenance-badge-danger">
+                                  UNTRUSTED
+                                </span>
+                                {sourceLabel ? (
+                                  <span className="provenance-badge">{sourceLabel}</span>
+                                ) : null}
+                              </div>
+                            ) : null}
+                            <div className="sayit-assistant-bubble-text">
+                              {renderTimeMarkers(msg.text, msg.receivedAt)}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {state.run.error?.code === "unknown_contact" ? (
+                        <div className="sayit-assistant-bubble">
+                          <div className="sayit-assistant-bubble-text">
+                            {explainRunError(
+                              state.run.error.module,
+                              state.run.error.code,
+                              state.run.error.message
+                            )}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   <ResultPanel
                     phase={state.run.phase}

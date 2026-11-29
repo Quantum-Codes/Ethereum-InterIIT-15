@@ -19,6 +19,7 @@ import {
   buildWalletPreview,
   formatDetailValue,
   isPlainRecord,
+  normalizeDoneMessages,
   normalizeDoneRows,
   normalizeEgress,
 } from "./state";
@@ -497,14 +498,28 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
 
     if (phase === "done") {
+      const now = Date.now();
       const doneRows = Array.isArray(detail.rows)
-        ? normalizeDoneRows(detail.rows, Date.now())
+        ? normalizeDoneRows(detail.rows, now)
+        : undefined;
+      const doneMessages = Array.isArray(detail.messages)
+        ? normalizeDoneMessages(detail.messages, now)
         : undefined;
       const preview = detail.preview === true ? true : undefined;
       activeRunId = null;
       activeQuestionId = null;
       abandonActiveRequest("run done");
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, doneRows, egress, preview, ...(runRecord ? { runRecord } : {}) });
+      dispatch({
+        type: "STATUS_RECEIVED",
+        runId,
+        phase,
+        warnings,
+        doneRows,
+        doneMessages,
+        egress,
+        preview,
+        ...(runRecord ? { runRecord } : {}),
+      });
       return;
     }
 

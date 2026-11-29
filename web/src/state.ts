@@ -2,6 +2,7 @@ import type {
   AppAction,
   AppState,
   DocAttachment,
+  DoneMessage,
   DoneRow,
   EgressRecord,
   EgressSummary,
@@ -131,6 +132,7 @@ function emptyRunState(): AppState["run"] {
     graphEvents: [],
     planGate: null,
     doneRows: [],
+    doneMessages: [],
     error: null,
     egress: null,
     stopRequested: false,
@@ -756,6 +758,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
           graphEvents: nextGraphEvents,
           planGate: terminal || action.plannedNodes !== undefined ? null : state.run.planGate,
           doneRows: action.doneRows !== undefined ? action.doneRows : state.run.doneRows,
+          doneMessages:
+            action.doneMessages !== undefined ? action.doneMessages : state.run.doneMessages,
           error: action.error !== undefined ? action.error : state.run.error,
           egress: action.egress !== undefined ? action.egress : state.run.egress,
           stopRequested: terminal ? false : state.run.stopRequested,
@@ -1967,6 +1971,28 @@ export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[
         !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
       error: hasError ? formatDetailValue(r.error) : undefined,
       txHash,
+      receivedAt,
+    });
+  }
+  return out;
+}
+
+export function normalizeDoneMessages(
+  messages: unknown[],
+  receivedAt: number
+): DoneMessage[] {
+  const out: DoneMessage[] = [];
+  for (const item of messages) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const text = typeof r.text === "string" ? r.text : String(r.text ?? "");
+    if (!text.trim()) continue;
+    out.push({
+      kind: r.kind === "action" ? "action" : "answer",
+      step: String(r.step ?? ""),
+      text,
+      source: typeof r.source === "string" && r.source ? r.source : null,
+      untrusted: r.untrusted === true,
       receivedAt,
     });
   }

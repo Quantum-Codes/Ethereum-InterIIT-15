@@ -330,6 +330,7 @@ def _validate_turn(
     pending_options: dict[str, dict[str, tuple[str, str]]],
     attachment_ids: set[str],
     typed_text: str = "",
+    resolved_by_name: dict[str, str] | None = None,
 ) -> tuple[str, Any]:
     doc, yaml_text = _parse_yaml_dict(raw_reply)
     action = doc.get("action")
@@ -446,7 +447,21 @@ def _validate_turn(
                 except ModuleError:
                     continue
                 if pc.tool == "check_registry":
-                    raise _TurnError(f"{n.id} must not call check_registry; use resolved address placeholder")
+                    arg_ok = (
+                        len(pc.args) == 1
+                        and pc.args[0].kind == "placeholder"
+                        and pc.args[0].ptype == "name"
+                        and pc.args[0].raw in entries_by_ph
+                        and pc.args[0].raw in (resolved_by_name or {})
+                    )
+                    out_tag = f"<output_{n.id[1:]}>" if n.id.startswith("n") and n.id[1:].isdigit() else None
+                    is_leaf = (
+                        not n.parents
+                        and all(n.id not in other.parents for other in nodes)
+                        and (out_tag is None or all(out_tag not in other.call for other in nodes))
+                    )
+                    if not (arg_ok and is_leaf):
+                        raise _TurnError(f"{n.id} must not call check_registry; use resolved address placeholder")
 
         try:
             check_dag(nodes, entries, attachments=attachment_ids, allow_search_name=True)
@@ -533,7 +548,7 @@ def _run_attempt(
             messages,
             transcript,
             lambda r: _validate_turn(
-                r, entries, entries_by_ph, pending_options, attachment_ids, typed_text
+                r, entries, entries_by_ph, pending_options, attachment_ids, typed_text, resolved_by_name
             ),
             "Output EXACTLY ONE valid YAML document matching the protocol.",
             slot=slot,

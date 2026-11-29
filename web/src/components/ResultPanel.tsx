@@ -107,7 +107,7 @@ function classifyRunError(error: RunError): {
 export function ResultPanel({
   phase,
   doneRows,
-  error,
+  error: rawError,
   onOpenCapSettings,
   onOpenAiSettings,
 }: ResultPanelProps) {
@@ -115,6 +115,9 @@ export function ResultPanel({
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   const [showErrorDetails, setShowErrorDetails] = useState(true);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
+
+  // unknown_contact is shown as a neutral assistant bubble in App.tsx (FIX39), not as an error card.
+  const error = rawError && rawError.code !== "unknown_contact" ? rawError : null;
 
   useEffect(() => {
     if (error) {
@@ -208,7 +211,8 @@ export function ResultPanel({
                           Adjust Caps in Settings
                         </button>
                       ) : null}
-                      {(error.code === "cloud_unconfigured" || error.code === "missing_api_key") &&
+                      {(error.code === "cloud_unconfigured" ||
+                        error.code === "missing_api_key") &&
                       onOpenAiSettings ? (
                         <button
                           type="button"

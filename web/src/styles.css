@@ -1828,6 +1828,40 @@ pre {
   white-space: pre-wrap;
 }
 
+.sayit-assistant-bubbles {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sayit-assistant-bubble {
+  background: var(--surface-elevated);
+  color: var(--text);
+  padding: 12px 18px;
+  border-radius: 20px 20px 20px 4px;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+  box-shadow: none;
+  max-width: 100%;
+}
+
+.sayit-assistant-bubble.sayit-assistant-bubble-untrusted {
+  margin-top: 0;
+  padding: 12px 18px;
+  border-radius: 20px 20px 20px 4px;
+  border: 1px solid var(--warn-border);
+  border-left: 4px solid var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.sayit-assistant-bubble-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
 .sayit-avatar-circle {
   width: 34px;
   height: 34px;

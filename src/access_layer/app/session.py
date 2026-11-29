@@ -86,6 +86,7 @@ from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, make_fetcher
 from .egress import EgressRecorder
 from .helios import HeliosManager, HeliosSettings
+from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 
 MOD = "app"
@@ -2474,6 +2475,7 @@ class AppSession:
         nodes: list[Node],
         report: RunReport,
         *,
+        entries: Sequence[Any] = (),
         node_sources: Optional[dict[str, str]] = None,
         recorder: Optional[EgressRecorder] = None,
     ) -> dict[str, Any]:
@@ -2509,7 +2511,17 @@ class AppSession:
                 if sid in sources:
                     row["source"] = sources[sid]
             rows.append(row)
-        out: dict[str, Any] = {"run_id": run_id, "rows": rows}
+        out: dict[str, Any] = {
+            "run_id": run_id,
+            "rows": rows,
+            "messages": build_messages(
+                nodes,
+                report,
+                entries,
+                self.address_book,
+                secret_values=self._secret_values,
+            ),
+        }
         if report.preview:
             out["preview"] = True
             if report.preview_totals:
@@ -3566,6 +3578,7 @@ class AppSession:
             run_id,
             plan_res.nodes,
             report,
+            entries=plan_res.entries,
             node_sources=node_sources,
             recorder=recorder,
         )

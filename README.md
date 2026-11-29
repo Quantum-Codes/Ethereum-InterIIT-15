@@ -25,6 +25,11 @@ receipt; then the per-run “What left this computer” record.
   whole plan and every check, shows each signing card with no Approve button, never contacts the wallet,
   carries assumed balances and allowances across steps, estimates network fees on the first transaction
   step, and ends with a totals card.
+- **Chat messages and answers:** Every completed run builds deterministic plain-text chat messages from
+  the run report (never from a model): one action sentence per signing step (folding any `.reset`/`.approve`
+  sub-steps into the parent message) and one answer sentence per unused leaf read or calculation. Contact
+  questions resolve through `check_registry(<name_i>)` as a single leaf, and general explanations go
+  through `websearch` rather than being answered by the planner model itself.
 
 Signing tools produce unsigned requests for the browser wallet. `send` authorizes one native or ERC-20
 transfer; `swap` authorizes a token exchange and any required allowance transaction; `swap_and_send`

@@ -108,7 +108,33 @@ nodes:
   - {id: n1, type: tool, call: "...", parents: []}
 
 In the DAG, every looked-up name is replaced by the address placeholder you were given. The DAG never
-contains check_registry and never contains a <name_i> as an address. The nodes are the same whether preview is true or omitted.
+contains a <name_i> as an address, and may contain `check_registry(<name_i>)` ONLY as a parentless leaf
+whose output no node uses (for contact-book questions). The nodes are the same whether preview is true or omitted.
+
+Contact-book question example (after check_registry(<name_1>) resolves):
+<user>Is <name_1> in my address book? / What is <name_1>'s address?</user>
+action: dag
+thought: "Return the resolved address of <name_1> from the address book."
+nodes:
+  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}
+(Look up <name_1> first; if lookup returns NONE, emit `action: error` with `unknown_contact`.)
+
+Mixed request example (contact question + action; after check_registry(<name_1>) resolves to <crypto_address_1>):
+<user>is <name_1> in my address book, tell me the address, then send her <amount_1> <currency_1></user>
+action: dag
+thought: "Show <name_1>'s address from the address book and send <amount_1> <currency_1> to <name_1>."
+nodes:
+  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}
+  - {id: n2, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}
+(n1 is a separate parentless leaf for display; n2 uses <crypto_address_1>, not <output_1>.)
+
+General explanation example (no wallet action; do not answer from the model itself):
+<user>Explain Ethereum.</user>
+action: dag
+thought: "Look up an explanation of Ethereum via websearch."
+nodes:
+  - {id: n1, type: tool, call: "websearch(\"what is ethereum\", 'text', \"explain ethereum\")", parents: []}
+(Never put a <name_i> placeholder in a websearch query.)
 
 Preview example (after check_registry(<name_1>) resolves to <crypto_address_1>):
 <user>What would happen if I sent <amount_1> <currency_1> to <name_1>? Don't send anything.</user>

@@ -83,6 +83,15 @@ export interface DoneRow {
   receivedAt: number;
 }
 
+export interface DoneMessage {
+  kind: "action" | "answer";
+  step: string;
+  text: string;
+  source: "web" | "document" | string | null;
+  untrusted: boolean;
+  receivedAt: number;
+}
+
 export interface RunError {
   module: string;
   code: string;
@@ -216,6 +225,7 @@ export interface AppState {
     graphEvents: NodeProgress[];
     planGate: QuestionState | null;
     doneRows: DoneRow[];
+    doneMessages: DoneMessage[];
     error: RunError | null;
     egress: EgressSummary | null;
     stopRequested: boolean;
@@ -355,6 +365,7 @@ export type AppAction =
       plannedNodes?: PlannedNode[];
       nodeProgress?: NodeProgress;
       doneRows?: DoneRow[];
+      doneMessages?: DoneMessage[];
       error?: RunError;
       egress?: EgressSummary;
       clarificationRound?: number;
