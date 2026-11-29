@@ -961,7 +961,8 @@ pre {
   width: 68px;
 }
 
-.sayit-sidebar-collapsed .sayit-nav-label {
+.sayit-sidebar-collapsed .sayit-nav-label,
+.sayit-sidebar-collapsed .sayit-nav-vert-arrow {
   display: none;
 }
 
@@ -1101,6 +1102,19 @@ pre {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sayit-nav-vert-arrow {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  flex-shrink: 0;
 }
 
 .sayit-sidebar-footer {
@@ -1529,30 +1543,72 @@ pre {
 .sayit-dag-tip {
   position: fixed;
   z-index: 120;
-  width: 300px;
+  width: 310px;
   pointer-events: none;
-  background: #1e1e1e;
+  background: #181818;
   border: 1px solid #00bf63;
-  border-radius: 0;
-  padding: 10px 12px;
-  color: #ffffff;
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: #f8fafc;
   box-shadow: var(--shadow-strong);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+}
+
+.sayit-dag-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #2e2e2e;
 }
 
 .sayit-dag-tip-title {
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   font-weight: 800;
   line-height: 1.2;
+  color: #ffffff;
 }
 
-.sayit-dag-tip-meta {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.72rem;
-  color: #9ca3af;
+.sayit-dag-tip-status {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #262626;
+  color: #cbd5e1;
+  border: 1px solid #3a3a3a;
+  flex-shrink: 0;
+}
+
+.sayit-dag-tip-grid {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+}
+
+.sayit-dag-tip-row {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.sayit-dag-tip-row dt {
+  color: #94a3b8;
   font-weight: 600;
+}
+
+.sayit-dag-tip-row dd {
+  margin: 0;
+  color: #e2e8f0;
+  word-break: break-word;
 }
 
 .sayit-dag-tip-call,
@@ -1560,7 +1616,7 @@ pre {
   margin: 0;
   font-family: inherit;
   font-size: 0.8rem;
-  line-height: 1.35;
+  line-height: 1.4;
   color: #86efac;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1568,6 +1624,41 @@ pre {
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.sayit-dag-tip-output {
+  padding-top: 6px;
+  border-top: 1px solid #2e2e2e;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sayit-dag-tip-output-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+.sayit-dag-tip-source {
+  font-size: 0.68rem;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #262626;
+  color: #cbd5e1;
+}
+
+.sayit-dag-tip-output-err .sayit-dag-tip-output-head,
+.sayit-dag-tip-output-err .sayit-dag-tip-result {
+  color: #fca5a5;
 }
 
 .sayit-dag-tip-result {
@@ -2855,6 +2946,44 @@ pre {
 .sayit-slider-labels strong {
   color: #f8fafc;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.sayit-slider-bounds {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.sayit-editable-cap {
+  cursor: text;
+  border-bottom: 1px dashed transparent;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.sayit-editable-cap:hover {
+  border-bottom-color: #00bf63;
+  color: #ffffff;
+}
+
+.sayit-inline-cap-input {
+  width: 96px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid #00bf63;
+  background: #141414;
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+.sayit-inline-max-input {
+  width: 84px;
+  font-size: 0.72rem;
 }
 
 .sayit-slider-labels select {
@@ -4447,6 +4576,18 @@ pre {
   word-break: break-all;
 }
 
+.result-detail-clamp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sayit-result-card .raw-box {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
 .log-card {
   background: #1e1e1e;
   border: 1px solid #3a3a3a;
@@ -4729,6 +4870,71 @@ pre {
   color: var(--text);
   overflow-wrap: anywhere;
   margin-right: 6px;
+}
+
+.sources-section .kv-row {
+  grid-template-columns: minmax(90px, 130px) minmax(110px, 1fr) minmax(160px, 1.3fr);
+  align-items: start;
+  gap: 10px;
+}
+
+.source-arg-val-cell {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.source-arg-empty {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.source-desc-cell {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.source-desc-badge {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.wallet-preview-desc-wrap {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.desc-expand-btn {
+  flex-shrink: 0;
+  align-self: flex-end;
+  margin-left: auto;
+  padding: 0 5px;
+  min-width: 22px;
+  height: 18px;
+  line-height: 16px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface, #1e1e1e);
+  border: 1px solid var(--border, #3a3a3a);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.desc-expand-btn:hover,
+.desc-expand-btn:focus-visible {
+  color: var(--text);
+  border-color: var(--border-strong, #4a4a4a);
+  background: var(--surface-elevated, #242424);
 }
 
 .approval-raw-details {
@@ -5291,6 +5497,39 @@ pre {
   padding-right: 4px;
 }
 
+.sayit-sidebar-egress-box-max .what-left-details {
+  max-height: 62vh;
+}
+
+.what-left-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sayit-egress-max-btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #3a3a3a;
+  color: #e2e8f0;
+  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sayit-egress-max-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: #ffffff;
+}
+
 .sayit-sidebar-egress-box .what-left-card h2,
 .sayit-sidebar-egress-box .log-card h2 {
   font-size: 0.86rem;
@@ -5577,7 +5816,8 @@ pre {
     padding: 12px 14px;
   }
 
-  .kv-row {
+  .kv-row,
+  .sources-section .kv-row {
     grid-template-columns: 1fr;
     gap: 2px;
   }

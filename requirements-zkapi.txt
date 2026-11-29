@@ -1,4 +1,0 @@
-# Optional dependency for kind: "zkapi" model options (Open Anonymity zk-API).
-# AGPL-3.0-only. Not imported unless a zkapi model option is used.
-# Pinned to commit 2529156e46137b716de05484ab0056aaa54a5294 (HEAD on 24 Nov 2026).
-git+https://github.com/OpenAnonymity/oa-sdk.git@2529156e46137b716de05484ab0056aaa54a5294

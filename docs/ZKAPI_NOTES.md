@@ -282,3 +282,48 @@ Or for direct ticket redemption:
    *(Recommendation: Daemon mode is cleanest and mirrors how local RPC nodes and Helios are handled).*
 3. **Refusal on Exhaustion**:
    Confirmed: When zkAPI credits are exhausted or the endpoint is unreachable, the system must issue an immediate refusal (`zkapi_exhausted` or `zkapi_unreachable`) and must not fall back to Gemini without explicit user action.
+
+---
+
+## 12. Redeeming a ticket code without `privacypass-py` (29 Nov 2026)
+
+`oa-sdk`'s code-redemption path (`oa.add_tickets`) imports `privacypass_py`. Open Anonymity never
+published that module to PyPI, and the `privacypass-py` name on PyPI is a malicious package
+(GHSA-45w4-c62g-5g5v). **Never install `privacypass-py` or `oa-sdk[blind-signatures]`.**
+
+`src/access_layer/app/oa_tickets.py` replaces that path using only the standard library. It follows the
+OA web app (`OpenAnonymity/oa-chat`, MIT licence: `chat/application/ticketCodeRedeemer.js`,
+`chat/services/privacyPass.js`):
+
+- `GET https://org.openanonymity.ai/api/ticket/issue/public-key`: RSASSA-PSS SPKI; `key_id` = SHA-256 of it.
+- One blinded request per ticket. **The ticket count is the last 4 hex digits of the code.**
+  Each request is a 259-byte RFC 9578 `TokenRequest` (`0x0002 || key_id[-1] || blinded_msg`), base64url
+  with `=` padding (348 characters). Blind RSA is RSABSSA-SHA384-PSS-Deterministic (salt 48).
+- `POST https://org.openanonymity.ai/api/alpha-register` with
+  `{"credential": code, "blinded_requests": [[i, b64], ...], "expected_key_id": key_id}`.
+- The TokenChallenge copies the web app's exact bytes, so our tickets look like browser tickets.
+- The blinding secrets are saved to `<out>.pending.json` (mode 0600) before the single-use code is sent.
+  Re-running the same command finishes a redemption that was cut off.
+- Every signature is checked against the issuer key before a ticket is saved.
+
+```
+PYTHONPATH=src .venv/bin/python -m access_layer.app.oa_tickets <code-or-?tickets=-link> --out .zkapi_tickets.json
+```
+
+Then set `ZKAPI_TICKETS_FILE` to that file. Spending tickets (`/api/request_key`) is done by the same
+module (`request_unlinkable_key`), so `oa-sdk` is no longer used at all and `requirements-zkapi.txt` is gone.
+The model must be on `https://org.openanonymity.ai/chat/model-tickets`: `google/gemini-2.0-flash` is not
+(use `google/gemini-2.5-flash`, 1 ticket). A ticket signed by a retired issuer key is refused with
+`TICKET_KEY_INVALIDATED`; those tickets are archived as `invalidated` and the next ones are tried.
+
+Checked live on 29 Nov 2026: a made-up code gets `400 Invalid code: Code not found or expired`, not the
+earlier 422 schema error. The code `...0002` we were given returned `409 CODE_REDEEM_REQUEST_MISMATCH`
+("already committed for a different blinded batch"): it had already been redeemed, most likely by opening
+the link in a browser. Those tickets are in that browser's OA wallet. To move them here, use
+"Split tickets into a ticket code" in the OA web app's right panel, copy the new code (do not open its
+link), and redeem it with the command above.
+
+**End-to-end run, 29 Nov 2026 (passed):** a fresh 1-ticket code split from the web app was redeemed with
+`oa_tickets.py` (signature verified, file mode 0600). `ZkApiLlm` then spent the ticket for an OpenRouter
+key (`sk-or-...`, 20-minute lease) and `google/gemini-2.5-flash` answered a test prompt in 6.5 s. The ticket
+moved to `archived` with status `consumed`. No `oa-sdk` and no `privacypass-py` were installed.

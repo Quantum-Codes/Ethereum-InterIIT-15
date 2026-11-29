@@ -1624,7 +1624,8 @@ def test_fix16_web_ui_contracts():
 
     # B: Signing output summary + Show/Hide details + table wrapping CSS
     assert "formatSigningOutputSummary" in state_ts
-    assert "Show details" in plan_tsx and "Hide details" in plan_tsx
+    # The graph shows node details in hover tooltips since 201b0c0 (no Show/Hide toggle there).
+    assert 'role="tooltip"' in plan_tsx
     assert "Show details" in result_tsx and "Hide details" in result_tsx
     assert ".result-table" in styles_css and "overflow-wrap: anywhere" in styles_css
 

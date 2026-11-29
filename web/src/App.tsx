@@ -154,6 +154,7 @@ export function App() {
   const [workspaceMode, setWorkspaceMode] = useState<"chat" | "settings">("chat");
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [leftRailOpen, setLeftRailOpen] = useState(false);
+  const [egressMaximised, setEgressMaximised] = useState(false);
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
@@ -169,6 +170,7 @@ export function App() {
 
   const controllerRef = useRef<BridgeController | null>(null);
   const thresholdDraftRef = useRef<number | null>(null);
+  const chatStreamRef = useRef<HTMLElement | null>(null);
   const signingCardRef = useRef<HTMLDivElement | null>(null);
   const lastSubmittedRef = useRef<{
     displayText: string;
@@ -193,10 +195,58 @@ export function App() {
   }, [signingRequestId]);
 
   useEffect(() => {
+    const el = chatStreamRef.current;
+    if (!el) return;
+    if (
+      state.run.phase === "idle" &&
+      !state.run.requestText &&
+      !state.pending.question &&
+      !state.pending.request &&
+      !state.notice
+    ) {
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [
+    state.run.requestText,
+    state.run.phase,
+    state.run.clarifications.length,
+    state.run.graphEvents.length,
+    state.run.doneRows.length,
+    state.run.previewCards.length,
+    state.run.previewTotals.length,
+    state.run.planGate?.id,
+    state.pending.question?.id,
+    state.pending.request?.id,
+    state.run.error,
+    state.notice,
+    state.run.warnings.length,
+  ]);
+
+  useEffect(() => {
     const synced = tokensFromCloudSetup(state.connection.cloudSetup);
     if (!synced) return;
     setTokens(synced);
   }, [state.connection.cloudSetup]);
+
+  useEffect(() => {
+    if (state.run.warnings.length === 0) return;
+    const timer = window.setTimeout(() => {
+      dispatch({ type: "CLEAR_RUN_WARNINGS" });
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [state.run.warnings]);
+
+  useEffect(() => {
+    if (!state.notice) return;
+    const timer = window.setTimeout(() => {
+      dispatch({ type: "DISMISS_NOTICE" });
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [state.notice]);
 
   const ctrl = controllerRef.current;
   const nextStep = getNextStepHint(state);
@@ -213,6 +263,13 @@ export function App() {
     });
   };
 
+  const handleRelogin = () => {
+    dispatch({ type: "DISMISS_NOTICE" });
+    dispatch({ type: "CLEAR_RUN_WARNINGS" });
+    setWorkspaceMode("chat");
+    setIsUnlocked(false);
+  };
+
   const openSettingsCategory = (category: SettingsCategory) => {
     setActiveCategory(category);
     setWorkspaceMode("settings");
@@ -223,7 +280,21 @@ export function App() {
 
   const hasConfiguredApiKey = (cloudModelId: string | null): boolean => {
     if (cloudSetup === null) return true;
-    return getTargetCloudSetup(cloudModelId)?.keySet === true;
+    const target = getTargetCloudSetup(cloudModelId);
+    if (target?.keySet === true) return true;
+    if (target?.kind === "zkapi") {
+      return cloudSetup.models.some((m) => m.kind === "cloud" && m.keySet === true);
+    }
+    return cloudSetup.models.some((m) => m.kind === "zkapi" && m.keySet === true);
+  };
+
+  const resolveConfiguredCloudModel = (cloudModelId: string | null): string | null => {
+    if (!cloudSetup) return cloudModelId;
+    const target = getTargetCloudSetup(cloudModelId);
+    if (target?.keySet === true) return cloudModelId;
+    const readyZkapi = cloudSetup.models.find((m) => m.kind === "zkapi" && m.keySet === true);
+    if (readyZkapi) return readyZkapi.id;
+    return cloudModelId;
   };
 
   const selectedSearchOpt =
@@ -283,6 +354,7 @@ export function App() {
     const displayText =
       buildDisplayTextWithPastes(state.composer.text, state.composer.pastes).trim() ||
       wireText.trim();
+    const effectiveCloudModel = resolveConfiguredCloudModel(cloudModel);
     const sub: PendingPromptSubmission = {
       wireText,
       attachments,
@@ -290,7 +362,7 @@ export function App() {
       preview,
       rpc,
       model,
-      cloudModel,
+      cloudModel: effectiveCloudModel,
       rpcVerify,
       askBeforeEvery,
       exchange,
@@ -302,7 +374,7 @@ export function App() {
     if (chosenSearchOpt?.kind === "tavily" && !chosenSearchOpt.available) {
       return;
     }
-    if (!hasConfiguredApiKey(cloudModel)) {
+    if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
     }
@@ -331,6 +403,7 @@ export function App() {
     const readerChoice: ReaderChoice = state.connection.cloudReaderAvailable
       ? state.composer.reader
       : "local";
+    const effectiveCloudModel = resolveConfiguredCloudModel(state.composer.cloudModel);
     const sub: PendingPromptSubmission = {
       wireText,
       attachments,
@@ -338,7 +411,7 @@ export function App() {
       preview: state.composer.preview,
       rpc: state.composer.rpc,
       model: state.composer.model,
-      cloudModel: state.composer.cloudModel,
+      cloudModel: effectiveCloudModel,
       rpcVerify: isRemoteRpc ? state.composer.rpcVerify : undefined,
       askBeforeEvery: state.composer.askBeforeEvery,
       exchange: state.composer.exchange,
@@ -348,7 +421,7 @@ export function App() {
     if (tavilyMissingKey) {
       return;
     }
-    if (!hasConfiguredApiKey(state.composer.cloudModel)) {
+    if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
     }
@@ -431,7 +504,13 @@ export function App() {
       runActive={state.run.active}
       setup={state.connection.cloudSetup}
       notice={state.connection.setupNotice}
-      onSave={(payload) => ctrl.sendSetup(payload)}
+      onSave={(payload) => {
+        const sent = ctrl.sendSetup(payload);
+        if (sent && payload.cloudModel && (payload.ticketCode || payload.apiKey)) {
+          dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel: payload.cloudModel });
+        }
+        return sent;
+      }}
       onThresholdDraft={(cloudThreshold) => {
         thresholdDraftRef.current = cloudThreshold;
       }}
@@ -489,7 +568,10 @@ export function App() {
       onDisconnectWallet={() => {
         void ctrl.disconnectWallet();
       }}
-      onSelectAccount={(addr) => ctrl.selectAccount(addr)}
+      onSelectAccount={(addr) => {
+        ctrl.selectAccount(addr);
+        handleResetRun();
+      }}
       onRefreshWallets={() => ctrl.refreshWallets()}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={() => setWorkspaceMode("chat")}
@@ -618,15 +700,46 @@ export function App() {
                     />
                   </svg>
                   <span className="sayit-nav-label">What&apos;s left the system?</span>
+                  <span className="sayit-nav-vert-arrow" aria-hidden="true">
+                    {leftRailOpen && sidebarExpanded ? (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M8 4l4 4 4-4M12 8V2M8 20l4-4 4 4M12 16v6"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    ) : (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M8 7l4-4 4 4M12 3v6M8 17l4 4 4-4M12 21v-6"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    )}
+                  </span>
                 </button>
 
                 {sidebarExpanded && leftRailOpen ? (
-                  <div className="sayit-sidebar-egress-box">
+                  <div
+                    className={
+                      egressMaximised
+                        ? "sayit-sidebar-egress-box sayit-sidebar-egress-box-max"
+                        : "sayit-sidebar-egress-box"
+                    }
+                  >
                     <WhatLeftPanel
                       heading="What's left the system?"
                       phase={state.run.phase}
                       egress={state.run.egress}
                       runRecord={state.run.runRecord}
+                      maximised={egressMaximised}
+                      onToggleMaximise={() => setEgressMaximised((prev) => !prev)}
                     />
                   </div>
                 ) : null}
@@ -747,7 +860,7 @@ export function App() {
 
             <div className="sayit-chat-body-split">
               <div className="sayit-chat-right-column">
-                <main className="sayit-chat-stream">
+                <main ref={chatStreamRef} className="sayit-chat-stream">
                   {state.staleTxNotices.length > 0 ? (
                     <section
                       className="card notice-card stale-tx-notices"
@@ -791,13 +904,25 @@ export function App() {
                     <section className="card notice-card" role="alert" aria-live="polite">
                       <div className="section-header">
                         <h2>Notice</h2>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => dispatch({ type: "DISMISS_NOTICE" })}
-                        >
-                          Dismiss
-                        </button>
+                        <div className="wallet-actions">
+                          {state.notice.code === "pin_required" ||
+                          state.notice.code === "wallet_changed" ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={handleRelogin}
+                            >
+                              Re-login
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => dispatch({ type: "DISMISS_NOTICE" })}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
                       </div>
                       <p className="error-plain">
                         {explainRunError(
@@ -1035,6 +1160,7 @@ export function App() {
                     error={state.run.error}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
+                    onRelogin={handleRelogin}
                   />
                 </main>
 
@@ -1044,7 +1170,7 @@ export function App() {
                       const targetCloud = getTargetCloudSetup(missingApiKeyPrompt.cloudModel);
                       const description =
                         targetCloud?.kind === "zkapi"
-                          ? `No tickets file is configured for ${targetCloud.label}. Set it up in Settings → AI Model Engine before running your prompt.`
+                          ? `No tickets file is configured for ${targetCloud.label}. Enter your ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
                           : targetCloud
                             ? `No API key is set up for ${targetCloud.label}. Add your API key in Settings → AI Model Engine before running your prompt.`
                             : "No cloud model API key is set up yet. Add your API key in Settings → AI Model Engine before running your prompt.";

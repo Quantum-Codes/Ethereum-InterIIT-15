@@ -93,6 +93,7 @@ _SETUP_KEYS = frozenset({
     "search",
     "search_api_key",
     "clear_search_api_key",
+    "ticket_code",
     "policy_caps",
     "auto_approve_limit",
 })

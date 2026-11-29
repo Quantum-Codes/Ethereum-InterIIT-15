@@ -22,3 +22,9 @@ docs/agent_logs/*_failures_1.txt
 docs/agent_logs/*_err.txt
 docs/agent_logs/*_out.txt
 docs/WORK_SPLIT.md
+
+# Open Anonymity tickets are bearer secrets
+.zkapi_tickets.json
+*.zkapi_tickets.json
+*tickets.json.pending.json
+.zkapi_tickets.json.pending.json

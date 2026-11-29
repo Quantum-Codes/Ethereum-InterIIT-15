@@ -14,6 +14,7 @@ export interface ResultPanelProps {
   error: RunError | null;
   onOpenCapSettings?: () => void;
   onOpenAiSettings?: () => void;
+  onRelogin?: () => void;
 }
 
 const CAP_ERROR_CODES = new Set([
@@ -83,32 +84,48 @@ function ErrorCrossIcon() {
   );
 }
 
+const USER_CANCELLED_CODES = new Set([
+  "denied",
+  "rejected",
+  "stopped",
+  "run_cancelled",
+  "cancelled",
+  "plan_declined",
+  "cloud_declined",
+  "search_name_declined",
+]);
+
 function classifyRunError(error: RunError): {
   isCapError: boolean;
   isRefusal: boolean;
+  isUserCancelled: boolean;
   bannerTitle: string;
 } {
   const isCapError = CAP_ERROR_CODES.has(error.code);
+  const isUserCancelled = USER_CANCELLED_CODES.has(error.code);
   const mod = error.module ?? "";
   const isRefusal =
-    isCapError ||
-    mod.startsWith("policy") ||
-    mod.startsWith("screening") ||
-    mod.startsWith("front") ||
-    REFUSAL_ERROR_CODES.has(error.code);
+    !isUserCancelled &&
+    (isCapError ||
+      mod.startsWith("policy") ||
+      mod.startsWith("screening") ||
+      mod.startsWith("front") ||
+      REFUSAL_ERROR_CODES.has(error.code));
   // A web search or document read that found nothing is not a transaction failure.
   const isLookup =
     mod === "tool.websearch" || mod === "tool.doc_search" || mod.startsWith("webfetch");
-  const bannerTitle = isCapError
-    ? "BLOCKED BY YOUR LIMITS"
-    : isLookup
-      ? error.code === "not_in_page" || error.code === "not_in_source"
-        ? "NO ANSWER FOUND"
-        : "LOOKUP FAILED"
-      : isRefusal
-        ? "REQUEST REFUSED"
-        : "TRANSACTION FAILED";
-  return { isCapError, isRefusal, bannerTitle };
+  const bannerTitle = isUserCancelled
+    ? "STOPPED BY YOU"
+    : isCapError
+      ? "BLOCKED BY YOUR LIMITS"
+      : isLookup
+        ? error.code === "not_in_page" || error.code === "not_in_source"
+          ? "NO ANSWER FOUND"
+          : "LOOKUP FAILED"
+        : isRefusal
+          ? "REQUEST REFUSED"
+          : "TRANSACTION FAILED";
+  return { isCapError, isRefusal, isUserCancelled, bannerTitle };
 }
 
 export function ResultPanel({
@@ -117,14 +134,23 @@ export function ResultPanel({
   error: rawError,
   onOpenCapSettings,
   onOpenAiSettings,
+  onRelogin,
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+  const [expandedCells, setExpandedCells] = useState<Record<string, boolean>>({});
   const [showErrorDetails, setShowErrorDetails] = useState(true);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
 
   // unknown_contact is shown as a neutral assistant bubble in App.tsx (FIX39), not as an error card.
   const error = rawError && rawError.code !== "unknown_contact" ? rawError : null;
+
+  const toggleCell = (key: string) => {
+    setExpandedCells((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const RESULT_TEXT_CAP = 80;
+  const TX_HASH_CAP = 22;
 
   useEffect(() => {
     if (error) {
@@ -135,7 +161,12 @@ export function ResultPanel({
     }
   }, [error]);
 
-  if (phase !== "done" && phase !== "error" && doneRows.length === 0 && error === null) {
+  const executedRows = doneRows.filter((row) => {
+    const st = row.status.trim().toLowerCase();
+    return st !== "stray" && st !== "skipped" && !st.startsWith("skipped");
+  });
+
+  if (phase !== "done" && phase !== "error" && executedRows.length === 0 && error === null) {
     return null;
   }
 
@@ -143,7 +174,7 @@ export function ResultPanel({
   const errorExplanation = error
     ? explainRunError(error.module, error.code, error.message)
     : "";
-  const hasSigningAction = doneRows.some(
+  const hasSigningAction = executedRows.some(
     (row) =>
       isSigningTool(row.tool) ||
       (row.output !== undefined && formatSigningOutputSummary(row.output)?.isSigning === true)
@@ -234,6 +265,19 @@ export function ResultPanel({
                           Open AI Model Settings
                         </button>
                       ) : null}
+                      {(error.code === "pin_required" || error.code === "wallet_changed") &&
+                      onRelogin ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setErrorOverlayOpen(false);
+                            onRelogin();
+                          }}
+                        >
+                          Re-login
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
@@ -289,7 +333,7 @@ export function ResultPanel({
         </>
       ) : null}
 
-      {doneRows.length > 0 || (phase === "done" && !error) ? (
+      {executedRows.length > 0 || (phase === "done" && !error) ? (
         <div className="sayit-result-card">
           {!error ? (
             <div className="section-header">
@@ -302,7 +346,7 @@ export function ResultPanel({
             </div>
           ) : null}
 
-          {doneRows.length > 0 ? (
+          {executedRows.length > 0 ? (
             <div className="table-wrap">
               <table id="run-table" className="result-table">
                 <thead>
@@ -314,7 +358,7 @@ export function ResultPanel({
                   </tr>
                 </thead>
                 <tbody id="run-table-body">
-                  {doneRows.map((row) => {
+                  {executedRows.map((row) => {
                     const hashKey = `${row.id}-${row.txHash ?? ""}`;
                     const sourceBadge = formatOutputSourceBadge(row.source);
                     return (
@@ -372,31 +416,96 @@ export function ResultPanel({
                                     );
                                   }
                                   if (sourceBadge) {
+                                    const textKey = `src-${row.id}`;
+                                    const isLong = row.output.length > RESULT_TEXT_CAP;
+                                    const isOpen = Boolean(expandedCells[textKey]);
                                     return (
                                       <div className="sourced-output-block">
                                         <div className="sourced-output-header">
                                           <span className="provenance-badge">{sourceBadge}</span>
                                         </div>
-                                        <p className="sourced-output-text">{row.output}</p>
+                                        <div className="result-detail-clamp-wrap">
+                                          <p className="sourced-output-text">
+                                            {isLong && !isOpen
+                                              ? `${row.output.slice(0, RESULT_TEXT_CAP)}…`
+                                              : row.output}
+                                          </p>
+                                          {isLong ? (
+                                            <button
+                                              type="button"
+                                              className="desc-expand-btn"
+                                              aria-expanded={isOpen}
+                                              title={isOpen ? "Collapse detail" : "Expand detail"}
+                                              onClick={() => toggleCell(textKey)}
+                                            >
+                                              {isOpen ? "▲" : "..."}
+                                            </button>
+                                          ) : null}
+                                        </div>
                                       </div>
                                     );
                                   }
+                                  const renderedOut = renderTimeMarkers(row.output, row.receivedAt);
+                                  const outKey = `out-${row.id}`;
+                                  const outIsLong = renderedOut.length > RESULT_TEXT_CAP;
+                                  const outOpen = Boolean(expandedCells[outKey]);
                                   return (
-                                    <span>{renderTimeMarkers(row.output, row.receivedAt)}</span>
+                                    <div className="result-detail-clamp-wrap">
+                                      <span>
+                                        {outIsLong && !outOpen
+                                          ? `${renderedOut.slice(0, RESULT_TEXT_CAP)}…`
+                                          : renderedOut}
+                                      </span>
+                                      {outIsLong ? (
+                                        <button
+                                          type="button"
+                                          className="desc-expand-btn"
+                                          aria-expanded={outOpen}
+                                          title={outOpen ? "Collapse detail" : "Expand detail"}
+                                          onClick={() => toggleCell(outKey)}
+                                        >
+                                          {outOpen ? "▲" : "..."}
+                                        </button>
+                                      ) : null}
+                                    </div>
                                   );
                                 })()
                               ) : null}
                               {row.txHash ? (
-                                <div className="tx-hash-row">
-                                  <code className="tx-hash">{row.txHash}</code>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={() => handleCopyHash(hashKey, row.txHash!)}
-                                  >
-                                    {copiedHashKey === hashKey ? "Copied" : "Copy hash"}
-                                  </button>
-                                </div>
+                                (() => {
+                                  const hashExpandKey = `hash-${hashKey}`;
+                                  const hashIsLong = row.txHash.length > TX_HASH_CAP;
+                                  const hashOpen = Boolean(expandedCells[hashExpandKey]);
+                                  const displayHash =
+                                    hashIsLong && !hashOpen
+                                      ? `${row.txHash.slice(0, 12)}…${row.txHash.slice(-8)}`
+                                      : row.txHash;
+                                  return (
+                                    <div className="tx-hash-row">
+                                      <code className="tx-hash" title={row.txHash}>
+                                        {displayHash}
+                                      </code>
+                                      {hashIsLong ? (
+                                        <button
+                                          type="button"
+                                          className="desc-expand-btn"
+                                          aria-expanded={hashOpen}
+                                          title={hashOpen ? "Collapse hash" : "Show full hash"}
+                                          onClick={() => toggleCell(hashExpandKey)}
+                                        >
+                                          {hashOpen ? "▲" : "..."}
+                                        </button>
+                                      ) : null}
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={() => handleCopyHash(hashKey, row.txHash!)}
+                                      >
+                                        {copiedHashKey === hashKey ? "Copied" : "Copy hash"}
+                                      </button>
+                                    </div>
+                                  );
+                                })()
                               ) : null}
                             </div>
                           )}

@@ -200,6 +200,7 @@ export interface BridgeController {
     search?: string;
     searchApiKey?: string;
     clearSearchApiKey?: boolean;
+    ticketCode?: string;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
   }) => boolean;
@@ -1447,6 +1448,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       search?: string;
       searchApiKey?: string;
       clearSearchApiKey?: boolean;
+      ticketCode?: string;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
     }): boolean {
@@ -1469,6 +1471,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         body.search_api_key = payload.searchApiKey.trim();
       }
       if (payload.clearSearchApiKey) body.clear_search_api_key = true;
+      if (payload.ticketCode && payload.ticketCode.trim()) body.ticket_code = payload.ticketCode.trim();
       if (payload.policyCaps) body.policy_caps = payload.policyCaps;
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       send(body);

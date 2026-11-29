@@ -76,7 +76,7 @@ zero. The wallet still presents and signs each request.
 
 ## Settings defaults and dependencies
 
-`app_settings.json` requires `rpc` (or `rpc_options`), `address_book`, `policy`, and `llm` (or `model_options`). Each `rpc_options` entry has `id`, `label`, `url`, `kind` (`"local"` for loopback URLs, or `"remote"` for `https://` endpoints), `chain_id` (int, required for remote entries), and optional `api_key_env` (for remote entries; Ankr Sepolia uses `ANKR_API_KEY`, dRPC uses `DRPC_API_KEY`; never placed in JSON, never sent to the page, and redacted from logs and egress records). An optional `"helios"` block (`binary`, `consensus_rpc` per `chain_id`, optional `allow_http` boolean for `http://` beacon endpoints like Nimbus Sepolia `http://unstable.sepolia.beacon-api.nimbus.team` marked unencrypted in egress, `checkpoint` per `chain_id`, `port` default `8547`, `sync_timeout_seconds` default `120`) configures the local Helios light client used to verify remote RPC responses by default. Sepolia support covers ETH, WETH, USDC, Uniswap V2 and Permit2 (all checked on chain on 17 Nov 2026); see the per-chain table below. Address-book and policy values are file paths. `llm` is required and requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180 (allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds. When using `model_options`, each entry has `id`, `label`, `kind` (`"local"`, `"cloud"`, or `"zkapi"`), `base_url`, `model`, optional `timeout_seconds`, and either `api_key_env` (for `"local"` or `"cloud"`) or `tickets_env` (for `"zkapi"`, defaulting to `ZKAPI_TICKETS_FILE`). For `"zkapi"` entries, the app uses the optional `oa-sdk` library (`requirements-zkapi.txt`, pinned to a commit) to redeem blind tickets from the exported `tickets.json` file into an unlinkable ephemeral key; ticket tokens and derived keys are redacted from logs and egress, and failures refuse cleanly without falling back to Gemini. `cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`; `allow_remote_extractor` defaults to `false`; `ask_before_every_signing` defaults to `false`; and `run_record_dir` defaults to `null` and, when set, names a directory where one scrubbed JSON file per run is written for every run outcome (`done`, `error`, `denied`, `cancelled`, `preview`). Unknown settings keys are rejected. Secrets belong in the named environment variable, never in the JSON file.
+`app_settings.json` requires `rpc` (or `rpc_options`), `address_book`, `policy`, and `llm` (or `model_options`). Each `rpc_options` entry has `id`, `label`, `url`, `kind` (`"local"` for loopback URLs, or `"remote"` for `https://` endpoints), `chain_id` (int, required for remote entries), and optional `api_key_env` (for remote entries; Ankr Sepolia uses `ANKR_API_KEY`, dRPC uses `DRPC_API_KEY`; never placed in JSON, never sent to the page, and redacted from logs and egress records). An optional `"helios"` block (`binary`, `consensus_rpc` per `chain_id`, optional `allow_http` boolean for `http://` beacon endpoints like Nimbus Sepolia `http://unstable.sepolia.beacon-api.nimbus.team` marked unencrypted in egress, `checkpoint` per `chain_id`, `port` default `8547`, `sync_timeout_seconds` default `120`) configures the local Helios light client used to verify remote RPC responses by default. Sepolia support covers ETH, WETH, USDC, Uniswap V2 and Permit2 (all checked on chain on 17 Nov 2026); see the per-chain table below. Address-book and policy values are file paths. `llm` is required and requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180 (allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds. When using `model_options`, each entry has `id`, `label`, `kind` (`"local"`, `"cloud"`, or `"zkapi"`), `base_url`, `model`, optional `timeout_seconds`, and either `api_key_env` (for `"local"` or `"cloud"`) or `tickets_env` (for `"zkapi"`, defaulting to `ZKAPI_TICKETS_FILE`). For `"zkapi"` entries, the app spends blind tickets from the tickets file for an unlinkable ephemeral key with `src/access_layer/app/oa_tickets.py` (standard library only; `oa-sdk` is not used); ticket tokens and derived keys are redacted from logs and egress, and failures refuse cleanly without falling back to Gemini. `cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`; `allow_remote_extractor` defaults to `false`; `ask_before_every_signing` defaults to `false`; and `run_record_dir` defaults to `null` and, when set, names a directory where one scrubbed JSON file per run is written for every run outcome (`done`, `error`, `denied`, `cancelled`, `preview`). Unknown settings keys are rejected. Secrets belong in the named environment variable, never in the JSON file.
 
 Optional `search_options` (and `search_default`) configure the web search provider dropdown (`duckduckgo`, `searxng`, or `tavily`). When omitted, DuckDuckGo is used with no dropdown. Each `searxng` entry requires `url` (`http://` is allowed only for loopback hosts `127.0.0.1`, `localhost`, `::1`; otherwise `https://`), takes no key, and requires `formats: [html, json]` in SearXNG's `settings.yml`. Each `tavily` entry uses `api_key_env` (default `TAVILY_API_KEY`); the key can be pasted in Settings -> Web Search (kept in memory for this run of the app only) or set as `TAVILY_API_KEY`. If neither is set, the option is marked unavailable on the page and any run selecting it refuses with `missing_api_key` rather than failing at start-up.
 
@@ -84,14 +84,27 @@ Example `model_options` entry for zk-API (Open Anonymity):
 ```json
 {
   "id": "zkapi-gemini",
-  "label": "Gemini 2.0 Flash via zkAPI (Open Anonymity)",
+  "label": "Gemini 2.5 Flash via zkAPI (Open Anonymity)",
   "kind": "zkapi",
   "base_url": "https://openrouter.ai/api/v1",
-  "model": "google/gemini-2.0-flash",
+  "model": "google/gemini-2.5-flash",
   "tickets_env": "ZKAPI_TICKETS_FILE",
   "timeout_seconds": 180
 }
 ```
+
+`model` must be on Open Anonymity's price list (`https://org.openanonymity.ai/chat/model-tickets`);
+`google/gemini-2.5-flash` costs 1 ticket per key lease. No extra package is needed: tickets are redeemed
+and spent by `src/access_layer/app/oa_tickets.py` (standard library only). Do not install `oa-sdk`'s
+`[blind-signatures]` extra or `privacypass-py` (a malicious PyPI package, GHSA-45w4-c62g-5g5v).
+To turn a ticket code or a `https://chat.openanonymity.ai/?tickets=<code>` link into a tickets file,
+without opening the link in a browser (opening it redeems the code into that browser):
+
+```
+PYTHONPATH=src .venv/bin/python -m access_layer.app.oa_tickets '<code-or-link>' --out .zkapi_tickets.json
+```
+
+Then set `ZKAPI_TICKETS_FILE` to the file's absolute path in `.env`.
 
 The policy loader accepts `caps` (default `{}`, each token has required positive finite `per_request` and
 `per_recipient` limits), `auto_approve_limit` (default `{}`, with positive finite token limits), `slippage_default_bps` (50),

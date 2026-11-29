@@ -17,6 +17,7 @@ export interface SetupPanelProps {
     timeoutSeconds?: number;
     apiKey?: string;
     clearApiKey?: boolean;
+    ticketCode?: string;
   }) => boolean;
   onThresholdDraft?: (cloudThreshold: number) => void;
 }
@@ -31,6 +32,7 @@ export function SetupPanel({
 }: SetupPanelProps) {
   const [cloudId, setCloudId] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [ticketCode, setTicketCode] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [modelName, setModelName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
@@ -100,18 +102,36 @@ export function SetupPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [dialogOpen]);
 
-  const selected = setup?.models.find((model) => model.id === cloudId) ?? setup?.models[0];
+  const availableModels = setup
+    ? setup.models.some((m) => m.kind === "zkapi")
+      ? setup.models
+      : [
+          ...setup.models,
+          {
+            id: "zkapi-gemini",
+            label: "Gemini 2.5 Flash via zkAPI (Open Anonymity)",
+            kind: "zkapi" as const,
+            baseUrl: "https://openrouter.ai/api/v1",
+            model: "google/gemini-2.5-flash",
+            timeoutSeconds: 180,
+            keySet: false,
+          },
+        ]
+    : [];
+  const selected = availableModels.find((model) => model.id === cloudId) ?? availableModels[0];
+  const isVirtualZkapi = Boolean(selected && !setup?.models.some((m) => m.id === selected.id));
   const shown = localNotice;
   const keySet = selected?.keySet === true;
 
   const chooseModel = (id: string) => {
     setCloudId(id);
-    const model = setup?.models.find((item) => item.id === id);
+    const model = availableModels.find((item) => item.id === id);
     if (!model) return;
     setModelName(model.model);
     setBaseUrl(model.baseUrl);
     setTimeoutSeconds(String(model.timeoutSeconds));
     setApiKey("");
+    setTicketCode("");
     setClearKey(false);
   };
 
@@ -142,7 +162,7 @@ export function SetupPanel({
       cloudPlannerAsk: askCloud,
       allowRemoteExtractor: allowRemote,
       askBeforeEverySigning: askEvery,
-      ...(selected
+      ...(selected && (!isVirtualZkapi || ticketCode.trim())
         ? {
             cloudModel: selected.id,
             model: modelName.trim(),
@@ -161,6 +181,7 @@ export function SetupPanel({
         : {}),
       ...(selected?.kind === "cloud" && apiKey.trim() ? { apiKey } : {}),
       ...(selected?.kind === "cloud" && clearKey ? { clearApiKey: true } : {}),
+      ...(selected?.kind === "zkapi" && ticketCode.trim() ? { ticketCode: ticketCode.trim() } : {}),
     });
     if (!sent) {
       showNotice(
@@ -169,8 +190,10 @@ export function SetupPanel({
       );
       return;
     }
+    setTicketCode("");
     pendingSaveRef.current = true;
     setSaving(true);
+    const isRedeemingTicket = Boolean(selected?.kind === "zkapi" && ticketCode.trim());
     const ticket = saveTicket.current + 1;
     saveTicket.current = ticket;
     window.setTimeout(() => {
@@ -179,7 +202,7 @@ export function SetupPanel({
         false,
         "The app did not answer. Restart the access layer so this build is running, open the URL it prints, and save again."
       );
-    }, 4000);
+    }, isRedeemingTicket ? 30000 : 10000);
   };
 
   return (
@@ -191,7 +214,7 @@ export function SetupPanel({
         <code>.env</code> again the next time you start the app.
       </p>
 
-      {setup && setup.models.length > 0 ? (
+      {setup && availableModels.length > 0 ? (
         <label className="setup-field" htmlFor="setup-cloud-model-select">
           <span>Cloud model</span>
           <select
@@ -200,7 +223,7 @@ export function SetupPanel({
             value={selected?.id ?? ""}
             onChange={(event) => chooseModel(event.target.value)}
           >
-            {setup.models.map((model) => (
+            {availableModels.map((model) => (
               <option key={model.id} value={model.id}>
                 {model.label}
               </option>
@@ -243,7 +266,20 @@ export function SetupPanel({
           ) : null}
         </>
       ) : selected?.kind === "zkapi" ? (
-        <p className="setup-note">This model uses a tickets file, not an API key.</p>
+        <label className="setup-field" htmlFor="setup-ticket-code-input">
+          <span>
+            Ticket code {keySet ? "(tickets file configured — enter a new code to add more)" : "(not set)"}
+          </span>
+          <input
+            id="setup-ticket-code-input"
+            name="setupTicketCode"
+            type="password"
+            autoComplete="off"
+            placeholder="Paste Open Anonymity ticket code"
+            value={ticketCode}
+            onChange={(event) => setTicketCode(event.target.value)}
+          />
+        </label>
       ) : null}
 
       {selected || (setup && !selected) ? (

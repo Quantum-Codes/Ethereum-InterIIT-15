@@ -317,7 +317,10 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
-    case "SET_CLOUD_SETUP":
+    case "SET_CLOUD_SETUP": {
+      const shouldSyncAskBeforeEvery =
+        state.connection.cloudSetup === null ||
+        action.setup.askBeforeEverySigning !== state.connection.askBeforeEverySigning;
       return {
         ...state,
         connection: {
@@ -325,11 +328,14 @@ export function reducer(state: AppState, action: AppAction): AppState {
           cloudSetup: action.setup,
           askBeforeEverySigning: action.setup.askBeforeEverySigning,
         },
-        composer: {
-          ...state.composer,
-          askBeforeEvery: action.setup.askBeforeEverySigning,
-        },
+        composer: shouldSyncAskBeforeEvery
+          ? {
+              ...state.composer,
+              askBeforeEvery: action.setup.askBeforeEverySigning,
+            }
+          : state.composer,
       };
+    }
 
     case "SETUP_RESULT":
       return {
@@ -399,26 +405,38 @@ export function reducer(state: AppState, action: AppAction): AppState {
       const localIds = new Set(modelOptions.filter((o) => o.kind === "local").map((o) => o.id));
       const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi").map((o) => o.id));
 
-      const nextRpc = pickAvailableRpcId(
-        rpcOptions,
-        state.composer.rpc,
-        rpcDefault,
-        state.wallet.chainId
-      );
+      const nextRpc =
+        rpcOptions.length > 0
+          ? pickAvailableRpcId(
+              rpcOptions,
+              state.composer.rpc,
+              rpcDefault,
+              state.wallet.chainId
+            )
+          : state.composer.rpc;
       const nextModel =
-        state.composer.model && localIds.has(state.composer.model)
-          ? state.composer.model
-          : modelDefault ?? modelOptions.find((o) => o.kind === "local")?.id ?? null;
+        modelOptions.length > 0
+          ? state.composer.model && localIds.has(state.composer.model)
+            ? state.composer.model
+            : modelDefault ?? modelOptions.find((o) => o.kind === "local")?.id ?? null
+          : state.composer.model;
       const nextCloudModel =
-        state.composer.cloudModel && cloudIds.has(state.composer.cloudModel)
-          ? state.composer.cloudModel
-          : cloudModelDefault ?? modelOptions.find((o) => o.kind === "cloud" || o.kind === "zkapi")?.id ?? null;
-      const nextExchange = pickAvailableExchangeId(
-        exchangeOptions,
-        state.composer.exchange,
-        exchangeDefault,
-        state.wallet.chainId
-      );
+        modelOptions.length > 0
+          ? state.composer.cloudModel && cloudIds.has(state.composer.cloudModel)
+            ? state.composer.cloudModel
+            : cloudModelDefault ??
+              modelOptions.find((o) => o.kind === "cloud" || o.kind === "zkapi")?.id ??
+              null
+          : state.composer.cloudModel;
+      const nextExchange =
+        exchangeOptions.length > 0
+          ? pickAvailableExchangeId(
+              exchangeOptions,
+              state.composer.exchange,
+              exchangeDefault,
+              state.wallet.chainId
+            )
+          : state.composer.exchange;
       const nextSearch = pickAvailableSearchId(
         searchOptions,
         state.composer.search,
@@ -460,18 +478,24 @@ export function reducer(state: AppState, action: AppAction): AppState {
       };
 
     case "SET_WALLET": {
-      const nextRpc = pickAvailableRpcId(
-        state.connection.rpcOptions,
-        state.composer.rpc,
-        state.connection.rpcDefault,
-        action.chainId
-      );
-      const nextExchange = pickAvailableExchangeId(
-        state.connection.exchangeOptions,
-        state.composer.exchange,
-        state.connection.exchangeDefault,
-        action.chainId
-      );
+      const nextRpc =
+        state.connection.rpcOptions.length > 0
+          ? pickAvailableRpcId(
+              state.connection.rpcOptions,
+              state.composer.rpc,
+              state.connection.rpcDefault,
+              action.chainId
+            )
+          : state.composer.rpc;
+      const nextExchange =
+        state.connection.exchangeOptions.length > 0
+          ? pickAvailableExchangeId(
+              state.connection.exchangeOptions,
+              state.composer.exchange,
+              state.connection.exchangeDefault,
+              action.chainId
+            )
+          : state.composer.exchange;
       return {
         ...state,
         wallet: {
@@ -793,9 +817,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
       return {
         ...state,
-        composer: terminal
-          ? { ...state.composer, reader: "local" }
-          : state.composer,
+        composer: state.composer,
         run: {
           active: !terminal,
           runId: terminal ? null : action.runId || state.run.runId,
@@ -985,9 +1007,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         notice: action.notice,
-        composer: endSub
-          ? { ...state.composer, reader: "local" }
-          : state.composer,
+        composer: state.composer,
         run: endSub
           ? {
               ...state.run,
@@ -1004,6 +1024,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         notice: null,
+      };
+
+    case "CLEAR_RUN_WARNINGS":
+      return {
+        ...state,
+        run: {
+          ...state.run,
+          warnings: [],
+        },
       };
 
     case "STALE_TX_NOTICE": {
@@ -2104,17 +2133,17 @@ export function explainRunError(moduleName: string, code: string, message?: stri
       ? message.trim()
       : "Helios exited unexpectedly before the run could start.";
   }
-  if (code === "stopped") {
-    return "This run was stopped by your request.";
+  if (code === "stopped" || code === "cancelled" || code === "run_cancelled") {
+    return "You stopped the request, so it cannot proceed.";
   }
   if (code === "wallet_changed") {
     return "The run was cancelled because your wallet account or network changed mid-run.";
   }
   if (code === "denied" || code === "rejected") {
-    return "Signing was denied. No further transactions were submitted.";
+    return "You stopped the transaction, so it cannot proceed. No further transactions were submitted.";
   }
   if (code === "plan_declined") {
-    return "Nothing was run. Approve the plan on the graph when you want it to start.";
+    return "You declined the plan, so the transaction cannot proceed.";
   }
   if (code === "angle_bracket_in_input") {
     return "Typed instructions cannot contain < or > characters.";
