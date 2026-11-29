@@ -94,6 +94,8 @@ _SETUP_KEYS = frozenset({
     "search_api_key",
     "clear_search_api_key",
     "ticket_code",
+    "provider",
+    "local_model",
     "policy_caps",
     "auto_approve_limit",
 })
@@ -499,6 +501,7 @@ class BridgeServer:
         models: Sequence[dict[str, Any]],
         policy_caps: Optional[dict[str, dict[str, str]]] = None,
         auto_approve_limit: Optional[dict[str, str]] = None,
+        local_models: Optional[Sequence[dict[str, Any]]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -521,6 +524,25 @@ class BridgeServer:
             "ask_before_every_signing": bool(ask_before_every_signing),
             "models": safe_models,
         }
+        if local_models is not None:
+            def _num(v: Any) -> Any:
+                return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+            runtime_setup["local_models"] = [
+                {
+                    "id": str(item["id"]),
+                    "label": str(item["label"]),
+                    "base_url": str(item["base_url"]),
+                    "model": str(item["model"]),
+                    "temperature": _num(item.get("temperature")),
+                    "effective_temperature": _num(item.get("effective_temperature")),
+                    "top_p": _num(item.get("top_p")),
+                    "max_tokens": _num(item.get("max_tokens")),
+                    "repeat_penalty": _num(item.get("repeat_penalty")),
+                    "n_ctx": _num(item.get("n_ctx")),
+                }
+                for item in local_models
+            ]
         if policy_caps is not None:
             runtime_setup["policy_caps"] = {
                 str(sym): {

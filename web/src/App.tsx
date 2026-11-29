@@ -18,6 +18,7 @@ import {
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
 import { SetupPanel } from "./components/SetupPanel";
+import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
@@ -514,6 +515,27 @@ export function App() {
       onThresholdDraft={(cloudThreshold) => {
         thresholdDraftRef.current = cloudThreshold;
       }}
+    />
+  );
+
+  const llamaElement = (
+    <LlamaCppPanel
+      bridgeReady={
+        state.connection.bridgeStatus === "connected" ||
+        state.connection.bridgeStatus === "awaiting_wallet"
+      }
+      runActive={state.run.active}
+      setup={state.connection.cloudSetup}
+      notice={state.connection.setupNotice}
+      onSave={(localModel) =>
+        ctrl.sendSetup({
+          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+          localModel,
+        })
+      }
     />
   );
 
@@ -1454,6 +1476,7 @@ export function App() {
                       logs={state.logs}
                       saveBanner={saveBanner}
                       setupSlot={setupVisibleInSettings ? setupElement : null}
+                      llamaSlot={llamaElement}
                       webSearchSlot={webSearchElement}
                       walletSlot={walletVisibleInSettings ? headerElement : null}
                       providersSlot={

@@ -67,12 +67,14 @@ from ..front import (
     TaggedRequest,
     build_clarification_question,
     complexity as compute_complexity,
+    default_temperature,
     make_extractor,
     make_llm,
     observe_llm_calls,
     strip_request_chars,
     suppress_llm_observer,
 )
+from ..front.llm import SAMPLING_LIMITS, check_sampling, check_temperature
 from ..policy import AutoApprover, check_plan_against_request
 from ..runner import (
     check_rpc_chain_id,
@@ -122,7 +124,41 @@ _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
 _SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_note"})
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
-_MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "_note"})
+_SAMPLING_KEYS = ("temperature", "top_p", "max_tokens", "repeat_penalty")
+_MODEL_OPTION_KEYS = frozenset(
+    {"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "_note", *_SAMPLING_KEYS}
+)
+
+# Cloud providers the page can add. All speak the OpenAI chat-completions format; each keeps its key
+# in its own environment variable so adding one never overwrites another. Model ids are defaults the
+# user can change on the page.
+CLOUD_PROVIDERS: dict[str, dict[str, str]] = {
+    "gemini": {
+        "label": "Gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-flash-latest",
+        "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
+    },
+    "openai": {
+        "label": "OpenAI",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-5.4-mini",
+        "api_key_env": "ACCESS_LAYER_OPENAI_API_KEY",
+    },
+    "xai": {
+        "label": "Grok (xAI)",
+        "base_url": "https://api.x.ai/v1",
+        "model": "grok-4.3",
+        "api_key_env": "ACCESS_LAYER_XAI_API_KEY",
+    },
+    "anthropic": {
+        "label": "Anthropic Claude",
+        "base_url": "https://api.anthropic.com/v1",
+        "model": "claude-opus-5-5",
+        "api_key_env": "ACCESS_LAYER_ANTHROPIC_API_KEY",
+    },
+}
+_PROPS_TIMEOUT_SECONDS = 1.5
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
 MAX_CLARIFICATION_ROUNDS = 2
@@ -508,6 +544,23 @@ class ModelOption:
     timeout_seconds: float = 180
     api_key: Optional[str] = field(default=None, repr=False)
     tickets_env: Optional[str] = None
+    # None = provider default (0, or left out for providers that reject 0); see default_temperature.
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    max_tokens: Optional[int] = None
+    repeat_penalty: Optional[float] = None
+
+    def effective_temperature(self) -> Optional[float]:
+        if self.temperature is not None:
+            return self.temperature
+        return default_temperature(self.base_url, self.model)
+
+    def sampling(self) -> dict[str, Any]:
+        return {
+            k: v
+            for k, v in (("top_p", self.top_p), ("max_tokens", self.max_tokens), ("repeat_penalty", self.repeat_penalty))
+            if v is not None
+        }
 
     def to_llm_settings(self) -> LlmSettings:
         return LlmSettings(
@@ -1058,6 +1111,18 @@ def _extract_ticket_secrets_from_file(path: str | Path) -> list[str]:
     return secrets
 
 
+def _parse_sampling_fields(item: dict[str, Any], where: str) -> dict[str, Any]:
+    """Optional temperature / top_p / max_tokens / repeat_penalty on a model option."""
+    out: dict[str, Any] = {}
+    try:
+        if item.get("temperature") is not None:
+            out["temperature"] = check_temperature(item["temperature"])
+        out.update(check_sampling({k: item.get(k) for k in SAMPLING_LIMITS if item.get(k) is not None}))
+    except ModuleError as exc:
+        raise _err("bad_settings", f"{where}: {exc.message}") from exc
+    return out
+
+
 def _parse_model_options(
     raw_list: Any,
     raw_default: Any,
@@ -1127,11 +1192,13 @@ def _parse_model_options(
                     model=model.strip(),
                     timeout_seconds=float(raw_timeout),
                     tickets_env=tickets_env,
+                    **_parse_sampling_fields(item, f"model_options[{idx}]"),
                 )
             )
         else:
             if "tickets_env" in item:
                 raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for zkapi options")
+            sampling_fields = _parse_sampling_fields(item, f"model_options[{idx}]")
             llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
             llm_cfg, api_key = _parse_llm_entry(
                 llm_sub,
@@ -1149,6 +1216,7 @@ def _parse_model_options(
                     api_key_env=llm_cfg.api_key_env,
                     timeout_seconds=llm_cfg.timeout_seconds,
                     api_key=api_key,
+                    **sampling_fields,
                 )
             )
 
@@ -1561,6 +1629,46 @@ class _RecordedLlm:
         return self._inner == other
 
 
+def _read_llama_context_size(base_url: str, timeout: float = _PROPS_TIMEOUT_SECONDS) -> Optional[int]:
+    """Context size llama-server was started with (its -c flag), from GET /props; None if unknown.
+
+    Loopback only: this never contacts another computer.
+    """
+    if not _is_loopback_url(base_url):
+        return None
+    root = base_url.rstrip("/")
+    if root.endswith("/v1"):
+        root = root[: -len("/v1")]
+    try:
+        import urllib.request
+
+        req = urllib.request.Request(root + "/props", headers={"Accept": "application/json"}, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - loopback only, checked above
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001 - server down or not llama.cpp
+        return None
+    if not isinstance(data, dict):
+        return None
+    settings = data.get("default_generation_settings")
+    for source in (settings if isinstance(settings, dict) else {}, data):
+        n_ctx = source.get("n_ctx")
+        if isinstance(n_ctx, int) and not isinstance(n_ctx, bool) and n_ctx > 0:
+            return n_ctx
+    return None
+
+
+def make_llm_for_option(opt: "ModelOption", api_key: Optional[str] = None) -> Any:
+    """Chat-completions client for a local or cloud model option, with its temperature and sampling."""
+    return make_llm(
+        opt.base_url,
+        opt.model,
+        api_key if api_key is not None else opt.api_key,
+        timeout=opt.timeout_seconds,
+        temperature=opt.effective_temperature(),
+        sampling=opt.sampling(),
+    )
+
+
 class ZkApiLlm:
     """OpenAI-compatible LLM client using unlinkable ephemeral keys bought with OA tickets (oa_tickets.py)."""
 
@@ -1572,11 +1680,14 @@ class ZkApiLlm:
         tickets_env: str,
         timeout_seconds: float,
         register_secret: Optional[Callable[[str], None]] = None,
+        temperature: Optional[float] = 0.0,
     ) -> None:
         self.base_url = base_url
         self.model = model
         self.tickets_env = tickets_env
         self.timeout_seconds = timeout_seconds
+        # Left out for OpenAI / Anthropic / xAI models on OpenRouter, which reject 0.
+        self.temperature = temperature
         self._register_secret = register_secret
         self._active_key: Optional[str] = None
         self._active_client: Optional[Any] = None
@@ -1642,7 +1753,13 @@ class ZkApiLlm:
         self._active_key = key_clean
         exp = lease.get("expires_at_unix") if isinstance(lease, dict) else None
         self._expires_at_unix = float(exp) if isinstance(exp, (int, float)) else (now + 1200)
-        self._active_client = make_llm(self.base_url, self.model, key_clean, timeout=self.timeout_seconds)
+        self._active_client = make_llm(
+            self.base_url,
+            self.model,
+            key_clean,
+            timeout=self.timeout_seconds,
+            temperature=self.temperature,
+        )
         return key_clean
 
     def __call__(self, messages: list[dict[str, str]]) -> str:
@@ -2054,14 +2171,10 @@ class AppSession:
                     tickets_env=opt.tickets_env or "ZKAPI_TICKETS_FILE",
                     timeout_seconds=opt.timeout_seconds,
                     register_secret=self._register_secret,
+                    temperature=opt.effective_temperature(),
                 )
             else:
-                client = make_llm(
-                    opt.base_url,
-                    opt.model,
-                    opt.api_key,
-                    timeout=opt.timeout_seconds,
-                )
+                client = make_llm_for_option(opt)
             self._llm_clients[opt.id] = client
         return client
 
@@ -2108,6 +2221,7 @@ class AppSession:
             allow_remote_extractor=self.allow_remote_extractor,
             ask_before_every_signing=self.ask_before_every_signing,
             models=self._cloud_setup_models(),
+            local_models=self._local_setup_models(),
             policy_caps=policy_caps,
             auto_approve_limit=auto_approve_limit,
         )
@@ -2177,7 +2291,15 @@ class AppSession:
                 raise _err("bad_setup", "model is required to add a cloud model")
             if not isinstance(raw_url, str) or not raw_url.strip():
                 raise _err("bad_setup", "base_url is required to add a cloud model")
-            creating_zkapi = create_id == "zkapi-gemini" or ticket_code is not None
+            creating_zkapi = create_id.startswith("zkapi") or ticket_code is not None
+            raw_provider = msg.get("provider")
+            provider: Optional[dict[str, str]] = None
+            if raw_provider is not None:
+                if not isinstance(raw_provider, str) or raw_provider.strip() not in CLOUD_PROVIDERS:
+                    raise _err("bad_setup", f"provider must be one of {sorted(CLOUD_PROVIDERS)}")
+                if creating_zkapi:
+                    raise _err("bad_setup", "zk-API models do not take a provider; choose the model id instead")
+                provider = CLOUD_PROVIDERS[raw_provider.strip()]
             if not creating_zkapi and new_secret is None:
                 raise _err("bad_setup", "api_key is required to add a cloud model")
             if creating_zkapi and ticket_code is None:
@@ -2197,7 +2319,7 @@ class AppSession:
             model_name = raw_model.strip()
             base_url = raw_url.strip()
             if creating_zkapi:
-                label = "Gemini 2.5 Flash via zkAPI (Open Anonymity)" if create_id == "zkapi-gemini" else model_name
+                label = f"{model_name} via zkAPI (Open Anonymity)"
                 new_client = None
                 new_opt = ModelOption(
                     id=create_id,
@@ -2209,18 +2331,23 @@ class AppSession:
                     timeout_seconds=timeout,
                 )
             else:
-                label = "Gemini Flash (cloud)" if create_id == "gemini-flash" else model_name
-                new_client = make_llm(base_url, model_name, new_secret, timeout=timeout)
+                if provider is not None:
+                    label = f"{provider['label']}: {model_name} (cloud)"
+                    key_env = provider["api_key_env"]
+                else:
+                    label = "Gemini Flash (cloud)" if create_id == "gemini-flash" else model_name
+                    key_env = _DEFAULT_CLOUD_ENV
                 new_opt = ModelOption(
                     id=create_id,
                     label=label,
                     kind="cloud",
                     base_url=base_url,
                     model=model_name,
-                    api_key_env=_DEFAULT_CLOUD_ENV,
+                    api_key_env=key_env,
                     timeout_seconds=timeout,
                     api_key=new_secret,
                 )
+                new_client = make_llm_for_option(new_opt)
             target = new_opt
         elif target is not None and any(
             k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key", "ticket_code")
@@ -2256,15 +2383,24 @@ class AppSession:
                 timeout = float(raw_timeout)
             if new_secret is not None:
                 api_key = new_secret
-            if target.kind == "cloud":
-                new_client = make_llm(base_url, model_name, api_key, timeout=timeout)
+            new_label = target.label
+            if model_name != target.model and target.model and target.model in target.label:
+                # Labels the app wrote name the model ("... via zkAPI", "OpenAI: <model> (cloud)").
+                new_label = target.label.replace(target.model, model_name)
             new_opt = replace(
                 target,
+                label=new_label,
                 model=model_name,
                 base_url=base_url,
                 timeout_seconds=timeout,
                 api_key=api_key,
             )
+            if target.kind == "cloud":
+                new_client = make_llm_for_option(new_opt)
+
+        local_opt_new: Optional[ModelOption] = None
+        if "local_model" in msg and msg.get("local_model") is not None:
+            local_opt_new = self._parse_local_model_setup(msg.get("local_model"))
 
         policy_updated = False
         new_policy: Optional[PolicyConfig] = None
@@ -2392,6 +2528,25 @@ class AppSession:
                             self._env_path or ".env",
                         )
 
+        local_persist_ok = True
+        local_persist_note = ""
+        if local_opt_new is not None:
+            self._model_options = tuple(
+                local_opt_new if opt.id == local_opt_new.id else opt for opt in self._model_options
+            )
+            self._model_by_id[local_opt_new.id] = local_opt_new
+            self._llm_clients[local_opt_new.id] = make_llm_for_option(local_opt_new)
+            if local_opt_new.id == self._model_default:
+                self._llm_url = local_opt_new.base_url
+            log.info(
+                "Local model %s updated from the page: base_url=%s temperature=%s sampling=%s",
+                local_opt_new.id,
+                local_opt_new.base_url,
+                local_opt_new.temperature,
+                local_opt_new.sampling(),
+            )
+            local_persist_ok, local_persist_note = self._persist_public_setup(local_opt_new)
+
         search_key_updated = False
         if search_target is not None and (new_search_secret is not None or clear_search_secret):
             if new_search_secret is not None:
@@ -2419,17 +2574,84 @@ class AppSession:
 
         persist_ok, persist_note = self._persist_public_setup(new_opt, policy_updated=policy_updated)
         self._publish_page_setup()
-        if create_id is not None or search_key_updated:
+        label_changed = create_id is None and target is not None and new_opt is not None and new_opt.label != target.label
+        if create_id is not None or search_key_updated or label_changed:
             self._publish_provider_options()
             if create_id is not None and hasattr(self.bridge, "set_cloud_reader_available"):
                 self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
-        if env_failed or not persist_ok:
-            return persist_note or "Settings could not be saved."
+        if env_failed or not persist_ok or not local_persist_ok:
+            return persist_note or local_persist_note or "Settings could not be saved."
         if clear_secret:
             return "Settings saved. Saved API key cleared."
         if clear_search_secret:
             return "Settings saved. Search API key cleared."
         return "Settings saved."
+
+    def _parse_local_model_setup(self, raw: Any) -> ModelOption:
+        """Validate the page's llama.cpp panel: endpoint and sampling for one local model option.
+
+        The endpoint must stay on this computer (loopback), so the page cannot turn the local model
+        into a remote one. A number left out or null goes back to the default.
+        """
+        if not isinstance(raw, dict):
+            raise _err("bad_setup", "local_model must be an object")
+        allowed = {"id", "base_url", *_SAMPLING_KEYS}
+        extra = set(raw) - allowed
+        if extra:
+            raise _err("bad_setup", f"local_model has unexpected fields: {sorted(extra)}")
+        raw_id = raw.get("id", self._model_default)
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise _err("bad_setup", "local_model.id must be a non-empty string")
+        target = self._model_by_id.get(raw_id.strip())
+        if target is None or target.kind != "local":
+            raise _err("bad_setup", f"local_model.id {raw_id!r} is not a local model")
+        base_url = target.base_url
+        if "base_url" in raw and raw.get("base_url") is not None:
+            raw_url = raw.get("base_url")
+            if not isinstance(raw_url, str) or not raw_url.strip():
+                raise _err("bad_setup", "local_model.base_url must be a non-empty string")
+            base_url = raw_url.strip().rstrip("/")
+            if not _is_loopback_url(base_url):
+                raise _err(
+                    "bad_setup",
+                    "local_model.base_url must be on this computer (http://127.0.0.1, localhost or [::1])",
+                )
+        try:
+            temperature = check_temperature(raw["temperature"]) if raw.get("temperature") is not None else None
+            sampling = check_sampling({k: raw.get(k) for k in SAMPLING_LIMITS})
+            make_llm(base_url, target.model, None, timeout=target.timeout_seconds)
+        except ModuleError as exc:
+            raise _err("bad_setup", f"local_model: {exc.message}") from exc
+        return replace(
+            target,
+            base_url=base_url,
+            temperature=temperature,
+            top_p=sampling.get("top_p"),
+            max_tokens=sampling.get("max_tokens"),
+            repeat_penalty=sampling.get("repeat_penalty"),
+        )
+
+    def _local_setup_models(self) -> list[dict[str, Any]]:
+        """Local model options for the llama.cpp panel, with the server's real context size."""
+        models: list[dict[str, Any]] = []
+        for opt in self._model_options:
+            if opt.kind != "local":
+                continue
+            models.append(
+                {
+                    "id": opt.id,
+                    "label": opt.label,
+                    "base_url": opt.base_url,
+                    "model": opt.model,
+                    "temperature": opt.temperature,
+                    "effective_temperature": opt.effective_temperature(),
+                    "top_p": opt.top_p,
+                    "max_tokens": opt.max_tokens,
+                    "repeat_penalty": opt.repeat_penalty,
+                    "n_ctx": _read_llama_context_size(opt.base_url),
+                }
+            )
+        return models
 
     def apply_pin_auth(self, msg: dict[str, Any]) -> tuple[bool, str, bool]:
         """Set a first-time 6-digit PIN or verify an existing PIN (never logging raw digits)."""
@@ -2621,6 +2843,12 @@ class AppSession:
                         item["timeout_seconds"] = timeout
                         item["label"] = updated.label
                         item["kind"] = updated.kind
+                        for skey in _SAMPLING_KEYS:
+                            sval = getattr(updated, skey)
+                            if sval is None:
+                                item.pop(skey, None)
+                            else:
+                                item[skey] = sval
                         if updated.api_key_env:
                             item["api_key_env"] = updated.api_key_env
                         item.pop("api_key", None)
@@ -2637,6 +2865,12 @@ class AppSession:
                     }
                     if updated.api_key_env:
                         entry["api_key_env"] = updated.api_key_env
+                    if updated.tickets_env:
+                        entry["tickets_env"] = updated.tickets_env
+                    for skey in _SAMPLING_KEYS:
+                        sval = getattr(updated, skey)
+                        if sval is not None:
+                            entry[skey] = sval
                     data["model_options"].append(entry)
             elif updated.id == "cloud" and isinstance(data.get("cloud_llm"), dict):
                 data["cloud_llm"]["base_url"] = updated.base_url

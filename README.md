@@ -82,6 +82,27 @@ zero. The wallet still presents and signs each request.
 
 Optional `search_options` (and `search_default`) configure the web search provider dropdown (`duckduckgo`, `searxng`, or `tavily`). When omitted, DuckDuckGo is used with no dropdown. Each `searxng` entry requires `url` (`http://` is allowed only for loopback hosts `127.0.0.1`, `localhost`, `::1`; otherwise `https://`), takes no key, and requires `formats: [html, json]` in SearXNG's `settings.yml`. Each `tavily` entry uses `api_key_env` (default `TAVILY_API_KEY`); the key can be pasted in Settings -> Web Search (kept in memory for this run of the app only) or set as `TAVILY_API_KEY`. If neither is set, the option is marked unavailable on the page and any run selecting it refuses with `missing_api_key` rather than failing at start-up.
 
+Cloud providers. `examples/app_settings.json` lists Gemini, OpenAI, Grok (xAI) and Anthropic Claude as `kind: "cloud"`
+entries. All four are called through the same OpenAI chat-completions client; Anthropic is reached through its
+OpenAI-compatibility endpoint (`https://api.anthropic.com/v1`), which Anthropic describes as meant for testing and
+comparison. Each provider reads its key from its own variable, so adding one never overwrites another:
+`ACCESS_LAYER_LLM_API_KEY` (Gemini), `ACCESS_LAYER_OPENAI_API_KEY`, `ACCESS_LAYER_XAI_API_KEY`,
+`ACCESS_LAYER_ANTHROPIC_API_KEY`. The page's cloud setup can also add any of them by pasting a key (saved to `.env`,
+never to the settings file). The default model ids (`gpt-5.4-mini`, `grok-4.3`, `claude-opus-5-5`) can be changed on
+the page or in the settings file.
+
+Sampling. A model option may set `temperature` (0 to 2), `top_p` (0 to 1), `max_tokens` (whole number) and
+`repeat_penalty` (0 to 2). Without `temperature`, the app sends 0 for determinism, except to OpenAI, xAI and
+Anthropic (directly or as `openai/`, `x-ai/`, `anthropic/` models through zk-API), whose newer models reject 0;
+there it is left out. The llama.cpp panel in Settings -> AI Model Engine edits these fields and the endpoint for a
+`kind: "local"` model; the endpoint must stay on this computer (loopback). The context size it shows is read from
+llama-server's `/props` and is set by llama-server's `-c` flag at startup.
+
+zk-API models. Any model Open Anonymity offers (its public list at `https://org.openanonymity.ai/chat/model-tickets`)
+can be added on the page by typing its OpenRouter id, for example `anthropic/claude-opus-5.5`, `openai/gpt-5.4-mini`
+or `x-ai/grok-4.3`, and redeeming a ticket code. A model the list does not offer is refused with
+`zkapi_model_unavailable`.
+
 Example `model_options` entry for zk-API (Open Anonymity):
 ```json
 {

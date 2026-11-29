@@ -80,6 +80,7 @@ export interface SettingsCenterProps {
   logs: string[];
   saveBanner: string | null;
   setupSlot: ReactNode;
+  llamaSlot?: ReactNode;
   webSearchSlot?: ReactNode;
   walletSlot: ReactNode;
   providersSlot?: ReactNode;
@@ -97,6 +98,7 @@ export function SettingsCenter({
   logs,
   saveBanner,
   setupSlot,
+  llamaSlot,
   webSearchSlot,
   walletSlot,
   providersSlot,
@@ -107,12 +109,6 @@ export function SettingsCenter({
   const [newName, setNewName] = useState("");
   const [newPerTx, setNewPerTx] = useState("100");
   const [newDaily, setNewDaily] = useState("500");
-  const [localEndpoint, setLocalEndpoint] = useState("http://127.0.0.1:8080/v1");
-  const [llamaTemperature, setLlamaTemperature] = useState("0.0");
-  const [llamaTopP, setLlamaTopP] = useState("0.95");
-  const [llamaMaxTokens, setLlamaMaxTokens] = useState("2048");
-  const [llamaContextSize, setLlamaContextSize] = useState("8192");
-  const [llamaRepeatPenalty, setLlamaRepeatPenalty] = useState("1.1");
   const [editingField, setEditingField] = useState<{
     key: string;
     value: string;
@@ -500,94 +496,7 @@ export function SettingsCenter({
 
         {showModule("ai") ? (
           <section className="sayit-module-card" aria-label="AI Model Engine">
-            <div className="sayit-subpanel">
-              <div className="sayit-subpanel-head">
-                <h3>llama.cpp Server Endpoint &amp; Inference Parameters</h3>
-                <span className="badge badge-warn">Not built</span>
-              </div>
-              <p className="sayit-subpanel-note">
-                Not built: UI preview only — these fields are not sent to the backend.
-              </p>
-              <div className="sayit-endpoint-row">
-                <input
-                  id="llama-local-endpoint"
-                  name="llamaLocalEndpoint"
-                  type="text"
-                  value={localEndpoint}
-                  onChange={(e) => setLocalEndpoint(e.target.value)}
-                  placeholder="http://127.0.0.1:8080/v1"
-                  aria-label="llama.cpp server endpoint URL"
-                />
-              </div>
-
-              <div className="sayit-inference-grid">
-                <label className="sayit-inference-field" htmlFor="llama-temperature">
-                  <span>Temperature</span>
-                  <input
-                    id="llama-temperature"
-                    name="llamaTemperature"
-                    type="number"
-                    min="0"
-                    max="2"
-                    step="0.05"
-                    value={llamaTemperature}
-                    onChange={(e) => setLlamaTemperature(e.target.value)}
-                  />
-                </label>
-                <label className="sayit-inference-field" htmlFor="llama-top-p">
-                  <span>Top-P</span>
-                  <input
-                    id="llama-top-p"
-                    name="llamaTopP"
-                    type="number"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={llamaTopP}
-                    onChange={(e) => setLlamaTopP(e.target.value)}
-                  />
-                </label>
-                <label className="sayit-inference-field" htmlFor="llama-max-tokens">
-                  <span>Max Tokens</span>
-                  <input
-                    id="llama-max-tokens"
-                    name="llamaMaxTokens"
-                    type="number"
-                    min="64"
-                    max="32768"
-                    step="64"
-                    value={llamaMaxTokens}
-                    onChange={(e) => setLlamaMaxTokens(e.target.value)}
-                  />
-                </label>
-                <label className="sayit-inference-field" htmlFor="llama-context-size">
-                  <span>Context Size</span>
-                  <input
-                    id="llama-context-size"
-                    name="llamaContextSize"
-                    type="number"
-                    min="512"
-                    max="131072"
-                    step="512"
-                    value={llamaContextSize}
-                    onChange={(e) => setLlamaContextSize(e.target.value)}
-                  />
-                </label>
-                <label className="sayit-inference-field" htmlFor="llama-repeat-penalty">
-                  <span>Repeat Penalty</span>
-                  <input
-                    id="llama-repeat-penalty"
-                    name="llamaRepeatPenalty"
-                    type="number"
-                    min="1"
-                    max="2"
-                    step="0.05"
-                    value={llamaRepeatPenalty}
-                    onChange={(e) => setLlamaRepeatPenalty(e.target.value)}
-                  />
-                </label>
-              </div>
-            </div>
+            {llamaSlot ? <div className="sayit-embedded-slot">{llamaSlot}</div> : null}
 
             <div className="sayit-embedded-slot">{setupSlot}</div>
           </section>

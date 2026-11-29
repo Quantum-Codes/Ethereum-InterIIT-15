@@ -1,5 +1,40 @@
 import { useEffect, useRef, useState } from "react";
-import type { CloudSetupState } from "../types";
+import type { CloudSetupModel, CloudSetupState } from "../types";
+
+/** Cloud providers the page can add. All use the OpenAI chat format; ids match examples/app_settings.json. */
+const CLOUD_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; model: string; timeout: number }[] = [
+  { provider: "gemini", id: "gemini-flash", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", timeout: 120 },
+  { provider: "openai", id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-5.4-mini", timeout: 120 },
+  { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", model: "grok-4.3", timeout: 120 },
+  { provider: "anthropic", id: "anthropic-claude", label: "Anthropic Claude", baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-5", timeout: 180 },
+];
+
+/** A few of the models Open Anonymity offers through zk-API (OpenRouter ids). Any offered id can be typed. */
+const ZKAPI_MODEL_SUGGESTIONS = [
+  "google/gemini-2.5-flash",
+  "anthropic/claude-opus-5.5",
+  "anthropic/claude-haiku-5.5",
+  "openai/gpt-5.4-mini",
+  "x-ai/grok-4.3",
+  "deepseek/deepseek-v4-flash",
+];
+const ZKAPI_BASE_URL = "https://openrouter.ai/api/v1";
+const ZKAPI_NEW_ID = "zkapi-new";
+
+type PanelModel = CloudSetupModel & { provider?: string; virtual?: boolean };
+
+function zkapiIdFor(model: string): string {
+  const slug = model.trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return `zkapi-${slug}`.slice(0, 64);
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
 
 export interface SetupPanelProps {
   bridgeReady: boolean;
@@ -18,6 +53,7 @@ export interface SetupPanelProps {
     apiKey?: string;
     clearApiKey?: boolean;
     ticketCode?: string;
+    provider?: string;
   }) => boolean;
   onThresholdDraft?: (cloudThreshold: number) => void;
 }
@@ -102,24 +138,42 @@ export function SetupPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [dialogOpen]);
 
-  const availableModels = setup
-    ? setup.models.some((m) => m.kind === "zkapi")
-      ? setup.models
-      : [
-          ...setup.models,
-          {
-            id: "zkapi-gemini",
-            label: "Gemini 2.5 Flash via zkAPI (Open Anonymity)",
-            kind: "zkapi" as const,
-            baseUrl: "https://openrouter.ai/api/v1",
-            model: "google/gemini-2.5-flash",
-            timeoutSeconds: 180,
-            keySet: false,
-          },
-        ]
+  const availableModels: PanelModel[] = setup
+    ? [
+        ...setup.models,
+        // Providers not configured yet: choosing one and pasting a key adds it.
+        ...CLOUD_PROVIDERS.filter(
+          (p) =>
+            !setup.models.some(
+              (m) => m.id === p.id || (m.kind === "cloud" && hostOf(m.baseUrl) === hostOf(p.baseUrl))
+            )
+        ).map((p) => ({
+          id: p.id,
+          label: `Add ${p.label} (API key)`,
+          kind: "cloud" as const,
+          baseUrl: p.baseUrl,
+          model: p.model,
+          timeoutSeconds: p.timeout,
+          keySet: false,
+          provider: p.provider,
+          virtual: true,
+        })),
+        // zk-API: any model Open Anonymity offers, paid with tickets.
+        {
+          id: ZKAPI_NEW_ID,
+          label: "Add a zkAPI model (Open Anonymity tickets)",
+          kind: "zkapi" as const,
+          baseUrl: ZKAPI_BASE_URL,
+          model: "google/gemini-2.5-flash",
+          timeoutSeconds: 180,
+          keySet: false,
+          virtual: true,
+        },
+      ]
     : [];
   const selected = availableModels.find((model) => model.id === cloudId) ?? availableModels[0];
-  const isVirtualZkapi = Boolean(selected && !setup?.models.some((m) => m.id === selected.id));
+  const isVirtualZkapi = Boolean(selected?.virtual && selected.kind === "zkapi");
+  const isVirtualCloud = Boolean(selected?.virtual && selected.kind === "cloud");
   const shown = localNotice;
   const keySet = selected?.keySet === true;
 
@@ -157,14 +211,38 @@ export function SetupPanel({
       showNotice(false, "Model id and base URL are required to add a cloud model.");
       return;
     }
+    if (selected?.kind === "zkapi" && (!isVirtualZkapi || ticketCode.trim()) && !modelName.trim()) {
+      showNotice(false, "Choose or type the zkAPI model id, for example google/gemini-2.5-flash.");
+      return;
+    }
     const sent = onSave({
       cloudThreshold: parsedThreshold,
       cloudPlannerAsk: askCloud,
       allowRemoteExtractor: allowRemote,
       askBeforeEverySigning: askEvery,
-      ...(selected && (!isVirtualZkapi || ticketCode.trim())
+      ...(selected && !selected.virtual
         ? {
             cloudModel: selected.id,
+            model: modelName.trim(),
+            baseUrl: baseUrl.trim(),
+            timeoutSeconds: parsedTimeout,
+          }
+        : {}),
+      // A provider that is not set up yet is added only when a key is pasted; otherwise only the
+      // switches below are saved.
+      ...(isVirtualCloud && selected && apiKey.trim()
+        ? {
+            cloudModel: selected.id,
+            provider: selected.provider,
+            model: modelName.trim(),
+            baseUrl: baseUrl.trim(),
+            timeoutSeconds: parsedTimeout,
+            apiKey,
+          }
+        : {}),
+      ...(isVirtualZkapi && ticketCode.trim()
+        ? {
+            cloudModel: zkapiIdFor(modelName),
             model: modelName.trim(),
             baseUrl: baseUrl.trim(),
             timeoutSeconds: parsedTimeout,
@@ -285,13 +363,21 @@ export function SetupPanel({
       {selected || (setup && !selected) ? (
         <div className="setup-grid">
           <label className="setup-field" htmlFor="setup-model-id-input">
-            <span>Model id</span>
+            <span>{selected?.kind === "zkapi" ? "zkAPI model id (OpenRouter)" : "Model id"}</span>
             <input
               id="setup-model-id-input"
               name="setupModelId"
+              list={selected?.kind === "zkapi" ? "setup-zkapi-models" : undefined}
               value={modelName}
               onChange={(event) => setModelName(event.target.value)}
             />
+            {selected?.kind === "zkapi" ? (
+              <datalist id="setup-zkapi-models">
+                {ZKAPI_MODEL_SUGGESTIONS.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            ) : null}
           </label>
           <label className="setup-field" htmlFor="setup-timeout-input">
             <span>Timeout (seconds)</span>

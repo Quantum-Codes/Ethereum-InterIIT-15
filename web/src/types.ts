@@ -269,12 +269,38 @@ export interface CloudSetupModel {
   keySet: boolean;
 }
 
+/** A local (llama.cpp) model option and the sampling the app sends with each call. */
+export interface LocalSetupModel {
+  id: string;
+  label: string;
+  baseUrl: string;
+  model: string;
+  /** null = the default (0). */
+  temperature: number | null;
+  effectiveTemperature: number | null;
+  topP: number | null;
+  maxTokens: number | null;
+  repeatPenalty: number | null;
+  /** Context size llama-server was started with (-c), read from its /props; null if unknown. */
+  nCtx: number | null;
+}
+
+export interface LocalModelSetupPayload {
+  id: string;
+  baseUrl: string;
+  temperature: number | null;
+  topP: number | null;
+  maxTokens: number | null;
+  repeatPenalty: number | null;
+}
+
 export interface CloudSetupState {
   cloudThreshold: number;
   cloudPlannerAsk: boolean;
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];
+  localModels?: LocalSetupModel[];
   policyCaps?: Record<string, { perRequest: string; perRecipient: string }>;
   autoApproveLimit?: Record<string, string>;
 }

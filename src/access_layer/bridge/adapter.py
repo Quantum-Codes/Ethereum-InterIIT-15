@@ -253,6 +253,7 @@ class BridgeSession:
         models: Sequence[dict[str, Any]],
         policy_caps: Optional[dict[str, dict[str, str]]] = None,
         auto_approve_limit: Optional[dict[str, str]] = None,
+        local_models: Optional[Sequence[dict[str, Any]]] = None,
     ) -> None:
         self.server.set_runtime_setup(
             cloud_threshold=cloud_threshold,
@@ -262,6 +263,7 @@ class BridgeSession:
             models=models,
             policy_caps=policy_caps,
             auto_approve_limit=auto_approve_limit,
+            local_models=local_models,
         )
 
     def set_provider_options(

@@ -2,13 +2,16 @@
 
 Purpose:
     Provide `make_llm` returning a synchronous `LlmCall` callable that posts
-    chat-completion requests to `{base_url}/chat/completions` with temperature 0.
+    chat-completion requests to `{base_url}/chat/completions` (temperature 0 by default).
     Enforces HTTPS for remote endpoints (HTTP allowed only for loopback hosts)
     and keeps `api_key` strictly in the `Authorization: Bearer` request header.
 
 Inputs / Outputs:
     - LlmCall = Callable[[list[dict[str, str]]], str]
-    - make_llm(base_url, model, api_key, timeout=60) -> LlmCall
+    - make_llm(base_url, model, api_key, timeout=60, temperature=0.0, sampling=None) -> LlmCall
+      `temperature=None` leaves temperature out of the request (OpenAI, xAI and Anthropic reject 0 on
+      newer models; see `default_temperature`). `sampling` adds llama.cpp-style fields
+      (`top_p`, `max_tokens`, `repeat_penalty`), each validated.
 
 Failure codes (ModuleError with module="front.llm"):
     - bad_llm_url: base_url is malformed, contains whitespace/userinfo/query, or lacks a host.
@@ -127,11 +130,70 @@ def _validate_messages(messages: list[dict[str, str]]) -> None:
             raise ModuleError(MOD, "bad_messages", f"message at index {idx} has invalid role or content")
 
 
+# Hosts whose newer models reject temperature 0 (or any value but the default).
+_NO_TEMPERATURE_HOSTS = frozenset({"api.openai.com", "api.anthropic.com", "api.x.ai"})
+# The same providers when reached through OpenRouter (zk-API), by model-id prefix.
+_NO_TEMPERATURE_PREFIXES = ("openai/", "anthropic/", "x-ai/")
+
+# Optional sampling fields: name -> (min, max, integer?).
+SAMPLING_LIMITS: dict[str, tuple[float, float, bool]] = {
+    "top_p": (0.0, 1.0, False),
+    "max_tokens": (1, 131072, True),
+    "repeat_penalty": (0.0, 2.0, False),
+}
+TEMPERATURE_LIMITS = (0.0, 2.0)
+
+
+def default_temperature(base_url: str, model: str) -> float | None:
+    """0 for determinism, or None (omit it) for providers whose newer models reject 0."""
+    try:
+        host = (urllib.parse.urlsplit(base_url.strip()).hostname or "").lower()
+    except ValueError:
+        host = ""
+    if host in _NO_TEMPERATURE_HOSTS:
+        return None
+    if isinstance(model, str) and model.strip().lower().startswith(_NO_TEMPERATURE_PREFIXES):
+        return None
+    return 0.0
+
+
+def check_temperature(value: Any) -> float:
+    lo, hi = TEMPERATURE_LIMITS
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not lo <= value <= hi:
+        raise ModuleError(MOD, "bad_config", f"temperature must be a number from {lo:g} to {hi:g}")
+    return float(value)
+
+
+def check_sampling(sampling: dict[str, Any] | None) -> dict[str, float | int]:
+    """Validate optional sampling fields; unknown names are refused."""
+    if sampling is None:
+        return {}
+    if not isinstance(sampling, dict):
+        raise ModuleError(MOD, "bad_config", "sampling must be an object")
+    out: dict[str, float | int] = {}
+    for name, value in sampling.items():
+        if value is None:
+            continue
+        if name not in SAMPLING_LIMITS:
+            raise ModuleError(MOD, "bad_config", f"unknown sampling field {name!r}")
+        lo, hi, integer = SAMPLING_LIMITS[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ModuleError(MOD, "bad_config", f"{name} must be a number")
+        if integer and (not float(value).is_integer()):
+            raise ModuleError(MOD, "bad_config", f"{name} must be a whole number")
+        if not lo <= value <= hi:
+            raise ModuleError(MOD, "bad_config", f"{name} must be from {lo:g} to {hi:g}")
+        out[name] = int(value) if integer else float(value)
+    return out
+
+
 def make_llm(
     base_url: str,
     model: str,
     api_key: str | None,
     timeout: float = 60,
+    temperature: float | None = 0.0,
+    sampling: dict[str, Any] | None = None,
 ) -> LlmCall:
     """Build a chat-completions callable without performing any network request."""
     if not isinstance(base_url, str) or not base_url.strip():
@@ -173,14 +235,18 @@ def make_llm(
     endpoint = trimmed.rstrip("/") + "/chat/completions"
     model_name = model.strip()
     timeout_s = float(timeout)
+    temp = None if temperature is None else check_temperature(temperature)
+    extra = check_sampling(sampling)
 
     def call(messages: list[dict[str, str]]) -> str:
         _validate_messages(messages)
         if not _LLM_OBSERVER_SUPPRESSED.get():
             notify_llm_call(url=trimmed, messages=[dict(m) for m in messages])
-        payload = json.dumps(
-            {"model": model_name, "messages": messages, "temperature": 0}
-        ).encode("utf-8")
+        body: dict[str, Any] = {"model": model_name, "messages": messages}
+        if temp is not None:
+            body["temperature"] = temp
+        body.update(extra)
+        payload = json.dumps(body).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
@@ -243,4 +309,6 @@ def make_llm(
         return message["content"]
 
     call.base_url = trimmed  # type: ignore[attr-defined]
+    call.temperature = temp  # type: ignore[attr-defined]
+    call.sampling = dict(extra)  # type: ignore[attr-defined]
     return call

@@ -26,6 +26,7 @@ import {
 import type {
   AppAction,
   DiscoveredWallet,
+  LocalModelSetupPayload,
   PendingRequestState,
   PlannedNode,
   PreviewCardState,
@@ -201,6 +202,8 @@ export interface BridgeController {
     searchApiKey?: string;
     clearSearchApiKey?: boolean;
     ticketCode?: string;
+    provider?: string;
+    localModel?: LocalModelSetupPayload;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
   }) => boolean;
@@ -976,6 +979,35 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 }
               }
             }
+            const numOrNull = (v: unknown): number | null =>
+              typeof v === "number" && Number.isFinite(v) ? v : null;
+            const localModels = Array.isArray(setup.local_models)
+              ? setup.local_models.flatMap((item) => {
+                  if (
+                    !isPlainRecord(item) ||
+                    typeof item.id !== "string" ||
+                    typeof item.label !== "string" ||
+                    typeof item.base_url !== "string" ||
+                    typeof item.model !== "string"
+                  ) {
+                    return [];
+                  }
+                  return [
+                    {
+                      id: item.id,
+                      label: item.label,
+                      baseUrl: item.base_url,
+                      model: item.model,
+                      temperature: numOrNull(item.temperature),
+                      effectiveTemperature: numOrNull(item.effective_temperature),
+                      topP: numOrNull(item.top_p),
+                      maxTokens: numOrNull(item.max_tokens),
+                      repeatPenalty: numOrNull(item.repeat_penalty),
+                      nCtx: numOrNull(item.n_ctx),
+                    },
+                  ];
+                })
+              : undefined;
             dispatch({
               type: "SET_CLOUD_SETUP",
               setup: {
@@ -984,6 +1016,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 allowRemoteExtractor: setup.allow_remote_extractor,
                 askBeforeEverySigning: setup.ask_before_every_signing,
                 models,
+                localModels,
                 policyCaps,
                 autoApproveLimit,
               },
@@ -1449,6 +1482,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       searchApiKey?: string;
       clearSearchApiKey?: boolean;
       ticketCode?: string;
+      provider?: string;
+      localModel?: LocalModelSetupPayload;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
     }): boolean {
@@ -1472,6 +1507,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       if (payload.clearSearchApiKey) body.clear_search_api_key = true;
       if (payload.ticketCode && payload.ticketCode.trim()) body.ticket_code = payload.ticketCode.trim();
+      if (payload.provider) body.provider = payload.provider;
+      if (payload.localModel) {
+        body.local_model = {
+          id: payload.localModel.id,
+          base_url: payload.localModel.baseUrl,
+          temperature: payload.localModel.temperature,
+          top_p: payload.localModel.topP,
+          max_tokens: payload.localModel.maxTokens,
+          repeat_penalty: payload.localModel.repeatPenalty,
+        };
+      }
       if (payload.policyCaps) body.policy_caps = payload.policyCaps;
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       send(body);
