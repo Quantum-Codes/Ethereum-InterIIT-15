@@ -12,7 +12,7 @@ Failure codes:
 from __future__ import annotations
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
 from ..core import ALLOWED_ORIGINS, ModuleError
 
@@ -25,6 +25,7 @@ class Node(BaseModel):
     type: Literal["tool", "math", "cond"]
     call: str
     parents: list[str] = Field(default_factory=list)
+    show: Optional[StrictBool] = None
 
 
 class Arg(BaseModel):

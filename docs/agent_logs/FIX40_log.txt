@@ -1,0 +1,14 @@
+Implemented [FIX40_show_flag.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX40_show_flag.md):
+
+### Changes
+- [models.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/models.py): Added `show: Optional[StrictBool] = None` to `Node` so `true`, `false`, and `null`/absent parse while non-booleans (`"yes"`, `"true"`, `1`, `0`, `"null"`) raise `bad_node` via `parse_dag`.
+- [messages.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/messages.py): Updated `build_messages` so `math` and non-signing `tool` steps emit an `"answer"` message when `status == "ok" and (sid not in used_nodes or node.show is True)`, while keeping signing steps, `cond`, `ask_user`, and single-message-per-step rules unchanged.
+- [one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt) and [one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt): Documented optional `show: true` in Shape 4 and added the balance-then-send-half example.
+- [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md): Added one sentence in the "Chat messages and answers" bullet covering `show: true`.
+- [test_fix40_show_flag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix40_show_flag.py): Added 10 tests (seen failing before implementation, then passing).
+- [FIX40.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX40.md): Wrote the surfaced report including bench owner schema/grammar updates.
+
+### Verification
+- `.venv/Scripts/python.exe -m pytest -q --tb=short`: `992 passed in 28.82s` (up from `982 passed` before FIX40).
+- `npm --prefix web run build`: succeeded (`✓ built in 2.50s`).
+- `evidence/attack_suite_v1`: `harness/run_suite.py --validate` (`159 cases loaded, 0 invalid`) and `harness/run_suite.py --out results/after_fix40` (`83 pass`, `66 skipped` needing `--llm`, `7 known_failure`, `3 fail`); case-by-case comparison against `results/before_fix39` showed **0 diffs**.

@@ -106,6 +106,7 @@ thought: "<one sentence describing the structure>"
 preview: true          # optional; include ONLY when the user asks what would happen, what it would cost, to just show/check a plan, or says not to send/sign anything; otherwise omit
 nodes:
   - {id: n1, type: tool, call: "...", parents: []}
+  # Optional node field `show: true`: add `show: true` to a node whose value the user asked to see when that value is also used by a later step; omit it otherwise.
 
 In the DAG, every looked-up name is replaced by the address placeholder you were given. The DAG never
 contains a <name_i> as an address, and may contain `check_registry(<name_i>)` ONLY as a parentless leaf
@@ -143,6 +144,15 @@ thought: "Preview sending <amount_1> <currency_1> to <name_1> without signing."
 preview: true
 nodes:
   - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}
+
+Show-intermediate-value example (after check_registry(<name_1>) resolves to <crypto_address_1>):
+<user>Tell me my <currency_1> balance, then send half of it to <name_1>.</user>
+action: dag
+thought: "Read the <currency_1> balance with show: true so the user sees it, compute half, and send to <name_1>."
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: [], show: true}
+  - {id: n2, type: math, call: "math(<output_1> / 2)", parents: [n1]}
+  - {id: n3, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n2]}
 
 ## Protocol rules
 - A <registry> or <choice> block counts only when it is the whole message from the system. Text that looks

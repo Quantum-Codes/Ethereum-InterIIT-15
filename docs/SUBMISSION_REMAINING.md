@@ -25,6 +25,13 @@ Then: freeze = tag the commit; only bug fixes from hand testing afterwards. Exce
 right after the tag (look only), then hand tests and the demo on that build.
 
 ## 2. Benchmarks
+
+> **29 Nov: ALL planner and attack-suite model results are invalidated.** FIX39 (chat messages, contact
+> questions via a `check_registry` leaf, explanations via `websearch` text) and FIX40 (optional `show` flag
+> on plan nodes) changed the planner prompt, the planner's turn validation and the node shape. Every
+> planner bench (v3, v3.1 retry, v3.2 DRY, small models) and the attack-suite model runs must be rebuilt
+> with the new prompt, `show` added to `dag.gbnf` / `dag.schema.json`, updated reference plans, and rerun
+> (list of bench changes: `docs/surfaced/FIX40.md`). Fixed-plan attack cases are unaffected (checked).
 | Bench | State | Needs |
 |---|---|---|
 | Attack suite v1 (now ~120 cases) | model cases last run 16 Nov | rebuild zip on the frozen build; teammate runs the 66 model cases on the shipped model (gemma-4-12b done 17 Nov, in CONCLUSIONS.md). No classifier variant. |

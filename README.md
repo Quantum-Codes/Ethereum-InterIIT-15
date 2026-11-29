@@ -27,7 +27,8 @@ receipt; then the per-run “What left this computer” record.
   step, and ends with a totals card.
 - **Chat messages and answers:** Every completed run builds deterministic plain-text chat messages from
   the run report (never from a model): one action sentence per signing step (folding any `.reset`/`.approve`
-  sub-steps into the parent message) and one answer sentence per unused leaf read or calculation. Contact
+  sub-steps into the parent message) and one answer sentence per unused leaf read or calculation, plus any
+  intermediate read or calculation marked `show: true` on the node. Contact
   questions resolve through `check_registry(<name_i>)` as a single leaf, and general explanations go
   through `websearch` rather than being answered by the planner model itself.
 

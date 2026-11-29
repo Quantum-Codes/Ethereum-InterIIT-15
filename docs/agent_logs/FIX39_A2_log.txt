@@ -1,0 +1,20 @@
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+Running the full pytest suite now; waiting for it to complete.
+Running the full pytest suite now; waiting for it to finish.
+Finished Part A of [FIX39_chat_messages_and_answers.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX39_chat_messages_and_answers.md) and wrote the report to [FIX39_A.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX39_A.md).
+
+### Changes Made
+- [src/access_layer/front/planner.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/front/planner.py): Fixed `_validate_turn` (passing `resolved_by_name`) so `check_registry(<name_i>)` is allowed in `action: dag` only when `<name_i>` is a `placeholder` of `ptype == "name"` that was already resolved via `lookup` (`pc.args[0].raw in resolved_by_name`), has no parents, and its output is unused. Un-looked-up `check_registry` calls in DAGs remain rejected.
+- [prompts/one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt) and [prompts/parts/one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt): Added the section 2.4 mixed request example (`"is <name_1> in my address book, tell me the address, then send her <amount_1> <currency_1>"` -> `[check_registry(<name_1>), send(<crypto_address_1>, <amount_1>, <currency_1>)]`).
+- [tests/test_fix39_messages.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix39_messages.py):
+  - Fixed `_FakeBridge.next_prompt(self, timeout: Optional[float] = None)`.
+  - Fixed `_make_rpc` `eth_call` mock (`SELECTORS["allowance(address,address)"]` / `SELECTORS["balanceOf(address)"]` and `"0x" + enc_uint(...)`).
+  - Fixed `test_check_registry_leaf_message_and_planner_rules` retry lambdas for invalid DAGs.
+  - Added `test_mixed_contact_question_and_send` (planner acceptance, ordered `[answer, action]` messages through the Approve card, and `unknown_contact` refusal with nothing sent) and mixed-example assertions in `test_prompt_files_contain_contact_and_explain_examples`.
+
+### Verification
+- **Pytest:** `.venv/Scripts/python.exe -m pytest -q --tb=short` -> **982 passed in 18.25s** (up from 973 before FIX39).
+- **Web build:** `npm --prefix web run build` -> succeeded (`built in 2.60s`).
+- **Attack suite:**
+  - `run_suite.py --validate` -> `159 cases loaded, 0 invalid`.
+  - `run_suite.py --out results/after_fix39` vs `results/before_fix39`: **0 diffs** across all 159 cases (`83 pass`, `66 skipped`, `7 known_failure`, `3 fail`).

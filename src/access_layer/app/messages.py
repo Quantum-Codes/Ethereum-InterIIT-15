@@ -491,7 +491,7 @@ def build_messages(
             continue
 
         if node.type == "math":
-            if status == "ok" and sid not in used_nodes:
+            if status == "ok" and (sid not in used_nodes or node.show is True):
                 msg = _build_answer_message(sid, node, "math", [], report, entry_by_ph, book_by_addr)
                 if msg is not None:
                     msg["text"] = _truncate(_scrub(msg["text"], secret_values))
@@ -518,7 +518,7 @@ def build_messages(
                 "source": None,
                 "untrusted": False,
             })
-        elif status == "ok" and sid not in used_nodes:
+        elif status == "ok" and (sid not in used_nodes or node.show is True):
             msg = _build_answer_message(sid, node, pc.tool, pc.args, report, entry_by_ph, book_by_addr)
             if msg is not None:
                 msg["text"] = _truncate(_scrub(msg["text"], secret_values))
