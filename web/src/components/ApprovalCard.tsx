@@ -185,9 +185,21 @@ function resolveArgDisplayValue(
   return null;
 }
 
+const SOURCE_DESC_CAP = 55;
+const WALLET_EXPLANATION_CAP = 60;
+
 export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) {
   const [showRaw, setShowRaw] = useState(request.summary === null);
   const [showAllData, setShowAllData] = useState(false);
+  const [expandedDescs, setExpandedDescs] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setExpandedDescs({});
+  }, [request.id]);
+
+  function toggleDesc(key: string) {
+    setExpandedDescs((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   const summary = request.summary;
   const sourceEntries = summary ? Object.entries(summary.sources) : [];
@@ -301,16 +313,48 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                     : badges.includes("from ENS") || badges.includes("from chain")
                       ? "provenance-badge"
                       : "provenance-badge provenance-badge-neutral";
+                  const descKey = `src:${arg}`;
+                  const isLong = src.length > SOURCE_DESC_CAP;
+                  const isExpanded = Boolean(expandedDescs[descKey]);
+                  const displaySrc =
+                    isLong && !isExpanded
+                      ? src.slice(0, SOURCE_DESC_CAP).trimEnd()
+                      : src;
                   return (
                     <div key={arg} className="kv-row">
                       <dt>{arg}</dt>
-                      <dd className={isUntrusted ? "untrusted-inline" : undefined}>
+                      <dd className="source-arg-val-cell">
                         {argValue !== null ? (
-                          <>
-                            <span className="source-arg-value">{argValue}</span>{" "}
-                          </>
+                          <span className="source-arg-value">{argValue}</span>
+                        ) : (
+                          <span className="source-arg-empty">—</span>
+                        )}
+                      </dd>
+                      <dd
+                        className={
+                          isUntrusted
+                            ? "source-desc-cell untrusted-inline"
+                            : "source-desc-cell"
+                        }
+                      >
+                        <span className={`${badgeClass} source-desc-badge`}>
+                          {displaySrc}
+                        </span>
+                        {isLong ? (
+                          <button
+                            type="button"
+                            className="desc-expand-btn"
+                            aria-expanded={isExpanded}
+                            title={
+                              isExpanded
+                                ? "Collapse description"
+                                : "Expand full description"
+                            }
+                            onClick={() => toggleDesc(descKey)}
+                          >
+                            {isExpanded ? "▲" : "..."}
+                          </button>
                         ) : null}
-                        <span className={badgeClass}>{src}</span>
                       </dd>
                     </div>
                   );
@@ -383,6 +427,16 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                   </div>
                 );
               }
+              const explanation = row.explanation;
+              const expKey = `wp:${idx}:${row.field}`;
+              const expLong = Boolean(
+                explanation && explanation.length > WALLET_EXPLANATION_CAP
+              );
+              const expExpanded = Boolean(expandedDescs[expKey]);
+              const displayExp =
+                explanation && expLong && !expExpanded
+                  ? explanation.slice(0, WALLET_EXPLANATION_CAP).trimEnd()
+                  : explanation;
               return (
                 <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
                   <dt className="wallet-preview-key">
@@ -390,8 +444,27 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                   </dt>
                   <dd className="wallet-preview-val">
                     <code className="wallet-preview-raw">{row.rawValue}</code>
-                    {row.explanation ? (
-                      <span className="wallet-preview-note"> — {row.explanation}</span>
+                    {displayExp ? (
+                      expLong ? (
+                        <span className="wallet-preview-desc-wrap">
+                          <span className="wallet-preview-note"> — {displayExp}</span>
+                          <button
+                            type="button"
+                            className="desc-expand-btn"
+                            aria-expanded={expExpanded}
+                            title={
+                              expExpanded
+                                ? "Collapse description"
+                                : "Expand full description"
+                            }
+                            onClick={() => toggleDesc(expKey)}
+                          >
+                            {expExpanded ? "▲" : "..."}
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="wallet-preview-note"> — {displayExp}</span>
+                      )
                     ) : null}
                   </dd>
                 </div>
