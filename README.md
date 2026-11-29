@@ -38,7 +38,7 @@ authorizes the exchange and transfer of its output to the named recipient; `appr
 allowance; `permit` authorizes an EIP-2612 typed-data allowance; `approve_permit2` authorizes an ERC-20
 allowance to Permit2; `sign_permit2_permit` authorizes a Permit2 typed-data allowance; `transferfrom`
 authorizes a transfer using an existing allowance; `set_permit2_allowance` authorizes an on-chain Permit2
-allowance for a spender (30-minute expiry); `permit2_transferfrom` authorizes the connected account, as
+allowance for a spender (expiry from the permit expiry setting, 30 minutes by default); `permit2_transferfrom` authorizes the connected account, as
 spender, to pull tokens through Permit2; `revoke_allowance` authorizes setting an allowance to
 zero. The wallet still presents and signs each request.
 
@@ -132,8 +132,12 @@ Then set `ZKAPI_TICKETS_FILE` to the file's absolute path in `.env`.
 The policy loader accepts `caps` (default `{}`, each token has required positive finite `per_request` and
 `per_recipient` limits), `auto_approve_limit` (default `{}`, with positive finite token limits), `slippage_default_bps` (50),
 `slippage_max_bps` (100), `enabled_tools` (default `null`, meaning no allow-list restriction), and
-`max_permit_deadline_seconds` (86,400; valid range 60–31,536,000). The permit tools use a 1,800-second
-deadline, so the app rejects a configured maximum below 1,800. Policy input rejects unknown keys.
+`max_permit_deadline_seconds` (86,400; valid range 60–31,536,000), and `permit_expiry_seconds` (1,800 = 30
+minutes; valid range 60–31,536,000): how long a permit, a signed Permit2 permit, or a `set_permit2_allowance`
+allowance the app builds stays valid. Swaps keep their own 10-minute deadline. The app refuses to start
+(`bad_settings`) if `permit_expiry_seconds` is above `max_permit_deadline_seconds`. The page's setup panel
+(Settings -> AI Model Engine) edits `permit_expiry_seconds` and saves it to the policy file. Policy input rejects
+unknown keys.
 
 The caps (`per_request`, `per_recipient`) apply to one request at a time, by design: they answer "can the
 model turn one request into more than the user meant?". Every request is typed by the user, so a total
@@ -179,7 +183,7 @@ Tool inventory (one entry per registered tool):
 - `approve_permit2`: asks the wallet to authorize an ERC-20 allowance to Permit2.
 - `sign_permit2_permit`: asks the wallet to sign a Permit2 typed-data allowance.
 - `transferfrom`: asks the wallet to authorize a transfer using an existing allowance.
-- `set_permit2_allowance`: asks the wallet to authorize `Permit2.approve`, an on-chain Permit2 allowance for one spender that expires in 30 minutes.
+- `set_permit2_allowance`: asks the wallet to authorize `Permit2.approve`, an on-chain Permit2 allowance for one spender that expires after `permit_expiry_seconds` (30 minutes by default).
 - `permit2_transferfrom`: asks the wallet to authorize `Permit2.transferFrom`, pulling tokens from an owner who gave the connected account a Permit2 allowance.
 - `revoke_allowance`: asks the wallet to authorize setting an ERC-20 allowance to zero.
 
@@ -240,7 +244,7 @@ reference_experiments/   the team's earlier prototypes (read-only reference)
 | `approve_permit2(token, amount)` | sign | Unsigned ERC-20 allowance to Permit2 |
 | `sign_permit2_permit(token, spender, amount)` | sign | Permit2 typed-data allowance request |
 | `transferfrom(token, from, to, amount)` | sign | Unsigned transfer using an existing allowance |
-| `set_permit2_allowance(token, spender, amount)` | sign | Unsigned `Permit2.approve` (on-chain Permit2 allowance, 30-minute expiry) |
+| `set_permit2_allowance(token, spender, amount)` | sign | Unsigned `Permit2.approve` (on-chain Permit2 allowance, expires after `permit_expiry_seconds`) |
 | `permit2_transferfrom(token, from, to, amount)` | sign | Unsigned `Permit2.transferFrom` using a Permit2 allowance the owner gave you |
 | `revoke_allowance(token, spender)` | sign | Unsigned request to set allowance to zero |
 
@@ -360,6 +364,6 @@ PYTHONPATH=src .venv/bin/python -m access_layer.app --settings examples/app_sett
 - Policy files (`examples/send_eth/policy.json`) support `max_permit_deadline_seconds` (integer in
   `60..31536000`, default `86400` = 24 hours). Policy rejects EIP-2612 `permit` deadlines and
   Permit2 `expiration`/`sigDeadline` values in the past or more than `max_permit_deadline_seconds`
-  ahead (`bad_deadline`). The tools themselves build permits with `PERMIT_DEADLINE_SECONDS` (`1800`
+  ahead (`bad_deadline`). The tools themselves build permits with `permit_expiry_seconds` (default `1800`
   seconds = 30 minutes), so the app refuses to start (`bad_settings`) if `max_permit_deadline_seconds`
-  is configured below `1800`.
+  is below `permit_expiry_seconds`.

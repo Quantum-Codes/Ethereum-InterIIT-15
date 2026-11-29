@@ -54,6 +54,7 @@ export interface SetupPanelProps {
     clearApiKey?: boolean;
     ticketCode?: string;
     provider?: string;
+    permitExpirySeconds?: number;
   }) => boolean;
   onThresholdDraft?: (cloudThreshold: number) => void;
 }
@@ -77,6 +78,7 @@ export function SetupPanel({
   const [askCloud, setAskCloud] = useState(true);
   const [allowRemote, setAllowRemote] = useState(false);
   const [askEvery, setAskEvery] = useState(false);
+  const [expiryMinutes, setExpiryMinutes] = useState("30");
   const [seeded, setSeeded] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [localNotice, setLocalNotice] = useState<{ ok: boolean; message: string } | null>(null);
@@ -91,6 +93,9 @@ export function SetupPanel({
     setAskCloud(setup.cloudPlannerAsk);
     setAllowRemote(setup.allowRemoteExtractor);
     setAskEvery(setup.askBeforeEverySigning);
+    if (typeof setup.permitExpirySeconds === "number") {
+      setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
+    }
     const first = setup.models[0];
     if (first) {
       setCloudId(first.id);
@@ -211,6 +216,16 @@ export function SetupPanel({
       showNotice(false, "Model id and base URL are required to add a cloud model.");
       return;
     }
+    const maxExpiry = setup?.maxPermitDeadlineSeconds ?? 86400;
+    const parsedExpiryMinutes = Number(expiryMinutes);
+    const expirySeconds = Math.round(parsedExpiryMinutes * 60);
+    if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
+      showNotice(
+        false,
+        `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`
+      );
+      return;
+    }
     if (selected?.kind === "zkapi" && (!isVirtualZkapi || ticketCode.trim()) && !modelName.trim()) {
       showNotice(false, "Choose or type the zkAPI model id, for example google/gemini-2.5-flash.");
       return;
@@ -220,6 +235,7 @@ export function SetupPanel({
       cloudPlannerAsk: askCloud,
       allowRemoteExtractor: allowRemote,
       askBeforeEverySigning: askEvery,
+      ...(setup && expirySeconds !== setup.permitExpirySeconds ? { permitExpirySeconds: expirySeconds } : {}),
       ...(selected && !selected.virtual
         ? {
             cloudModel: selected.id,
@@ -453,6 +469,26 @@ export function SetupPanel({
         />
         <span>Ask before every signing action</span>
       </label>
+
+      <label className="setup-field" htmlFor="setup-permit-expiry-input">
+        <span>Permit expiry (minutes)</span>
+        <input
+          id="setup-permit-expiry-input"
+          name="setupPermitExpiryMinutes"
+          type="number"
+          min={1}
+          max={Math.floor((setup?.maxPermitDeadlineSeconds ?? 86400) / 60)}
+          step={1}
+          value={expiryMinutes}
+          onChange={(event) => setExpiryMinutes(event.target.value)}
+        />
+      </label>
+      <p className="setup-note">
+        How long a signed permit, a signed Permit2 permit, or a Permit2 allowance given with
+        &quot;Give X a Permit2 allowance&quot; stays usable. Shorter is safer: a permission that ends on its own
+        limits the damage if the wrong spender was approved. The usual value is 30 minutes; the maximum is the
+        policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
+      </p>
 
       <button type="button" className="btn btn-primary" disabled={saving || runActive} onClick={save}>
         {saving ? "Saving..." : "Save setup"}

@@ -254,6 +254,8 @@ class BridgeSession:
         policy_caps: Optional[dict[str, dict[str, str]]] = None,
         auto_approve_limit: Optional[dict[str, str]] = None,
         local_models: Optional[Sequence[dict[str, Any]]] = None,
+        permit_expiry_seconds: Optional[int] = None,
+        max_permit_deadline_seconds: Optional[int] = None,
     ) -> None:
         self.server.set_runtime_setup(
             cloud_threshold=cloud_threshold,
@@ -264,6 +266,8 @@ class BridgeSession:
             policy_caps=policy_caps,
             auto_approve_limit=auto_approve_limit,
             local_models=local_models,
+            permit_expiry_seconds=permit_expiry_seconds,
+            max_permit_deadline_seconds=max_permit_deadline_seconds,
         )
 
     def set_provider_options(

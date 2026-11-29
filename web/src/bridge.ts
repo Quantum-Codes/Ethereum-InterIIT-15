@@ -204,6 +204,7 @@ export interface BridgeController {
     ticketCode?: string;
     provider?: string;
     localModel?: LocalModelSetupPayload;
+    permitExpirySeconds?: number;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
   }) => boolean;
@@ -1017,6 +1018,12 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 askBeforeEverySigning: setup.ask_before_every_signing,
                 models,
                 localModels,
+                ...(typeof setup.permit_expiry_seconds === "number"
+                  ? { permitExpirySeconds: setup.permit_expiry_seconds }
+                  : {}),
+                ...(typeof setup.max_permit_deadline_seconds === "number"
+                  ? { maxPermitDeadlineSeconds: setup.max_permit_deadline_seconds }
+                  : {}),
                 policyCaps,
                 autoApproveLimit,
               },
@@ -1484,6 +1491,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       ticketCode?: string;
       provider?: string;
       localModel?: LocalModelSetupPayload;
+      permitExpirySeconds?: number;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
     }): boolean {
@@ -1508,6 +1516,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (payload.clearSearchApiKey) body.clear_search_api_key = true;
       if (payload.ticketCode && payload.ticketCode.trim()) body.ticket_code = payload.ticketCode.trim();
       if (payload.provider) body.provider = payload.provider;
+      if (typeof payload.permitExpirySeconds === "number") body.permit_expiry_seconds = payload.permitExpirySeconds;
       if (payload.localModel) {
         body.local_model = {
           id: payload.localModel.id,

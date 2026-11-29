@@ -63,6 +63,8 @@ class PolicyConfig(BaseModel):
     slippage_max_bps: int = 100
     enabled_tools: Optional[set[str]] = None
     max_permit_deadline_seconds: int = 86400
+    # How long a permit, Permit2 permit or Permit2 allowance the app builds stays valid.
+    permit_expiry_seconds: int = 1800
 
     @field_validator("caps", mode="before")
     @classmethod
@@ -109,21 +111,22 @@ class PolicyConfig(BaseModel):
             raise ModuleError(MOD, "bad_policy", f"{info.field_name} must be an integer, got {v!r}")
         return v
 
-    @field_validator("max_permit_deadline_seconds", mode="before")
+    @field_validator("max_permit_deadline_seconds", "permit_expiry_seconds", mode="before")
     @classmethod
-    def _validate_max_permit_deadline_seconds(cls, v: Any) -> int:
+    def _validate_permit_seconds(cls, v: Any, info: ValidationInfo) -> int:
+        name = info.field_name
         if isinstance(v, bool) or not isinstance(v, int):
             raise ModuleError(
                 MOD,
                 "bad_policy",
-                f"max_permit_deadline_seconds must be an integer, got {v!r}",
+                f"{name} must be an integer, got {v!r}",
             )
         if not (60 <= v <= 31536000):
             raise ModuleError(
                 MOD,
                 "bad_policy",
-                f"max_permit_deadline_seconds must be between 60 and 31536000, got {v}",
-                {"max_permit_deadline_seconds": v},
+                f"{name} must be between 60 and 31536000, got {v}",
+                {name: v},
             )
         return v
 

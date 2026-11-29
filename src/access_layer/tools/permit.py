@@ -12,7 +12,7 @@ from .base import (
     TOOLS,
     Tool,
     address,
-    deadline,
+    permit_deadline,
     exact_approval_amount,
     format_amount,
     resolve_spender,
@@ -64,7 +64,7 @@ class PermitTool(Tool):
                                                    "latest"]))
         except ModuleError as e:
             raise self.error("nonce_failed", e.message, **e.details)
-        dl = deadline(ctx)
+        dl = permit_deadline(ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         typed = {
             "domain": {"name": token.permit_name, "version": token.permit_version, "chainId": ctx.chain_id,

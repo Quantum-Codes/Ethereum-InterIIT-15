@@ -96,6 +96,7 @@ _SETUP_KEYS = frozenset({
     "ticket_code",
     "provider",
     "local_model",
+    "permit_expiry_seconds",
     "policy_caps",
     "auto_approve_limit",
 })
@@ -502,6 +503,8 @@ class BridgeServer:
         policy_caps: Optional[dict[str, dict[str, str]]] = None,
         auto_approve_limit: Optional[dict[str, str]] = None,
         local_models: Optional[Sequence[dict[str, Any]]] = None,
+        permit_expiry_seconds: Optional[int] = None,
+        max_permit_deadline_seconds: Optional[int] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -524,6 +527,10 @@ class BridgeServer:
             "ask_before_every_signing": bool(ask_before_every_signing),
             "models": safe_models,
         }
+        if isinstance(permit_expiry_seconds, int) and not isinstance(permit_expiry_seconds, bool):
+            runtime_setup["permit_expiry_seconds"] = permit_expiry_seconds
+        if isinstance(max_permit_deadline_seconds, int) and not isinstance(max_permit_deadline_seconds, bool):
+            runtime_setup["max_permit_deadline_seconds"] = max_permit_deadline_seconds
         if local_models is not None:
             def _num(v: Any) -> Any:
                 return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None

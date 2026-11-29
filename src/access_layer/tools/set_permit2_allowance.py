@@ -3,7 +3,8 @@
 Purpose:
     The owner records a Permit2 allowance on chain without a signature: an unsigned
     `Permit2.approve(token, spender, amount, expiration)` transaction. The spender can then pull up
-    to `amount` with `permit2_transferfrom` until `expiration` (PERMIT_DEADLINE_SECONDS from now).
+    to `amount` with `permit2_transferfrom` until `expiration` (policy.permit_expiry_seconds from now,
+    30 minutes by default).
     Permit2 can only move tokens the owner already allowed it to move with `approve_permit2`.
 
 Inputs / Outputs:
@@ -26,7 +27,7 @@ from .base import (
     TOOLS,
     Tool,
     address,
-    deadline,
+    permit_deadline,
     exact_approval_amount,
     format_amount,
     read_erc20_allowance,
@@ -43,7 +44,7 @@ class SetPermit2AllowanceTool(Tool):
         name="set_permit2_allowance",
         description=(
             "Build an unsigned Permit2.approve(token, spender, amount, expiration) transaction that "
-            "records a Permit2 allowance on chain (exact amount, 30-minute expiry)."
+            "records a Permit2 allowance on chain (exact amount, expiry from policy.permit_expiry_seconds)."
         ),
         exec_class="sign",
         args=[
@@ -74,7 +75,7 @@ class SetPermit2AllowanceTool(Tool):
         if raw >= _PERMIT2_UNLIMITED:
             raise self.error("unlimited_rejected", "Permit2 amount must be below 2**160 - 1")
         require_contract_code(self, ctx, PERMIT2, "permit2")
-        expiration = deadline(ctx)
+        expiration = permit_deadline(ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         # Informational: Permit2 can only move what the token lets it move (approve_permit2).
         erc20_to_permit2 = read_erc20_allowance(self, ctx, token.address, owner, PERMIT2)

@@ -301,6 +301,10 @@ export interface CloudSetupState {
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];
   localModels?: LocalSetupModel[];
+  /** How long permits and Permit2 allowances the app builds stay valid (policy.permit_expiry_seconds). */
+  permitExpirySeconds?: number;
+  /** Upper limit for permitExpirySeconds (policy.max_permit_deadline_seconds). */
+  maxPermitDeadlineSeconds?: number;
   policyCaps?: Record<string, { perRequest: string; perRecipient: string }>;
   autoApproveLimit?: Record<string, string>;
 }

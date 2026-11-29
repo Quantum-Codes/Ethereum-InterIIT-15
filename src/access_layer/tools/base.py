@@ -370,9 +370,22 @@ def maybe_build_reset_approve_request(
     )
 
 
+def permit_expiry_seconds(ctx: ToolContext, default_seconds: int = PERMIT_DEADLINE_SECONDS) -> int:
+    """Seconds a permit / Permit2 permit / Permit2 allowance stays valid: policy.permit_expiry_seconds."""
+    seconds = getattr(getattr(ctx, "policy", None), "permit_expiry_seconds", None)
+    if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0:
+        return seconds
+    return default_seconds
+
+
 def deadline(ctx: ToolContext, default_seconds: int = PERMIT_DEADLINE_SECONDS) -> int:
     d = ctx.config.get("deadline_ts")
     return int(d) if d is not None else int(time.time()) + default_seconds
+
+
+def permit_deadline(ctx: ToolContext) -> int:
+    """Expiry for permit, sign_permit2_permit and set_permit2_allowance (not swaps)."""
+    return deadline(ctx, permit_expiry_seconds(ctx))
 
 
 TOOLS: Registry[Tool] = Registry("tool")

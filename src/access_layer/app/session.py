@@ -277,15 +277,17 @@ def _verify_pin_hash(pin: str, stored: str) -> bool:
 
 
 def _validate_policy_deadline(policy: PolicyConfig) -> None:
-    if policy.max_permit_deadline_seconds < PERMIT_DEADLINE_SECONDS:
+    """The expiry the tools use must fit inside the window the policy check allows."""
+    expiry = getattr(policy, "permit_expiry_seconds", PERMIT_DEADLINE_SECONDS)
+    if policy.max_permit_deadline_seconds < expiry:
         raise _err(
             "bad_settings",
             (
                 f"policy.max_permit_deadline_seconds ({policy.max_permit_deadline_seconds}) "
-                f"must be >= PERMIT_DEADLINE_SECONDS ({PERMIT_DEADLINE_SECONDS})"
+                f"must be >= policy.permit_expiry_seconds ({expiry})"
             ),
             max_permit_deadline_seconds=policy.max_permit_deadline_seconds,
-            permit_deadline_seconds=PERMIT_DEADLINE_SECONDS,
+            permit_deadline_seconds=expiry,
         )
 
 
@@ -2222,6 +2224,8 @@ class AppSession:
             ask_before_every_signing=self.ask_before_every_signing,
             models=self._cloud_setup_models(),
             local_models=self._local_setup_models(),
+            permit_expiry_seconds=self.policy.permit_expiry_seconds,
+            max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
             policy_caps=policy_caps,
             auto_approve_limit=auto_approve_limit,
         )
@@ -2404,9 +2408,10 @@ class AppSession:
 
         policy_updated = False
         new_policy: Optional[PolicyConfig] = None
-        if "policy_caps" in msg or "auto_approve_limit" in msg:
+        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg:
             raw_caps = msg.get("policy_caps", self.policy.caps)
             raw_auto = msg.get("auto_approve_limit", self.policy.auto_approve_limit)
+            raw_expiry = msg.get("permit_expiry_seconds", self.policy.permit_expiry_seconds)
             try:
                 new_policy = PolicyConfig.model_validate(
                     {
@@ -2416,10 +2421,19 @@ class AppSession:
                         "slippage_max_bps": self.policy.slippage_max_bps,
                         "enabled_tools": self.policy.enabled_tools,
                         "max_permit_deadline_seconds": self.policy.max_permit_deadline_seconds,
+                        "permit_expiry_seconds": raw_expiry,
                     }
                 )
             except ModuleError as exc:
                 raise _err("bad_setup", exc.message) from exc
+            if new_policy.permit_expiry_seconds > new_policy.max_permit_deadline_seconds:
+                raise _err(
+                    "bad_setup",
+                    (
+                        f"permit_expiry_seconds ({new_policy.permit_expiry_seconds}) must be at most "
+                        f"max_permit_deadline_seconds ({new_policy.max_permit_deadline_seconds}) from the policy file"
+                    ),
+                )
             policy_updated = True
 
         has_search_id = "search" in msg and msg.get("search") is not None
@@ -2481,6 +2495,10 @@ class AppSession:
                     old_s = str(oa) if oa is not None else "unset"
                     new_s = str(na) if na is not None else "removed"
                     diff_parts.append(f"{sym} auto_approve {old_s} -> {new_s}")
+            if old_policy.permit_expiry_seconds != new_policy.permit_expiry_seconds:
+                diff_parts.append(
+                    f"permit expiry {old_policy.permit_expiry_seconds}s -> {new_policy.permit_expiry_seconds}s"
+                )
             log.info(
                 "Page setup updated policy: %s",
                 "; ".join(diff_parts) if diff_parts else "no cap or limit changes",
@@ -2904,6 +2922,8 @@ class AppSession:
                     if isinstance(pol_data, dict):
                         pol_data["caps"] = caps_json
                         pol_data["auto_approve_limit"] = auto_json
+                        if "permit_expiry_seconds" in pol_data or self.policy.permit_expiry_seconds != PERMIT_DEADLINE_SECONDS:
+                            pol_data["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
                         pol_path.write_text(json.dumps(pol_data, indent=2) + "\n", encoding="utf-8")
                         policy_log = f" (token caps written to {pol_path.name})"
                 except (OSError, json.JSONDecodeError):
@@ -2912,6 +2932,7 @@ class AppSession:
             elif isinstance(raw_policy, dict):
                 raw_policy["caps"] = caps_json
                 raw_policy["auto_approve_limit"] = auto_json
+                raw_policy["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
                 policy_log = " (token caps written to settings file)"
             else:
                 data["policy"] = {
