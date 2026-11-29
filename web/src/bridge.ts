@@ -195,6 +195,7 @@ export interface BridgeController {
     timeoutSeconds?: number;
     apiKey?: string;
     clearApiKey?: boolean;
+    ticketCode?: string;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
   }) => boolean;
@@ -1397,6 +1398,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       timeoutSeconds?: number;
       apiKey?: string;
       clearApiKey?: boolean;
+      ticketCode?: string;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
     }): boolean {
@@ -1414,6 +1416,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (typeof payload.timeoutSeconds === "number") body.timeout_seconds = payload.timeoutSeconds;
       if (payload.apiKey && payload.apiKey.trim()) body.api_key = payload.apiKey.trim();
       if (payload.clearApiKey) body.clear_api_key = true;
+      if (payload.ticketCode && payload.ticketCode.trim()) body.ticket_code = payload.ticketCode.trim();
       if (payload.policyCaps) body.policy_caps = payload.policyCaps;
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       send(body);

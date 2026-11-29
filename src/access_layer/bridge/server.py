@@ -90,6 +90,7 @@ _SETUP_KEYS = frozenset({
     "timeout_seconds",
     "api_key",
     "clear_api_key",
+    "ticket_code",
     "policy_caps",
     "auto_approve_limit",
 })

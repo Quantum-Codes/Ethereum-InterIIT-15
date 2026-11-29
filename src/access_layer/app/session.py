@@ -1409,7 +1409,7 @@ class _RecordedLlm:
 
 
 class ZkApiLlm:
-    """OpenAI-compatible LLM client using unlinkable ephemeral keys minted via oa-sdk."""
+    """OpenAI-compatible LLM client using unlinkable ephemeral keys bought with OA tickets (oa_tickets.py)."""
 
     def __init__(
         self,
@@ -1435,26 +1435,7 @@ class ZkApiLlm:
             if now < (self._expires_at_unix - 30):
                 return self._active_key
 
-        try:
-            import oa  # type: ignore[import-untyped]
-            from oa_sdk.errors import (  # type: ignore[import-untyped]
-                InsufficientTicketsError,
-                TicketError,
-                TicketFormatError,
-                TicketUsedError,
-                OAError,
-                OAHTTPError,
-            )
-        except (ImportError, TypeError) as exc:
-            raise _err(
-                "zkapi_library_missing",
-                (
-                    "zk-API model option requires the 'oa-sdk' library. "
-                    "Install it with: pip install -r requirements-zkapi.txt "
-                    "(or uv pip install git+https://github.com/OpenAnonymity/oa-sdk.git)"
-                ),
-                error=str(exc),
-            ) from exc
+        from . import oa_tickets
 
         tickets_env = self.tickets_env or "ZKAPI_TICKETS_FILE"
         tickets_path_raw = os.environ.get(tickets_env, "").strip()
@@ -1473,22 +1454,29 @@ class ZkApiLlm:
             )
 
         try:
-            lease = oa.request_unlinkable_key(
-                ticket_file=tickets_path,
-                ticket_count=1,
-            )
-        except InsufficientTicketsError as exc:
-            raise _err("zkapi_exhausted", f"zk-API credits exhausted: {exc}", error=str(exc)) from exc
-        except TicketUsedError as exc:
-            raise _err("zkapi_exhausted", f"zk-API tickets already spent: {exc}", error=str(exc)) from exc
-        except (TicketFormatError, json.JSONDecodeError, ValueError) as exc:
+            # Price of one key lease for this model; None when OA's public price list is unreachable.
+            cost = oa_tickets.fetch_model_ticket_cost(self.model)
+            lease = oa_tickets.request_unlinkable_key(tickets_path, ticket_count=cost or 1)
+        except oa_tickets.TicketRedeemError as exc:
+            code = {
+                "tickets_exhausted": "zkapi_exhausted",
+                "ticket_spent": "zkapi_exhausted",
+                "tickets_missing": "zkapi_tickets_missing",
+                "tickets_unreadable": "zkapi_tickets_unreadable",
+                "bad_tickets_file": "zkapi_tickets_unreadable",
+                "unreachable": "zkapi_unreachable",
+                "model_not_available": "zkapi_model_unavailable",
+            }.get(exc.code, "zkapi_failed")
+            text = {
+                "zkapi_exhausted": f"zk-API credits exhausted: {exc}",
+                "zkapi_tickets_unreadable": f"zk-API tickets file {str(tickets_path)!r} is malformed: {exc}",
+                "zkapi_unreachable": f"zk-API station request failed: {exc}",
+            }.get(code, f"zk-API error: {exc}")
+            raise _err(code, text, error=str(exc)) from exc
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
             raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} is malformed: {exc}", error=str(exc)) from exc
-        except (FileNotFoundError, PermissionError) as exc:
+        except OSError as exc:
             raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} cannot be read: {exc}", error=str(exc)) from exc
-        except (OAHTTPError, OAError) as exc:
-            raise _err("zkapi_unreachable", f"zk-API station request failed: {exc}", error=str(exc)) from exc
-        except Exception as exc:
-            raise _err("zkapi_failed", f"zk-API error: {exc}", error=str(exc)) from exc
 
         key = lease.get("key") if isinstance(lease, dict) else None
         if not isinstance(key, str) or not key.strip():
@@ -1884,7 +1872,8 @@ class AppSession:
                 continue
             if opt.kind == "zkapi":
                 ticket_env = opt.tickets_env or "ZKAPI_TICKETS_FILE"
-                key_set = bool(os.environ.get(ticket_env, "").strip())
+                ticket_path = os.environ.get(ticket_env, "").strip()
+                key_set = bool(ticket_path and Path(ticket_path).is_file())
             else:
                 key_set = bool(opt.api_key)
             models.append(
@@ -1969,6 +1958,16 @@ class AppSession:
             new_secret = cleaned
             clear_secret = False
 
+        ticket_code: Optional[str] = None
+        if "ticket_code" in msg and msg.get("ticket_code") not in (None, ""):
+            raw_code = msg.get("ticket_code")
+            if not isinstance(raw_code, str):
+                raise _err("bad_setup", "ticket_code must be a string")
+            cleaned_code = raw_code.strip()
+            if not cleaned_code or any(ch in cleaned_code for ch in ("\r", "\n", "\x00")) or len(cleaned_code) > 4096:
+                raise _err("bad_setup", "ticket_code must be a single line")
+            ticket_code = cleaned_code
+
         new_opt: Optional[ModelOption] = None
         new_client: Any = None
         if create_id is not None:
@@ -1978,9 +1977,12 @@ class AppSession:
                 raise _err("bad_setup", "model is required to add a cloud model")
             if not isinstance(raw_url, str) or not raw_url.strip():
                 raise _err("bad_setup", "base_url is required to add a cloud model")
-            if new_secret is None:
+            creating_zkapi = create_id == "zkapi-gemini" or ticket_code is not None
+            if not creating_zkapi and new_secret is None:
                 raise _err("bad_setup", "api_key is required to add a cloud model")
-            timeout = 120.0
+            if creating_zkapi and ticket_code is None:
+                raise _err("bad_setup", "ticket_code is required to add a zk-API model")
+            timeout = 180.0 if creating_zkapi else 120.0
             if "timeout_seconds" in msg:
                 raw_timeout = msg.get("timeout_seconds")
                 if (
@@ -1994,22 +1996,39 @@ class AppSession:
                 timeout = float(raw_timeout)
             model_name = raw_model.strip()
             base_url = raw_url.strip()
-            label = "Gemini Flash (cloud)" if create_id == "gemini-flash" else model_name
-            new_client = make_llm(base_url, model_name, new_secret, timeout=timeout)
-            new_opt = ModelOption(
-                id=create_id,
-                label=label,
-                kind="cloud",
-                base_url=base_url,
-                model=model_name,
-                api_key_env=_DEFAULT_CLOUD_ENV,
-                timeout_seconds=timeout,
-                api_key=new_secret,
-            )
+            if creating_zkapi:
+                label = "Gemini 2.5 Flash via zkAPI (Open Anonymity)" if create_id == "zkapi-gemini" else model_name
+                new_client = None
+                new_opt = ModelOption(
+                    id=create_id,
+                    label=label,
+                    kind="zkapi",
+                    base_url=base_url,
+                    model=model_name,
+                    tickets_env="ZKAPI_TICKETS_FILE",
+                    timeout_seconds=timeout,
+                )
+            else:
+                label = "Gemini Flash (cloud)" if create_id == "gemini-flash" else model_name
+                new_client = make_llm(base_url, model_name, new_secret, timeout=timeout)
+                new_opt = ModelOption(
+                    id=create_id,
+                    label=label,
+                    kind="cloud",
+                    base_url=base_url,
+                    model=model_name,
+                    api_key_env=_DEFAULT_CLOUD_ENV,
+                    timeout_seconds=timeout,
+                    api_key=new_secret,
+                )
             target = new_opt
-        elif target is not None and any(k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key")):
+        elif target is not None and any(
+            k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key", "ticket_code")
+        ):
             if target.kind == "zkapi" and (new_secret is not None or clear_secret):
                 raise _err("bad_setup", "zk-API models use a tickets file, not an API key")
+            if target.kind != "zkapi" and ticket_code is not None:
+                raise _err("bad_setup", "ticket_code is only allowed for zk-API models")
             model_name = target.model
             base_url = target.base_url
             timeout = target.timeout_seconds
@@ -2102,6 +2121,10 @@ class AppSession:
 
         env_failed = False
         if new_opt is not None and target is not None:
+            if ticket_code is not None and target.kind == "zkapi":
+                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
+                self._redeem_zkapi_ticket_code(ticket_code, tickets_env, model_id=target.id)
+                self._register_secret(ticket_code)
             if create_id is not None:
                 self._model_options = tuple(list(self._model_options) + [new_opt])
                 self._cloud_model_default = new_opt.id
@@ -2271,6 +2294,47 @@ class AppSession:
             os.chmod(path, 0o600)
         except OSError:
             pass
+
+    def _redeem_zkapi_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> Path:
+        from . import oa_tickets
+
+        code = code.strip()
+        if "tickets=" in code or "/tickets/" in code:
+            parsed_url = urlsplit(code)
+            if "/tickets/" in parsed_url.path and "tickets=" not in code:
+                tail = parsed_url.path.split("/tickets/", 1)[1].split("/", 1)[0].strip()
+                if tail:
+                    code = tail
+
+        existing_path = os.environ.get(tickets_env, "").strip()
+        if existing_path:
+            tickets_path = Path(existing_path)
+        else:
+            base_dir = Path(self._env_path).parent if self._env_path else Path.cwd()
+            tickets_path = base_dir / ".zkapi_tickets.json"
+
+        tickets_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            oa_tickets.redeem_ticket_code(code, tickets_path)
+        except Exception as exc:
+            raise _err("bad_setup", f"Could not redeem zk-API ticket code: {exc}") from exc
+
+        os.environ[tickets_env] = str(tickets_path)
+        try:
+            self._write_env_secret(tickets_env, str(tickets_path))
+        except OSError:
+            log.warning("page setup could not save %s to env file", tickets_env)
+
+        for secret in _extract_ticket_secrets_from_file(tickets_path):
+            self._register_secret(secret)
+
+        existing_client = self._llm_clients.get(model_id)
+        if isinstance(existing_client, ZkApiLlm):
+            existing_client._active_key = None
+            existing_client._active_client = None
+            existing_client._expires_at_unix = None
+
+        return tickets_path
 
     def _persist_public_setup(self, updated: Optional[ModelOption], *, policy_updated: bool = False) -> tuple[bool, str]:
         if not self._settings_path:
@@ -2774,6 +2838,45 @@ class AppSession:
             if selected_cloud_opt is not None and self._has_explicit_model_options
             else self._cloud_llm_url
         )
+        fallback_cloud_opt = (
+            next((o for o in self._model_options if o.kind == "cloud" and bool(o.api_key)), None)
+            if selected_cloud_opt is not None and selected_cloud_opt.kind == "zkapi"
+            else None
+        )
+        if selected_cloud_opt is not None and selected_cloud_opt.kind == "zkapi" and fallback_cloud_opt is not None and selected_cloud_llm is not None:
+            zkapi_inner = selected_cloud_llm
+            fallback_inner = self._get_llm_client(fallback_cloud_opt)
+            _zkapi_fallback_codes = frozenset({
+                "zkapi_tickets_missing",
+                "zkapi_tickets_unreadable",
+                "zkapi_exhausted",
+                "zkapi_unreachable",
+                "zkapi_model_unavailable",
+                "zkapi_failed",
+            })
+            _using_fallback = False
+
+            def _cloud_llm_with_fallback(messages: list[dict[str, str]]) -> str:
+                nonlocal selected_cloud_opt, selected_cloud_url, _using_fallback
+                if _using_fallback:
+                    return fallback_inner(messages)
+                try:
+                    return zkapi_inner(messages)
+                except ModuleError as exc:
+                    if exc.code not in _zkapi_fallback_codes:
+                        raise
+                    log.warning(
+                        "zk-API unavailable (%s); falling back to %s",
+                        exc.code,
+                        fallback_cloud_opt.label,
+                    )
+                    _using_fallback = True
+                    selected_cloud_opt = fallback_cloud_opt
+                    selected_cloud_url = fallback_cloud_opt.base_url
+                    recorder.cloud_model_label = fallback_cloud_opt.label
+                    return fallback_inner(messages)
+
+            selected_cloud_llm = _cloud_llm_with_fallback
 
         recorder.rpc_label = selected_rpc_opt.label
         recorder.model_label = selected_local_opt.label
