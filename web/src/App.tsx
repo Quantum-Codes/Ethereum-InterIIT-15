@@ -506,28 +506,6 @@ export function App() {
               <div className="sayit-sidebar-scroll">
                 <button
                   type="button"
-                  className="sayit-nav-btn sayit-nav-new-chat"
-                  data-tooltip="Clear Chat"
-                  aria-label="Clear Chat"
-                  onClick={() => {
-                    handleResetRun();
-                    setWorkspaceMode("chat");
-                  }}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <span className="sayit-nav-label">Clear Chat</span>
-                </button>
-
-                <button
-                  type="button"
                   className={
                     workspaceMode === "chat"
                       ? "sayit-nav-btn sayit-nav-btn-active"
