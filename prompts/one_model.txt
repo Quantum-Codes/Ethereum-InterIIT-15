@@ -89,7 +89,7 @@ Use ambiguous_prompt when a required value is absent from the request (no recipi
 two parts of the request conflict, a manifest shows an attachment has none of a type the request needs, or
 a document is attached and the request does not say what the document is or what to do with it (for example
 just "do it" or "see attached").
-Use unknown_contact when a person's name in the request has no <name_i> placeholder (or lookup returned NONE); a person's name with no placeholder is not in the address book and unknown_contact takes priority over missing amount or token.
+Use unknown_contact when a person who must RECEIVE, SPEND or be looked up for a wallet action (or whom the user asks about in the address book) has no <name_i> placeholder (or lookup returned NONE); such a name is not in the address book and unknown_contact takes priority over missing amount or token. A person who is only the TOPIC of a question ("who is <person>?", "tell me about <person>") is not a contact: answer with a websearch of type 'text', never unknown_contact.
 Use needs_explicit_steps when the request would let an attachment decide how many actions to run.
 Use unsupported_action when the user asks for an action the available tools cannot perform (e.g., buying/minting NFTs, staking, bridging, lending); questions about the user's own address book (is a name in it, what is a contact's address) are supported, never unsupported_action; describe the unsupported action in missing, and do not ask a clarification question with ambiguous_prompt if the core action is already clearly unsupported.
 Do not ask free-form questions.

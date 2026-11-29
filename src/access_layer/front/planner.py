@@ -431,6 +431,17 @@ def _validate_turn(
             detail = p_check.parse_error or "; ".join(
                 f"{path or '<root>'}: {tag} ({reason})" for path, tag, reason in p_check.violations
             )
+            unresolved_names = [
+                ph for ph in entries_by_ph
+                if ph.startswith("<name_") and ph not in (resolved_by_name or {})
+            ]
+            if unresolved_names and any(
+                str(tag).startswith("<crypto_address_") for _path, tag, _reason in p_check.violations
+            ):
+                detail += (
+                    "; a <crypto_address_i> for a contact exists only after a lookup: reply first with "
+                    "action: lookup and calls " + ", ".join(f'"check_registry({ph})"' for ph in unresolved_names)
+                )
             raise _TurnError(f"placeholder_malformed: {detail}")
 
         _check_known_placeholders(doc, entries_by_ph, allow_output=True, attachment_ids=attachment_ids)
@@ -460,6 +471,23 @@ def _validate_turn(
                         and all(n.id not in other.parents for other in nodes)
                         and (out_tag is None or all(out_tag not in other.call for other in nodes))
                     )
+                    if (
+                        is_leaf
+                        and len(pc.args) == 1
+                        and pc.args[0].kind == "placeholder"
+                        and pc.args[0].ptype == "name"
+                        and pc.args[0].raw in entries_by_ph
+                        and pc.args[0].raw not in (resolved_by_name or {})
+                    ):
+                        # Live test 29 Nov: Gemma E4B skipped the lookup turn on a mixed request; the old
+                        # message ("must not call check_registry") sent it the wrong way on the retry.
+                        name_ph = pc.args[0].raw
+                        raise _TurnError(
+                            f"look up {name_ph} first: reply with action: lookup and calls: "
+                            f'"check_registry({name_ph})"; after the registry answers, output the dag '
+                            f"(the check_registry({name_ph}) leaf may stay, and sends use the resolved "
+                            "<crypto_address_i>)"
+                        )
                     if not (arg_ok and is_leaf):
                         raise _TurnError(f"{n.id} must not call check_registry; use resolved address placeholder")
 

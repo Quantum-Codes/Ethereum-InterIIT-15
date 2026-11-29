@@ -400,6 +400,9 @@ def _build_answer_message(
 
     if tool == "check_registry":
         name = _resolve_arg_text(args[0], entry_by_ph, report) if args else ""
+        hit = book_by_addr.get(str(raw_out).strip().lower())
+        if hit is not None:
+            name = hit[0]  # the address book's own spelling ("Alice"), not the typed "alice"
         return {
             "kind": "answer",
             "step": sid,

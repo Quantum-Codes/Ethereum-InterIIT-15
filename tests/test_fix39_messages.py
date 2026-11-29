@@ -519,3 +519,15 @@ def test_prompt_does_not_call_address_book_questions_unsupported():
     assert "[lookup-only]" not in text
     assert "names the user asks\nabout directly" in text
     assert "questions about the user's own address book" in text and "never unsupported_action" in text
+
+
+def test_live_findings_29nov_prompt_and_retry_hints():
+    """Live run with Gemma E4B, 29 Nov: 'who is donald trump' came back unknown_contact, and a mixed
+    contact-question + send skipped the lookup and got a misleading retry hint."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    assert "only the TOPIC of a question" in text and "never unknown_contact" in text
+    src = (Path(__file__).resolve().parents[1] / "src" / "access_layer" / "front" / "planner.py").read_text(encoding="utf-8")
+    assert "first: reply with action: lookup" in src
+    assert "exists only after a lookup" in src
