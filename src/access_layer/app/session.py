@@ -3258,11 +3258,15 @@ class AppSession:
             self._check_cancelled(run_id)
             if cloud_approved_for_run:
                 return True
-            why = (
-                "This request is too complex for the model on this computer"
-                if reason == "complex"
-                else "The model on this computer could not plan this request"
-            )
+            if reason == "complex":
+                why = "This request is too complex for the model on this computer"
+            elif reason == "local_unreachable":
+                why = (
+                    "The model on this computer is not running (nothing answered at its address; "
+                    "start llama.cpp to stay local)"
+                )
+            else:
+                why = "The model on this computer could not plan this request"
             q_text = (
                 "Use the cloud model for this request?\n\n"
                 f"{why}.\n"

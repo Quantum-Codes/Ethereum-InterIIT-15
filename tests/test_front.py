@@ -936,7 +936,7 @@ def test_planner_threshold_routing_and_escalation():
         lambda q, opts: None,
         cloud_llm=_fake_llm([simple_dag], cloud_after_refuse),
         threshold=10,
-        confirm_cloud=lambda reason: reason == "local_failed",
+        confirm_cloud=lambda reason: reason == "local_unreachable",
     )
     assert res_refuse.used == "cloud"
     assert len(cloud_after_refuse) == 1
@@ -2245,3 +2245,32 @@ def test_hc12_unsupported_action_error_code_and_prompt():
     assert "unsupported_action" in shape3
 
 
+
+
+def test_local_model_unreachable_reason_and_question_wording():
+    """A refused local connection asks for the cloud with its own reason and plain wording."""
+    tagged = tag_request(f"Send 5 USDC to {ALICE}.", {})
+    dag_reply = (
+        'action: dag\nthought: "send"\nnodes:\n'
+        '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
+    )
+
+    def _refused(_messages):
+        raise ModuleError("front.llm", "request_failed", "LLM request failed: [WinError 10061] refused")
+
+    reasons: list[str] = []
+    res = plan(
+        tagged,
+        {},
+        _refused,
+        lambda q, opts: None,
+        cloud_llm=_fake_llm([dag_reply]),
+        confirm_cloud=lambda reason: reasons.append(reason) or True,
+    )
+    assert res.used == "cloud" and reasons == ["local_unreachable"]
+
+    # Without a cloud model the original error still surfaces unchanged (the attack-suite harness
+    # counts front.llm request_failed as a model-server failure, not a refusal).
+    with pytest.raises(ModuleError) as exc:
+        plan(tagged, {}, _refused, lambda q, opts: None)
+    assert (exc.value.module, exc.value.code) == ("front.llm", "request_failed")

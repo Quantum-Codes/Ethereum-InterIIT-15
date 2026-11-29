@@ -212,7 +212,9 @@ export function ResultPanel({
                         </button>
                       ) : null}
                       {(error.code === "cloud_unconfigured" ||
-                        error.code === "missing_api_key") &&
+                        error.code === "missing_api_key" ||
+                        (error.module === "front.llm" &&
+                          (error.code === "request_failed" || error.code === "timeout"))) &&
                       onOpenAiSettings ? (
                         <button
                           type="button"

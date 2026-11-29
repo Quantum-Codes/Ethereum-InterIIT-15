@@ -2059,6 +2059,12 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "not_connected") {
     return "The wallet or bridge was not connected when the request ran.";
   }
+  if (moduleName === "front.llm" && code === "request_failed") {
+    return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or add a cloud model in Settings → AI Model Engine; with a cloud model set up, the app asks before running the request there.";
+  }
+  if (moduleName === "front.llm" && code === "timeout") {
+    return "The model on this computer took too long to answer. Try again, raise its timeout, or use a cloud model in Settings → AI Model Engine.";
+  }
   if (code === "pin_required") {
     return "Enter your pincode before running a request.";
   }

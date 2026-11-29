@@ -675,7 +675,7 @@ def plan(
                 or local_unreachable
             )
         ):
-            _ensure_cloud_approved("local_failed")
+            _ensure_cloud_approved("local_unreachable" if local_unreachable else "local_failed")
             used = "cloud"
             nodes, entries, dag_text, preview = _run_attempt(
                 tagged, exact_book, cloud_llm, prompt, transcript, slot="cloud"
