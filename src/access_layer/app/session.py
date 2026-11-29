@@ -1964,6 +1964,7 @@ class AppSession:
             self._search_options = ()
             self._search_default = "duckduckgo"
         self._search_by_id: dict[str, SearchOption] = {opt.id: opt for opt in self._search_options}
+        self._pasted_search_keys: dict[str, str] = {}
         self._search_providers: dict[str, Callable[[str], str]] = (
             dict(search_providers) if search_providers else {}
         )
@@ -2034,6 +2035,18 @@ class AppSession:
                         "kind": o.kind,
                         "available": o.available,
                         "reason": o.reason,
+                        **(
+                            {
+                                "has_key": bool(o.api_key),
+                                "key_source": (
+                                    "session"
+                                    if o.id in self._pasted_search_keys
+                                    else ("env" if o.api_key else "none")
+                                ),
+                            }
+                            if o.kind == "tavily"
+                            else {}
+                        ),
                     }
                     for o in self._search_options
                 ]
@@ -2254,6 +2267,37 @@ class AppSession:
                 raise _err("bad_setup", exc.message) from exc
             policy_updated = True
 
+        has_search_id = "search" in msg and msg.get("search") is not None
+        has_search_key = "search_api_key" in msg and msg.get("search_api_key") not in (None, "")
+        if "clear_search_api_key" in msg and not isinstance(msg.get("clear_search_api_key"), bool):
+            raise _err("bad_setup", "clear_search_api_key must be true or false")
+        clear_search_secret = msg.get("clear_search_api_key") is True
+        search_target: Optional[SearchOption] = None
+        new_search_secret: Optional[str] = None
+        if has_search_id or has_search_key or clear_search_secret:
+            raw_search = msg.get("search")
+            if not isinstance(raw_search, str) or not raw_search.strip():
+                raise _err("bad_setup", "search must be a non-empty string")
+            search_id_clean = raw_search.strip()
+            search_target = self._search_by_id.get(search_id_clean)
+            if search_target is None:
+                raise _err("bad_setup", f"unknown search option: {search_id_clean!r}")
+            if search_target.kind != "tavily":
+                raise _err("bad_setup", f"search option {search_id_clean!r} does not use an API key")
+            if has_search_key:
+                raw_skey = msg.get("search_api_key")
+                if not isinstance(raw_skey, str):
+                    raise _err("bad_setup", "search_api_key must be a string")
+                cleaned_skey = raw_skey.strip()
+                if (
+                    not cleaned_skey
+                    or any(ch in cleaned_skey for ch in ("\r", "\n", "\x00"))
+                    or len(cleaned_skey) > 4096
+                ):
+                    raise _err("bad_setup", "search_api_key must be a single line")
+                new_search_secret = cleaned_skey
+                clear_search_secret = False
+
         self.cloud_threshold = threshold
         if "cloud_planner_ask" in msg:
             self.cloud_planner_ask = bool(msg["cloud_planner_ask"])
@@ -2325,16 +2369,43 @@ class AppSession:
                             self._env_path or ".env",
                         )
 
+        search_key_updated = False
+        if search_target is not None and (new_search_secret is not None or clear_search_secret):
+            if new_search_secret is not None:
+                self._register_secret(new_search_secret)
+                self._pasted_search_keys[search_target.id] = new_search_secret
+                effective_search_key: Optional[str] = new_search_secret
+                log.info("Updated in-memory search API key for %s (session only)", search_target.id)
+            else:
+                self._pasted_search_keys.pop(search_target.id, None)
+                effective_search_key = (
+                    os.environ.get(search_target.api_key_env, "").strip() or None
+                    if search_target.api_key_env
+                    else None
+                )
+                if effective_search_key:
+                    self._register_secret(effective_search_key)
+                log.info("Cleared in-memory search API key for %s", search_target.id)
+            updated_search_opt = replace(search_target, api_key=effective_search_key)
+            self._search_options = tuple(
+                updated_search_opt if opt.id == search_target.id else opt
+                for opt in self._search_options
+            )
+            self._search_by_id[search_target.id] = updated_search_opt
+            search_key_updated = True
+
         persist_ok, persist_note = self._persist_public_setup(new_opt, policy_updated=policy_updated)
         self._publish_page_setup()
-        if create_id is not None:
+        if create_id is not None or search_key_updated:
             self._publish_provider_options()
-            if hasattr(self.bridge, "set_cloud_reader_available"):
+            if create_id is not None and hasattr(self.bridge, "set_cloud_reader_available"):
                 self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
         if env_failed or not persist_ok:
             return persist_note or "Settings could not be saved."
         if clear_secret:
             return "Settings saved. Saved API key cleared."
+        if clear_search_secret:
+            return "Settings saved. Search API key cleared."
         return "Settings saved."
 
     def apply_pin_auth(self, msg: dict[str, Any]) -> tuple[bool, str, bool]:
@@ -2508,6 +2579,11 @@ class AppSession:
                 data["cloud_llm"]["model"] = updated.model
                 data["cloud_llm"]["timeout_seconds"] = timeout
                 data["cloud_llm"].pop("api_key", None)
+        if isinstance(data.get("search_options"), list):
+            for item in data["search_options"]:
+                if isinstance(item, dict):
+                    item.pop("api_key", None)
+                    item.pop("search_api_key", None)
 
         policy_log = ""
         policy_failed = False

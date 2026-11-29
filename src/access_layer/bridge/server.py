@@ -90,6 +90,9 @@ _SETUP_KEYS = frozenset({
     "timeout_seconds",
     "api_key",
     "clear_api_key",
+    "search",
+    "search_api_key",
+    "clear_search_api_key",
     "policy_caps",
     "auto_approve_limit",
 })
@@ -200,12 +203,18 @@ def _sanitize_search_options(options: Optional[Sequence[dict[str, Any]]]) -> Opt
         return None
     out: list[dict[str, Any]] = []
     for o in options:
+        kind = str(o["kind"])
+        available = bool(o.get("available", True))
         entry: dict[str, Any] = {
             "id": str(o["id"]),
             "label": str(o["label"]),
-            "kind": str(o["kind"]),
-            "available": bool(o.get("available", True)),
+            "kind": kind,
+            "available": available,
         }
+        if kind == "tavily":
+            entry["has_key"] = bool(o.get("has_key", available))
+            if isinstance(o.get("key_source"), str) and o["key_source"] in ("session", "env", "none"):
+                entry["key_source"] = o["key_source"]
         if o.get("reason") is not None:
             entry["reason"] = str(o["reason"])
         out.append(entry)

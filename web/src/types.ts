@@ -48,6 +48,8 @@ export interface SearchOption {
   kind?: "duckduckgo" | "searxng" | "tavily" | string;
   available: boolean;
   reason?: string | null;
+  hasKey?: boolean;
+  keySource?: "session" | "env" | "none" | string;
 }
 
 export type RunPhase =

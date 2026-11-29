@@ -682,7 +682,13 @@ export function ComposerPanel({
                       ? opt.label
                       : `${opt.label} (${formatSearchUnavailableReason(opt)})`;
                     return (
-                      <option key={opt.id} value={opt.id} disabled={!available}>
+                      // A Tavily option without a key stays selectable so the page can show
+                      // the "API key not set up" box (FIX41B); others stay disabled.
+                      <option
+                        key={opt.id}
+                        value={opt.id}
+                        disabled={!available && opt.kind !== "tavily"}
+                      >
                         {optionLabel}
                       </option>
                     );

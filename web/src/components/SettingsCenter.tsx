@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ActivityLog } from "./ActivityLog";
 
-export type SettingsCategory = "providers" | "tokens" | "ai" | "wallet";
+export type SettingsCategory = "providers" | "tokens" | "ai" | "search" | "wallet";
 
 export interface TokenCapPolicy {
   symbol: string;
@@ -22,6 +22,7 @@ export const SETTINGS_CATEGORIES: Array<{
   { id: "providers", label: "Providers & Toolchain", shortLabel: "Providers" },
   { id: "tokens", label: "Per-Token Caps", shortLabel: "Token Caps" },
   { id: "ai", label: "AI Model Engine", shortLabel: "AI Model" },
+  { id: "search", label: "Web Search", shortLabel: "Web Search" },
   { id: "wallet", label: "Wallet & Bridge", shortLabel: "Wallet" },
 ];
 
@@ -79,6 +80,7 @@ export interface SettingsCenterProps {
   logs: string[];
   saveBanner: string | null;
   setupSlot: ReactNode;
+  webSearchSlot?: ReactNode;
   walletSlot: ReactNode;
   providersSlot?: ReactNode;
   hideCategoryTabs?: boolean;
@@ -95,6 +97,7 @@ export function SettingsCenter({
   logs,
   saveBanner,
   setupSlot,
+  webSearchSlot,
   walletSlot,
   providersSlot,
   hideCategoryTabs = false,
@@ -421,6 +424,12 @@ export function SettingsCenter({
             </div>
 
             <div className="sayit-embedded-slot">{setupSlot}</div>
+          </section>
+        ) : null}
+
+        {showModule("search") && webSearchSlot ? (
+          <section className="sayit-module-card" aria-label="Web Search">
+            <div className="sayit-embedded-slot">{webSearchSlot}</div>
           </section>
         ) : null}
       </div>

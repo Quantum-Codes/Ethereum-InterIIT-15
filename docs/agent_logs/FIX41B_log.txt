@@ -1,0 +1,16 @@
+Implemented [FIX41B_paste_search_key.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX41B_paste_search_key.md) across Python, the web UI, tests, and documentation.
+
+### Files Changed
+- [server.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py): Added `"search"`, `"search_api_key"`, and `"clear_search_api_key"` to `_SETUP_KEYS`; updated `_sanitize_search_options` to include `has_key` and `key_source` (`"session" | "env" | "none"`) for `tavily` options without exposing any key.
+- [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py): Updated `apply_page_setup` to validate and store pasted Tavily keys in memory only (`_pasted_search_keys`), register them with `_register_secret` for redaction, fall back to `api_key_env` on clear, re-publish provider options on change, and defensively pop any key fields from `search_options` in `_persist_public_setup`.
+- [types.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/types.ts), [bridge.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/bridge.ts), [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts), [ComposerPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ComposerPanel.tsx): Wired `has_key` / `key_source` in `hello`, added `search` / `searchApiKey` / `clearSearchApiKey` to `sendSetup`, and allowed selecting `tavily` in the Web search dropdown even when no key is configured yet.
+- [WebSearchPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/WebSearchPanel.tsx), [SettingsCenter.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/SettingsCenter.tsx), [App.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/App.tsx): Added the **Web Search** section next to **AI Model Engine** (password input with `autoComplete="off"`, Save and Clear key buttons, session/env/none status line, input cleared on save) and the `"API key not set up"` -> `"Set up API key"` guard box when Tavily is selected without a key.
+- [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md): Added the one-sentence note in the `search_options` section.
+- [test_fix41b_search_key.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix41b_search_key.py): Added 17 tests (observed failing before implementation, passing after).
+- [FIX41B.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX41B.md): Recorded summary, checks, and scope.
+
+### Verification
+- **Pytest:** `1014 passed` before → `1031 passed` in `20.53s` after (`.venv/Scripts/python.exe -m pytest -q --tb=short`).
+- **Web build & typecheck:** `npx tsc --noEmit` (in `web/`) and `npm --prefix web run build` both exited `0`.
+- **Attack suite:** `--validate` loaded `159` cases (`0` invalid); `results/after_fix41b` compared against `results/before_fix39` showed `0` diffs across all `159` cases.
+- **Not done:** No live browser UI click-through or live Tavily API call was run (all tests ran offline with `tvly-TEST-...` values).

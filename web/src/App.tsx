@@ -18,6 +18,7 @@ import {
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
 import { SetupPanel } from "./components/SetupPanel";
+import { WebSearchPanel } from "./components/WebSearchPanel";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
@@ -225,6 +226,13 @@ export function App() {
     return getTargetCloudSetup(cloudModelId)?.keySet === true;
   };
 
+  const selectedSearchOpt =
+    state.connection.searchOptions.find((o) => o.id === state.composer.search) ?? null;
+  const tavilyMissingKey =
+    selectedSearchOpt?.kind === "tavily" && !selectedSearchOpt.available
+      ? selectedSearchOpt
+      : null;
+
   useEffect(() => {
     if (!missingApiKeyPrompt || !cloudSetup) return;
     const target =
@@ -289,6 +297,11 @@ export function App() {
       search,
       displayText,
     };
+    const chosenSearchOpt =
+      state.connection.searchOptions.find((o) => o.id === (search ?? state.composer.search)) ?? null;
+    if (chosenSearchOpt?.kind === "tavily" && !chosenSearchOpt.available) {
+      return;
+    }
     if (!hasConfiguredApiKey(cloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
@@ -332,6 +345,9 @@ export function App() {
       search: state.composer.search,
       displayText,
     };
+    if (tavilyMissingKey) {
+      return;
+    }
     if (!hasConfiguredApiKey(state.composer.cloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
@@ -419,6 +435,38 @@ export function App() {
       onThresholdDraft={(cloudThreshold) => {
         thresholdDraftRef.current = cloudThreshold;
       }}
+    />
+  );
+
+  const webSearchElement = (
+    <WebSearchPanel
+      bridgeReady={
+        state.connection.bridgeStatus === "connected" ||
+        state.connection.bridgeStatus === "awaiting_wallet"
+      }
+      runActive={state.run.active}
+      searchOptions={state.connection.searchOptions}
+      notice={state.connection.setupNotice}
+      onSaveSearchKey={(searchId, searchApiKey) =>
+        ctrl.sendSetup({
+          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+          search: searchId,
+          searchApiKey,
+        })
+      }
+      onClearSearchKey={(searchId) =>
+        ctrl.sendSetup({
+          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+          search: searchId,
+          clearSearchApiKey: true,
+        })
+      }
     />
   );
 
@@ -1038,6 +1086,31 @@ export function App() {
                       );
                     })()
                   ) : null}
+                  {tavilyMissingKey ? (
+                    <section
+                      className="sayit-policy-confirm-box sayit-policy-confirm-warn sayit-apikey-guard"
+                      role="alert"
+                      aria-live="polite"
+                    >
+                      <div className="sayit-policy-confirm-head">
+                        <strong>API key not set up</strong>
+                        <span className="badge badge-warn">Setup required</span>
+                      </div>
+                      <p className="sayit-policy-confirm-note">
+                        No API key is set up for {tavilyMissingKey.label}. Add your API key in
+                        Settings → Web Search before running your prompt.
+                      </p>
+                      <div className="sayit-policy-confirm-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => openSettingsCategory("search")}
+                        >
+                          Set up API key
+                        </button>
+                      </div>
+                    </section>
+                  ) : null}
                   <ComposerPanel
                     text={state.composer.text}
                     pastes={state.composer.pastes}
@@ -1255,6 +1328,7 @@ export function App() {
                       logs={state.logs}
                       saveBanner={saveBanner}
                       setupSlot={setupVisibleInSettings ? setupElement : null}
+                      webSearchSlot={webSearchElement}
                       walletSlot={walletVisibleInSettings ? headerElement : null}
                       providersSlot={
                         <ComposerPanel

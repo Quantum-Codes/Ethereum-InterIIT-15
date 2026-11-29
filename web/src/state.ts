@@ -230,6 +230,14 @@ function pickAvailableSearchId(
   preferredId: string | null,
   fallbackDefault: string | null
 ): string | null {
+  if (
+    preferredId &&
+    searchOptions.some(
+      (o) => o.id === preferredId && (isSearchOptionAvailable(o) || o.kind === "tavily")
+    )
+  ) {
+    return preferredId;
+  }
   const available = searchOptions.filter(isSearchOptionAvailable);
   const pool = available.length > 0 ? available : searchOptions;
   const poolIds = new Set(pool.map((o) => o.id));

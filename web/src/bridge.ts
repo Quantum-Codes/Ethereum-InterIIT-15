@@ -197,6 +197,9 @@ export interface BridgeController {
     timeoutSeconds?: number;
     apiKey?: string;
     clearApiKey?: boolean;
+    search?: string;
+    searchApiKey?: string;
+    clearSearchApiKey?: boolean;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
   }) => boolean;
@@ -1053,6 +1056,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 label: String(o.label),
                 ...(typeof o.kind === "string" ? { kind: o.kind } : {}),
                 available: o.available !== false,
+                ...(typeof o.has_key === "boolean" ? { hasKey: o.has_key } : {}),
+                ...(typeof o.key_source === "string" ? { keySource: o.key_source } : {}),
                 ...(typeof o.reason === "string" && o.reason.trim()
                   ? { reason: o.reason.trim() }
                   : { reason: null }),
@@ -1439,6 +1444,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       timeoutSeconds?: number;
       apiKey?: string;
       clearApiKey?: boolean;
+      search?: string;
+      searchApiKey?: string;
+      clearSearchApiKey?: boolean;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
     }): boolean {
@@ -1456,6 +1464,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (typeof payload.timeoutSeconds === "number") body.timeout_seconds = payload.timeoutSeconds;
       if (payload.apiKey && payload.apiKey.trim()) body.api_key = payload.apiKey.trim();
       if (payload.clearApiKey) body.clear_api_key = true;
+      if (payload.search) body.search = payload.search;
+      if (payload.searchApiKey && payload.searchApiKey.trim()) {
+        body.search_api_key = payload.searchApiKey.trim();
+      }
+      if (payload.clearSearchApiKey) body.clear_search_api_key = true;
       if (payload.policyCaps) body.policy_caps = payload.policyCaps;
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       send(body);
