@@ -2351,7 +2351,45 @@ pre {
   gap: 12px;
 }
 
+.sayit-prompt-editor-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sayit-prompt-backdrop {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 4px 2px;
+  min-height: 64px;
+  max-height: 220px;
+  font: inherit;
+  line-height: 1.4;
+  color: #111827;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  overflow-y: auto;
+  pointer-events: none;
+  z-index: 0;
+  scrollbar-width: none;
+}
+
+.sayit-prompt-backdrop::-webkit-scrollbar {
+  display: none;
+}
+
+.sayit-pasted-tag {
+  color: #2563eb;
+  background: rgba(37, 99, 235, 0.1);
+  border-radius: 4px;
+}
+
 .sayit-composer-dock #prompt-input {
+  position: relative;
+  z-index: 1;
+  width: 100%;
   flex: 1 1 auto;
   min-width: 0;
   box-sizing: border-box;
@@ -2365,6 +2403,16 @@ pre {
   line-height: 1.4;
   resize: none;
   overflow-y: auto;
+}
+
+.sayit-composer-dock #prompt-input.prompt-textarea-overlay {
+  color: transparent;
+  caret-color: #111827;
+}
+
+.sayit-composer-dock #prompt-input.prompt-textarea-overlay::selection {
+  background: rgba(37, 99, 235, 0.25);
+  color: transparent;
 }
 
 .sayit-paste-strip {
@@ -5367,6 +5415,12 @@ pre {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.sayit-apikey-guard {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto 10px;
 }
 
 @media (max-width: 640px) {

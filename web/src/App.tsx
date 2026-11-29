@@ -21,6 +21,7 @@ import {
 import { SetupPanel } from "./components/SetupPanel";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
+  buildDisplayTextWithPastes,
   createInitialState,
   explainRunError,
   formatChainName,
@@ -46,6 +47,20 @@ const KNOWN_TOKEN_NAMES: Record<string, string> = {
   DAI: "Dai",
   WBTC: "Wrapped Bitcoin",
   ARB: "Arbitrum",
+};
+
+type PendingPromptSubmission = {
+  wireText: string;
+  attachments: WireAttachment[];
+  reader: ReaderChoice;
+  preview: boolean;
+  rpc: string | null;
+  model: string | null;
+  cloudModel: string | null;
+  rpcVerify?: boolean;
+  askBeforeEvery?: boolean;
+  exchange?: string | null;
+  displayText: string;
 };
 
 function tokensFromCloudSetup(setup: CloudSetupState | null): TokenCapPolicy[] | null {
@@ -132,6 +147,7 @@ export function App() {
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
   const [showJsonModal, setShowJsonModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
+  const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
   const [pendingPolicySave, setPendingPolicySave] = useState<{
     policyCaps: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit: Record<string, string>;
@@ -220,6 +236,47 @@ export function App() {
     setWorkspaceMode("settings");
   };
 
+  const getTargetCloudSetup = (cloudModelId: string | null) =>
+    cloudSetup?.models.find((m) => m.id === cloudModelId) ?? cloudSetup?.models[0] ?? null;
+
+  const hasConfiguredApiKey = (cloudModelId: string | null): boolean => {
+    if (cloudSetup === null) return true;
+    return getTargetCloudSetup(cloudModelId)?.keySet === true;
+  };
+
+  useEffect(() => {
+    if (!missingApiKeyPrompt || !cloudSetup) return;
+    const target =
+      cloudSetup.models.find((m) => m.id === missingApiKeyPrompt.cloudModel) ??
+      cloudSetup.models[0] ??
+      null;
+    if (target?.keySet === true) {
+      setMissingApiKeyPrompt(null);
+    }
+  }, [cloudSetup, missingApiKeyPrompt]);
+
+  const submitPromptNow = (sub: PendingPromptSubmission) => {
+    lastSubmittedRef.current = {
+      displayText: sub.displayText,
+      wireText: sub.wireText,
+      attachments: sub.attachments,
+    };
+    setMissingApiKeyPrompt(null);
+    ctrl.sendPrompt(
+      sub.wireText,
+      sub.attachments,
+      sub.reader,
+      sub.preview,
+      sub.rpc,
+      sub.model,
+      sub.cloudModel,
+      sub.rpcVerify,
+      sub.askBeforeEvery,
+      sub.exchange,
+      sub.displayText
+    );
+  };
+
   const handleRunPrompt = (
     wireText: string,
     attachments: WireAttachment[],
@@ -232,9 +289,10 @@ export function App() {
     askBeforeEvery?: boolean,
     exchange?: string | null
   ) => {
-    const displayText = state.composer.text.trim() || wireText.trim();
-    lastSubmittedRef.current = { displayText, wireText, attachments };
-    ctrl.sendPrompt(
+    const displayText =
+      buildDisplayTextWithPastes(state.composer.text, state.composer.pastes).trim() ||
+      wireText.trim();
+    const sub: PendingPromptSubmission = {
       wireText,
       attachments,
       reader,
@@ -245,12 +303,18 @@ export function App() {
       rpcVerify,
       askBeforeEvery,
       exchange,
-      displayText
-    );
+      displayText,
+    };
+    if (!hasConfiguredApiKey(cloudModel)) {
+      setMissingApiKeyPrompt(sub);
+      return;
+    }
+    submitPromptNow(sub);
   };
 
   const handleResetRun = () => {
     lastSubmittedRef.current = null;
+    setMissingApiKeyPrompt(null);
     ctrl.resetRun();
   };
 
@@ -270,19 +334,24 @@ export function App() {
     const readerChoice: ReaderChoice = state.connection.cloudReaderAvailable
       ? state.composer.reader
       : "local";
-    ctrl.sendPrompt(
+    const sub: PendingPromptSubmission = {
       wireText,
       attachments,
-      readerChoice,
-      state.composer.preview,
-      state.composer.rpc,
-      state.composer.model,
-      state.composer.cloudModel,
-      isRemoteRpc ? state.composer.rpcVerify : undefined,
-      state.composer.askBeforeEvery,
-      state.composer.exchange,
-      displayText
-    );
+      reader: readerChoice,
+      preview: state.composer.preview,
+      rpc: state.composer.rpc,
+      model: state.composer.model,
+      cloudModel: state.composer.cloudModel,
+      rpcVerify: isRemoteRpc ? state.composer.rpcVerify : undefined,
+      askBeforeEvery: state.composer.askBeforeEvery,
+      exchange: state.composer.exchange,
+      displayText,
+    };
+    if (!hasConfiguredApiKey(state.composer.cloudModel)) {
+      setMissingApiKeyPrompt(sub);
+      return;
+    }
+    submitPromptNow(sub);
   };
 
   const handleUpdateToken = (symbol: string, patch: Partial<TokenCapPolicy>) => {
@@ -907,10 +976,58 @@ export function App() {
                     doneRows={state.run.doneRows}
                     error={state.run.error}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
+                    onOpenAiSettings={() => openSettingsCategory("ai")}
                   />
                 </main>
 
                 <div className="sayit-composer-slot">
+                  {missingApiKeyPrompt ? (
+                    (() => {
+                      const targetCloud = getTargetCloudSetup(missingApiKeyPrompt.cloudModel);
+                      const description =
+                        targetCloud?.kind === "zkapi"
+                          ? `No tickets file is configured for ${targetCloud.label}. Set it up in Settings → AI Model Engine before running your prompt.`
+                          : targetCloud
+                            ? `No API key is set up for ${targetCloud.label}. Add your API key in Settings → AI Model Engine before running your prompt.`
+                            : "No cloud model API key is set up yet. Add your API key in Settings → AI Model Engine before running your prompt.";
+                      return (
+                        <section
+                          className="sayit-policy-confirm-box sayit-policy-confirm-warn sayit-apikey-guard"
+                          role="alert"
+                          aria-live="polite"
+                        >
+                          <div className="sayit-policy-confirm-head">
+                            <strong>API key not set up</strong>
+                            <span className="badge badge-warn">Setup required</span>
+                          </div>
+                          <p className="sayit-policy-confirm-note">{description}</p>
+                          <div className="sayit-policy-confirm-actions">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => openSettingsCategory("ai")}
+                            >
+                              Set up API key
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => submitPromptNow(missingApiKeyPrompt)}
+                            >
+                              Run anyway (local)
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => setMissingApiKeyPrompt(null)}
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        </section>
+                      );
+                    })()
+                  ) : null}
                   <ComposerPanel
                     text={state.composer.text}
                     pastes={state.composer.pastes}

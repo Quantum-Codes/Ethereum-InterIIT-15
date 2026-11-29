@@ -14,6 +14,8 @@ import {
   MAX_ATTACHMENTS,
   MAX_DOC_BYTES,
   MAX_PROMPT_CHARS,
+  PASTE_DISPLAY_PREFIX,
+  PASTE_DISPLAY_TAG,
   buildDocAttachments,
   buildWireTextWithPastes,
   chainDisplayName,
@@ -128,24 +130,33 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function renderSendPreview(text: string, pastes: PasteRange[]): ReactNode[] {
+function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactNode[] {
   const ordered = [...pastes].sort((a, b) => a.start - b.start);
   const parts: ReactNode[] = [];
   let cursor = 0;
 
-  ordered.forEach((paste, idx) => {
-    const start = Math.max(cursor, Math.min(paste.start, text.length));
-    const end = Math.max(start, Math.min(paste.end, text.length));
+  ordered.forEach((p, idx) => {
+    const start = Math.max(cursor, Math.min(p.start, text.length));
+    const end = Math.max(start, Math.min(p.end, text.length));
     if (start > cursor) {
       parts.push(<Fragment key={`t-${idx}`}>{text.slice(cursor, start)}</Fragment>);
     }
     if (end > start) {
-      parts.push(
-        <span key={`p-${paste.id}`} className="paste-span-box">
-          <span className="paste-span-badge">pasted</span>
-          <span className="paste-span-text">{text.slice(start, end)}</span>
-        </span>
-      );
+      const span = text.slice(start, end);
+      if (span.startsWith(PASTE_DISPLAY_TAG)) {
+        parts.push(
+          <span key={`p-${p.id}-tag`} className="sayit-pasted-tag">
+            {PASTE_DISPLAY_TAG}
+          </span>
+        );
+        parts.push(
+          <Fragment key={`p-${p.id}-body`}>
+            {span.slice(PASTE_DISPLAY_TAG.length)}
+          </Fragment>
+        );
+      } else {
+        parts.push(<Fragment key={`p-${p.id}`}>{span}</Fragment>);
+      }
     }
     cursor = end;
   });
@@ -198,10 +209,10 @@ export function ComposerPanel({
   onStartOver,
 }: ComposerPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
   const [showProviders, setShowProviders] = useState(false);
-  const [showPastePreview, setShowPastePreview] = useState(false);
 
   const localModelOptions = modelOptions.filter((o) => o.kind === "local");
   const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi");
@@ -226,11 +237,11 @@ export function ComposerPanel({
     }
   }, [composerDisabled, pendingPaste]);
 
-  useEffect(() => {
-    if (pastes.length === 0 && showPastePreview) {
-      setShowPastePreview(false);
+  const syncBackdropScroll = () => {
+    if (backdropRef.current && textareaRef.current) {
+      backdropRef.current.scrollTop = textareaRef.current.scrollTop;
     }
-  }, [pastes.length, showPastePreview]);
+  };
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
@@ -241,6 +252,7 @@ export function ComposerPanel({
       MAX_PROMPT_HEIGHT_PX
     );
     el.style.height = `${nextHeight}px`;
+    syncBackdropScroll();
   }, [text, runActive, isSettingsMode]);
 
   const openPasteDialog = (rawText: string, start: number, end: number) => {
@@ -303,7 +315,7 @@ export function ComposerPanel({
 
     window.requestAnimationFrame(() => {
       if (textareaRef.current) {
-        const pos = clampedStart + cleaned.length;
+        const pos = clampedStart + PASTE_DISPLAY_PREFIX.length + cleaned.length;
         textareaRef.current.focus();
         textareaRef.current.setSelectionRange(pos, pos);
       }
@@ -409,6 +421,33 @@ export function ComposerPanel({
   };
 
   const handlePromptKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      (e.key === "Backspace" || e.key === "Delete") &&
+      pastes.length > 0 &&
+      !composerDisabled &&
+      !runActive
+    ) {
+      const el = textareaRef.current;
+      if (el && el.selectionStart === el.selectionEnd) {
+        const caret = el.selectionStart;
+        const target = pastes.find((p) =>
+          e.key === "Backspace"
+            ? caret > p.start && caret <= p.start + PASTE_DISPLAY_PREFIX.length
+            : caret >= p.start && caret < p.start + PASTE_DISPLAY_PREFIX.length
+        );
+        if (target) {
+          e.preventDefault();
+          onRemovePaste(target.id);
+          window.requestAnimationFrame(() => {
+            if (textareaRef.current) {
+              textareaRef.current.focus();
+              textareaRef.current.setSelectionRange(target.start, target.start);
+            }
+          });
+          return;
+        }
+      }
+    }
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
     if (!composerDisabled && !runActive) {
@@ -701,20 +740,37 @@ export function ComposerPanel({
               Run in progress… Click Stop to cancel or Start over to reset.
             </div>
           ) : (
-            <textarea
-              ref={textareaRef}
-              id="prompt-input"
-              name="promptText"
-              className="prompt-textarea"
-              rows={1}
-              value={text}
-              disabled={composerDisabled}
-              placeholder="eg: send 5ETH to my manager"
-              onChange={(e) => onTextChange(e.target.value)}
-              onKeyDown={handlePromptKeyDown}
-              onPaste={handlePaste}
-              onDrop={handleDrop}
-            />
+            <div className="sayit-prompt-editor-wrap">
+              {pastes.length > 0 ? (
+                <div
+                  ref={backdropRef}
+                  className="sayit-prompt-backdrop"
+                  aria-hidden="true"
+                >
+                  {renderHighlightedPromptText(text, pastes)}
+                  {" "}
+                </div>
+              ) : null}
+              <textarea
+                ref={textareaRef}
+                id="prompt-input"
+                name="promptText"
+                className={
+                  pastes.length > 0
+                    ? "prompt-textarea prompt-textarea-overlay"
+                    : "prompt-textarea"
+                }
+                rows={1}
+                value={text}
+                disabled={composerDisabled}
+                placeholder="eg: send 5ETH to my manager"
+                onChange={(e) => onTextChange(e.target.value)}
+                onKeyDown={handlePromptKeyDown}
+                onScroll={syncBackdropScroll}
+                onPaste={handlePaste}
+                onDrop={handleDrop}
+              />
+            </div>
           )}
 
           <div className="scs-composer-circle-actions sayit-composer-circle-actions">
@@ -847,50 +903,6 @@ export function ComposerPanel({
             </span>
           </div>
         </div>
-
-        {pastes.length > 0 ? (
-          <div className="sayit-paste-strip">
-            <ul className="chip-list sayit-paste-chips" aria-label="Pasted text blocks">
-              {pastes.map((p, idx) => {
-                const snippet = text.slice(p.start, p.end);
-                const snippetPreview = snippet.length > 28 ? `${snippet.slice(0, 28)}...` : snippet;
-                return (
-                  <li key={p.id} className="chip sayit-paste-chip">
-                    <span className="chip-tag">Pasted text {idx + 1}</span>
-                    <span className="chip-preview">
-                      {snippetPreview} ({snippet.length} chars)
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm sayit-paste-remove-btn"
-                      aria-label={`Remove pasted text ${idx + 1}`}
-                      disabled={composerDisabled}
-                      onClick={() => onRemovePaste(p.id)}
-                    >
-                      ×
-                    </button>
-                  </li>
-                );
-              })}
-              <li className="sayit-paste-preview-toggle-item">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  aria-expanded={showPastePreview}
-                  onClick={() => setShowPastePreview((prev) => !prev)}
-                >
-                  {showPastePreview ? "Hide preview" : "What will be sent:"}
-                </button>
-              </li>
-            </ul>
-            {showPastePreview ? (
-              <div className="send-preview" aria-label="What will be sent">
-                <span className="send-preview-label">What will be sent:</span>
-                <p className="send-preview-text">{renderSendPreview(text, pastes)}</p>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
       </div>
       ) : null}
 
