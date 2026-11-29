@@ -7,6 +7,8 @@ export interface WhatLeftPanelProps {
   egress: EgressSummary | null;
   runRecord?: Record<string, unknown> | null;
   heading?: string;
+  maximised?: boolean;
+  onToggleMaximise?: () => void;
 }
 
 function downloadRunRecord(record: Record<string, unknown>) {
@@ -38,6 +40,8 @@ export function WhatLeftPanel({
   egress,
   runRecord,
   heading = "What left this computer",
+  maximised = false,
+  onToggleMaximise,
 }: WhatLeftPanelProps) {
   const [open, setOpen] = useState(false);
   const [expandedRecords, setExpandedRecords] = useState<Record<number, boolean>>({});
@@ -65,7 +69,41 @@ export function WhatLeftPanel({
   return (
     <section className="card what-left-card" aria-labelledby="what-left-heading">
       <div className="section-header">
-        <h2 id="what-left-heading">{heading}</h2>
+        <div className="what-left-title-row">
+          <h2 id="what-left-heading">{heading}</h2>
+          {onToggleMaximise ? (
+            <button
+              type="button"
+              className="sayit-egress-max-btn"
+              title={maximised ? "Minimise vertically" : "Maximise vertically"}
+              aria-label={maximised ? "Minimise vertically" : "Maximise vertically"}
+              aria-pressed={maximised}
+              onClick={onToggleMaximise}
+            >
+              {maximised ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M8 4l4 4 4-4M12 8V2M8 20l4-4 4 4M12 16v6"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              ) : (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M8 7l4-4 4 4M12 3v6M8 17l4 4 4-4M12 21v-6"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </button>
+          ) : null}
+        </div>
         <div className="what-left-actions">
           {finished && recordToSave ? (
             <a

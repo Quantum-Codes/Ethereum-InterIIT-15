@@ -141,6 +141,7 @@ export function App() {
   const [workspaceMode, setWorkspaceMode] = useState<"chat" | "settings">("chat");
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [leftRailOpen, setLeftRailOpen] = useState(false);
+  const [egressMaximised, setEgressMaximised] = useState(false);
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
@@ -156,6 +157,7 @@ export function App() {
 
   const controllerRef = useRef<BridgeController | null>(null);
   const thresholdDraftRef = useRef<number | null>(null);
+  const chatStreamRef = useRef<HTMLElement | null>(null);
   const signingCardRef = useRef<HTMLDivElement | null>(null);
   const lastSubmittedRef = useRef<{
     displayText: string;
@@ -178,6 +180,38 @@ export function App() {
     if (!signingRequestId) return;
     signingCardRef.current?.scrollIntoView({ block: "center", behavior: "auto" });
   }, [signingRequestId]);
+
+  useEffect(() => {
+    const el = chatStreamRef.current;
+    if (!el) return;
+    if (
+      state.run.phase === "idle" &&
+      !state.run.requestText &&
+      !state.pending.question &&
+      !state.pending.request &&
+      !state.notice
+    ) {
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [
+    state.run.requestText,
+    state.run.phase,
+    state.run.clarifications.length,
+    state.run.graphEvents.length,
+    state.run.doneRows.length,
+    state.run.previewCards.length,
+    state.run.previewTotals.length,
+    state.run.planGate?.id,
+    state.pending.question?.id,
+    state.pending.request?.id,
+    state.run.error,
+    state.notice,
+    state.run.warnings.length,
+  ]);
 
   useEffect(() => {
     const synced = tokensFromCloudSetup(state.connection.cloudSetup);
@@ -554,15 +588,46 @@ export function App() {
                     />
                   </svg>
                   <span className="sayit-nav-label">What&apos;s left the system?</span>
+                  <span className="sayit-nav-vert-arrow" aria-hidden="true">
+                    {leftRailOpen && sidebarExpanded ? (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M8 4l4 4 4-4M12 8V2M8 20l4-4 4 4M12 16v6"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    ) : (
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M8 7l4-4 4 4M12 3v6M8 17l4 4 4-4M12 21v-6"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    )}
+                  </span>
                 </button>
 
                 {sidebarExpanded && leftRailOpen ? (
-                  <div className="sayit-sidebar-egress-box">
+                  <div
+                    className={
+                      egressMaximised
+                        ? "sayit-sidebar-egress-box sayit-sidebar-egress-box-max"
+                        : "sayit-sidebar-egress-box"
+                    }
+                  >
                     <WhatLeftPanel
                       heading="What's left the system?"
                       phase={state.run.phase}
                       egress={state.run.egress}
                       runRecord={state.run.runRecord}
+                      maximised={egressMaximised}
+                      onToggleMaximise={() => setEgressMaximised((prev) => !prev)}
                     />
                   </div>
                 ) : null}
@@ -683,7 +748,7 @@ export function App() {
 
             <div className="sayit-chat-body-split">
               <div className="sayit-chat-right-column">
-                <main className="sayit-chat-stream">
+                <main ref={chatStreamRef} className="sayit-chat-stream">
                   {state.staleTxNotices.length > 0 ? (
                     <section
                       className="card notice-card stale-tx-notices"
