@@ -3198,6 +3198,75 @@ pre {
   word-break: break-word;
 }
 
+.sayit-logs-modal {
+  max-width: 780px;
+}
+
+.sayit-logs-table-wrap {
+  background: #181818;
+  border: 1px solid #3a3a3a;
+  border-radius: 12px;
+  overflow: auto;
+  max-height: 58vh;
+}
+
+.sayit-logs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.sayit-logs-table thead th {
+  position: sticky;
+  top: 0;
+  background: #222222;
+  color: #cbd5e1;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-bottom: 1px solid #3a3a3a;
+}
+
+.sayit-logs-table tbody tr {
+  border-bottom: 1px solid #2c2c2c;
+}
+
+.sayit-logs-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.sayit-logs-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.sayit-logs-table td {
+  padding: 9px 14px;
+  vertical-align: top;
+}
+
+.sayit-logs-time {
+  width: 1%;
+  white-space: nowrap;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.sayit-logs-task {
+  color: #e2e8f0;
+  word-break: break-word;
+}
+
+.sayit-logs-empty {
+  margin: 0;
+  padding: 24px 14px;
+  text-align: center;
+  color: #94a3b8;
+  background: #181818;
+  border: 1px solid #3a3a3a;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+
 /* ==========================================================================
    Existing / Shared Component Styles (#1E1E1E / #222222 / #3A3A3A, Zero Glow)
    ========================================================================== */
@@ -3405,6 +3474,43 @@ pre {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+.sayit-account-switcher {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sayit-account-switcher-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sayit-account-select {
+  flex: 1;
+  min-width: 240px;
+  max-width: 480px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.sayit-account-select:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 /* Buttons */

@@ -86,6 +86,7 @@ export function createInitialState(): AppState {
       activeConnectorId: null,
       walletName: "",
       address: null,
+      accounts: [],
       chainId: null,
       connectError: null,
     },
@@ -428,6 +429,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
         wallet: {
           ...state.wallet,
           address: action.address,
+          accounts:
+            action.accounts !== undefined
+              ? action.accounts
+              : action.address === null
+                ? []
+                : state.wallet.accounts,
           chainId: action.chainId,
           walletName: action.walletName !== undefined ? action.walletName : state.wallet.walletName,
           activeConnectorId:

@@ -10,11 +10,13 @@ export interface HeaderBarProps {
   connectors: DiscoveredWallet[];
   walletName: string;
   address: string | null;
+  accounts?: string[];
   chainId: number | null;
   connectError: string | null;
   nextStep: { tone: "info" | "warning" | "ready"; text: string };
   onConnectWallet: (connectorId: string) => void;
   onDisconnectWallet?: () => void;
+  onSelectAccount?: (address: string) => void;
   onRefreshWallets: () => void;
   onReconnectBridge: () => void;
   onClose?: () => void;
@@ -28,11 +30,13 @@ export function HeaderBar({
   connectors,
   walletName,
   address,
+  accounts = [],
   chainId,
   connectError,
   nextStep,
   onConnectWallet,
   onDisconnectWallet,
+  onSelectAccount,
   onRefreshWallets,
   onReconnectBridge,
   onClose,
@@ -165,6 +169,32 @@ export function HeaderBar({
           ) : null}
         </div>
       </div>
+
+      {address && accounts.length > 0 && onSelectAccount ? (
+        <div className="sayit-account-switcher">
+          <label className="sayit-account-switcher-label" htmlFor="wallet-account-select">
+            <span>Active Account</span>
+            <select
+              id="wallet-account-select"
+              className="sayit-account-select"
+              value={address}
+              disabled={accounts.length <= 1}
+              onChange={(e) => onSelectAccount(e.target.value)}
+            >
+              {accounts.map((acct, idx) => (
+                <option key={acct} value={acct}>
+                  Account {idx + 1}: {acct}
+                </option>
+              ))}
+            </select>
+          </label>
+          {accounts.length <= 1 ? (
+            <span className="muted-text">
+              Only 1 account permitted by wallet. Allow multiple accounts in MetaMask to switch here.
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {connectError ? (
         <p className="inline-error" role="alert">

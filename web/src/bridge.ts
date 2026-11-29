@@ -169,6 +169,7 @@ export interface BridgeController {
   refreshWallets: () => void;
   connectWallet: (connectorId: string) => Promise<void>;
   disconnectWallet: () => Promise<void>;
+  selectAccount: (address: string) => void;
   reconnectSocket: () => void;
   sendPrompt: (
     text: string,
@@ -208,6 +209,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   const { token, port } = initialParams;
   let ws: WebSocket | null = null;
   let walletName = "";
+  let selectedAddress: string | null = null;
   let busy = false;
   let activeId: string | null = null;
   let activeSeq = 0;
@@ -259,9 +261,26 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     dispatch({ type: "SET_CONNECTORS", connectors: list });
   }
 
-  function sendHello(addressOverride?: string | null, chainIdOverride?: number | null) {
+  function getActiveAccountInfo() {
     const acct = getAccount(config);
-    const address = addressOverride !== undefined ? addressOverride : (acct.address ?? null);
+    const accounts: string[] = Array.isArray(acct.addresses)
+      ? [...acct.addresses]
+      : acct.address
+        ? [acct.address]
+        : [];
+    const matchedSelected = selectedAddress
+      ? accounts.find((a) => a.toLowerCase() === selectedAddress!.toLowerCase()) ?? null
+      : null;
+    const address = matchedSelected ?? acct.address ?? accounts[0] ?? null;
+    if (matchedSelected === null && selectedAddress !== null) {
+      selectedAddress = address;
+    }
+    return { address, accounts, connector: acct.connector };
+  }
+
+  function sendHello(addressOverride?: string | null, chainIdOverride?: number | null) {
+    const { address: activeAddr } = getActiveAccountInfo();
+    const address = addressOverride !== undefined ? addressOverride : activeAddr;
     const cid = chainIdOverride !== undefined ? chainIdOverride : getChainId(config);
     if (!address) {
       walletName = "";
@@ -637,7 +656,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         const valueRaw = typeof tx.value === "string" || typeof tx.value === "number" ? tx.value : undefined;
         const dataRaw = typeof tx.data === "string" ? tx.data : undefined;
 
+        const { address: activeAddress } = getActiveAccountInfo();
         const sentHash = await sendTransaction(config, {
+          ...(activeAddress ? { account: activeAddress as `0x${string}` } : {}),
           to,
           value: valueRaw ? BigInt(valueRaw) : 0n,
           data: dataRaw && dataRaw !== "0x" ? (dataRaw as `0x${string}`) : undefined,
@@ -681,8 +702,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       } else if (msg.kind === "typed_data") {
         send({ type: "wallet_pending", id });
         const td = isPlainRecord(msg.typed_data) ? msg.typed_data : {};
+        const { address: activeAddress } = getActiveAccountInfo();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const signature = await signTypedData(config, {
+          ...(activeAddress ? { account: activeAddress as `0x${string}` } : {}),
           domain: td.domain,
           types: td.types,
           primaryType: td.primaryType,
@@ -1084,13 +1107,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       });
       syncConnectors();
 
-      const acct = getAccount(config);
+      const acct = getActiveAccountInfo();
       const cid = getChainId(config);
       if (acct.address) {
         walletName = acct.connector?.name ?? walletName;
         dispatch({
           type: "SET_WALLET",
           address: acct.address,
+          accounts: acct.accounts,
           chainId: typeof cid === "number" ? cid : null,
           walletName,
           activeConnectorId: acct.connector?.id ?? null,
@@ -1101,13 +1125,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         .finally(() => {
           if (disposed) return;
           syncConnectors();
-          const rehydrated = getAccount(config);
+          const rehydrated = getActiveAccountInfo();
           const rehydratedCid = getChainId(config);
           if (rehydrated.address) {
             walletName = rehydrated.connector?.name ?? walletName;
             dispatch({
               type: "SET_WALLET",
               address: rehydrated.address,
+              accounts: rehydrated.accounts,
               chainId: typeof rehydratedCid === "number" ? rehydratedCid : null,
               walletName,
               activeConnectorId: rehydrated.connector?.id ?? null,
@@ -1126,26 +1151,45 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
       const unwatchAccount = watchAccount(config, {
         onChange(next, prev) {
-          if (next.address !== prev.address || next.chainId !== prev.chainId) {
+          const nextAddresses = Array.isArray(next.addresses)
+            ? [...next.addresses]
+            : next.address
+              ? [next.address]
+              : [];
+          const prevAddresses = Array.isArray(prev.addresses)
+            ? [...prev.addresses]
+            : prev.address
+              ? [prev.address]
+              : [];
+          const addressesChanged =
+            nextAddresses.length !== prevAddresses.length ||
+            nextAddresses.some((a, i) => a !== prevAddresses[i]);
+
+          if (next.address !== prev.address || next.chainId !== prev.chainId || addressesChanged) {
             const currentChain = getChainId(config);
+            if (next.address !== prev.address) {
+              selectedAddress = next.address ?? null;
+            }
+            const active = getActiveAccountInfo();
             if (next.connector?.name) {
               walletName = next.connector.name;
             }
             dispatch({
               type: "SET_WALLET",
-              address: next.address ?? null,
+              address: active.address,
+              accounts: active.accounts,
               chainId: typeof currentChain === "number" ? currentChain : null,
               walletName,
               activeConnectorId: next.connector?.id ?? null,
             });
             if (ws && ws.readyState === WebSocket.OPEN) {
-              if (!next.address) {
+              if (!active.address) {
                 sendHello(null, null);
               } else {
-                sendHello(next.address, typeof currentChain === "number" ? currentChain : null);
+                sendHello(active.address, typeof currentChain === "number" ? currentChain : null);
               }
-              logLine(`account changed ${next.address ?? "disconnected"} chain ${currentChain}`);
-            } else if (!next.address) {
+              logLine(`account changed ${active.address ?? "disconnected"} chain ${currentChain}`);
+            } else if (!active.address) {
               walletName = "";
             }
           }
@@ -1155,14 +1199,15 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const unwatchChain = watchChainId(config, {
         onChange(chainId, prev) {
           if (chainId !== prev) {
-            const nextAcct = getAccount(config);
+            const nextAcct = getActiveAccountInfo();
             dispatch({
               type: "SET_WALLET",
-              address: nextAcct.address ?? null,
+              address: nextAcct.address,
+              accounts: nextAcct.accounts,
               chainId,
             });
             if (ws && ws.readyState === WebSocket.OPEN) {
-              sendHello(nextAcct.address ?? null, chainId);
+              sendHello(nextAcct.address, chainId);
               logLine(`chain changed ${chainId}`);
             }
           }
@@ -1202,10 +1247,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       try {
         const result = await connect(config, { connector });
         walletName = connector.name;
-        const addr = result.accounts[0] ?? null;
+        const accounts = [...result.accounts];
+        const addr = accounts[0] ?? null;
+        selectedAddress = addr;
         dispatch({
           type: "SET_WALLET",
           address: addr,
+          accounts,
           chainId: result.chainId,
           walletName,
           activeConnectorId: connector.id,
@@ -1226,9 +1274,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         logLine(`disconnect notice: ${(e as Error).message || "disconnected locally"}`);
       }
       walletName = "";
+      selectedAddress = null;
       dispatch({
         type: "SET_WALLET",
         address: null,
+        accounts: [],
         chainId: null,
         walletName: "",
         activeConnectorId: null,
@@ -1238,6 +1288,32 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         sendHello(null, null);
       }
       logLine("disconnected wallet");
+    },
+
+    selectAccount(address: string) {
+      const acct = getAccount(config);
+      const accounts: string[] = Array.isArray(acct.addresses)
+        ? [...acct.addresses]
+        : acct.address
+          ? [acct.address]
+          : [];
+      const matched = accounts.find((a) => a.toLowerCase() === address.toLowerCase());
+      if (!matched) return;
+      selectedAddress = matched;
+      const cid = getChainId(config);
+      const chainId = typeof cid === "number" ? cid : null;
+      dispatch({
+        type: "SET_WALLET",
+        address: matched,
+        accounts,
+        chainId,
+        walletName: acct.connector?.name ?? walletName,
+        activeConnectorId: acct.connector?.id ?? null,
+      });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendHello(matched, chainId);
+      }
+      logLine(`switched account ${matched}`);
     },
 
     reconnectSocket() {
@@ -1262,7 +1338,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       exchange?: string | null,
       displayText?: string
     ) {
-      const acct = getAccount(config);
+      const acct = getActiveAccountInfo();
       const cid = getChainId(config);
       if (
         busy ||
