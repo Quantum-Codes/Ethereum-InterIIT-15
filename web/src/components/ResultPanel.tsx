@@ -113,8 +113,16 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+  const [expandedCells, setExpandedCells] = useState<Record<string, boolean>>({});
   const [showErrorDetails, setShowErrorDetails] = useState(true);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
+
+  const toggleCell = (key: string) => {
+    setExpandedCells((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const RESULT_TEXT_CAP = 80;
+  const TX_HASH_CAP = 22;
 
   useEffect(() => {
     if (error) {
@@ -359,31 +367,96 @@ export function ResultPanel({
                                     );
                                   }
                                   if (sourceBadge) {
+                                    const textKey = `src-${row.id}`;
+                                    const isLong = row.output.length > RESULT_TEXT_CAP;
+                                    const isOpen = Boolean(expandedCells[textKey]);
                                     return (
                                       <div className="sourced-output-block">
                                         <div className="sourced-output-header">
                                           <span className="provenance-badge">{sourceBadge}</span>
                                         </div>
-                                        <p className="sourced-output-text">{row.output}</p>
+                                        <div className="result-detail-clamp-wrap">
+                                          <p className="sourced-output-text">
+                                            {isLong && !isOpen
+                                              ? `${row.output.slice(0, RESULT_TEXT_CAP)}…`
+                                              : row.output}
+                                          </p>
+                                          {isLong ? (
+                                            <button
+                                              type="button"
+                                              className="desc-expand-btn"
+                                              aria-expanded={isOpen}
+                                              title={isOpen ? "Collapse detail" : "Expand detail"}
+                                              onClick={() => toggleCell(textKey)}
+                                            >
+                                              {isOpen ? "▲" : "..."}
+                                            </button>
+                                          ) : null}
+                                        </div>
                                       </div>
                                     );
                                   }
+                                  const renderedOut = renderTimeMarkers(row.output, row.receivedAt);
+                                  const outKey = `out-${row.id}`;
+                                  const outIsLong = renderedOut.length > RESULT_TEXT_CAP;
+                                  const outOpen = Boolean(expandedCells[outKey]);
                                   return (
-                                    <span>{renderTimeMarkers(row.output, row.receivedAt)}</span>
+                                    <div className="result-detail-clamp-wrap">
+                                      <span>
+                                        {outIsLong && !outOpen
+                                          ? `${renderedOut.slice(0, RESULT_TEXT_CAP)}…`
+                                          : renderedOut}
+                                      </span>
+                                      {outIsLong ? (
+                                        <button
+                                          type="button"
+                                          className="desc-expand-btn"
+                                          aria-expanded={outOpen}
+                                          title={outOpen ? "Collapse detail" : "Expand detail"}
+                                          onClick={() => toggleCell(outKey)}
+                                        >
+                                          {outOpen ? "▲" : "..."}
+                                        </button>
+                                      ) : null}
+                                    </div>
                                   );
                                 })()
                               ) : null}
                               {row.txHash ? (
-                                <div className="tx-hash-row">
-                                  <code className="tx-hash">{row.txHash}</code>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={() => handleCopyHash(hashKey, row.txHash!)}
-                                  >
-                                    {copiedHashKey === hashKey ? "Copied" : "Copy hash"}
-                                  </button>
-                                </div>
+                                (() => {
+                                  const hashExpandKey = `hash-${hashKey}`;
+                                  const hashIsLong = row.txHash.length > TX_HASH_CAP;
+                                  const hashOpen = Boolean(expandedCells[hashExpandKey]);
+                                  const displayHash =
+                                    hashIsLong && !hashOpen
+                                      ? `${row.txHash.slice(0, 12)}…${row.txHash.slice(-8)}`
+                                      : row.txHash;
+                                  return (
+                                    <div className="tx-hash-row">
+                                      <code className="tx-hash" title={row.txHash}>
+                                        {displayHash}
+                                      </code>
+                                      {hashIsLong ? (
+                                        <button
+                                          type="button"
+                                          className="desc-expand-btn"
+                                          aria-expanded={hashOpen}
+                                          title={hashOpen ? "Collapse hash" : "Show full hash"}
+                                          onClick={() => toggleCell(hashExpandKey)}
+                                        >
+                                          {hashOpen ? "▲" : "..."}
+                                        </button>
+                                      ) : null}
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={() => handleCopyHash(hashKey, row.txHash!)}
+                                      >
+                                        {copiedHashKey === hashKey ? "Copied" : "Copy hash"}
+                                      </button>
+                                    </div>
+                                  );
+                                })()
                               ) : null}
                             </div>
                           )}

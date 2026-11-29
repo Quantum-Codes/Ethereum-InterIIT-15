@@ -4423,6 +4423,18 @@ pre {
   word-break: break-all;
 }
 
+.result-detail-clamp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sayit-result-card .raw-box {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
 .log-card {
   background: #1e1e1e;
   border: 1px solid #3a3a3a;
