@@ -2062,6 +2062,15 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (moduleName === "front.llm" && code === "request_failed") {
     return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or add a cloud model in Settings → AI Model Engine; with a cloud model set up, the app asks before running the request there.";
   }
+  if (moduleName === "tool.websearch" && code === "not_in_page") {
+    return "The web search ran, but the results did not answer the question. Nothing was signed or sent. Try rewording it, or pick another search engine in Settings → Providers & Toolchain.";
+  }
+  if (moduleName === "tool.doc_search" && code === "not_in_source") {
+    return "The document was read, but it does not contain what was asked for. Nothing was signed or sent.";
+  }
+  if (moduleName === "webfetch.search" && code === "search_unavailable") {
+    return message?.trim() || "The selected search engine could not be reached. Pick another one in Settings → Providers & Toolchain.";
+  }
   if (moduleName === "front.llm" && code === "timeout") {
     return "The model on this computer took too long to answer. Try again, raise its timeout, or use a cloud model in Settings → AI Model Engine.";
   }

@@ -96,11 +96,18 @@ function classifyRunError(error: RunError): {
     mod.startsWith("screening") ||
     mod.startsWith("front") ||
     REFUSAL_ERROR_CODES.has(error.code);
+  // A web search or document read that found nothing is not a transaction failure.
+  const isLookup =
+    mod === "tool.websearch" || mod === "tool.doc_search" || mod.startsWith("webfetch");
   const bannerTitle = isCapError
     ? "BLOCKED BY YOUR LIMITS"
-    : isRefusal
-      ? "REQUEST REFUSED"
-      : "TRANSACTION FAILED";
+    : isLookup
+      ? error.code === "not_in_page" || error.code === "not_in_source"
+        ? "NO ANSWER FOUND"
+        : "LOOKUP FAILED"
+      : isRefusal
+        ? "REQUEST REFUSED"
+        : "TRANSACTION FAILED";
   return { isCapError, isRefusal, bannerTitle };
 }
 
