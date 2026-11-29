@@ -29,6 +29,7 @@ Failure codes:
       or validation failed (`details={"type", "reason"}`, never page text or raw reply).
 """
 from __future__ import annotations
+import logging
 import re
 from typing import Any, Iterable, Optional
 import urllib.parse
@@ -44,6 +45,8 @@ from ..webfetch.validate import (
     validate_yes_no_with_quote,
 )
 from .base import TOOLS, Tool
+
+log = logging.getLogger("access_layer.tools.websearch")
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 MAX_QUESTION = 300
@@ -211,6 +214,16 @@ class WebSearchTool(Tool):
             cleaned, text_was_cut = cut_for_text_answer(cleaned)
         extract = self.require(ctx.extract, "extract callback")
         raw_answer = extract(cleaned, qtype, question)
+        # Diagnostics (29 Nov): sizes and the reader's verdict only, never page or document text.
+        _verdict = (
+            "not_found" if isinstance(raw_answer, str) and raw_answer.strip().lower() == "not_found"
+            else f"answer ({len(raw_answer)} chars)" if isinstance(raw_answer, str) else "non-text"
+        )
+        log.info(
+            "websearch %s: source=%s chars after screening=%d sent to reader=%d%s reader=%s",
+            qtype, kind, len(screened), len(cleaned),
+            " (cut for text answer)" if text_was_cut else "", _verdict,
+        )
         if not isinstance(raw_answer, str):
             raise self.error("bad_backend_result", "extract callback must return text")
         if raw_answer.strip().lower() == "not_found":

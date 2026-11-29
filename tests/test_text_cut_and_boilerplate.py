@@ -96,3 +96,17 @@ def test_short_text_answer_has_no_note():
         ToolContext(fetch_url=lambda u: SENTENCE * 5, extract=lambda t, q, d: "A blockchain."),
     )
     assert str(res.value) == "A blockchain."
+
+
+def test_websearch_logs_sizes_and_verdict_but_no_page_text(caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="access_layer.tools.websearch")
+    with pytest.raises(ModuleError):
+        TOOLS.get("websearch").run(
+            {"source": "usd to inr rate", "type": "amount", "description": "usd inr rate"},
+            ToolContext(search=lambda q: "Check the latest USD to INR exchange rate here.", extract=lambda t, q, d: "not_found"),
+        )
+    line = " ".join(r.getMessage() for r in caplog.records)
+    assert "websearch amount: source=search" in line and "reader=not_found" in line
+    assert "Check the latest" not in line  # never the page text
