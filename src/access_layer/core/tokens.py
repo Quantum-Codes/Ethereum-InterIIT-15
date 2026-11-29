@@ -156,7 +156,8 @@ _MAINNET = [
 _SEPOLIA = [
     dict(symbol="ETH", address=None, decimals=18, verified=True),
     dict(symbol="WETH", address="0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals=18, verified=True),
-    dict(symbol="USDC", address="0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals=6, verified=True),
+    dict(symbol="USDC", address="0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals=6, verified=True,
+         supports_permit=True, permit_name="USDC", permit_version="2"),
 ]
 
 
