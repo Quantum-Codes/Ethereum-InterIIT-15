@@ -1438,8 +1438,7 @@ def test_fix15_web_ui_pending_and_hidden_paste_contract():
     assert "A <paste> mark is broken" not in composer_tsx
     assert "A <paste> mark is broken" not in state_ts
     assert "Remove the text <paste> from your request." in composer_tsx
-    assert "What will be sent:" in composer_tsx
-    assert "Pasted text" in composer_tsx
+    assert "sayit-pasted-tag" in composer_tsx
     assert (
         "Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions."
         in composer_tsx

@@ -454,20 +454,22 @@ export function reducer(state: AppState, action: AppAction): AppState {
         },
       };
 
-    case "SET_COMPOSER_TEXT":
+    case "SET_COMPOSER_TEXT": {
+      const edited = applyComposerTextEdit(
+        state.composer.text,
+        action.text,
+        state.composer.pastes
+      );
       return {
         ...state,
         composer: {
           ...state.composer,
-          text: action.text,
-          pastes: updatePasteRangesForEdit(
-            state.composer.text,
-            action.text,
-            state.composer.pastes
-          ),
+          text: edited.text,
+          pastes: edited.pastes,
           error: null,
         },
       };
+    }
 
     case "ACCEPT_PASTE": {
       const id = String(state.composer.nextPasteNum);
@@ -1074,7 +1076,16 @@ export function formatChainName(chainId: number | null): string {
 
 export const PASTE_OPEN_TAG = "<paste>";
 export const PASTE_CLOSE_TAG = "</paste>";
+export const PASTE_DISPLAY_TAG = "@pasted";
+export const PASTE_DISPLAY_PREFIX = "@pasted ";
 const LITERAL_PASTE_TAG_RE = /<\s*\/?\s*paste(?:(?=\s|\/|>)[^>]*)?>/i;
+
+export function extractPasteInnerText(span: string): string {
+  if (span.startsWith(PASTE_DISPLAY_PREFIX)) {
+    return span.slice(PASTE_DISPLAY_PREFIX.length);
+  }
+  return span;
+}
 
 /**
  * Update recorded paste ranges after a plain-text edit from `oldText` to `newText`.
@@ -1168,7 +1179,145 @@ export function updatePasteRangesForEdit(
 }
 
 /**
- * Insert accepted cleaned paste text at `[start, end)` and record its sorted range.
+ * Update recorded `@pasted ...` ranges after a plain-text edit from `oldText` to `newText`.
+ * If any `@pasted ` prefix is edited or deleted (or its pasted text is emptied),
+ * the rest of that tag and its pasted content are removed together.
+ */
+export function applyComposerTextEdit(
+  oldText: string,
+  newText: string,
+  pastes: PasteRange[]
+): { text: string; pastes: PasteRange[] } {
+  if (pastes.length === 0 || oldText === newText) {
+    return { text: newText, pastes };
+  }
+
+  const oldLen = oldText.length;
+  const newLen = newText.length;
+
+  let prefix = 0;
+  while (prefix < oldLen && prefix < newLen && oldText[prefix] === newText[prefix]) {
+    prefix += 1;
+  }
+
+  const maxSuffix = Math.min(oldLen - prefix, newLen - prefix);
+  let suffix = 0;
+  while (
+    suffix < maxSuffix &&
+    oldText[oldLen - 1 - suffix] === newText[newLen - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
+  const editStart = prefix;
+  const editEndOld = oldLen - suffix;
+  const editEndNew = newLen - suffix;
+  const delta = editEndNew - editEndOld;
+
+  const pendingSurvivors: PasteRange[] = [];
+  const deletions: Array<[number, number]> = [];
+  let prevEnd = 0;
+
+  for (const paste of pastes) {
+    const start = Math.max(0, Math.min(paste.start, oldLen));
+    const end = Math.max(start, Math.min(paste.end, oldLen));
+    if (end <= start) {
+      continue;
+    }
+
+    let nextStart: number;
+    let nextEnd: number;
+
+    if (
+      editEndOld === editStart &&
+      delta > 0 &&
+      editStart > start &&
+      editStart <= start + PASTE_DISPLAY_PREFIX.length &&
+      end + delta <= newLen &&
+      newText.slice(start + delta, end + delta) === oldText.slice(start, end)
+    ) {
+      nextStart = start + delta;
+      nextEnd = end + delta;
+    } else if (editEndOld <= start) {
+      nextStart = start + delta;
+      nextEnd = end + delta;
+    } else if (editStart >= end) {
+      nextStart = start;
+      nextEnd = end;
+    } else if (editStart <= start && editEndOld >= end) {
+      continue;
+    } else if (editStart >= start && editEndOld <= end) {
+      nextStart = start;
+      nextEnd = end + delta;
+    } else if (editStart < start) {
+      nextStart = editEndNew;
+      nextEnd = end + delta;
+    } else {
+      nextStart = start;
+      nextEnd = editStart;
+    }
+
+    nextStart = Math.max(prevEnd, Math.min(nextStart, newLen));
+    nextEnd = Math.max(nextStart, Math.min(nextEnd, newLen));
+    prevEnd = nextEnd;
+    if (nextEnd <= nextStart) {
+      continue;
+    }
+
+    const span = newText.slice(nextStart, nextEnd);
+    const valid =
+      span.startsWith(PASTE_DISPLAY_PREFIX) &&
+      span.length > PASTE_DISPLAY_PREFIX.length;
+
+    if (valid) {
+      pendingSurvivors.push({ id: paste.id, start: nextStart, end: nextEnd });
+    } else {
+      const delStart =
+        editStart <= start && editEndNew > editStart
+          ? Math.max(nextStart, editEndNew)
+          : nextStart;
+      if (nextEnd > delStart) {
+        deletions.push([delStart, nextEnd]);
+      }
+    }
+  }
+
+  if (deletions.length === 0) {
+    return { text: newText, pastes: pendingSurvivors };
+  }
+
+  let finalText = "";
+  let cursor = 0;
+  for (const [delStart, delEnd] of deletions) {
+    if (delStart > cursor) {
+      finalText += newText.slice(cursor, delStart);
+    }
+    cursor = Math.max(cursor, delEnd);
+  }
+  if (cursor < newText.length) {
+    finalText += newText.slice(cursor);
+  }
+
+  const shiftedPastes = pendingSurvivors.map((paste) => {
+    let shift = 0;
+    for (const [delStart, delEnd] of deletions) {
+      if (delEnd <= paste.start) {
+        shift += delEnd - delStart;
+      }
+    }
+    return {
+      id: paste.id,
+      start: paste.start - shift,
+      end: paste.end - shift,
+    };
+  });
+
+  return { text: finalText, pastes: shiftedPastes };
+}
+
+/**
+ * Insert accepted cleaned paste text wrapped as `@pasted <text>` at `[start, end)`
+ * and record its sorted range.
  */
 export function insertPasteRange(
   oldText: string,
@@ -1180,12 +1329,13 @@ export function insertPasteRange(
 ): { text: string; pastes: PasteRange[] } {
   const selStart = Math.max(0, Math.min(start, end, oldText.length));
   const selEnd = Math.max(selStart, Math.min(Math.max(start, end), oldText.length));
-  const nextText = oldText.slice(0, selStart) + inserted + oldText.slice(selEnd);
-  const delta = inserted.length - (selEnd - selStart);
+  const wrapped = inserted ? `${PASTE_DISPLAY_PREFIX}${inserted}` : "";
+  const nextText = oldText.slice(0, selStart) + wrapped + oldText.slice(selEnd);
+  const delta = wrapped.length - (selEnd - selStart);
   const newPaste: PasteRange = {
     id,
     start: selStart,
-    end: selStart + inserted.length,
+    end: selStart + wrapped.length,
   };
 
   const nextPastes: PasteRange[] = [];
@@ -1273,11 +1423,11 @@ export function hasLiteralPasteTag(text: string): boolean {
   return LITERAL_PASTE_TAG_RE.test(text);
 }
 
-/**
- * Build the wire request text by wrapping each recorded paste range in `<paste>...</paste>`,
- * working from the last range to the first so earlier offsets stay valid.
- */
-export function buildWireTextWithPastes(text: string, pastes: PasteRange[]): string {
+function replacePasteSpans(
+  text: string,
+  pastes: PasteRange[],
+  formatInner: (inner: string) => string
+): string {
   const ordered = [...pastes].sort((a, b) => a.start - b.start);
   let out = text;
   for (let i = ordered.length - 1; i >= 0; i -= 1) {
@@ -1285,15 +1435,28 @@ export function buildWireTextWithPastes(text: string, pastes: PasteRange[]): str
     const start = Math.max(0, Math.min(paste.start, out.length));
     const end = Math.max(start, Math.min(paste.end, out.length));
     if (end > start) {
-      out =
-        out.slice(0, start) +
-        PASTE_OPEN_TAG +
-        out.slice(start, end) +
-        PASTE_CLOSE_TAG +
-        out.slice(end);
+      const inner = extractPasteInnerText(out.slice(start, end));
+      out = out.slice(0, start) + formatInner(inner) + out.slice(end);
     }
   }
   return out;
+}
+
+/**
+ * Build the wire request text by wrapping each recorded paste's inner text in
+ * `<paste>...</paste>`, working from the last range to the first so earlier offsets stay valid.
+ */
+export function buildWireTextWithPastes(text: string, pastes: PasteRange[]): string {
+  return replacePasteSpans(text, pastes, (inner) =>
+    inner.length > 0 ? PASTE_OPEN_TAG + inner + PASTE_CLOSE_TAG : ""
+  );
+}
+
+/**
+ * Build the user-visible request text with `@pasted (...)` wrappers stripped to inner text.
+ */
+export function buildDisplayTextWithPastes(text: string, pastes: PasteRange[]): string {
+  return replacePasteSpans(text, pastes, (inner) => inner);
 }
 
 const INVISIBLE_AND_CONTROL_RE =
@@ -1996,6 +2159,9 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   }
   if (code === "cloud_unconfigured") {
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
+  }
+  if (code === "missing_api_key") {
+    return "An API key is missing for the selected model or RPC provider. Open Settings to configure it and try again.";
   }
   if (code === "search_name_declined") {
     return "Nothing was searched or sent: the search would have included your contact's name.";

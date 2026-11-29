@@ -13,6 +13,7 @@ export interface ResultPanelProps {
   doneRows: DoneRow[];
   error: RunError | null;
   onOpenCapSettings?: () => void;
+  onOpenAiSettings?: () => void;
 }
 
 const CAP_ERROR_CODES = new Set([
@@ -25,6 +26,7 @@ const CAP_ERROR_CODES = new Set([
 const REFUSAL_ERROR_CODES = new Set([
   "cloud_declined",
   "cloud_unconfigured",
+  "missing_api_key",
   "cloud_reader_unavailable",
   "search_name_declined",
   "unsupported_action",
@@ -107,6 +109,7 @@ export function ResultPanel({
   doneRows,
   error,
   onOpenCapSettings,
+  onOpenAiSettings,
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
@@ -203,6 +206,19 @@ export function ResultPanel({
                           }}
                         >
                           Adjust Caps in Settings
+                        </button>
+                      ) : null}
+                      {(error.code === "cloud_unconfigured" || error.code === "missing_api_key") &&
+                      onOpenAiSettings ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            setErrorOverlayOpen(false);
+                            onOpenAiSettings();
+                          }}
+                        >
+                          Open AI Model Settings
                         </button>
                       ) : null}
                       <button

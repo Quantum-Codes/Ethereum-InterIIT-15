@@ -3994,8 +3994,8 @@ def test_fix23_web_code_checks():
     # Document positional labeling in state.ts
     assert "Document ${idx + 1}" in state_ts or "Document ${index + 1}" in state_ts
 
-    # Paste positional labeling in ComposerPanel.tsx
-    assert "Pasted text {idx + 1}" in composer_tsx or "Pasted text {index + 1}" in composer_tsx
+    # Inline @pasted highlighting in ComposerPanel.tsx
+    assert "PASTE_DISPLAY_TAG" in composer_tsx and "sayit-pasted-tag" in composer_tsx
     assert "p.id" in composer_tsx  # stable internal id preserved for key and onRemovePaste
 
     # explainRunError for model timeout

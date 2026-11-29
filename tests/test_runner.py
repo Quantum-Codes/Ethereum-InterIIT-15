@@ -621,7 +621,11 @@ def test_example_send_eth_loads_and_passes_static_checks() -> None:
         EXAMPLE_DIR / "address_book.json",
         EXAMPLE_DIR / "policy.json",
     )
-    assert inputs.address_book == {"Alice": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"}
+    assert inputs.address_book == {
+        "Alice": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "Bob": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "Carol": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+    }
     check_dag(inputs.nodes, inputs.dict_entries, enabled_tools=inputs.policy.enabled_tools)
 
 
