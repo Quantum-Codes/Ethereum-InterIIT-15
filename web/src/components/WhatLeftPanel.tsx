@@ -114,7 +114,11 @@ export function WhatLeftPanel({
                 because that is how they were sent.
               </p>
 
-              {egress?.rpc_label || egress?.model_label || egress?.cloud_model_label || egress?.exchange_label ? (
+              {egress?.rpc_label ||
+              egress?.model_label ||
+              egress?.cloud_model_label ||
+              egress?.exchange_label ||
+              egress?.search_label ? (
                 <dl className="kv-grid egress-record-meta">
                   {egress.rpc_label ? (
                     <div className="kv-row">
@@ -145,6 +149,12 @@ export function WhatLeftPanel({
                     <div className="kv-row">
                       <dt>Exchange</dt>
                       <dd>{egress.exchange_label}</dd>
+                    </div>
+                  ) : null}
+                  {egress.search_label ? (
+                    <div className="kv-row">
+                      <dt>Web search</dt>
+                      <dd>{egress.search_label}</dd>
                     </div>
                   ) : null}
                 </dl>

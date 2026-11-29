@@ -42,6 +42,14 @@ export interface ExchangeOption {
   chain_id?: number | null;
 }
 
+export interface SearchOption {
+  id: string;
+  label: string;
+  kind?: "duckduckgo" | "searxng" | "tavily" | string;
+  available: boolean;
+  reason?: string | null;
+}
+
 export type RunPhase =
   | "idle"
   | "submitting"
@@ -180,6 +188,8 @@ export interface AppState {
     cloudModelDefault: string | null;
     exchangeOptions: ExchangeOption[];
     exchangeDefault: string | null;
+    searchOptions: SearchOption[];
+    searchDefault: string | null;
     askBeforeEverySigning: boolean;
     cloudSetup: CloudSetupState | null;
     setupNotice: { ok: boolean; message: string } | null;
@@ -209,6 +219,7 @@ export interface AppState {
     model: string | null;
     cloudModel: string | null;
     exchange: string | null;
+    search: string | null;
     error: string | null;
   };
   run: {
@@ -304,6 +315,7 @@ export interface EgressSummary {
   model_label?: string;
   cloud_model_label?: string;
   exchange_label?: string;
+  search_label?: string;
   signing_steps?: EgressSigningStep[];
   run_record?: Record<string, unknown>;
 }
@@ -327,6 +339,8 @@ export type AppAction =
       cloudModelDefault?: string | null;
       exchangeOptions?: ExchangeOption[];
       exchangeDefault?: string | null;
+      searchOptions?: SearchOption[];
+      searchDefault?: string | null;
     }
   | { type: "SET_CONNECTORS"; connectors: DiscoveredWallet[] }
   | {
@@ -349,6 +363,7 @@ export type AppAction =
   | { type: "SET_COMPOSER_MODEL"; model: string }
   | { type: "SET_COMPOSER_CLOUD_MODEL"; cloudModel: string }
   | { type: "SET_COMPOSER_EXCHANGE"; exchange: string }
+  | { type: "SET_COMPOSER_SEARCH"; search: string }
   | { type: "ADD_DOC"; doc: Omit<DocAttachment, "id" | "label"> }
   | { type: "REMOVE_DOC"; id: string }
   | { type: "SET_COMPOSER_ERROR"; error: string | null }

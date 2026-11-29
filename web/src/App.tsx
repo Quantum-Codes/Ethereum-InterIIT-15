@@ -70,6 +70,7 @@ type PendingPromptSubmission = {
   rpcVerify?: boolean;
   askBeforeEvery?: boolean;
   exchange?: string | null;
+  search?: string | null;
   displayText: string;
 };
 
@@ -253,7 +254,8 @@ export function App() {
       sub.rpcVerify,
       sub.askBeforeEvery,
       sub.exchange,
-      sub.displayText
+      sub.displayText,
+      sub.search
     );
   };
 
@@ -267,7 +269,8 @@ export function App() {
     cloudModel: string | null,
     rpcVerify?: boolean,
     askBeforeEvery?: boolean,
-    exchange?: string | null
+    exchange?: string | null,
+    search?: string | null
   ) => {
     const displayText =
       buildDisplayTextWithPastes(state.composer.text, state.composer.pastes).trim() ||
@@ -283,6 +286,7 @@ export function App() {
       rpcVerify,
       askBeforeEvery,
       exchange,
+      search,
       displayText,
     };
     if (!hasConfiguredApiKey(cloudModel)) {
@@ -325,6 +329,7 @@ export function App() {
       rpcVerify: isRemoteRpc ? state.composer.rpcVerify : undefined,
       askBeforeEvery: state.composer.askBeforeEvery,
       exchange: state.composer.exchange,
+      search: state.composer.search,
       displayText,
     };
     if (!hasConfiguredApiKey(state.composer.cloudModel)) {
@@ -1050,6 +1055,8 @@ export function App() {
                     selectedCloudModel={state.composer.cloudModel}
                     exchangeOptions={state.connection.exchangeOptions}
                     selectedExchange={state.composer.exchange}
+                    searchOptions={state.connection.searchOptions}
+                    selectedSearch={state.composer.search}
                     error={state.composer.error}
                     disabledReason={composerDisabledReason}
                     runActive={state.run.active}
@@ -1093,6 +1100,9 @@ export function App() {
                     }
                     onExchangeChange={(exchange) =>
                       dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange })
+                    }
+                    onSearchChange={(search) =>
+                      dispatch({ type: "SET_COMPOSER_SEARCH", search })
                     }
                     onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
                     onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
@@ -1265,6 +1275,8 @@ export function App() {
                           selectedCloudModel={state.composer.cloudModel}
                           exchangeOptions={state.connection.exchangeOptions}
                           selectedExchange={state.composer.exchange}
+                          searchOptions={state.connection.searchOptions}
+                          selectedSearch={state.composer.search}
                           error={state.composer.error}
                           disabledReason={composerDisabledReason}
                           runActive={state.run.active}
@@ -1308,6 +1320,9 @@ export function App() {
                           }
                           onExchangeChange={(exchange) =>
                             dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange })
+                          }
+                          onSearchChange={(search) =>
+                            dispatch({ type: "SET_COMPOSER_SEARCH", search })
                           }
                           onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
                           onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}

@@ -401,3 +401,77 @@ def make_fetcher(
         return non_html_visible_text(decoded)
 
     return fetch
+
+
+def http_request(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: Optional[dict[str, str]] = None,
+    body: Optional[bytes] = None,
+    proxy: Optional[str] = None,
+    timeout: float = 15,
+    max_bytes: int = 2_000_000,
+    allow_loopback: bool = False,
+    resolver: Optional[Callable[[str], Iterable[str]]] = None,
+    opener: Any = None,
+) -> str:
+    """Perform a single HTTP(S) request with timeout, proxy, and size limits, returning decoded text."""
+    if timeout <= 0 or max_bytes <= 0:
+        raise ModuleError(MODULE, "bad_config", "timeout and max_bytes must be positive")
+    checked_proxy = _validate_proxy(proxy) if proxy is not None else None
+    resolve = resolver if resolver is not None else _default_resolver
+    transport = opener if opener is not None else _build_default_opener(checked_proxy, resolve)
+
+    deadline = time.monotonic() + timeout
+    if allow_loopback:
+        _validate_url_syntax(url)
+    else:
+        _validate_target(url, resolve)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
+
+    req_headers: dict[str, str] = {"User-Agent": DEFAULT_USER_AGENT}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, data=body, method=method.upper(), headers=req_headers)
+    setattr(req, "_webfetch_deadline", deadline)
+    try:
+        raw_open = (
+            transport.open(req, timeout=remaining)
+            if hasattr(transport, "open")
+            else transport(req, timeout=remaining)
+        )
+        ctx_mgr = raw_open if hasattr(raw_open, "__enter__") else nullcontext(raw_open)
+        with ctx_mgr as resp:
+            if time.monotonic() > deadline:
+                raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
+            resp_headers = getattr(resp, "headers", None) or (resp.info() if hasattr(resp, "info") else None)
+            cl_raw = _header_get(resp_headers, "Content-Length")
+            if cl_raw:
+                try:
+                    if int(cl_raw.strip()) > max_bytes:
+                        raise ModuleError(
+                            MODULE,
+                            "too_large",
+                            f"Content-Length {cl_raw} exceeds {max_bytes} bytes",
+                            {"max_bytes": max_bytes, "content_length": cl_raw},
+                        )
+                except ValueError:
+                    pass
+            raw_bytes = _read_limited(resp, max_bytes, deadline=deadline, url=url)
+    except ModuleError:
+        raise
+    except urllib.error.HTTPError as e:
+        raise ModuleError(MODULE, "http_error", f"HTTP {e.code} requesting {url}", {"status": e.code, "url": url}) from e
+    except (TimeoutError, socket.timeout) as e:
+        raise ModuleError(MODULE, "timeout", f"timed out requesting {url}", {"url": url}) from e
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (TimeoutError, socket.timeout)):
+            raise ModuleError(MODULE, "timeout", f"timed out requesting {url}", {"url": url}) from e
+        raise ModuleError(MODULE, "fetch_failed", f"failed requesting {url}: {e.reason}", {"url": url}) from e
+    except OSError as e:
+        raise ModuleError(MODULE, "fetch_failed", f"failed requesting {url}: {e}", {"url": url}) from e
+
+    return raw_bytes.decode("utf-8", errors="replace")

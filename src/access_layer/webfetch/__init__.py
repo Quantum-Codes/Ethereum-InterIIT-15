@@ -12,8 +12,14 @@ Failure codes:
     - ModuleError from `webfetch.fetch`, `webfetch.visible_text`,
       `webfetch.search`, or `webfetch.validate`.
 """
-from .fetch import make_fetcher
-from .search import DuckDuckGoHtmlProvider, SEARCH_PROVIDERS, SearchProvider
+from .fetch import http_request, make_fetcher
+from .search import (
+    DuckDuckGoHtmlProvider,
+    SEARCH_PROVIDERS,
+    SearXNGProvider,
+    SearchProvider,
+    TavilyProvider,
+)
 from .validate import (
     clean_untrusted_text,
     strip_tags,
@@ -23,12 +29,15 @@ from .validate import (
 from .visible_text import plain_tag_strip, visible_text
 
 __all__ = [
+    "http_request",
     "make_fetcher",
     "plain_tag_strip",
     "visible_text",
     "SearchProvider",
     "SEARCH_PROVIDERS",
     "DuckDuckGoHtmlProvider",
+    "SearXNGProvider",
+    "TavilyProvider",
     "clean_untrusted_text",
     "strip_tags",
     "validate_answer",

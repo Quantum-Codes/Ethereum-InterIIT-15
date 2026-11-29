@@ -183,7 +183,8 @@ export interface BridgeController {
     rpcVerify?: boolean,
     askBeforeEvery?: boolean,
     exchange?: string | null,
-    displayText?: string
+    displayText?: string,
+    search?: string | null
   ) => void;
   sendSetup: (payload: {
     cloudThreshold: number;
@@ -1041,14 +1042,34 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           : undefined;
         const exchangeDefault =
           typeof parsed.exchange_default === "string" ? parsed.exchange_default : undefined;
+        const searchOptions = Array.isArray(parsed.search_options)
+          ? parsed.search_options
+              .filter(
+                (o): o is Record<string, unknown> =>
+                  isPlainRecord(o) && typeof o.id === "string" && typeof o.label === "string"
+              )
+              .map((o) => ({
+                id: String(o.id),
+                label: String(o.label),
+                ...(typeof o.kind === "string" ? { kind: o.kind } : {}),
+                available: o.available !== false,
+                ...(typeof o.reason === "string" && o.reason.trim()
+                  ? { reason: o.reason.trim() }
+                  : { reason: null }),
+              }))
+          : undefined;
+        const searchDefault =
+          typeof parsed.search_default === "string" ? parsed.search_default : undefined;
         if (
           rpcOptions ||
           modelOptions ||
           exchangeOptions ||
+          searchOptions ||
           rpcDefault !== undefined ||
           modelDefault !== undefined ||
           cloudModelDefault !== undefined ||
-          exchangeDefault !== undefined
+          exchangeDefault !== undefined ||
+          searchDefault !== undefined
         ) {
           dispatch({
             type: "SET_PROVIDER_OPTIONS",
@@ -1059,6 +1080,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             ...(cloudModelDefault !== undefined ? { cloudModelDefault } : {}),
             ...(exchangeOptions ? { exchangeOptions } : {}),
             ...(exchangeDefault !== undefined ? { exchangeDefault } : {}),
+            ...(searchOptions ? { searchOptions } : {}),
+            ...(searchDefault !== undefined ? { searchDefault } : {}),
           });
         }
         return;
@@ -1351,7 +1374,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       rpcVerify?: boolean,
       askBeforeEvery?: boolean,
       exchange?: string | null,
-      displayText?: string
+      displayText?: string,
+      search?: string | null
     ) {
       const acct = getActiveAccountInfo();
       const cid = getChainId(config);
@@ -1388,6 +1412,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       if (typeof exchange === "string" && exchange.trim()) {
         payload.exchange = exchange.trim();
+      }
+      if (typeof search === "string" && search.trim()) {
+        payload.search = search.trim();
       }
       if (preview === true) {
         payload.preview = true;

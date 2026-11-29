@@ -274,6 +274,8 @@ class BridgeSession:
         cloud_model_default: Optional[str] = None,
         exchange_options: Optional[Sequence[dict[str, Any]]] = None,
         exchange_default: Optional[str] = None,
+        search_options: Optional[Sequence[dict[str, Any]]] = None,
+        search_default: Optional[str] = None,
     ) -> None:
         self.server.set_provider_options(
             rpc_options=rpc_options,
@@ -283,6 +285,8 @@ class BridgeSession:
             cloud_model_default=cloud_model_default,
             exchange_options=exchange_options,
             exchange_default=exchange_default,
+            search_options=search_options,
+            search_default=search_default,
         )
 
     def start(self) -> None:

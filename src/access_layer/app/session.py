@@ -83,7 +83,7 @@ from ..runner import (
 from ..tools import PERMIT_DEADLINE_SECONDS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
-from ..webfetch import SEARCH_PROVIDERS, make_fetcher
+from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
 from .egress import EgressRecorder
 from .helios import HeliosManager, HeliosSettings
 from .messages import build_messages
@@ -106,6 +106,8 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "model_default",
         "exchange_options",
         "exchange_default",
+        "search_options",
+        "search_default",
         "cloud_threshold",
         "cloud_planner_ask",
         "allow_remote_extractor",
@@ -118,6 +120,7 @@ _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
 _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
+_SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_note"})
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
 _MODEL_OPTION_KEYS = frozenset({"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "_note"})
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
@@ -469,6 +472,30 @@ class ExchangeOption:
 
 
 @dataclass(frozen=True)
+class SearchOption:
+    """Validated search provider option (excluding any API key from repr)."""
+
+    id: str
+    label: str
+    kind: str
+    url: Optional[str] = None
+    api_key_env: Optional[str] = None
+    api_key: Optional[str] = field(default=None, repr=False)
+
+    @property
+    def available(self) -> bool:
+        if self.kind == "tavily":
+            return bool(self.api_key)
+        return True
+
+    @property
+    def reason(self) -> Optional[str]:
+        if self.kind == "tavily" and not self.api_key:
+            return "missing_api_key"
+        return None
+
+
+@dataclass(frozen=True)
 class ModelOption:
     """Validated model option (excluding the secret key from repr)."""
 
@@ -540,6 +567,8 @@ class AppSettings:
     cloud_model_default: Optional[str] = None
     exchange_options: tuple[ExchangeOption, ...] = ()
     exchange_default: str = "uniswap_v2"
+    search_options: tuple[SearchOption, ...] = ()
+    search_default: str = "duckduckgo"
     helios: Optional[HeliosSettings] = None
     ask_before_every_signing: bool = False
     all_secrets: tuple[str, ...] = field(default=(), repr=False)
@@ -825,6 +854,114 @@ def _parse_exchange_options(
     return tuple(options), default_id
 
 
+def _validate_searxng_url(raw_url: Any, label: str) -> str:
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        raise _err("bad_settings", f"{label} must be a non-empty URL string")
+    cleaned = raw_url.strip()
+    parsed = urlsplit(cleaned)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if not host or scheme not in ("http", "https"):
+        raise _err("bad_settings", f"{label} must be an http:// or https:// URL with a host")
+    if scheme == "http" and host not in _LOOPBACK_HOSTS:
+        raise _err(
+            "bad_settings",
+            f"{label} may use http:// only for loopback hosts (127.0.0.1, localhost, ::1); use https:// otherwise",
+        )
+    return cleaned.rstrip("/")
+
+
+def _parse_search_options(
+    raw_list: Any,
+    raw_default: Any,
+    has_default: bool,
+) -> tuple[tuple[SearchOption, ...], str]:
+    if not isinstance(raw_list, list) or len(raw_list) == 0:
+        raise _err("bad_settings", "search_options must be a non-empty list")
+    options: list[SearchOption] = []
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(raw_list):
+        if not isinstance(item, dict):
+            raise _err("bad_settings", f"search_options[{idx}] must be a JSON object")
+        extra = set(item) - _SEARCH_OPTION_KEYS
+        if extra:
+            raise _err(
+                "bad_settings",
+                f"unknown search_options[{idx}] fields: {sorted(extra)}",
+                unknown_fields=sorted(extra),
+            )
+        oid = item.get("id")
+        label = item.get("label")
+        kind = item.get("kind")
+        if not isinstance(oid, str) or not oid.strip():
+            raise _err("bad_settings", f"search_options[{idx}].id must be a non-empty string")
+        if not isinstance(label, str) or not label.strip():
+            raise _err("bad_settings", f"search_options[{idx}].label must be a non-empty string")
+        oid_clean = oid.strip()
+        if oid_clean in seen_ids:
+            raise _err("bad_settings", f"duplicate search_options id {oid_clean!r}", id=oid_clean)
+        seen_ids.add(oid_clean)
+        if not isinstance(kind, str) or kind not in ("duckduckgo", "searxng", "tavily"):
+            raise _err(
+                "bad_settings",
+                f"search_options[{idx}].kind must be 'duckduckgo', 'searxng', or 'tavily'",
+            )
+
+        checked_url: Optional[str] = None
+        env_name: Optional[str] = None
+        api_key: Optional[str] = None
+
+        if kind == "searxng":
+            if "api_key_env" in item and item["api_key_env"] is not None:
+                raise _err("bad_settings", f"search_options[{idx}].api_key_env is not valid for searxng")
+            checked_url = _validate_searxng_url(item.get("url"), f"search_options[{idx}].url")
+        elif kind == "tavily":
+            if "url" in item and item["url"] is not None:
+                raise _err("bad_settings", f"search_options[{idx}].url is not valid for tavily")
+            raw_env = item.get("api_key_env", "TAVILY_API_KEY")
+            if not isinstance(raw_env, str) or not raw_env.strip():
+                raise _err("bad_settings", f"search_options[{idx}].api_key_env must be a non-empty string")
+            stripped_env = raw_env.strip()
+            if not _ENV_NAME_RE.fullmatch(stripped_env):
+                raise _err(
+                    "key_in_settings_file",
+                    f"search_options[{idx}].api_key_env must be an environment variable name, not a secret key",
+                )
+            env_name = stripped_env
+            val = os.environ.get(env_name, "").strip()
+            api_key = val or None
+        else:
+            if "url" in item and item["url"] is not None:
+                raise _err("bad_settings", f"search_options[{idx}].url is not valid for duckduckgo")
+            if "api_key_env" in item and item["api_key_env"] is not None:
+                raise _err("bad_settings", f"search_options[{idx}].api_key_env is not valid for duckduckgo")
+
+        options.append(
+            SearchOption(
+                id=oid_clean,
+                label=label.strip(),
+                kind=kind,
+                url=checked_url,
+                api_key_env=env_name,
+                api_key=api_key,
+            )
+        )
+
+    if has_default:
+        if not isinstance(raw_default, str) or not raw_default.strip():
+            raise _err("bad_settings", "search_default must be a non-empty string")
+        default_id = raw_default.strip()
+        if default_id not in seen_ids:
+            raise _err(
+                "bad_settings",
+                f"search_default {default_id!r} does not match any id in search_options",
+                search_default=default_id,
+            )
+    else:
+        default_id = options[0].id
+    return tuple(options), default_id
+
+
 def _parse_helios_settings(raw: Any) -> HeliosSettings:
     if not isinstance(raw, dict):
         raise _err("bad_settings", "helios settings must be a JSON object")
@@ -1098,6 +1235,18 @@ def load_settings(path: str | Path) -> AppSettings:
         )
         exchange_default = "uniswap_v2"
 
+    if "search_options" in data:
+        search_options, search_default = _parse_search_options(
+            data["search_options"],
+            data.get("search_default"),
+            "search_default" in data,
+        )
+    else:
+        if "search_default" in data:
+            raise _err("bad_settings", "search_default requires search_options")
+        search_options = ()
+        search_default = "duckduckgo"
+
     ab_raw = data["address_book"]
     pol_raw = data["policy"]
     if not isinstance(ab_raw, str) or not ab_raw.strip():
@@ -1190,6 +1339,7 @@ def load_settings(path: str | Path) -> AppSettings:
         dict.fromkeys(
             [opt.api_key for opt in model_options if opt.api_key]
             + [opt.api_key for opt in rpc_options if opt.api_key]
+            + [opt.api_key for opt in search_options if opt.api_key]
             + zkapi_ticket_secrets
         )
     )
@@ -1251,6 +1401,8 @@ def load_settings(path: str | Path) -> AppSettings:
         cloud_model_default=cloud_model_default,
         exchange_options=exchange_options,
         exchange_default=exchange_default,
+        search_options=search_options,
+        search_default=search_default,
         helios=helios_settings,
         ask_before_every_signing=ask_before_every_signing,
         all_secrets=all_secrets,
@@ -1658,6 +1810,9 @@ class AppSession:
         llm_clients: Optional[dict[str, Any]] = None,
         exchange_options: Optional[Sequence[ExchangeOption]] = None,
         exchange_default: Optional[str] = None,
+        search_options: Optional[Sequence[SearchOption]] = None,
+        search_default: Optional[str] = None,
+        search_providers: Optional[dict[str, Callable[[str], str]]] = None,
         helios: Optional[HeliosSettings] = None,
         helios_manager: Optional[HeliosManager] = None,
         helios_rpc_client: Optional[RpcClient] = None,
@@ -1797,6 +1952,22 @@ class AppSession:
             self._exchange_default = "uniswap_v2"
         self._exchange_by_id: dict[str, ExchangeOption] = {opt.id: opt for opt in self._exchange_options}
 
+        self._has_explicit_search_options = search_options is not None and len(search_options) > 0
+        if self._has_explicit_search_options:
+            assert search_options is not None
+            self._search_options: tuple[SearchOption, ...] = tuple(search_options)
+            self._search_default: str = search_default or self._search_options[0].id
+            for sopt in self._search_options:
+                if sopt.api_key:
+                    self._register_secret(sopt.api_key)
+        else:
+            self._search_options = ()
+            self._search_default = "duckduckgo"
+        self._search_by_id: dict[str, SearchOption] = {opt.id: opt for opt in self._search_options}
+        self._search_providers: dict[str, Callable[[str], str]] = (
+            dict(search_providers) if search_providers else {}
+        )
+
         if hasattr(self.bridge, "set_setup_handler"):
             self.bridge.set_setup_handler(self.apply_page_setup)
         raw_pin_hash = pin_hash if pin_hash is not None else self._read_env_secret(_PIN_ENV_NAME)
@@ -1855,6 +2026,21 @@ class AppSession:
                 for o in self._exchange_options
             ],
             exchange_default=self._exchange_default,
+            search_options=(
+                [
+                    {
+                        "id": o.id,
+                        "label": o.label,
+                        "kind": o.kind,
+                        "available": o.available,
+                        "reason": o.reason,
+                    }
+                    for o in self._search_options
+                ]
+                if self._has_explicit_search_options
+                else None
+            ),
+            search_default=self._search_default if self._has_explicit_search_options else None,
         )
 
     def _get_llm_client(self, opt: ModelOption) -> Any:
@@ -2821,6 +3007,31 @@ class AppSession:
                 )
         recorder.exchange_label = selected_exchange_opt.label if selected_exchange_opt is not None else None
 
+        raw_search_id = getattr(prompt, "search", None)
+        selected_search_opt: Optional[SearchOption] = None
+        if self._has_explicit_search_options:
+            if raw_search_id is None:
+                selected_search_opt = self._search_by_id[self._search_default]
+            elif (
+                not isinstance(raw_search_id, str)
+                or not raw_search_id.strip()
+                or raw_search_id.strip() not in self._search_by_id
+            ):
+                raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
+            else:
+                selected_search_opt = self._search_by_id[raw_search_id.strip()]
+            if not selected_search_opt.available:
+                env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
+                raise _err(
+                    "missing_api_key",
+                    f"Search provider {selected_search_opt.label!r} requires environment variable {env_name}.",
+                    search=selected_search_opt.id,
+                    api_key_env=env_name,
+                )
+        elif raw_search_id is not None:
+            raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
+        recorder.search_label = selected_search_opt.label if selected_search_opt is not None else None
+
         rpc = _RecordedRpc(selected_rpc_client, url=selected_rpc_opt.url, recorder=recorder)
         account = check_address(prompt.account, "wallet account")
         try:
@@ -3426,17 +3637,31 @@ class AppSession:
                 return self._fetch_url(url)
             fetch_url_cb = _recorded_fetch_url
 
-        if self._search is None:
+        if selected_search_opt is not None:
+            active_search_fn: Optional[Callable[[str], str]] = self._search_providers.get(selected_search_opt.id)
+            if active_search_fn is None:
+                if selected_search_opt.kind == "searxng":
+                    assert selected_search_opt.url is not None
+                    active_search_fn = SearXNGProvider(selected_search_opt.url).search
+                elif selected_search_opt.kind == "tavily":
+                    active_search_fn = TavilyProvider(selected_search_opt.api_key).search
+                else:
+                    active_search_fn = _default_search()
+        else:
+            active_search_fn = self._search
+
+        if active_search_fn is None:
             search_cb = None
         else:
-            search_endpoint = _search_endpoint_url(self._search)
+            search_endpoint = _search_endpoint_url(active_search_fn)
+            search_label = selected_search_opt.label if selected_search_opt is not None else None
 
             def _recorded_search(query: str) -> str:
-                recorder.record_search(url=search_endpoint, query=query)
+                recorder.record_search(url=search_endpoint, query=query, label=search_label)
                 if tracking is not None:
                     tracking.searches.append(query)
                 pending_extract_purpose[0] = "reading a web page"
-                return self._search(query)
+                return active_search_fn(query)
             search_cb = _recorded_search
 
         effective_exchange_router: Optional[str] = None

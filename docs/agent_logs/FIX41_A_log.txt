@@ -1,0 +1,16 @@
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+I have implemented the FIX41 part A changes and launched the full pytest suite; waiting for it to finish.
+Updated `BridgeSession.set_provider_options` in `src/access_layer/bridge/adapter.py` and re-launched the full pytest suite; waiting for it to finish.
+Implemented Part A of [FIX41_search_providers.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX41_search_providers.md) (no `web/` files touched).
+
+### Changes
+- **Providers (`webfetch`)**: Added `http_request` in [fetch.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/fetch.py) and `SearXNGProvider`, `TavilyProvider`, and `_format_json_results` in [search.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/search.py) (exported from [__init__.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/webfetch/__init__.py)).
+- **Settings, session & egress**: Added `SearchOption`, `_validate_searxng_url`, `_parse_search_options`, `search_options`/`search_default` in `AppSettings` and `AppSession`, secret scrubbing for Tavily keys, and per-run provider selection in [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py) and [__main__.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/__main__.py), plus `search_label` / `record_search(..., label=...)` in [egress.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/egress.py).
+- **Bridge**: Added `"search"` to `_PROMPT_KEYS` and `BridgePrompt`, `_sanitize_search_options`, `search_options`/`search_default` in `hello`, and prompt validation in [server.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/server.py) and [adapter.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/bridge/adapter.py).
+- **Examples & docs**: Added `search_options` and `search_default` to [app_settings.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.json) and [app_settings.cloud.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.cloud.json); updated [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md); wrote [FIX41_A.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX41_A.md).
+- **Tests**: Added 22 tests in [test_fix41_search_providers.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix41_search_providers.py).
+
+### Verification
+- `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1014 passed in 17.05s** (992 before + 22 new tests).
+- `npm --prefix web run build`: **built in 2.16s** (`dist/index.html` and assets).
+- Attack suite (`evidence/attack_suite_v1`): `--validate` loaded **159 cases, 0 invalid**; `results/after_fix41` vs `results/before_fix39` had **0 diffs** across all 159 cases.

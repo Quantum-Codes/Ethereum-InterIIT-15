@@ -62,6 +62,10 @@ select option {
   color: #f8fafc;
 }
 
+select option:disabled {
+  color: var(--text-muted);
+}
+
 button:focus-visible,
 textarea:focus-visible,
 input:focus-visible,

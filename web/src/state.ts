@@ -13,6 +13,7 @@ import type {
   PlannedNode,
   ProviderOption,
   RunPhase,
+  SearchOption,
   StepKind,
   WalletPreviewField,
   WireAttachment,
@@ -75,6 +76,8 @@ export function createInitialState(): AppState {
       cloudModelDefault: null,
       exchangeOptions: [],
       exchangeDefault: null,
+      searchOptions: [],
+      searchDefault: null,
       askBeforeEverySigning: false,
       cloudSetup: null,
       setupNotice: null,
@@ -104,6 +107,7 @@ export function createInitialState(): AppState {
       model: null,
       cloudModel: null,
       exchange: null,
+      search: null,
       error: null,
     },
     run: emptyRunState(),
@@ -181,6 +185,10 @@ export function isExchangeOptionAvailable(
   return opt.chain_id === walletChainId;
 }
 
+export function isSearchOptionAvailable(opt: SearchOption): boolean {
+  return opt.available !== false;
+}
+
 function pickAvailableRpcId(
   rpcOptions: ProviderOption[],
   preferredId: string | null,
@@ -207,6 +215,23 @@ function pickAvailableExchangeId(
 ): string | null {
   const available = exchangeOptions.filter((o) => isExchangeOptionAvailable(o, walletChainId));
   const pool = available.length > 0 ? available : exchangeOptions;
+  const poolIds = new Set(pool.map((o) => o.id));
+  if (preferredId && poolIds.has(preferredId)) {
+    return preferredId;
+  }
+  if (fallbackDefault && poolIds.has(fallbackDefault)) {
+    return fallbackDefault;
+  }
+  return pool[0]?.id ?? null;
+}
+
+function pickAvailableSearchId(
+  searchOptions: SearchOption[],
+  preferredId: string | null,
+  fallbackDefault: string | null
+): string | null {
+  const available = searchOptions.filter(isSearchOptionAvailable);
+  const pool = available.length > 0 ? available : searchOptions;
   const poolIds = new Set(pool.map((o) => o.id));
   if (preferredId && poolIds.has(preferredId)) {
     return preferredId;
@@ -357,6 +382,11 @@ export function reducer(state: AppState, action: AppAction): AppState {
         action.exchangeDefault !== undefined
           ? action.exchangeDefault
           : state.connection.exchangeDefault;
+      const searchOptions = action.searchOptions ?? state.connection.searchOptions;
+      const searchDefault =
+        action.searchDefault !== undefined
+          ? action.searchDefault
+          : state.connection.searchDefault;
 
       const localIds = new Set(modelOptions.filter((o) => o.kind === "local").map((o) => o.id));
       const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi").map((o) => o.id));
@@ -381,6 +411,11 @@ export function reducer(state: AppState, action: AppAction): AppState {
         exchangeDefault,
         state.wallet.chainId
       );
+      const nextSearch = pickAvailableSearchId(
+        searchOptions,
+        state.composer.search,
+        searchDefault
+      );
 
       return {
         ...state,
@@ -393,6 +428,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
           cloudModelDefault,
           exchangeOptions,
           exchangeDefault,
+          searchOptions,
+          searchDefault,
         },
         composer: {
           ...state.composer,
@@ -400,6 +437,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           model: nextModel,
           cloudModel: nextCloudModel,
           exchange: nextExchange,
+          search: nextSearch,
         },
       };
     }
@@ -589,6 +627,15 @@ export function reducer(state: AppState, action: AppAction): AppState {
         composer: {
           ...state.composer,
           exchange: action.exchange,
+        },
+      };
+
+    case "SET_COMPOSER_SEARCH":
+      return {
+        ...state,
+        composer: {
+          ...state.composer,
+          search: action.search,
         },
       };
 
@@ -2309,6 +2356,9 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
   if (typeof raw.exchange_label === "string" && raw.exchange_label.trim()) {
     out.exchange_label = raw.exchange_label.trim();
   }
+  if (typeof raw.search_label === "string" && raw.search_label.trim()) {
+    out.search_label = raw.search_label.trim();
+  }
   if (Array.isArray(raw.signing_steps)) {
     const steps = raw.signing_steps
       .filter(
@@ -2386,7 +2436,7 @@ export function formatEgressSummaryLine(
       return `${g.count} ${noun} (${g.host})`;
     }
     if (g.kind === "search") {
-      return `web search (${g.host})`;
+      return `${g.label ?? "web search"} (${g.host})`;
     }
     if (g.kind === "rpc") {
       return `chain RPC (${g.host})`;

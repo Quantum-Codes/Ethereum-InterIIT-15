@@ -94,6 +94,26 @@
     }
   ],
   "exchange_default": "uniswap-v2",
+  "search_options": [
+    {
+      "id": "duckduckgo",
+      "label": "DuckDuckGo (no key)",
+      "kind": "duckduckgo"
+    },
+    {
+      "id": "searxng-local",
+      "label": "SearXNG (local)",
+      "kind": "searxng",
+      "url": "http://127.0.0.1:8888"
+    },
+    {
+      "id": "tavily",
+      "label": "Tavily (API key)",
+      "kind": "tavily",
+      "api_key_env": "TAVILY_API_KEY"
+    }
+  ],
+  "search_default": "duckduckgo",
   "cloud_threshold": 5,
   "cloud_planner_ask": true,
   "allow_remote_extractor": false,

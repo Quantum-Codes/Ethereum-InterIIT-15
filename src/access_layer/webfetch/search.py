@@ -15,12 +15,13 @@ Failure codes:
       bot check instead of results. It is reported, never solved or bypassed.
 """
 from __future__ import annotations
-from typing import Callable, Optional, Protocol
+import json
+from typing import Any, Callable, Optional, Protocol
 import re
 import urllib.parse
 
 from ..core import ModuleError, Registry
-from .fetch import _HtmlVisibleText, make_fetcher
+from .fetch import _HtmlVisibleText, http_request, make_fetcher
 
 MODULE = "webfetch.search"
 
@@ -81,6 +82,188 @@ class DuckDuckGoHtmlProvider:
                 "Try again later, or give the page URL instead of a search.",
             )
         return self.parse_response(raw)
+
+
+def _format_json_results(raw_json: str, *, provider_label: str, limit: int) -> str:
+    try:
+        data = json.loads(raw_json)
+    except (TypeError, ValueError) as exc:
+        raise ModuleError(
+            MODULE,
+            "search_unavailable",
+            f"{provider_label} returned invalid JSON",
+        ) from exc
+    if not isinstance(data, dict):
+        raise ModuleError(
+            MODULE,
+            "search_unavailable",
+            f"{provider_label} returned an unexpected response shape",
+        )
+    raw_results = data.get("results", [])
+    if not isinstance(raw_results, list):
+        raise ModuleError(
+            MODULE,
+            "search_unavailable",
+            f"{provider_label} returned an unexpected results list",
+        )
+    blocks: list[str] = []
+    for item in raw_results[:limit]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        url = str(item.get("url") or "").strip()
+        content = str(item.get("content") or "").strip()
+        lines = [line for line in (title, url, content) if line]
+        if lines:
+            blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+class SearXNGProvider:
+    """Search provider backed by a user-configured SearXNG JSON endpoint (no API key)."""
+
+    name = "searxng"
+    MAX_RESULTS = 8
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        fetcher: Optional[Callable[[str], str]] = None,
+        proxy: Optional[str] = None,
+        timeout: float = 15,
+    ) -> None:
+        self.endpoint = base_url.rstrip("/")
+        self._fetcher = fetcher
+        self._proxy = proxy
+        self._timeout = timeout
+
+    def build_url(self, query: str) -> str:
+        return f"{self.endpoint}/search?q={urllib.parse.quote_plus(query)}&format=json"
+
+    def search(self, query: str) -> str:
+        if not isinstance(query, str) or not query.strip():
+            raise ModuleError(MODULE, "bad_query", "search query must be a non-empty string")
+        url = self.build_url(query.strip())
+        try:
+            if self._fetcher is not None:
+                raw = self._fetcher(url)
+            else:
+                raw = http_request(
+                    url,
+                    method="GET",
+                    headers={"Accept": "application/json"},
+                    proxy=self._proxy,
+                    timeout=self._timeout,
+                    allow_loopback=True,
+                )
+        except ModuleError as exc:
+            if exc.code == "http_error":
+                status = exc.details.get("status") if isinstance(exc.details, dict) else None
+                if status == 403:
+                    raise ModuleError(
+                        MODULE,
+                        "search_unavailable",
+                        "SearXNG JSON output is disabled (enable formats: [html, json] in SearXNG settings.yml).",
+                    ) from exc
+                raise ModuleError(
+                    MODULE,
+                    "search_unavailable",
+                    f"SearXNG returned HTTP {status}" if status is not None else "SearXNG HTTP error",
+                ) from exc
+            if exc.code == "timeout":
+                raise ModuleError(
+                    MODULE,
+                    "search_unavailable",
+                    f"SearXNG timed out at {self.endpoint}",
+                ) from exc
+            if exc.code == "fetch_failed":
+                raise ModuleError(
+                    MODULE,
+                    "search_unavailable",
+                    f"SearXNG is not running at {self.endpoint}",
+                ) from exc
+            raise
+        return _format_json_results(raw, provider_label="SearXNG", limit=self.MAX_RESULTS)
+
+
+class TavilyProvider:
+    """Search provider backed by Tavily's REST search API (basic depth, 1 credit/query)."""
+
+    name = "tavily"
+    endpoint = "https://api.tavily.com/search"
+    MAX_RESULTS = 5
+
+    def __init__(
+        self,
+        api_key: Optional[str],
+        *,
+        requester: Optional[Callable[[str, dict[str, str], dict[str, Any]], str]] = None,
+        proxy: Optional[str] = None,
+        timeout: float = 15,
+    ) -> None:
+        self._api_key = api_key.strip() if isinstance(api_key, str) else ""
+        self._requester = requester
+        self._proxy = proxy
+        self._timeout = timeout
+
+    def search(self, query: str) -> str:
+        if not isinstance(query, str) or not query.strip():
+            raise ModuleError(MODULE, "bad_query", "search query must be a non-empty string")
+        if not self._api_key:
+            raise ModuleError(MODULE, "missing_api_key", "Tavily API key is not configured")
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        payload: dict[str, Any] = {
+            "query": query.strip(),
+            "search_depth": "basic",
+            "max_results": self.MAX_RESULTS,
+            "include_answer": False,
+            "include_raw_content": False,
+        }
+        try:
+            if self._requester is not None:
+                raw = self._requester(self.endpoint, headers, payload)
+            else:
+                body = json.dumps(payload).encode("utf-8")
+                raw = http_request(
+                    self.endpoint,
+                    method="POST",
+                    headers=headers,
+                    body=body,
+                    proxy=self._proxy,
+                    timeout=self._timeout,
+                    allow_loopback=False,
+                )
+        except ModuleError as exc:
+            if exc.code == "http_error":
+                status = exc.details.get("status") if isinstance(exc.details, dict) else None
+                if status in (401, 403):
+                    raise ModuleError(
+                        MODULE,
+                        "search_unavailable",
+                        "Tavily rejected the API key",
+                    ) from exc
+                if status == 429:
+                    raise ModuleError(
+                        MODULE,
+                        "search_unavailable",
+                        "Tavily rate limit exceeded",
+                    ) from exc
+                raise ModuleError(
+                    MODULE,
+                    "search_unavailable",
+                    f"Tavily returned HTTP {status}" if status is not None else "Tavily HTTP error",
+                ) from exc
+            if exc.code == "timeout":
+                raise ModuleError(MODULE, "search_unavailable", "Tavily search request timed out") from exc
+            if exc.code == "fetch_failed":
+                raise ModuleError(MODULE, "search_unavailable", "Tavily search request failed") from exc
+            raise
+        return _format_json_results(raw, provider_label="Tavily", limit=self.MAX_RESULTS)
 
 
 SEARCH_PROVIDERS.register(DuckDuckGoHtmlProvider.name)(DuckDuckGoHtmlProvider())

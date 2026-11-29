@@ -76,7 +76,7 @@ DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
-_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange"})
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange", "search"})
 _SETUP_KEYS = frozenset({
     "v",
     "type",
@@ -129,6 +129,7 @@ class BridgePrompt(BaseModel):
     model: Optional[str] = None
     cloud_model: Optional[str] = None
     exchange: Optional[str] = None
+    search: Optional[str] = None
 
 
 @dataclass
@@ -194,6 +195,23 @@ def _sanitize_exchange_options(options: Optional[Sequence[dict[str, Any]]]) -> O
     return out
 
 
+def _sanitize_search_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, Any]]]:
+    if options is None:
+        return None
+    out: list[dict[str, Any]] = []
+    for o in options:
+        entry: dict[str, Any] = {
+            "id": str(o["id"]),
+            "label": str(o["label"]),
+            "kind": str(o["kind"]),
+            "available": bool(o.get("available", True)),
+        }
+        if o.get("reason") is not None:
+            entry["reason"] = str(o["reason"])
+        out.append(entry)
+    return out
+
+
 class BridgeServer:
     def __init__(
         self,
@@ -210,6 +228,8 @@ class BridgeServer:
         cloud_model_default: Optional[str] = None,
         exchange_options: Optional[Sequence[dict[str, Any]]] = None,
         exchange_default: Optional[str] = None,
+        search_options: Optional[Sequence[dict[str, Any]]] = None,
+        search_default: Optional[str] = None,
         ask_before_every_signing: Optional[bool] = None,
         pin_required: bool = False,
     ):
@@ -258,6 +278,8 @@ class BridgeServer:
         )
         self._exchange_options: Optional[list[dict[str, Any]]] = _sanitize_exchange_options(exchange_options)
         self._exchange_default: Optional[str] = str(exchange_default) if exchange_default is not None else None
+        self._search_options: Optional[list[dict[str, Any]]] = _sanitize_search_options(search_options)
+        self._search_default: Optional[str] = str(search_default) if search_default is not None else None
         self._ask_before_every_signing: Optional[bool] = (
             bool(ask_before_every_signing) if ask_before_every_signing is not None else None
         )
@@ -393,6 +415,7 @@ class BridgeServer:
             and self._rpc_options is None
             and self._model_options is None
             and self._exchange_options is None
+            and self._search_options is None
             and self._ask_before_every_signing is None
             and self._runtime_setup is None
             and self._pin_configured is None
@@ -418,6 +441,10 @@ class BridgeServer:
             payload["exchange_options"] = [dict(o) for o in self._exchange_options]
         if self._exchange_default is not None:
             payload["exchange_default"] = self._exchange_default
+        if self._search_options is not None:
+            payload["search_options"] = [dict(o) for o in self._search_options]
+        if self._search_default is not None:
+            payload["search_default"] = self._search_default
         if self._ask_before_every_signing is not None:
             payload["ask_before_every_signing"] = self._ask_before_every_signing
         if self._runtime_setup is not None:
@@ -548,6 +575,8 @@ class BridgeServer:
         cloud_model_default: Optional[str] = None,
         exchange_options: Optional[Sequence[dict[str, Any]]] = None,
         exchange_default: Optional[str] = None,
+        search_options: Optional[Sequence[dict[str, Any]]] = None,
+        search_default: Optional[str] = None,
     ) -> None:
         """Record sanitized provider options (ids/labels/kinds/chain_ids only) and notify a connected page."""
         self._rpc_options = _sanitize_rpc_options(rpc_options)
@@ -559,6 +588,8 @@ class BridgeServer:
         )
         self._exchange_options = _sanitize_exchange_options(exchange_options)
         self._exchange_default = str(exchange_default) if exchange_default is not None else None
+        self._search_options = _sanitize_search_options(search_options)
+        self._search_default = str(search_default) if search_default is not None else None
         self._push_hello_reply()
 
     def _cancel_active_run(self, bridge_code: str, message: str, *, send_cancel: bool) -> None:
@@ -832,6 +863,18 @@ class BridgeServer:
                         log.warning("bridge: prompt with unknown exchange rejected")
                         self._send_prompt_error("bad_prompt", f"unknown exchange option: {exchange_val!r}")
                         return
+                search_val: Optional[str] = None
+                if "search" in msg:
+                    raw_search = msg.get("search")
+                    if not isinstance(raw_search, str) or not raw_search.strip():
+                        log.warning("bridge: prompt with invalid search rejected")
+                        self._send_prompt_error("bad_prompt", "prompt search must be a non-empty string")
+                        return
+                    search_val = raw_search.strip()
+                    if self._search_options is not None and search_val not in {o["id"] for o in self._search_options}:
+                        log.warning("bridge: prompt with unknown search rejected")
+                        self._send_prompt_error("bad_prompt", f"unknown search option: {search_val!r}")
+                        return
                 if self._needs_pin_verification():
                     self._send_prompt_error("pin_required", "Enter your pincode before running a request.")
                     return
@@ -877,6 +920,7 @@ class BridgeServer:
                         model=model_val,
                         cloud_model=cloud_model_val,
                         exchange=exchange_val,
+                        search=search_val,
                     )
                 )
             elif t == "answer":

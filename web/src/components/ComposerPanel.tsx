@@ -25,6 +25,7 @@ import {
   insertPasteRange,
   isExchangeOptionAvailable,
   isRpcOptionAvailable,
+  isSearchOptionAvailable,
 } from "../state";
 import type {
   DocAttachment,
@@ -33,6 +34,7 @@ import type {
   PasteRange,
   ProviderOption,
   ReaderChoice,
+  SearchOption,
   WireAttachment,
 } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
@@ -54,6 +56,8 @@ export interface ComposerPanelProps {
   selectedCloudModel: string | null;
   exchangeOptions: ExchangeOption[];
   selectedExchange: string | null;
+  searchOptions: SearchOption[];
+  selectedSearch: string | null;
   error: string | null;
   disabledReason: string | null;
   runActive: boolean;
@@ -71,6 +75,7 @@ export interface ComposerPanelProps {
   onModelChange: (model: string) => void;
   onCloudModelChange: (cloudModel: string) => void;
   onExchangeChange: (exchange: string) => void;
+  onSearchChange: (search: string) => void;
   onAddDoc: (doc: Omit<DocAttachment, "id" | "label">) => void;
   onRemoveDoc: (id: string) => void;
   onError: (error: string | null) => void;
@@ -84,7 +89,8 @@ export interface ComposerPanelProps {
     cloudModel: string | null,
     rpcVerify?: boolean,
     askBeforeEvery?: boolean,
-    exchange?: string | null
+    exchange?: string | null,
+    search?: string | null
   ) => void;
   onStop: () => void;
   onStartOver?: () => void;
@@ -183,6 +189,16 @@ function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactN
   return parts;
 }
 
+function formatSearchUnavailableReason(opt: SearchOption): string {
+  const raw = opt.reason?.trim() ?? "";
+  if (raw === "missing_api_key") {
+    return opt.kind === "tavily" || opt.id.toLowerCase().includes("tavily")
+      ? "needs TAVILY_API_KEY"
+      : "missing API key";
+  }
+  return raw || "unavailable";
+}
+
 export function ComposerPanel({
   text,
   pastes,
@@ -200,6 +216,8 @@ export function ComposerPanel({
   selectedCloudModel,
   exchangeOptions,
   selectedExchange,
+  searchOptions,
+  selectedSearch,
   error,
   disabledReason,
   runActive,
@@ -217,6 +235,7 @@ export function ComposerPanel({
   onModelChange,
   onCloudModelChange,
   onExchangeChange,
+  onSearchChange,
   onAddDoc,
   onRemoveDoc,
   onError,
@@ -432,7 +451,8 @@ export function ComposerPanel({
       selectedCloudModel,
       isRemoteRpcSelected ? rpcVerify : undefined,
       askBeforeEvery,
-      selectedExchange
+      selectedExchange,
+      selectedSearch
     );
   };
 
@@ -526,7 +546,7 @@ export function ComposerPanel({
             : "scs-options-collapsed sayit-options-collapsed"
         }
       >
-        {rpcOptions.length > 0 || exchangeOptions.length > 0 ? (
+        {rpcOptions.length > 0 || exchangeOptions.length > 0 || searchOptions.length > 0 ? (
           <div className="provider-selects-row">
             {rpcOptions.length > 0 ? (
               <div className="provider-select-group">
@@ -635,6 +655,32 @@ export function ComposerPanel({
                       !opt.label.toLowerCase().includes(chainName.toLowerCase())
                         ? `${opt.label} (${chainName})`
                         : opt.label;
+                    return (
+                      <option key={opt.id} value={opt.id} disabled={!available}>
+                        {optionLabel}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            ) : null}
+
+            {searchOptions.length > 0 ? (
+              <label className="provider-select-group" htmlFor="search-select">
+                <span className="provider-select-label">Web search:</span>
+                <select
+                  id="search-select"
+                  name="search"
+                  className="provider-select"
+                  value={selectedSearch ?? searchOptions[0]?.id ?? ""}
+                  disabled={composerDisabled}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                >
+                  {searchOptions.map((opt) => {
+                    const available = isSearchOptionAvailable(opt);
+                    const optionLabel = available
+                      ? opt.label
+                      : `${opt.label} (${formatSearchUnavailableReason(opt)})`;
                     return (
                       <option key={opt.id} value={opt.id} disabled={!available}>
                         {optionLabel}

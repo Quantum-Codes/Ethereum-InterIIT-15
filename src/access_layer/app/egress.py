@@ -48,6 +48,7 @@ class EgressRecorder:
         model_label: str | None = None,
         cloud_model_label: str | None = None,
         exchange_label: str | None = None,
+        search_label: str | None = None,
     ) -> None:
         # A list argument is kept live so secrets registered after construction
         # (the zk-API ephemeral key) are scrubbed from later records.
@@ -62,6 +63,7 @@ class EgressRecorder:
         self.model_label = model_label
         self.cloud_model_label = cloud_model_label
         self.exchange_label = exchange_label
+        self.search_label = search_label
         self.cloud_model_used: bool = False
         self.records: list[dict[str, Any]] = []
         self.local_model_calls: int = 0
@@ -145,7 +147,7 @@ class EgressRecorder:
         record.update(self._sent_fields(payload))
         self._append_record(record)
 
-    def record_search(self, *, url: str, query: str) -> None:
+    def record_search(self, *, url: str, query: str, label: str | None = None) -> None:
         """Record a non-loopback web search provider query."""
         host = extract_host(url)
         if not host or is_loopback_host(host):
@@ -157,6 +159,9 @@ class EgressRecorder:
             "source": "access_layer",
             "disclosed": "User IP address and search query",
         }
+        resolved_label = label or self.search_label
+        if resolved_label:
+            record["label"] = resolved_label
         record.update(self._sent_fields(query))
         self._append_record(record)
 
@@ -287,6 +292,8 @@ class EgressRecorder:
             out["cloud_model_label"] = self.cloud_model_label
         if self.exchange_label:
             out["exchange_label"] = self.exchange_label
+        if self.search_label:
+            out["search_label"] = self.search_label
         if self.signing_steps:
             out["signing_steps"] = [dict(s) for s in self.signing_steps]
         return out
