@@ -917,6 +917,186 @@ def _verify_sign_permit2_permit(
     )
 
 
+def _decode_permit2_tx(
+    module: str,
+    tx: dict[str, Any],
+    selector_sig: str,
+    word_count: int,
+    action: str,
+) -> list[str]:
+    tx_to = _check_addr(module, tx.get("to"), "tx.to")
+    if tx_to.lower() != PERMIT2.lower():
+        raise _mismatch(module, f"tx.to ({tx_to}) does not match Permit2 ({PERMIT2})")
+    tx_val = _parse_hex_uint(module, tx.get("value"), "tx.value")
+    if tx_val != 0:
+        raise _mismatch(module, f"{action} tx.value must be 0, got {tx_val}")
+    tx_data = _parse_hex_data(module, tx.get("data"))
+    if len(tx_data) != 10 + word_count * 64 or tx_data[:10].lower() != SELECTORS[selector_sig]:
+        raise _mismatch(module, f"tx.data is not a Permit2 {selector_sig} call")
+    return [tx_data[10 + i * 64 : 10 + (i + 1) * 64] for i in range(word_count)]
+
+
+def _verify_set_permit2_allowance(
+    module: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    arg_token_code: str,
+    arg_amount_code: str,
+    arg_recip_code: str,
+    now: Optional[float] = None,
+    account: Optional[str] = None,
+    tokens: Optional[TokenList] = None,
+    max_permit_deadline_seconds: int = _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS,
+    origin_rules: bool = True,
+) -> VerifiedSpend:
+    sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+    amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+    _check_trusted_spender(module, resolved_args.get("spender"), origin_rules=origin_rules)
+    raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
+    acct = _optional_account(module, account)
+
+    tx, display = _require_tx_request(module, sign_request)
+    assert sign_request is not None
+    token = _require_erc20_token(module, sym, sign_request.chain_id, "set_permit2_allowance", tokens)
+    amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+        module, amt, resolved_args.get("amount"), token, tokens
+    )
+    _reject_unlimited(module, expected_raw, _PERMIT2_UNLIMITED, "set_permit2_allowance")
+
+    words = _decode_permit2_tx(module, tx, "approve(address,address,uint160,uint48)", 4, "set_permit2_allowance")
+    decoded_token = _decode_abi_word_addr(module, words[0], "Permit2 approve token")
+    decoded_spender = _decode_abi_word_addr(module, words[1], "Permit2 approve spender")
+    decoded_raw = _decode_abi_word_uint(module, words[2], "Permit2 approve amount")
+    expiration = _decode_abi_word_uint(module, words[3], "Permit2 approve expiration")
+    _reject_unlimited(module, decoded_raw, _PERMIT2_UNLIMITED, "set_permit2_allowance")
+    if token.address is None or decoded_token.lower() != token.address.lower():
+        raise _mismatch(module, f"Permit2 approve token ({decoded_token}) does not match {sym} ({token.address})")
+    if decoded_raw != expected_raw:
+        raise _mismatch(
+            module,
+            f"set_permit2_allowance amount ({decoded_raw}) does not match resolved amount ({expected_raw})",
+        )
+    if expiration > _PERMIT2_MAX_UINT48:
+        raise _mismatch(module, f"Permit2 approve expiration ({expiration}) exceeds uint48 max")
+    if acct is not None and decoded_spender.lower() == acct.lower():
+        raise _mismatch(module, "set_permit2_allowance spender cannot be the connected account")
+    _check_deadline_window(
+        module,
+        expiration,
+        label="Permit2 allowance expiration",
+        detail_key="expiration",
+        now=now,
+        max_permit_deadline_seconds=max_permit_deadline_seconds,
+    )
+
+    canonical_spender, spender_label = _verify_spender(
+        module, raw_spender, decoded_spender, display, arg_recip_code=arg_recip_code
+    )
+    _check_common_display(module, display, "set_permit2_allowance", sym, token, amt, expected_raw)
+    if "expiration" in display and display["expiration"] is not None:
+        if _parse_uint_value(module, display["expiration"], "display.expiration") != expiration:
+            raise _mismatch(module, "display.expiration does not match the Permit2 approve expiration")
+
+    return VerifiedSpend(
+        token=sym,
+        amount=amt,
+        recipient=canonical_spender,
+        token_address=token.address,
+        spender_label=spender_label,
+        deadline=expiration,
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
+    )
+
+
+def _verify_permit2_transferfrom(
+    module: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    arg_token_code: str,
+    arg_amount_code: str,
+    arg_recip_code: str,
+    account: Optional[str] = None,
+    tokens: Optional[TokenList] = None,
+) -> VerifiedSpend:
+    sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+    amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+    from_addr = _check_addr(
+        module,
+        norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("from")), "from"),
+        "from",
+        code=arg_recip_code,
+    )
+    raw_to = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "to")
+    acct = _optional_account(module, account, code=arg_recip_code)
+    to_is_self_arg = raw_to.lower() == "me"
+    if to_is_self_arg:
+        if acct is None:
+            raise ModuleError(module, "missing_account", "permit2_transferfrom with to='me' requires account")
+        arg_to: Optional[str] = None
+        if from_addr.lower() == acct.lower():
+            raise _mismatch(module, "permit2_transferfrom to 'me' cannot match from address")
+    else:
+        arg_to = _check_addr(module, raw_to, "to", code=arg_recip_code)
+        if from_addr.lower() == arg_to.lower():
+            raise _mismatch(module, "permit2_transferfrom from and to addresses cannot match")
+
+    tx, display = _require_tx_request(module, sign_request)
+    assert sign_request is not None
+    token = _require_erc20_token(module, sym, sign_request.chain_id, "permit2_transferfrom", tokens)
+    amt, expected_raw, unrounded_amt, tok_decimals = _to_base_for_arg(
+        module, amt, resolved_args.get("amount"), token, tokens
+    )
+    _reject_unlimited(module, expected_raw, _PERMIT2_UNLIMITED, "permit2_transferfrom")
+
+    words = _decode_permit2_tx(
+        module, tx, "transferFrom(address,address,uint160,address)", 4, "permit2_transferfrom"
+    )
+    decoded_from = _decode_abi_word_addr(module, words[0], "Permit2 transferFrom from")
+    decoded_to = _decode_abi_word_addr(module, words[1], "Permit2 transferFrom to")
+    decoded_raw = _decode_abi_word_uint(module, words[2], "Permit2 transferFrom amount")
+    decoded_token = _decode_abi_word_addr(module, words[3], "Permit2 transferFrom token")
+    _reject_unlimited(module, decoded_raw, _PERMIT2_UNLIMITED, "permit2_transferfrom")
+
+    if token.address is None or decoded_token.lower() != token.address.lower():
+        raise _mismatch(module, f"calldata token ({decoded_token}) does not match {sym} ({token.address})")
+    if decoded_from.lower() != from_addr.lower():
+        raise _mismatch(module, f"calldata from ({decoded_from}) does not match from ({from_addr})")
+    if acct is not None and decoded_from.lower() == acct.lower():
+        raise _mismatch(module, "permit2_transferfrom from cannot be the connected account")
+    if arg_to is not None:
+        if decoded_to.lower() != arg_to.lower():
+            raise _mismatch(module, f"calldata to ({decoded_to}) does not match to ({arg_to})")
+    else:
+        assert acct is not None
+        if decoded_to.lower() != acct.lower():
+            raise _mismatch(module, f"calldata to ({decoded_to}) does not match account ({acct})")
+    if decoded_to.lower() == decoded_from.lower():
+        raise _mismatch(module, "permit2_transferfrom calldata from and to addresses cannot match")
+    if decoded_raw != expected_raw:
+        raise _mismatch(module, f"calldata amount ({decoded_raw}) does not match amount ({expected_raw})")
+
+    _check_common_display(module, display, "permit2_transferfrom", sym, token, amt, expected_raw)
+    _check_display_addr(module, display, "from", from_addr)
+    disp_to = _check_display_addr(module, display, "to", decoded_to)
+    canonical_to = arg_to if arg_to is not None else (disp_to if disp_to is not None else decoded_to)
+    to_is_self = to_is_self_arg or (acct is not None and decoded_to.lower() == acct.lower())
+
+    return VerifiedSpend(
+        token=sym,
+        amount=amt,
+        recipient=canonical_to,
+        token_address=token.address,
+        from_address=from_addr,
+        to_is_self=to_is_self,
+        charge_zero=to_is_self,
+        unrounded_amount=unrounded_amt,
+        token_decimals=tok_decimals,
+    )
+
+
 def _verify_swap(
     module: str,
     tool_name: str,
@@ -1266,6 +1446,63 @@ def _extract_unverified(
             token_decimals=tok_decimals,
         )
 
+    if tool_name == "set_permit2_allowance":
+        sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+        amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+        amt, unrounded_amt, tok_decimals = _round_if_calc(sym, amt)
+        raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
+        spender_label = None if raw_spender.startswith(("0x", "0X")) else raw_spender.lower()
+        if raw_spender.startswith(("0x", "0X")):
+            canonical_spender = _check_addr(module, raw_spender, "spender", code=arg_recip_code)
+        else:
+            disp_sp = display.get("spender")
+            canonical_spender = (
+                _check_addr(module, disp_sp, "display.spender")
+                if isinstance(disp_sp, str) and disp_sp.strip()
+                else raw_spender
+            )
+        return VerifiedSpend(
+            token=sym,
+            amount=amt,
+            recipient=canonical_spender,
+            token_address=_tok_addr(sym),
+            spender_label=spender_label,
+            unrounded_amount=unrounded_amt,
+            token_decimals=tok_decimals,
+        )
+
+    if tool_name == "permit2_transferfrom":
+        sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
+        amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
+        amt, unrounded_amt, tok_decimals = _round_if_calc(sym, amt)
+        from_addr = _check_addr(
+            module,
+            norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("from")), "from"),
+            "from",
+            code=arg_recip_code,
+        )
+        raw_to = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to")), "to")
+        acct = _optional_account(module, account, code=arg_recip_code)
+        if raw_to.lower() == "me":
+            if acct is None:
+                raise ModuleError(module, "missing_account", "permit2_transferfrom with to='me' requires account")
+            canonical_to = acct
+            to_is_self = True
+        else:
+            canonical_to = _check_addr(module, raw_to, "to", code=arg_recip_code)
+            to_is_self = acct is not None and canonical_to.lower() == acct.lower()
+        return VerifiedSpend(
+            token=sym,
+            amount=amt,
+            recipient=canonical_to,
+            token_address=_tok_addr(sym),
+            from_address=from_addr,
+            to_is_self=to_is_self,
+            charge_zero=to_is_self,
+            unrounded_amount=unrounded_amt,
+            token_decimals=tok_decimals,
+        )
+
     raise ModuleError(module, unknown_code, f"unknown signing tool {tool_name!r}", {"tool": tool_name})
 
 
@@ -1402,5 +1639,30 @@ def verify_and_extract(
             tokens=tokens,
             max_permit_deadline_seconds=max_dl,
             origin_rules=origin_rules,
+        )
+    if tool_name == "set_permit2_allowance":
+        return _verify_set_permit2_allowance(
+            module,
+            resolved_args,
+            sign_request,
+            arg_token_code=arg_token_code,
+            arg_amount_code=arg_amount_code,
+            arg_recip_code=arg_recip_code,
+            now=now,
+            account=account,
+            tokens=tokens,
+            max_permit_deadline_seconds=max_dl,
+            origin_rules=origin_rules,
+        )
+    if tool_name == "permit2_transferfrom":
+        return _verify_permit2_transferfrom(
+            module,
+            resolved_args,
+            sign_request,
+            arg_token_code=arg_token_code,
+            arg_amount_code=arg_amount_code,
+            arg_recip_code=arg_recip_code,
+            account=account,
+            tokens=tokens,
         )
     raise ModuleError(module, unknown_code, f"unknown signing tool {tool_name!r}", {"tool": tool_name})

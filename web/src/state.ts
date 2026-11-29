@@ -57,6 +57,8 @@ const SIGN_TOOLS = new Set([
   "revoke_allowance",
   "approve_permit2",
   "sign_permit2_permit",
+  "set_permit2_allowance",
+  "permit2_transferfrom",
 ]);
 
 let nextDocInternalId = 1;

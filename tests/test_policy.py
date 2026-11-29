@@ -1101,7 +1101,8 @@ def test_wp8_approve_permit2_verify_summary_and_caps():
     assert USDC in joined and PERMIT2 in joined and "40 USDC" in joined
     assert s["authorises"] == (
         "This on-chain transaction lets the Permit2 contract move up to 40 USDC. "
-        "Nothing can use it until you also sign a Permit2 permit for a specific spender."
+        "Nothing can use it until you also give a specific spender a Permit2 allowance "
+        "(a Permit2 permit signature or a Permit2 allowance transaction)."
     )
 
     # Wrong token, wrong amount, or non-PERMIT2 spender in calldata rejected

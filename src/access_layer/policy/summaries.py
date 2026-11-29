@@ -41,6 +41,8 @@ _REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
     "reset_allowance": ("token", "spender"),
     "approve_permit2": ("token", "amount"),
     "sign_permit2_permit": ("token", "spender", "amount"),
+    "set_permit2_allowance": ("token", "spender", "amount"),
+    "permit2_transferfrom": ("token", "from", "to", "amount"),
 }
 
 
@@ -182,7 +184,7 @@ def summarize(
     for name, val in args.items():
         if not isinstance(val, Value):
             raise ModuleError(MODULE, "bad_arg", f"argument {name!r} must be a Value, got {type(val).__name__}")
-        is_approval_spender = bool(tool_name in ("approve", "permit", "sign_permit2_permit") and name == "spender")
+        is_approval_spender = bool(tool_name in ("approve", "permit", "sign_permit2_permit", "set_permit2_allowance") and name == "spender")
         sources[name], _badge = _classify_provenance(val, is_approval_spender=is_approval_spender)
 
     for req in _REQUIRED_ARGS[tool_name]:
@@ -379,7 +381,8 @@ def summarize(
         _append_extra_args(lines, {"token", "amount"}, args, sources, line_math)
         authorises = (
             f"This on-chain transaction lets the Permit2 contract move up to {amount} {token}. "
-            f"Nothing can use it until you also sign a Permit2 permit for a specific spender."
+            f"Nothing can use it until you also give a specific spender a Permit2 allowance "
+            f"(a Permit2 permit signature or a Permit2 allowance transaction)."
         )
         return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 
@@ -408,6 +411,58 @@ def summarize(
         authorises = (
             f"This off-chain signature lets {spender} move up to {amount} {token} "
             f"through Permit2 until {exp_phrase}."
+        )
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
+
+    if tool_name == "set_permit2_allowance":
+        expiration = v.deadline
+        title = f"Permit2 allowance: {amount} {token}"
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"Spender: {spender}{label_detail}{_provenance_tag('spender', args, sources)}", "spender", args)
+        if not v.spender_label:
+            lines.append("Spender is not in the known-contract list")
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Permitted amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
+        lines.extend([
+            f"Expiration: {expiration}",
+            f"Chain ID: {chain_id}",
+        ])
+        _append_extra_args(lines, {"token", "spender", "amount"}, args, sources, line_math)
+        exp_phrase = str(expiration) if expiration is not None else "the expiration"
+        authorises = (
+            f"This on-chain transaction lets {spender} move up to {amount} {token} out of your wallet "
+            f"through Permit2 until {exp_phrase}. Permit2 can only move what you already allowed it to move."
+        )
+        return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
+
+    if tool_name == "permit2_transferfrom":
+        from_addr = v.from_address or ""
+        to_display = f"your account ({v.recipient})" if v.to_is_self else v.recipient
+        title = f"Pull {amount} {token} from {from_addr} through Permit2"
+        lines = []
+        _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
+        _append_arg_line(lines, line_math, f"From: {from_addr}{_provenance_tag('from', args, sources)}", "from", args)
+        _append_arg_line(lines, line_math, f"To: {to_display}{_provenance_tag('to', args, sources)}", "to", args)
+        _append_arg_line(
+            lines,
+            line_math,
+            f"Amount: {amount} {token}{_provenance_tag('amount', args, sources)}",
+            "amount",
+            args,
+            rounding_line=rounding_line,
+        )
+        lines.append(f"Chain ID: {chain_id}")
+        _append_extra_args(lines, {"token", "from", "to", "amount"}, args, sources, line_math)
+        authorises = (
+            f"This transaction moves {amount} {token} out of {from_addr}'s wallet to {to_display} through "
+            f"the Permit2 contract, using a Permit2 allowance {from_addr} gave you."
         )
         return _finalize_summary(title, lines, sources, authorises, branch_causes, line_math)
 

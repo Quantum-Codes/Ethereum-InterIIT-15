@@ -4,7 +4,7 @@ Purpose:
     Validate DAG node IDs, call grammar, tool permissions, placeholder/attachment/output
     references, literal bounds, argument and math/cond operand kinds, display-only
     websearch/doc_search outputs, description strings, spender names, trusted
-    transferfrom sources, condition pairing, branch merges, and wallet-to-web isolation.
+    transferfrom / permit2_transferfrom sources, condition pairing, branch merges, and wallet-to-web isolation.
 
 Inputs / Outputs:
     - dict_map(dict_entries, default_origins=None) -> dict[str, DictEntry]
@@ -47,6 +47,7 @@ SPENDER_STRING_TOOLS = frozenset({
     "approve",
     "permit",
     "sign_permit2_permit",
+    "set_permit2_allowance",
     "revoke_allowance",
     "allowance",
     "get_permit2_allowance",
@@ -435,16 +436,16 @@ def check_dag(
                             n.id,
                             arg=a.raw,
                         )
-            if origin_rules and pc.tool == "transferfrom" and aspec.name == "from" and k == "crypto_address":
+            if origin_rules and pc.tool in ("transferfrom", "permit2_transferfrom") and aspec.name == "from" and k == "crypto_address":
                 if not d[a.raw].trusted:
                     raise _err(
                         "untrusted_from",
-                        f"transferfrom.from {a.raw} must have trusted origins (user, paste, or address_book)",
+                        f"{pc.tool}.from {a.raw} must have trusted origins (user, paste, or address_book)",
                         n.id,
                         arg=a.raw,
                         origins=sorted(d[a.raw].origins),
                     )
-            if origin_rules and pc.tool in ("approve", "permit", "sign_permit2_permit") and aspec.name == "spender" and k == "crypto_address":
+            if origin_rules and pc.tool in ("approve", "permit", "sign_permit2_permit", "set_permit2_allowance") and aspec.name == "spender" and k == "crypto_address":
                 entry = d[a.raw]
                 if not entry.trusted or not entry.origins.issubset({"user", "paste", "address_book"}):
                     raise _err(

@@ -31,6 +31,8 @@ SIGNING_TOOLS = frozenset({
     "sign_permit2_permit",
     "revoke_allowance",
     "transferfrom",
+    "set_permit2_allowance",
+    "permit2_transferfrom",
 })
 
 _OUTPUT_REF_RE = re.compile(r"<output_(\d+)>")
@@ -319,7 +321,19 @@ def _build_signing_message(
         verb = "Would sign" if is_preview else "Signed"
         return f"{verb} a Permit2 permit for {spender_disp} to spend {amt_tok}.{hash_sfx}"
 
-    # transferfrom
+    if tool == "set_permit2_allowance":
+        amt_tok = _strip_provenance(fields.get("Permitted amount", ""))
+        if not amt_tok and len(args) >= 3:
+            amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
+        spender_disp = _spender_display(
+            fields.get("Spender", ""), args[1] if len(args) > 1 else None,
+            node_by_id, entry_by_ph, book_by_addr, report,
+        )
+        verb = "Would give" if is_preview else "Gave"
+        return f"{verb} {spender_disp} a Permit2 allowance to spend {amt_tok}.{hash_sfx}"
+
+    # transferfrom / permit2_transferfrom
+    via = " through Permit2" if tool == "permit2_transferfrom" else ""
     amt_tok = _strip_provenance(fields.get("Amount", ""))
     if not amt_tok and len(args) >= 4:
         amt_tok = f"{_resolve_arg_text(args[3], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
@@ -333,7 +347,7 @@ def _build_signing_message(
         to_disp = _recipient_display(to_addr, book_by_addr, ens)
     from_disp = _recipient_display(from_addr, book_by_addr)
     verb = "Would transfer" if is_preview else "Transferred"
-    return f"{verb} {amt_tok} from {from_disp} to {to_disp}.{hash_sfx}"
+    return f"{verb} {amt_tok} from {from_disp} to {to_disp}{via}.{hash_sfx}"
 
 
 def _build_answer_message(

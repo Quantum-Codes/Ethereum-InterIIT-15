@@ -38,6 +38,8 @@ _AUTO_APPROVE_TOOLS = frozenset(
         "permit",
         "approve_permit2",
         "sign_permit2_permit",
+        "set_permit2_allowance",
+        "permit2_transferfrom",
     }
 )
 _CHECKED_TRUST_ARGS: dict[str, tuple[str, ...]] = {
@@ -51,6 +53,8 @@ _CHECKED_TRUST_ARGS: dict[str, tuple[str, ...]] = {
     "permit": ("spender", "amount"),
     "approve_permit2": ("amount",),
     "sign_permit2_permit": ("spender", "amount"),
+    "set_permit2_allowance": ("spender", "amount"),
+    "permit2_transferfrom": ("from", "to", "amount"),
 }
 
 

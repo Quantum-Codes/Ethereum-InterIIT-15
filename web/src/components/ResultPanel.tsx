@@ -65,6 +65,8 @@ const SIGNING_TOOLS = new Set([
   "transferfrom",
   "revoke_allowance",
   "reset_allowance",
+  "set_permit2_allowance",
+  "permit2_transferfrom",
 ]);
 
 function isSigningTool(tool: string): boolean {

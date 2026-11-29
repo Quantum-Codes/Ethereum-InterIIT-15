@@ -49,6 +49,8 @@ _SIGN_TOOLS = frozenset(
         "reset_allowance",
         "approve_permit2",
         "sign_permit2_permit",
+        "set_permit2_allowance",
+        "permit2_transferfrom",
     }
 )
 _APPROVAL_REVOKE_TOOLS = frozenset(
@@ -57,6 +59,7 @@ _APPROVAL_REVOKE_TOOLS = frozenset(
         "permit",
         "approve_permit2",
         "sign_permit2_permit",
+        "set_permit2_allowance",
         "revoke_allowance",
         "reset_allowance",
     }
@@ -181,7 +184,7 @@ def _payment_recipient_arg(pc: ParsedCall) -> Optional[Arg]:
         return pc.args[0]
     if pc.tool == "swap_and_send" and len(pc.args) >= 4:
         return pc.args[3]
-    if pc.tool == "transferfrom" and len(pc.args) >= 3:
+    if pc.tool in ("transferfrom", "permit2_transferfrom") and len(pc.args) >= 3:
         return pc.args[2]
     return None
 
@@ -382,7 +385,7 @@ def _extract_cap_tuple(
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[2], by_id, calls, entries_by_ph, math_cache, set())
         rec = _resolve_recipient_key(pc.args[3], entries_by_ph, calls, address_book)
-    elif pc.tool in ("approve", "permit", "sign_permit2_permit") and len(pc.args) >= 3:
+    elif pc.tool in ("approve", "permit", "sign_permit2_permit", "set_permit2_allowance") and len(pc.args) >= 3:
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[2], by_id, calls, entries_by_ph, math_cache, set())
         rec = _resolve_recipient_key(pc.args[1], entries_by_ph, calls, address_book)
@@ -390,7 +393,7 @@ def _extract_cap_tuple(
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[1], by_id, calls, entries_by_ph, math_cache, set())
         rec = _PERMIT2_PLACEHOLDER_ADDR
-    elif pc.tool == "transferfrom" and len(pc.args) >= 4:
+    elif pc.tool in ("transferfrom", "permit2_transferfrom") and len(pc.args) >= 4:
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[3], by_id, calls, entries_by_ph, math_cache, set())
         rec = _resolve_recipient_key(pc.args[2], entries_by_ph, calls, address_book)
@@ -578,6 +581,8 @@ def _token_args_for_step(pc: ParsedCall) -> list[Arg]:
         "reset_allowance",
         "approve_permit2",
         "sign_permit2_permit",
+        "set_permit2_allowance",
+        "permit2_transferfrom",
     ) and len(pc.args) >= 1:
         return [pc.args[0]]
     return []
@@ -677,7 +682,7 @@ def _normalize_arg_for_dedup(
 
 
 def _duplicate_label(tool: str) -> str:
-    if tool in ("send", "swap_and_send", "transferfrom"):
+    if tool in ("send", "swap_and_send", "transferfrom", "permit2_transferfrom"):
         return "payment"
     if tool == "swap":
         return "swap"

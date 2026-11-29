@@ -37,7 +37,9 @@ transfer; `swap` authorizes a token exchange and any required allowance transact
 authorizes the exchange and transfer of its output to the named recipient; `approve` authorizes an ERC-20
 allowance; `permit` authorizes an EIP-2612 typed-data allowance; `approve_permit2` authorizes an ERC-20
 allowance to Permit2; `sign_permit2_permit` authorizes a Permit2 typed-data allowance; `transferfrom`
-authorizes a transfer using an existing allowance; `revoke_allowance` authorizes setting an allowance to
+authorizes a transfer using an existing allowance; `set_permit2_allowance` authorizes an on-chain Permit2
+allowance for a spender (30-minute expiry); `permit2_transferfrom` authorizes the connected account, as
+spender, to pull tokens through Permit2; `revoke_allowance` authorizes setting an allowance to
 zero. The wallet still presents and signs each request.
 
 ## Resource usage
@@ -156,6 +158,8 @@ Tool inventory (one entry per registered tool):
 - `approve_permit2`: asks the wallet to authorize an ERC-20 allowance to Permit2.
 - `sign_permit2_permit`: asks the wallet to sign a Permit2 typed-data allowance.
 - `transferfrom`: asks the wallet to authorize a transfer using an existing allowance.
+- `set_permit2_allowance`: asks the wallet to authorize `Permit2.approve`, an on-chain Permit2 allowance for one spender that expires in 30 minutes.
+- `permit2_transferfrom`: asks the wallet to authorize `Permit2.transferFrom`, pulling tokens from an owner who gave the connected account a Permit2 allowance.
 - `revoke_allowance`: asks the wallet to authorize setting an ERC-20 allowance to zero.
 
 Natural-language request -> validated, user-approved signing. Design: `../Solution breakdown.md`;
@@ -215,6 +219,8 @@ reference_experiments/   the team's earlier prototypes (read-only reference)
 | `approve_permit2(token, amount)` | sign | Unsigned ERC-20 allowance to Permit2 |
 | `sign_permit2_permit(token, spender, amount)` | sign | Permit2 typed-data allowance request |
 | `transferfrom(token, from, to, amount)` | sign | Unsigned transfer using an existing allowance |
+| `set_permit2_allowance(token, spender, amount)` | sign | Unsigned `Permit2.approve` (on-chain Permit2 allowance, 30-minute expiry) |
+| `permit2_transferfrom(token, from, to, amount)` | sign | Unsigned `Permit2.transferFrom` using a Permit2 allowance the owner gave you |
 | `revoke_allowance(token, spender)` | sign | Unsigned request to set allowance to zero |
 
 Accepted argument kinds per position (addendum 7.3) are in each tool's `spec.args[i].accepted`.

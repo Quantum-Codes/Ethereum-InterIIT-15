@@ -14,6 +14,8 @@ SELECTORS = {
     "transferFrom(address,address,uint256)": "0x23b872dd",
     "allowance(address,address,address)": "0x927da105",
     "nonces(address)": "0x7ecebe00",
+    "approve(address,address,uint160,uint48)": "0x87517c45",
+    "transferFrom(address,address,uint160,address)": "0x36c78516",
     "getAmountsOut(uint256,address[])": "0xd06ca61f",
     "swapExactETHForTokens(uint256,address[],address,uint256)": "0x7ff36ab5",
     "swapExactTokensForETH(uint256,uint256,address[],address,uint256)": "0x18cbafe5",

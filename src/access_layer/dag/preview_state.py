@@ -224,13 +224,14 @@ class PreviewState:
             self.allowance_changed_by[(sym, spender)] = step_num
             return
 
-        if tool_name == "transferfrom":
+        if tool_name in ("transferfrom", "permit2_transferfrom"):
             sym = str(display.get("token") or arg_values["token"].value).strip().upper()
             from_addr = str(display.get("from") or arg_values["from"].value).strip().lower()
             to_addr = str(display.get("to") or arg_values["to"].value).strip()
             amt = Decimal(str(display.get("amount") or arg_values["amount"].value))
             raw_base = display.get("amount_base_units")
-            if raw_base is not None:
+            # Only an ERC-20 transferFrom uses the tracked ERC-20 allowance; Permit2 keeps its own.
+            if raw_base is not None and tool_name == "transferfrom":
                 base_val = int(raw_base)
                 prev = self.from_allowances.get((sym, from_addr))
                 if prev is not None:

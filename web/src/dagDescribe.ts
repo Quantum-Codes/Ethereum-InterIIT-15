@@ -196,6 +196,10 @@ export function describeStep(nodeType: string, call: string): string {
       return `Sign a Permit2 permit letting ${a(1)} spend up to ${a(2)} of your ${a(0)}`;
     case "transferfrom":
       return `Move ${a(3)} of ${a(0)} from ${a(1)} to ${a(2, "who")} using an approval they gave you`;
+    case "set_permit2_allowance":
+      return `Let ${a(1)} move up to ${a(2)} of your ${a(0)} through Permit2 (expires in 30 minutes)`;
+    case "permit2_transferfrom":
+      return `Move ${a(3)} of ${a(0)} from ${a(1)} to ${a(2, "who")} through Permit2, using a Permit2 allowance they gave you`;
     default:
       return `${tool.replace(/_/g, " ")}(${args.map((x) => describeArg(x)).join(", ")})`;
   }

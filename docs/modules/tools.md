@@ -3,10 +3,11 @@ Reflects the code as of 16 Nov 2026
 # Module: `tools` (`src/access_layer/tools`)
 
 ## 1. Purpose
-`tools` holds the 20 registered tools a DAG node can call: 10 read tools (`ask_user`, `allowance`,
+`tools` holds the 22 registered tools a DAG node can call: 10 read tools (`ask_user`, `allowance`,
 `get_permit2_allowance`, `get_permit2_expiry_time`, `get_bal`, `get_exchange_Rate`, `check_registry`, `ens_resolve`, `doc_search`,
-`websearch`), 1 compute tool (`math`), and 9 sign tools (`send`, `swap`, `swap_and_send`, `approve`, `permit`,
-`transferfrom`, `revoke_allowance`, `approve_permit2`, `sign_permit2_permit`). Each tool takes resolved real
+`websearch`), 1 compute tool (`math`), and 11 sign tools (`send`, `swap`, `swap_and_send`, `approve`, `permit`,
+`transferfrom`, `revoke_allowance`, `approve_permit2`, `sign_permit2_permit`, `set_permit2_allowance`,
+`permit2_transferfrom`). Each tool takes resolved real
 values and a `ToolContext` and returns a `ToolResult`. Read tools return data. `math` computes. Sign tools
 return an unsigned `SignRequest` that the executor sends to the bridge. Nothing here holds a key or signs.
 
@@ -25,6 +26,8 @@ The package contains `__init__.py`, `base.py`, and 20 tool modules (20 registere
 | `permit.py` | `permit`, `EIP712_DOMAIN`, `PERMIT_TYPE` |
 | `allowance.py` | `allowance` |
 | `transferfrom.py` | `transferfrom` |
+| `set_permit2_allowance.py` | `set_permit2_allowance` |
+| `permit2_transferfrom.py` | `permit2_transferfrom` |
 | `revoke_allowance.py` | `revoke_allowance` |
 | `approve_permit2.py` | `approve_permit2` |
 | `sign_permit2_permit.py` | `sign_permit2_permit`, `PERMIT2_DOMAIN_TYPE`, `PERMIT_DETAILS_TYPE`, `PERMIT_SINGLE_TYPE` |
@@ -337,6 +340,35 @@ notation and has no trailing fractional zeros (`"10.5000"` USDC is shown as `10.
 - Errors: `missing_context`, `bad_symbol`, `unknown_token`, `native_not_approvable`, `bad_address`,
   `bad_spender`, `unknown_spender`, `bad_amount`, `unlimited_rejected`,
   `too_many_decimals`, `nonce_failed`.
+
+#### `set_permit2_allowance(token, spender, amount)`
+- Class `sign`. The owner records a Permit2 allowance on chain without a signature.
+- `token` accepts `currency`. `spender` accepts `string` (table name), `crypto_address`, or `output:ens_resolve`
+  (`resolve_spender(..., allow_raw=True)`; static/policy checks enforce trusted `user`/`paste`/`address_book`
+  origins, as for `approve`). `amount` accepts `amount`, `output:math`.
+- Rejects ETH (`native_not_approvable`), the connected account as spender (`bad_arguments`) and amounts
+  `>= 2**160 - 1` (`unlimited_rejected`). `expiration` is `base.deadline(ctx)` (30 min default). Reads the owner's
+  ERC-20 allowance to Permit2 for the card only (no refusal).
+- Output: `tx = {"to": PERMIT2, "value": "0x0", "data": approve(address,address,uint160,uint48)}` (selector
+  `0x87517c45`: token, spender, amount, expiration). `display`: `action`, `token`, `token_address`, `spender`,
+  `spender_label`, `amount`, `amount_base_units`, `expiration`, `permit2`, `erc20_allowance_to_permit2`.
+- Policy (`_verify_set_permit2_allowance`) decodes the calldata and checks `tx.to == PERMIT2`, token, spender,
+  amount, and the expiration window (`max_permit_deadline_seconds`).
+
+#### `permit2_transferfrom(token, from, to, amount)`
+- Class `sign`. The connected account is the spender.
+- `token` accepts `currency`. `from` accepts `crypto_address`, `output:check_registry` (trusted origins only).
+  `to` accepts `'me'`, `crypto_address`, `output:check_registry`, `output:ens_resolve`. `amount` accepts
+  `amount`, `output:math`, `output:get_permit2_allowance`.
+- Before building, reads Permit2 `allowance(from, token, account)` and the owner's ERC-20 allowance to Permit2.
+  Errors: `insufficient_allowance` (`details.via` = `"permit2"` or `"erc20_to_permit2"`),
+  `permit2_allowance_expired`, `bad_arguments` (from is the account, or from == to), `native_not_approvable`,
+  `unlimited_rejected` (`>= 2**160 - 1`).
+- Output: `tx = {"to": PERMIT2, "value": "0x0", "data": transferFrom(address,address,uint160,address)}`
+  (selector `0x36c78516`: from, to, amount, token). Policy (`_verify_permit2_transferfrom`) decodes and checks
+  every field; a transfer to the connected account is charged 0 against caps, like `transferfrom`.
+- A signed Permit2 permit (`sign_permit2_permit`) is not submitted by the app; the spender can use it only
+  after submitting it to `Permit2.permit` outside the app. `set_permit2_allowance` is the in-app route.
 
 #### `get_permit2_allowance(token, owner, spender)`
 - Class `read`, `output_trusted=False`.

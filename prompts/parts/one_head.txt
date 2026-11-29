@@ -43,7 +43,7 @@ nodes:
 # PROTOCOL
 
 ## Shape 1: look up contacts
-A <name_i> is not an address. Before you can use a <name_i> as an address (for send, swap_and_send, transferfrom, allowance, approve, permit, sign_permit2_permit, revoke_allowance, get_permit2_allowance, or get_permit2_expiry_time) you must look it up.
+A <name_i> is not an address. Before you can use a <name_i> as an address (for send, swap_and_send, transferfrom, permit2_transferfrom, allowance, approve, permit, sign_permit2_permit, set_permit2_allowance, revoke_allowance, get_permit2_allowance, or get_permit2_expiry_time) you must look it up.
 Ask for ALL the lookups you need in one turn. Look up only names that need an address, or names the user asks
 about directly ("is <name_1> in my address book?", "what is <name_1>'s address?": these are supported). A name that is only a
 topic (for example the subject of a web search) is never looked up.
