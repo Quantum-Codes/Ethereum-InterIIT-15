@@ -705,7 +705,9 @@ export function SetupPanel({
               ? activeTickets !== null
                 ? `(${activeTickets} active ticket${activeTickets === 1 ? "" : "s"} bound)`
                 : "(bound)"
-              : "(not set)"}
+              : activeTickets === 0
+                ? "(0 active tickets left — all exhausted)"
+                : "(not set)"}
           </span>
           {keySet ? (
             <div className="sayit-masked-key-box" aria-label="zkAPI tickets are bound">
@@ -722,15 +724,25 @@ export function SetupPanel({
               </button>
             </div>
           ) : (
-            <input
-              id="setup-ticket-code-input"
-              name="setupTicketCode"
-              type="password"
-              autoComplete="off"
-              placeholder="Paste Open Anonymity ticket code or link"
-              value={ticketCode}
-              onChange={(event) => setTicketCode(event.target.value)}
-            />
+            <>
+              {activeTickets === 0 ? (
+                <div className="setup-inline-actions">
+                  <span className="badge badge-warn">All tickets exhausted</span>
+                  <span className="setup-note">
+                    Paste a new Open Anonymity ticket code below, or switch to a cloud API key or local model.
+                  </span>
+                </div>
+              ) : null}
+              <input
+                id="setup-ticket-code-input"
+                name="setupTicketCode"
+                type="password"
+                autoComplete="off"
+                placeholder="Paste Open Anonymity ticket code or link"
+                value={ticketCode}
+                onChange={(event) => setTicketCode(event.target.value)}
+              />
+            </>
           )}
         </div>
       ) : null}
