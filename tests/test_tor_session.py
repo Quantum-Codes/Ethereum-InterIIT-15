@@ -180,7 +180,7 @@ def test_network_settings_load_save_and_reach_the_page(tmp_path: Path) -> None:
     )
     try:
         session.apply_page_setup({"cloud_threshold": 10, "own_ip_fallback": "never"})
-        saved = json.loads(sp.read_text())["network"]
+        saved = json.loads(sp.read_text(encoding="utf-8"))["network"]
         assert saved == {"mode": "direct", "socks": "socks5h://127.0.0.1:9050", "own_ip_fallback": "never"}
         assert t.current_settings().own_ip_fallback == "never"
         assert bridge.runtime["network"]["mode"] == "direct"
@@ -232,15 +232,15 @@ def test_no_module_opens_connections_outside_the_network_layer() -> None:
 
 def test_page_has_the_network_switch_and_route_badges() -> None:
     web = Path(__file__).resolve().parents[1] / "web" / "src"
-    panel = (web / "components" / "NetworkPanel.tsx").read_text()
+    panel = (web / "components" / "NetworkPanel.tsx").read_text(encoding="utf-8")
     assert "Send everything through Tor" in panel and "Use my own IP" in panel
     assert "When a site blocks Tor" in panel and "MetaMask is not routed by this app" in panel
-    app = (web / "App.tsx").read_text()
+    app = (web / "App.tsx").read_text(encoding="utf-8")
     assert app.index("<PlannerModeSwitch") < app.index("<NetworkPanel")  # Providers & Toolchain
-    bridge = (web / "bridge.ts").read_text()
+    bridge = (web / "bridge.ts").read_text(encoding="utf-8")
     assert "body.network_mode = payload.networkMode" in bridge and "body.own_ip_fallback = payload.ownIpFallback" in bridge
-    assert '"via Tor"' in (web / "components" / "WhatLeftPanel.tsx").read_text() or "via Tor" in (web / "components" / "WhatLeftPanel.tsx").read_text()
-    state = (web / "state.ts").read_text()
+    assert '"via Tor"' in (web / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8") or "via Tor" in (web / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")
+    state = (web / "state.ts").read_text(encoding="utf-8")
     for code in ("tor_unavailable", "tor_blocked", "helios_no_tor"):
         assert f'code === "{code}"' in state
 

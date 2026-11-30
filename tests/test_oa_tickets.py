@@ -151,7 +151,7 @@ def test_redeem_end_to_end_writes_oa_sdk_ticket_file(tmp_path: Path, rsa_key: RS
     assert [i for i, _ in body["blinded_requests"]] == [0, 1, 2]
     assert all(len(s) == 348 and s.endswith("=") for _, s in body["blinded_requests"])
 
-    payload = json.loads(out.read_text())
+    payload = json.loads(out.read_text(encoding="utf-8"))
     active = payload["data"]["tickets"]["active"]
     assert len(active) == 3 and payload["data"]["tickets"]["archived"] == []
     for t in active:
@@ -166,7 +166,7 @@ def test_redeem_appends_and_dedupes(tmp_path: Path, rsa_key: RSA.RsaKey) -> None
     out = tmp_path / "tickets.json"
     out.write_text(json.dumps({"data": {"tickets": {"active": [{"finalized_ticket": "old"}], "archived": []}}}))
     ot.redeem_ticket_code(CODE_3, out, http=FakeIssuer(rsa_key))
-    assert len(json.loads(out.read_text())["data"]["tickets"]["active"]) == 4
+    assert len(json.loads(out.read_text(encoding="utf-8"))["data"]["tickets"]["active"]) == 4
 
 
 def test_crash_after_server_signs_resumes_without_reusing_the_code(tmp_path: Path, rsa_key: RSA.RsaKey) -> None:
@@ -225,12 +225,12 @@ def test_tickets_file_secrets_are_picked_up_for_redaction(tmp_path: Path, rsa_ke
     out = tmp_path / "tickets.json"
     ot.redeem_ticket_code(CODE_3, out, http=FakeIssuer(rsa_key))
     found = set(_extract_ticket_secrets_from_file(out))
-    for t in json.loads(out.read_text())["data"]["tickets"]["active"]:
+    for t in json.loads(out.read_text(encoding="utf-8"))["data"]["tickets"]["active"]:
         assert t["finalized_ticket"] in found
 
 
 def test_module_never_imports_privacypass() -> None:
-    src = (REPO_ROOT / "src" / "access_layer" / "app" / "oa_tickets.py").read_text()
+    src = (REPO_ROOT / "src" / "access_layer" / "app" / "oa_tickets.py").read_text(encoding="utf-8")
     code_lines = [ln for ln in src.splitlines() if ln.lstrip().startswith(("import ", "from "))]
     assert not any("privacypass" in ln or "oa_sdk" in ln for ln in code_lines)
 
@@ -269,7 +269,7 @@ class FakeStation:
 
 
 def _state(p: Path) -> tuple[list[str], list[tuple[str, str]]]:
-    t = json.loads(p.read_text())["data"]["tickets"]
+    t = json.loads(p.read_text(encoding="utf-8"))["data"]["tickets"]
     return [x["finalized_ticket"] for x in t["active"]], [(x["finalized_ticket"], x["status"]) for x in t["archived"]]
 
 

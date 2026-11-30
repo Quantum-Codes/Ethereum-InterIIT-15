@@ -51,7 +51,7 @@ def test_settings_mark_which_nodes_helios_can_use() -> None:
 
 
 def test_bad_helios_flag_refused(tmp_path: Path) -> None:
-    data = json.loads(DEFAULT_SETTINGS.read_text())
+    data = json.loads(DEFAULT_SETTINGS.read_text(encoding="utf-8"))
     data["rpc_options"][1]["helios"] = "no"
     for key in ("address_book", "policy"):
         data[key] = str((DEFAULT_SETTINGS.parent / data[key]).resolve())
@@ -91,6 +91,6 @@ def test_other_errors_pass_through() -> None:
 
 
 def test_page_disables_helios_for_nodes_without_proofs() -> None:
-    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text()
+    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     assert "const heliosPossible = selectedRpcOption?.helios !== false;" in composer
     assert "disabled={composerDisabled || !heliosPossible}" in composer

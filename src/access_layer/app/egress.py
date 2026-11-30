@@ -388,7 +388,15 @@ class EgressRecorder:
     def _with_route(self, record: dict[str, Any]) -> dict[str, Any]:
         """Add "route" ("tor" / "own_ip") to a record the app sent, and say whose IP was seen."""
         if record.get("kind") in ("wallet_rpc", "wallet_broadcast"):
-            return record  # sent by the wallet (MetaMask), not by this app
+            # Sent by the wallet (MetaMask), not by this app: Tor mode cannot cover it, so say so.
+            from access_layer.net.transport import tor_active
+
+            if record.get("kind") == "wallet_rpc" and tor_active():
+                record["disclosed"] = (
+                    f"{record.get('disclosed', '')} Not routed through Tor: MetaMask uses its own connection."
+                ).strip()
+                record["not_routed_through_tor"] = True
+            return record
         host = extract_host(str(record.get("host", ""))) or str(record.get("host", ""))
         route = self.route_by_host.get(host.lower())
         if route is None:

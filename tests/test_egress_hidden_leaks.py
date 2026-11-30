@@ -550,3 +550,72 @@ def test_panel_shows_new_kinds_and_not_controlled_tag() -> None:
     assert '"zkapi_station"' in types_src
     assert 'kind === "dns"' in state_src
     assert 'kind === "zkapi_station"' in state_src
+
+
+# ---------------------------------------------------------------------------
+# FIX44 x FIX45: DNS rows and MetaMask rows when Tor is on
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def tor_mode():
+    from access_layer.net import transport
+
+    before = transport.current_settings()
+    transport.configure(transport.NetworkSettings(mode="tor"))
+    yield
+    transport.configure(before)
+
+
+def _kinds_hosts(rec: EgressRecorder) -> list[tuple[str, str]]:
+    return [(r["kind"], r["host"]) for r in rec.to_dict()["records"]]
+
+
+def test_dns_row_dropped_for_host_reached_through_tor(tor_mode: None) -> None:
+    rec = EgressRecorder()
+    rec.record_search(url="https://api.tavily.com/search", query="eth price")
+    rec.note_route("api.tavily.com", "tor")
+    rows = _kinds_hosts(rec)
+    assert ("search", "api.tavily.com") in rows
+    assert ("dns", "api.tavily.com") not in rows
+    search = next(r for r in rec.to_dict()["records"] if r["kind"] == "search")
+    assert search["route"] == "tor"
+    assert "not yours" in search["disclosed"]
+
+
+def test_dns_row_kept_when_any_request_to_host_used_own_ip(tor_mode: None) -> None:
+    rec = EgressRecorder()
+    rec.record_web_page(url="https://blocked.example.com/page")
+    rec.note_route("blocked.example.com", "tor")
+    rec.note_route("blocked.example.com", "own_ip")  # user said "Use my IP once"
+    rec.note_route("blocked.example.com", "tor")  # a later Tor request does not hide it
+    records = rec.to_dict()["records"]
+    dns = [r for r in records if r["kind"] == "dns"]
+    assert len(dns) == 1 and dns[0]["host"] == "blocked.example.com"
+    assert dns[0]["route"] == "own_ip"
+
+
+def test_dns_rows_kept_in_direct_mode() -> None:
+    rec = EgressRecorder()
+    rec.record_search(url="https://api.tavily.com/search", query="q")
+    assert ("dns", "api.tavily.com") in _kinds_hosts(rec)
+
+
+def test_metamask_row_says_not_routed_through_tor(tor_mode: None) -> None:
+    rec = EgressRecorder()
+    rec.record_wallet_rpc()
+    row = rec.to_dict()["records"][0]
+    assert row["not_routed_through_tor"] is True
+    assert "Not routed through Tor" in row["disclosed"]
+    assert "route" not in row
+    # Calling to_dict twice must not repeat the sentence (records are copied, not mutated).
+    again = rec.to_dict()["records"][0]
+    assert again["disclosed"].count("Not routed through Tor") == 1
+
+
+def test_metamask_row_has_no_tor_note_in_direct_mode() -> None:
+    rec = EgressRecorder()
+    rec.record_wallet_rpc()
+    row = rec.to_dict()["records"][0]
+    assert "not_routed_through_tor" not in row
+    assert "Tor" not in row["disclosed"]

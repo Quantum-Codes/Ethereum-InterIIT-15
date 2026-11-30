@@ -59,9 +59,9 @@ def test_a_real_mismatch_fails_at_once() -> None:
 
 
 def test_enter_accepts_the_paste_and_result_opens_as_an_overlay() -> None:
-    paste = (REPO / "web" / "src" / "components" / "PasteConfirmDialog.tsx").read_text()
+    paste = (REPO / "web" / "src" / "components" / "PasteConfirmDialog.tsx").read_text(encoding="utf-8")
     assert 'e.key === "Enter"' in paste and "if (hasReachedBottom) onAccept();" in paste
-    result = (REPO / "web" / "src" / "components" / "ResultPanel.tsx").read_text()
+    result = (REPO / "web" / "src" / "components" / "ResultPanel.tsx").read_text(encoding="utf-8")
     assert 'className="result-mini"' in result
     assert 'aria-label="Close the result"' in result
     assert "createPortal(" in result and 'event.key === "Escape"' in result

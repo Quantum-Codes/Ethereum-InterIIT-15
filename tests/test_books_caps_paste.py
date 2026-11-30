@@ -28,7 +28,7 @@ BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
 def test_settings_have_a_book_per_network() -> None:
     s = load_settings(DEFAULT_SETTINGS)
     assert set(s.address_books) == {31337, 11155111}
-    data = json.loads(DEFAULT_SETTINGS.read_text())
+    data = json.loads(DEFAULT_SETTINGS.read_text(encoding="utf-8"))
     assert data["address_books"] == {
         "31337": "send_eth/address_book.anvil.json",
         "11155111": "send_eth/address_book.sepolia.json",
@@ -84,9 +84,9 @@ def test_each_run_uses_its_networks_book(tmp_path: Path) -> None:
 def test_page_edits_and_saves_only_that_networks_book(tmp_path: Path) -> None:
     session, d, bridge = _session(tmp_path)
     session.apply_page_setup({"cloud_threshold": 10, "address_book": {"Sam": BOB, "Zed": OTHER}, "address_book_chain_id": 11155111})
-    assert json.loads((d / "sepolia.json").read_text()) == {"Sam": BOB, "Zed": OTHER}
-    assert json.loads((d / "anvil.json").read_text()) == {"Alice": OTHER}  # untouched
-    assert json.loads((d / "default.json").read_text()) == {"Dee": OTHER}
+    assert json.loads((d / "sepolia.json").read_text(encoding="utf-8")) == {"Sam": BOB, "Zed": OTHER}
+    assert json.loads((d / "anvil.json").read_text(encoding="utf-8")) == {"Alice": OTHER}  # untouched
+    assert json.loads((d / "default.json").read_text(encoding="utf-8")) == {"Dee": OTHER}
     session._use_address_book_for(31337)
     assert "Zed" not in session.address_book
     assert bridge.runtime["address_books"][11155111] == {"Sam": BOB, "Zed": OTHER}
@@ -175,8 +175,8 @@ def test_plan_check_counts_two_real_spends_twice() -> None:
 
 
 def test_paste_inside_paste_joins_one_block() -> None:
-    state = (REPO / "web" / "src" / "state.ts").read_text()
-    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text()
+    state = (REPO / "web" / "src" / "state.ts").read_text(encoding="utf-8")
+    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     assert "Cannot paste inside existing pasted text" not in state + composer
     assert "joins it all into one" in state and "pasted blocks are never nested" in state
 

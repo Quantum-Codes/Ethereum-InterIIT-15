@@ -139,7 +139,7 @@ def test_page_setup_changes_and_saves_it(tmp_path: Path) -> None:
     assert session.policy.permit_expiry_seconds == 3600
     assert bridge.runtime_setup["permit_expiry_seconds"] == 3600
     assert bridge.runtime_setup["max_permit_deadline_seconds"] == 86400
-    saved = json.loads((tmp_path / "policy.json").read_text())
+    saved = json.loads((tmp_path / "policy.json").read_text(encoding="utf-8"))
     assert saved["permit_expiry_seconds"] == 3600 and saved["caps"]["USDC"]["per_request"] == "50"
     for bad in (30, 90000, "600"):
         with pytest.raises(ModuleError) as e:
