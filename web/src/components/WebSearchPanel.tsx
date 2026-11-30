@@ -106,39 +106,57 @@ export function WebSearchPanel({
                   {statusLine}
                 </span>
               </div>
-              <label className="setup-field" htmlFor={`search-api-key-${opt.id}`}>
-                <span>Tavily API key</span>
-                <input
-                  id={`search-api-key-${opt.id}`}
-                  name={`searchApiKey_${opt.id}`}
-                  type="password"
-                  autoComplete="off"
-                  value={draft}
-                  placeholder="tvly-..."
-                  disabled={!bridgeReady || runActive || busy}
-                  onChange={(e) =>
-                    setDrafts((prev) => ({ ...prev, [opt.id]: e.target.value }))
-                  }
-                />
-              </label>
-              <div className="setup-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={!bridgeReady || runActive || busy || !draft.trim()}
-                  onClick={() => handleSave(opt.id)}
-                >
-                  {busy ? "Saving…" : "Save"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={!bridgeReady || runActive || busy || !isSessionKey}
-                  onClick={() => handleClear(opt.id)}
-                >
-                  Clear key
-                </button>
-              </div>
+              {opt.hasKey ? (
+                <div className="setup-field">
+                  <span>Tavily API key</span>
+                  <div className="sayit-masked-key-box" aria-label={`${opt.label} API key is set`}>
+                    <span className="sayit-masked-key-dots" aria-hidden="true">
+                      ••••••••••••••••••••••••
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      disabled={!bridgeReady || runActive || busy || !isSessionKey}
+                      title={
+                        isSessionKey
+                          ? "Delete session API key"
+                          : "Configured via TAVILY_API_KEY in the environment"
+                      }
+                      onClick={() => handleClear(opt.id)}
+                    >
+                      {busy ? "Deleting…" : "Delete"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <label className="setup-field" htmlFor={`search-api-key-${opt.id}`}>
+                    <span>Tavily API key</span>
+                    <input
+                      id={`search-api-key-${opt.id}`}
+                      name={`searchApiKey_${opt.id}`}
+                      type="password"
+                      autoComplete="off"
+                      value={draft}
+                      placeholder="tvly-..."
+                      disabled={!bridgeReady || runActive || busy}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({ ...prev, [opt.id]: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <div className="setup-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!bridgeReady || runActive || busy || !draft.trim()}
+                      onClick={() => handleSave(opt.id)}
+                    >
+                      {busy ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           );
         })

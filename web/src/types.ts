@@ -268,6 +268,8 @@ export interface CloudSetupModel {
   model: string;
   timeoutSeconds: number;
   keySet: boolean;
+  /** zkAPI only: number of active unspent tickets in the local tickets file, if known. */
+  activeTickets?: number | null;
   /** Normal API only: the reasoning_effort sent with each call (null = the provider's default). */
   reasoningEffort?: string | null;
   /** reasoning_effort values this model accepts ([] = none). */

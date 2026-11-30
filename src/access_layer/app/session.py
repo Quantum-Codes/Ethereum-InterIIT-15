@@ -2390,10 +2390,21 @@ class AppSession:
         for opt in self._model_options:
             if opt.kind not in ("cloud", "zkapi"):
                 continue
+            active_tickets: Optional[int] = None
             if opt.kind == "zkapi":
                 ticket_env = opt.tickets_env or "ZKAPI_TICKETS_FILE"
-                ticket_path = os.environ.get(ticket_env, "").strip()
-                key_set = bool(ticket_path and Path(ticket_path).is_file())
+                ticket_path = os.environ.get(ticket_env, "").strip() or (self._read_env_secret(ticket_env) or "").strip()
+                if ticket_path and Path(ticket_path).is_file():
+                    os.environ.setdefault(ticket_env, ticket_path)
+                    key_set = True
+                    try:
+                        from . import oa_tickets
+
+                        active_tickets = oa_tickets.count_active_tickets(ticket_path)
+                    except Exception:  # noqa: BLE001
+                        active_tickets = None
+                else:
+                    key_set = False
             else:
                 key_set = bool(opt.api_key)
             models.append(
@@ -2405,6 +2416,7 @@ class AppSession:
                     "model": opt.model,
                     "timeout_seconds": opt.timeout_seconds,
                     "key_set": key_set,
+                    "active_tickets": active_tickets,
                     "reasoning_effort": opt.reasoning_effort,
                     "efforts": effort_levels(PROVIDER_HOSTS.get(_host_of(opt.base_url), ""), opt.model)
                     if opt.kind == "cloud"
@@ -2893,11 +2905,24 @@ class AppSession:
             )
 
         env_failed = False
+        zkapi_redeem_note = ""
         if new_opt is not None and target is not None:
             if ticket_code is not None and target.kind == "zkapi":
                 tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
-                self._redeem_zkapi_ticket_code(ticket_code, tickets_env, model_id=target.id)
+                _, redeem_res = self._redeem_zkapi_ticket_code(ticket_code, tickets_env, model_id=target.id)
                 self._register_secret(ticket_code)
+                try:
+                    from . import oa_tickets
+
+                    total_active = oa_tickets.count_active_tickets(redeem_res.out_path)
+                except Exception:  # noqa: BLE001
+                    total_active = None
+                if getattr(redeem_res, "already_redeemed", False):
+                    zkapi_redeem_note = (
+                        f"This ticket code was already redeemed ({total_active} active tickets ready)."
+                        if total_active is not None
+                        else "This ticket code was already redeemed; your existing tickets are ready."
+                    )
             if create_id is not None:
                 self._model_options = tuple(list(self._model_options) + [new_opt])
                 self._cloud_model_default = new_opt.id
@@ -3001,6 +3026,8 @@ class AppSession:
             return "Settings saved. Saved API key cleared."
         if clear_search_secret:
             return "Settings saved. Search API key cleared."
+        if zkapi_redeem_note:
+            return zkapi_redeem_note
         return "Settings saved."
 
     def _parse_local_model_setup(self, raw: Any) -> ModelOption:
@@ -3209,7 +3236,7 @@ class AppSession:
         except OSError:
             pass
 
-    def _redeem_zkapi_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> Path:
+    def _redeem_zkapi_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> tuple[Path, Any]:
         from . import oa_tickets
 
         code = code.strip()
@@ -3220,7 +3247,7 @@ class AppSession:
                 if tail:
                     code = tail
 
-        existing_path = os.environ.get(tickets_env, "").strip()
+        existing_path = os.environ.get(tickets_env, "").strip() or (self._read_env_secret(tickets_env) or "").strip()
         if existing_path:
             tickets_path = Path(existing_path)
         else:
@@ -3229,9 +3256,17 @@ class AppSession:
 
         tickets_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            oa_tickets.redeem_ticket_code(code, tickets_path)
+            redeem_result = oa_tickets.redeem_ticket_code(code, tickets_path)
         except Exception as exc:
-            raise _err("bad_setup", f"Could not redeem zk-API ticket code: {exc}") from exc
+            extra = ""
+            if tickets_path.is_file():
+                try:
+                    existing_active = oa_tickets.count_active_tickets(tickets_path)
+                    if existing_active > 0:
+                        extra = f" (Note: you already have {existing_active} active tickets saved in {tickets_path.name}.)"
+                except Exception:  # noqa: BLE001
+                    pass
+            raise _err("bad_setup", f"Could not redeem zk-API ticket code: {exc}{extra}") from exc
 
         os.environ[tickets_env] = str(tickets_path)
         try:
@@ -3248,7 +3283,7 @@ class AppSession:
             existing_client._active_client = None
             existing_client._expires_at_unix = None
 
-        return tickets_path
+        return tickets_path, redeem_result
 
     def _persist_public_setup(
         self,

@@ -339,3 +339,20 @@ def test_model_ticket_cost() -> None:
         ot.fetch_model_ticket_cost("google/gemini-2.0-flash", http=prices)
     assert exc.value.code == "model_not_available"
     assert ot.fetch_model_ticket_cost("x", http=lambda *a: (503, None)) is None
+
+
+def test_redeem_same_code_twice_is_idempotent_locally(tmp_path: Path, rsa_key: RSA.RsaKey) -> None:
+    issuer = FakeIssuer(rsa_key)
+    out = tmp_path / "tickets.json"
+    code = "abcdefghij12345678900002"
+    first = ot.redeem_ticket_code(code, out, http=issuer)
+    assert first.tickets_added == 2
+    assert first.already_redeemed is False
+    assert len(issuer.posts) == 1
+
+    # Re-submitting the same code (or share link) must not hit the server again (which would 409).
+    second = ot.redeem_ticket_code(f"https://openanonymity.ai/?tickets={code}", out, http=issuer)
+    assert second.already_redeemed is True
+    assert second.tickets_added == 0
+    assert len(issuer.posts) == 1
+    assert ot.count_active_tickets(out) == 2
