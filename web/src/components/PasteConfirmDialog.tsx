@@ -57,6 +57,16 @@ export function PasteConfirmDialog({
         onCancel();
         return;
       }
+      // Enter accepts, like the "Yes, paste it" button: only once the whole text has been seen.
+      // On a focused button, Enter presses that button instead (so Enter on "No" still cancels).
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active.tagName === "BUTTON") return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (hasReachedBottom) onAccept();
+        return;
+      }
       if (e.key === "Tab") {
         const container = dialogRef.current;
         if (!container) return;
@@ -84,7 +94,7 @@ export function PasteConfirmDialog({
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onCancel]);
+  }, [onCancel, onAccept, hasReachedBottom]);
 
   return (
     <div className="modal-backdrop">
@@ -120,9 +130,11 @@ export function PasteConfirmDialog({
 
         {!hasReachedBottom ? (
           <p id="paste-confirm-reason" className="paste-disabled-reason">
-            "Yes, paste it" is disabled until you scroll to the bottom.
+            "Yes, paste it" (and Enter) is disabled until you scroll to the bottom.
           </p>
-        ) : null}
+        ) : (
+          <p className="paste-disabled-reason">Press Enter to paste, Esc to cancel.</p>
+        )}
 
         <div className="modal-actions">
           <button

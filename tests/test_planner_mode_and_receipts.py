@@ -144,5 +144,28 @@ def test_page_watches_receipts_through_the_wallet_every_second() -> None:
     assert "pollingInterval: RECEIPT_POLL_MS" in bridge
     assert 'let receiptSource: ReceiptSource = "wallet";' in bridge
     assert "localStorage" not in bridge
+    # The Planner switch lives in Settings -> Providers & Toolchain, once (not in AI Model Engine).
+    switch = (REPO / "web" / "src" / "components" / "PlannerModeSwitch.tsx").read_text()
+    assert 'role="radiogroup"' in switch and '"Local"' in switch and '"Cloud"' in switch
+    app = (REPO / "web" / "src" / "App.tsx").read_text()
+    assert app.index("providersSlot={") < app.index("<PlannerModeSwitch")
     setup_panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text()
-    assert 'id="setup-planner-mode-select"' in setup_panel
+    assert "setup-planner-mode-select" not in setup_panel
+    state = (REPO / "web" / "src" / "state.ts").read_text()
+    assert "switch the Planner to Cloud in Settings → Providers & Toolchain" in state
+
+
+def test_each_setting_lives_in_one_settings_tab() -> None:
+    app = (REPO / "web" / "src" / "App.tsx").read_text()
+    # Providers & Toolchain: planner, RPC node, exchange, preview.
+    assert 'renderSettingsPickers(["rpc", "exchange", "preview"])' in app
+    # AI Model Engine: which local and cloud model runs use, and who reads documents.
+    assert 'renderSettingsPickers(["models", "reader"])' in app
+    # Web Search: the search provider.
+    assert 'renderSettingsPickers(["search"])' in app
+    assert app.count("renderSettingsPickers([") == 3
+    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text()
+    # Settings pickers do not need a wallet; only a running request locks them.
+    assert 'const composerDisabled = mode === "settings" ? runActive : disabledReason !== null;' in composer
+    setup_panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text()
+    assert "setup-allow-remote-checkbox" not in setup_panel  # the misleading second reader option
