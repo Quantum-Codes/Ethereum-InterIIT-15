@@ -1089,6 +1089,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   : o.chain_id === null
                     ? { chain_id: null }
                     : {}),
+                ...(o.helios === false ? { helios: false } : {}),
               }))
           : undefined;
         const modelOptions = Array.isArray(parsed.model_options)

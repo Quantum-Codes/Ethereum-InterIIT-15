@@ -1223,7 +1223,7 @@ def test_one_model_prompt_examples_parse_and_check_dag():
         re.DOTALL,
     )
     matches = pattern.findall(prompt_text)
-    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 14)]
+    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 15)]
 
     base_entries = [
         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
@@ -1244,7 +1244,8 @@ def test_one_model_prompt_examples_parse_and_check_dag():
         yaml_text = "action: dag\nthought: \"example\"\nnodes:\n" + nodes_block
         nodes = parse_dag(yaml_text)
         assert len(nodes) >= 1
-        attachments = {"<doc_1>"} if num == "7" else set()
+        # <doc_0> (the app info document) is attached to every run.
+        attachments = {"<doc_0>", "<doc_1>"} if num == "7" else {"<doc_0>"}
         check_dag(nodes, base_entries, attachments=attachments)
 
 

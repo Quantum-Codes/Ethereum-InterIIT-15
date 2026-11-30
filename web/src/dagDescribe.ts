@@ -173,6 +173,9 @@ export function describeStep(nodeType: string, call: string): string {
     case "doc_search": {
       const kind = RESULT_TYPES[unquote(args[1] ?? "") ?? ""] ?? "information";
       const desc = unquote(args[2] ?? "");
+      if ((args[0] ?? "").trim() === "<doc_0>") {
+        return `Look up in the app's own info${desc ? `: ${desc}` : ""}`;
+      }
       return `Read ${a(0)} to find ${kind}${desc ? `: ${desc}` : ""}`;
     }
     case "send":

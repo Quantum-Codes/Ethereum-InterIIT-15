@@ -225,6 +225,15 @@ def check_dag(
                         )
                     if raw not in att_ids:
                         raise _err("unknown_attachment", f"{raw} not in attachments", n.id, arg=raw)
+                    if raw == "<doc_0>":
+                        qtype = pc.args[1].raw if len(pc.args) > 1 else None
+                        if qtype != "text":
+                            raise _err(
+                                "app_info_text_only",
+                                "the app info document <doc_0> can only be read with doc_search type 'text'",
+                                n.id,
+                                arg=raw,
+                            )
                 elif ptype == "output":
                     if f"n{idx}" not in n.parents:
                         raise _err("output_not_parent", f"{raw} is not from a parent", n.id, arg=raw)

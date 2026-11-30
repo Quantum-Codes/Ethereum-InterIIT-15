@@ -456,6 +456,9 @@ def _build_answer_message(
             doc_num = src_raw.removeprefix("<doc_").removesuffix(">")
         else:
             doc_num = "1"
+        if doc_num == "0":
+            # The app's own live information document (app/app_info.py), not a user attachment.
+            return {"kind": "answer", "step": sid, "text": str(raw_out), "source": "app info", "untrusted": False}
         return {
             "kind": "answer",
             "step": sid,

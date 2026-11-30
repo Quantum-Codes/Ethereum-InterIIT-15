@@ -435,7 +435,7 @@ export function App() {
       rpc: state.composer.rpc,
       model: state.composer.model,
       cloudModel: effectiveCloudModel,
-      rpcVerify: isRemoteRpc ? state.composer.rpcVerify : undefined,
+      rpcVerify: isRemoteRpc ? state.composer.rpcVerify && selectedRpcOpt?.helios !== false : undefined,
       askBeforeEvery: state.composer.askBeforeEvery,
       exchange: state.composer.exchange,
       search: state.composer.search,

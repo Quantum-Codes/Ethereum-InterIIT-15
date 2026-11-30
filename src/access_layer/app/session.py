@@ -79,6 +79,7 @@ from ..front.ens_lookup import resolve_tagged_ens
 from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling, check_temperature
 from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
 from .model_directory import documented_models, effort_levels
+from .app_info import APP_INFO_ID, APP_INFO_NAME, MANIFEST_LINE, AppInfoInputs, build_app_info, caps_view
 from ..policy import AutoApprover, check_plan_against_request
 from ..runner import (
     check_rpc_chain_id,
@@ -86,7 +87,7 @@ from ..runner import (
     load_policy_file,
     validate_local_rpc_url,
 )
-from ..tools import PERMIT_DEADLINE_SECONDS
+from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
@@ -124,7 +125,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
-_RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "_note"})
+_RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "helios", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
 _SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_note"})
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
@@ -163,6 +164,77 @@ CLOUD_PROVIDERS: dict[str, dict[str, str]] = {
     },
 }
 _PROPS_TIMEOUT_SECONDS = 1.5
+
+
+_PROOF_ERROR_MARKERS = (
+    "proof window",
+    "witness root",
+    "historical state",
+    "missing trie node",
+    "header not found",
+)
+
+
+class _HeliosProofErrors:
+    """RPC client wrapper: explain Helios failures caused by a node that cannot serve recent proofs."""
+
+    def __init__(self, inner: RpcClient, label: str) -> None:
+        self._inner = inner
+        self._label = label
+        self.url = getattr(inner, "url", None)
+
+    def call(self, method: str, params: list[Any]) -> Any:
+        try:
+            return self._inner.call(method, params)
+        except ModuleError as exc:
+            text = str(exc.message).lower()
+            if any(m in text for m in _PROOF_ERROR_MARKERS):
+                raise _err(
+                    "helios_rpc_no_proofs",
+                    (
+                        f"Helios could not verify {self._label}: the node does not serve eth_getProof for the "
+                        f"blocks Helios checks ({exc.message}). Choose a node that keeps recent state, such as "
+                        "PublicNode (Sepolia), or untick Verify with Helios."
+                    ),
+                    method=method,
+                ) from exc
+            raise
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def load_env_file(path: Path) -> list[str]:
+    """Put the .env names that are not set yet into os.environ; return the names loaded (never values).
+
+    Keys for RPC nodes (ANKR_API_KEY, DRPC_API_KEY), cloud models and search providers are read from
+    the environment when the settings load, so the app loads .env itself instead of relying on
+    `set -a && source .env`. A variable already set in the shell wins.
+    """
+    loaded: list[str] = []
+    try:
+        values = AppSession._read_env_file(path)
+    except (OSError, UnicodeError):
+        log.warning("Could not read env file %s", path)
+        return loaded
+    for name, value in values.items():
+        if value and not os.environ.get(name):
+            os.environ[name] = value
+            loaded.append(name)
+    return loaded
+
+
+def _with_app_info(tagged: "TaggedRequest", text: str) -> "TaggedRequest":
+    """Add the app info document as <doc_0> and tell the planner it exists (one manifest line)."""
+    if not text or APP_INFO_ID in tagged.attachments:
+        return tagged
+    return tagged.model_copy(
+        update={
+            "text": f"{tagged.text}\n{MANIFEST_LINE}",
+            "attachments": {APP_INFO_ID: text, **tagged.attachments},
+            "attachment_names": {APP_INFO_ID: APP_INFO_NAME, **tagged.attachment_names},
+        }
+    )
 
 
 def _host_of(url: str) -> str:
@@ -493,6 +565,8 @@ class RpcOption:
     kind: str = "local"
     api_key_env: Optional[str] = None
     api_key: Optional[str] = field(default=None, repr=False)
+    # False: the node does not serve eth_getProof for recent blocks, so Helios cannot verify it.
+    helios: bool = True
 
     def effective_url(self) -> str:
         """Return the RPC URL with any configured API key appended."""
@@ -844,7 +918,8 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
                 if has_default and raw_default == oid_clean and api_key is None:
                     raise _err(
                         "missing_api_key",
-                        f"API key environment variable {env_name!r} is not set for default rpc_options[{idx}]",
+                        f"API key environment variable {env_name!r} is not set for default rpc_options[{idx}]. "
+                        f"Add {env_name}=<your key> to the .env file next to examples/ and start the app again.",
                         api_key_env=env_name,
                     )
 
@@ -852,6 +927,9 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
             checked_url = validate_local_rpc_url(url)
         else:
             checked_url = _validate_https_url(url, f"rpc_options[{idx}].url")
+        raw_helios = item.get("helios", True)
+        if not isinstance(raw_helios, bool):
+            raise _err("bad_settings", f"rpc_options[{idx}].helios must be a boolean")
 
         options.append(
             RpcOption(
@@ -862,6 +940,7 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
                 kind=raw_kind,
                 api_key_env=env_name,
                 api_key=api_key,
+                helios=raw_helios,
             )
         )
 
@@ -2174,7 +2253,7 @@ class AppSession:
             return
         self.bridge.set_provider_options(
             rpc_options=[
-                {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id}
+                {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id, "helios": o.helios}
                 for o in self._rpc_options
             ],
             rpc_default=self._rpc_default,
@@ -2286,6 +2365,75 @@ class AppSession:
             auto_approve_limit=auto_approve_limit,
             address_book=dict(self.address_book),
         )
+
+    def _app_info_for_run(
+        self,
+        *,
+        account: str,
+        chain_id: int,
+        rpc_opt: Any,
+        rpc_verified: Optional[bool],
+        exchange_opt: Any,
+        search_opt: Any,
+        local_opt: Any,
+        cloud_opt: Any,
+        reader: str,
+    ) -> str:
+        """The live app information document for this run (read by doc_search as <doc_0>)."""
+        enabled = self.policy.enabled_tools
+        tools: list[tuple[str, str, str]] = []
+        for name in TOOLS.names():
+            if enabled is not None and name not in enabled:
+                continue
+            spec = TOOLS.get(name).spec
+            tools.append((name, spec.exec_class, spec.description))
+        all_tokens = default_token_list().all()
+        on_chain = [t.symbol for t in all_tokens if t.chain_id == chain_id]
+        if not on_chain and chain_id == 31337:
+            on_chain = [t.symbol for t in all_tokens if t.chain_id == 1]  # Anvil forks mainnet
+        on_chain = list(dict.fromkeys(["ETH", *on_chain]))
+
+        def _model(o: Any) -> Optional[str]:
+            return f"{o.label} (model id {o.model})" if o is not None else None
+
+        info = AppInfoInputs(
+            account=account,
+            chain_id=chain_id,
+            wallet_name=str(getattr(self.bridge, "wallet_name", "") or ""),
+            rpc_label=rpc_opt.label if rpc_opt is not None else "",
+            rpc_kind="remote" if getattr(rpc_opt, "kind", "") == "remote" else "local",
+            rpc_verified=rpc_verified,
+            rpc_options=[
+                f"{o.label} (chain id {o.chain_id})" if o.chain_id is not None else o.label for o in self._rpc_options
+            ],
+            exchange_label=getattr(exchange_opt, "label", None),
+            search_label=getattr(search_opt, "label", None),
+            local_model=_model(local_opt),
+            cloud_model=_model(cloud_opt),
+            cloud_kind=(
+                "zkAPI via Open Anonymity tickets" if getattr(cloud_opt, "kind", None) == "zkapi"
+                else "Normal API" if cloud_opt is not None else None
+            ),
+            cloud_effort=getattr(cloud_opt, "reasoning_effort", None),
+            model_options=[f"{o.label} ({o.kind})" for o in self._model_options],
+            reader=reader,
+            cloud_threshold=self.cloud_threshold,
+            cloud_planner_ask=self.cloud_planner_ask,
+            allow_remote_extractor=self.allow_remote_extractor,
+            ask_before_every_signing=self.ask_before_every_signing,
+            permit_expiry_seconds=self.policy.permit_expiry_seconds,
+            max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
+            caps=caps_view(self.policy),
+            auto_approve={str(k): format_amount(v) for k, v in (self.policy.auto_approve_limit or {}).items()},
+            tools=tools,
+            tokens=on_chain,
+            contacts=sorted(str(n) for n in (self.address_book or {})),
+            spenders=sorted(default_spenders_for_chain(chain_id).keys()),
+            exchanges=[
+                o.label for o in self._exchange_options if _exchange_matches_chain(o.chain_id, chain_id)
+            ],
+        )
+        return build_app_info(info)
 
     def list_models_for_page(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
         """Models a provider offers now, from its own endpoint (see model_catalog).
@@ -3458,7 +3606,11 @@ class AppSession:
         if selected_rpc_opt.api_key_env and not selected_rpc_opt.api_key:
             raise _err(
                 "missing_api_key",
-                f"API key environment variable {selected_rpc_opt.api_key_env!r} is not set for RPC {selected_rpc_opt.id!r}",
+                (
+                    f"The {selected_rpc_opt.label} node needs an API key in {selected_rpc_opt.api_key_env}, "
+                    f"which is not set. Add {selected_rpc_opt.api_key_env}=<your key> to the .env file and start "
+                    "the app again, or choose another RPC node."
+                ),
                 api_key_env=selected_rpc_opt.api_key_env,
                 rpc=selected_rpc_opt.id,
             )
@@ -3483,7 +3635,17 @@ class AppSession:
         rpc_verified: Optional[bool] = None
         rpc_card_line: Optional[str] = None
         if selected_rpc_opt.kind == "remote":
-            verify_with_helios = True if raw_rpc_verify is None else raw_rpc_verify
+            verify_with_helios = (selected_rpc_opt.helios if raw_rpc_verify is None else raw_rpc_verify)
+            if verify_with_helios and not selected_rpc_opt.helios:
+                raise _err(
+                    "helios_unsupported_rpc",
+                    (
+                        f"{selected_rpc_opt.label} cannot be verified with Helios: it does not serve eth_getProof "
+                        "for recent blocks (Helios needs those proofs). Choose a node marked for Helios, such as "
+                        "PublicNode (Sepolia), or untick Verify with Helios to use this node without verification."
+                    ),
+                    rpc=selected_rpc_opt.id,
+                )
             if verify_with_helios:
                 helios_url = self._helios.ensure_running(
                     selected_rpc_opt.effective_url(),
@@ -3491,7 +3653,9 @@ class AppSession:
                     self._helios_settings,
                     secrets=self._secret_values,
                 )
-                selected_rpc_client = self._get_helios_rpc_client(helios_url)
+                selected_rpc_client = _HeliosProofErrors(
+                    self._get_helios_rpc_client(helios_url), selected_rpc_opt.label
+                )
                 rpc_verified = True
                 rpc_card_line = f"Chain data verified by Helios (source: {selected_rpc_opt.label})"
                 if self._helios_settings is not None:
@@ -3761,6 +3925,7 @@ class AppSession:
             )
             if isinstance(tagged_res, TaggedRequest):
                 tagged_res = resolve_tagged_ens(tagged_res, rpc)
+                tagged_res = _with_app_info(tagged_res, app_info_text)
             if tracking is not None:
                 tracking.dict_entries = list(getattr(tagged_res, "entries", []) or [])
             self._check_cancelled(run_id)
@@ -3856,6 +4021,17 @@ class AppSession:
                 provider=provider_name,
             )
 
+        app_info_text = self._app_info_for_run(
+            account=account,
+            chain_id=prompt.chain_id,
+            rpc_opt=selected_rpc_opt,
+            rpc_verified=(rpc_card_line.startswith("Chain data verified") if rpc_card_line else None),
+            exchange_opt=selected_exchange_opt,
+            search_opt=selected_search_opt,
+            local_opt=selected_local_opt,
+            cloud_opt=selected_cloud_opt,
+            reader=reader,
+        )
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
         clarification_lines: list[str] = []
         user_clarifications: list[str] = []

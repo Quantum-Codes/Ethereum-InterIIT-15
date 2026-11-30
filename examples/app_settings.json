@@ -8,12 +8,21 @@
       "url": "http://127.0.0.1:8545"
     },
     {
+      "id": "publicnode-sepolia",
+      "label": "PublicNode (Sepolia, works with Helios)",
+      "kind": "remote",
+      "chain_id": 11155111,
+      "url": "https://ethereum-sepolia-rpc.publicnode.com",
+      "_note": "checked 30 Nov 2026: no key; eth_getProof works for blocks near the head (what Helios asks for), fails beyond ~128 blocks"
+    },
+    {
       "id": "pocket-sepolia",
-      "label": "Pocket Network (Sepolia)",
+      "label": "Pocket Network (Sepolia, no Helios)",
       "kind": "remote",
       "chain_id": 11155111,
       "url": "https://eth-sepolia-testnet.api.pocket.network",
-      "_note": "checked 17 Nov 2026: answers chain 11155111"
+      "_note": "checked 30 Nov 2026: answers chain 11155111, but eth_getProof fails (witness root mismatch, then 'exceeds maximum proof window'), so Helios cannot verify it",
+      "helios": false
     },
     {
       "id": "ankr-sepolia",
@@ -22,7 +31,7 @@
       "chain_id": 11155111,
       "url": "https://rpc.ankr.com/eth_sepolia",
       "api_key_env": "ANKR_API_KEY",
-      "_note": "verify before use"
+      "_note": "needs its API key in .env; eth_getProof window for Helios not checked (no key here)"
     },
     {
       "id": "drpc-sepolia",
@@ -31,7 +40,7 @@
       "chain_id": 11155111,
       "url": "https://lb.drpc.org/ogrpc?network=sepolia&dkey={key}",
       "api_key_env": "DRPC_API_KEY",
-      "_note": "verify before use"
+      "_note": "needs its API key in .env; eth_getProof window for Helios not checked (no key here)"
     }
   ],
   "rpc_default": "anvil",
