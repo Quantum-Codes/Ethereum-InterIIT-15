@@ -48,26 +48,6 @@ export const INITIAL_TOKENS: TokenCapPolicy[] = [
     step: 250,
     autoSignThreshold: 250,
   },
-  {
-    symbol: "WBTC",
-    name: "Wrapped Bitcoin",
-    perTxCap: 0.25,
-    dailyCap: 0.75,
-    maxTxSlider: 2,
-    maxDailySlider: 5,
-    step: 0.05,
-    autoSignThreshold: 0.01,
-  },
-  {
-    symbol: "ARB",
-    name: "Arbitrum",
-    perTxCap: 2500,
-    dailyCap: 7500,
-    maxTxSlider: 20000,
-    maxDailySlider: 50000,
-    step: 100,
-    autoSignThreshold: 100,
-  },
 ];
 
 export interface SettingsCenterProps {
