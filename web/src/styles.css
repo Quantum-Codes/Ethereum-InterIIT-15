@@ -6077,3 +6077,127 @@ pre {
   outline: 2px solid #00bf63;
   outline-offset: 2px;
 }
+
+/* Result: a small block; the full result opens as an overlay with a close cross. */
+.result-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 2px solid #00bf63;
+  border-radius: 999px;
+  background: #1e1e1e;
+  color: #f8fafc;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.result-mini:hover {
+  background: #262626;
+}
+
+.result-mini:focus-visible {
+  outline: 2px solid #00bf63;
+  outline-offset: 3px;
+}
+
+.result-mini-title {
+  font-weight: 700;
+}
+
+.result-mini-count {
+  color: #cbd5e1;
+}
+
+.result-mini-open {
+  color: #00bf63;
+  font-weight: 700;
+}
+
+.result-overlay-modal {
+  width: min(900px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  background: #1e1e1e;
+  border: 2px solid #00bf63;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #f8fafc;
+}
+
+.result-overlay-modal h2 {
+  margin: 0;
+}
+
+.result-overlay-close {
+  background: #262626;
+  border-color: #00bf63;
+}
+
+.result-overlay-close:hover {
+  background: #00bf63;
+  border-color: #00bf63;
+  color: #000000;
+}
+
+@media (max-width: 600px) {
+  .sayit-error-overlay-backdrop {
+    padding: 12px;
+  }
+
+  .result-overlay-modal {
+    padding: 14px 12px;
+  }
+}
+
+/* Planner: Local | Cloud switch (Settings -> Providers & Toolchain). */
+.planner-mode-card {
+  margin-bottom: 14px;
+}
+
+.planner-mode-title {
+  margin: 0 0 8px;
+}
+
+.planner-mode-switch {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  min-width: 220px;
+  border: 1px solid #3a3a3a;
+  background: #000000;
+}
+
+.planner-mode-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  font: inherit;
+  font-weight: 700;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.planner-mode-btn + .planner-mode-btn {
+  border-left: 1px solid #3a3a3a;
+}
+
+.planner-mode-btn.is-active {
+  background: #00bf63;
+  color: #000000;
+  cursor: default;
+}
+
+.planner-mode-btn:disabled:not(.is-active) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.planner-mode-btn:focus-visible {
+  outline: 2px solid #00bf63;
+  outline-offset: -2px;
+}

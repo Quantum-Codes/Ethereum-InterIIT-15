@@ -81,6 +81,39 @@ def _parse_rpc_int(val: Any) -> int | None:
     return None
 
 
+def _verify_mined_when_seen(
+    ctx: ToolContext,
+    tx_hash: Any,
+    step_sr: SignRequest,
+    check_cancelled: Optional[Callable[[], None]],
+) -> None:
+    """verify_mined, waiting for the app's RPC node to see the transaction first.
+
+    The page learns of the receipt from the wallet's own node, which can be a few blocks ahead of
+    the app's RPC node. "not found" right after the wallet reports success means "not seen here yet",
+    so the check is retried every RECEIPT_POLL_INTERVAL_SECONDS up to RECEIPT_POLL_TIMEOUT_SECONDS.
+    Any other failure (wrong sender, recipient, value or data, reverted) is raised at once.
+    """
+    cfg = ctx.config if isinstance(ctx.config, dict) else {}
+    timeout = max(0.0, float(cfg.get("receipt_poll_timeout_s", RECEIPT_POLL_TIMEOUT_SECONDS)))
+    interval = max(0.0, float(cfg.get("receipt_poll_interval_s", RECEIPT_POLL_INTERVAL_SECONDS)))
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            verify_mined(ctx.rpc, tx_hash, step_sr, ctx.account or "")
+            return
+        except ModuleError as exc:
+            if exc.code != "not_found" or time.monotonic() >= deadline:
+                raise
+        if callable(check_cancelled):
+            check_cancelled()
+        if interval > 0:
+            _sleep_cancellable(interval, deadline, check_cancelled)
+        elif time.monotonic() >= deadline:
+            verify_mined(ctx.rpc, tx_hash, step_sr, ctx.account or "")
+            return
+
+
 def _sleep_cancellable(
     seconds: float,
     deadline: float,
@@ -920,7 +953,7 @@ def _run_signing_step(
             receipt = {**receipt, "status": "success", "receipt": mined_receipt}
 
     if step_sr_copy.kind == "transaction" and verify_receipt and ctx.rpc is not None:
-        verify_mined(ctx.rpc, receipt.get("hash"), step_sr_copy, ctx.account or "")
+        _verify_mined_when_seen(ctx, receipt.get("hash"), step_sr_copy, check_cancelled)
 
     cap_ledger.commit(sym, spend_amt, spend_rec, via=cap_via)
     if step_tool_name in _CAP_CREDIT_TOOLS:

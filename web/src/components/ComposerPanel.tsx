@@ -38,6 +38,8 @@ import type {
 } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
+export type ComposerSection = "rpc" | "exchange" | "models" | "search" | "reader" | "preview";
+
 export interface ComposerPanelProps {
   text: string;
   pastes: PasteRange[];
@@ -63,6 +65,8 @@ export interface ComposerPanelProps {
   canStop: boolean;
   stopRequested: boolean;
   mode?: "chat" | "settings";
+  /** Settings mode only: which pickers this tab shows (all when omitted). Each setting lives in one tab. */
+  sections?: ComposerSection[];
   onTextChange: (text: string) => void;
   onAcceptPaste: (text: string, start: number, end: number) => void;
   onRemovePaste: (id: string) => void;
@@ -222,6 +226,7 @@ export function ComposerPanel({
   canStop,
   stopRequested,
   mode = "chat",
+  sections,
   onTextChange,
   onAcceptPaste,
   onRemovePaste,
@@ -255,7 +260,9 @@ export function ComposerPanel({
   const isRemoteRpcSelected = selectedRpcOption?.kind === "remote";
   // Nodes that cannot serve recent eth_getProof cannot be verified with Helios.
   const heliosPossible = selectedRpcOption?.helios !== false;
-  const composerDisabled = disabledReason !== null;
+  // The chat box is locked until a wallet is connected; settings pickers only lock while a run is
+  // active (choosing an RPC node, models or the document reader does not need a wallet).
+  const composerDisabled = mode === "settings" ? runActive : disabledReason !== null;
   const totalAttachments = docs.length;
   const wireTextPreview = buildWireTextWithPastes(text, pastes);
   const charCount = wireTextPreview.length;
@@ -263,6 +270,7 @@ export function ComposerPanel({
   const MIN_PROMPT_HEIGHT_PX = 64;
   const MAX_PROMPT_HEIGHT_PX = 220;
   const isSettingsMode = mode === "settings";
+  const shows = (section: ComposerSection) => !sections || sections.includes(section);
   const showOptionsNow = isSettingsMode || showProviders;
 
   useEffect(() => {
@@ -542,7 +550,7 @@ export function ComposerPanel({
       >
         {rpcOptions.length > 0 || exchangeOptions.length > 0 || searchOptions.length > 0 ? (
           <div className="provider-selects-row">
-            {rpcOptions.length > 0 ? (
+            {shows("rpc") && rpcOptions.length > 0 ? (
               <div className="provider-select-group">
                 <label className="provider-select-label" htmlFor="rpc-select">
                   RPC node:
@@ -592,7 +600,7 @@ export function ComposerPanel({
               </div>
             ) : null}
 
-            {localModelOptions.length > 0 ? (
+            {shows("models") && localModelOptions.length > 0 ? (
               <label className="provider-select-group" htmlFor="model-select">
                 <span className="provider-select-label">
                   {cloudModelOptions.length > 0 ? "Local model:" : "Model:"}
@@ -614,7 +622,7 @@ export function ComposerPanel({
               </label>
             ) : null}
 
-            {cloudModelOptions.length > 0 ? (
+            {shows("models") && cloudModelOptions.length > 0 ? (
               <label className="provider-select-group" htmlFor="cloud-model-select">
                 <span className="provider-select-label">Cloud model:</span>
                 <select
@@ -634,7 +642,7 @@ export function ComposerPanel({
               </label>
             ) : null}
 
-            {exchangeOptions.length > 0 ? (
+            {shows("exchange") && exchangeOptions.length > 0 ? (
               <label className="provider-select-group" htmlFor="exchange-select">
                 <span className="provider-select-label">Exchange:</span>
                 <select
@@ -664,7 +672,7 @@ export function ComposerPanel({
               </label>
             ) : null}
 
-            {searchOptions.length > 0 ? (
+            {shows("search") && searchOptions.length > 0 ? (
               <label className="provider-select-group" htmlFor="search-select">
                 <span className="provider-select-label">Web search:</span>
                 <select
@@ -702,8 +710,9 @@ export function ComposerPanel({
           </p>
         )}
 
+        {shows("reader") || shows("preview") ? (
         <div className="composer-controls-row">
-          {cloudReaderAvailable ? (
+          {shows("reader") && cloudReaderAvailable ? (
             <div
               className="reader-switch-group"
               role="group"
@@ -739,6 +748,7 @@ export function ComposerPanel({
             </div>
           ) : null}
 
+          {shows("preview") ? (
           <div className="composer-right-actions">
             <label className="preview-toggle">
               <input
@@ -752,15 +762,19 @@ export function ComposerPanel({
               <span>Preview only</span>
             </label>
           </div>
+          ) : null}
         </div>
+        ) : null}
+        {shows("reader") ? (
         <p className="composer-note">
           Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions.
         </p>
+        ) : null}
       </div>
         </>
       ) : null}
 
-      {cloudReaderAvailable && reader === "cloud" ? (
+      {cloudReaderAvailable && reader === "cloud" && (!isSettingsMode || shows("reader")) ? (
         <div className="reader-cloud-warning" role="note">
           <span className="badge badge-warn">Warning</span>
           <span>

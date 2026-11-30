@@ -462,11 +462,17 @@ export function reducer(state: AppState, action: AppAction): AppState {
               state.wallet.chainId
             )
           : state.composer.exchange;
-      const nextSearch = pickAvailableSearchId(
-        searchOptions,
-        state.composer.search,
-        searchDefault
-      );
+      // The default search (Tavily) falls back to another engine while it has no API key. When the
+      // key arrives (Settings -> Web Search), the default becomes available: switch to it.
+      const defaultWasUnavailable =
+        searchDefault !== null &&
+        state.connection.searchOptions.some((o) => o.id === searchDefault && !isSearchOptionAvailable(o));
+      const defaultNowAvailable =
+        searchDefault !== null && searchOptions.some((o) => o.id === searchDefault && isSearchOptionAvailable(o));
+      const nextSearch =
+        defaultWasUnavailable && defaultNowAvailable
+          ? searchDefault
+          : pickAvailableSearchId(searchOptions, state.composer.search, searchDefault);
 
       return {
         ...state,
@@ -2100,7 +2106,7 @@ export function explainRunError(moduleName: string, code: string, message?: stri
     return "No zkAPI tickets are configured. Open Settings → AI Model Engine to paste a ticket code, configure a cloud API key, or switch to the local model.";
   }
   if (moduleName === "front.llm" && code === "request_failed") {
-    return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or add a cloud model in Settings → AI Model Engine; with a cloud model set up, the app asks before running the request there.";
+    return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or switch the Planner to Cloud in Settings → Providers & Toolchain (with a cloud model set up in Settings → AI Model Engine).";
   }
   if (moduleName === "tool.websearch" && code === "not_in_page") {
     return "The web search ran, but the results did not answer the question. Nothing was signed or sent. Try rewording it, or pick another search engine in Settings → Providers & Toolchain.";

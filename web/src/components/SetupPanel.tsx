@@ -120,7 +120,8 @@ export function SetupPanel({
   const [timeoutSeconds, setTimeoutSeconds] = useState("60");
   const [threshold, setThreshold] = useState("10");
   const [askCloud, setAskCloud] = useState(true);
-  const [plannerMode, setPlannerMode] = useState<"local" | "cloud">("local");
+  // allow_remote_extractor is not shown here (who reads documents is the "Read documents and web pages
+  // with" switch at the top of this tab); the saved value is sent back unchanged.
   const [allowRemote, setAllowRemote] = useState(false);
   const [askEvery, setAskEvery] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState("30");
@@ -139,7 +140,6 @@ export function SetupPanel({
     if (!setup || seeded) return;
     setThreshold(String(setup.cloudThreshold));
     setAskCloud(setup.cloudPlannerAsk);
-    setPlannerMode(setup.plannerMode === "cloud" ? "cloud" : "local");
     setAllowRemote(setup.allowRemoteExtractor);
     setAskEvery(setup.askBeforeEverySigning);
     if (typeof setup.permitExpirySeconds === "number") {
@@ -474,7 +474,6 @@ export function SetupPanel({
     const sent = onSave({
       cloudThreshold: parsedThreshold,
       cloudPlannerAsk: askCloud,
-      plannerMode,
       allowRemoteExtractor: allowRemote,
       askBeforeEverySigning: askEvery,
       ...(setup && expirySeconds !== setup.permitExpirySeconds ? { permitExpirySeconds: expirySeconds } : {}),
@@ -763,24 +762,6 @@ export function SetupPanel({
         </div>
       ) : null}
 
-      <label className="setup-field" htmlFor="setup-planner-mode-select">
-        <span>Planner</span>
-        <select
-          id="setup-planner-mode-select"
-          name="setupPlannerMode"
-          value={plannerMode}
-          onChange={(event) => setPlannerMode(event.target.value === "cloud" ? "cloud" : "local")}
-        >
-          <option value="local">Local model (cloud only when the complexity score reaches the threshold)</option>
-          <option value="cloud">Cloud model (every request, no question asked)</option>
-        </select>
-      </label>
-      <p className="setup-note">
-        {plannerMode === "cloud"
-          ? "Every request is planned by the cloud model chosen above, straight away. The complexity threshold and the ask-before-cloud switch do not apply."
-          : "The local model plans. A request goes to the cloud model only when its complexity score reaches the threshold below; if the local model fails or is not running, you get an error instead of a switch to the cloud."}
-      </p>
-
       <label className="setup-field" htmlFor="setup-threshold-input">
         <span>Complexity score threshold</span>
         <input
@@ -795,10 +776,11 @@ export function SetupPanel({
         />
       </label>
       <p className="setup-note">
-        A request is planned by the cloud model when its score is at least this number. “Send 1 ETH to
-        Alice” scores above 1, so a threshold of 1 sends it to the cloud model. A score of 0, such as
-        “hello” or “what is my balance”, stays on the local model at 127.0.0.1:8080 unless that program
-        is not running and a cloud model is configured. The usual threshold is 10.
+        Used when the Planner (Settings → Providers &amp; Toolchain) is Local: a request is planned by the
+        cloud model when its score is at least this number, otherwise by the model on this computer.
+        “Send 1 ETH to Alice” scores 3, so a threshold of 1 sends it to the cloud model; a score of 0,
+        such as “hello”, always stays local. When the Planner is Cloud, every request goes to the cloud
+        model and this number does not apply. The usual threshold is 10.
       </p>
 
       <label className="check" htmlFor="setup-ask-cloud-checkbox">
@@ -810,16 +792,6 @@ export function SetupPanel({
           onChange={(event) => setAskCloud(event.target.checked)}
         />
         <span>Ask before sending a request to the cloud model</span>
-      </label>
-      <label className="check" htmlFor="setup-allow-remote-checkbox">
-        <input
-          id="setup-allow-remote-checkbox"
-          name="setupAllowRemoteReads"
-          type="checkbox"
-          checked={allowRemote}
-          onChange={(event) => setAllowRemote(event.target.checked)}
-        />
-        <span>Allow the cloud model to read documents and web pages</span>
       </label>
       <label className="check" htmlFor="setup-ask-every-checkbox">
         <input

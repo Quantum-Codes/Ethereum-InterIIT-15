@@ -140,7 +140,7 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
-  // The result card starts collapsed to a one-line summary; opening it shows every value in full.
+  // The result is a small block; opening it shows every value in full in an overlay.
   const [resultOpen, setResultOpen] = useState(false);
   const [showErrorDetails, setShowErrorDetails] = useState(true);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
@@ -167,6 +167,18 @@ export function ResultPanel({
   useEffect(() => {
     setResultOpen(false);
   }, [runKey]);
+
+  useEffect(() => {
+    if (!resultOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setResultOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [resultOpen]);
 
   if (phase !== "done" && phase !== "error" && executedRows.length === 0 && error === null) {
     return null;
@@ -337,162 +349,180 @@ export function ResultPanel({
       ) : null}
 
       {executedRows.length > 0 || (phase === "done" && !error) ? (
-        <div className="sayit-result-card">
+        <>
+          {/* Folded: a small block. Clicking it opens the full result as an overlay; the cross,
+              Esc or a click outside closes it again. */}
           <button
             type="button"
-            className="result-collapse-toggle"
+            className="result-mini"
+            aria-haspopup="dialog"
             aria-expanded={resultOpen}
-            aria-controls="run-table-wrap"
-            onClick={() => setResultOpen((open) => !open)}
-            title={resultOpen ? "Hide the result details" : "Show the complete result"}
+            onClick={() => setResultOpen(true)}
+            title="Show the complete result"
           >
-            <span className="title-with-id">
-              {!error ? (
-                <span className="badge badge-ok">
-                  {hasSigningAction ? "TRANSACTION CONFIRMED" : "COMPLETED"}
-                </span>
-              ) : null}
-              <h2 id={error ? undefined : "result-heading"}>Result</h2>
-              <span className="result-collapse-count">
-                {executedRows.length} step{executedRows.length === 1 ? "" : "s"}
-              </span>
+            {!error ? (
+              <span className="badge badge-ok">{hasSigningAction ? "TRANSACTION CONFIRMED" : "COMPLETED"}</span>
+            ) : null}
+            <span className="result-mini-title">Result</span>
+            <span className="result-mini-count">
+              {executedRows.length} step{executedRows.length === 1 ? "" : "s"}
             </span>
-            <span className="result-collapse-chevron" aria-hidden="true">
-              {resultOpen ? "▲" : "▼"}
+            <span className="result-mini-open" aria-hidden="true">
+              Open ▸
             </span>
           </button>
 
-          {!resultOpen ? (
-            executedRows.length > 0 ? (
-              <p className="result-collapse-summary">
-                {executedRows.map((row, i) => (
-                  <span key={row.id} className="result-collapse-item">
-                    {i > 0 ? " · " : ""}
-                    <code>{row.tool}</code> {row.error !== undefined ? "failed" : row.status}
-                  </span>
-                ))}
-                <span className="result-collapse-hint"> (click to see everything)</span>
-              </p>
-            ) : (
-              <p className="muted-text">Run completed with no result rows.</p>
-            )
-          ) : executedRows.length > 0 ? (
-            <div className="table-wrap" id="run-table-wrap">
-              <table id="run-table" className="result-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Tool</th>
-                    <th>Status</th>
-                    <th>Detail</th>
-                  </tr>
-                </thead>
-                <tbody id="run-table-body">
-                  {executedRows.map((row) => {
-                    const hashKey = `${row.id}-${row.txHash ?? ""}`;
-                    const sourceBadge = formatOutputSourceBadge(row.source);
-                    return (
-                      <tr key={row.id}>
-                        <td>
-                          <code>{row.id}</code>
-                        </td>
-                        <td>
-                          <code>{row.tool}</code>
-                        </td>
-                        <td>
-                          <span>{row.status}</span>
-                          {row.approval ? (
-                            <span className="auto-approved">{row.approval}</span>
-                          ) : row.autoApproved ? (
-                            <span className="auto-approved">
-                              sent without a click (under limit)
-                            </span>
-                          ) : null}
-                        </td>
-                        <td>
-                          {row.error !== undefined ? (
-                            <span className="row-error">error: {row.error}</span>
-                          ) : (
-                            <div className="row-output-cell">
-                              {row.output !== undefined ? (
-                                (() => {
-                                  const signingSummary = formatSigningOutputSummary(row.output);
-                                  if (signingSummary) {
-                                    const isExpanded = Boolean(expandedRows[row.id]);
-                                    return (
-                                      <div className="signing-output-block">
-                                        <div className="signing-output-header">
-                                          <span className="signing-output-headline">
-                                            {signingSummary.headline}
+          {resultOpen && typeof document !== "undefined"
+            ? createPortal(
+                <div
+                  className="sayit-error-overlay-backdrop"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="result-overlay-title"
+                  onMouseDown={() => setResultOpen(false)}
+                >
+                  <div className="result-overlay-modal" onMouseDown={(event) => event.stopPropagation()}>
+                    <div className="sayit-modal-top-row">
+                      <div className="title-with-id">
+                        {!error ? (
+                          <span className="badge badge-ok">
+                            {hasSigningAction ? "TRANSACTION CONFIRMED" : "COMPLETED"}
+                          </span>
+                        ) : null}
+                        <h2 id="result-overlay-title">Result</h2>
+                      </div>
+                      <button
+                        type="button"
+                        className="sayit-modal-close-cross result-overlay-close"
+                        aria-label="Close the result"
+                        onClick={() => setResultOpen(false)}
+                        autoFocus
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    {executedRows.length > 0 ? (
+                  <div className="table-wrap" id="run-table-wrap">
+                    <table id="run-table" className="result-table">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Tool</th>
+                          <th>Status</th>
+                          <th>Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody id="run-table-body">
+                        {executedRows.map((row) => {
+                          const hashKey = `${row.id}-${row.txHash ?? ""}`;
+                          const sourceBadge = formatOutputSourceBadge(row.source);
+                          return (
+                            <tr key={row.id}>
+                              <td>
+                                <code>{row.id}</code>
+                              </td>
+                              <td>
+                                <code>{row.tool}</code>
+                              </td>
+                              <td>
+                                <span>{row.status}</span>
+                                {row.approval ? (
+                                  <span className="auto-approved">{row.approval}</span>
+                                ) : row.autoApproved ? (
+                                  <span className="auto-approved">
+                                    sent without a click (under limit)
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td>
+                                {row.error !== undefined ? (
+                                  <span className="row-error">error: {row.error}</span>
+                                ) : (
+                                  <div className="row-output-cell">
+                                    {row.output !== undefined ? (
+                                      (() => {
+                                        const signingSummary = formatSigningOutputSummary(row.output);
+                                        if (signingSummary) {
+                                          const isExpanded = Boolean(expandedRows[row.id]);
+                                          return (
+                                            <div className="signing-output-block">
+                                              <div className="signing-output-header">
+                                                <span className="signing-output-headline">
+                                                  {signingSummary.headline}
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  className="btn btn-ghost btn-sm"
+                                                  aria-expanded={isExpanded}
+                                                  onClick={() =>
+                                                    setExpandedRows((prev) => ({
+                                                      ...prev,
+                                                      [row.id]: !prev[row.id],
+                                                    }))
+                                                  }
+                                                >
+                                                  {isExpanded ? "Hide details" : "Show details"}
+                                                </button>
+                                              </div>
+                                              {isExpanded ? (
+                                                <pre className="raw-box">{signingSummary.rawPretty}</pre>
+                                              ) : null}
+                                            </div>
+                                          );
+                                        }
+                                        if (sourceBadge) {
+                                          return (
+                                            <div className="sourced-output-block">
+                                              <div className="sourced-output-header">
+                                                <span className="provenance-badge">{sourceBadge}</span>
+                                              </div>
+                                              <p className="sourced-output-text result-full-text">{row.output}</p>
+                                            </div>
+                                          );
+                                        }
+                                        return (
+                                          <span className="result-full-text">
+                                            {renderTimeMarkers(row.output, row.receivedAt)}
                                           </span>
-                                          <button
-                                            type="button"
-                                            className="btn btn-ghost btn-sm"
-                                            aria-expanded={isExpanded}
-                                            onClick={() =>
-                                              setExpandedRows((prev) => ({
-                                                ...prev,
-                                                [row.id]: !prev[row.id],
-                                              }))
-                                            }
-                                          >
-                                            {isExpanded ? "Hide details" : "Show details"}
-                                          </button>
-                                        </div>
-                                        {isExpanded ? (
-                                          <pre className="raw-box">{signingSummary.rawPretty}</pre>
-                                        ) : null}
-                                      </div>
-                                    );
-                                  }
-                                  if (sourceBadge) {
-                                    return (
-                                      <div className="sourced-output-block">
-                                        <div className="sourced-output-header">
-                                          <span className="provenance-badge">{sourceBadge}</span>
-                                        </div>
-                                        <p className="sourced-output-text result-full-text">{row.output}</p>
-                                      </div>
-                                    );
-                                  }
-                                  return (
-                                    <span className="result-full-text">
-                                      {renderTimeMarkers(row.output, row.receivedAt)}
-                                    </span>
-                                  );
-                                })()
-                              ) : null}
-                              {row.txHash ? (
-                                (() => {
-                                  return (
-                                    <div className="tx-hash-row">
-                                      <code className="tx-hash result-full-text" title={row.txHash}>
-                                        {row.txHash}
-                                      </code>
-                                      <button
-                                        type="button"
-                                        className="btn btn-ghost btn-sm"
-                                        onClick={() => handleCopyHash(hashKey, row.txHash!)}
-                                      >
-                                        {copiedHashKey === hashKey ? "Copied" : "Copy hash"}
-                                      </button>
-                                    </div>
-                                  );
-                                })()
-                              ) : null}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="muted-text">Run completed with no result rows.</p>
-          )}
-        </div>
+                                        );
+                                      })()
+                                    ) : null}
+                                    {row.txHash ? (
+                                      (() => {
+                                        return (
+                                          <div className="tx-hash-row">
+                                            <code className="tx-hash result-full-text" title={row.txHash}>
+                                              {row.txHash}
+                                            </code>
+                                            <button
+                                              type="button"
+                                              className="btn btn-ghost btn-sm"
+                                              onClick={() => handleCopyHash(hashKey, row.txHash!)}
+                                            >
+                                              {copiedHashKey === hashKey ? "Copied" : "Copy hash"}
+                                            </button>
+                                          </div>
+                                        );
+                                      })()
+                                    ) : null}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                    ) : (
+                      <p className="muted-text">Run completed with no result rows.</p>
+                    )}
+                  </div>
+                </div>,
+                document.body
+              )
+            : null}
+        </>
       ) : null}
     </section>
   );

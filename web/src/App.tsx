@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { createBridgeController, type BridgeController } from "./bridge";
 import { ApprovalCard } from "./components/ApprovalCard";
-import { ComposerPanel } from "./components/ComposerPanel";
+import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
 import { EthDiamond } from "./components/EthDiamond";
 import { HeaderBar } from "./components/HeaderBar";
 import { LoginGate } from "./components/LoginGate";
@@ -23,6 +23,7 @@ import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
+import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
@@ -671,6 +672,79 @@ export function App() {
           clearSearchApiKey: true,
         })
       }
+    />
+  );
+
+  const renderSettingsPickers = (sections: ComposerSection[]) => (
+    <ComposerPanel
+      mode="settings"
+      sections={sections}
+      text={state.composer.text}
+      pastes={state.composer.pastes}
+      docs={state.composer.docs}
+      reader={state.composer.reader}
+      preview={state.composer.preview}
+      askBeforeEvery={state.composer.askBeforeEvery}
+      cloudReaderAvailable={state.connection.cloudReaderAvailable}
+      rpcOptions={state.connection.rpcOptions}
+      selectedRpc={state.composer.rpc}
+      rpcVerify={state.composer.rpcVerify}
+      walletChainId={state.wallet.chainId}
+      modelOptions={state.connection.modelOptions}
+      selectedModel={state.composer.model}
+      selectedCloudModel={state.composer.cloudModel}
+      exchangeOptions={state.connection.exchangeOptions}
+      selectedExchange={state.composer.exchange}
+      searchOptions={state.connection.searchOptions}
+      selectedSearch={state.composer.search}
+      error={state.composer.error}
+      disabledReason={composerDisabledReason}
+      runActive={state.run.active}
+      canStop={state.run.runId !== null}
+      stopRequested={state.run.stopRequested}
+      onTextChange={(text) =>
+        dispatch({ type: "SET_COMPOSER_TEXT", text })
+      }
+      onAcceptPaste={(text, start, end) =>
+        dispatch({ type: "ACCEPT_PASTE", text, start, end })
+      }
+      onRemovePaste={(id) =>
+        dispatch({ type: "REMOVE_PASTE", id })
+      }
+      onReaderChange={(reader) =>
+        dispatch({ type: "SET_COMPOSER_READER", reader })
+      }
+      onPreviewChange={(preview) =>
+        dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
+      }
+      onRpcChange={(rpc) =>
+        dispatch({ type: "SET_COMPOSER_RPC", rpc })
+      }
+      onRpcVerifyChange={(rpcVerify) =>
+        dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify })
+      }
+      onModelChange={(model) =>
+        dispatch({ type: "SET_COMPOSER_MODEL", model })
+      }
+      onCloudModelChange={(cloudModel) =>
+        dispatch({
+          type: "SET_COMPOSER_CLOUD_MODEL",
+          cloudModel,
+        })
+      }
+      onExchangeChange={(exchange) =>
+        dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange })
+      }
+      onSearchChange={(search) =>
+        dispatch({ type: "SET_COMPOSER_SEARCH", search })
+      }
+      onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
+      onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
+      onError={(error) =>
+        dispatch({ type: "SET_COMPOSER_ERROR", error })
+      }
+      onRun={handleRunPrompt}
+      onStop={() => ctrl.sendStop()}
     />
   );
 
@@ -1566,8 +1640,18 @@ export function App() {
                       logs={state.logs}
                       saveBanner={saveBanner}
                       setupSlot={setupElement}
-                      llamaSlot={llamaElement}
-                      webSearchSlot={webSearchElement}
+                      llamaSlot={
+                        <>
+                          {renderSettingsPickers(["models", "reader"])}
+                          {llamaElement}
+                        </>
+                      }
+                      webSearchSlot={
+                        <>
+                          {renderSettingsPickers(["search"])}
+                          {webSearchElement}
+                        </>
+                      }
                       addressBookSlot={addressBookElement}
                       walletSlot={
                         <>
@@ -1588,75 +1672,22 @@ export function App() {
                         </>
                       }
                       providersSlot={
-                        <ComposerPanel
-                          mode="settings"
-                          text={state.composer.text}
-                          pastes={state.composer.pastes}
-                          docs={state.composer.docs}
-                          reader={state.composer.reader}
-                          preview={state.composer.preview}
-                          askBeforeEvery={state.composer.askBeforeEvery}
-                          cloudReaderAvailable={state.connection.cloudReaderAvailable}
-                          rpcOptions={state.connection.rpcOptions}
-                          selectedRpc={state.composer.rpc}
-                          rpcVerify={state.composer.rpcVerify}
-                          walletChainId={state.wallet.chainId}
-                          modelOptions={state.connection.modelOptions}
-                          selectedModel={state.composer.model}
-                          selectedCloudModel={state.composer.cloudModel}
-                          exchangeOptions={state.connection.exchangeOptions}
-                          selectedExchange={state.composer.exchange}
-                          searchOptions={state.connection.searchOptions}
-                          selectedSearch={state.composer.search}
-                          error={state.composer.error}
-                          disabledReason={composerDisabledReason}
-                          runActive={state.run.active}
-                          canStop={state.run.runId !== null}
-                          stopRequested={state.run.stopRequested}
-                          onTextChange={(text) =>
-                            dispatch({ type: "SET_COMPOSER_TEXT", text })
-                          }
-                          onAcceptPaste={(text, start, end) =>
-                            dispatch({ type: "ACCEPT_PASTE", text, start, end })
-                          }
-                          onRemovePaste={(id) =>
-                            dispatch({ type: "REMOVE_PASTE", id })
-                          }
-                          onReaderChange={(reader) =>
-                            dispatch({ type: "SET_COMPOSER_READER", reader })
-                          }
-                          onPreviewChange={(preview) =>
-                            dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
-                          }
-                          onRpcChange={(rpc) =>
-                            dispatch({ type: "SET_COMPOSER_RPC", rpc })
-                          }
-                          onRpcVerifyChange={(rpcVerify) =>
-                            dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify })
-                          }
-                          onModelChange={(model) =>
-                            dispatch({ type: "SET_COMPOSER_MODEL", model })
-                          }
-                          onCloudModelChange={(cloudModel) =>
-                            dispatch({
-                              type: "SET_COMPOSER_CLOUD_MODEL",
-                              cloudModel,
+                        <>
+                        <PlannerModeSwitch
+                          setup={state.connection.cloudSetup}
+                          disabled={state.run.active}
+                          onChange={(plannerMode) =>
+                            ctrl.sendSetup({
+                              cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+                              cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+                              allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+                              askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+                              plannerMode,
                             })
                           }
-                          onExchangeChange={(exchange) =>
-                            dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange })
-                          }
-                          onSearchChange={(search) =>
-                            dispatch({ type: "SET_COMPOSER_SEARCH", search })
-                          }
-                          onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
-                          onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
-                          onError={(error) =>
-                            dispatch({ type: "SET_COMPOSER_ERROR", error })
-                          }
-                          onRun={handleRunPrompt}
-                          onStop={() => ctrl.sendStop()}
                         />
+                        {renderSettingsPickers(["rpc", "exchange", "preview"])}
+                        </>
                       }
                     />
                   </div>
