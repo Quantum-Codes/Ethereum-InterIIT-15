@@ -10,6 +10,7 @@ import {
   reconnect,
   sendTransaction,
   signTypedData,
+  switchChain,
   waitForTransactionReceipt,
   watchAccount,
   watchChainId,
@@ -171,6 +172,8 @@ export interface BridgeController {
   refreshWallets: () => void;
   connectWallet: (connectorId: string) => Promise<void>;
   disconnectWallet: () => Promise<void>;
+  /** Ask the wallet to switch to Anvil or Sepolia (adds the network if missing). Returns an error message or null. */
+  switchNetwork: (chainId: number) => Promise<string | null>;
   selectAccount: (address: string) => void;
   reconnectSocket: () => void;
   sendPrompt: (
@@ -1348,6 +1351,34 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         const msg = (e as Error).message || "Wallet connection failed.";
         dispatch({ type: "SET_WALLET_ERROR", error: msg });
         logLine(`connect failed: ${msg}`);
+      }
+    },
+
+    async switchNetwork(chainId: number) {
+      if (chainId !== foundry.id && chainId !== sepolia.id) {
+        return `Chain ${chainId} is not supported.`;
+      }
+      if (!getAccount(config).isConnected) {
+        return "Connect a wallet first.";
+      }
+      if (getChainId(config) === chainId) {
+        return null;
+      }
+      try {
+        // wagmi asks the wallet to switch and, when the wallet does not know the network yet
+        // (Anvil in a fresh MetaMask), offers to add it from the chain definition.
+        await switchChain(config, { chainId });
+        logLine(`switched network to ${chainId}`);
+        return null;
+      } catch (e) {
+        const msg = (e as Error).message || "The wallet did not switch networks.";
+        logLine(`switch network failed: ${msg}`);
+        if (/reject|denied|cancel/i.test(msg)) {
+          return "The switch was cancelled in the wallet.";
+        }
+        return chainId === foundry.id
+          ? "Could not switch to Anvil. Is anvil running on 127.0.0.1:8545?"
+          : "Could not switch to Sepolia in the wallet.";
       }
     },
 

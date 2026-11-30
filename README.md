@@ -325,30 +325,35 @@ uv pip install -p .venv -r requirements.txt
 PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
 ```
 
-App, bridge, and page (needs Anvil and a browser wallet; see `docs/bridge_protocol.md`):
+App, bridge, and page (needs a browser wallet, plus Anvil for the local network; see `docs/bridge_protocol.md`).
+One command and one settings file (`examples/app_settings.json`) cover both Anvil and Sepolia:
 
 Start these in order, each in its own terminal, from this folder:
 
 ```powershell
 # Windows (PowerShell)
-~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545
+~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545 (skip for Sepolia only)
 npm --prefix web ci; npm --prefix web run dev              # 2. page dev server on 127.0.0.1:5173
-$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app --settings examples/app_settings.json   # 3. app
+$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app   # 3. app
 ```
 
 ```bash
 # Linux / macOS (bash / zsh)
-anvil                                                      # 1. local chain on 127.0.0.1:8545
+~/.foundry/bin/anvil                                       # 1. local chain on 127.0.0.1:8545 (skip for Sepolia only)
 npm --prefix web ci && npm --prefix web run dev            # 2. page dev server on 127.0.0.1:5173
-PYTHONPATH=src .venv/bin/python -m access_layer.app --settings examples/app_settings.json   # 3. app
+PYTHONPATH=src .venv/bin/python -m access_layer.app   # 3. app
 ```
 
 - The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get
   this from `pytest.ini`). Without it the app fails with "No module named 'access_layer'".
 - The app prints `Open wallet bridge page: http://...:5173/#token=...&port=...`. Open THAT address. The
   bare `http://127.0.0.1:5173` shows "Missing token in URL" and stays disabled. The token changes on
-  every start, and the app waits 300 seconds for the wallet to connect before giving up.
-- Pass `--connect-timeout 1800` to wait 30 minutes; without it, the wallet connection wait is 5 minutes.
+  every start, and the app waits 30 minutes (`--connect-timeout`, default 1800 seconds) for the wallet.
+- `--settings` defaults to `examples/app_settings.json`; pass another file only for a different setup.
+- Switch networks with the **Anvil / Sepolia** buttons under the wallet card in the sidebar. They ask
+  MetaMask to switch (and to add Anvil the first time); the RPC node and exchange then follow the
+  wallet's chain. Anvil does not need to be running for Sepolia: at start-up a node that does not answer
+  is only a note, and runs on that network fail with `rpc_unreachable` until it is up.
   After every Anvil restart, clear MetaMask's activity data for the test account (Settings → Advanced →
   Clear activity tab data) to remove stale nonces.
 - `examples/app_settings.json` runs only a local model at `http://127.0.0.1:8080/v1` with no cloud calls.

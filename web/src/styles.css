@@ -5832,3 +5832,67 @@ pre {
     height: 150px;
   }
 }
+
+/* Anvil / Sepolia network switch under the wallet card. */
+.sayit-network-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sayit-network-toggle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid #3a3a3a;
+  background: #000000;
+}
+
+.sayit-network-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 7px 6px;
+  cursor: pointer;
+}
+
+.sayit-network-btn + .sayit-network-btn {
+  border-left: 1px solid #3a3a3a;
+}
+
+.sayit-network-btn:hover:not(:disabled) {
+  color: #ffffff;
+}
+
+.sayit-network-btn.is-active {
+  background: #00bf63;
+  color: #000000;
+  cursor: default;
+}
+
+.sayit-network-btn:disabled:not(.is-active) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sayit-network-btn:focus-visible {
+  outline: 2px solid #00bf63;
+  outline-offset: -2px;
+}
+
+.sayit-network-short {
+  display: none;
+}
+
+.sayit-sidebar-collapsed .sayit-network-short {
+  display: inline;
+}
+
+.sayit-network-error {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #fecaca;
+}
