@@ -140,19 +140,13 @@ export function ResultPanel({
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
-  const [expandedCells, setExpandedCells] = useState<Record<string, boolean>>({});
+  // The result card starts collapsed to a one-line summary; opening it shows every value in full.
+  const [resultOpen, setResultOpen] = useState(false);
   const [showErrorDetails, setShowErrorDetails] = useState(true);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
 
   // unknown_contact is shown as a neutral assistant bubble in App.tsx (FIX39), not as an error card.
   const error = rawError && rawError.code !== "unknown_contact" ? rawError : null;
-
-  const toggleCell = (key: string) => {
-    setExpandedCells((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const RESULT_TEXT_CAP = 80;
-  const TX_HASH_CAP = 22;
 
   useEffect(() => {
     if (error) {
@@ -167,6 +161,12 @@ export function ResultPanel({
     const st = row.status.trim().toLowerCase();
     return st !== "stray" && st !== "skipped" && !st.startsWith("skipped");
   });
+
+  // A new run (new first row, or no rows) folds the card again.
+  const runKey = doneRows.length > 0 ? `${doneRows[0].id}-${doneRows[0].receivedAt}` : "none";
+  useEffect(() => {
+    setResultOpen(false);
+  }, [runKey]);
 
   if (phase !== "done" && phase !== "error" && executedRows.length === 0 && error === null) {
     return null;
@@ -337,19 +337,46 @@ export function ResultPanel({
 
       {executedRows.length > 0 || (phase === "done" && !error) ? (
         <div className="sayit-result-card">
-          {!error ? (
-            <div className="section-header">
-              <div className="title-with-id">
+          <button
+            type="button"
+            className="result-collapse-toggle"
+            aria-expanded={resultOpen}
+            aria-controls="run-table-wrap"
+            onClick={() => setResultOpen((open) => !open)}
+            title={resultOpen ? "Hide the result details" : "Show the complete result"}
+          >
+            <span className="title-with-id">
+              {!error ? (
                 <span className="badge badge-ok">
                   {hasSigningAction ? "TRANSACTION CONFIRMED" : "COMPLETED"}
                 </span>
-                <h2 id="result-heading">Result</h2>
-              </div>
-            </div>
-          ) : null}
+              ) : null}
+              <h2 id={error ? undefined : "result-heading"}>Result</h2>
+              <span className="result-collapse-count">
+                {executedRows.length} step{executedRows.length === 1 ? "" : "s"}
+              </span>
+            </span>
+            <span className="result-collapse-chevron" aria-hidden="true">
+              {resultOpen ? "▲" : "▼"}
+            </span>
+          </button>
 
-          {executedRows.length > 0 ? (
-            <div className="table-wrap">
+          {!resultOpen ? (
+            executedRows.length > 0 ? (
+              <p className="result-collapse-summary">
+                {executedRows.map((row, i) => (
+                  <span key={row.id} className="result-collapse-item">
+                    {i > 0 ? " · " : ""}
+                    <code>{row.tool}</code> {row.error !== undefined ? "failed" : row.status}
+                  </span>
+                ))}
+                <span className="result-collapse-hint"> (click to see everything)</span>
+              </p>
+            ) : (
+              <p className="muted-text">Run completed with no result rows.</p>
+            )
+          ) : executedRows.length > 0 ? (
+            <div className="table-wrap" id="run-table-wrap">
               <table id="run-table" className="result-table">
                 <thead>
                   <tr>
@@ -418,86 +445,29 @@ export function ResultPanel({
                                     );
                                   }
                                   if (sourceBadge) {
-                                    const textKey = `src-${row.id}`;
-                                    const isLong = row.output.length > RESULT_TEXT_CAP;
-                                    const isOpen = Boolean(expandedCells[textKey]);
                                     return (
                                       <div className="sourced-output-block">
                                         <div className="sourced-output-header">
                                           <span className="provenance-badge">{sourceBadge}</span>
                                         </div>
-                                        <div className="result-detail-clamp-wrap">
-                                          <p className="sourced-output-text">
-                                            {isLong && !isOpen
-                                              ? `${row.output.slice(0, RESULT_TEXT_CAP)}…`
-                                              : row.output}
-                                          </p>
-                                          {isLong ? (
-                                            <button
-                                              type="button"
-                                              className="desc-expand-btn"
-                                              aria-expanded={isOpen}
-                                              title={isOpen ? "Collapse detail" : "Expand detail"}
-                                              onClick={() => toggleCell(textKey)}
-                                            >
-                                              {isOpen ? "▲" : "..."}
-                                            </button>
-                                          ) : null}
-                                        </div>
+                                        <p className="sourced-output-text result-full-text">{row.output}</p>
                                       </div>
                                     );
                                   }
-                                  const renderedOut = renderTimeMarkers(row.output, row.receivedAt);
-                                  const outKey = `out-${row.id}`;
-                                  const outIsLong = renderedOut.length > RESULT_TEXT_CAP;
-                                  const outOpen = Boolean(expandedCells[outKey]);
                                   return (
-                                    <div className="result-detail-clamp-wrap">
-                                      <span>
-                                        {outIsLong && !outOpen
-                                          ? `${renderedOut.slice(0, RESULT_TEXT_CAP)}…`
-                                          : renderedOut}
-                                      </span>
-                                      {outIsLong ? (
-                                        <button
-                                          type="button"
-                                          className="desc-expand-btn"
-                                          aria-expanded={outOpen}
-                                          title={outOpen ? "Collapse detail" : "Expand detail"}
-                                          onClick={() => toggleCell(outKey)}
-                                        >
-                                          {outOpen ? "▲" : "..."}
-                                        </button>
-                                      ) : null}
-                                    </div>
+                                    <span className="result-full-text">
+                                      {renderTimeMarkers(row.output, row.receivedAt)}
+                                    </span>
                                   );
                                 })()
                               ) : null}
                               {row.txHash ? (
                                 (() => {
-                                  const hashExpandKey = `hash-${hashKey}`;
-                                  const hashIsLong = row.txHash.length > TX_HASH_CAP;
-                                  const hashOpen = Boolean(expandedCells[hashExpandKey]);
-                                  const displayHash =
-                                    hashIsLong && !hashOpen
-                                      ? `${row.txHash.slice(0, 12)}…${row.txHash.slice(-8)}`
-                                      : row.txHash;
                                   return (
                                     <div className="tx-hash-row">
-                                      <code className="tx-hash" title={row.txHash}>
-                                        {displayHash}
+                                      <code className="tx-hash result-full-text" title={row.txHash}>
+                                        {row.txHash}
                                       </code>
-                                      {hashIsLong ? (
-                                        <button
-                                          type="button"
-                                          className="desc-expand-btn"
-                                          aria-expanded={hashOpen}
-                                          title={hashOpen ? "Collapse hash" : "Show full hash"}
-                                          onClick={() => toggleCell(hashExpandKey)}
-                                        >
-                                          {hashOpen ? "▲" : "..."}
-                                        </button>
-                                      ) : null}
                                       <button
                                         type="button"
                                         className="btn btn-ghost btn-sm"

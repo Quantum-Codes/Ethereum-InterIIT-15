@@ -337,6 +337,8 @@ export interface CloudSetupState {
   policyCaps?: Record<string, { perRequest: string; perRecipient: string }>;
   autoApproveLimit?: Record<string, string>;
   addressBook?: Record<string, string>;
+  /** Per-network address books by chain id ("31337", "11155111"); other networks use addressBook. */
+  addressBooks?: Record<string, Record<string, string>>;
 }
 
 export type EgressKind =

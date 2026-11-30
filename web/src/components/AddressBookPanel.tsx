@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { chainDisplayName } from "../state";
 import type { CloudSetupState } from "../types";
 
 export interface AddressBookPanelProps {
@@ -6,7 +7,9 @@ export interface AddressBookPanelProps {
   runActive: boolean;
   setup: CloudSetupState | null;
   notice: { ok: boolean; message: string } | null;
-  onSaveAddressBook: (addressBook: Record<string, string>) => boolean;
+  /** The wallet's network: the panel shows and saves that network's own address book. */
+  chainId: number | null;
+  onSaveAddressBook: (addressBook: Record<string, string>, chainId: number | null) => boolean;
 }
 
 const ETH_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -48,9 +51,13 @@ export function AddressBookPanel({
   runActive,
   setup,
   notice,
+  chainId,
   onSaveAddressBook,
 }: AddressBookPanelProps) {
-  const serverBook = setup?.addressBook ?? {};
+  // Each network (Anvil, Sepolia) has its own book when the settings list one for it.
+  const perNetwork = chainId !== null ? setup?.addressBooks?.[String(chainId)] : undefined;
+  const serverBook = perNetwork ?? setup?.addressBook ?? {};
+  const networkName = chainId !== null ? chainDisplayName(chainId) : null;
   const entries = Object.entries(serverBook);
 
   const [newName, setNewName] = useState("");
@@ -81,7 +88,7 @@ export function AddressBookPanel({
   }, [notice]);
 
   const submitBook = (nextBook: Record<string, string>, action: "add" | "edit" | "remove") => {
-    const sent = onSaveAddressBook(nextBook);
+    const sent = onSaveAddressBook(nextBook, chainId);
     if (!sent) {
       setLocalNotice({
         ok: false,
@@ -147,10 +154,15 @@ export function AddressBookPanel({
 
   return (
     <details className="card setup-card" open>
-      <summary>Address book</summary>
+      <summary>Address book{perNetwork && networkName ? ` (${networkName})` : ""}</summary>
       <p className="setup-note">
         Saved contacts let you refer to people by name in your requests. Changes are saved to your
         settings address book file and take effect on the next request.
+        {perNetwork && networkName
+          ? ` These are your ${networkName} contacts; switch networks to see the other network's book.`
+          : networkName
+            ? ` ${networkName} uses the shared address book.`
+            : " Connect a wallet to see the book for its network."}
       </p>
 
       <form className="sayit-inline-form sayit-add-token-form" onSubmit={handleAdd} aria-label="Add contact">

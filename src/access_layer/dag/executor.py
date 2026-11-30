@@ -692,6 +692,10 @@ def _maybe_reserve_native_eth_gas(
     return sr, reserved, extra_lines
 
 
+# Approvals a later swap through the same spender uses up (policy.caps.CapLedger.record_approval).
+_CAP_CREDIT_TOOLS = frozenset({"approve", "permit"})
+
+
 def _run_signing_step(
     step_id: str,
     step_tool_name: str,
@@ -754,7 +758,13 @@ def _run_signing_step(
         amt_val = step_arg_values.get("amount")
         if isinstance(amt_val, Value):
             step_arg_values["amount"] = replace(amt_val, value=spend_amt)
-    cap_ledger.check(sym, spend_amt, spend_rec)
+    # A swap pays through its router: an approval or permit this run already counted for that router
+    # and token covers the same amount, so the approve-then-swap pair counts against the caps once.
+    cap_via: Optional[str] = None
+    if step_tool_name in ("swap", "swap_and_send") and isinstance(step_sr.tx, dict):
+        router_to = step_sr.tx.get("to")
+        cap_via = router_to if isinstance(router_to, str) and router_to else None
+    cap_ledger.check(sym, spend_amt, spend_rec, via=cap_via)
 
     step_assumes: set[int] = set(assumes_steps or ())
     if step_tool_name in ("send", "swap", "swap_and_send"):
@@ -823,7 +833,9 @@ def _run_signing_step(
             summary_copy["line_math"] = {k: list(v) for k, v in summary["line_math"].items()}
         step_sr_copy.display["summary"] = summary_copy
 
-        cap_ledger.commit(sym, spend_amt, spend_rec)
+        cap_ledger.commit(sym, spend_amt, spend_rec, via=cap_via)
+        if step_tool_name in _CAP_CREDIT_TOOLS:
+            cap_ledger.record_approval(sym, spend_amt, spend_rec)
         step_num = preview_state.next_step_number()
         would = str(summary.get("authorises") or summary.get("title") or f"Would run {step_tool_name}")
         stand_in: dict[str, Any] = {"status": "preview", "step": step_id, "would": would}
@@ -910,7 +922,9 @@ def _run_signing_step(
     if step_sr_copy.kind == "transaction" and verify_receipt and ctx.rpc is not None:
         verify_mined(ctx.rpc, receipt.get("hash"), step_sr_copy, ctx.account or "")
 
-    cap_ledger.commit(sym, spend_amt, spend_rec)
+    cap_ledger.commit(sym, spend_amt, spend_rec, via=cap_via)
+    if step_tool_name in _CAP_CREDIT_TOOLS:
+        cap_ledger.record_approval(sym, spend_amt, spend_rec)
     if is_auto:
         auto_approver.commit(sym, spend_amt)
     rep.outputs[step_id] = receipt

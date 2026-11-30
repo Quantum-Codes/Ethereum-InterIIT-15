@@ -489,6 +489,11 @@ def _are_mutually_exclusive(
     )
 
 
+# Spender names that are V2 swap routers (tools.base spender table); a plan-time swap's router.
+_SWAP_ROUTER_SPENDER_NAMES = frozenset({"uniswap", "uniswap_v2_router", "sushiswap", "sushiswap_v2_router"})
+_SWAP_ROUTER_KEY = "swap_router"
+
+
 def _check_single_path_caps(
     nodes: Sequence[Node],
     by_id: dict[str, Node],
@@ -507,8 +512,13 @@ def _check_single_path_caps(
         if item is None:
             continue
         tok, amt, rec = item
+        # An approve/permit for a swap router, then a swap of the same token, is one spend (the
+        # executor counts it the same way); an approval for any other spender still counts on its own.
+        via = _SWAP_ROUTER_KEY if pc.tool in ("swap", "swap_and_send") else None
         try:
-            ledger.commit(tok, amt, rec)
+            ledger.commit(tok, amt, rec, via=via)
+            if pc.tool in ("approve", "permit") and rec in _SWAP_ROUTER_SPENDER_NAMES:
+                ledger.record_approval(tok, amt, _SWAP_ROUTER_KEY)
         except ModuleError as exc:
             if exc.code == "over_request_cap":
                 total = exc.details.get("total", str(amt))

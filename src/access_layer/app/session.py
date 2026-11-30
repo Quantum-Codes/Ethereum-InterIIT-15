@@ -121,6 +121,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "helios",
         "ask_before_every_signing",
         "run_record_dir",
+        "address_books",
     }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
@@ -722,6 +723,8 @@ class AppSettings:
     address_book: dict[str, str]
     policy: PolicyConfig
     llm: LlmSettings
+    # chain id -> its own address book (settings "address_books"); other chains use address_book.
+    address_books: dict[int, dict[str, str]] = field(default_factory=dict)
     api_key: Optional[str] = field(default=None, repr=False)
     cloud_llm: Optional[LlmSettings] = None
     cloud_api_key: Optional[str] = field(default=None, repr=False)
@@ -1461,6 +1464,30 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", exc.message, **exc.details) from exc
         raise
     _validate_address_book_no_duplicates(address_book)
+    address_books: dict[int, dict[str, str]] = {}
+    raw_books = data.get("address_books")
+    if raw_books is not None:
+        if not isinstance(raw_books, dict) or not raw_books:
+            raise _err("bad_settings", "address_books must be an object mapping chain id to an address book file")
+        for raw_cid, raw_path in raw_books.items():
+            try:
+                cid = int(str(raw_cid))
+            except ValueError:
+                raise _err("bad_settings", f"address_books key {raw_cid!r} must be a chain id") from None
+            if cid <= 0:
+                raise _err("bad_settings", f"address_books key {raw_cid!r} must be a positive chain id")
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                raise _err("bad_settings", f"address_books[{raw_cid}] must be a non-empty path string")
+            book_path = _resolve_rel_path(settings_dir, raw_path)
+            if not book_path.exists():
+                # A new network starts with an empty book; the Address book tab fills it.
+                book_path.write_text("{}\n", encoding="utf-8")
+            try:
+                book = load_address_book_file(book_path) if book_path.read_text(encoding="utf-8").strip() not in ("", "{}") else {}
+            except ModuleError as exc:
+                raise _err("bad_settings", f"address_books[{raw_cid}]: {exc.message}") from exc
+            _validate_address_book_no_duplicates(book)
+            address_books[cid] = book
     policy = load_policy_file(_resolve_rel_path(settings_dir, pol_raw))
     _validate_policy_deadline(policy)
 
@@ -1581,6 +1608,7 @@ def load_settings(path: str | Path) -> AppSettings:
     return AppSettings(
         rpc=rpc_url,
         address_book=address_book,
+        address_books=address_books,
         policy=policy,
         llm=llm_settings,
         api_key=api_key,
@@ -2020,6 +2048,7 @@ class AppSession:
         rpc: RpcClient,
         address_book: dict[str, str],
         policy: PolicyConfig,
+        address_books: Optional[dict[int, dict[str, str]]] = None,
         cloud_llm: Any = None,
         cloud_threshold: int = 10,
         cloud_planner_ask: bool = True,
@@ -2079,6 +2108,14 @@ class AppSession:
         self.llm = llm
         self.rpc = rpc
         self.address_book = dict(address_book)
+        # Per-network address books (settings "address_books"); self.address_book is the book of the
+        # network the current run uses, switched at the start of each run (_use_address_book_for).
+        self._fallback_address_book = dict(address_book)
+        self._address_books: dict[int, dict[str, str]] = {
+            int(cid): dict(book) for cid, book in (address_books or {}).items()
+        }
+        for book in self._address_books.values():
+            _validate_address_book_no_duplicates(book)
         self.policy = policy
         self.cloud_llm = cloud_llm
         self.cloud_threshold = cloud_threshold
@@ -2365,8 +2402,23 @@ class AppSession:
             max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
             policy_caps=policy_caps,
             auto_approve_limit=auto_approve_limit,
-            address_book=dict(self.address_book),
+            address_book=dict(self._fallback_address_book),
+            address_books={cid: dict(book) for cid, book in self._address_books.items()},
         )
+
+    def _address_book_for(self, chain_id: Any) -> dict[str, str]:
+        if isinstance(chain_id, int) and not isinstance(chain_id, bool) and chain_id in self._address_books:
+            return self._address_books[chain_id]
+        return self._fallback_address_book
+
+    def _use_address_book_for(self, chain_id: Any) -> None:
+        """Make the given network's address book the one this run uses."""
+        book = self._address_book_for(chain_id)
+        if book is not self.address_book and book != self.address_book:
+            self.address_book = dict(book)
+            screening.configure_vocab(self.address_book.keys())
+        else:
+            self.address_book = dict(book)
 
     def _app_info_for_run(
         self,
@@ -2488,6 +2540,12 @@ class AppSession:
             if "address_book" in msg
             else None
         )
+        book_chain_id: Optional[int] = None
+        if "address_book_chain_id" in msg and msg.get("address_book_chain_id") is not None:
+            raw_cid = msg.get("address_book_chain_id")
+            if isinstance(raw_cid, bool) or not isinstance(raw_cid, int) or raw_cid <= 0:
+                raise _err("bad_setup", "address_book_chain_id must be a positive chain id")
+            book_chain_id = raw_cid if raw_cid in self._address_books else None
 
         target: Optional[ModelOption] = None
         create_id: Optional[str] = None
@@ -2743,10 +2801,19 @@ class AppSession:
                 self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
         address_book_updated = False
         if new_address_book is not None:
-            self.address_book = new_address_book
+            # The page edits the book of the network the wallet is on (address_book_chain_id).
+            if book_chain_id is not None:
+                self._address_books[book_chain_id] = dict(new_address_book)
+            else:
+                self._fallback_address_book = dict(new_address_book)
+            self.address_book = dict(new_address_book)
             screening.configure_vocab(self.address_book.keys())
             address_book_updated = True
-            log.info("Page setup updated address_book (%d contacts)", len(self.address_book))
+            log.info(
+                "Page setup updated the address book for %s (%d contacts)",
+                f"chain {book_chain_id}" if book_chain_id is not None else "the default book",
+                len(new_address_book),
+            )
         if new_policy is not None:
             old_policy = self.policy
             self.policy = new_policy
@@ -2868,6 +2935,7 @@ class AppSession:
                 new_opt,
                 policy_updated=policy_updated,
                 address_book_updated=address_book_updated,
+                address_book_chain_id=book_chain_id,
             )
         self._publish_page_setup()
         if local_opt_new is not None:
@@ -3138,6 +3206,7 @@ class AppSession:
         *,
         policy_updated: bool = False,
         address_book_updated: bool = False,
+        address_book_chain_id: Optional[int] = None,
     ) -> tuple[bool, str]:
         if not self._settings_path:
             return True, ""
@@ -3247,19 +3316,24 @@ class AppSession:
 
         address_book_failed = False
         if address_book_updated:
-            raw_ab = data.get("address_book")
+            if address_book_chain_id is not None:
+                raw_ab = (data.get("address_books") or {}).get(str(address_book_chain_id))
+                book_to_write = self._address_books[address_book_chain_id]
+            else:
+                raw_ab = data.get("address_book")
+                book_to_write = self._fallback_address_book
             if isinstance(raw_ab, str) and raw_ab.strip():
                 ab_path = Path(raw_ab.strip())
                 if not ab_path.is_absolute():
                     ab_path = (path.parent / ab_path).resolve()
                 try:
-                    ab_path.write_text(json.dumps(self.address_book, indent=2) + "\n", encoding="utf-8")
+                    ab_path.write_text(json.dumps(book_to_write, indent=2) + "\n", encoding="utf-8")
                     policy_log += f" (address book written to {ab_path.name})"
                 except OSError:
                     address_book_failed = True
                     log.warning("The address book file %s could not be updated", ab_path)
             else:
-                data["address_book"] = dict(self.address_book)
+                data["address_book"] = dict(book_to_write)
                 policy_log += " (address book written to settings file)"
 
         text = json.dumps(data, indent=2) + "\n"
@@ -3618,6 +3692,7 @@ class AppSession:
         if recorder is None:
             recorder = EgressRecorder(secrets=self._secret_values)
         self._check_cancelled(run_id)
+        self._use_address_book_for(getattr(prompt, "chain_id", None))
 
         raw_rpc_id = getattr(prompt, "rpc", None)
         if raw_rpc_id is None:

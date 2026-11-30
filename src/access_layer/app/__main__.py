@@ -134,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
             llm=llm,
             rpc=rpc,
             address_book=settings.address_book,
+            address_books=settings.address_books,
             policy=settings.policy,
             cloud_llm=cloud_llm,
             cloud_threshold=settings.cloud_threshold,

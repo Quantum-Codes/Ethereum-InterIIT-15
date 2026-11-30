@@ -51,15 +51,32 @@ def _norm_recipient(recipient: Any) -> str:
 
 
 class CapLedger:
-    """One-per-run ledger enforcing per_request and per_recipient token caps."""
+    """One-per-run ledger enforcing per_request and per_recipient token caps.
+
+    An approval or permit counts when it is signed. A later swap through the same spender (the
+    router) for the same token uses that approval up instead of counting again: the approve-then-swap
+    pair costs the cap once. An approval for another spender, or the part of a swap above the approved
+    amount, still counts.
+    """
 
     def __init__(self, policy: PolicyConfig):
         self._policy = policy
         self._by_token: dict[str, Decimal] = {}
         self._by_recipient: dict[tuple[str, str], Decimal] = {}
+        self._approved: dict[tuple[str, str], Decimal] = {}  # (token, spender) -> approved, not yet used
 
-    def check(self, token_symbol: str, amount: Decimal, recipient: str) -> None:
-        """Verify caps without mutating state. Zero amount passes even for uncapped tokens."""
+    def _credit(self, sym: str, amt: Decimal, via: Optional[str]) -> tuple[Decimal, Optional[str]]:
+        if not via:
+            return Decimal(0), None
+        via_key = _norm_recipient(via).lower()
+        return min(amt, self._approved.get((sym, via_key), Decimal(0))), via_key
+
+    def check(self, token_symbol: str, amount: Decimal, recipient: str, *, via: Optional[str] = None) -> None:
+        """Verify caps without mutating state. Zero amount passes even for uncapped tokens.
+
+        via: the spender this step pays through (a swap's router); an approval already counted for
+        that spender and token covers the same amount here.
+        """
         sym = _norm_symbol(token_symbol)
         amt = _parse_ledger_amount(amount)
         recip_key = _norm_recipient(recipient).lower()
@@ -70,7 +87,8 @@ class CapLedger:
         if cap is None:
             raise ModuleError(MODULE, "no_cap_set", f"no cap set for token {sym!r}", {"token": sym})
 
-        next_token_total = self._by_token.get(sym, Decimal(0)) + amt
+        credit, via_key = self._credit(sym, amt, via)
+        next_token_total = self._by_token.get(sym, Decimal(0)) + amt - credit
         if next_token_total > cap.per_request:
             raise ModuleError(
                 MODULE,
@@ -79,7 +97,8 @@ class CapLedger:
                 {"token": sym, "total": str(next_token_total), "per_request": str(cap.per_request)},
             )
 
-        next_recip_total = self._by_recipient.get((sym, recip_key), Decimal(0)) + amt
+        recip_credit = credit if via_key == recip_key else Decimal(0)
+        next_recip_total = self._by_recipient.get((sym, recip_key), Decimal(0)) + amt - recip_credit
         if next_recip_total > cap.per_recipient:
             raise ModuleError(
                 MODULE,
@@ -93,16 +112,32 @@ class CapLedger:
                 },
             )
 
-    def commit(self, token_symbol: str, amount: Decimal, recipient: str) -> None:
+    def commit(self, token_symbol: str, amount: Decimal, recipient: str, *, via: Optional[str] = None) -> None:
         """Record a succeeded signing step against the run's running totals."""
-        self.check(token_symbol, amount, recipient)
+        self.check(token_symbol, amount, recipient, via=via)
         sym = _norm_symbol(token_symbol)
         amt = _parse_ledger_amount(amount)
         if amt == 0:
             return
         recip_key = _norm_recipient(recipient).lower()
-        self._by_token[sym] = self._by_token.get(sym, Decimal(0)) + amt
+        credit, via_key = self._credit(sym, amt, via)
+        self._by_token[sym] = self._by_token.get(sym, Decimal(0)) + amt - credit
         self._by_recipient[(sym, recip_key)] = self._by_recipient.get((sym, recip_key), Decimal(0)) + amt
+        if credit > 0 and via_key is not None:
+            # The approval already counted toward the spender; this step's amount now counts toward
+            # its own recipient instead, so take the approval back off the spender's total.
+            left = self._by_recipient.get((sym, via_key), Decimal(0)) - credit
+            self._by_recipient[(sym, via_key)] = max(left, Decimal(0))
+            self._approved[(sym, via_key)] = self._approved[(sym, via_key)] - credit
+
+    def record_approval(self, token_symbol: str, amount: Decimal, spender: str) -> None:
+        """Remember a committed approval or permit so a swap through `spender` is not counted twice."""
+        sym = _norm_symbol(token_symbol)
+        amt = _parse_ledger_amount(amount)
+        if amt == 0:
+            return
+        key = (sym, _norm_recipient(spender).lower())
+        self._approved[key] = self._approved.get(key, Decimal(0)) + amt
 
 
 def spend_of(

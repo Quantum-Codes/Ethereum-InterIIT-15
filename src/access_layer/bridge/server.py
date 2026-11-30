@@ -101,6 +101,7 @@ _SETUP_KEYS = frozenset({
     "policy_caps",
     "auto_approve_limit",
     "address_book",
+    "address_book_chain_id",
 })
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
@@ -529,6 +530,7 @@ class BridgeServer:
         permit_expiry_seconds: Optional[int] = None,
         max_permit_deadline_seconds: Optional[int] = None,
         address_book: Optional[dict[str, str]] = None,
+        address_books: Optional[dict[int, dict[str, str]]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -599,6 +601,12 @@ class BridgeServer:
         if address_book is not None:
             runtime_setup["address_book"] = {
                 str(name): str(addr) for name, addr in address_book.items()
+            }
+        if address_books:
+            # Per-network books; the page shows the one for the wallet's chain.
+            runtime_setup["address_books"] = {
+                str(int(cid)): {str(name): str(addr) for name, addr in book.items()}
+                for cid, book in address_books.items()
             }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()

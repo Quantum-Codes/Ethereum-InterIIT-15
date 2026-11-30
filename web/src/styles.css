@@ -5972,3 +5972,87 @@ pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Result card: folded to a one-line summary until clicked; then every value in full. */
+.result-collapse-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.result-collapse-toggle h2 {
+  margin: 0;
+}
+
+.result-collapse-toggle:focus-visible {
+  outline: 2px solid #00bf63;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.result-collapse-count {
+  color: #cbd5e1;
+  font-size: 0.85rem;
+}
+
+.result-collapse-chevron {
+  color: #00bf63;
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+
+.result-collapse-summary {
+  margin: 10px 0 0;
+  color: #cbd5e1;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.result-collapse-hint {
+  color: #94a3b8;
+}
+
+.sayit-result-card .table-wrap {
+  margin-top: 12px;
+}
+
+.result-full-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Long answers in the chat: the first lines, then "Show full answer". */
+.sayit-bubble-folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sayit-bubble-toggle {
+  margin-top: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #00bf63;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sayit-bubble-toggle:focus-visible {
+  outline: 2px solid #00bf63;
+  outline-offset: 2px;
+}

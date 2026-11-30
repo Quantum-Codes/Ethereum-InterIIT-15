@@ -44,6 +44,14 @@ import {
   type WireAttachment,
 } from "./types";
 
+// Answers longer than this (or with more lines) start folded with a "Show full answer" button.
+const BUBBLE_FOLD_CHARS = 280;
+const BUBBLE_FOLD_LINES = 4;
+
+function isLongAnswer(text: string): boolean {
+  return text.length > BUBBLE_FOLD_CHARS || text.split("\n").length > BUBBLE_FOLD_LINES;
+}
+
 function formatAssistantSourceLabel(msg: DoneMessage): string | null {
   if (msg.source === "web") return "From the web";
   if (msg.source === "document") {
@@ -273,6 +281,7 @@ export function App() {
   }, [state.notice]);
 
   const ctrl = controllerRef.current;
+  const [openBubbles, setOpenBubbles] = useState<Record<string, boolean>>({});
   const nextStep = getNextStepHint(state);
   const listModels = useCallback(
     (target: string, apiKey?: string) => controllerRef.current!.listModels(target, apiKey),
@@ -673,13 +682,15 @@ export function App() {
       runActive={state.run.active}
       setup={state.connection.cloudSetup}
       notice={state.connection.setupNotice}
-      onSaveAddressBook={(addressBook) =>
+      chainId={state.wallet.chainId}
+      onSaveAddressBook={(addressBook, chainId) =>
         ctrl.sendSetup({
           cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
           cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
           allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
           addressBook,
+          ...(chainId !== null ? { addressBookChainId: chainId } : {}),
         })
       }
     />
@@ -1254,6 +1265,10 @@ export function App() {
                         const sourceLabel = msg.untrusted
                           ? formatAssistantSourceLabel(msg)
                           : null;
+                        const bubbleText = renderTimeMarkers(msg.text, msg.receivedAt);
+                        const bubbleKey = `${msg.step || "msg"}-${idx}-${msg.receivedAt}`;
+                        const foldable = isLongAnswer(bubbleText);
+                        const bubbleOpen = Boolean(openBubbles[bubbleKey]);
                         return (
                           <div
                             key={`${msg.step || "msg"}-${idx}`}
@@ -1273,9 +1288,27 @@ export function App() {
                                 ) : null}
                               </div>
                             ) : null}
-                            <div className="sayit-assistant-bubble-text">
-                              {renderTimeMarkers(msg.text, msg.receivedAt)}
+                            <div
+                              className={
+                                foldable && !bubbleOpen
+                                  ? "sayit-assistant-bubble-text sayit-bubble-folded"
+                                  : "sayit-assistant-bubble-text"
+                              }
+                            >
+                              {bubbleText}
                             </div>
+                            {foldable ? (
+                              <button
+                                type="button"
+                                className="sayit-bubble-toggle"
+                                aria-expanded={bubbleOpen}
+                                onClick={() =>
+                                  setOpenBubbles((prev) => ({ ...prev, [bubbleKey]: !prev[bubbleKey] }))
+                                }
+                              >
+                                {bubbleOpen ? "Show less ▲" : "Show full answer ▼"}
+                              </button>
+                            ) : null}
                           </div>
                         );
                       })}

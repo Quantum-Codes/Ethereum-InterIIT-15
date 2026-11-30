@@ -212,6 +212,7 @@ export interface BridgeController {
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
     addressBook?: Record<string, string>;
+    addressBookChainId?: number;
   }) => boolean;
   sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
   sendLock: () => void;
@@ -1017,6 +1018,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 }
               }
             }
+            let addressBooks: Record<string, Record<string, string>> | undefined;
+            if (isPlainRecord(setup.address_books)) {
+              addressBooks = {};
+              for (const [cid, rawBook] of Object.entries(setup.address_books)) {
+                if (!/^\d+$/.test(cid) || !isPlainRecord(rawBook)) continue;
+                const book: Record<string, string> = {};
+                for (const [name, rawVal] of Object.entries(rawBook)) {
+                  if (typeof rawVal === "string") book[name] = rawVal;
+                }
+                addressBooks[cid] = book;
+              }
+            }
             let addressBook: Record<string, string> | undefined;
             if (isPlainRecord(setup.address_book)) {
               addressBook = {};
@@ -1073,6 +1086,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 policyCaps,
                 autoApproveLimit,
                 addressBook,
+                ...(addressBooks ? { addressBooks } : {}),
               },
             });
           }
@@ -1595,6 +1609,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
       addressBook?: Record<string, string>;
+      addressBookChainId?: number;
     }): boolean {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       const body: Record<string, unknown> = {
@@ -1632,6 +1647,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (payload.policyCaps) body.policy_caps = payload.policyCaps;
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       if (payload.addressBook !== undefined) body.address_book = payload.addressBook;
+      if (typeof payload.addressBookChainId === "number") body.address_book_chain_id = payload.addressBookChainId;
       send(body);
       return true;
     },
