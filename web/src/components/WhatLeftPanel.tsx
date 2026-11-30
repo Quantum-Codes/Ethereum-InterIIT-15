@@ -23,7 +23,7 @@ function downloadRunRecord(record: Record<string, unknown>) {
 }
 
 function sourceLabel(source: string | undefined): string | null {
-  if (source === "wallet") return "leaked by wallet";
+  if (source === "wallet") return "not controlled by this app";
   if (source === "access_layer") return "sent by access layer";
   return null;
 }
@@ -285,7 +285,7 @@ export function WhatLeftPanel({
                                         rec.source === "wallet" ? "tag-wallet" : "tag-access-layer"
                                       }`}
                                     >
-                                      {rec.source === "wallet" ? "wallet leak" : "access layer"}
+                                      {rec.source === "wallet" ? "not controlled by this app" : "access layer"}
                                     </span>
                                   ) : null}
                                   {rec.label ? <span>{rec.label}</span> : null}
@@ -301,7 +301,7 @@ export function WhatLeftPanel({
                                   <dt>Origin</dt>
                                   <dd>
                                     {rec.source === "wallet"
-                                      ? "Leaked by wallet (unpreventable by access layer)"
+                                      ? "Wallet traffic (not controlled by this app)"
                                       : "Sent by access layer"}
                                   </dd>
                                 </div>

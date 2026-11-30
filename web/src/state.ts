@@ -2470,6 +2470,8 @@ export function formatEgressKindLabel(kind: string): string {
   if (kind === "web_page") return "web page";
   if (kind === "rpc") return "chain RPC";
   if (kind === "consensus_rpc") return "consensus RPC";
+  if (kind === "zkapi_station") return "zk-API station";
+  if (kind === "dns") return "DNS lookup";
   if (kind === "wallet_broadcast") return "wallet broadcast";
   if (kind === "wallet_rpc") return "wallet RPC";
   return kind;

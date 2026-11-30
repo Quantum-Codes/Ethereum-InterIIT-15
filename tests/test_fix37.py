@@ -422,11 +422,13 @@ def test_helios_consensus_url_http_marked_unencrypted_in_egress():
     rec = EgressRecorder()
     rec.record_consensus_rpc(url="http://unstable.sepolia.beacon-api.nimbus.team")
     records = rec.to_dict()["records"]
-    assert len(records) == 1
-    consensus_rec = records[0]
+    consensus_records = [r for r in records if r["kind"] == "consensus_rpc"]
+    assert len(consensus_records) == 1
+    consensus_rec = consensus_records[0]
     assert consensus_rec["kind"] == "consensus_rpc"
     assert consensus_rec["host"] == "unstable.sepolia.beacon-api.nimbus.team"
     assert consensus_rec.get("unencrypted") is True or "unencrypted" in consensus_rec.get("label", "").lower()
+    assert any(r["kind"] == "dns" and r["host"] == "unstable.sepolia.beacon-api.nimbus.team" for r in records)
 
 
 def test_example_settings_endpoints_and_allow_http():

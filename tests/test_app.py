@@ -507,11 +507,14 @@ def test_deny_marks_status_denied():
     bridge = _run_deny_scenario()
     final_n2 = [d for _, p, d in bridge.statuses if p == "running" and d.get("id") == "n2"][-1]
     assert final_n2["status"] == "denied"
-    assert bridge.statuses[-1] == (
-        "run-deny",
-        "error",
-        {"module": "dag.executor", "code": "denied", "message": "user denied signing"},
-    )
+    rid, phase, detail = bridge.statuses[-1]
+    assert (rid, phase) == ("run-deny", "error")
+    assert {k: detail[k] for k in ("module", "code", "message")} == {
+        "module": "dag.executor",
+        "code": "denied",
+        "message": "user denied signing",
+    }
+    assert any(r["kind"] == "wallet_rpc" for r in detail.get("egress", {}).get("records", []))
 
 
 def test_stop_cancels_run_and_continues():
@@ -601,7 +604,12 @@ def test_wallet_change_mid_run_cancels_and_uses_prompt_snapshot():
 
     assert seen_submit_accounts == [ACCOUNT, ACCOUNT_2]
     r1_err = [d for rid, p, d in bridge.statuses if rid == "run-1" and p == "error"]
-    assert r1_err == [{"module": "app", "code": "wallet_changed", "message": "wallet account or chain changed during run"}]
+    assert len(r1_err) == 1
+    assert {k: r1_err[0][k] for k in ("module", "code", "message")} == {
+        "module": "app",
+        "code": "wallet_changed",
+        "message": "wallet account or chain changed during run",
+    }
     assert [p for rid, p, _ in bridge.statuses if rid == "run-2"][-1] == "done"
 
 

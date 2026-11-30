@@ -172,17 +172,25 @@ def test_recorder_all_kinds_loopback_and_host_formats() -> None:
     payload = rec.to_dict()
     assert payload["local_model_calls"] == 2
     records = payload["records"]
-    assert len(records) == 4
+    non_dns = [r for r in records if r["kind"] != "dns"]
+    dns_rows = [r for r in records if r["kind"] == "dns"]
+    assert len(non_dns) == 4
+    assert [r["host"] for r in dns_rows] == [
+        "generativelanguage.googleapis.com",
+        "html.duckduckgo.com",
+        "etherscan.io",
+        "rpc.example.org",
+    ]
 
-    assert records[0]["kind"] == "cloud_model"
-    assert records[0]["host"] == "generativelanguage.googleapis.com"
-    assert records[0]["purpose"] == "planning"
-    assert "<name_1>" in records[0]["sent"]
-    assert "<amount_1>" in records[0]["sent"]
-    assert "Alice" not in records[0]["sent"]
+    assert non_dns[0]["kind"] == "cloud_model"
+    assert non_dns[0]["host"] == "generativelanguage.googleapis.com"
+    assert non_dns[0]["purpose"] == "planning"
+    assert "<name_1>" in non_dns[0]["sent"]
+    assert "<amount_1>" in non_dns[0]["sent"]
+    assert "Alice" not in non_dns[0]["sent"]
     assert "sk-secret-value-1234" not in json.dumps(records)
 
-    assert records[1] == {
+    assert non_dns[1] == {
         "kind": "search",
         "host": "html.duckduckgo.com",
         "purpose": "search",
@@ -190,7 +198,7 @@ def test_recorder_all_kinds_loopback_and_host_formats() -> None:
         "source": "access_layer",
         "disclosed": "User IP address and search query",
     }
-    assert records[2] == {
+    assert non_dns[2] == {
         "kind": "web_page",
         "host": "https://etherscan.io/token/0xabc?tab=code",
         "purpose": "reading a web page",
@@ -198,7 +206,7 @@ def test_recorder_all_kinds_loopback_and_host_formats() -> None:
         "source": "access_layer",
         "disclosed": "User IP address and requested URL",
     }
-    assert records[3] == {
+    assert non_dns[3] == {
         "kind": "rpc",
         "host": "rpc.example.org",
         "purpose": "chain",
@@ -209,7 +217,7 @@ def test_recorder_all_kinds_loopback_and_host_formats() -> None:
 
     log_info = rec.log_summary()
     assert log_info == {
-        "record_count": 4,
+        "record_count": 8,
         "local_model_calls": 2,
         "hosts": [
             "generativelanguage.googleapis.com",
@@ -412,9 +420,14 @@ def test_app_error_run_carries_pre_failure_records(monkeypatch: pytest.MonkeyPat
     err_details = [d for rid, phase, d in bridge.statuses if rid == run_id and phase == "error"]
     assert len(err_details) == 1
     egress = err_details[0]["egress"]
-    assert [r["kind"] for r in egress["records"]] == ["cloud_model", "web_page"]
-    assert egress["records"][0]["host"] == "planner.example.com"
-    assert egress["records"][1]["host"] == "https://etherscan.io/token/0x1"
+    non_dns = [r for r in egress["records"] if r["kind"] != "dns"]
+    assert [r["kind"] for r in non_dns] == ["cloud_model", "web_page"]
+    assert non_dns[0]["host"] == "planner.example.com"
+    assert non_dns[1]["host"] == "https://etherscan.io/token/0x1"
+    assert [r["host"] for r in egress["records"] if r["kind"] == "dns"] == [
+        "planner.example.com",
+        "etherscan.io",
+    ]
 
 
 def test_app_search_web_page_cloud_reader_and_remote_rpc(
@@ -525,7 +538,8 @@ def test_recorder_preserves_30k_cloud_prompt_with_user_block() -> None:
             {"role": "user", "content": "<user>send <amount_1> ETH to <name_1></user>"},
         ],
     )
-    assert len(rec.records) == 1
-    entry = rec.records[0]
+    model_records = [r for r in rec.records if r["kind"] == "cloud_model"]
+    assert len(model_records) == 1
+    entry = model_records[0]
     assert "truncated" not in entry
     assert "<user>send <amount_1> ETH to <name_1></user>" in entry["sent"]

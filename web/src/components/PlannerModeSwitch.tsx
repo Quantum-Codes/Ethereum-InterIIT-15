@@ -4,47 +4,96 @@ export interface PlannerModeSwitchProps {
   setup: CloudSetupState | null;
   disabled: boolean;
   onChange: (mode: "local" | "cloud") => boolean;
+  preview: boolean;
+  previewDisabled?: boolean;
+  onPreviewChange: (preview: boolean) => void;
 }
 
-/** Local | Cloud planner switch. Saves at once (settings planner_mode). */
-export function PlannerModeSwitch({ setup, disabled, onChange }: PlannerModeSwitchProps) {
+/** Local | Cloud planner switch + Live | Simulation execution switch in one card. */
+export function PlannerModeSwitch({
+  setup,
+  disabled,
+  onChange,
+  preview,
+  previewDisabled = false,
+  onPreviewChange,
+}: PlannerModeSwitchProps) {
   const mode = setup?.plannerMode === "cloud" ? "cloud" : "local";
   const hasCloud = (setup?.models ?? []).some((m) => m.kind === "cloud" || m.kind === "zkapi");
-  const options: { value: "local" | "cloud"; label: string }[] = [
+  const plannerOptions: { value: "local" | "cloud"; label: string }[] = [
     { value: "local", label: "Local" },
     { value: "cloud", label: "Cloud" },
   ];
+  const execMode: "live" | "simulation" = preview ? "simulation" : "live";
+  const execOptions: { value: "live" | "simulation"; label: string }[] = [
+    { value: "live", label: "Live" },
+    { value: "simulation", label: "Simulation" },
+  ];
   return (
-    <section className="card setup-card planner-mode-card" aria-labelledby="planner-mode-title">
-      <h3 id="planner-mode-title" className="planner-mode-title">
-        Planner
-      </h3>
-      <div className="planner-mode-switch" role="radiogroup" aria-labelledby="planner-mode-title">
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={mode === o.value}
-            className={mode === o.value ? "planner-mode-btn is-active" : "planner-mode-btn"}
-            disabled={disabled || !setup}
-            onClick={() => {
-              if (o.value !== mode) onChange(o.value);
-            }}
-          >
-            {o.label}
-          </button>
-        ))}
+    <section className="card setup-card planner-mode-card" aria-label="Planner and execution mode">
+      <div className="planner-mode-group">
+        <h3 id="planner-mode-title" className="planner-mode-title">
+          Planner
+        </h3>
+        <div className="planner-mode-row">
+          <div className="planner-mode-switch" role="radiogroup" aria-labelledby="planner-mode-title">
+            {plannerOptions.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={mode === o.value}
+                className={mode === o.value ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                disabled={disabled || !setup}
+                onClick={() => {
+                  if (o.value !== mode) onChange(o.value);
+                }}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <p className="setup-note planner-mode-note">
+            {mode === "cloud"
+              ? "Every request is planned by the cloud model chosen below, straight away (no question asked)."
+              : "The model on this computer plans. A request goes to the cloud model only when its complexity score reaches the threshold in AI Model Engine."}
+            {mode === "cloud" && !hasCloud
+              ? " No cloud model is set up yet: add one and its key in Settings → AI Model Engine."
+              : ""}
+            {!setup ? " Waiting for the app to report its settings." : ""}
+          </p>
+        </div>
       </div>
-      <p className="setup-note">
-        {mode === "cloud"
-          ? "Every request is planned by the cloud model chosen below, straight away (no question asked)."
-          : "The model on this computer plans. A request goes to the cloud model only when its complexity score reaches the threshold in AI Model Engine."}
-        {mode === "cloud" && !hasCloud
-          ? " No cloud model is set up yet: add one and its key in Settings → AI Model Engine."
-          : ""}
-        {!setup ? " Waiting for the app to report its settings." : ""}
-      </p>
+
+      <div className="planner-mode-group">
+        <h3 id="execution-mode-title" className="planner-mode-title">
+          Execution
+        </h3>
+        <div className="planner-mode-row">
+          <div className="planner-mode-switch" role="radiogroup" aria-labelledby="execution-mode-title">
+            {execOptions.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={execMode === o.value}
+                className={execMode === o.value ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                disabled={disabled || previewDisabled}
+                onClick={() => {
+                  if (o.value !== execMode) onPreviewChange(o.value === "simulation");
+                }}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <p className="setup-note planner-mode-note">
+            {execMode === "simulation"
+              ? "Simulation shows what a prompt would do without running any signing actions — nothing is sent to your wallet."
+              : "Live mode executes the full plan: signing actions go to your connected wallet and create a signing request asking for your approval."}
+          </p>
+        </div>
+      </div>
     </section>
   );
 }

@@ -516,9 +516,10 @@ def test_scrubbers_see_secrets_registered_after_they_are_built() -> None:
         logger.info("using %s", key)
     finally:
         logger.removeHandler(capture)
-    assert key not in rec.records[-1]["sent"]
+    model_rec = next(r for r in rec.records if r["kind"] == "cloud_model")
+    assert key not in model_rec["sent"]
     assert key not in "\n".join(capture.lines)
-    assert "[REDACTED]" in rec.records[-1]["sent"]
+    assert "[REDACTED]" in model_rec["sent"]
     assert "[REDACTED]" in "\n".join(capture.lines)
 
 
@@ -530,7 +531,7 @@ def test_web_save_run_record_link_and_disclosed_copy() -> None:
     state = (root / "web" / "src" / "state.ts").read_text(encoding="utf-8")
     assert "Save run record" in panel
     assert "downloadRunRecord" in panel
-    assert "leaked by wallet" in panel
+    assert "not controlled by this app" in panel
     assert "sent by access layer" in panel
     assert "rec.disclosed" in panel
     assert "runRecord={state.run.runRecord}" in app

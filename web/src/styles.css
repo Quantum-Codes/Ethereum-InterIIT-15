@@ -6157,6 +6157,26 @@ pre {
 /* Planner: Local | Cloud switch (Settings -> Providers & Toolchain). */
 .planner-mode-card {
   margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.planner-mode-group + .planner-mode-group {
+  padding-top: 14px;
+  border-top: 1px solid #2a2a2a;
+}
+
+.planner-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.planner-mode-note {
+  margin: 0;
+  flex: 1 1 260px;
 }
 
 .planner-mode-title {

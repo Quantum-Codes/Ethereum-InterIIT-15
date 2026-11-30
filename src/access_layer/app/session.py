@@ -1923,10 +1923,25 @@ class ZkApiLlm:
                 tickets_file=str(tickets_path),
             )
 
+        station_notified = False
+        outer_observer = oa_tickets._STATION_OBSERVER.get()
+
+        def _track_station(url: str, purpose: str) -> None:
+            nonlocal station_notified
+            station_notified = True
+            if outer_observer is not None:
+                outer_observer(url, purpose)
+
         try:
-            # Price of one key lease for this model; None when OA's public price list is unreachable.
-            cost = oa_tickets.fetch_model_ticket_cost(self.model)
-            lease = oa_tickets.request_unlinkable_key(tickets_path, ticket_count=cost or 1)
+            with oa_tickets.observe_station_calls(_track_station):
+                # Price of one key lease for this model; None when OA's public price list is unreachable.
+                cost = oa_tickets.fetch_model_ticket_cost(self.model)
+                lease = oa_tickets.request_unlinkable_key(tickets_path, ticket_count=cost or 1)
+            if not station_notified and outer_observer is not None:
+                outer_observer(
+                    f"{oa_tickets.DEFAULT_ORG_API_BASE.rstrip('/')}/api/request_key",
+                    "redeeming a zk-API payment ticket for a short-lived key",
+                )
         except oa_tickets.TicketRedeemError as exc:
             code = {
                 "tickets_exhausted": "zkapi_exhausted",
@@ -3725,8 +3740,13 @@ class AppSession:
         log_logger.addHandler(capture)
         tracking = RunTracking(run_id=run_id, prompt=prompt, recorder=recorder, log_capture=capture)
         self.bridge.begin_run(run_id, account=prompt.account, chain_id=prompt.chain_id)
+        from . import oa_tickets
+
         try:
-            self._execute_prompt(run_id, prompt, recorder=recorder, tracking=tracking)
+            with oa_tickets.observe_station_calls(
+                lambda url, purpose: recorder.record_zkapi_station(url=url, purpose=purpose)
+            ):
+                self._execute_prompt(run_id, prompt, recorder=recorder, tracking=tracking)
         except ModuleError as exc:
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None and not _is_broadcast_tx_error(exc):
@@ -4590,10 +4610,19 @@ class AppSession:
         def _submit(step_id: str, sign_request: SignRequest) -> dict[str, Any]:
             self._check_cancelled(run_id)
             with_rpc = _with_rpc_card_line(sign_request)
+            if with_rpc.kind == "transaction":
+                recorder.record_wallet_rpc()
             receipt = self.bridge.submit(run_id, step_id, with_rpc)
             if _extract_tx_hash(receipt) is None:
                 self._check_cancelled(run_id)
             st = receipt.get("status") if isinstance(receipt, dict) else "error"
+            if st == "success" and with_rpc.kind == "transaction":
+                recorder.record_wallet_broadcast(tx_hash=receipt.get("hash"))
+                if self.receipt_source == "wallet":
+                    recorder.record_wallet_rpc(
+                        purpose="watching transaction receipt",
+                        sent="transaction hash receipt queries sent directly by browser wallet",
+                    )
             if tracking is not None:
                 summary_obj = with_rpc.display.get("summary") or {}
                 card_lines = summary_obj.get("lines", [])
@@ -4623,9 +4652,6 @@ class AppSession:
                         "wallet_result": receipt.get("status"),
                         "hash": receipt.get("hash"),
                     })
-                    if with_rpc.kind == "transaction":
-                        recorder.record_wallet_broadcast(tx_hash=receipt.get("hash"))
-                        recorder.record_wallet_rpc()
             if st == "success":
                 if tracking is not None:
                     tracking.statuses.append("running")

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextvars
 import datetime as _dt
 import hashlib
 import json
@@ -42,11 +43,33 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Iterator, Optional, Sequence
 
 DEFAULT_ORG_API_BASE = "https://org.openanonymity.ai"
+
+_STATION_OBSERVER: contextvars.ContextVar[Optional[Callable[[str, str], None]]] = contextvars.ContextVar(
+    "oa_tickets_station_observer", default=None
+)
+
+
+@contextmanager
+def observe_station_calls(observer: Callable[[str, str], None]) -> Iterator[None]:
+    """Install a per-context observer notified when the zk-API station is contacted."""
+    token = _STATION_OBSERVER.set(observer)
+    try:
+        yield
+    finally:
+        _STATION_OBSERVER.reset(token)
+
+
+def notify_station_call(url: str, purpose: str) -> None:
+    """Notify any active station observer of an outbound zk-API station call."""
+    observer = _STATION_OBSERVER.get()
+    if observer is not None:
+        observer(url, purpose)
 
 TOKEN_TYPE = 0x0002  # RFC 9578 blind RSA, Nk = 256
 NK = 256
@@ -598,6 +621,7 @@ def redeem_ticket_code(
         record, resumed = existing, True
 
     if record is None or "response" not in record:
+        notify_station_call(f"{org}/api/alpha-register", "redeeming a zk-API ticket code")
         public_key_b64, key = _fetch_issuer(org, http, timeout)
         if record is None or record.get("key_id") != key.key_id_hex:
             # A key rotation invalidates old blinded requests; the code itself is still unspent.
@@ -733,6 +757,7 @@ def request_unlinkable_key(
         raise ValueError("ticket_count must be at least 1")
     path = Path(ticket_file)
     url = f"{org_api_base.rstrip('/')}/api/request_key"
+    notified = False
     for _attempt in range(max_spent_skips + 1):
         payload, tickets = _ticket_bucket(path)
         active = [t for t in tickets["active"] if _is_active(t)]
@@ -743,6 +768,9 @@ def request_unlinkable_key(
         chosen = active[:ticket_count]
         tokens = ",".join(t["finalized_ticket"].strip() for t in chosen)
         header = f"InferenceTicket {'token' if ticket_count == 1 else 'tokens'}={tokens}"
+        if not notified:
+            notified = True
+            notify_station_call(url, "redeeming a zk-API payment ticket for a short-lived key")
         status, data = _http_with_headers("POST", url, {"Authorization": header}, http, timeout)
         if 200 <= status < 300 and isinstance(data, dict) and isinstance(data.get("key"), str) and data["key"]:
             _archive(path, payload, chosen, "consumed")

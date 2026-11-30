@@ -129,7 +129,7 @@ def test_settings_defaults_load_save_and_refuse_bad_values(tmp_path: Path) -> No
         env_path=str(tmp_path / ".env"),
     )
     session.apply_page_setup({"cloud_threshold": 10, "planner_mode": "cloud", "receipt_source": "public"})
-    saved = json.loads(sp.read_text())
+    saved = json.loads(sp.read_text(encoding="utf-8"))
     assert saved["planner_mode"] == "cloud" and saved["receipt_source"] == "public"
     assert bridge.runtime["planner_mode"] == "cloud" and bridge.runtime["receipt_source"] == "public"
     for bad in ({"planner_mode": "auto"}, {"receipt_source": "x"}):
@@ -138,25 +138,25 @@ def test_settings_defaults_load_save_and_refuse_bad_values(tmp_path: Path) -> No
 
 
 def test_page_watches_receipts_through_the_wallet_every_second() -> None:
-    bridge = (REPO / "web" / "src" / "bridge.ts").read_text()
+    bridge = (REPO / "web" / "src" / "bridge.ts").read_text(encoding="utf-8")
     assert "export const RECEIPT_POLL_MS = 1_000;" in bridge
     assert "getConnectorClient(config, { chainId })" in bridge  # the wallet's own provider
     assert "pollingInterval: RECEIPT_POLL_MS" in bridge
     assert 'let receiptSource: ReceiptSource = "wallet";' in bridge
     assert "localStorage" not in bridge
     # The Planner switch lives in Settings -> Providers & Toolchain, once (not in AI Model Engine).
-    switch = (REPO / "web" / "src" / "components" / "PlannerModeSwitch.tsx").read_text()
+    switch = (REPO / "web" / "src" / "components" / "PlannerModeSwitch.tsx").read_text(encoding="utf-8")
     assert 'role="radiogroup"' in switch and '"Local"' in switch and '"Cloud"' in switch
-    app = (REPO / "web" / "src" / "App.tsx").read_text()
+    app = (REPO / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
     assert app.index("providersSlot={") < app.index("<PlannerModeSwitch")
-    setup_panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text()
+    setup_panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert "setup-planner-mode-select" not in setup_panel
-    state = (REPO / "web" / "src" / "state.ts").read_text()
+    state = (REPO / "web" / "src" / "state.ts").read_text(encoding="utf-8")
     assert "switch the Planner to Cloud in Settings → Providers & Toolchain" in state
 
 
 def test_each_setting_lives_in_one_settings_tab() -> None:
-    app = (REPO / "web" / "src" / "App.tsx").read_text()
+    app = (REPO / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
     # Providers & Toolchain: planner, RPC node, exchange, preview.
     assert 'renderSettingsPickers(["rpc", "exchange", "preview"])' in app
     # AI Model Engine: which local and cloud model runs use, and who reads documents.
@@ -164,8 +164,8 @@ def test_each_setting_lives_in_one_settings_tab() -> None:
     # Web Search: the search provider.
     assert 'renderSettingsPickers(["search"])' in app
     assert app.count("renderSettingsPickers([") == 3
-    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text()
+    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     # Settings pickers do not need a wallet; only a running request locks them.
     assert 'const composerDisabled = mode === "settings" ? runActive : disabledReason !== null;' in composer
-    setup_panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text()
+    setup_panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert "setup-allow-remote-checkbox" not in setup_panel  # the misleading second reader option

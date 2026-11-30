@@ -353,6 +353,8 @@ export type EgressKind =
   | "web_page"
   | "rpc"
   | "consensus_rpc"
+  | "zkapi_station"
+  | "dns"
   | "wallet_rpc"
   | "wallet_broadcast";
 

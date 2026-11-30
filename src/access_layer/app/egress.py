@@ -72,6 +72,7 @@ class EgressRecorder:
         self._rpc_methods: list[str] = []
         self._rpc_host: str = ""
         self._consensus_recorded: bool = False
+        self._dns_hosts: set[str] = set()
         self.signing_steps: list[dict[str, str]] = []
 
     def _scrub(self, text: str) -> str:
@@ -101,6 +102,53 @@ class EgressRecorder:
         """Increment the counter for model calls handled on a loopback endpoint."""
         self.local_model_calls += 1
 
+    def record_dns(self, host: str) -> None:
+        """Record one DNS lookup row per distinct non-loopback host contacted in the run."""
+        hostname = extract_host(host)
+        if not hostname or is_loopback_host(hostname):
+            return
+        try:
+            ipaddress.ip_address(hostname.strip("[]"))
+            return
+        except ValueError:
+            pass
+        key = hostname.lower()
+        if key in self._dns_hosts:
+            return
+        self._dns_hosts.add(key)
+        record: dict[str, Any] = {
+            "kind": "dns",
+            "host": self._scrub(hostname),
+            "label": "DNS lookup (your DNS server)",
+            "purpose": "DNS lookup",
+            "source": "access_layer",
+            "disclosed": "The site name, from your IP address (your DNS server, usually your router or internet provider)",
+        }
+        record.update(self._sent_fields(hostname))
+        self._append_record(record)
+
+    def record_zkapi_station(
+        self,
+        *,
+        url: str,
+        purpose: str = "redeeming a zk-API payment ticket for a short-lived key",
+    ) -> None:
+        """Record a non-loopback call to the zk-API ticket station."""
+        host = extract_host(url)
+        if not host or is_loopback_host(host):
+            return
+        record: dict[str, Any] = {
+            "kind": "zkapi_station",
+            "host": self._scrub(host),
+            "label": "Open Anonymity zk-API station",
+            "purpose": purpose,
+            "source": "access_layer",
+            "disclosed": "User IP address and a one-time payment ticket (not linked to your payment)",
+        }
+        record.update(self._sent_fields("one-time blinded payment ticket redemption (ticket token redacted)"))
+        self._append_record(record)
+        self.record_dns(host)
+
     def record_model(
         self,
         *,
@@ -114,6 +162,7 @@ class EgressRecorder:
     ) -> None:
         """Record a model invocation (local loopback count or remote cloud record)."""
         host = extract_host(url) if url else ""
+        has_real_host = bool(host)
         if host:
             if is_loopback_host(host):
                 self.record_local_model_call()
@@ -146,6 +195,8 @@ class EgressRecorder:
             record["label"] = resolved_label
         record.update(self._sent_fields(payload))
         self._append_record(record)
+        if has_real_host:
+            self.record_dns(host)
 
     def record_search(self, *, url: str, query: str, label: str | None = None) -> None:
         """Record a non-loopback web search provider query."""
@@ -164,6 +215,7 @@ class EgressRecorder:
             record["label"] = resolved_label
         record.update(self._sent_fields(query))
         self._append_record(record)
+        self.record_dns(host)
 
     def record_web_page(self, *, url: str) -> None:
         """Record a non-loopback web page HTTP fetch."""
@@ -180,6 +232,7 @@ class EgressRecorder:
         }
         record.update(self._sent_fields(cleaned_url))
         self._append_record(record)
+        self.record_dns(host)
 
     def record_rpc(self, *, url: str | None, method: str) -> None:
         """Record a non-loopback JSON-RPC call into one per-run summary entry."""
@@ -210,6 +263,7 @@ class EgressRecorder:
             record.update(self._sent_fields(summary))
             if self._append_record(record):
                 self._rpc_record = record
+            self.record_dns(host)
         else:
             self._rpc_record.pop("truncated", None)
             self._rpc_record.pop("original_length", None)
@@ -236,17 +290,27 @@ class EgressRecorder:
             record["unencrypted"] = True
         record.update(self._sent_fields("beacon headers and state proofs"))
         self._append_record(record)
+        self.record_dns(host)
 
-    def record_wallet_rpc(self, *, host: str = "wallet RPC provider (e.g. MetaMask / Infura)") -> None:
+    def record_wallet_rpc(
+        self,
+        *,
+        host: str = "wallet RPC provider (e.g. MetaMask / Infura)",
+        purpose: str = "wallet chain lookups and transaction submission",
+        sent: str = "account address and read/submission RPC queries sent directly by browser wallet",
+    ) -> None:
         """Record unpreventable wallet-originated RPC activity (outside access-layer control)."""
         record: dict[str, Any] = {
             "kind": "wallet_rpc",
             "host": host,
-            "purpose": "wallet chain lookups and transaction submission",
+            "purpose": purpose,
             "source": "wallet",
-            "disclosed": "User IP address, account address, and wallet RPC traffic",
+            "disclosed": (
+                "Your IP address, account address, and the transaction you are asked to sign "
+                "(MetaMask's own node, by default Infura). This app cannot route or hide this traffic."
+            ),
         }
-        record.update(self._sent_fields("account address and read/submission RPC queries sent directly by browser wallet"))
+        record.update(self._sent_fields(sent))
         self._append_record(record)
 
     def record_wallet_broadcast(self, *, tx_hash: str | None = None) -> None:

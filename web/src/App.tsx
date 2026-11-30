@@ -1685,8 +1685,13 @@ export function App() {
                               plannerMode,
                             })
                           }
+                          preview={state.composer.preview}
+                          previewDisabled={composerDisabledReason !== null}
+                          onPreviewChange={(preview) =>
+                            dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
+                          }
                         />
-                        {renderSettingsPickers(["rpc", "exchange", "preview"])}
+                        {renderSettingsPickers(["rpc", "exchange"])}
                         </>
                       }
                     />
