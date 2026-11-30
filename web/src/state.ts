@@ -2093,6 +2093,12 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "not_connected") {
     return "The wallet or bridge was not connected when the request ran.";
   }
+  if (code === "zkapi_exhausted") {
+    return "Your zkAPI tickets are exhausted (or the current key ran out of credits). Open Settings → AI Model Engine to paste a new ticket code, configure a cloud API key, or switch to the local model.";
+  }
+  if (code === "zkapi_tickets_missing") {
+    return "No zkAPI tickets are configured. Open Settings → AI Model Engine to paste a ticket code, configure a cloud API key, or switch to the local model.";
+  }
   if (moduleName === "front.llm" && code === "request_failed") {
     return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or add a cloud model in Settings → AI Model Engine; with a cloud model set up, the app asks before running the request there.";
   }

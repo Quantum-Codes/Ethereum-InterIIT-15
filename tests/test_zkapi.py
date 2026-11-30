@@ -1357,3 +1357,101 @@ def test_zkapi_falls_back_to_cloud_api_key_when_exhausted(
         isinstance(d, dict) and d.get("code") == "zkapi_exhausted"
         for _, _, d in bridge.statuses
     )
+
+
+def test_zkapi_402_on_cached_key_rotates_and_notifies_ui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from access_layer.app import oa_tickets
+    from access_layer.app import session as sess_mod
+
+    tickets_file = tmp_path / "tickets.json"
+    tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
+    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+
+    keys = iter(["sk-ephemeral-1", "sk-ephemeral-2"])
+    monkeypatch.setattr(oa_tickets, "fetch_model_ticket_cost", lambda model: 1)
+    monkeypatch.setattr(
+        oa_tickets,
+        "request_unlinkable_key",
+        lambda path, ticket_count=1: {"key": next(keys), "expires_at_unix": 9_999_999_999.0},
+    )
+
+    calls: list[str] = []
+
+    def fake_make_llm(base_url: str, model: str, api_key: str, **kwargs: Any) -> Any:
+        def _call(messages: list[dict[str, str]]) -> str:
+            calls.append(api_key)
+            if api_key == "sk-ephemeral-1" and len(calls) >= 2:
+                raise ModuleError("front.llm", "http_error", "LLM endpoint returned HTTP 402", {"status": 402})
+            return f"ok:{api_key}"
+
+        return _call
+
+    monkeypatch.setattr(sess_mod, "make_llm", fake_make_llm)
+
+    ui_refreshes = 0
+
+    def on_changed() -> None:
+        nonlocal ui_refreshes
+        ui_refreshes += 1
+
+    llm = sess_mod.ZkApiLlm(
+        base_url="https://openrouter.ai/api/v1",
+        model="google/gemini-2.5-flash",
+        tickets_env="ZKAPI_TICKETS_FILE",
+        timeout_seconds=30.0,
+        on_tickets_changed=on_changed,
+    )
+
+    # First call leases sk-ephemeral-1 and notifies UI.
+    assert llm([{"role": "user", "content": "hi"}]) == "ok:sk-ephemeral-1"
+    assert ui_refreshes == 1
+
+    # Second call reuses sk-ephemeral-1, gets HTTP 402, rotates to sk-ephemeral-2, notifies UI, and succeeds.
+    assert llm([{"role": "user", "content": "again"}]) == "ok:sk-ephemeral-2"
+    assert calls == ["sk-ephemeral-1", "sk-ephemeral-1", "sk-ephemeral-2"]
+    assert ui_refreshes == 2
+
+
+def test_zkapi_402_on_fresh_key_raises_exhausted_without_looping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from access_layer.app import oa_tickets
+    from access_layer.app import session as sess_mod
+
+    tickets_file = tmp_path / "tickets.json"
+    tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
+    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+
+    leases = 0
+
+    def fake_lease(path: Any, ticket_count: int = 1) -> dict[str, Any]:
+        nonlocal leases
+        leases += 1
+        return {"key": f"sk-ephemeral-{leases}", "expires_at_unix": 9_999_999_999.0}
+
+    monkeypatch.setattr(oa_tickets, "fetch_model_ticket_cost", lambda model: 1)
+    monkeypatch.setattr(oa_tickets, "request_unlinkable_key", fake_lease)
+    monkeypatch.setattr(
+        sess_mod,
+        "make_llm",
+        lambda base_url, model, api_key, **kwargs: (
+            lambda msgs: (_ for _ in ()).throw(
+                ModuleError("front.llm", "http_error", "LLM endpoint returned HTTP 402", {"status": 402})
+            )
+        ),
+    )
+
+    llm = sess_mod.ZkApiLlm(
+        base_url="https://openrouter.ai/api/v1",
+        model="google/gemini-2.5-flash",
+        tickets_env="ZKAPI_TICKETS_FILE",
+        timeout_seconds=30.0,
+    )
+
+    with pytest.raises(ModuleError) as exc:
+        llm([{"role": "user", "content": "hi"}])
+    assert exc.value.code == "zkapi_exhausted"
+    assert leases == 1
+    assert llm._active_key is None

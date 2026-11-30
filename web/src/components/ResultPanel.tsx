@@ -253,6 +253,7 @@ export function ResultPanel({
                       ) : null}
                       {(error.code === "cloud_unconfigured" ||
                         error.code === "missing_api_key" ||
+                        error.code.startsWith("zkapi_") ||
                         (error.module === "front.llm" &&
                           (error.code === "request_failed" || error.code === "timeout"))) &&
                       onOpenAiSettings ? (

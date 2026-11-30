@@ -92,6 +92,7 @@ export interface SetupPanelProps {
     apiKey?: string;
     clearApiKey?: boolean;
     ticketCode?: string;
+    clearTicketCode?: boolean;
     provider?: string;
     permitExpirySeconds?: number;
     reasoningEffort?: string;
@@ -402,6 +403,42 @@ export function SetupPanel({
     }, 10000);
   };
 
+  const clearSavedTickets = () => {
+    if (!isZkapi || !existing || saving || runActive) return;
+    const parsedThreshold = Number(threshold);
+    const safeThreshold =
+      Number.isInteger(parsedThreshold) && parsedThreshold >= 1 && parsedThreshold <= 10000
+        ? parsedThreshold
+        : setup?.cloudThreshold ?? 10;
+    const sent = onSave({
+      cloudThreshold: safeThreshold,
+      cloudPlannerAsk: askCloud,
+      allowRemoteExtractor: allowRemote,
+      askBeforeEverySigning: askEvery,
+      cloudModel: existing.id,
+      clearTicketCode: true,
+    });
+    if (!sent) {
+      showNotice(
+        false,
+        "The bridge is not connected, so the tickets could not be deleted. Start the access layer and try again."
+      );
+      return;
+    }
+    pendingSaveRef.current = true;
+    setSaving(true);
+    setRedeemingTickets(false);
+    const ticket = saveTicket.current + 1;
+    saveTicket.current = ticket;
+    window.setTimeout(() => {
+      if (saveTicket.current !== ticket) return;
+      showNotice(
+        false,
+        "The app did not answer. Restart the access layer so this build is running, open the URL it prints, and try again."
+      );
+    }, 10000);
+  };
+
   const save = () => {
     const parsedThreshold = Number(threshold);
     const parsedTimeout = Number(timeoutSeconds);
@@ -662,40 +699,41 @@ export function SetupPanel({
           </div>
         </>
       ) : setup && isZkapi ? (
-        <>
-          <div className="setup-inline-actions">
-            <span className={keySet ? "badge badge-ok" : "badge badge-warn"}>
-              {keySet
-                ? activeTickets !== null
-                  ? `${activeTickets} active ticket${activeTickets === 1 ? "" : "s"} bound`
-                  : "Tickets file bound"
-                : "No tickets bound"}
-            </span>
-            <span className="setup-note">
-              {keySet
-                ? "Your bound tickets stay saved across sessions. Leave the box below blank unless you want to add another code."
-                : "Paste an Open Anonymity ticket code or link once and press Save setup."}
-            </span>
-          </div>
-          <label className="setup-field" htmlFor="setup-ticket-code-input">
-            <span>
-              {keySet ? "Add another ticket code (optional)" : "Ticket code"}
-            </span>
+        <div className="setup-field">
+          <span>
+            Ticket code{" "}
+            {keySet
+              ? activeTickets !== null
+                ? `(${activeTickets} active ticket${activeTickets === 1 ? "" : "s"} bound)`
+                : "(bound)"
+              : "(not set)"}
+          </span>
+          {keySet ? (
+            <div className="sayit-masked-key-box" aria-label="zkAPI tickets are bound">
+              <span className="sayit-masked-key-dots" aria-hidden="true">
+                ••••••••••••••••••••••••
+              </span>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={!bridgeReady || runActive || saving}
+                onClick={clearSavedTickets}
+              >
+                {saving ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          ) : (
             <input
               id="setup-ticket-code-input"
               name="setupTicketCode"
               type="password"
               autoComplete="off"
-              placeholder={
-                keySet
-                  ? "Optional — leave blank to keep using bound tickets"
-                  : "Paste Open Anonymity ticket code or link"
-              }
+              placeholder="Paste Open Anonymity ticket code or link"
               value={ticketCode}
               onChange={(event) => setTicketCode(event.target.value)}
             />
-          </label>
-        </>
+          )}
+        </div>
       ) : null}
 
       {setup ? (

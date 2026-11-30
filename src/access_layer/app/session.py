@@ -1871,6 +1871,7 @@ class ZkApiLlm:
         timeout_seconds: float,
         register_secret: Optional[Callable[[str], None]] = None,
         temperature: Optional[float] = 0.0,
+        on_tickets_changed: Optional[Callable[[], None]] = None,
     ) -> None:
         self.base_url = base_url
         self.model = model
@@ -1879,14 +1880,29 @@ class ZkApiLlm:
         # Left out for OpenAI / Anthropic / xAI models on OpenRouter, which reject 0.
         self.temperature = temperature
         self._register_secret = register_secret
+        self._on_tickets_changed = on_tickets_changed
         self._active_key: Optional[str] = None
         self._active_client: Optional[Any] = None
         self._expires_at_unix: Optional[float] = None
+        self._last_acquire_was_fresh: bool = False
+
+    def _clear_active_key(self) -> None:
+        self._active_key = None
+        self._active_client = None
+        self._expires_at_unix = None
+
+    def _notify_tickets_changed(self) -> None:
+        if self._on_tickets_changed is not None:
+            try:
+                self._on_tickets_changed()
+            except Exception:  # noqa: BLE001 - UI refresh must not fail inference
+                pass
 
     def _acquire_key(self) -> str:
         now = time.time()
         if self._active_key is not None and self._expires_at_unix is not None:
             if now < (self._expires_at_unix - 30):
+                self._last_acquire_was_fresh = False
                 return self._active_key
 
         from . import oa_tickets
@@ -1931,6 +1947,8 @@ class ZkApiLlm:
             raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} is malformed: {exc}", error=str(exc)) from exc
         except OSError as exc:
             raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} cannot be read: {exc}", error=str(exc)) from exc
+        finally:
+            self._notify_tickets_changed()
 
         key = lease.get("key") if isinstance(lease, dict) else None
         if not isinstance(key, str) or not key.strip():
@@ -1950,12 +1968,42 @@ class ZkApiLlm:
             timeout=self.timeout_seconds,
             temperature=self.temperature,
         )
+        self._last_acquire_was_fresh = True
         return key_clean
 
     def __call__(self, messages: list[dict[str, str]]) -> str:
         self._acquire_key()
         assert self._active_client is not None
-        return self._active_client(messages)
+        try:
+            return self._active_client(messages)
+        except ModuleError as exc:
+            status = exc.details.get("status") if isinstance(exc.details, dict) else None
+            if exc.code != "http_error" or status not in (401, 402, 403):
+                raise
+            # The cached ephemeral OpenRouter key hit its credit cap (402) or expired/was revoked (401/403).
+            # Drop it so subsequent calls never reuse a dead key.
+            self._clear_active_key()
+            if self._last_acquire_was_fresh:
+                raise _err(
+                    "zkapi_exhausted",
+                    f"zk-API ephemeral key was rejected with HTTP {status}; add a new ticket code, use a cloud API key, or switch to the local model.",
+                    status=status,
+                ) from exc
+            # Rotate once to a fresh ephemeral key from the next active ticket(s) in the tickets file.
+            self._acquire_key()
+            assert self._active_client is not None
+            try:
+                return self._active_client(messages)
+            except ModuleError as retry_exc:
+                retry_status = retry_exc.details.get("status") if isinstance(retry_exc.details, dict) else None
+                if retry_exc.code == "http_error" and retry_status in (401, 402, 403):
+                    self._clear_active_key()
+                    raise _err(
+                        "zkapi_exhausted",
+                        f"zk-API ephemeral key was rejected with HTTP {retry_status} even after rotating to a fresh ticket; add a new ticket code, use a cloud API key, or switch to the local model.",
+                        status=retry_status,
+                    ) from retry_exc
+                raise
 
 
 class _RecordedRpc:
@@ -2379,6 +2427,7 @@ class AppSession:
                     timeout_seconds=opt.timeout_seconds,
                     register_secret=self._register_secret,
                     temperature=opt.effective_temperature(),
+                    on_tickets_changed=self._publish_page_setup,
                 )
             else:
                 client = make_llm_for_option(opt)
@@ -2396,13 +2445,13 @@ class AppSession:
                 ticket_path = os.environ.get(ticket_env, "").strip() or (self._read_env_secret(ticket_env) or "").strip()
                 if ticket_path and Path(ticket_path).is_file():
                     os.environ.setdefault(ticket_env, ticket_path)
-                    key_set = True
                     try:
                         from . import oa_tickets
 
                         active_tickets = oa_tickets.count_active_tickets(ticket_path)
                     except Exception:  # noqa: BLE001
                         active_tickets = None
+                    key_set = active_tickets is None or active_tickets > 0
                 else:
                     key_set = False
             else:
@@ -2635,6 +2684,7 @@ class AppSession:
             clear_secret = False
 
         ticket_code: Optional[str] = None
+        clear_tickets = msg.get("clear_ticket_code") is True
         if "ticket_code" in msg and msg.get("ticket_code") not in (None, ""):
             raw_code = msg.get("ticket_code")
             if not isinstance(raw_code, str):
@@ -2643,6 +2693,7 @@ class AppSession:
             if not cleaned_code or any(ch in cleaned_code for ch in ("\r", "\n", "\x00")) or len(cleaned_code) > 4096:
                 raise _err("bad_setup", "ticket_code must be a single line")
             ticket_code = cleaned_code
+            clear_tickets = False
 
         new_opt: Optional[ModelOption] = None
         new_client: Any = None
@@ -2712,11 +2763,11 @@ class AppSession:
                 new_client = make_llm_for_option(new_opt)
             target = new_opt
         elif target is not None and any(
-            k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key", "ticket_code", "reasoning_effort")
+            k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key", "ticket_code", "clear_ticket_code", "reasoning_effort")
         ):
             if target.kind == "zkapi" and (new_secret is not None or clear_secret):
                 raise _err("bad_setup", "zk-API models use a tickets file, not an API key")
-            if target.kind != "zkapi" and ticket_code is not None:
+            if target.kind != "zkapi" and (ticket_code is not None or clear_tickets):
                 raise _err("bad_setup", "ticket_code is only allowed for zk-API models")
             model_name = target.model
             base_url = target.base_url
@@ -2907,7 +2958,21 @@ class AppSession:
         env_failed = False
         zkapi_redeem_note = ""
         if new_opt is not None and target is not None:
-            if ticket_code is not None and target.kind == "zkapi":
+            if clear_tickets and target.kind == "zkapi":
+                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
+                os.environ.pop(tickets_env, None)
+                try:
+                    self._write_env_secret(tickets_env, None)
+                except OSError:
+                    env_failed = True
+                    log.warning("page setup could not clear %s from env file", tickets_env)
+                existing_client = self._llm_clients.get(target.id)
+                if isinstance(existing_client, ZkApiLlm):
+                    existing_client._active_key = None
+                    existing_client._active_client = None
+                    existing_client._expires_at_unix = None
+                zkapi_redeem_note = "Settings saved. Tickets unbound."
+            elif ticket_code is not None and target.kind == "zkapi":
                 tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
                 _, redeem_res = self._redeem_zkapi_ticket_code(ticket_code, tickets_env, model_id=target.id)
                 self._register_secret(ticket_code)

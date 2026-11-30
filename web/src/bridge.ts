@@ -218,6 +218,7 @@ export interface BridgeController {
     searchApiKey?: string;
     clearSearchApiKey?: boolean;
     ticketCode?: string;
+    clearTicketCode?: boolean;
     provider?: string;
     localModel?: LocalModelSetupPayload;
     permitExpirySeconds?: number;
@@ -1655,6 +1656,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       searchApiKey?: string;
       clearSearchApiKey?: boolean;
       ticketCode?: string;
+      clearTicketCode?: boolean;
       provider?: string;
       localModel?: LocalModelSetupPayload;
       permitExpirySeconds?: number;
@@ -1691,6 +1693,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       if (payload.clearSearchApiKey) body.clear_search_api_key = true;
       if (payload.ticketCode && payload.ticketCode.trim()) body.ticket_code = payload.ticketCode.trim();
+      if (payload.clearTicketCode) body.clear_ticket_code = true;
       if (payload.provider) body.provider = payload.provider;
       if (typeof payload.permitExpirySeconds === "number") body.permit_expiry_seconds = payload.permitExpirySeconds;
       if (typeof payload.reasoningEffort === "string") body.reasoning_effort = payload.reasoningEffort;

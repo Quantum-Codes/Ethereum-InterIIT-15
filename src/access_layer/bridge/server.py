@@ -94,6 +94,7 @@ _SETUP_KEYS = frozenset({
     "search_api_key",
     "clear_search_api_key",
     "ticket_code",
+    "clear_ticket_code",
     "provider",
     "local_model",
     "permit_expiry_seconds",
@@ -1269,9 +1270,14 @@ class BridgeServer:
                     target=self._run_list_models, args=(models_handler, dict(msg)), daemon=True, name="list-models"
                 ).start()
             elif t == "setup":
-                if not set(msg.keys()).issubset(_SETUP_KEYS):
-                    log.warning("bridge: setup with unexpected fields rejected")
-                    self._send_setup_result(False, "setup has unexpected fields")
+                extra_keys = sorted(str(k) for k in set(msg.keys()) - _SETUP_KEYS)
+                if extra_keys:
+                    shown = ", ".join(extra_keys[:6]) + ("..." if len(extra_keys) > 6 else "")
+                    log.warning("bridge: setup with unexpected fields rejected: %s", shown)
+                    self._send_setup_result(
+                        False,
+                        f"setup has unexpected fields: {shown}. Restart the access layer server if you updated the UI.",
+                    )
                     return
                 if self._needs_pin_verification():
                     self._send_setup_result(False, "Enter your pincode before changing settings.")
