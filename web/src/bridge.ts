@@ -48,6 +48,104 @@ export const RECEIPT_WAIT_TIMEOUT_MS = 60_000;
 /** How often the page checks for a transaction receipt (wagmi's default is 4 s). */
 export const RECEIPT_POLL_MS = 1_000;
 
+const TRANSIENT_RECEIPT_ERROR_NAMES = new Set([
+  "BlockNotFoundError",
+  "TransactionNotFoundError",
+  "TransactionReceiptNotFoundError",
+  "HttpRequestError",
+  "RpcRequestError",
+  "WebSocketRequestError",
+  "TimeoutError",
+  "InternalRpcError",
+  "UnknownRpcError",
+  "LimitExceededRpcError",
+  "ResourceUnavailableRpcError",
+  "ResourceNotFoundRpcError",
+]);
+
+function isUserRejectionError(err: {
+  name?: unknown;
+  message?: unknown;
+  shortMessage?: unknown;
+  code?: unknown;
+}): boolean {
+  if (err.name === "UserRejectedRequestError" || err.code === 4001) {
+    return true;
+  }
+  const text = [err.name, err.shortMessage, err.message]
+    .filter((v): v is string => typeof v === "string")
+    .join(" ");
+  return /reject|denied/i.test(text);
+}
+
+function checkTransientReceiptError(e: unknown, seen: Set<object>): boolean {
+  if (!e || typeof e !== "object") {
+    return false;
+  }
+  if (seen.has(e)) {
+    return false;
+  }
+  seen.add(e);
+
+  const err = e as {
+    name?: unknown;
+    message?: unknown;
+    shortMessage?: unknown;
+    code?: unknown;
+    cause?: unknown;
+  };
+  const name = typeof err.name === "string" ? err.name : "";
+
+  if (name === "WaitForTransactionReceiptTimeoutError" || isUserRejectionError(err)) {
+    return false;
+  }
+
+  if (TRANSIENT_RECEIPT_ERROR_NAMES.has(name)) {
+    return true;
+  }
+
+  const text = [name, err.shortMessage, err.message]
+    .filter((v): v is string => typeof v === "string")
+    .join(" ");
+
+  if (
+    /\b(block not found|transaction not found|transaction receipt.*not found|timeout|timed out|http|rpc|network|fetch failed|econnreset|econnrefused|etimedout|rate limit|429|502|503|504)\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+
+  if (err.cause !== undefined) {
+    return checkTransientReceiptError(err.cause, seen);
+  }
+  return false;
+}
+
+/**
+ * Returns true when an error from waitForTransactionReceipt indicates a transient
+ * node/network/not-synced-yet condition that should be retried until the overall deadline.
+ */
+export function isTransientReceiptError(e: unknown): boolean {
+  return checkTransientReceiptError(e, new Set());
+}
+
+function formatReceiptErrorSummary(e: unknown): string {
+  if (e && typeof e === "object") {
+    const err = e as { shortMessage?: unknown; message?: unknown; name?: unknown };
+    const msg =
+      typeof err.shortMessage === "string" && err.shortMessage.trim()
+        ? err.shortMessage.trim()
+        : typeof err.message === "string" && err.message.trim()
+          ? err.message.trim()
+          : typeof err.name === "string" && err.name.trim()
+            ? err.name.trim()
+            : String(e);
+    return msg.slice(0, 200);
+  }
+  return String(e).slice(0, 200);
+}
+
 /**
  * Where the page watches a sent transaction until it is mined:
  * - "wallet": the wallet's own provider (MetaMask's node), so the app sees the receipt when MetaMask
@@ -306,32 +404,80 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   let receiptSource: ReceiptSource = "wallet";
 
   async function waitForReceipt(hash: `0x${string}`, chainId: (typeof config.chains)[number]["id"]) {
+    const deadline = Date.now() + RECEIPT_WAIT_TIMEOUT_MS;
+    const remainingMs = () => deadline - Date.now();
+
+    const runWithTransientRetry = async <T>(
+      label: string,
+      attempt: (timeout: number) => Promise<T>
+    ): Promise<T> => {
+      let lastError: unknown;
+      while (true) {
+        const rem = remainingMs();
+        if (rem <= 0) {
+          throw lastError ?? new Error("Timed out waiting for transaction receipt");
+        }
+        try {
+          return await attempt(rem);
+        } catch (e) {
+          lastError = e;
+          if (!isTransientReceiptError(e)) {
+            throw e;
+          }
+          const afterErrRem = remainingMs();
+          if (afterErrRem <= 0) {
+            throw e;
+          }
+          logLine(
+            `${label} receipt wait hit transient error for ${hash}; retrying (${formatReceiptErrorSummary(e)})`
+          );
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, Math.min(RECEIPT_POLL_MS, afterErrRem))
+          );
+          if (remainingMs() <= 0) {
+            throw e;
+          }
+        }
+      }
+    };
+
     const viaPublic = () =>
-      waitForTransactionReceipt(config, {
-        hash,
-        chainId,
-        timeout: RECEIPT_WAIT_TIMEOUT_MS,
-        pollingInterval: RECEIPT_POLL_MS,
-      });
+      runWithTransientRetry("public RPC", (timeout) =>
+        waitForTransactionReceipt(config, {
+          hash,
+          chainId,
+          timeout,
+          pollingInterval: RECEIPT_POLL_MS,
+          retryCount: 20,
+          retryDelay: RECEIPT_POLL_MS,
+        })
+      );
+
     if (receiptSource !== "wallet") {
       return viaPublic();
     }
-    const started = Date.now();
+
     try {
       // The wallet's own provider knows the transaction it just sent, so the receipt shows up here
       // when the wallet shows "confirmed" (a public RPC may not see the pending transaction yet).
       const client = await getConnectorClient(config, { chainId });
-      return await viemWaitForTransactionReceipt(client, {
-        hash,
-        timeout: RECEIPT_WAIT_TIMEOUT_MS,
-        pollingInterval: RECEIPT_POLL_MS,
-      });
+      return await runWithTransientRetry("wallet provider", (timeout) =>
+        viemWaitForTransactionReceipt(client, {
+          hash,
+          timeout,
+          pollingInterval: RECEIPT_POLL_MS,
+          retryCount: 20,
+          retryDelay: RECEIPT_POLL_MS,
+        })
+      );
     } catch (e) {
       const name = (e as { name?: string }).name ?? "";
-      if (name === "WaitForTransactionReceiptTimeoutError" || Date.now() - started >= RECEIPT_WAIT_TIMEOUT_MS) {
+      if (name === "WaitForTransactionReceiptTimeoutError" || remainingMs() <= 0) {
         throw e;
       }
-      logLine(`wallet provider could not watch ${hash}; using the public RPC (${(e as Error).message ?? e})`);
+      logLine(
+        `wallet provider could not watch ${hash}; using the public RPC (${formatReceiptErrorSummary(e)})`
+      );
       return viaPublic();
     }
   }
