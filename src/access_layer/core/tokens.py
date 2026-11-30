@@ -158,6 +158,12 @@ _SEPOLIA = [
     dict(symbol="WETH", address="0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals=18, verified=True),
     dict(symbol="USDC", address="0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals=6, verified=True,
          supports_permit=True, permit_name="USDC", permit_version="2"),
+    # Aave V3 Sepolia faucet test tokens (bgd-labs aave-address-book AaveV3Sepolia), checked on chain
+    # 30 Nov 2026: code present, symbol() and decimals() as listed. Not real Tether / Maker DAI: the test
+    # USDT most likely has no "reset to zero first" rule; approve_zero_first stays on so the flow matches mainnet.
+    dict(symbol="USDT", address="0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0", decimals=6, verified=True,
+         approve_zero_first=True),
+    dict(symbol="DAI", address="0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357", decimals=18, verified=True),
 ]
 
 

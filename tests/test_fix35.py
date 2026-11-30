@@ -13,14 +13,18 @@ from access_layer.core.abi import SELECTORS, enc_uint
 from access_layer.core.contracts import SignRequest, ToolContext
 from access_layer.core.errors import ModuleError
 from access_layer.core.rpc import FakeRpc
-from access_layer.core.tokens import default_token_list
+from access_layer.core.tokens import Token, TokenList, default_token_list
 from access_layer.dag import DictEntry, Node
 from access_layer.tools import TOOLS
 from access_layer.tools.base import (
     DEFAULT_SPENDERS,
     PERMIT2,
+    SEPOLIA_AAVE_V3_POOL,
+    SEPOLIA_SUSHISWAP_V2_FACTORY,
+    SEPOLIA_SUSHISWAP_V2_ROUTER,
     SEPOLIA_UNISWAP_V2_FACTORY,
     SEPOLIA_UNISWAP_V2_ROUTER,
+    UNISWAP_UNIVERSAL_ROUTER,
     SPENDER_METADATA_BY_CHAIN,
     SUSHISWAP_V2_ROUTER,
     UNISWAP_V2_ROUTER,
@@ -58,30 +62,42 @@ def test_fix35_mainnet_anvil_unchanged_and_sepolia_tokens_added() -> None:
 
 def test_fix35_missing_token_on_sepolia_refused_token_not_on_chain() -> None:
     tokens = default_token_list()
-    for sym in ("USDT", "DAI"):
+    # 30 Nov 2026: USDT and DAI exist on Sepolia as Aave V3 faucet test tokens (checked on chain).
+    usdt = tokens.get("USDT", 11155111)
+    dai = tokens.get("DAI", 11155111)
+    assert usdt.address == "0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0" and usdt.decimals == 6
+    assert usdt.approve_zero_first is True
+    assert dai.address == "0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357" and dai.decimals == 18
+
+    # A token listed on another chain but not on this one is still refused as token_not_on_chain.
+    for sym in ("USDT", "DAI", "USDC"):
         with pytest.raises(ModuleError) as exc:
-            tokens.get(sym, 11155111)
+            tokens.get(sym, 17000)
         assert exc.value.code == "token_not_on_chain"
-        assert "Sepolia" in exc.value.message
+        assert "Holesky" in exc.value.message
 
     with pytest.raises(ModuleError) as exc_unk:
         tokens.get("FOOBAR", 11155111)
     assert exc_unk.value.code == "unknown_token"
 
-    ctx = ToolContext(rpc=FakeRpc(lambda _m, _p: "0x" + enc_uint(0)), chain_id=11155111, account=ACCOUNT)
+    ctx = ToolContext(rpc=FakeRpc(lambda _m, _p: "0x" + enc_uint(0)), chain_id=17000, account=ACCOUNT)
     with pytest.raises(ModuleError) as exc_swap:
         TOOLS.get("swap").run({"from": "USDT", "to": "ETH", "amount": "10"}, ctx)
     assert exc_swap.value.code == "token_not_on_chain"
-    assert "Sepolia" in exc_swap.value.message
+    assert "Holesky" in exc_swap.value.message
 
 
 def test_fix35_sepolia_spenders_and_refusals() -> None:
     sep_spenders = default_spenders_for_chain(11155111)
     assert sep_spenders == {
+        "aave": SEPOLIA_AAVE_V3_POOL,
         "uniswap": SEPOLIA_UNISWAP_V2_ROUTER,
         "uniswap_v2_router": SEPOLIA_UNISWAP_V2_ROUTER,
+        "sushiswap": SEPOLIA_SUSHISWAP_V2_ROUTER,
         "permit2": PERMIT2,
+        "uniswap_universal_router": UNISWAP_UNIVERSAL_ROUTER,
     }
+    assert SPENDER_METADATA_BY_CHAIN[11155111]["sushiswap"]["factory"] == SEPOLIA_SUSHISWAP_V2_FACTORY
     assert SPENDER_METADATA_BY_CHAIN[11155111]["uniswap"]["factory"] == SEPOLIA_UNISWAP_V2_FACTORY
     assert SPENDER_METADATA_BY_CHAIN[11155111]["uniswap"]["verified"] is True
     assert SPENDER_METADATA_BY_CHAIN[11155111]["permit2"]["verified"] is True
@@ -98,11 +114,19 @@ def test_fix35_sepolia_spenders_and_refusals() -> None:
     assert r_p2.sign_request is not None
     assert r_p2.sign_request.display["spender"] == PERMIT2
 
-    for bad_spender in ("sushiswap", "aave"):
-        with pytest.raises(ModuleError) as exc:
-            approve_tool.run({"token": "USDC", "spender": bad_spender, "amount": "5"}, ctx)
-        assert exc.value.code == "spender_not_on_chain"
-        assert "Sepolia" in exc.value.message
+    for spender, addr in (("sushiswap", SEPOLIA_SUSHISWAP_V2_ROUTER), ("aave", SEPOLIA_AAVE_V3_POOL),
+                          ("uniswap_universal_router", UNISWAP_UNIVERSAL_ROUTER)):
+        r = approve_tool.run({"token": "USDC", "spender": spender, "amount": "5"}, ctx)
+        assert r.sign_request is not None
+        assert r.sign_request.display["spender"].lower() == addr.lower()
+
+    # A chain with the token but no built-in spender table still refuses a protocol name.
+    holesky_tokens = TokenList([Token(symbol="USDC", chain_id=17000, address=SEPOLIA_USDC, decimals=6)])
+    ctx_holesky = ToolContext(rpc=FakeRpc(lambda _m, _p: "0x" + enc_uint(0)), chain_id=17000,
+                              account=ACCOUNT, tokens=holesky_tokens)
+    with pytest.raises(ModuleError) as exc:
+        approve_tool.run({"token": "USDC", "spender": "aave", "amount": "5"}, ctx_holesky)
+    assert exc.value.code in ("spender_not_on_chain", "unknown_spender")
 
     with pytest.raises(ModuleError) as exc_unk:
         approve_tool.run({"token": "USDC", "spender": "curve", "amount": "5"}, ctx)

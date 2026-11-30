@@ -38,6 +38,11 @@ UNISWAP_V2_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 SUSHISWAP_V2_ROUTER = "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F"
 SEPOLIA_UNISWAP_V2_ROUTER = "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3"
 SEPOLIA_UNISWAP_V2_FACTORY = "0xF62c03E08ada871A0bEb309762E260a7a6a880E6"
+# Checked on chain 30 Nov 2026 (eth_getCode; Sushi router factory() and WETH(); Aave Pool ADDRESSES_PROVIDER()).
+SEPOLIA_SUSHISWAP_V2_ROUTER = "0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791"
+SEPOLIA_SUSHISWAP_V2_FACTORY = "0x734583f62bb6ace3c9ba9bd5a53143ca2ce8c55a"
+SEPOLIA_AAVE_V3_POOL = "0x6Ae43d3271ff6888e7Fc43Fd7321a503ff738951"
+UNISWAP_UNIVERSAL_ROUTER = "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD"  # same address on mainnet and Sepolia
 PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
 PERMIT_DEADLINE_SECONDS = 1800
 SWAP_DEADLINE_SECONDS = 600
@@ -47,12 +52,15 @@ DEFAULT_SPENDERS = {
     "uniswap_v2_router": UNISWAP_V2_ROUTER,
     "sushiswap": SUSHISWAP_V2_ROUTER,                            # SushiSwap V2 Router02
     "permit2": PERMIT2,
-    "uniswap_universal_router": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
+    "uniswap_universal_router": UNISWAP_UNIVERSAL_ROUTER,
 }
 _SEPOLIA_SPENDERS = {
+    "aave": SEPOLIA_AAVE_V3_POOL,
     "uniswap": SEPOLIA_UNISWAP_V2_ROUTER,
     "uniswap_v2_router": SEPOLIA_UNISWAP_V2_ROUTER,
+    "sushiswap": SEPOLIA_SUSHISWAP_V2_ROUTER,
     "permit2": PERMIT2,
+    "uniswap_universal_router": UNISWAP_UNIVERSAL_ROUTER,
 }
 DEFAULT_SPENDERS_BY_CHAIN: dict[int, dict[str, str]] = {
     1: DEFAULT_SPENDERS,
@@ -69,6 +77,13 @@ SPENDER_METADATA_BY_CHAIN: dict[int, dict[str, dict[str, Any]]] = {
             "verified": True,
         },
         "permit2": {"address": PERMIT2, "verified": True},
+        "aave": {"address": SEPOLIA_AAVE_V3_POOL, "verified": True},
+        "sushiswap": {
+            "address": SEPOLIA_SUSHISWAP_V2_ROUTER,
+            "factory": SEPOLIA_SUSHISWAP_V2_FACTORY,
+            "verified": True,
+        },
+        "uniswap_universal_router": {"address": UNISWAP_UNIVERSAL_ROUTER, "verified": True},
     },
 }
 
