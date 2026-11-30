@@ -2961,14 +2961,46 @@ class AppSession:
         for sw in sorted(self._protections_off):
             log.warning("Protection switch off at start-up: protection_off:%s", sw)
             self._write(f"WARNING: protection_off:{sw}")
-        rpc_chain_id = check_rpc_chain_id(self.rpc)
+        rpc_note = self._startup_rpc_note()
         self.bridge.start()
         url = self.bridge.page_url()
         self._write(f"Open wallet bridge page: {url}")
-        self._write(f"Waiting up to {self.connect_timeout:g}s for wallet hello (RPC chain_id={rpc_chain_id})...")
+        self._write(f"Waiting up to {self.connect_timeout:g}s for wallet hello ({rpc_note})...")
         account = self.bridge.wait_connected(timeout=self.connect_timeout)
         self._write(f"Wallet connected: {account} (chain_id={self.bridge.chain_id})")
         return account
+
+    def _startup_rpc_note(self) -> str:
+        """Check the RPC nodes at start-up without requiring any one network.
+
+        One settings file covers Anvil and Sepolia, and each run uses the node that matches the
+        wallet's chain. So a node that does not answer now (Anvil not started, say) is only a
+        warning: runs on its chain fail with rpc_unreachable until it is up. The start-up fails
+        only when no node answers and there is a single node (a one-network settings file).
+        """
+        answered: list[str] = []
+        silent: list[str] = []
+        for opt in self._rpc_options:
+            if opt.api_key_env and not opt.api_key:
+                continue  # needs a key that is not set; the run reports missing_api_key
+            client = self._rpc_clients.get(opt.id)
+            if client is None and opt.id == self._rpc_default:
+                client = self.rpc
+            if client is None:
+                continue
+            try:
+                cid = check_rpc_chain_id(client)
+            except ModuleError:
+                silent.append(opt.label)
+                continue
+            answered.append(f"{opt.label} chain_id={cid}")
+        if not answered and len(self._rpc_options) <= 1:
+            # Same error as before for a single-node settings file.
+            check_rpc_chain_id(self.rpc)
+        for label in silent:
+            log.warning("RPC %s did not answer at start-up; runs on its chain will fail until it is up", label)
+            self._write(f"Note: {label} is not answering. Runs on that network fail until it is up.")
+        return "RPC: " + ("; ".join(answered) if answered else "none answering yet")
 
     def stop(self) -> None:
         self._helios.stop()

@@ -118,6 +118,14 @@
       "chain_id": 11155111,
       "verified": true,
       "_note": "checked on chain 17 Nov 2026: code present, factory() and WETH() as expected"
+    },
+    {
+      "id": "sushiswap-v2-sepolia",
+      "label": "SushiSwap V2 (Sepolia)",
+      "router": "0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791",
+      "chain_id": 11155111,
+      "verified": true,
+      "_note": "checked on chain 30 Nov 2026: code present, factory() 0x734583f6... and WETH() as expected; WETH/USDC pool is small (about 974 USDC / 0.018 WETH)"
     }
   ],
   "exchange_default": "uniswap-v2",

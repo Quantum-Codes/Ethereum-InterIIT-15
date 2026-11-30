@@ -11,18 +11,25 @@ from ..bridge import BridgeServer, BridgeSession, DEFAULT_REQUEST_TIMEOUT_SECOND
 from ..core import HttpRpcClient, ModuleError
 from .session import AppSession, AppSettings, _is_loopback_url, _scrub, load_settings, make_llm_for_option
 
+# One settings file for Anvil and Sepolia; the page switches between them.
+DEFAULT_SETTINGS = Path(__file__).resolve().parents[3] / "examples" / "app_settings.json"
+
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="access_layer.app",
         description="Run the browser-driven access layer app loop.",
     )
-    parser.add_argument("--settings", required=True, help="Path to app_settings.json")
+    parser.add_argument(
+        "--settings",
+        default=str(DEFAULT_SETTINGS),
+        help="Path to app_settings.json (default: examples/app_settings.json, which covers Anvil and Sepolia)",
+    )
     parser.add_argument(
         "--connect-timeout",
         type=float,
-        default=300.0,
-        help="Seconds to wait for initial wallet hello (default: 300)",
+        default=1800.0,
+        help="Seconds to wait for initial wallet hello (default: 1800)",
     )
     parser.add_argument(
         "--request-timeout",

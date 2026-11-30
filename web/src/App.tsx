@@ -20,6 +20,7 @@ import {
 import { SetupPanel } from "./components/SetupPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
+import { NetworkToggle } from "./components/NetworkToggle";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
@@ -806,6 +807,13 @@ export function App() {
                     </span>
                   </div>
                 </div>
+                {state.wallet.address ? (
+                  <NetworkToggle
+                    chainId={state.wallet.chainId}
+                    disabled={state.run.active}
+                    onSwitch={(chainId) => ctrl.switchNetwork(chainId)}
+                  />
+                ) : null}
                 {state.wallet.address ? (
                   <button
                     type="button"
