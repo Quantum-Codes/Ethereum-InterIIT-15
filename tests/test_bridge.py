@@ -1485,7 +1485,7 @@ def test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract():
     assert 'send({ type: "stop", id: activeRunId })' in bridge_ts
     assert "abandonedRunIds" in bridge_ts
     assert "ctrl.resetRun()" in app_tsx
-    assert "Start over" in timeline_tsx
+    assert 'aria-label="Start over"' in app_tsx  # the retry button in the prompt box
 
     # Stale wallet transaction notice persists across Run / Start over until dismissed
     assert "staleTxNotices: string[]" in types_ts

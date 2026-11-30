@@ -116,6 +116,38 @@ def build_helios_command(
     return cmd
 
 
+def check_helios_binary(binary: str, timeout: float = 5.0) -> tuple[bool, str]:
+    """Check once that the Helios binary exists and can start on this computer.
+
+    Runs ``<binary> --help`` (no network). Missing binary, a loader error such as a too-old glibc,
+    or a non-zero exit -> (False, plain reason). Used to warn before a run instead of after it.
+    """
+    import shutil
+
+    path = shutil.which(binary) if not any(sep in binary for sep in ("/", "\\")) else binary
+    if path is None:
+        return False, f"Helios is not installed (no {binary!r} on PATH). Install Helios or untick Verify with Helios."
+    try:
+        proc = subprocess.run([path, "--help"], capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return False, f"Helios is not installed ({binary!r} was not found). Install Helios or untick Verify with Helios."
+    except subprocess.TimeoutExpired:
+        return True, "installed"
+    except OSError as exc:
+        return False, f"Helios cannot start on this computer ({type(exc).__name__}). Untick Verify with Helios."
+    err = (proc.stderr or "").strip()
+    if "GLIBC_" in err or "error while loading shared libraries" in err or proc.returncode != 0:
+        import re as _re
+
+        glibc = _re.search(r"GLIBC_[0-9.]+", err)
+        if glibc:
+            first = f"it needs a newer system C library ({glibc.group(0)}) than this computer has"
+        else:
+            first = (err.splitlines()[0].rsplit(":", 1)[-1].strip() if err else f"exit code {proc.returncode}")[:160]
+        return False, f"Helios is installed but cannot run on this computer: {first}. Untick Verify with Helios."
+    return True, "installed"
+
+
 class HeliosManager:
     """Lifecycle manager for a single local Helios subprocess."""
 

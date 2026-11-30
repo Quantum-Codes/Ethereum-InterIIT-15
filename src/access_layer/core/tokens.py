@@ -15,13 +15,33 @@ Failure codes:
 """
 from __future__ import annotations
 from decimal import Decimal, InvalidOperation
-from typing import Optional
+import re
+import threading
+from typing import Any, Optional, Sequence
 
 from pydantic import BaseModel
 
+from .abi import check_address
+from .ens import keccak256
 from .errors import ModuleError
 
 MODULE = "core.tokens"
+
+MAX_CUSTOM_TOKENS_PER_CHAIN = 50
+MAX_TOKEN_NAME_CHARS = 64
+MIN_TOKEN_DECIMALS = 0
+MAX_TOKEN_DECIMALS = 36
+KNOWN_CHAINS: tuple[int, ...] = (1, 31337, 11155111)
+SYMBOL_RE = re.compile(r"^[A-Za-z0-9._+-]{1,11}$")
+_HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
+
+BUILTIN_TOKEN_NAMES: dict[str, str] = {
+    "ETH": "Ether",
+    "WETH": "Wrapped Ether",
+    "USDC": "USD Coin",
+    "USDT": "Tether USD",
+    "DAI": "Dai Stablecoin",
+}
 
 CHAIN_NAMES: dict[int, str] = {
     1: "Mainnet",
@@ -57,6 +77,7 @@ class Token(BaseModel):
     chain_id: int
     address: Optional[str] = None  # None = native ETH
     decimals: int
+    name: str = ""
     supports_permit: bool = False  # EIP-2612
     permit_name: str = ""
     permit_version: str = "1"
@@ -167,8 +188,118 @@ _SEPOLIA = [
 ]
 
 
-def default_token_list() -> TokenList:
-    return TokenList(
+_CUSTOM_TOKENS_LOCK = threading.RLock()
+_CUSTOM_TOKENS: list[Token] = []
+
+
+def to_checksum_address(addr: Any) -> str:
+    """Validate a 20-byte 0x hex address and return its EIP-55 checksummed form."""
+    if not isinstance(addr, str):
+        raise ModuleError(MODULE, "bad_address", f"address must be a 20-byte hex string, got {addr!r}")
+    try:
+        cleaned = check_address(addr, "token address")
+    except ModuleError as exc:
+        raise ModuleError(MODULE, "bad_address", exc.message, exc.details) from exc
+    body = cleaned[2:].lower()
+    digest = keccak256(body.encode("ascii")).hex()
+    return "0x" + "".join(
+        ch.upper() if ch in "abcdef" and int(digest[i], 16) >= 8 else ch
+        for i, ch in enumerate(body)
+    )
+
+
+def validate_token_symbol(symbol: Any) -> str:
+    """Validate an ERC-20 symbol against the strict 1..11 char allowlist (A-Z a-z 0-9 . _ + -)."""
+    if not isinstance(symbol, str) or SYMBOL_RE.fullmatch(symbol) is None:
+        raise ModuleError(
+            MODULE,
+            "bad_symbol",
+            "token symbol must be 1-11 characters of A-Z, a-z, 0-9, ., _, +, -",
+        )
+    return symbol
+
+
+def validate_token_decimals(decimals: Any) -> int:
+    """Validate ERC-20 decimals as an integer in 0..36."""
+    if isinstance(decimals, bool) or not isinstance(decimals, int) or not (MIN_TOKEN_DECIMALS <= decimals <= MAX_TOKEN_DECIMALS):
+        raise ModuleError(
+            MODULE,
+            "bad_decimals",
+            f"token decimals must be an integer from {MIN_TOKEN_DECIMALS} to {MAX_TOKEN_DECIMALS}, got {decimals!r}",
+        )
+    return decimals
+
+
+def clean_token_name(name: Any) -> str:
+    """Return a safe single-line printable token display name trimmed to 64 characters."""
+    if not isinstance(name, str):
+        return ""
+    cleaned = "".join(ch if (ch.isprintable() and ord(ch) >= 0x20) else " " for ch in name)
+    cleaned = " ".join(cleaned.split())
+    return cleaned[:MAX_TOKEN_NAME_CHARS]
+
+
+def decode_abi_string_or_bytes32(hexdata: Any) -> Optional[str]:
+    """Decode an ABI-encoded `string` or fixed `bytes32` return value from eth_call; None if unreadable."""
+    if not isinstance(hexdata, str) or not hexdata.startswith(("0x", "0X")):
+        return None
+    body = hexdata[2:]
+    if not body or len(body) % 2 != 0 or _HEX_RE.fullmatch(body) is None:
+        return None
+    raw = bytes.fromhex(body)
+    if len(raw) >= 64:
+        offset = int.from_bytes(raw[0:32], "big")
+        if offset >= 32 and offset % 32 == 0 and offset + 32 <= len(raw):
+            length = int.from_bytes(raw[offset:offset + 32], "big")
+            end = offset + 32 + length
+            if end <= len(raw):
+                try:
+                    return raw[offset + 32:end].decode("utf-8")
+                except UnicodeDecodeError:
+                    return None
+        return None
+    if len(raw) == 32:
+        data = raw.rstrip(b"\x00")
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    return None
+
+
+def decode_abi_uint8_decimals(hexdata: Any) -> Optional[int]:
+    """Decode an ABI-encoded uint word returned by ERC-20 decimals(); None if unreadable."""
+    if not isinstance(hexdata, str) or not hexdata.startswith(("0x", "0X")):
+        return None
+    body = hexdata[2:]
+    if len(body) < 64 or len(body) % 64 != 0 or _HEX_RE.fullmatch(body) is None:
+        return None
+    return int(body[:64], 16)
+
+
+def builtin_tokens() -> list[Token]:
+    """Return a fresh list of all built-in Token entries."""
+    return (
         [Token(chain_id=c, **t) for c in (1, 31337) for t in _MAINNET]
         + [Token(chain_id=11155111, **t) for t in _SEPOLIA]
     )
+
+
+def set_custom_tokens(tokens: Sequence[Token]) -> None:
+    """Replace the module-level registry of user-added tokens (thread-safe)."""
+    copied = [t.model_copy(deep=True) for t in tokens]
+    with _CUSTOM_TOKENS_LOCK:
+        _CUSTOM_TOKENS[:] = copied
+
+
+def custom_tokens() -> list[Token]:
+    """Return a snapshot list of all registered user-added tokens (thread-safe)."""
+    with _CUSTOM_TOKENS_LOCK:
+        return [t.model_copy(deep=True) for t in _CUSTOM_TOKENS]
+
+
+def default_token_list() -> TokenList:
+    builtins = builtin_tokens()
+    builtin_keys = {(t.symbol.upper(), t.chain_id) for t in builtins}
+    added = [t for t in custom_tokens() if (t.symbol.upper(), t.chain_id) not in builtin_keys]
+    return TokenList(builtins + added)

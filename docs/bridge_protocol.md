@@ -11,7 +11,7 @@ prompts and asks the user's extension wallet to sign.
 - Handshake checks the `Origin` header against the allowlist (`http://127.0.0.1:5173`, `http://localhost:5173`) and enforces a single active connection at a time. Any wrong/missing `Origin`, or a second page while one is connected, gets `HTTP 403 Forbidden`.
 - Max message size:
   - Transport-level WebSocket `max_size` is raised to `MAX_PROMPT_MESSAGE_BYTES` (`5,657,944` bytes: 2 x 2 MiB base64 docs plus `64 KiB` text/envelope overhead) because `websockets` enforces one frame size per server connection.
-  - Inside `BridgeServer`, all non-`prompt` incoming messages (`hello`, `pin_auth`, `lock`, `answer`, `stop`, `wallet_pending`, `result`, `pong`, `setup`) remain capped at `64 KiB` (`64 * 1024` UTF-8 bytes) and oversized messages are dropped.
+  - Inside `BridgeServer`, all non-`prompt` incoming messages (`hello`, `pin_auth`, `lock`, `answer`, `stop`, `wallet_pending`, `result`, `pong`, `list_models`, `token_lookup`, `setup`) remain capped at `64 KiB` (`64 * 1024` UTF-8 bytes) and oversized messages are dropped.
 - Malformed, wrong-version, unknown-type, unknown-id, invalid-answer, inactive-stop, or bad-status messages are dropped and logged. Malformed or oversized `prompt` messages are rejected with `status` phase `"error"` (details below).
 
 ## Messages (JSON, all carry `"v": 1`)
@@ -30,7 +30,7 @@ server -> page:
 ```json
 {"v":1,"type":"pin_result","ok":true,"message":"Pincode set.","pin_configured":true}
 ```
-- **Locked state (before PIN):** When `pin_required=True` or `pin_configured=True` and the active connection has not yet verified the PIN, the server accepts **only** `hello` and `pin_auth`. Every other message type is refused with `pin_required` (`status` phase `"error"` with `detail.code = "pin_required"`, or `setup_result` / `model_list` with `ok: false, code: "pin_required"`). The pre-PIN `hello` reply carries only `{"v":1,"type":"hello","locked":true,"pin_configured":true|false}` and omits all settings (`cloud_setup`, RPC/model/exchange/search options, address book, token caps).
+- **Locked state (before PIN):** When `pin_required=True` or `pin_configured=True` and the active connection has not yet verified the PIN, the server accepts **only** `hello` and `pin_auth`. Every other message type is refused with `pin_required` (`status` phase `"error"` with `detail.code = "pin_required"`, or `setup_result` / `model_list` / `token_info` with `ok: false, code: "pin_required"`). The pre-PIN `hello` reply carries only `{"v":1,"type":"hello","locked":true,"pin_configured":true|false}` and omits all settings (`cloud_setup`, RPC/model/exchange/search options, address book, token caps).
 - **Session start:** On a valid `pin_auth`, the server marks the active connection verified, creates an in-memory session id (`secrets.token_urlsafe(32)`, never logged, never stored on disk, never sent to the page), sends `pin_result` (`ok: true`), and immediately sends the full unlocked `hello` reply (`locked: false` plus settings). First-time `setup` is refused once a pincode is already stored (`SAYIT_PIN_HASH` PBKDF2-SHA256 in `.env`); 5 consecutive wrong PIN attempts trigger a 30 s lockout.
 - **Session end:** Disconnecting, reloading, or sending `{"v":1,"type":"lock"}` immediately ends the session (clears verified state and session id, cancels any active run cleanly via the existing cancel path, and on `lock` sends the locked `hello` reply). A session cannot be resumed without re-entering the PIN.
 
@@ -90,6 +90,22 @@ Keepalive: server may send `{"v":1,"type":"ping"}`; page answers `{"v":1,"type":
 - The unlocked `hello` reply's `setup` object includes `"network"`: `{"mode", "own_ip_fallback", "socks", "tor_ok"?, "tor_detail"?}`.
 - The `setup` message accepts `"network_mode"` (`"tor"` or `"direct"`) and `"own_ip_fallback"` (`"ask"` or `"never"`).
 - When a site doesn't work over Tor and `own_ip_fallback` is `"ask"`, the own-IP prompt uses the existing `"question"` message (same as other run questions) with `options`: `["Use my IP for this prompt", "No, skip"]`; the page replies with the existing `"answer"` message. The answer covers that host for the rest of that prompt only (at most one question per host per prompt; nothing stored across prompts).
+
+### Custom ERC-20 tokens (per network)
+page -> server (PIN required):
+```json
+{"v":1,"type":"token_lookup","request_id":"req-1","chain_id":11155111,"address":"0x..."}
+```
+server -> page:
+```json
+{"v":1,"type":"token_info","request_id":"req-1","ok":true,"token":{"chain_id":11155111,"address":"0x...","symbol":"LINK","name":"ChainLink Token","decimals":18}}
+{"v":1,"type":"token_info","request_id":"req-1","ok":false,"code":"no_contract","message":"..."}
+```
+- `token_lookup` strictly validates fields (`v`, `type`, `request_id` 1..64 chars, positive integer `chain_id`, string `address` 1..128 chars); malformed envelopes are dropped. Reads run off the event loop through the app's configured RPC node for `chain_id` (never a URL from the page), calling `eth_getCode`, `symbol()` (`0x95d89b41`), `name()` (`0x06fdde03`), and `decimals()` (`0x313ce567`) at `"latest"`, decoding ABI `string` and `bytes32` returns, EIP-55 checksumming the address, enforcing the strict symbol charset (`[A-Za-z0-9._+-]{1,11}`) and decimals range (`0..36`), and trimming `name` to 64 printable characters (never sent to the planner model).
+- Adding a token: sent inside `setup` as `"add_token": {"chain_id": 11155111, "address": "0x...", "symbol": "LINK", "decimals": 18}`. The app re-reads the contract on-chain and refuses with `token_changed` if `symbol` or `decimals` differ from what the user confirmed. Added tokens are stored with `supports_permit=false`, `approve_zero_first=false`, `verified=false`, persisted in settings under `"custom_tokens"`, and have no spending cap until configured in Per-Token Caps (transfers refuse with `no_cap_set`).
+- Removing a token: sent inside `setup` as `"remove_token": {"chain_id": 11155111, "address": "0x..."}`. Only user-added tokens can be removed; built-in tokens are refused with `builtin_token`.
+- The unlocked `hello` reply's `cloud_setup` includes `"tokens"`: `{"<chain_id>": [{"symbol", "address" (null for ETH), "decimals", "name", "builtin": true|false}]}` covering every chain the app knows (`1`, `31337`, `11155111`) with built-in and added tokens.
+- Failure codes (`token_info` / `setup_result` `code`): `bad_address`, `unknown_chain`, `no_contract`, `not_erc20`, `bad_symbol`, `bad_decimals`, `token_exists`, `symbol_taken`, `too_many_tokens`, `token_changed`, `builtin_token`, `rpc_error`, `pin_required`.
 
 ## Semantics
 - Every request takes `(sign_request, node_id, run_id, timeout)`; both `run_id` and `node_id` must be non-empty strings (`bad_run_id` / `bad_node_id`). On the wire, `id` is `"<run_id>:<node_id>"`.

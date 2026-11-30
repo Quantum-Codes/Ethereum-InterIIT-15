@@ -365,7 +365,11 @@ export function reducer(state: AppState, action: AppAction): AppState {
         ...state,
         connection: {
           ...state.connection,
-          setupNotice: { ok: action.ok, message: action.message },
+          setupNotice: {
+            ok: action.ok,
+            message: action.message,
+            ...(action.code ? { code: action.code } : {}),
+          },
         },
       };
 
@@ -1174,6 +1178,53 @@ export function explorerTxUrl(hash: string, chainId: number | null): string | nu
   return null;
 }
 
+export function explorerTokenUrl(address: string, chainId: number | null): string | null {
+  const trimmed = address.trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(trimmed)) return null;
+  if (chainId === 1) return `https://etherscan.io/token/${trimmed}`;
+  if (chainId === 11155111) return `https://sepolia.etherscan.io/token/${trimmed}`;
+  return null;
+}
+
+export function explainTokenError(code?: string, message?: string): string {
+  switch (code) {
+    case "bad_address":
+      return "Enter a valid 0x token contract address (40 hex characters).";
+    case "unknown_chain":
+      return "No RPC node is configured for this network, so tokens cannot be looked up here.";
+    case "no_contract":
+      return "No contract was found at that address on this network. Check the address and selected network.";
+    case "not_erc20":
+      return "That contract does not appear to be an ERC-20 token (its symbol or decimals could not be read).";
+    case "bad_symbol":
+      return "This token's symbol is invalid (it must be 1 to 11 characters using letters, numbers, or . _ + -).";
+    case "bad_decimals":
+      return "This token reports an unsupported decimals value (must be between 0 and 36).";
+    case "token_exists":
+      return "This token address is already added on this network.";
+    case "symbol_taken":
+      return "Another token on this network already uses this symbol.";
+    case "too_many_tokens":
+      return "You have reached the limit of 50 added tokens on this network. Remove one before adding another.";
+    case "token_changed":
+      return "The token details returned by the contract changed since you looked it up. Look it up again before adding.";
+    case "builtin_token":
+      return "Built-in tokens cannot be removed.";
+    case "rpc_error":
+      return "Could not reach the RPC node to read this token contract. Check your connection and try again.";
+    case "timeout":
+      return "The token lookup timed out. Check your RPC connection and try again.";
+    case "disconnected":
+      return "The bridge is not connected. Start the app and try again.";
+    case "pin_required":
+      return "Unlock the app with your PIN before changing tokens.";
+    case "busy":
+      return "Tokens cannot be changed while a run is active.";
+    default:
+      return message?.trim() || "Could not complete the token request.";
+  }
+}
+
 export function formatChainName(chainId: number | null): string {
   if (chainId === null) return "unknown network";
   if (chainId === 31337) return "local test chain (Anvil)";
@@ -1447,7 +1498,9 @@ export function insertPasteRange(
   const regionEnd = Math.max(selEnd, ...hits.map((b) => b.end));
 
   // Copy oldText[a, b) without the "@pasted " markers of the joined blocks.
-  const markerSpans = hits.map((b) => [b.start, Math.min(b.start + PASTE_DISPLAY_PREFIX.length, b.end)]);
+  const markerSpans = hits
+    .filter((b) => oldText.slice(b.start, b.end).startsWith(PASTE_DISPLAY_PREFIX))
+    .map((b) => [b.start, Math.min(b.start + PASTE_DISPLAY_PREFIX.length, b.end)] as const);
   const keep = (a: number, b: number): string => {
     let out = "";
     for (let i = a; i < b; i += 1) {

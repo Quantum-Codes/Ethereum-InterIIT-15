@@ -1,0 +1,29 @@
+.sayit-stage-line {
+  opacity: 1;
+  transition: opacity 150ms ease;
+}
+
+.sayit-stage-line-fading {
+  opacity: 0;
+}
+
+@keyframes sayit-stage-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sayit-stage-line-enter {
+  animation: sayit-stage-fade-in 150ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sayit-stage-line,
+  .sayit-stage-line-enter {
+    transition: none;
+    animation: none;
+  }
+}

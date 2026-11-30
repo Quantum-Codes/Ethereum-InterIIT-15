@@ -61,7 +61,23 @@ from .. import screening
 from ..core import HttpRpcClient, ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
 from ..core.abi import check_address
 from ..core.ens import ENS_RE as _ENS_RE
-from ..core.tokens import chain_name, format_amount
+from ..core.tokens import (
+    BUILTIN_TOKEN_NAMES,
+    KNOWN_CHAINS,
+    MAX_CUSTOM_TOKENS_PER_CHAIN,
+    Token,
+    builtin_tokens,
+    chain_name,
+    clean_token_name,
+    custom_tokens as get_custom_tokens,
+    decode_abi_string_or_bytes32,
+    decode_abi_uint8_decimals,
+    format_amount,
+    set_custom_tokens,
+    to_checksum_address,
+    validate_token_decimals,
+    validate_token_symbol,
+)
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
 from ..front import (
     Attachment,
@@ -101,7 +117,7 @@ from .display_names import (
     friendly_error_message,
 )
 from .egress import EgressRecorder, extract_host
-from .helios import HeliosManager, HeliosSettings
+from .helios import HeliosManager, HeliosSettings, check_helios_binary
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 
@@ -134,9 +150,14 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "ask_before_every_signing",
         "run_record_dir",
         "address_books",
+        "custom_tokens",
     }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
+_CUSTOM_TOKEN_ENTRY_KEYS = frozenset({"address", "symbol", "decimals", "name"})
+_ERC20_SEL_SYMBOL = "0x95d89b41"
+_ERC20_SEL_NAME = "0x06fdde03"
+_ERC20_SEL_DECIMALS = "0x313ce567"
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
 _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "helios", "tor", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
@@ -827,6 +848,7 @@ class AppSettings:
     ask_before_every_signing: bool = False
     all_secrets: tuple[str, ...] = field(default=(), repr=False)
     run_record_dir: Optional[str] = None
+    custom_tokens: tuple[Token, ...] = ()
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
@@ -1466,6 +1488,101 @@ def _parse_model_options(
     return tuple(options), local_default, cloud_default
 
 
+def _parse_custom_tokens_settings(raw: Any) -> tuple[Token, ...]:
+    """Validate the optional 'custom_tokens' map in app_settings.json."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict):
+        raise _err("bad_settings", "custom_tokens must be a JSON object mapping chain_id to a list of tokens")
+
+    builtins = builtin_tokens()
+    builtin_addrs_by_chain: dict[int, set[str]] = {}
+    builtin_syms_by_chain: dict[int, set[str]] = {}
+    for b in builtins:
+        builtin_syms_by_chain.setdefault(b.chain_id, set()).add(b.symbol.upper())
+        if b.address is not None:
+            builtin_addrs_by_chain.setdefault(b.chain_id, set()).add(b.address.lower())
+
+    parsed: list[Token] = []
+    seen_chains: set[int] = set()
+    for raw_cid, raw_list in raw.items():
+        raw_cid_str = str(raw_cid).strip()
+        try:
+            cid = int(raw_cid_str)
+        except ValueError:
+            raise _err("bad_settings", f"custom_tokens key {raw_cid!r} must be a positive chain id integer") from None
+        if cid <= 0 or str(cid) != raw_cid_str:
+            raise _err("bad_settings", f"custom_tokens key {raw_cid!r} must be a positive chain id integer")
+        if cid in seen_chains:
+            raise _err("bad_settings", f"duplicate chain id {cid} in custom_tokens")
+        seen_chains.add(cid)
+        if not isinstance(raw_list, list):
+            raise _err("bad_settings", f"custom_tokens[{raw_cid!r}] must be a list of token objects")
+        if len(raw_list) > MAX_CUSTOM_TOKENS_PER_CHAIN:
+            raise _err(
+                "bad_settings",
+                f"custom_tokens[{raw_cid!r}] exceeds maximum of {MAX_CUSTOM_TOKENS_PER_CHAIN} tokens per chain",
+            )
+        seen_addrs: set[str] = set(builtin_addrs_by_chain.get(cid, set()))
+        seen_syms: set[str] = set(builtin_syms_by_chain.get(cid, set())) | {"ETH"}
+        for idx, item in enumerate(raw_list):
+            if not isinstance(item, dict):
+                raise _err("bad_settings", f"custom_tokens[{raw_cid!r}][{idx}] must be a JSON object")
+            extra = set(item) - _CUSTOM_TOKEN_ENTRY_KEYS
+            if extra:
+                raise _err(
+                    "bad_settings",
+                    f"unknown custom_tokens[{raw_cid!r}][{idx}] fields: {sorted(extra)}",
+                    unknown_fields=sorted(extra),
+                )
+            for req_key in ("address", "symbol", "decimals"):
+                if req_key not in item:
+                    raise _err(
+                        "bad_settings",
+                        f"custom_tokens[{raw_cid!r}][{idx}] is missing required field {req_key!r}",
+                    )
+            try:
+                checksum_addr = to_checksum_address(item["address"])
+                sym = validate_token_symbol(item["symbol"])
+                dec = validate_token_decimals(item["decimals"])
+            except ModuleError as exc:
+                raise _err(
+                    "bad_settings",
+                    f"custom_tokens[{raw_cid!r}][{idx}]: {exc.message}",
+                ) from exc
+            raw_name = item.get("name", "")
+            if raw_name is not None and not isinstance(raw_name, str):
+                raise _err("bad_settings", f"custom_tokens[{raw_cid!r}][{idx}].name must be a string")
+            cleaned_name = clean_token_name(raw_name or "")
+            addr_key = checksum_addr.lower()
+            if addr_key in seen_addrs:
+                raise _err(
+                    "bad_settings",
+                    f"custom_tokens[{raw_cid!r}][{idx}]: address {checksum_addr} is already registered on chain {cid}",
+                )
+            sym_key = sym.upper()
+            if sym_key in seen_syms:
+                raise _err(
+                    "bad_settings",
+                    f"custom_tokens[{raw_cid!r}][{idx}]: symbol {sym!r} is already taken on chain {cid}",
+                )
+            seen_addrs.add(addr_key)
+            seen_syms.add(sym_key)
+            parsed.append(
+                Token(
+                    symbol=sym,
+                    chain_id=cid,
+                    address=checksum_addr,
+                    decimals=dec,
+                    name=cleaned_name,
+                    supports_permit=False,
+                    approve_zero_first=False,
+                    verified=False,
+                )
+            )
+    return tuple(parsed)
+
+
 def load_settings(path: str | Path) -> AppSettings:
     """Load and validate app_settings.json, reading any API key strictly from os.environ."""
     p = Path(path)
@@ -1717,6 +1834,9 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", "run_record_dir must be a non-empty path string when set")
         run_record_dir = str(_resolve_rel_path(settings_dir, raw_rrd.strip()))
 
+    custom_tokens = _parse_custom_tokens_settings(data.get("custom_tokens"))
+    set_custom_tokens(custom_tokens)
+
     return AppSettings(
         rpc=rpc_url,
         address_book=address_book,
@@ -1745,6 +1865,7 @@ def load_settings(path: str | Path) -> AppSettings:
         ask_before_every_signing=ask_before_every_signing,
         all_secrets=all_secrets,
         run_record_dir=run_record_dir,
+        custom_tokens=custom_tokens,
     )
 
 
@@ -2270,6 +2391,7 @@ class AppSession:
         settings_path: Optional[str] = None,
         env_path: Optional[str] = None,
         pin_hash: Optional[str] = None,
+        custom_tokens: Optional[Sequence[Token]] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -2362,6 +2484,11 @@ class AppSession:
         self._helios: HeliosManager = helios_manager or HeliosManager()
         self._helios_rpc_client: Optional[RpcClient] = helios_rpc_client
         self._helios_rpc_clients: dict[str, RpcClient] = {}
+        # Can the Helios binary run here? Checked once in the background (real manager only), shown on the
+        # page next to "Verify with Helios", and a run with Helios on refuses at once when it cannot.
+        self.helios_status: Optional[tuple[bool, str]] = None
+        if helios is not None and helios_manager is None:
+            threading.Thread(target=self._check_helios_async, daemon=True, name="helios-check").start()
 
         self._has_explicit_model_options = model_options is not None and len(model_options) > 0
         if self._has_explicit_model_options:
@@ -2435,10 +2562,18 @@ class AppSession:
             dict(search_providers) if search_providers else {}
         )
 
+        if custom_tokens is not None:
+            self._custom_tokens: list[Token] = [t.model_copy(deep=True) for t in custom_tokens]
+            set_custom_tokens(self._custom_tokens)
+        else:
+            self._custom_tokens = list(get_custom_tokens())
+
         if hasattr(self.bridge, "set_setup_handler"):
             self.bridge.set_setup_handler(self.apply_page_setup)
         if hasattr(self.bridge, "set_models_handler"):
             self.bridge.set_models_handler(self.list_models_for_page)
+        if hasattr(self.bridge, "set_token_lookup_handler"):
+            self.bridge.set_token_lookup_handler(self.lookup_token_for_page)
         raw_pin_hash = pin_hash if pin_hash is not None else self._read_env_secret(_PIN_ENV_NAME)
         cleaned_pin_hash = raw_pin_hash.strip() if isinstance(raw_pin_hash, str) else ""
         self._pin_hash: Optional[str] = (
@@ -2619,6 +2754,38 @@ class AppSession:
             )
         return models
 
+    def _tokens_payload(self) -> dict[str, list[dict[str, Any]]]:
+        """All known tokens per chain (built-ins + added) for the page's runtime setup."""
+        builtins = builtin_tokens()
+        chains = sorted(set(KNOWN_CHAINS) | {t.chain_id for t in builtins} | {t.chain_id for t in self._custom_tokens})
+        out: dict[str, list[dict[str, Any]]] = {}
+        for cid in chains:
+            entries: list[dict[str, Any]] = []
+            for t in builtins:
+                if t.chain_id == cid:
+                    entries.append(
+                        {
+                            "symbol": t.symbol,
+                            "address": t.address,
+                            "decimals": t.decimals,
+                            "name": t.name or BUILTIN_TOKEN_NAMES.get(t.symbol, ""),
+                            "builtin": True,
+                        }
+                    )
+            for t in self._custom_tokens:
+                if t.chain_id == cid:
+                    entries.append(
+                        {
+                            "symbol": t.symbol,
+                            "address": t.address,
+                            "decimals": t.decimals,
+                            "name": t.name,
+                            "builtin": False,
+                        }
+                    )
+            out[str(cid)] = entries
+        return out
+
     def _publish_page_setup(self) -> None:
         if not hasattr(self.bridge, "set_runtime_setup"):
             return
@@ -2649,6 +2816,12 @@ class AppSession:
                 auto_approve_limit=auto_approve_limit,
                 address_book=dict(self._fallback_address_book),
                 address_books={cid: dict(book) for cid, book in self._address_books.items()},
+                tokens=self._tokens_payload(),
+                **(
+                    {"helios": {"ok": self.helios_status[0], "detail": self.helios_status[1]}}
+                    if self.helios_status is not None
+                    else {}
+                ),
             )
 
     def _address_book_for(self, chain_id: Any) -> dict[str, str]:
@@ -2779,6 +2952,163 @@ class AppSession:
                 {"host": ep_host, "purpose": "model list"},
             )
         return list_provider_models(target, key)
+
+    def _rpc_client_for_chain(self, chain_id: int) -> RpcClient:
+        """Return the configured RPC client for `chain_id`, or raise unknown_chain."""
+        default_opt = self._rpc_by_id.get(self._rpc_default)
+        ordered: list[RpcOption] = []
+        if default_opt is not None:
+            ordered.append(default_opt)
+        for opt in self._rpc_options:
+            if default_opt is None or opt.id != default_opt.id:
+                ordered.append(opt)
+
+        matching = [
+            o for o in ordered
+            if o.chain_id == chain_id and (not o.api_key_env or o.api_key)
+        ]
+        if matching:
+            if self.network.mode == "tor":
+                tor_ok = [o for o in matching if o.tor is not False]
+                if tor_ok:
+                    return self._get_rpc_client(tor_ok[0])
+            return self._get_rpc_client(matching[0])
+
+        untyped = [
+            o for o in ordered
+            if o.chain_id is None and (not o.api_key_env or o.api_key)
+        ]
+        for opt in untyped:
+            client = self._get_rpc_client(opt)
+            try:
+                rpc_cid = check_rpc_chain_id(client)
+            except ModuleError as exc:
+                raise _err("rpc_error", f"RPC error checking chain id: {exc.message}") from exc
+            except Exception as exc:
+                raise _err("rpc_error", f"RPC error checking chain id: {type(exc).__name__}") from exc
+            if rpc_cid == chain_id:
+                return client
+
+        raise _err(
+            "unknown_chain",
+            f"No RPC node is configured for {chain_name(chain_id)} (chain {chain_id}).",
+            chain_id=chain_id,
+        )
+
+    def _lookup_erc20_token(self, chain_id: Any, address: Any) -> dict[str, Any]:
+        """Read and validate ERC-20 metadata on-chain via the configured RPC for `chain_id`."""
+        if isinstance(chain_id, bool) or not isinstance(chain_id, int) or chain_id <= 0:
+            raise _err("unknown_chain", "chain_id must be a positive integer")
+        try:
+            checksum_addr = to_checksum_address(address)
+        except ModuleError as exc:
+            raise _err("bad_address", exc.message) from exc
+
+        rpc_client = self._rpc_client_for_chain(chain_id)
+
+        builtins = [t for t in builtin_tokens() if t.chain_id == chain_id]
+        with self._setup_lock:
+            added_on_chain = [t for t in self._custom_tokens if t.chain_id == chain_id]
+
+        addr_low = checksum_addr.lower()
+        for existing in (*builtins, *added_on_chain):
+            if existing.address is not None and existing.address.lower() == addr_low:
+                raise _err(
+                    "token_exists",
+                    f"This token ({existing.symbol}) is already in the list for {chain_name(chain_id)}.",
+                    chain_id=chain_id,
+                    address=checksum_addr,
+                )
+
+        if len(added_on_chain) >= MAX_CUSTOM_TOKENS_PER_CHAIN:
+            raise _err(
+                "too_many_tokens",
+                f"At most {MAX_CUSTOM_TOKENS_PER_CHAIN} custom tokens can be added on {chain_name(chain_id)}.",
+                chain_id=chain_id,
+            )
+
+        try:
+            code = rpc_client.call("eth_getCode", [checksum_addr, "latest"])
+        except ModuleError as exc:
+            raise _err("rpc_error", f"RPC error checking contract code: {exc.message}") from exc
+        except Exception as exc:
+            raise _err("rpc_error", f"RPC error checking contract code: {type(exc).__name__}") from exc
+
+        if not isinstance(code, str) or code.strip().lower() in ("", "0x", "0x0") or len(code.strip()) <= 2:
+            raise _err(
+                "no_contract",
+                f"No contract found at {checksum_addr} on {chain_name(chain_id)}.",
+                chain_id=chain_id,
+                address=checksum_addr,
+            )
+
+        def _eth_call_erc20(selector: str, what: str, *, required: bool) -> Optional[str]:
+            try:
+                res = rpc_client.call("eth_call", [{"to": checksum_addr, "data": selector}, "latest"])
+            except ModuleError as exc:
+                msg_low = (exc.message or "").lower()
+                if exc.code == "rpc_error" and any(
+                    m in msg_low
+                    for m in ("revert", "invalid opcode", "out of gas", "execution", "bad instruction", "not implemented")
+                ):
+                    if required:
+                        raise _err(
+                            "not_erc20",
+                            f"Contract at {checksum_addr} does not implement ERC-20 {what}().",
+                        ) from exc
+                    return None
+                if not required:
+                    return None
+                raise _err("rpc_error", f"RPC error reading {what}(): {exc.message}") from exc
+            except Exception as exc:
+                if not required:
+                    return None
+                raise _err("rpc_error", f"RPC error reading {what}(): {type(exc).__name__}") from exc
+            return res if isinstance(res, str) else None
+
+        sym_hex = _eth_call_erc20(_ERC20_SEL_SYMBOL, "symbol", required=True)
+        dec_hex = _eth_call_erc20(_ERC20_SEL_DECIMALS, "decimals", required=True)
+        name_hex = _eth_call_erc20(_ERC20_SEL_NAME, "name", required=False)
+
+        raw_sym = decode_abi_string_or_bytes32(sym_hex)
+        if raw_sym is None:
+            raise _err("not_erc20", f"Contract at {checksum_addr} did not return a readable ERC-20 symbol().")
+        try:
+            symbol = validate_token_symbol(raw_sym)
+        except ModuleError as exc:
+            raise _err("bad_symbol", exc.message) from exc
+
+        raw_dec = decode_abi_uint8_decimals(dec_hex)
+        if raw_dec is None:
+            raise _err("not_erc20", f"Contract at {checksum_addr} did not return a readable ERC-20 decimals().")
+        try:
+            decimals = validate_token_decimals(raw_dec)
+        except ModuleError as exc:
+            raise _err("bad_decimals", exc.message) from exc
+
+        raw_name = decode_abi_string_or_bytes32(name_hex) if name_hex is not None else None
+        token_name = clean_token_name(raw_name or "")
+
+        taken_syms = {t.symbol.upper() for t in (*builtins, *added_on_chain)} | {"ETH"}
+        if symbol.upper() in taken_syms:
+            raise _err(
+                "symbol_taken",
+                f"Symbol {symbol} is already used by another token on {chain_name(chain_id)}.",
+                chain_id=chain_id,
+                symbol=symbol,
+            )
+
+        return {
+            "chain_id": chain_id,
+            "address": checksum_addr,
+            "symbol": symbol,
+            "name": token_name,
+            "decimals": decimals,
+        }
+
+    def lookup_token_for_page(self, msg: dict[str, Any]) -> dict[str, Any]:
+        """Handle a page 'token_lookup' request off the event loop."""
+        return self._lookup_erc20_token(msg.get("chain_id"), msg.get("address"))
 
     def apply_page_setup(self, msg: dict[str, Any]) -> str:
         """Apply cloud key and routing options sent from the temporary page panel.
@@ -3069,6 +3399,78 @@ class AppSession:
                 new_search_secret = cleaned_skey
                 clear_search_secret = False
 
+        if "add_token" in msg and "remove_token" in msg:
+            raise _err("bad_setup", "cannot add and remove a token in the same setup request")
+
+        add_token_obj: Optional[Token] = None
+        if "add_token" in msg and msg.get("add_token") is not None:
+            raw_add = msg.get("add_token")
+            if not isinstance(raw_add, dict):
+                raise _err("bad_setup", "add_token must be an object")
+            extra_add = set(raw_add) - {"chain_id", "address", "symbol", "decimals", "name"}
+            if extra_add:
+                raise _err("bad_setup", f"add_token has unexpected fields: {sorted(extra_add)}")
+            add_cid = raw_add.get("chain_id")
+            if isinstance(add_cid, bool) or not isinstance(add_cid, int) or add_cid <= 0:
+                raise _err("unknown_chain", "add_token.chain_id must be a positive integer")
+            try:
+                add_addr = to_checksum_address(raw_add.get("address"))
+                add_sym = validate_token_symbol(raw_add.get("symbol"))
+                add_dec = validate_token_decimals(raw_add.get("decimals"))
+            except ModuleError as exc:
+                raise _err(exc.code, exc.message) from exc
+            live = self._lookup_erc20_token(add_cid, add_addr)
+            if live["symbol"] != add_sym or live["decimals"] != add_dec:
+                raise _err(
+                    "token_changed",
+                    (
+                        f"Contract metadata changed on chain: expected {add_sym} ({add_dec} decimals), "
+                        f"got {live['symbol']} ({live['decimals']} decimals)."
+                    ),
+                )
+            add_token_obj = Token(
+                symbol=live["symbol"],
+                chain_id=add_cid,
+                address=live["address"],
+                decimals=live["decimals"],
+                name=live["name"],
+                supports_permit=False,
+                approve_zero_first=False,
+                verified=False,
+            )
+
+        remove_token_target: Optional[tuple[int, str]] = None
+        if "remove_token" in msg and msg.get("remove_token") is not None:
+            raw_rem = msg.get("remove_token")
+            if not isinstance(raw_rem, dict):
+                raise _err("bad_setup", "remove_token must be an object")
+            extra_rem = set(raw_rem) - {"chain_id", "address"}
+            if extra_rem:
+                raise _err("bad_setup", f"remove_token has unexpected fields: {sorted(extra_rem)}")
+            rem_cid = raw_rem.get("chain_id")
+            if isinstance(rem_cid, bool) or not isinstance(rem_cid, int) or rem_cid <= 0:
+                raise _err("unknown_chain", "remove_token.chain_id must be a positive integer")
+            try:
+                rem_addr = to_checksum_address(raw_rem.get("address"))
+            except ModuleError as exc:
+                raise _err("bad_address", exc.message) from exc
+            if any(
+                b.chain_id == rem_cid and b.address is not None and b.address.lower() == rem_addr.lower()
+                for b in builtin_tokens()
+            ):
+                raise _err("builtin_token", "Built-in tokens cannot be removed.")
+            with self._setup_lock:
+                found_rem = any(
+                    t.chain_id == rem_cid and t.address is not None and t.address.lower() == rem_addr.lower()
+                    for t in self._custom_tokens
+                )
+            if not found_rem:
+                raise _err(
+                    "unknown_token",
+                    f"Token {rem_addr} is not in the added tokens for {chain_name(rem_cid)}.",
+                )
+            remove_token_target = (rem_cid, rem_addr)
+
         self.cloud_threshold = threshold
         if "cloud_planner_ask" in msg:
             self.cloud_planner_ask = bool(msg["cloud_planner_ask"])
@@ -3251,14 +3653,83 @@ class AppSession:
             self._search_by_id[search_target.id] = updated_search_opt
             search_key_updated = True
 
+        custom_tokens_updated = False
+        token_change_note = ""
+        if add_token_obj is not None:
+            with self._setup_lock:
+                same_chain = [t for t in self._custom_tokens if t.chain_id == add_token_obj.chain_id]
+                chain_builtins = [t for t in builtin_tokens() if t.chain_id == add_token_obj.chain_id]
+                if any(
+                    t.address is not None and add_token_obj.address is not None
+                    and t.address.lower() == add_token_obj.address.lower()
+                    for t in (*chain_builtins, *same_chain)
+                ):
+                    raise _err(
+                        "token_exists",
+                        f"This token ({add_token_obj.symbol}) is already in the list for {chain_name(add_token_obj.chain_id)}.",
+                    )
+                if len(same_chain) >= MAX_CUSTOM_TOKENS_PER_CHAIN:
+                    raise _err(
+                        "too_many_tokens",
+                        f"At most {MAX_CUSTOM_TOKENS_PER_CHAIN} custom tokens can be added on {chain_name(add_token_obj.chain_id)}.",
+                    )
+                taken_syms = {t.symbol.upper() for t in (*chain_builtins, *same_chain)} | {"ETH"}
+                if add_token_obj.symbol.upper() in taken_syms:
+                    raise _err(
+                        "symbol_taken",
+                        f"Symbol {add_token_obj.symbol} is already used by another token on {chain_name(add_token_obj.chain_id)}.",
+                    )
+                self._custom_tokens.append(add_token_obj)
+                set_custom_tokens(self._custom_tokens)
+            custom_tokens_updated = True
+            token_change_note = f"Added {add_token_obj.symbol} on {chain_name(add_token_obj.chain_id)}."
+            log.info(
+                "Page setup added custom token %s (%s, %d decimals) on chain %d",
+                add_token_obj.symbol,
+                add_token_obj.address,
+                add_token_obj.decimals,
+                add_token_obj.chain_id,
+            )
+        elif remove_token_target is not None:
+            rem_cid, rem_addr = remove_token_target
+            removed_tok: Optional[Token] = None
+            with self._setup_lock:
+                kept: list[Token] = []
+                for t in self._custom_tokens:
+                    if (
+                        removed_tok is None
+                        and t.chain_id == rem_cid
+                        and t.address is not None
+                        and t.address.lower() == rem_addr.lower()
+                    ):
+                        removed_tok = t
+                    else:
+                        kept.append(t)
+                if removed_tok is None:
+                    raise _err(
+                        "unknown_token",
+                        f"Token {rem_addr} is not in the added tokens for {chain_name(rem_cid)}.",
+                    )
+                self._custom_tokens = kept
+                set_custom_tokens(self._custom_tokens)
+            custom_tokens_updated = True
+            token_change_note = f"Removed {removed_tok.symbol} from {chain_name(rem_cid)}."
+            log.info(
+                "Page setup removed custom token %s (%s) from chain %d",
+                removed_tok.symbol,
+                rem_addr,
+                rem_cid,
+            )
+
         persist_ok = True
         persist_note = ""
-        if local_opt_new is None or new_opt is not None or policy_updated or address_book_updated:
+        if local_opt_new is None or new_opt is not None or policy_updated or address_book_updated or custom_tokens_updated:
             persist_ok, persist_note = self._persist_public_setup(
                 new_opt,
                 policy_updated=policy_updated,
                 address_book_updated=address_book_updated,
                 address_book_chain_id=book_chain_id,
+                custom_tokens_updated=custom_tokens_updated,
             )
         self._publish_page_setup()
         if recheck_tor:
@@ -3272,6 +3743,8 @@ class AppSession:
                 self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
         if env_failed or not persist_ok or not local_persist_ok:
             return persist_note or local_persist_note or "Settings could not be saved."
+        if token_change_note:
+            return token_change_note
         if clear_secret:
             return "Settings saved. Saved API key cleared."
         if clear_search_secret:
@@ -3542,6 +4015,7 @@ class AppSession:
         policy_updated: bool = False,
         address_book_updated: bool = False,
         address_book_chain_id: Optional[int] = None,
+        custom_tokens_updated: bool = False,
     ) -> tuple[bool, str]:
         if not self._settings_path:
             return True, ""
@@ -3565,6 +4039,20 @@ class AppSession:
         }
         data["allow_remote_extractor"] = self.allow_remote_extractor
         data["ask_before_every_signing"] = self.ask_before_every_signing
+        if custom_tokens_updated or self._custom_tokens or "custom_tokens" in data:
+            by_chain: dict[str, list[dict[str, Any]]] = {}
+            with self._setup_lock:
+                snapshot = list(self._custom_tokens)
+            for tok in snapshot:
+                by_chain.setdefault(str(tok.chain_id), []).append(
+                    {
+                        "address": tok.address,
+                        "symbol": tok.symbol,
+                        "decimals": tok.decimals,
+                        "name": tok.name,
+                    }
+                )
+            data["custom_tokens"] = by_chain
         if updated is not None:
             timeout: int | float = int(updated.timeout_seconds) if updated.timeout_seconds == int(updated.timeout_seconds) else updated.timeout_seconds
             if isinstance(data.get("model_options"), list):
@@ -3797,6 +4285,31 @@ class AppSession:
                 f"Helios cannot use Tor, and contacting {targets} from your own IP address was not allowed. "
                 "Untick Verify with Helios to read through Tor without verification, or switch the network to your own IP."
             ),
+        )
+
+    def _check_helios_async(self) -> None:
+        if self._helios_settings is None:
+            return
+        try:
+            self.helios_status = check_helios_binary(self._helios_settings.binary)
+        except Exception:  # noqa: BLE001 - a check must never stop the app
+            return
+        if not self.helios_status[0]:
+            log.warning("Helios: %s", self.helios_status[1])
+        try:
+            self._publish_page_setup()
+        except Exception:  # noqa: BLE001
+            log.warning("could not publish the Helios state to the page")
+
+    def _suggest_cloud_after(self, exc: ModuleError) -> bool:
+        """True when the model on this computer timed out and a cloud model is set up to plan instead."""
+        details = exc.details if isinstance(exc.details, dict) else {}
+        return (
+            exc.module == "front.llm"
+            and exc.code == "timeout"
+            and details.get("local") is True
+            and self.planner_mode != "cloud"
+            and self._cloud_model_default is not None
         )
 
     def _network_payload(self) -> dict[str, Any]:
@@ -4167,6 +4680,8 @@ class AppSession:
                 tx_hash = _extract_tx_hash(exc.details)
                 if tx_hash is not None:
                     detail["hash"] = _scrub(tx_hash, self._secret_values)
+                if self._suggest_cloud_after(exc):
+                    detail["suggest_cloud"] = True
                 if reason is not None:
                     code, _msg = reason
                     tracking.outcome = "denied" if "denied" in code else "cancelled"
@@ -4317,6 +4832,9 @@ class AppSession:
                     ),
                     rpc=selected_rpc_opt.id,
                 )
+            if verify_with_helios and self.helios_status is not None and not self.helios_status[0]:
+                code = "helios_not_installed" if "not installed" in self.helios_status[1] else "helios_failed"
+                raise _err(code, self.helios_status[1], rpc=selected_rpc_opt.id)
             if verify_with_helios and self.network.mode == "tor":
                 self._helios_own_ip_consent(run_id, selected_rpc_opt)
             if verify_with_helios:

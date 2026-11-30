@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createBridgeController, type BridgeController } from "./bridge";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
@@ -19,6 +19,7 @@ import {
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
 import { SetupPanel } from "./components/SetupPanel";
+import { AddTokenPanel } from "./components/AddTokenPanel";
 import { AddressBookPanel } from "./components/AddressBookPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
@@ -26,13 +27,14 @@ import { NetworkToggle } from "./components/NetworkToggle";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
+import { WalletOverlay } from "./components/WalletOverlay";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
   createInitialState,
   explainRunError,
+  explainTokenError,
   explorerTxUrl,
-  formatChainName,
   formatRunWarning,
   getComposerDisabledReason,
   getNextStepHint,
@@ -46,6 +48,7 @@ import {
   type CloudSetupState,
   type DoneMessage,
   type ReaderChoice,
+  type RunError,
   type WireAttachment,
 } from "./types";
 
@@ -91,8 +94,56 @@ type PendingPromptSubmission = {
   displayText: string;
 };
 
-function tokensFromCloudSetup(setup: CloudSetupState | null): TokenCapPolicy[] | null {
-  if (!setup?.policyCaps) return null;
+function tokensFromCloudSetup(
+  setup: CloudSetupState | null,
+  chainId: number | null
+): TokenCapPolicy[] | null {
+  if (!setup) return null;
+  const chainTokens =
+    chainId !== null && setup.tokens ? setup.tokens[String(chainId)] : undefined;
+
+  if (Array.isArray(chainTokens) && chainTokens.length > 0) {
+    return chainTokens.map((ct) => {
+      const symKey = ct.symbol.toUpperCase();
+      const cap = setup.policyCaps?.[symKey];
+      const rawPerReq = cap ? Number(cap.perRequest) : 0;
+      const rawPerRecip = cap ? Number(cap.perRecipient) : 0;
+      const hasCap =
+        Number.isFinite(rawPerReq) &&
+        rawPerReq > 0 &&
+        Number.isFinite(rawPerRecip) &&
+        rawPerRecip > 0;
+      const perReq = hasCap ? rawPerReq : 0;
+      const perRecip = hasCap ? rawPerRecip : 0;
+      const autoLim = Number(setup.autoApproveLimit?.[symKey] ?? "0") || 0;
+      const maxBase = hasCap ? Math.max(perReq, perRecip) : 100;
+      const step = hasCap
+        ? maxBase >= 100
+          ? 10
+          : maxBase >= 10
+            ? 1
+            : maxBase >= 1
+              ? 0.1
+              : 0.01
+        : 1;
+      const maxSlider = hasCap ? Math.max(maxBase * 5, step * 50) : 1000;
+      return {
+        symbol: ct.symbol,
+        name: ct.name || KNOWN_TOKEN_NAMES[symKey] || ct.symbol,
+        address: ct.address,
+        decimals: ct.decimals,
+        builtin: ct.builtin,
+        perTxCap: perReq,
+        dailyCap: perRecip,
+        maxTxSlider: maxSlider,
+        maxDailySlider: maxSlider,
+        step,
+        autoSignThreshold: autoLim,
+      };
+    });
+  }
+
+  if (!setup.policyCaps) return null;
   const entries = Object.entries(setup.policyCaps);
   if (entries.length === 0) return null;
   return entries.map(([symbol, cap]) => {
@@ -105,15 +156,62 @@ function tokensFromCloudSetup(setup: CloudSetupState | null): TokenCapPolicy[] |
     return {
       symbol,
       name: KNOWN_TOKEN_NAMES[symbol] ?? symbol,
+      builtin: true,
       perTxCap: perReq,
       dailyCap: perRecip,
-      dailySpent: 0,
       maxTxSlider: maxSlider,
       maxDailySlider: maxSlider,
       step,
       autoSignThreshold: autoLim,
     };
   });
+}
+
+function buildPolicyPayloadFromTokens(
+  tokens: TokenCapPolicy[],
+  setup?: CloudSetupState | null
+): {
+  policyCaps: Record<string, { per_request: string; per_recipient: string }>;
+  autoApproveLimit: Record<string, string>;
+} {
+  const policyCaps: Record<string, { per_request: string; per_recipient: string }> = {};
+  const autoApproveLimit: Record<string, string> = {};
+  const shownSymbols = new Set(tokens.map((t) => t.symbol.toUpperCase()));
+
+  // Preserve caps for tokens that exist on other networks and are not in the current list.
+  if (setup?.policyCaps) {
+    for (const [sym, cap] of Object.entries(setup.policyCaps)) {
+      const upper = sym.toUpperCase();
+      if (!shownSymbols.has(upper)) {
+        policyCaps[upper] = {
+          per_request: cap.perRequest,
+          per_recipient: cap.perRecipient,
+        };
+      }
+    }
+  }
+  if (setup?.autoApproveLimit) {
+    for (const [sym, lim] of Object.entries(setup.autoApproveLimit)) {
+      const upper = sym.toUpperCase();
+      if (!shownSymbols.has(upper) && Number(lim) > 0) {
+        autoApproveLimit[upper] = lim;
+      }
+    }
+  }
+
+  for (const tok of tokens) {
+    const sym = tok.symbol.toUpperCase();
+    if (tok.perTxCap > 0 && tok.dailyCap > 0) {
+      policyCaps[sym] = {
+        per_request: String(tok.perTxCap),
+        per_recipient: String(tok.dailyCap),
+      };
+    }
+    if (tok.autoSignThreshold > 0) {
+      autoApproveLimit[sym] = String(tok.autoSignThreshold);
+    }
+  }
+  return { policyCaps, autoApproveLimit };
 }
 
 function buildPolicyDiff(
@@ -170,7 +268,8 @@ export function App() {
   const [workspaceMode, setWorkspaceMode] = useState<"chat" | "settings">("chat");
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [leftRailOpen, setLeftRailOpen] = useState(false);
-  const [egressMaximised, setEgressMaximised] = useState(false);
+  const [showWalletOverlay, setShowWalletOverlay] = useState(false);
+  const [showUnsavedSettingsDialog, setShowUnsavedSettingsDialog] = useState(false);
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
@@ -188,6 +287,8 @@ export function App() {
   const lastPolicySigRef = useRef<string | null>(null);
   const pendingCloudModelRef = useRef<string | null>(null);
   const pendingPolicySaveRef = useRef(false);
+  const pendingRemoveTokenRef = useRef<string | null>(null);
+  const closeAfterPolicySaveRef = useRef(false);
   const saveBannerTimerRef = useRef<number | null>(null);
   const chatStreamRef = useRef<HTMLElement | null>(null);
   const signingCardRef = useRef<HTMLDivElement | null>(null);
@@ -247,9 +348,14 @@ export function App() {
 
   useEffect(() => {
     const setup = state.connection.cloudSetup;
-    const synced = tokensFromCloudSetup(setup);
+    const chainId = state.wallet.chainId;
+    const synced = tokensFromCloudSetup(setup, chainId);
     if (!synced) return;
+    const chainTokens =
+      chainId !== null && setup?.tokens ? setup.tokens[String(chainId)] ?? null : null;
     const sig = JSON.stringify([
+      chainId,
+      chainTokens,
       Object.entries(setup?.policyCaps ?? {}).sort(([a], [b]) => a.localeCompare(b)),
       Object.entries(setup?.autoApproveLimit ?? {}).sort(([a], [b]) => a.localeCompare(b)),
     ]);
@@ -267,13 +373,13 @@ export function App() {
         };
       });
     });
-  }, [state.connection.cloudSetup]);
+  }, [state.connection.cloudSetup, state.wallet.chainId]);
 
   useEffect(() => {
     if (state.run.warnings.length === 0) return;
     const timer = window.setTimeout(() => {
       dispatch({ type: "CLEAR_RUN_WARNINGS" });
-    }, 6000);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [state.run.warnings]);
 
@@ -281,7 +387,7 @@ export function App() {
     if (!state.notice) return;
     const timer = window.setTimeout(() => {
       dispatch({ type: "DISMISS_NOTICE" });
-    }, 6000);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [state.notice]);
 
@@ -290,6 +396,15 @@ export function App() {
   const nextStep = getNextStepHint(state);
   const listModels = useCallback(
     (target: string, apiKey?: string) => controllerRef.current!.listModels(target, apiKey),
+    []
+  );
+  const lookupToken = useCallback(
+    (chainId: number, address: string) => controllerRef.current!.lookupToken(chainId, address),
+    []
+  );
+  const watchWalletAsset = useCallback(
+    (asset: { address: string; symbol: string; decimals: number }) =>
+      controllerRef.current!.watchWalletAsset(asset),
     []
   );
   const checkInternet = useCallback(
@@ -302,9 +417,45 @@ export function App() {
   );
   const composerDisabledReason = getComposerDisabledReason(state);
 
-  const ethToken = tokens.find((t) => t.symbol === "ETH") ?? tokens[0];
   const cloudSetup = state.connection.cloudSetup;
   const torOn = cloudSetup?.network?.mode === "tor";
+
+  const setPlannerMode = (plannerMode: "local" | "cloud") =>
+    controllerRef.current?.sendSetup({
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+      allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+      askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+      plannerMode,
+    }) ?? false;
+
+  // Local model timed out: offer the cloud planner next to the error (dismissable, per error).
+  const [cloudSuggestDismissed, setCloudSuggestDismissed] = useState<RunError | null>(null);
+  const [cloudSwitchNote, setCloudSwitchNote] = useState<string | null>(null);
+  const showCloudSuggest =
+    state.run.error?.suggestCloud === true &&
+    state.run.error !== cloudSuggestDismissed &&
+    cloudSetup?.plannerMode !== "cloud";
+
+  const isSettingsDirty = useMemo(() => {
+    const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(tokens, cloudSetup);
+    const hasCloudPolicyCaps = Boolean(
+      cloudSetup?.policyCaps && Object.keys(cloudSetup.policyCaps).length > 0
+    );
+    if (hasCloudPolicyCaps) {
+      return buildPolicyDiff(cloudSetup, policyCaps, autoApproveLimit).changes.length > 0;
+    }
+    const initialPayload = buildPolicyPayloadFromTokens(INITIAL_TOKENS);
+    return JSON.stringify({ policyCaps, autoApproveLimit }) !== JSON.stringify(initialPayload);
+  }, [tokens, cloudSetup]);
+
+  const requestCloseSettings = useCallback(() => {
+    if (isSettingsDirty) {
+      setShowUnsavedSettingsDialog(true);
+    } else {
+      setWorkspaceMode("chat");
+    }
+  }, [isSettingsDirty]);
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -322,6 +473,9 @@ export function App() {
     } else {
       ctrl.sendLock();
     }
+    setShowUnsavedSettingsDialog(false);
+    setShowWalletOverlay(false);
+    closeAfterPolicySaveRef.current = false;
     setWorkspaceMode("chat");
     setIsUnlocked(false);
   };
@@ -332,6 +486,9 @@ export function App() {
       (!state.connection.pinVerified || state.connection.bridgeStatus === "disconnected")
     ) {
       dispatch({ type: "DISMISS_NOTICE" });
+      setShowUnsavedSettingsDialog(false);
+      setShowWalletOverlay(false);
+      closeAfterPolicySaveRef.current = false;
       setWorkspaceMode("chat");
       setIsUnlocked(false);
     }
@@ -501,24 +658,11 @@ export function App() {
     );
   };
 
-  const handleAddToken = (token: TokenCapPolicy) => {
-    setTokens((prev) => [...prev, token]);
-  };
-
   const handleSavePolicy = () => {
-    const policyCaps: Record<string, { per_request: string; per_recipient: string }> = {};
-    const autoApproveLimit: Record<string, string> = {};
-    for (const tok of tokens) {
-      if (tok.perTxCap > 0 && tok.dailyCap > 0) {
-        policyCaps[tok.symbol] = {
-          per_request: String(tok.perTxCap),
-          per_recipient: String(tok.dailyCap),
-        };
-      }
-      if (tok.autoSignThreshold > 0) {
-        autoApproveLimit[tok.symbol] = String(tok.autoSignThreshold);
-      }
-    }
+    const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(
+      tokens,
+      state.connection.cloudSetup
+    );
     const diff = buildPolicyDiff(state.connection.cloudSetup, policyCaps, autoApproveLimit);
     setPendingPolicySave({
       policyCaps,
@@ -526,6 +670,24 @@ export function App() {
       changes: diff.changes,
       hasLoosening: diff.hasLoosening,
     });
+  };
+
+  const handleDiscardAndCloseSettings = () => {
+    const liveTokens = tokensFromCloudSetup(
+      state.connection.cloudSetup,
+      state.wallet.chainId
+    );
+    setTokens(liveTokens ?? INITIAL_TOKENS);
+    setPendingPolicySave(null);
+    closeAfterPolicySaveRef.current = false;
+    setShowUnsavedSettingsDialog(false);
+    setWorkspaceMode("chat");
+  };
+
+  const handleSaveAndCloseSettings = () => {
+    setShowUnsavedSettingsDialog(false);
+    closeAfterPolicySaveRef.current = true;
+    handleSavePolicy();
   };
 
   const showSaveBanner = useCallback((text: string, durationMs = 2600) => {
@@ -554,8 +716,44 @@ export function App() {
     const notice = state.connection.setupNotice;
     if (!notice || !pendingPolicySaveRef.current) return;
     pendingPolicySaveRef.current = false;
+    const shouldClose = closeAfterPolicySaveRef.current;
+    closeAfterPolicySaveRef.current = false;
     showSaveBanner(notice.ok ? "Token caps saved." : notice.message, 2600);
+    if (notice.ok && shouldClose) {
+      setWorkspaceMode("chat");
+    }
   }, [state.connection.setupNotice, showSaveBanner]);
+
+  useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !pendingRemoveTokenRef.current) return;
+    const symbol = pendingRemoveTokenRef.current;
+    pendingRemoveTokenRef.current = null;
+    showSaveBanner(
+      notice.ok ? `Removed ${symbol} from this network.` : explainTokenError(notice.code, notice.message),
+      notice.ok ? 2600 : 4000
+    );
+  }, [state.connection.setupNotice, showSaveBanner]);
+
+  const handleRemoveToken = (tok: TokenCapPolicy) => {
+    if (state.wallet.chainId === null || !tok.address) return;
+    const sent = ctrl.sendSetup({
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+      allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+      askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+      removeToken: {
+        chainId: state.wallet.chainId,
+        address: tok.address,
+      },
+    });
+    if (sent) {
+      pendingRemoveTokenRef.current = tok.symbol;
+      showSaveBanner(`Removing ${tok.symbol}...`, 10000);
+    } else {
+      showSaveBanner(explainTokenError("disconnected"), 3200);
+    }
+  };
 
   useEffect(() => {
     const notice = state.connection.setupNotice;
@@ -568,16 +766,36 @@ export function App() {
   }, [state.connection.setupNotice]);
 
   useEffect(() => {
-    if (!pendingPolicySave) return;
+    if (workspaceMode !== "settings") return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
+      if (event.key !== "Escape") return;
+      if (showWalletOverlay) return;
+      event.preventDefault();
+      if (pendingPolicySave) {
+        closeAfterPolicySaveRef.current = false;
         setPendingPolicySave(null);
+        return;
       }
+      if (showUnsavedSettingsDialog) {
+        setShowUnsavedSettingsDialog(false);
+        return;
+      }
+      if (showLogsModal) {
+        setShowLogsModal(false);
+        return;
+      }
+      requestCloseSettings();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pendingPolicySave]);
+  }, [
+    workspaceMode,
+    showWalletOverlay,
+    pendingPolicySave,
+    showUnsavedSettingsDialog,
+    showLogsModal,
+    requestCloseSettings,
+  ]);
 
   const confirmSavePolicy = () => {
     if (!pendingPolicySave) return;
@@ -595,12 +813,16 @@ export function App() {
       pendingPolicySaveRef.current = true;
       showSaveBanner("Saving token caps...", 10000);
     } else {
+      closeAfterPolicySaveRef.current = false;
       showSaveBanner("Bridge not connected: caps applied locally only.", 3200);
     }
   };
 
   const handleResetPolicy = () => {
-    const liveTokens = tokensFromCloudSetup(state.connection.cloudSetup);
+    const liveTokens = tokensFromCloudSetup(
+      state.connection.cloudSetup,
+      state.wallet.chainId
+    );
     if (liveTokens) {
       setTokens(liveTokens);
     }
@@ -702,6 +924,7 @@ export function App() {
       selectedRpc={state.composer.rpc}
       rpcVerify={state.composer.rpcVerify}
       torOn={torOn}
+      heliosProblem={cloudSetup?.helios?.ok === false ? cloudSetup.helios.detail : undefined}
       walletChainId={state.wallet.chainId}
       modelOptions={state.connection.modelOptions}
       selectedModel={state.composer.model}
@@ -761,6 +984,31 @@ export function App() {
     />
   );
 
+  const bridgeReady =
+    state.connection.bridgeStatus === "connected" ||
+    state.connection.bridgeStatus === "awaiting_wallet";
+
+  const addTokenElement = (
+    <AddTokenPanel
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      walletConnected={Boolean(state.wallet.address)}
+      chainId={state.wallet.chainId}
+      setupNotice={state.connection.setupNotice}
+      onLookupToken={lookupToken}
+      onAddToken={(addToken) =>
+        ctrl.sendSetup({
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+          addToken,
+        })
+      }
+      onWatchAsset={watchWalletAsset}
+    />
+  );
+
   const addressBookElement = (
     <AddressBookPanel
       bridgeReady={
@@ -808,15 +1056,9 @@ export function App() {
       }}
       onRefreshWallets={() => ctrl.refreshWallets()}
       onReconnectBridge={() => ctrl.reconnectSocket()}
-      onClose={() => setWorkspaceMode("chat")}
+      onClose={requestCloseSettings}
     />
   );
-
-  const truncatedSessionTitle = state.run.requestText
-    ? state.run.requestText.length > 26
-      ? `${state.run.requestText.slice(0, 26)}...`
-      : state.run.requestText
-    : "Current session";
 
   return (
     <>
@@ -824,6 +1066,16 @@ export function App() {
         bridgeStatus={state.connection.bridgeStatus}
         checkInternet={checkInternet}
         onInternetStatus={onInternetStatus}
+      />
+
+      <WalletOverlay
+        open={showWalletOverlay}
+        onClose={() => setShowWalletOverlay(false)}
+        activeAddress={state.wallet.address}
+        accounts={state.wallet.accounts}
+        walletName={state.wallet.walletName}
+        chainId={state.wallet.chainId}
+        tokensByChain={state.connection.cloudSetup?.tokens}
       />
 
       <LoginGate
@@ -881,40 +1133,40 @@ export function App() {
               <div className="sayit-sidebar-inner">
                 <div className="sayit-sidebar-header">
                   <button
-                  type="button"
-                  className="sayit-sidebar-toggle"
-                  aria-expanded={sidebarExpanded}
-                  aria-label={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
-                  data-tooltip={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
-                  onClick={() => setSidebarExpanded((prev) => !prev)}
-                >
-                  {sidebarExpanded ? "→ ←" : "← →"}
-                </button>
-              </div>
+                    type="button"
+                    className="sayit-sidebar-wallet-btn"
+                    aria-label="Know your wallet"
+                    data-tooltip="Know your wallet"
+                    onClick={() => setShowWalletOverlay(true)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="sayit-sidebar-toggle"
+                    aria-expanded={sidebarExpanded}
+                    aria-label={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
+                    data-tooltip={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
+                    onClick={() => setSidebarExpanded((prev) => !prev)}
+                  >
+                    {sidebarExpanded ? "→ ←" : "← →"}
+                  </button>
+                </div>
 
               <div className="sayit-sidebar-scroll">
-                <button
-                  type="button"
-                  className={
-                    workspaceMode === "chat"
-                      ? "sayit-nav-btn sayit-nav-btn-active"
-                      : "sayit-nav-btn"
-                  }
-                  onClick={() => setWorkspaceMode("chat")}
-                  data-tooltip={truncatedSessionTitle}
-                  aria-label={truncatedSessionTitle}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M4 6h16v10H7l-3 3V6z"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <span className="sayit-nav-label">{truncatedSessionTitle}</span>
-                </button>
-
                 <button
                   type="button"
                   className={
@@ -943,46 +1195,15 @@ export function App() {
                     />
                   </svg>
                   <span className="sayit-nav-label">What&apos;s left the system?</span>
-                  <span className="sayit-nav-vert-arrow" aria-hidden="true">
-                    {leftRailOpen && sidebarExpanded ? (
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-                        <path
-                          d="M8 4l4 4 4-4M12 8V2M8 20l4-4 4 4M12 16v6"
-                          stroke="currentColor"
-                          strokeWidth="2.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    ) : (
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-                        <path
-                          d="M8 7l4-4 4 4M12 3v6M8 17l4 4 4-4M12 21v-6"
-                          stroke="currentColor"
-                          strokeWidth="2.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    )}
-                  </span>
                 </button>
 
                 {sidebarExpanded && leftRailOpen ? (
-                  <div
-                    className={
-                      egressMaximised
-                        ? "sayit-sidebar-egress-box sayit-sidebar-egress-box-max"
-                        : "sayit-sidebar-egress-box"
-                    }
-                  >
+                  <div className="sayit-sidebar-egress-box">
                     <WhatLeftPanel
                       heading="What's left the system?"
                       phase={state.run.phase}
                       egress={state.run.egress}
                       runRecord={state.run.runRecord}
-                      maximised={egressMaximised}
-                      onToggleMaximise={() => setEgressMaximised((prev) => !prev)}
                     />
                   </div>
                 ) : null}
@@ -1005,28 +1226,6 @@ export function App() {
                   </svg>
                   <span className="sayit-nav-label">SETTINGS</span>
                 </button>
-
-                <div
-                  className="sayit-wallet-footer-card"
-                  data-tooltip={
-                    state.wallet.address
-                      ? `Wallet (${shortenAddress(state.wallet.address)})`
-                      : "Wallet needed"
-                  }
-                  aria-label={state.connection.statusMessage}
-                >
-                  <span className="sayit-wallet-0x">0x</span>
-                  <div className="sayit-nav-label sayit-wallet-footer-meta">
-                    <strong>
-                      {state.wallet.address
-                        ? shortenAddress(state.wallet.address)
-                        : "Wallet needed"}
-                    </strong>
-                    <span>
-                      {formatChainName(state.wallet.chainId)} · Cap {ethToken?.perTxCap ?? 5} ETH
-                    </span>
-                  </div>
-                </div>
                 {state.wallet.address ? (
                   <NetworkToggle
                     chainId={state.wallet.chainId}
@@ -1063,6 +1262,9 @@ export function App() {
                   aria-label="Lock"
                   onClick={() => {
                     ctrl.sendLock();
+                    setShowUnsavedSettingsDialog(false);
+                    setShowWalletOverlay(false);
+                    closeAfterPolicySaveRef.current = false;
                     setWorkspaceMode("chat");
                     setIsUnlocked(false);
                   }}
@@ -1218,7 +1420,7 @@ export function App() {
                     </section>
                   ) : null}
 
-                  {composerDisabledReason || nextStep.tone !== "ready" ? (
+                  {!state.run.active && (composerDisabledReason || nextStep.tone !== "ready") ? (
                     <div
                       className={
                         nextStep.tone === "warning"
@@ -1443,6 +1645,43 @@ export function App() {
                     onOpenAiSettings={() => openSettingsCategory("ai")}
                     onRelogin={handleRelogin}
                   />
+                  {showCloudSuggest ? (
+                    <section className="card cloud-suggest-card" role="alert" aria-label="Switch to the cloud model">
+                      <p className="cloud-suggest-text">
+                        The model on this computer took too long to answer. Switch the planner to the cloud
+                        model? Your requests will then be planned by the cloud model chosen in AI Model Engine.
+                      </p>
+                      <div className="cloud-suggest-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            const sent = setPlannerMode("cloud");
+                            setCloudSuggestDismissed(state.run.error);
+                            setCloudSwitchNote(
+                              sent
+                                ? "Planner switched to the cloud model. Run your request again."
+                                : "Could not switch the planner: the app is not connected."
+                            );
+                          }}
+                        >
+                          Switch to cloud model
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setCloudSuggestDismissed(state.run.error)}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </section>
+                  ) : null}
+                  {cloudSwitchNote && !state.run.active ? (
+                    <p className="cloud-suggest-note" role="status">
+                      {cloudSwitchNote}
+                    </p>
+                  ) : null}
                 </main>
 
                 <div className="sayit-composer-slot">
@@ -1539,6 +1778,7 @@ export function App() {
                     selectedRpc={state.composer.rpc}
                     rpcVerify={state.composer.rpcVerify}
                     torOn={torOn}
+                    heliosProblem={cloudSetup?.helios?.ok === false ? cloudSetup.helios.detail : undefined}
                     walletChainId={state.wallet.chainId}
                     modelOptions={state.connection.modelOptions}
                     selectedModel={state.composer.model}
@@ -1548,7 +1788,7 @@ export function App() {
                     searchOptions={state.connection.searchOptions}
                     selectedSearch={state.composer.search}
                     error={state.composer.error}
-                    disabledReason={composerDisabledReason}
+                    disabledReason={state.run.active ? "" : composerDisabledReason}
                     runActive={state.run.active}
                     canStop={state.run.runId !== null}
                     stopRequested={state.run.stopRequested}
@@ -1608,7 +1848,7 @@ export function App() {
             aria-modal="true"
             aria-label="Settings"
             hidden={workspaceMode !== "settings"}
-            onMouseDown={() => setWorkspaceMode("chat")}
+            onMouseDown={requestCloseSettings}
           >
               <div
                 className="sayit-settings-overlay-modal"
@@ -1640,13 +1880,6 @@ export function App() {
                   <div className="sayit-settings-overlay-nav-footer">
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={handleSavePolicy}
-                    >
-                      Save Policy
-                    </button>
-                    <button
-                      type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => setShowLogsModal(true)}
                     >
@@ -1667,7 +1900,7 @@ export function App() {
                     type="button"
                     className="sayit-modal-close-cross sayit-settings-overlay-close"
                     aria-label="Close settings"
-                    onClick={() => setWorkspaceMode("chat")}
+                    onClick={requestCloseSettings}
                   >
                     ✕
                   </button>
@@ -1678,7 +1911,11 @@ export function App() {
                       hideCategoryTabs
                       tokens={tokens}
                       onUpdateToken={handleUpdateToken}
-                      onAddToken={handleAddToken}
+                      addTokenSlot={addTokenElement}
+                      onRemoveToken={handleRemoveToken}
+                      removeTokenDisabled={
+                        !bridgeReady || state.run.active || state.wallet.chainId === null
+                      }
                       showLogsModal={showLogsModal}
                       onShowLogsModalChange={setShowLogsModal}
                       logs={state.logs}
@@ -1720,15 +1957,7 @@ export function App() {
                         <PlannerModeSwitch
                           setup={state.connection.cloudSetup}
                           disabled={state.run.active}
-                          onChange={(plannerMode) =>
-                            ctrl.sendSetup({
-                              cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
-                              cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
-                              allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
-                              askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
-                              plannerMode,
-                            })
-                          }
+                          onChange={(plannerMode) => setPlannerMode(plannerMode)}
                           preview={state.composer.preview}
                           previewDisabled={composerDisabledReason !== null}
                           onPreviewChange={(preview) =>
@@ -1753,13 +1982,72 @@ export function App() {
                       }
                     />
                   </div>
+                  <div className="sayit-settings-save-footer">
+                    <button
+                      type="button"
+                      className="btn btn-primary sayit-settings-save-btn"
+                      onClick={() => {
+                        closeAfterPolicySaveRef.current = false;
+                        handleSavePolicy();
+                      }}
+                    >
+                      Save
+                    </button>
+                  </div>
                 </div>
               </div>
+              {showUnsavedSettingsDialog ? (
+                <div
+                  className="sayit-policy-confirm-backdrop"
+                  onMouseDown={(event) => {
+                    event.stopPropagation();
+                    setShowUnsavedSettingsDialog(false);
+                  }}
+                >
+                  <section
+                    className="sayit-policy-confirm-box sayit-policy-confirm-modal sayit-policy-confirm-warn"
+                    role="alertdialog"
+                    aria-modal="true"
+                    aria-label="Unsaved changes"
+                    onMouseDown={(event) => event.stopPropagation()}
+                  >
+                    <div className="sayit-policy-confirm-head sayit-settings-unsaved-head">
+                      <strong>Unsaved changes</strong>
+                      <button
+                        type="button"
+                        className="sayit-modal-close-cross"
+                        aria-label="Stay in settings"
+                        onClick={() => setShowUnsavedSettingsDialog(false)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <p className="sayit-policy-confirm-note">Your changes will not be saved.</p>
+                    <div className="sayit-policy-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={handleSaveAndCloseSettings}
+                      >
+                        Save and close
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={handleDiscardAndCloseSettings}
+                      >
+                        Don&apos;t save and exit
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              ) : null}
               {pendingPolicySave ? (
                 <div
                   className="sayit-policy-confirm-backdrop"
                   onMouseDown={(event) => {
                     event.stopPropagation();
+                    closeAfterPolicySaveRef.current = false;
                     setPendingPolicySave(null);
                   }}
                 >
@@ -1812,7 +2100,10 @@ export function App() {
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() => setPendingPolicySave(null)}
+                        onClick={() => {
+                          closeAfterPolicySaveRef.current = false;
+                          setPendingPolicySave(null);
+                        }}
                       >
                         Cancel
                       </button>

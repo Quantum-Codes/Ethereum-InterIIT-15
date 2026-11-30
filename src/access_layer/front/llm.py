@@ -293,10 +293,11 @@ def make_llm(
                 {"status": status},
             ) from None
         except (TimeoutError, socket.timeout):
-            raise ModuleError(MOD, "timeout", "LLM request timed out") from None
+            # "local": the model runs on this computer, so the page can offer the cloud model instead.
+            raise ModuleError(MOD, "timeout", "LLM request timed out", {"local": _is_loopback(host)}) from None
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
-                raise ModuleError(MOD, "timeout", "LLM request timed out") from None
+                raise ModuleError(MOD, "timeout", "LLM request timed out", {"local": _is_loopback(host)}) from None
             reason = _redact(str(exc.reason), api_key)
             raise ModuleError(MOD, "request_failed", f"LLM request failed: {reason}") from None
         except (OSError, http.client.HTTPException) as exc:

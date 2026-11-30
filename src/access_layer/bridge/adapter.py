@@ -240,6 +240,9 @@ class BridgeSession:
     def set_models_handler(self, handler: Callable[[dict[str, Any]], list[dict[str, Any]]]) -> None:
         self.server.set_models_handler(handler)
 
+    def set_token_lookup_handler(self, handler: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+        self.server.set_token_lookup_handler(handler)
+
     def set_pin_configured(self, configured: bool) -> None:
         self.server.set_pin_configured(configured)
 
@@ -264,6 +267,8 @@ class BridgeSession:
         planner_mode: Optional[str] = None,
         receipt_source: Optional[str] = None,
         network: Optional[dict[str, Any]] = None,
+        tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
+        helios: Optional[dict[str, Any]] = None,
     ) -> None:
         self.server.set_runtime_setup(
             cloud_threshold=cloud_threshold,
@@ -281,6 +286,8 @@ class BridgeSession:
             planner_mode=planner_mode,
             receipt_source=receipt_source,
             network=network,
+            tokens=tokens,
+            helios=helios,
         )
 
     def set_provider_options(

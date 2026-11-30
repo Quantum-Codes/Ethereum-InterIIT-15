@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 export interface PasteConfirmDialogProps {
   text: string;
@@ -18,35 +18,13 @@ export function PasteConfirmDialog({
 }: PasteConfirmDialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const scrollBoxRef = useRef<HTMLPreElement | null>(null);
-  const [hasReachedBottom, setHasReachedBottom] = useState(false);
-
-  const checkScroll = useCallback(() => {
-    const el = scrollBoxRef.current;
-    if (!el) return;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
-      setHasReachedBottom(true);
-    }
-  }, []);
-
-  useLayoutEffect(() => {
-    checkScroll();
-    const el = scrollBoxRef.current;
-    let observer: ResizeObserver | undefined;
-    if (el && typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(() => {
-        checkScroll();
-      });
-      observer.observe(el);
-    }
-    window.addEventListener("resize", checkScroll);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", checkScroll);
-    };
-  }, [text, checkScroll]);
 
   useEffect(() => {
-    scrollBoxRef.current?.focus();
+    if (scrollBoxRef.current) {
+      scrollBoxRef.current.focus();
+    } else {
+      dialogRef.current?.focus();
+    }
   }, []);
 
   useEffect(() => {
@@ -57,14 +35,14 @@ export function PasteConfirmDialog({
         onCancel();
         return;
       }
-      // Enter accepts, like the "Yes, paste it" button: only once the whole text has been seen.
+      // Enter accepts, like clicking "Yes, paste it". Shift+Enter does nothing special.
       // On a focused button, Enter presses that button instead (so Enter on "No" still cancels).
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         const active = document.activeElement as HTMLElement | null;
         if (active && active.tagName === "BUTTON") return;
         e.preventDefault();
         e.stopPropagation();
-        if (hasReachedBottom) onAccept();
+        onAccept();
         return;
       }
       if (e.key === "Tab") {
@@ -92,9 +70,9 @@ export function PasteConfirmDialog({
       }
     };
 
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onCancel, onAccept, hasReachedBottom]);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [onCancel, onAccept]);
 
   return (
     <div className="modal-backdrop">
@@ -105,6 +83,7 @@ export function PasteConfirmDialog({
         aria-modal="true"
         aria-labelledby="paste-dialog-title"
         aria-describedby="paste-dialog-desc"
+        tabIndex={-1}
       >
         <h2 id="paste-dialog-title">Check what you are pasting</h2>
         <p id="paste-dialog-desc" className="paste-dialog-desc">
@@ -116,32 +95,16 @@ export function PasteConfirmDialog({
           className="paste-preview-box"
           tabIndex={0}
           aria-label="Cleaned pasted text"
-          onScroll={checkScroll}
         >
           {text}
         </pre>
 
-        {!hasReachedBottom ? (
-          <div className="paste-scroll-pointer" aria-live="polite">
-            <span className="paste-scroll-arrow" aria-hidden="true" />
-            <span>Scroll down to read everything</span>
-          </div>
-        ) : null}
-
-        {!hasReachedBottom ? (
-          <p id="paste-confirm-reason" className="paste-disabled-reason">
-            "Yes, paste it" (and Enter) is disabled until you scroll to the bottom.
-          </p>
-        ) : (
-          <p className="paste-disabled-reason">Press Enter to paste, Esc to cancel.</p>
-        )}
+        <p className="paste-disabled-reason">Press Enter to paste, Esc to cancel.</p>
 
         <div className="modal-actions">
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!hasReachedBottom}
-            aria-describedby={!hasReachedBottom ? "paste-confirm-reason" : undefined}
             onClick={onAccept}
           >
             Yes, paste it

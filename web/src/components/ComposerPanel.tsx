@@ -52,6 +52,8 @@ export interface ComposerPanelProps {
   selectedRpc: string | null;
   rpcVerify: boolean;
   torOn?: boolean;
+  /** Set when the app found that Helios cannot run on this computer: the reason, shown when ticked. */
+  heliosProblem?: string;
   walletChainId: number | null;
   modelOptions: ModelOption[];
   selectedModel: string | null;
@@ -214,6 +216,7 @@ export function ComposerPanel({
   selectedRpc,
   rpcVerify,
   torOn = false,
+  heliosProblem,
   walletChainId,
   modelOptions,
   selectedModel,
@@ -252,6 +255,11 @@ export function ComposerPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
   const [showProviders, setShowProviders] = useState(false);
+  // The cloud-reader warning can be closed; it shows again the next time Cloud is chosen.
+  const [cloudWarningDismissed, setCloudWarningDismissed] = useState(false);
+  useEffect(() => {
+    if (reader !== "cloud") setCloudWarningDismissed(false);
+  }, [reader]);
 
   const localModelOptions = modelOptions.filter((o) => o.kind === "local");
   const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud" || o.kind === "zkapi");
@@ -349,14 +357,27 @@ export function ComposerPanel({
     const { text: cleaned, start, end } = pendingPaste;
     const clampedStart = Math.min(start, text.length);
     const clampedEnd = Math.min(Math.max(end, clampedStart), text.length);
+    const hits = pastes.filter(
+      (b) => b.end > b.start && b.start <= clampedEnd && b.end >= clampedStart
+    );
+    const regionStart = Math.min(clampedStart, ...hits.map((b) => b.start));
+    const markerSpans = hits
+      .filter((b) => text.slice(b.start, b.end).startsWith(PASTE_DISPLAY_PREFIX))
+      .map((b) => [b.start, Math.min(b.start + PASTE_DISPLAY_PREFIX.length, b.end)] as const);
+    let keptBeforeLen = 0;
+    for (let i = regionStart; i < clampedStart; i += 1) {
+      if (!markerSpans.some(([ms, me]) => i >= ms && i < me)) keptBeforeLen += 1;
+    }
+    const nextCaretPos =
+      regionStart + PASTE_DISPLAY_PREFIX.length + keptBeforeLen + cleaned.length;
+
     setPendingPaste(null);
     onAcceptPaste(cleaned, clampedStart, clampedEnd);
 
     window.requestAnimationFrame(() => {
       if (textareaRef.current) {
-        const pos = clampedStart + PASTE_DISPLAY_PREFIX.length + cleaned.length;
         textareaRef.current.focus();
-        textareaRef.current.setSelectionRange(pos, pos);
+        textareaRef.current.setSelectionRange(nextCaretPos, nextCaretPos);
       }
     });
   };
@@ -461,6 +482,12 @@ export function ComposerPanel({
   };
 
   const handlePromptKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (pendingPaste) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+      }
+      return;
+    }
     if (
       (e.key === "Backspace" || e.key === "Delete") &&
       pastes.length > 0 &&
@@ -607,6 +634,11 @@ export function ComposerPanel({
                         : "Verify with Helios"}
                     </span>
                   </label>
+                ) : null}
+                {isRemoteRpcSelected && heliosPossible && !torOn && rpcVerify && heliosProblem ? (
+                  <p className="rpc-verify-error" role="alert">
+                    {heliosProblem} Runs with Helios ticked will stop with this error.
+                  </p>
                 ) : null}
               </div>
             ) : null}
@@ -785,8 +817,17 @@ export function ComposerPanel({
         </>
       ) : null}
 
-      {cloudReaderAvailable && reader === "cloud" && (!isSettingsMode || shows("reader")) ? (
+      {cloudReaderAvailable && reader === "cloud" && !cloudWarningDismissed && (!isSettingsMode || shows("reader")) ? (
         <div className="reader-cloud-warning" role="note">
+          <button
+            type="button"
+            className="reader-cloud-warning-close"
+            aria-label="Dismiss warning"
+            title="Dismiss"
+            onClick={() => setCloudWarningDismissed(true)}
+          >
+            ✕
+          </button>
           <span className="badge badge-warn">Warning</span>
           <span>
             Visible text from your documents and any web page this request reads (after visibility

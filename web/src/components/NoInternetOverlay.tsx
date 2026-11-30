@@ -195,7 +195,6 @@ export function NoInternetOverlay({
         </p>
 
         <div className="sayit-no-internet-status">
-          <span className="sayit-no-internet-pulse" aria-hidden="true" />
           <span>{checking ? "Checking connection..." : "Checking for internet..."}</span>
         </div>
       </div>

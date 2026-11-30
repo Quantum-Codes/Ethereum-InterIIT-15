@@ -118,7 +118,7 @@ export function SetupPanel({
   const [modelName, setModelName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState("60");
-  const [threshold, setThreshold] = useState("10");
+  const [threshold, setThreshold] = useState("5");
   const [askCloud, setAskCloud] = useState(true);
   // allow_remote_extractor is not shown here (who reads documents is the "Read documents and web pages
   // with" switch at the top of this tab); the saved value is sent back unchanged.
@@ -373,7 +373,7 @@ export function SetupPanel({
     const safeThreshold =
       Number.isInteger(parsedThreshold) && parsedThreshold >= 1 && parsedThreshold <= 10000
         ? parsedThreshold
-        : setup?.cloudThreshold ?? 10;
+        : setup?.cloudThreshold ?? 5;
     const sent = onSave({
       cloudThreshold: safeThreshold,
       cloudPlannerAsk: askCloud,
@@ -409,7 +409,7 @@ export function SetupPanel({
     const safeThreshold =
       Number.isInteger(parsedThreshold) && parsedThreshold >= 1 && parsedThreshold <= 10000
         ? parsedThreshold
-        : setup?.cloudThreshold ?? 10;
+        : setup?.cloudThreshold ?? 5;
     const sent = onSave({
       cloudThreshold: safeThreshold,
       cloudPlannerAsk: askCloud,
@@ -784,6 +784,7 @@ export function SetupPanel({
           min={1}
           max={10000}
           step={1}
+          placeholder="5"
           value={threshold}
           onChange={(event) => setThreshold(event.target.value)}
         />
@@ -793,7 +794,7 @@ export function SetupPanel({
         cloud model when its score is at least this number, otherwise by the model on this computer.
         “Send 1 ETH to Alice” scores 3, so a threshold of 1 sends it to the cloud model; a score of 0,
         such as “hello”, always stays local. When the Planner is Cloud, every request goes to the cloud
-        model and this number does not apply. The usual threshold is 10.
+        model and this number does not apply. The usual threshold is 5.
       </p>
 
       <label className="check" htmlFor="setup-ask-cloud-checkbox">

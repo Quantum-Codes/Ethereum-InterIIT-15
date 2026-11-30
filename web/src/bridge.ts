@@ -17,7 +17,10 @@ import {
   watchChainId,
 } from "@wagmi/core";
 import { foundry, mainnet, sepolia } from "viem/chains";
-import { waitForTransactionReceipt as viemWaitForTransactionReceipt } from "viem/actions";
+import {
+  waitForTransactionReceipt as viemWaitForTransactionReceipt,
+  watchAsset as viemWatchAsset,
+} from "viem/actions";
 import {
   buildWalletPreview,
   formatChainName,
@@ -29,7 +32,9 @@ import {
   shortenAddress,
 } from "./state";
 import type {
+  AddTokenSetupPayload,
   AppAction,
+  ChainTokenInfo,
   DiscoveredWallet,
   ListedModel,
   LocalModelSetupPayload,
@@ -38,8 +43,10 @@ import type {
   PlannedNode,
   PreviewCardState,
   ReaderChoice,
+  RemoveTokenSetupPayload,
   RunPhase,
   SummaryPayload,
+  TokenLookupResult,
   WireAttachment,
 } from "./types";
 import { PLAN_APPROVAL_CANCEL, PLAN_APPROVAL_RUN, PLAN_APPROVAL_TEXT } from "./types";
@@ -300,6 +307,14 @@ export interface BridgeController {
   switchNetwork: (chainId: number) => Promise<string | null>;
   /** Models a provider offers now (target: zkapi, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
   listModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
+  /** Look up an ERC-20 token contract on the given chain through the app's configured RPC node. */
+  lookupToken: (chainId: number, address: string) => Promise<TokenLookupResult>;
+  /** Ask the connected wallet to track an ERC-20 token (EIP-747 wallet_watchAsset). Returns an error message or null. */
+  watchWalletAsset: (asset: {
+    address: string;
+    symbol: string;
+    decimals: number;
+  }) => Promise<string | null>;
   selectAccount: (address: string) => void;
   reconnectSocket: () => void;
   sendPrompt: (
@@ -344,6 +359,8 @@ export interface BridgeController {
     autoApproveLimit?: Record<string, string>;
     addressBook?: Record<string, string>;
     addressBookChainId?: number;
+    addToken?: AddTokenSetupPayload;
+    removeToken?: RemoveTokenSetupPayload;
   }) => boolean;
   sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
   sendLock: () => void;
@@ -377,6 +394,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   const abandonedRunIds = new Set<string>();
   const pendingModelLists = new Map<string, (result: ModelListResult) => void>();
   let modelListSeq = 0;
+  const pendingTokenLookups = new Map<string, (result: TokenLookupResult) => void>();
+  let tokenLookupSeq = 0;
 
   function logLine(text: string) {
     dispatch({
@@ -588,6 +607,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         message,
         ...(friendlyMessage ? { friendlyMessage } : {}),
         ...(hash ? { hash } : {}),
+        ...(detail.suggest_cloud === true ? { suggestCloud: true } : {}),
       };
 
       if (runId === "") {
@@ -1070,6 +1090,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       activeQuestionId = null;
       awaitingRunStart = false;
       abandonActiveRequest("bridge disconnected");
+      if (pendingTokenLookups.size > 0) {
+        const resolvers = Array.from(pendingTokenLookups.values());
+        pendingTokenLookups.clear();
+        for (const resolve of resolvers) {
+          resolve({
+            ok: false,
+            code: "disconnected",
+            message: "The bridge disconnected.",
+          });
+        }
+      }
       if (!opened && !disposed && autoRetryCount < 2) {
         const delayMs = autoRetryCount === 0 ? 150 : 400;
         autoRetryCount += 1;
@@ -1144,14 +1175,59 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      if (parsed.type === "token_info") {
+        const rid = typeof parsed.request_id === "string" ? parsed.request_id : "";
+        const resolve = pendingTokenLookups.get(rid);
+        if (!resolve) return;
+        pendingTokenLookups.delete(rid);
+        const ok = parsed.ok === true;
+        const code =
+          typeof parsed.code === "string" && parsed.code.trim()
+            ? parsed.code.trim()
+            : undefined;
+        const message = typeof parsed.message === "string" ? parsed.message : "";
+        if (ok && isPlainRecord(parsed.token)) {
+          const t = parsed.token;
+          if (
+            typeof t.chain_id === "number" &&
+            typeof t.address === "string" &&
+            typeof t.symbol === "string" &&
+            typeof t.decimals === "number"
+          ) {
+            resolve({
+              ok: true,
+              token: {
+                chainId: t.chain_id,
+                address: t.address,
+                symbol: t.symbol,
+                name: typeof t.name === "string" && t.name.trim() ? t.name.trim() : t.symbol,
+                decimals: t.decimals,
+              },
+              message,
+            });
+            return;
+          }
+        }
+        resolve({
+          ok: false,
+          ...(code ? { code } : {}),
+          message: message || "Could not look up that token.",
+        });
+        return;
+      }
+
       if (parsed.type === "setup_result") {
         const ok = parsed.ok === true;
+        const code =
+          typeof parsed.code === "string" && parsed.code.trim()
+            ? parsed.code.trim()
+            : undefined;
         const message = typeof parsed.message === "string" ? parsed.message : ok ? "Saved." : "Setup failed.";
         dispatch({
           type: "LOG",
-          entry: `${new Date().toISOString()} setup ${ok ? "saved" : "rejected"}: ${message}`,
+          entry: `${new Date().toISOString()} setup ${ok ? "saved" : "rejected"}${code ? ` (${code})` : ""}: ${message}`,
         });
-        dispatch({ type: "SETUP_RESULT", ok, message });
+        dispatch({ type: "SETUP_RESULT", ok, message, ...(code ? { code } : {}) });
         return;
       }
 
@@ -1283,6 +1359,38 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 }
               }
             }
+            let tokens: Record<string, ChainTokenInfo[]> | undefined;
+            if (isPlainRecord(setup.tokens)) {
+              tokens = {};
+              for (const [cid, rawList] of Object.entries(setup.tokens)) {
+                if (!/^\d+$/.test(cid) || !Array.isArray(rawList)) continue;
+                const list: ChainTokenInfo[] = [];
+                for (const item of rawList) {
+                  if (
+                    !isPlainRecord(item) ||
+                    typeof item.symbol !== "string" ||
+                    typeof item.decimals !== "number"
+                  ) {
+                    continue;
+                  }
+                  const addr =
+                    typeof item.address === "string" && item.address.trim()
+                      ? item.address.trim()
+                      : null;
+                  list.push({
+                    symbol: item.symbol,
+                    address: addr,
+                    decimals: item.decimals,
+                    name:
+                      typeof item.name === "string" && item.name.trim()
+                        ? item.name.trim()
+                        : item.symbol,
+                    builtin: item.builtin === true,
+                  });
+                }
+                tokens[cid] = list;
+              }
+            }
             const numOrNull = (v: unknown): number | null =>
               typeof v === "number" && Number.isFinite(v) ? v : null;
             const localModels = Array.isArray(setup.local_models)
@@ -1337,6 +1445,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   : {}),
                 receiptSource: receiptSource,
                 ...(network ? { network } : {}),
+                ...(isPlainRecord(setup.helios) && typeof setup.helios.ok === "boolean"
+                  ? {
+                      helios: {
+                        ok: setup.helios.ok,
+                        detail: typeof setup.helios.detail === "string" ? setup.helios.detail : "",
+                      },
+                    }
+                  : {}),
                 allowRemoteExtractor: setup.allow_remote_extractor,
                 askBeforeEverySigning: setup.ask_before_every_signing,
                 models,
@@ -1351,6 +1467,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 autoApproveLimit,
                 addressBook,
                 ...(addressBooks ? { addressBooks } : {}),
+                ...(tokens ? { tokens } : {}),
               },
             });
           }
@@ -1702,6 +1819,80 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       });
     },
 
+    lookupToken(chainId: number, address: string) {
+      return new Promise<TokenLookupResult>((resolve) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          resolve({
+            ok: false,
+            code: "disconnected",
+            message: "The bridge is not connected.",
+          });
+          return;
+        }
+        tokenLookupSeq += 1;
+        const rid = `tok-${tokenLookupSeq}`;
+        const timer = window.setTimeout(() => {
+          if (pendingTokenLookups.delete(rid)) {
+            resolve({
+              ok: false,
+              code: "timeout",
+              message: "The token lookup timed out.",
+            });
+          }
+        }, 30000);
+        pendingTokenLookups.set(rid, (result) => {
+          window.clearTimeout(timer);
+          resolve(result);
+        });
+        send({
+          type: "token_lookup",
+          request_id: rid,
+          chain_id: chainId,
+          address: address.trim(),
+        });
+      });
+    },
+
+    async watchWalletAsset(asset: { address: string; symbol: string; decimals: number }) {
+      if (!getAccount(config).isConnected) {
+        return "Connect a wallet first.";
+      }
+      try {
+        const client = await getConnectorClient(config);
+        const added = await viemWatchAsset(client, {
+          type: "ERC20",
+          options: {
+            address: asset.address,
+            symbol: asset.symbol,
+            decimals: asset.decimals,
+          },
+        });
+        if (!added) {
+          return "The wallet did not add the token.";
+        }
+        logLine(`added ${asset.symbol} to wallet`);
+        return null;
+      } catch (e) {
+        const err = e as {
+          name?: unknown;
+          shortMessage?: unknown;
+          message?: unknown;
+          code?: unknown;
+        };
+        if (isUserRejectionError(err)) {
+          return "Cancelled in the wallet.";
+        }
+        const msg =
+          typeof err.shortMessage === "string" && err.shortMessage.trim()
+            ? err.shortMessage.trim()
+            : typeof err.message === "string" && err.message.trim()
+              ? err.message.trim()
+              : "Could not add this token to the wallet.";
+        logLine(`wallet_watchAsset failed: ${msg.slice(0, 200)}`);
+        return msg.slice(0, 200);
+      }
+    },
+
     async switchNetwork(chainId: number) {
       if (chainId !== foundry.id && chainId !== sepolia.id) {
         return `That network (${formatChainName(chainId)}) isn't supported yet.`;
@@ -1881,6 +2072,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       autoApproveLimit?: Record<string, string>;
       addressBook?: Record<string, string>;
       addressBookChainId?: number;
+      addToken?: AddTokenSetupPayload;
+      removeToken?: RemoveTokenSetupPayload;
     }): boolean {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       const body: Record<string, unknown> = {
@@ -1927,6 +2120,20 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       if (payload.addressBook !== undefined) body.address_book = payload.addressBook;
       if (typeof payload.addressBookChainId === "number") body.address_book_chain_id = payload.addressBookChainId;
+      if (payload.addToken) {
+        body.add_token = {
+          chain_id: payload.addToken.chainId,
+          address: payload.addToken.address,
+          symbol: payload.addToken.symbol,
+          decimals: payload.addToken.decimals,
+        };
+      }
+      if (payload.removeToken) {
+        body.remove_token = {
+          chain_id: payload.removeToken.chainId,
+          address: payload.removeToken.address,
+        };
+      }
       send(body);
       return true;
     },

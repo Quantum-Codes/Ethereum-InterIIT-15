@@ -114,6 +114,8 @@ export interface RunError {
   message: string;
   friendlyMessage?: string;
   hash?: string;
+  /** The model on this computer timed out and a cloud model is set up: offer to switch the planner. */
+  suggestCloud?: boolean;
 }
 
 export interface PasteRange {
@@ -202,7 +204,7 @@ export interface AppState {
     searchDefault: string | null;
     askBeforeEverySigning: boolean;
     cloudSetup: CloudSetupState | null;
-    setupNotice: { ok: boolean; message: string } | null;
+    setupNotice: { ok: boolean; message: string; code?: string } | null;
     pinConfigured: boolean | null;
     pinVerified: boolean;
     pinPending: boolean;
@@ -335,6 +337,41 @@ export interface LocalModelSetupPayload {
   repeatPenalty: number | null;
 }
 
+export interface ChainTokenInfo {
+  symbol: string;
+  address: string | null;
+  decimals: number;
+  name: string;
+  builtin: boolean;
+}
+
+export interface LookedUpToken {
+  chainId: number;
+  address: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+}
+
+export interface TokenLookupResult {
+  ok: boolean;
+  token?: LookedUpToken;
+  code?: string;
+  message: string;
+}
+
+export interface AddTokenSetupPayload {
+  chainId: number;
+  address: string;
+  symbol: string;
+  decimals: number;
+}
+
+export interface RemoveTokenSetupPayload {
+  chainId: number;
+  address: string;
+}
+
 export interface CloudSetupState {
   cloudThreshold: number;
   cloudPlannerAsk: boolean;
@@ -343,6 +380,8 @@ export interface CloudSetupState {
   /** Where sent transactions are watched until mined: the wallet's provider or the public RPC. */
   receiptSource?: "wallet" | "public";
   network?: { mode: "tor" | "direct"; ownIpFallback: "ask" | "never"; socks: string; torOk?: boolean; torDetail?: string };
+  /** Whether the Helios binary can run on this computer (checked by the app at start-up). */
+  helios?: { ok: boolean; detail: string };
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];
@@ -356,6 +395,8 @@ export interface CloudSetupState {
   addressBook?: Record<string, string>;
   /** Per-network address books by chain id ("31337", "11155111"); other networks use addressBook. */
   addressBooks?: Record<string, Record<string, string>>;
+  /** Known tokens per chain id ("1", "31337", "11155111"): built-in + user-added. */
+  tokens?: Record<string, ChainTokenInfo[]>;
 }
 
 export type EgressKind =
@@ -411,7 +452,7 @@ export type AppAction =
   | { type: "SET_CLOUD_READER_AVAILABLE"; available: boolean }
   | { type: "SET_ASK_BEFORE_EVERY_SIGNING"; value: boolean }
   | { type: "SET_CLOUD_SETUP"; setup: CloudSetupState }
-  | { type: "SETUP_RESULT"; ok: boolean; message: string }
+  | { type: "SETUP_RESULT"; ok: boolean; message: string; code?: string }
   | { type: "SET_PIN_CONFIGURED"; configured: boolean }
   | { type: "PIN_SUBMITTED" }
   | { type: "PIN_RESULT"; ok: boolean; message: string; configured?: boolean }

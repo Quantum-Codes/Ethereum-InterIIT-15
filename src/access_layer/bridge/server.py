@@ -78,6 +78,7 @@ _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
 _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange", "search"})
 _LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "option_id"})
+_TOKEN_LOOKUP_KEYS = frozenset({"v", "type", "request_id", "chain_id", "address"})
 _SETUP_KEYS = frozenset({
     "v",
     "type",
@@ -108,6 +109,8 @@ _SETUP_KEYS = frozenset({
     "receipt_source",
     "network_mode",
     "own_ip_fallback",
+    "add_token",
+    "remove_token",
 })
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
@@ -317,6 +320,7 @@ class BridgeServer:
         )
         self._setup_handler: Optional[Callable[[dict[str, Any]], str]] = None
         self._models_handler: Optional[Callable[[dict[str, Any]], list[dict[str, Any]]]] = None
+        self._token_lookup_handler: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None
         self._runtime_setup: Optional[dict[str, Any]] = None
         self._pin_required: bool = bool(pin_required)
         self._pin_configured: Optional[bool] = None
@@ -530,6 +534,10 @@ class BridgeServer:
         """Register the model-list handler (it fetches from the provider; runs off the event loop)."""
         self._models_handler = handler
 
+    def set_token_lookup_handler(self, handler: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+        """Register the ERC-20 token-lookup handler (reads RPC off the event loop)."""
+        self._token_lookup_handler = handler
+
     def set_setup_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
         """Register the temporary page-setup handler. The handler must not log secrets."""
         self._setup_handler = handler
@@ -552,6 +560,8 @@ class BridgeServer:
         planner_mode: Optional[str] = None,
         receipt_source: Optional[str] = None,
         network: Optional[dict[str, Any]] = None,
+        tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
+        helios: Optional[dict[str, Any]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -644,6 +654,25 @@ class BridgeServer:
             runtime_setup["network"] = {
                 k: network[k] for k in ("mode", "own_ip_fallback", "socks", "tor_ok", "tor_detail") if k in network
             }
+        if isinstance(helios, dict) and isinstance(helios.get("ok"), bool):
+            # Whether the Helios binary can run here, checked at start-up. No secrets.
+            runtime_setup["helios"] = {"ok": helios["ok"], "detail": str(helios.get("detail", ""))[:300]}
+        if tokens is not None:
+            safe_tokens: dict[str, list[dict[str, Any]]] = {}
+            for cid, items in tokens.items():
+                safe_list: list[dict[str, Any]] = []
+                for item in items:
+                    safe_list.append(
+                        {
+                            "symbol": str(item["symbol"]),
+                            "address": str(item["address"]) if item.get("address") is not None else None,
+                            "decimals": int(item["decimals"]),
+                            "name": str(item.get("name") or ""),
+                            "builtin": bool(item.get("builtin", False)),
+                        }
+                    )
+                safe_tokens[str(cid)] = safe_list
+            runtime_setup["tokens"] = safe_tokens
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
 
@@ -688,6 +717,55 @@ class BridgeServer:
             self._send_model_list(request_id, target, False, [], "Could not load the model list.")
             return
         self._send_model_list(request_id, target, True, models, f"{len(models)} models")
+
+    def _send_token_info(
+        self,
+        request_id: str,
+        ok: bool,
+        *,
+        token: Optional[dict[str, Any]] = None,
+        code: Optional[str] = None,
+        message: Optional[str] = None,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "v": PROTOCOL_VERSION,
+            "type": "token_info",
+            "request_id": request_id,
+            "ok": bool(ok),
+        }
+        if ok and token is not None:
+            payload["token"] = {
+                "chain_id": int(token["chain_id"]),
+                "address": str(token["address"]),
+                "symbol": str(token["symbol"]),
+                "name": str(token.get("name") or ""),
+                "decimals": int(token["decimals"]),
+            }
+        else:
+            if code is not None:
+                payload["code"] = str(code)
+            if message is not None:
+                payload["message"] = str(message)[:300]
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(self._schedule_send, payload)
+        except RuntimeError:
+            pass
+
+    def _run_token_lookup(self, handler: Callable[[dict[str, Any]], dict[str, Any]], msg: dict[str, Any]) -> None:
+        request_id = msg["request_id"]
+        try:
+            token = handler(msg)
+        except ModuleError as exc:
+            self._send_token_info(request_id, False, code=exc.code, message=exc.message)
+            return
+        except Exception:
+            log.warning("bridge: token_lookup failed")
+            self._send_token_info(request_id, False, code="rpc_error", message="Could not look up token.")
+            return
+        self._send_token_info(request_id, True, token=token)
 
     def _send_internet_status(self, online: bool) -> None:
         payload: dict[str, Any] = {
@@ -1023,6 +1101,16 @@ class BridgeServer:
                             code="pin_required",
                         )
                         return
+                if t == "token_lookup":
+                    rid_raw = msg.get("request_id")
+                    if isinstance(rid_raw, str) and 0 < len(rid_raw) <= 64:
+                        self._send_token_info(
+                            rid_raw,
+                            False,
+                            code="pin_required",
+                            message="Enter your pincode first.",
+                        )
+                        return
                 self._send_prompt_error(
                     "pin_required",
                     "Enter your pincode before running a request."
@@ -1348,6 +1436,36 @@ class BridgeServer:
                 threading.Thread(
                     target=self._run_list_models, args=(models_handler, dict(msg)), daemon=True, name="list-models"
                 ).start()
+            elif t == "token_lookup":
+                rid_raw = msg.get("request_id")
+                cid_raw = msg.get("chain_id")
+                addr_raw = msg.get("address")
+                if (
+                    not set(msg.keys()).issubset(_TOKEN_LOOKUP_KEYS)
+                    or not isinstance(rid_raw, str)
+                    or not 0 < len(rid_raw) <= 64
+                    or isinstance(cid_raw, bool)
+                    or not isinstance(cid_raw, int)
+                    or cid_raw <= 0
+                    or not isinstance(addr_raw, str)
+                    or not 0 < len(addr_raw) <= 128
+                ):
+                    log.warning("bridge: bad token_lookup rejected")
+                    return
+                if self._needs_pin_verification():
+                    self._send_token_info(rid_raw, False, code="pin_required", message="Enter your pincode first.")
+                    return
+                lookup_handler = self._token_lookup_handler
+                if lookup_handler is None:
+                    self._send_token_info(rid_raw, False, code="rpc_error", message="Token lookup is not available.")
+                    return
+                # RPC call: keep it off the event loop.
+                threading.Thread(
+                    target=self._run_token_lookup,
+                    args=(lookup_handler, dict(msg)),
+                    daemon=True,
+                    name="token-lookup",
+                ).start()
             elif t == "setup":
                 extra_keys = sorted(str(k) for k in set(msg.keys()) - _SETUP_KEYS)
                 if extra_keys:
@@ -1359,7 +1477,7 @@ class BridgeServer:
                     )
                     return
                 if self._needs_pin_verification():
-                    self._send_setup_result(False, "Enter your pincode before changing settings.")
+                    self._send_setup_result(False, "Enter your pincode before changing settings.", code="pin_required")
                     return
                 if self._run_active:
                     self._send_setup_result(False, "a run is already active")
@@ -1371,7 +1489,7 @@ class BridgeServer:
                 try:
                     note = handler(msg)
                 except ModuleError as exc:
-                    self._send_setup_result(False, exc.message)
+                    self._send_setup_result(False, exc.message, code=exc.code)
                     return
                 except Exception:
                     log.warning("bridge: setup failed")

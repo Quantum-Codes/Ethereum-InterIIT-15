@@ -1,12 +1,20 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ActivityLog } from "./ActivityLog";
+import "./SettingsCenter.css";
 
 export type SettingsCategory = "providers" | "tokens" | "address_book" | "ai" | "search" | "wallet";
+
+type EditableCapField = "perTxCap" | "dailyCap" | "maxTxSlider" | "maxDailySlider";
 
 export interface TokenCapPolicy {
   symbol: string;
   name: string;
+  address?: string | null;
+  decimals?: number;
+  builtin?: boolean;
+  /** 0 means "not set" (no cap configured yet). */
   perTxCap: number;
+  /** 0 means "not set" (no cap configured yet). */
   dailyCap: number;
   maxTxSlider: number;
   maxDailySlider: number;
@@ -55,7 +63,9 @@ export interface SettingsCenterProps {
   onSelectCategory: (cat: SettingsCategory) => void;
   tokens: TokenCapPolicy[];
   onUpdateToken: (symbol: string, patch: Partial<TokenCapPolicy>) => void;
-  onAddToken: (token: TokenCapPolicy) => void;
+  addTokenSlot?: ReactNode;
+  onRemoveToken?: (token: TokenCapPolicy) => void;
+  removeTokenDisabled?: boolean;
   showLogsModal: boolean;
   onShowLogsModalChange: (open: boolean) => void;
   logs: string[];
@@ -74,7 +84,9 @@ export function SettingsCenter({
   onSelectCategory,
   tokens,
   onUpdateToken,
-  onAddToken,
+  addTokenSlot,
+  onRemoveToken,
+  removeTokenDisabled = false,
   showLogsModal,
   onShowLogsModalChange,
   logs,
@@ -87,23 +99,19 @@ export function SettingsCenter({
   addressBookSlot,
   hideCategoryTabs = false,
 }: SettingsCenterProps) {
-  const [showAddToken, setShowAddToken] = useState(false);
-  const [newSymbol, setNewSymbol] = useState("");
-  const [newName, setNewName] = useState("");
-  const [newPerTx, setNewPerTx] = useState("100");
-  const [newDaily, setNewDaily] = useState("500");
+  const [confirmRemoveSymbol, setConfirmRemoveSymbol] = useState<string | null>(null);
   const [editingField, setEditingField] = useState<{
     key: string;
     value: string;
   } | null>(null);
 
   const startInlineEdit = (key: string, currentValue: number) => {
-    setEditingField({ key, value: String(currentValue) });
+    setEditingField({ key, value: currentValue > 0 ? String(currentValue) : "" });
   };
 
   const commitInlineEdit = (
     symbol: string,
-    field: "perTxCap" | "dailyCap" | "maxTxSlider" | "maxDailySlider",
+    field: EditableCapField,
     tok: TokenCapPolicy
   ) => {
     if (!editingField) return;
@@ -135,32 +143,83 @@ export function SettingsCenter({
     }
   };
 
-  const showModule = (cat: SettingsCategory) => activeCategory === cat;
+  const renderEditableCap = (
+    tok: TokenCapPolicy,
+    field: EditableCapField,
+    value: number,
+    options: {
+      min: number;
+      ariaLabel: string;
+      title: string;
+      displayText: string;
+      isMax?: boolean;
+      isUnset?: boolean;
+    }
+  ) => {
+    const fieldKey = `${tok.symbol}:${field}`;
+    const boxClass = [
+      "sayit-editable-cap",
+      "sayit-cap-box",
+      options.isMax ? "sayit-cap-box-max" : "",
+      options.isUnset ? "sayit-cap-box-unset" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
 
-  const handleAddTokenSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const sym = newSymbol.trim().toUpperCase().slice(0, 10);
-    if (!sym) return;
-    const existing = tokens.some((t) => t.symbol === sym);
-    if (existing) return;
-    const perTx = Math.max(1, Number(newPerTx) || 100);
-    const daily = Math.max(perTx, Number(newDaily) || 500);
-    onAddToken({
-      symbol: sym,
-      name: newName.trim() || sym,
-      perTxCap: perTx,
-      dailyCap: daily,
-      maxTxSlider: Math.max(perTx * 4, 1000),
-      maxDailySlider: Math.max(daily * 4, 5000),
-      step: perTx >= 100 ? 10 : 1,
-      autoSignThreshold: Number((perTx * 0.05).toFixed(2)),
-    });
-    setNewSymbol("");
-    setNewName("");
-    setNewPerTx("100");
-    setNewDaily("500");
-    setShowAddToken(false);
+    if (editingField?.key === fieldKey) {
+      return (
+        <span className={`${boxClass} sayit-cap-box-editing`}>
+          <input
+            type="number"
+            className={
+              options.isMax
+                ? "sayit-inline-cap-input sayit-inline-max-input sayit-cap-input-inner"
+                : "sayit-inline-cap-input sayit-cap-input-inner"
+            }
+            aria-label={options.ariaLabel}
+            min={options.min}
+            step="any"
+            autoFocus
+            value={editingField.value}
+            onChange={(e) =>
+              setEditingField({ key: editingField.key, value: e.target.value })
+            }
+            onBlur={() => commitInlineEdit(tok.symbol, field, tok)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                commitInlineEdit(tok.symbol, field, tok);
+              } else if (e.key === "Escape") {
+                e.stopPropagation();
+                setEditingField(null);
+              }
+            }}
+          />
+        </span>
+      );
+    }
+
+    return (
+      <span
+        role="button"
+        tabIndex={0}
+        className={boxClass}
+        title={options.title}
+        aria-label={options.ariaLabel}
+        onClick={() => startInlineEdit(fieldKey, value)}
+        onDoubleClick={() => startInlineEdit(fieldKey, value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            startInlineEdit(fieldKey, value);
+          }
+        }}
+      >
+        {options.displayText}
+      </span>
+    );
   };
+
+  const showModule = (cat: SettingsCategory) => activeCategory === cat;
 
   const activeCategoryObj =
     SETTINGS_CATEGORIES.find((c) => c.id === activeCategory) ?? SETTINGS_CATEGORIES[0];
@@ -219,257 +278,175 @@ export function SettingsCenter({
           aria-label="Per-Token Caps"
           hidden={!showModule("tokens")}
         >
-            <div className="sayit-module-head">
-              <span />
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setShowAddToken((prev) => !prev)}
-              >
-                {showAddToken ? "Cancel" : "+ Add Token Cap"}
-              </button>
-            </div>
-
-            {showAddToken ? (
-              <form className="sayit-inline-form sayit-add-token-form" onSubmit={handleAddTokenSubmit}>
-                <label className="sayit-inline-field" htmlFor="add-token-symbol">
-                  <span>Symbol</span>
-                  <input
-                    id="add-token-symbol"
-                    name="addTokenSymbol"
-                    type="text"
-                    placeholder="e.g. LINK"
-                    value={newSymbol}
-                    onChange={(e) => setNewSymbol(e.target.value)}
-                    maxLength={10}
-                    required
-                  />
-                </label>
-                <label className="sayit-inline-field" htmlFor="add-token-name">
-                  <span>Token name</span>
-                  <input
-                    id="add-token-name"
-                    name="addTokenName"
-                    type="text"
-                    placeholder="e.g. Chainlink"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                </label>
-                <label className="sayit-inline-field" htmlFor="add-token-per-request">
-                  <span>Per-request cap</span>
-                  <input
-                    id="add-token-per-request"
-                    name="addTokenPerRequest"
-                    type="number"
-                    min={0.01}
-                    step="any"
-                    placeholder="100"
-                    value={newPerTx}
-                    onChange={(e) => setNewPerTx(e.target.value)}
-                  />
-                </label>
-                <label className="sayit-inline-field" htmlFor="add-token-per-recipient">
-                  <span>Per-recipient cap</span>
-                  <input
-                    id="add-token-per-recipient"
-                    name="addTokenPerRecipient"
-                    type="number"
-                    min={0.01}
-                    step="any"
-                    placeholder="500"
-                    value={newDaily}
-                    onChange={(e) => setNewDaily(e.target.value)}
-                  />
-                </label>
-                <button type="submit" className="btn btn-primary btn-sm sayit-inline-submit">
-                  Add Token
-                </button>
-              </form>
-            ) : null}
+            {addTokenSlot ? <div className="sayit-embedded-slot">{addTokenSlot}</div> : null}
 
             <div className="sayit-token-grid">
               {tokens.map((tok) => {
                 const slug = tok.symbol.toLowerCase();
+                const isAdded = tok.builtin === false;
+                const noCapSet = tok.perTxCap <= 0 || tok.dailyCap <= 0;
+                const confirmingRemove = confirmRemoveSymbol === tok.symbol;
                 return (
                   <div key={tok.symbol} className="sayit-token-card">
                     <div className="sayit-token-top">
-                      <div>
+                      <div className="sayit-token-title-group">
                         <span className="sayit-token-symbol">{tok.symbol}</span>
                         <span className="sayit-token-name">{tok.name}</span>
+                        {isAdded ? (
+                          <span className="sayit-token-added-badge">added</span>
+                        ) : null}
                       </div>
+                      {isAdded && tok.address && onRemoveToken ? (
+                        <button
+                          type="button"
+                          className="sayit-token-remove-btn"
+                          aria-label={`Remove ${tok.symbol}`}
+                          title={`Remove ${tok.symbol}`}
+                          disabled={removeTokenDisabled}
+                          onClick={() =>
+                            setConfirmRemoveSymbol((prev) =>
+                              prev === tok.symbol ? null : tok.symbol
+                            )
+                          }
+                        >
+                          <svg
+                            width="15"
+                            height="15"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <path
+                              d="M10 11v6M14 11v6"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        </button>
+                      ) : null}
                     </div>
+
+                    {confirmingRemove && onRemoveToken ? (
+                      <div className="sayit-token-remove-confirm" role="alertdialog" aria-label={`Remove ${tok.symbol}`}>
+                        <span>Remove {tok.symbol} from this network?</span>
+                        <div className="sayit-token-remove-confirm-actions">
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            disabled={removeTokenDisabled}
+                            onClick={() => {
+                              setConfirmRemoveSymbol(null);
+                              onRemoveToken(tok);
+                            }}
+                          >
+                            Remove
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setConfirmRemoveSymbol(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {noCapSet ? (
+                      <p className="sayit-token-nocap-hint">
+                        Set a cap before using this token
+                      </p>
+                    ) : null}
 
                     <div className="sayit-slider-row">
                       <div className="sayit-slider-labels">
                         <span>Per-Request Cap</span>
-                        {editingField?.key === `${tok.symbol}:perTxCap` ? (
-                          <input
-                            type="number"
-                            className="sayit-inline-cap-input"
-                            min={0.000001}
-                            step="any"
-                            autoFocus
-                            value={editingField.value}
-                            onChange={(e) =>
-                              setEditingField({ key: editingField.key, value: e.target.value })
-                            }
-                            onBlur={() => commitInlineEdit(tok.symbol, "perTxCap", tok)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                commitInlineEdit(tok.symbol, "perTxCap", tok);
-                              } else if (e.key === "Escape") {
-                                setEditingField(null);
-                              }
-                            }}
-                          />
-                        ) : (
-                          <strong
-                            className="sayit-editable-cap"
-                            title="Double-click to enter a custom value"
-                            onDoubleClick={() =>
-                              startInlineEdit(`${tok.symbol}:perTxCap`, tok.perTxCap)
-                            }
-                          >
-                            {tok.perTxCap} {tok.symbol}
-                          </strong>
-                        )}
+                        {renderEditableCap(tok, "perTxCap", tok.perTxCap, {
+                          min: 0.000001,
+                          ariaLabel: `Edit per-request cap for ${tok.symbol}`,
+                          title: "Click to enter a custom value",
+                          displayText:
+                            tok.perTxCap > 0 ? `${tok.perTxCap} ${tok.symbol}` : "not set",
+                          isUnset: tok.perTxCap <= 0,
+                        })}
                       </div>
                       <input
                         id={`cap-per-request-${slug}`}
                         name={`capPerRequest_${slug}`}
                         type="range"
                         className="sayit-range"
-                        min={tok.step}
+                        min={tok.perTxCap > 0 ? tok.step : 0}
                         max={tok.maxTxSlider}
                         step={tok.step}
-                        value={Math.min(tok.perTxCap, tok.maxTxSlider)}
+                        value={Math.min(Math.max(0, tok.perTxCap), tok.maxTxSlider)}
                         onChange={(e) => {
                           const nextVal = Number(e.target.value);
-                          onUpdateToken(tok.symbol, {
-                            perTxCap: nextVal,
-                          });
+                          if (nextVal > 0) {
+                            onUpdateToken(tok.symbol, {
+                              perTxCap: nextVal,
+                            });
+                          }
                         }}
                       />
                       <div className="sayit-slider-bounds">
                         <span>{tok.step}</span>
-                        {editingField?.key === `${tok.symbol}:maxTxSlider` ? (
-                          <input
-                            type="number"
-                            className="sayit-inline-cap-input sayit-inline-max-input"
-                            min={tok.step}
-                            step="any"
-                            autoFocus
-                            value={editingField.value}
-                            onChange={(e) =>
-                              setEditingField({ key: editingField.key, value: e.target.value })
-                            }
-                            onBlur={() => commitInlineEdit(tok.symbol, "maxTxSlider", tok)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                commitInlineEdit(tok.symbol, "maxTxSlider", tok);
-                              } else if (e.key === "Escape") {
-                                setEditingField(null);
-                              }
-                            }}
-                          />
-                        ) : (
-                          <span
-                            className="sayit-editable-cap"
-                            title="Double-click to edit slider maximum"
-                            onDoubleClick={() =>
-                              startInlineEdit(`${tok.symbol}:maxTxSlider`, tok.maxTxSlider)
-                            }
-                          >
-                            Max: {tok.maxTxSlider} {tok.symbol}
-                          </span>
-                        )}
+                        {renderEditableCap(tok, "maxTxSlider", tok.maxTxSlider, {
+                          min: tok.step,
+                          ariaLabel: `Edit per-request slider maximum for ${tok.symbol}`,
+                          title: "Click to edit slider maximum",
+                          displayText: `Max: ${tok.maxTxSlider} ${tok.symbol}`,
+                          isMax: true,
+                        })}
                       </div>
                     </div>
 
                     <div className="sayit-slider-row">
                       <div className="sayit-slider-labels">
                         <span>Per-Recipient Cap</span>
-                        {editingField?.key === `${tok.symbol}:dailyCap` ? (
-                          <input
-                            type="number"
-                            className="sayit-inline-cap-input"
-                            min={0.000001}
-                            step="any"
-                            autoFocus
-                            value={editingField.value}
-                            onChange={(e) =>
-                              setEditingField({ key: editingField.key, value: e.target.value })
-                            }
-                            onBlur={() => commitInlineEdit(tok.symbol, "dailyCap", tok)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                commitInlineEdit(tok.symbol, "dailyCap", tok);
-                              } else if (e.key === "Escape") {
-                                setEditingField(null);
-                              }
-                            }}
-                          />
-                        ) : (
-                          <strong
-                            className="sayit-editable-cap"
-                            title="Double-click to enter a custom value"
-                            onDoubleClick={() =>
-                              startInlineEdit(`${tok.symbol}:dailyCap`, tok.dailyCap)
-                            }
-                          >
-                            {tok.dailyCap} {tok.symbol}
-                          </strong>
-                        )}
+                        {renderEditableCap(tok, "dailyCap", tok.dailyCap, {
+                          min: 0.000001,
+                          ariaLabel: `Edit per-recipient cap for ${tok.symbol}`,
+                          title: "Click to enter a custom value",
+                          displayText:
+                            tok.dailyCap > 0 ? `${tok.dailyCap} ${tok.symbol}` : "not set",
+                          isUnset: tok.dailyCap <= 0,
+                        })}
                       </div>
                       <input
                         id={`cap-per-recipient-${slug}`}
                         name={`capPerRecipient_${slug}`}
                         type="range"
                         className="sayit-range"
-                        min={tok.step}
+                        min={tok.dailyCap > 0 ? tok.step : 0}
                         max={tok.maxDailySlider}
                         step={tok.step}
-                        value={Math.min(tok.dailyCap, tok.maxDailySlider)}
-                        onChange={(e) =>
-                          onUpdateToken(tok.symbol, {
-                            dailyCap: Number(e.target.value),
-                          })
-                        }
+                        value={Math.min(Math.max(0, tok.dailyCap), tok.maxDailySlider)}
+                        onChange={(e) => {
+                          const nextVal = Number(e.target.value);
+                          if (nextVal > 0) {
+                            onUpdateToken(tok.symbol, {
+                              dailyCap: nextVal,
+                            });
+                          }
+                        }}
                       />
                       <div className="sayit-slider-bounds">
                         <span>{tok.step}</span>
-                        {editingField?.key === `${tok.symbol}:maxDailySlider` ? (
-                          <input
-                            type="number"
-                            className="sayit-inline-cap-input sayit-inline-max-input"
-                            min={tok.step}
-                            step="any"
-                            autoFocus
-                            value={editingField.value}
-                            onChange={(e) =>
-                              setEditingField({ key: editingField.key, value: e.target.value })
-                            }
-                            onBlur={() => commitInlineEdit(tok.symbol, "maxDailySlider", tok)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                commitInlineEdit(tok.symbol, "maxDailySlider", tok);
-                              } else if (e.key === "Escape") {
-                                setEditingField(null);
-                              }
-                            }}
-                          />
-                        ) : (
-                          <span
-                            className="sayit-editable-cap"
-                            title="Double-click to edit slider maximum"
-                            onDoubleClick={() =>
-                              startInlineEdit(`${tok.symbol}:maxDailySlider`, tok.maxDailySlider)
-                            }
-                          >
-                            Max: {tok.maxDailySlider} {tok.symbol}
-                          </span>
-                        )}
+                        {renderEditableCap(tok, "maxDailySlider", tok.maxDailySlider, {
+                          min: tok.step,
+                          ariaLabel: `Edit per-recipient slider maximum for ${tok.symbol}`,
+                          title: "Click to edit slider maximum",
+                          displayText: `Max: ${tok.maxDailySlider} ${tok.symbol}`,
+                          isMax: true,
+                        })}
                       </div>
                     </div>
 
@@ -495,6 +472,7 @@ export function SettingsCenter({
                 );
               })}
             </div>
+            <p className="sayit-caps-hint">Click a value to change it.</p>
           </section>
 
         <section

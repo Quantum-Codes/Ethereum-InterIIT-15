@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { unescapeAngleBrackets } from "../state";
 import type { ClarificationTurn, RunPhase } from "../types";
+import "./RunTimeline.css";
 
 export interface RunTimelineProps {
   runId: string | null;
@@ -13,40 +15,55 @@ export interface RunTimelineProps {
   clarifications?: ClarificationTurn[];
 }
 
-const STEPPER_PHASES: Array<{ key: RunPhase; label: string; feedLabel: string }> = [
-  { key: "tagging", label: "Tagging", feedLabel: "Tagging inputs" },
-  { key: "planning", label: "Planning", feedLabel: "Planning steps" },
-  { key: "checking", label: "Checking", feedLabel: "Checking safety & policy" },
-  { key: "running", label: "Running", feedLabel: "Executing plan" },
-  { key: "done", label: "Done", feedLabel: "Complete" },
-];
+const STAGE_LABELS: Partial<Record<RunPhase, string>> = {
+  submitting: "Submitting request",
+  tagging: "Tagging inputs",
+  planning: "Planning steps",
+  checking: "Checking safety & policy",
+  running: "Executing plan",
+};
 
-function getStepState(
-  stepKey: RunPhase,
+const FADE_DURATION_MS = 150;
+
+interface StageDisplay {
+  key: string;
+  label: string;
+  isError: boolean;
+}
+
+function resolveTargetStage(
   phase: RunPhase,
-  lastActivePhase: RunPhase | null
-): "completed" | "active" | "error" | "upcoming" {
-  const order = STEPPER_PHASES.map((s) => s.key);
-  const stepIdx = order.indexOf(stepKey);
-
-  if (phase === "idle" || phase === "submitting") {
-    return "upcoming";
-  }
-  if (phase === "done") {
-    return "completed";
+  lastActivePhase: RunPhase | null,
+  waitingForAnswer: boolean
+): StageDisplay | null {
+  if (phase === "idle" || phase === "done") {
+    return null;
   }
   if (phase === "error") {
-    const failedIdx = lastActivePhase ? order.indexOf(lastActivePhase) : -1;
-    if (failedIdx < 0) return stepIdx === 0 ? "error" : "upcoming";
-    if (stepIdx < failedIdx) return "completed";
-    if (stepIdx === failedIdx) return "error";
-    return "upcoming";
+    const failedPhase =
+      lastActivePhase && STAGE_LABELS[lastActivePhase] ? lastActivePhase : "tagging";
+    return {
+      key: `error:${failedPhase}`,
+      label: STAGE_LABELS[failedPhase] ?? "Tagging inputs",
+      isError: true,
+    };
   }
-
-  const currentIdx = order.indexOf(phase);
-  if (stepIdx < currentIdx) return "completed";
-  if (stepIdx === currentIdx) return "active";
-  return "upcoming";
+  if (phase === "planning" && waitingForAnswer) {
+    return {
+      key: "planning:waiting",
+      label: "Waiting for your answer…",
+      isError: false,
+    };
+  }
+  const baseLabel = STAGE_LABELS[phase];
+  if (!baseLabel) {
+    return null;
+  }
+  return {
+    key: phase,
+    label: `${baseLabel}…`,
+    isError: false,
+  };
 }
 
 function ComputerIcon() {
@@ -105,15 +122,54 @@ export function RunTimeline({
   requestText = "",
   clarifications = [],
 }: RunTimelineProps) {
+  const targetStage = resolveTargetStage(phase, lastActivePhase, waitingForAnswer);
+  const [displayedStage, setDisplayedStage] = useState<StageDisplay | null>(targetStage);
+  const [fadingOut, setFadingOut] = useState(false);
+
+  const targetKey = targetStage?.key ?? null;
+  const targetLabel = targetStage?.label ?? null;
+  const targetIsError = targetStage?.isError ?? false;
+
+  useEffect(() => {
+    const next: StageDisplay | null =
+      targetKey && targetLabel ? { key: targetKey, label: targetLabel, isError: targetIsError } : null;
+
+    if (next?.isError) {
+      setFadingOut(false);
+      setDisplayedStage(next);
+      return;
+    }
+
+    if (!displayedStage) {
+      setFadingOut(false);
+      if (next) {
+        setDisplayedStage(next);
+      }
+      return;
+    }
+
+    if (
+      next &&
+      next.key === displayedStage.key &&
+      next.label === displayedStage.label &&
+      !displayedStage.isError
+    ) {
+      setFadingOut(false);
+      return;
+    }
+
+    setFadingOut(true);
+    const timer = window.setTimeout(() => {
+      setDisplayedStage(next);
+      setFadingOut(false);
+    }, FADE_DURATION_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [targetKey, targetLabel, targetIsError, displayedStage]);
+
   if (phase === "idle" && clarifications.length === 0) {
     return null;
   }
-
-  // Start over action is rendered as a circular retry button inside the prompt box.
-  const visibleSteps = STEPPER_PHASES.filter((step) => {
-    const state = getStepState(step.key, phase, lastActivePhase);
-    return state !== "upcoming";
-  });
 
   return (
     <section id="run-panel" className="sayit-timeline-feed scs-timeline-feed" aria-label="Run progress">
@@ -125,63 +181,31 @@ export function RunTimeline({
         </div>
       ) : null}
 
-      {phase === "submitting" ? (
-        <div className="scs-feed-row">
-          <div className="sayit-status-circle scs-status-active" aria-hidden="true">
-            <ThreeDots />
+      {displayedStage ? (
+        <div
+          key={displayedStage.key}
+          className={`scs-feed-row sayit-stage-line sayit-stage-line-enter${
+            fadingOut ? " sayit-stage-line-fading" : ""
+          }`}
+        >
+          <div
+            className={
+              displayedStage.isError
+                ? "sayit-status-circle scs-status-error"
+                : "sayit-status-circle scs-status-active"
+            }
+            aria-hidden="true"
+          >
+            {displayedStage.isError ? <ErrorCrossIcon /> : <ThreeDots />}
           </div>
           <div className="sayit-feed-pill">
-            <span className="sayit-feed-pill-label">Submitting request</span>
-            <span className="sayit-feed-pill-meta sayit-meta-active">active</span>
+            <span className="sayit-feed-pill-label">{displayedStage.label}</span>
+            {displayedStage.isError ? (
+              <span className="sayit-feed-pill-meta sayit-meta-error">stopped</span>
+            ) : null}
           </div>
         </div>
       ) : null}
-
-      {visibleSteps.map((step) => {
-        const state = getStepState(step.key, phase, lastActivePhase);
-        const isWaitingPlanning =
-          step.key === "planning" && waitingForAnswer && state === "active";
-        const circleClass =
-          state === "completed"
-            ? "sayit-status-circle scs-status-done"
-            : state === "error"
-              ? "sayit-status-circle scs-status-error"
-              : "sayit-status-circle scs-status-active";
-        const label = isWaitingPlanning ? "Waiting for your answer" : step.feedLabel;
-        const statusText = isWaitingPlanning
-          ? "Waiting for your answer"
-          : state === "completed"
-            ? "done"
-            : state === "active"
-              ? "active"
-              : "stopped";
-        const metaClass =
-          state === "completed"
-            ? "sayit-feed-pill-meta sayit-meta-done"
-            : state === "error"
-              ? "sayit-feed-pill-meta sayit-meta-error"
-              : "sayit-feed-pill-meta sayit-meta-active";
-
-        return (
-          <div key={step.key} className="scs-feed-row">
-            <div className={circleClass} aria-hidden="true">
-              {state === "completed" ? (
-                <ComputerIcon />
-              ) : state === "error" ? (
-                <ErrorCrossIcon />
-              ) : (
-                <ThreeDots />
-              )}
-            </div>
-            <div className="sayit-feed-pill">
-              <span className="sayit-feed-pill-label">{label}</span>
-              {state !== "completed" ? (
-                <span className={metaClass}>{statusText}</span>
-              ) : null}
-            </div>
-          </div>
-        );
-      })}
 
       {clarifications.length > 0 ? (
         <div className="scs-feed-row">

@@ -961,8 +961,7 @@ pre {
   width: 68px;
 }
 
-.sayit-sidebar-collapsed .sayit-nav-label,
-.sayit-sidebar-collapsed .sayit-nav-vert-arrow {
+.sayit-sidebar-collapsed .sayit-nav-label {
   display: none;
 }
 
@@ -1007,7 +1006,8 @@ pre {
   gap: 8px;
 }
 
-.sayit-sidebar-toggle {
+.sayit-sidebar-toggle,
+.sayit-sidebar-wallet-btn {
   appearance: none;
   background: rgba(0, 0, 0, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.4);
@@ -1023,7 +1023,14 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-sidebar-toggle:hover {
+.sayit-sidebar-wallet-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.sayit-sidebar-toggle:hover,
+.sayit-sidebar-wallet-btn:hover {
   background: rgba(0, 0, 0, 0.3);
   border-color: #ffffff;
   color: #ffffff;
@@ -1104,19 +1111,6 @@ pre {
   white-space: nowrap;
 }
 
-.sayit-nav-vert-arrow {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  flex-shrink: 0;
-}
-
 .sayit-sidebar-footer {
   margin-top: auto;
   padding: 12px 10px;
@@ -1124,62 +1118,6 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.sayit-wallet-footer-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: 0;
-  background: #000000;
-  border: 1px solid #3a3a3a;
-  color: #ffffff;
-}
-
-.sayit-sidebar-collapsed .sayit-wallet-footer-card {
-  justify-content: center;
-  padding: 6px;
-}
-
-.sayit-wallet-0x {
-  width: 32px;
-  height: 32px;
-  border-radius: 0;
-  background: #00bf63;
-  border: 1px solid #00bf63;
-  color: #000000;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.78rem;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.sayit-wallet-footer-meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-
-.sayit-wallet-footer-meta strong {
-  font-size: 0.8rem;
-  color: #ffffff;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sayit-wallet-footer-meta span {
-  font-size: 0.72rem;
-  color: #cbd5e1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sayit-lock-btn {
@@ -1196,12 +1134,14 @@ pre {
 }
 
 .sayit-sidebar-collapsed [data-tooltip],
-.sayit-sidebar-toggle[data-tooltip] {
+.sayit-sidebar-toggle[data-tooltip],
+.sayit-sidebar-wallet-btn[data-tooltip] {
   position: relative;
 }
 
 .sayit-sidebar-collapsed [data-tooltip]::before,
-.sayit-sidebar-toggle[data-tooltip]::before {
+.sayit-sidebar-toggle[data-tooltip]::before,
+.sayit-sidebar-wallet-btn[data-tooltip]::before {
   content: "";
   position: absolute;
   left: calc(100% + 2px);
@@ -1217,7 +1157,8 @@ pre {
 }
 
 .sayit-sidebar-collapsed [data-tooltip]::after,
-.sayit-sidebar-toggle[data-tooltip]::after {
+.sayit-sidebar-toggle[data-tooltip]::after,
+.sayit-sidebar-wallet-btn[data-tooltip]::after {
   content: attr(data-tooltip);
   position: absolute;
   left: calc(100% + 12px);
@@ -1249,7 +1190,11 @@ pre {
 .sayit-sidebar-toggle[data-tooltip]:hover::before,
 .sayit-sidebar-toggle[data-tooltip]:focus-visible::before,
 .sayit-sidebar-toggle[data-tooltip]:hover::after,
-.sayit-sidebar-toggle[data-tooltip]:focus-visible::after {
+.sayit-sidebar-toggle[data-tooltip]:focus-visible::after,
+.sayit-sidebar-wallet-btn[data-tooltip]:hover::before,
+.sayit-sidebar-wallet-btn[data-tooltip]:focus-visible::before,
+.sayit-sidebar-wallet-btn[data-tooltip]:hover::after,
+.sayit-sidebar-wallet-btn[data-tooltip]:focus-visible::after {
   opacity: 1;
   visibility: visible;
   transform: translateY(-50%) translateX(0);
@@ -2516,7 +2461,7 @@ pre {
 }
 
 .sayit-pasted-body {
-  background: #dcfce7;
+  background: rgba(37, 99, 235, 0.1);
   border-radius: 4px;
 }
 
@@ -4848,6 +4793,26 @@ pre {
   line-height: 1.4;
 }
 
+.reader-cloud-warning-close {
+  flex: 0 0 auto;
+  order: -1;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--warn-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--warn-text);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reader-cloud-warning-close:hover,
+.reader-cloud-warning-close:focus-visible {
+  background: var(--warn-border);
+}
+
 .stale-tx-notice-item + .stale-tx-notice-item {
   margin-top: 12px;
   padding-top: 12px;
@@ -5310,7 +5275,9 @@ pre {
   .sayit-sidebar-collapsed [data-tooltip]::before,
   .sayit-sidebar-collapsed [data-tooltip]::after,
   .sayit-sidebar-toggle[data-tooltip]::before,
-  .sayit-sidebar-toggle[data-tooltip]::after {
+  .sayit-sidebar-toggle[data-tooltip]::after,
+  .sayit-sidebar-wallet-btn[data-tooltip]::before,
+  .sayit-sidebar-wallet-btn[data-tooltip]::after {
     transition: none;
   }
 }
@@ -5425,12 +5392,14 @@ pre {
   }
 
   .sayit-sidebar-collapsed [data-tooltip]::before,
-  .sayit-sidebar-toggle[data-tooltip]::before {
+  .sayit-sidebar-toggle[data-tooltip]::before,
+  .sayit-sidebar-wallet-btn[data-tooltip]::before {
     display: none;
   }
 
   .sayit-sidebar-collapsed [data-tooltip]::after,
-  .sayit-sidebar-toggle[data-tooltip]::after {
+  .sayit-sidebar-toggle[data-tooltip]::after,
+  .sayit-sidebar-wallet-btn[data-tooltip]::after {
     left: 50%;
     top: calc(100% + 8px);
     transform: translateX(-50%);
@@ -5439,7 +5408,9 @@ pre {
   .sayit-sidebar-collapsed [data-tooltip]:hover::after,
   .sayit-sidebar-collapsed [data-tooltip]:focus-visible::after,
   .sayit-sidebar-toggle[data-tooltip]:hover::after,
-  .sayit-sidebar-toggle[data-tooltip]:focus-visible::after {
+  .sayit-sidebar-toggle[data-tooltip]:focus-visible::after,
+  .sayit-sidebar-wallet-btn[data-tooltip]:hover::after,
+  .sayit-sidebar-wallet-btn[data-tooltip]:focus-visible::after {
     transform: translateX(-50%);
   }
 
@@ -5538,15 +5509,11 @@ pre {
 }
 
 .sayit-sidebar-egress-box .what-left-details {
-  max-height: 280px;
+  max-height: 62vh;
   overflow-x: hidden;
   overflow-y: auto;
   min-width: 0;
   padding-right: 4px;
-}
-
-.sayit-sidebar-egress-box-max .what-left-details {
-  max-height: 62vh;
 }
 
 .what-left-title-row {
@@ -5554,28 +5521,6 @@ pre {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.sayit-egress-max-btn {
-  appearance: none;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #3a3a3a;
-  color: #e2e8f0;
-  border-radius: 6px;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.sayit-egress-max-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: #ffffff;
 }
 
 .sayit-sidebar-egress-box .what-left-card h2,
@@ -5658,6 +5603,24 @@ pre {
 .sayit-settings-overlay-nav-footer .btn {
   width: 100%;
   justify-content: center;
+}
+
+.sayit-settings-save-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px 24px;
+  border-top: 1px solid #3a3a3a;
+  background: #000000;
+}
+
+.sayit-settings-save-btn {
+  min-width: 104px;
+}
+
+.sayit-settings-unsaved-head {
+  justify-content: space-between;
 }
 
 .sayit-settings-overlay-nav-btn {
@@ -6242,7 +6205,7 @@ pre {
 .sayit-no-internet-modal {
   width: min(520px, 100%);
   background: #0a0a0a;
-  border: 2px solid #ef4444;
+  border: 2px solid #ffffff;
   border-radius: 0;
   padding: 36px 32px;
   display: flex;
@@ -6250,7 +6213,7 @@ pre {
   align-items: center;
   text-align: center;
   gap: 16px;
-  color: #f8fafc;
+  color: #ffffff;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
 }
 
@@ -6267,7 +6230,7 @@ pre {
 
 .sayit-no-internet-title {
   margin: 0;
-  color: #ef4444;
+  color: #ffffff;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
   font-size: 1.75rem;
   font-weight: 700;
@@ -6278,7 +6241,7 @@ pre {
 
 .sayit-no-internet-message {
   margin: 0;
-  color: #f8fafc;
+  color: #ffffff;
   font-size: 1.05rem;
   font-weight: 500;
   line-height: 1.5;
@@ -6293,28 +6256,115 @@ pre {
   padding: 8px 14px;
   background: #141414;
   border: 1px solid #3a3a3a;
-  color: #9ca3af;
+  color: #ffffff;
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85rem;
 }
 
-.sayit-no-internet-pulse {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #f59e0b;
-  display: inline-block;
-  animation: sayit-no-internet-blink 1.4s ease-in-out infinite;
+.rpc-verify-error {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border: 1px solid #ef4444;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 0.82rem;
+  line-height: 1.35;
 }
 
-@keyframes sayit-no-internet-blink {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.3;
-    transform: scale(0.75);
+/* Local model timed out: offer the cloud planner next to the error. */
+.cloud-suggest-card {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--warn-border, #f59e0b);
+}
+
+.cloud-suggest-text {
+  margin: 0 0 10px;
+  line-height: 1.4;
+}
+
+.cloud-suggest-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloud-suggest-note {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+/* ------------------------------------------------------------------
+   3D buttons: a soft drop shadow in the button's own colour, a faint top
+   highlight, and a small press on click. Written with :where() (zero
+   specificity) so every existing hover, focus and active rule still wins.
+   ------------------------------------------------------------------ */
+:where(button, .btn, [role="button"]):not(:disabled):not(.scs-btn-hidden):not(.sayit-cap-box) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 0 rgba(0, 0, 0, 0.55),
+    0 4px 10px rgba(0, 0, 0, 0.35);
+  transition:
+    box-shadow 0.15s ease,
+    transform 0.08s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+:where(button, .btn, [role="button"]):not(:disabled):not(.sayit-cap-box):hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 3px 0 rgba(0, 0, 0, 0.55),
+    0 6px 14px rgba(0, 0, 0, 0.4);
+}
+
+:where(button, .btn, [role="button"]):not(:disabled):not(.sayit-cap-box):active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 0 rgba(0, 0, 0, 0.55),
+    0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* Coloured buttons get a shadow in their own colour. */
+:where(.btn-primary, .sayit-settings-save-btn, .planner-mode-btn.is-active, .sayit-nav-btn-active):not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 0 #00803f,
+    0 4px 12px rgba(0, 191, 99, 0.3);
+}
+
+:where(.btn-primary, .sayit-settings-save-btn, .planner-mode-btn.is-active, .sayit-nav-btn-active):not(:disabled):hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 3px 0 #00803f,
+    0 6px 16px rgba(0, 191, 99, 0.38);
+}
+
+:where(.btn-danger, .sayit-disconnect-btn, .sayit-cancel-btn):not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 2px 0 #991b1b,
+    0 4px 12px rgba(239, 68, 68, 0.3);
+}
+
+:where(.btn-danger, .sayit-disconnect-btn, .sayit-cancel-btn):not(:disabled):hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 3px 0 #991b1b,
+    0 6px 16px rgba(239, 68, 68, 0.38);
+}
+
+/* Disabled buttons look flat, so they read as not clickable. */
+:where(button, .btn):disabled {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, .btn, [role="button"]):not(:disabled):active {
+    transform: none;
   }
 }

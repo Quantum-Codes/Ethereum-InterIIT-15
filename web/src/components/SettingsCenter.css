@@ -1,0 +1,150 @@
+.sayit-settings-center .sayit-cap-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 108px;
+  height: 28px;
+  padding: 3px 8px;
+  border: 1px solid #6b7280;
+  border-radius: 5px;
+  background: var(--code-bg, #181818);
+  color: var(--text, #f8fafc);
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: text;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.sayit-settings-center .sayit-cap-box-max {
+  min-width: 132px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.sayit-settings-center .sayit-cap-box:hover,
+.sayit-settings-center .sayit-cap-box:focus-visible,
+.sayit-settings-center .sayit-cap-box-editing:focus-within {
+  border-color: #9ca3af;
+}
+
+.sayit-settings-center .sayit-cap-box:focus-visible,
+.sayit-settings-center .sayit-cap-box-editing:focus-within {
+  outline: 2px solid var(--focus-ring, #00bf63);
+  outline-offset: 2px;
+}
+
+.sayit-settings-center .sayit-cap-input-inner {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: right;
+  outline: none;
+}
+
+.sayit-settings-center .sayit-cap-input-inner:focus-visible {
+  outline: none;
+}
+
+.sayit-settings-center .sayit-caps-hint {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted, #9ca3af);
+}
+
+.sayit-settings-center .sayit-cap-box-unset {
+  color: var(--text-muted, #9ca3af);
+  font-weight: 500;
+  font-style: italic;
+}
+
+.sayit-settings-center .sayit-token-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sayit-settings-center .sayit-token-added-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--info-border, #38bdf8);
+  background: var(--info-bg, #0e1d2f);
+  color: var(--info-text, #bae6fd);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+
+.sayit-settings-center .sayit-token-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #9ca3af);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sayit-settings-center .sayit-token-remove-btn:hover:not(:disabled) {
+  color: var(--danger-text, #fca5a5);
+  background: var(--danger-bg, #2a1016);
+  border-color: var(--danger-border, #ef4444);
+}
+
+.sayit-settings-center .sayit-token-remove-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sayit-settings-center .sayit-token-remove-confirm {
+  padding: 8px 10px;
+  border: 1px solid var(--danger-border, #ef4444);
+  border-radius: 6px;
+  background: var(--danger-bg, #2a1016);
+  color: var(--danger-text, #fca5a5);
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sayit-settings-center .sayit-token-remove-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sayit-settings-center .sayit-token-nocap-hint {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--warn-border, #f59e0b);
+  background: var(--warn-bg, #251a08);
+  color: var(--warn-text, #fde68a);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}

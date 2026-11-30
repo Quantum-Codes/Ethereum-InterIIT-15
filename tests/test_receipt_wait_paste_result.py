@@ -60,7 +60,9 @@ def test_a_real_mismatch_fails_at_once() -> None:
 
 def test_enter_accepts_the_paste_and_result_opens_as_an_overlay() -> None:
     paste = (REPO / "web" / "src" / "components" / "PasteConfirmDialog.tsx").read_text(encoding="utf-8")
-    assert 'e.key === "Enter"' in paste and "if (hasReachedBottom) onAccept();" in paste
+    # Enter always accepts (no need to scroll to the end first) and is caught before the composer.
+    assert 'e.key === "Enter"' in paste and "onAccept();" in paste and "hasReachedBottom" not in paste
+    assert 'document.addEventListener("keydown", handleKeyDown, true)' in paste
     result = (REPO / "web" / "src" / "components" / "ResultPanel.tsx").read_text(encoding="utf-8")
     assert 'className="result-mini"' in result
     assert 'aria-label="Close the result"' in result

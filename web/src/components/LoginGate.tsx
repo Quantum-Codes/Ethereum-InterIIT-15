@@ -5,9 +5,9 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
-import { formatChainName, shortenAddress } from "../state";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 import { EthDiamond } from "./EthDiamond";
+import "./LoginGate.css";
 
 export interface LoginGateProps {
   unlocked: boolean;
@@ -32,8 +32,11 @@ export interface LoginGateProps {
 
 type GateStep = "landing" | "pincode" | "connecting";
 type PinMode = "existing" | "setup";
+type ConnectPhase = "auto" | "fallback";
 
 const EMPTY_PIN = ["", "", "", "", "", ""];
+const AUTO_CONNECT_TIMEOUT_MS = 8_000;
+const FALLBACK_COUNTDOWN_SECONDS = 6;
 
 function HeroTypographyLockup() {
   return (
@@ -76,16 +79,12 @@ export function LoginGate({
   unlocked,
   onUnlock,
   connectors,
-  walletName,
   address,
-  chainId,
   connectError,
   onConnectWallet,
-  onDisconnectWallet,
   onRefreshWallets,
   bridgeStatus,
   onReconnectBridge,
-  onCancelSession,
   pinConfigured,
   pinVerified,
   pinPending,
@@ -93,6 +92,10 @@ export function LoginGate({
   onSubmitPin,
 }: LoginGateProps) {
   const [step, setStep] = useState<GateStep>("landing");
+  const [connectPhase, setConnectPhase] = useState<ConnectPhase>("auto");
+  const [fallbackSeconds, setFallbackSeconds] = useState<number>(
+    FALLBACK_COUNTDOWN_SECONDS
+  );
   const [pinMode, setPinMode] = useState<PinMode>("existing");
   const [userChoseTab, setUserChoseTab] = useState(false);
   const [pinDigits, setPinDigits] = useState<string[]>(EMPTY_PIN);
@@ -100,10 +103,23 @@ export function LoginGate({
   const [cycleKey, setCycleKey] = useState(0);
   const pinInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const handledPinSeqRef = useRef(0);
+  const autoAttemptedRef = useRef(false);
+  const waitingForErrorClearRef = useRef(false);
+  const onUnlockRef = useRef(onUnlock);
+  onUnlockRef.current = onUnlock;
+  const onConnectWalletRef = useRef(onConnectWallet);
+  onConnectWalletRef.current = onConnectWallet;
+
+  const primaryConnector: DiscoveredWallet | null =
+    connectors.find((c) => c.id !== "injected") ?? connectors[0] ?? null;
 
   useEffect(() => {
     if (!unlocked) {
       setStep("landing");
+      setConnectPhase("auto");
+      setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
+      autoAttemptedRef.current = false;
+      waitingForErrorClearRef.current = false;
       setUserChoseTab(false);
       setPinDigits(EMPTY_PIN);
       setPinError(null);
@@ -124,26 +140,96 @@ export function LoginGate({
     return () => window.clearInterval(interval);
   }, [unlocked, step]);
 
+  // Guard connecting state and enter the app at once as soon as a wallet is connected.
   useEffect(() => {
     if (unlocked || step !== "connecting") return;
     if (!pinVerified || bridgeStatus === "disconnected") {
       setStep("pincode");
       return;
     }
-    const delayMs = address !== null ? 900 : 2200;
+    if (address !== null) {
+      onUnlockRef.current();
+    }
+  }, [unlocked, step, pinVerified, bridgeStatus, address]);
+
+  // One automatic wallet connection attempt per PIN entry.
+  useEffect(() => {
+    if (unlocked || step !== "connecting" || connectPhase !== "auto") return;
+    if (!pinVerified || bridgeStatus === "disconnected" || address !== null) return;
+    if (autoAttemptedRef.current) return;
+
+    autoAttemptedRef.current = true;
+    if (!primaryConnector) {
+      setConnectPhase("fallback");
+      setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
+      return;
+    }
+    waitingForErrorClearRef.current = connectError !== null;
+    onConnectWalletRef.current(primaryConnector.id);
+  }, [
+    unlocked,
+    step,
+    connectPhase,
+    pinVerified,
+    bridgeStatus,
+    address,
+    primaryConnector,
+    connectError,
+  ]);
+
+  // Switch to the manual fallback immediately if the automatic attempt errors or is rejected.
+  useEffect(() => {
+    if (unlocked || step !== "connecting" || connectPhase !== "auto") return;
+    if (!autoAttemptedRef.current) return;
+    if (connectError === null) {
+      waitingForErrorClearRef.current = false;
+      return;
+    }
+    if (!waitingForErrorClearRef.current) {
+      setConnectPhase("fallback");
+      setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
+    }
+  }, [unlocked, step, connectPhase, connectError]);
+
+  // Fall back to the manual connect path if the automatic attempt gets no answer within 8 s.
+  useEffect(() => {
+    if (unlocked || step !== "connecting" || connectPhase !== "auto") return;
+    if (!pinVerified || bridgeStatus === "disconnected" || address !== null) return;
     const timer = window.setTimeout(() => {
-      if (pinVerified) {
-        onUnlock();
-      }
-    }, delayMs);
+      setConnectPhase("fallback");
+      setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
+    }, AUTO_CONNECT_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [unlocked, step, address, onUnlock, pinVerified, bridgeStatus]);
+  }, [unlocked, step, connectPhase, pinVerified, bridgeStatus, address]);
+
+  // In fallback mode, count down 6 s and enter the app anyway with the wallet disconnected.
+  useEffect(() => {
+    if (unlocked || step !== "connecting" || connectPhase !== "fallback") return;
+    if (!pinVerified || bridgeStatus === "disconnected" || address !== null) return;
+
+    const deadline = Date.now() + FALLBACK_COUNTDOWN_SECONDS * 1000;
+    setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
+
+    const interval = window.setInterval(() => {
+      const remaining = Math.ceil((deadline - Date.now()) / 1000);
+      if (remaining <= 0) {
+        window.clearInterval(interval);
+        setFallbackSeconds(0);
+        onUnlockRef.current();
+      } else {
+        setFallbackSeconds(remaining);
+      }
+    }, 250);
+
+    return () => window.clearInterval(interval);
+  }, [unlocked, step, connectPhase, pinVerified, bridgeStatus, address]);
 
   useEffect(() => {
     if (step === "pincode") {
-      window.setTimeout(() => {
+      const timer = window.setTimeout(() => {
         pinInputRefs.current[0]?.focus();
       }, 0);
+      return () => window.clearTimeout(timer);
     }
   }, [step]);
 
@@ -155,6 +241,10 @@ export function LoginGate({
         setPinDigits(EMPTY_PIN);
         setPinError(null);
         setUserChoseTab(false);
+        autoAttemptedRef.current = false;
+        waitingForErrorClearRef.current = false;
+        setConnectPhase("auto");
+        setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
         setStep("connecting");
       }
     } else {
@@ -422,83 +512,46 @@ export function LoginGate({
                   <span className="sayit-wave-dot" />
                 </div>
 
-                {address ? (
-                  <p className="sayit-wallet-connected-note">
-                    Connected{walletName ? ` (${walletName})` : ""}:{" "}
-                    {shortenAddress(address)} · {formatChainName(chainId)}
-                  </p>
-                ) : null}
-
-                <div className="sayit-wallet-connect-list">
-                  {connectors.length === 0 ? (
-                    <p className="sayit-wallet-empty-note">
-                      No EIP-6963 browser wallets detected yet.
+                {connectPhase === "fallback" ? (
+                  <>
+                    <p
+                      className="sayit-connect-countdown"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      Entering the app in {fallbackSeconds} s…
                     </p>
-                  ) : (() => {
-                    const primary =
-                      connectors.find((c) => c.id !== "injected") ?? connectors[0];
-                    const isActive = address !== null;
-                    return (
+
+                    {connectError ? (
+                      <p className="sayit-modal-error" role="alert">
+                        {connectError}
+                      </p>
+                    ) : null}
+
+                    <div className="sayit-wallet-connect-list">
+                      {primaryConnector === null ? (
+                        <p className="sayit-wallet-empty-note">
+                          No EIP-6963 browser wallets detected yet.
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          className="sayit-wallet-connect-btn"
+                          onClick={() => onConnectWallet(primaryConnector.id)}
+                        >
+                          Connect wallet
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className={
-                          isActive
-                            ? "sayit-wallet-connect-btn sayit-wallet-connect-btn-active"
-                            : "sayit-wallet-connect-btn"
-                        }
-                        onClick={() => onConnectWallet(primary.id)}
+                        className="sayit-modal-link-btn"
+                        onClick={onRefreshWallets}
                       >
-                        {isActive ? "Connected" : "Connect"}
+                        Refresh wallets
                       </button>
-                    );
-                  })()}
-                  <button
-                    type="button"
-                    className="sayit-modal-link-btn"
-                    onClick={onRefreshWallets}
-                  >
-                    Refresh wallets
-                  </button>
-                  {address && onDisconnectWallet ? (
-                    <button
-                      type="button"
-                      className="sayit-modal-link-btn sayit-disconnect-link"
-                      onClick={onDisconnectWallet}
-                    >
-                      Disconnect wallet
-                    </button>
-                  ) : null}
-                </div>
-
-                {connectError ? (
-                  <p className="sayit-modal-error" role="alert">
-                    {connectError}
-                  </p>
+                    </div>
+                  </>
                 ) : null}
-
-                <div className="sayit-modal-actions">
-                  {pinVerified ? (
-                    <button
-                      type="button"
-                      className="sayit-skip-btn"
-                      onClick={() => {
-                        if (pinVerified) onUnlock();
-                      }}
-                    >
-                      Continue →
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="sayit-cancel-btn"
-                    onClick={() => {
-                      onCancelSession?.();
-                      setStep("landing");
-                    }}
-                  >
-                    CANCEL
-                  </button>
-                </div>
               </>
             )}
           </div>
