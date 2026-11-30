@@ -1431,12 +1431,19 @@ export function App() {
                   {missingApiKeyPrompt ? (
                     (() => {
                       const targetCloud = getTargetCloudSetup(missingApiKeyPrompt.cloudModel);
+                      const zkapiExhausted =
+                        targetCloud?.kind === "zkapi" && targetCloud.activeTickets === 0;
+                      const heading = zkapiExhausted
+                        ? "zkAPI tickets exhausted"
+                        : "API key not set up";
                       const description =
-                        targetCloud?.kind === "zkapi"
-                          ? `No tickets file is configured for ${targetCloud.label}. Enter your ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
-                          : targetCloud
-                            ? `No API key is set up for ${targetCloud.label}. Add your API key in Settings → AI Model Engine before running your prompt.`
-                            : "No cloud model API key is set up yet. Add your API key in Settings → AI Model Engine before running your prompt.";
+                        zkapiExhausted
+                          ? `All zkAPI tickets are exhausted (0 active left) for ${targetCloud.label}. Enter a new ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
+                          : targetCloud?.kind === "zkapi"
+                            ? `No tickets file is configured for ${targetCloud.label}. Enter your ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
+                            : targetCloud
+                              ? `No API key is set up for ${targetCloud.label}. Add your API key in Settings → AI Model Engine before running your prompt.`
+                              : "No cloud model API key is set up yet. Add your API key in Settings → AI Model Engine before running your prompt.";
                       return (
                         <section
                           className="sayit-policy-confirm-box sayit-policy-confirm-warn sayit-apikey-guard"
@@ -1444,8 +1451,10 @@ export function App() {
                           aria-live="polite"
                         >
                           <div className="sayit-policy-confirm-head">
-                            <strong>API key not set up</strong>
-                            <span className="badge badge-warn">Setup required</span>
+                            <strong>{heading}</strong>
+                            <span className="badge badge-warn">
+                              {zkapiExhausted ? "0 tickets left" : "Setup required"}
+                            </span>
                           </div>
                           <p className="sayit-policy-confirm-note">{description}</p>
                           <div className="sayit-policy-confirm-actions">
