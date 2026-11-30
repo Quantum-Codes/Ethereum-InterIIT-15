@@ -304,6 +304,7 @@ export function App() {
 
   const ethToken = tokens.find((t) => t.symbol === "ETH") ?? tokens[0];
   const cloudSetup = state.connection.cloudSetup;
+  const torOn = cloudSetup?.network?.mode === "tor";
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -478,7 +479,7 @@ export function App() {
       rpc: state.composer.rpc,
       model: state.composer.model,
       cloudModel: effectiveCloudModel,
-      rpcVerify: isRemoteRpc ? state.composer.rpcVerify && selectedRpcOpt?.helios !== false : undefined,
+      rpcVerify: isRemoteRpc ? !torOn && state.composer.rpcVerify && selectedRpcOpt?.helios !== false : undefined,
       askBeforeEvery: state.composer.askBeforeEvery,
       exchange: state.composer.exchange,
       search: state.composer.search,
@@ -700,6 +701,7 @@ export function App() {
       rpcOptions={state.connection.rpcOptions}
       selectedRpc={state.composer.rpc}
       rpcVerify={state.composer.rpcVerify}
+      torOn={torOn}
       walletChainId={state.wallet.chainId}
       modelOptions={state.connection.modelOptions}
       selectedModel={state.composer.model}
@@ -1536,6 +1538,7 @@ export function App() {
                     rpcOptions={state.connection.rpcOptions}
                     selectedRpc={state.composer.rpc}
                     rpcVerify={state.composer.rpcVerify}
+                    torOn={torOn}
                     walletChainId={state.wallet.chainId}
                     modelOptions={state.connection.modelOptions}
                     selectedModel={state.composer.model}

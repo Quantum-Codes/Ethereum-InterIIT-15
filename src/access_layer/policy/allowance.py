@@ -34,7 +34,7 @@ def current_allowance(rpc: RpcClient, token_address: str, owner: str, spender: s
         res = rpc.call("eth_call", [{"to": tok, "data": data}, "latest"])
         return dec_uint(res, 0)
     except ModuleError as e:
-        if e.module == MODULE:
+        if e.module == MODULE or e.code == "rpc_behind_wallet":
             raise
         raise ModuleError(MODULE, e.code, e.message, e.details) from e
 

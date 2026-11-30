@@ -2296,6 +2296,8 @@ class AppSession:
         if network is not None:
             net_transport.configure(network)
         self.tor_status: Optional[tuple[bool, str]] = None
+        self._setup_lock = threading.RLock()
+        self._tor_check_seq: int = 0
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self.ask_before_every_signing = bool(ask_before_every_signing)
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
@@ -2570,33 +2572,34 @@ class AppSession:
     def _publish_page_setup(self) -> None:
         if not hasattr(self.bridge, "set_runtime_setup"):
             return
-        policy_caps = {
-            sym: {
-                "per_request": str(cap.per_request),
-                "per_recipient": str(cap.per_recipient),
+        with self._setup_lock:
+            policy_caps = {
+                sym: {
+                    "per_request": str(cap.per_request),
+                    "per_recipient": str(cap.per_recipient),
+                }
+                for sym, cap in self.policy.caps.items()
             }
-            for sym, cap in self.policy.caps.items()
-        }
-        auto_approve_limit = {
-            sym: str(lim) for sym, lim in self.policy.auto_approve_limit.items()
-        }
-        self.bridge.set_runtime_setup(
-            cloud_threshold=self.cloud_threshold,
-            cloud_planner_ask=self.cloud_planner_ask,
-            planner_mode=self.planner_mode,
-            receipt_source=self.receipt_source,
-            network=self._network_payload(),
-            allow_remote_extractor=self.allow_remote_extractor,
-            ask_before_every_signing=self.ask_before_every_signing,
-            models=self._cloud_setup_models(),
-            local_models=self._local_setup_models(),
-            permit_expiry_seconds=self.policy.permit_expiry_seconds,
-            max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
-            policy_caps=policy_caps,
-            auto_approve_limit=auto_approve_limit,
-            address_book=dict(self._fallback_address_book),
-            address_books={cid: dict(book) for cid, book in self._address_books.items()},
-        )
+            auto_approve_limit = {
+                sym: str(lim) for sym, lim in self.policy.auto_approve_limit.items()
+            }
+            self.bridge.set_runtime_setup(
+                cloud_threshold=self.cloud_threshold,
+                cloud_planner_ask=self.cloud_planner_ask,
+                planner_mode=self.planner_mode,
+                receipt_source=self.receipt_source,
+                network=self._network_payload(),
+                allow_remote_extractor=self.allow_remote_extractor,
+                ask_before_every_signing=self.ask_before_every_signing,
+                models=self._cloud_setup_models(),
+                local_models=self._local_setup_models(),
+                permit_expiry_seconds=self.policy.permit_expiry_seconds,
+                max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
+                policy_caps=policy_caps,
+                auto_approve_limit=auto_approve_limit,
+                address_book=dict(self._fallback_address_book),
+                address_books={cid: dict(book) for cid, book in self._address_books.items()},
+            )
 
     def _address_book_for(self, chain_id: Any) -> dict[str, str]:
         if isinstance(chain_id, int) and not isinstance(chain_id, bool) and chain_id in self._address_books:
@@ -3012,12 +3015,19 @@ class AppSession:
             self.planner_mode = str(msg["planner_mode"])
         if "receipt_source" in msg and msg.get("receipt_source") is not None:
             self.receipt_source = str(msg["receipt_source"])
+        recheck_tor = False
         if new_network is not None and new_network != self.network:
-            self.network = new_network
-            net_transport.configure(new_network)
-            self.tor_status = None
-            if new_network.mode == "tor":
-                self._recheck_tor_async()
+            mode_or_socks_changed = (
+                new_network.mode != self.network.mode
+                or new_network.socks != self.network.socks
+            )
+            with self._setup_lock:
+                self.network = new_network
+                net_transport.configure(new_network)
+                if mode_or_socks_changed:
+                    self._tor_check_seq += 1
+                    self.tor_status = None
+                    recheck_tor = new_network.mode == "tor"
         if "allow_remote_extractor" in msg:
             self.allow_remote_extractor = bool(msg["allow_remote_extractor"])
         if "ask_before_every_signing" in msg:
@@ -3190,6 +3200,8 @@ class AppSession:
                 address_book_chain_id=book_chain_id,
             )
         self._publish_page_setup()
+        if recheck_tor:
+            self._recheck_tor_async()
         if local_opt_new is not None:
             self._refresh_local_context_sizes_async()
         label_changed = create_id is None and target is not None and new_opt is not None and new_opt.label != target.label
@@ -3633,7 +3645,15 @@ class AppSession:
             self._write(f"Open the page: {url}")
             self._write("Bridge ready. Open the page and enter your PIN to start a session.")
             self._write("Checking Tor and the RPC nodes in the background...")
-            threading.Thread(target=self._startup_checks_through_tor, daemon=True, name="startup-checks").start()
+            with self._setup_lock:
+                self._tor_check_seq += 1
+                seq = self._tor_check_seq
+            threading.Thread(
+                target=self._startup_checks_through_tor,
+                args=(seq,),
+                daemon=True,
+                name="startup-checks",
+            ).start()
             return
         self._write("Network: direct (requests leave from your own IP address; Tor is off).")
         rpc_note = self._startup_rpc_note()
@@ -3642,16 +3662,44 @@ class AppSession:
         self._write(f"Open the page: {url}")
         self._write(f"Bridge ready ({rpc_note}). Open the page and enter your PIN to start a session.")
 
-    def _startup_checks_through_tor(self) -> None:
-        """Tor check, then the RPC node checks through Tor; tell the terminal and the page."""
+    def _set_tor_status(self, status: tuple[bool, str], seq: int) -> bool:
+        """Update tor_status and push to the page unless a newer check or mode switch superseded it."""
+        with self._setup_lock:
+            if seq != self._tor_check_seq or self.network.mode != "tor":
+                return False
+            self.tor_status = status
         try:
-            self.tor_status = net_transport.check_tor()
-            self._write(f"Tor: {self.tor_status[1]}")
-            try:
-                self._publish_page_setup()
-            except Exception:  # noqa: BLE001
-                log.warning("could not publish the Tor state to the page")
-            if not self.tor_status[0]:
+            self._publish_page_setup()
+        except Exception:  # noqa: BLE001
+            log.warning("could not publish the Tor state to the page")
+        return True
+
+    def _startup_checks_through_tor(self, seq: Optional[int] = None) -> None:
+        """Fast local SOCKS5 probe, then online Tor check and RPC checks; tell the terminal and the page."""
+        if seq is None:
+            with self._setup_lock:
+                seq = self._tor_check_seq
+        try:
+            if net_transport.socks is None:
+                status = net_transport.check_tor()
+                self._set_tor_status(status, seq)
+                self._write(f"Tor: {status[1]}")
+                return
+            probe_status = net_transport.probe_socks()
+            if not probe_status[0]:
+                self._set_tor_status(probe_status, seq)
+                self._write(f"Tor: {probe_status[1]}")
+                self._write(
+                    "Runs that need the network will refuse until Tor answers (start Tor, or switch "
+                    "Settings > Providers & Toolchain > Network to your own IP). Anvil and the local model still work."
+                )
+                return
+            self._set_tor_status(probe_status, seq)
+            log.info("Tor: %s", probe_status[1])
+            online_status = net_transport.check_tor()
+            self._set_tor_status(online_status, seq)
+            self._write(f"Tor: {online_status[1]}")
+            if not online_status[0]:
                 self._write(
                     "Runs that need the network will refuse until Tor answers (start Tor, or switch "
                     "Settings > Providers & Toolchain > Network to your own IP). Anvil and the local model still work."
@@ -3703,15 +3751,27 @@ class AppSession:
         return out
 
     def _recheck_tor_async(self) -> None:
-        """Check Tor in the background after the page switches to Tor, then tell the page."""
+        """Probe Tor locally, then run the online Tor check in the background, publishing each result."""
+        with self._setup_lock:
+            self._tor_check_seq += 1
+            seq = self._tor_check_seq
 
         def work() -> None:
-            self.tor_status = net_transport.check_tor()
-            log.info("Tor: %s", self.tor_status[1])
-            try:
-                self._publish_page_setup()
-            except Exception:  # noqa: BLE001
-                log.warning("could not publish the Tor state to the page")
+            if net_transport.socks is None:
+                status = net_transport.check_tor()
+                self._set_tor_status(status, seq)
+                log.warning("Tor: %s", status[1])
+                return
+            probe_status = net_transport.probe_socks()
+            if not probe_status[0]:
+                self._set_tor_status(probe_status, seq)
+                log.info("Tor: %s", probe_status[1])
+                return
+            self._set_tor_status(probe_status, seq)
+            log.info("Tor: %s", probe_status[1])
+            online_status = net_transport.check_tor()
+            self._set_tor_status(online_status, seq)
+            log.info("Tor: %s", online_status[1])
 
         threading.Thread(target=work, daemon=True, name="tor-check").start()
 

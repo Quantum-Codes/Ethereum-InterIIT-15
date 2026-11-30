@@ -59,6 +59,10 @@ def estimate_first_tx_gas(
     try:
         gas_used = _parse_rpc_int(rpc.call("eth_estimateGas", [tx_obj]))
         gas_price = _parse_rpc_int(rpc.call("eth_gasPrice", []))
+    except ModuleError as exc:
+        if exc.code == "rpc_behind_wallet":
+            raise
+        return "Network fee: could not be estimated", None
     except Exception:  # noqa: BLE001
         return "Network fee: could not be estimated", None
     if gas_used is None or gas_price is None or gas_used <= 0 or gas_price < 0:

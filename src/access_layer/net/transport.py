@@ -25,9 +25,10 @@ Inputs / Outputs:
     - build_opener(*handlers, purpose) -> object with .open(request, data=None, timeout=...)
     - configure(NetworkSettings), current_settings(), tor_active()
     - run_scope(asker, listener): hooks for one run (the own-IP question, route reporting)
-    - new_run_isolation(), fresh_isolation(), check_tor(timeout) -> (ok, detail)
+    - new_run_isolation(), fresh_isolation(), probe_socks(timeout) -> (ok, detail), check_tor(timeout) -> (ok, detail)
 
 Failure codes:
+    - ModuleError("net.transport", "pysocks_missing", ...): PySocks is not installed in Tor mode.
     - ModuleError("net.transport", "tor_unavailable", ...): the SOCKS port did not answer.
     - ModuleError("net.transport", "tor_blocked", ...): the host refused Tor and the request was
       not sent from the user's IP.
@@ -51,12 +52,22 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Optional
 
-import socks  # PySocks
+try:
+    import socks  # PySocks
+except ImportError:
+    socks = None  # type: ignore[assignment]
 
 from ..core.errors import ModuleError
 
 MODULE = "net.transport"
 log = logging.getLogger("access_layer.net")
+
+PYSOCKS_MISSING_MESSAGE = (
+    "PySocks is not installed, so requests cannot go through Tor. "
+    "Run: .venv/bin/python -m pip install -r requirements.txt "
+    "(Windows: .venv\\Scripts\\python.exe -m pip install -r requirements.txt), "
+    "or switch Settings > Network to Use my own IP."
+)
 
 NETWORK_MODES = ("tor", "direct")
 OWN_IP_FALLBACKS = ("ask", "never")
@@ -215,6 +226,8 @@ class _SocksHTTPSConnection(http.client.HTTPSConnection):
 
 
 def _socks_connect(host: str, port: int, timeout: Any, socks_kw: dict[str, Any]) -> socket.socket:
+    if socks is None:
+        raise _err("pysocks_missing", PYSOCKS_MISSING_MESSAGE)
     to = timeout if isinstance(timeout, (int, float)) else None
     return socks.create_connection(
         (host, port),
@@ -290,6 +303,8 @@ def _tor_opener(handlers: tuple[Any, ...], credential: str, settings: NetworkSet
 
 
 def _proxy_unreachable(exc: BaseException) -> bool:
+    if socks is None:
+        return False
     reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
     return isinstance(reason, socks.ProxyConnectionError)
 
@@ -309,10 +324,10 @@ def _looks_blocked(exc: BaseException, body: bytes = b"") -> bool:
             )
         return False
     reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
-    return isinstance(
-        reason,
-        (ssl.SSLError, ConnectionResetError, ConnectionAbortedError, socks.GeneralProxyError, socks.SOCKS5Error),
-    )
+    block_types: tuple[type[BaseException], ...] = (ssl.SSLError, ConnectionResetError, ConnectionAbortedError)
+    if socks is not None:
+        block_types = (*block_types, socks.GeneralProxyError, socks.SOCKS5Error)
+    return isinstance(reason, block_types)
 
 
 def _replayable_http_error(exc: urllib.error.HTTPError) -> tuple[urllib.error.HTTPError, bytes]:
@@ -340,6 +355,8 @@ def _open(
         resp = _direct_opener(handlers).open(req, timeout=timeout)
         _notify(host, "own_ip")
         return resp
+    if socks is None:
+        raise _err("pysocks_missing", PYSOCKS_MISSING_MESSAGE)
 
     credential = isolation or _STATE.run_credential
     last: Optional[BaseException] = None
@@ -424,8 +441,37 @@ def build_opener(*handlers: Any, purpose: str) -> _Opener:
     return _Opener(tuple(handlers), purpose)
 
 
+def probe_socks(timeout: float = 2.0) -> tuple[bool, str]:
+    """Fast local check: open a TCP connection to the SOCKS5 port and send a SOCKS5 greeting.
+
+    Sends the RFC 1928 client greeting (version 5, 1 auth method: no-auth, ``b"\\x05\\x01\\x00"``)
+    and checks for a valid 2-byte SOCKS5 method-selection reply (``reply[0] == 0x05`` and
+    ``reply[1] != 0xff``). This confirms Tor (or another SOCKS5 proxy) is listening locally
+    without waiting for a Tor circuit or remote DNS.
+    """
+    settings = current_settings()
+    where = f"{settings.socks_host}:{settings.socks_port}"
+    try:
+        with socket.create_connection((settings.socks_host, settings.socks_port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b"\x05\x01\x00")
+            reply = b""
+            while len(reply) < 2:
+                chunk = sock.recv(2 - len(reply))
+                if not chunk:
+                    break
+                reply += chunk
+    except OSError:
+        return False, f"NOT reachable at {where}"
+    if len(reply) == 2 and reply[0] == 0x05 and reply[1] != 0xFF:
+        return True, f"running at {where}"
+    return False, f"NOT reachable at {where} (not a SOCKS5 proxy)"
+
+
 def check_tor(timeout: float = 20.0) -> tuple[bool, str]:
     """Ask check.torproject.org through the SOCKS port whether requests leave through Tor."""
+    if socks is None:
+        return False, PYSOCKS_MISSING_MESSAGE
     settings = current_settings()
     where = f"{settings.socks_host}:{settings.socks_port}"
     try:
@@ -450,6 +496,8 @@ def check_internet(timeout: float = 4.0) -> bool:
     """
     settings = current_settings()
     use_tor = settings.mode == "tor"
+    if use_tor and socks is None:
+        return True  # cannot test without PySocks; the Network panel shows pysocks_missing
     effective_timeout = max(timeout, 6.0) if use_tor else timeout
     for url in INTERNET_CHECK_URLS:
         req = urllib.request.Request(url, method="HEAD")

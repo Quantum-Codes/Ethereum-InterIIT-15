@@ -90,7 +90,19 @@ def test_other_errors_pass_through() -> None:
     assert e.value.code == "rpc_error"
 
 
-def test_page_disables_helios_for_nodes_without_proofs() -> None:
+def test_page_hides_helios_for_nodes_without_proofs() -> None:
     composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     assert "const heliosPossible = selectedRpcOption?.helios !== false;" in composer
-    assert "disabled={composerDisabled || !heliosPossible}" in composer
+    assert "{isRemoteRpcSelected && heliosPossible ? (" in composer
+    assert "not possible with this node" not in composer
+    assert "rpcVerify && heliosPossible" in composer  # never sent as on for such a node
+
+
+def test_page_blocks_helios_while_tor_is_on() -> None:
+    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
+    app = (REPO / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
+    assert 'const torOn = cloudSetup?.network?.mode === "tor";' in app
+    assert "!torOn && state.composer.rpcVerify" in app  # a retry never sends Helios on with Tor
+    assert "disabled={composerDisabled || torOn}" in composer
+    assert "checked={!torOn && rpcVerify}" in composer
+    assert "Helios cannot use Tor" in composer
