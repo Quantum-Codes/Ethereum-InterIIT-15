@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+/**
+ * Local Helios light client (official WebAssembly build, @a16z/helios) served as JSON-RPC on
+ * loopback. Works wherever Node runs (Windows, macOS, any Linux), unlike the native `helios`
+ * program, which has no Windows build and needs a recent Linux.
+ *
+ * It takes the same arguments as the native program, so the Python app starts it the same way:
+ *   node helios-rpc.mjs ethereum --network sepolia --execution-rpc URL --consensus-rpc URL
+ *        --rpc-bind-ip 127.0.0.1 --rpc-port 8547 [--checkpoint 0x...]
+ *
+ * eth_chainId answers at once; eth_syncing is true until Helios has synced, then false; every
+ * other call goes to Helios, which checks the execution node's answers against the consensus
+ * proofs. Errors go to stderr (the app shows the last lines); nothing secret is printed.
+ */
+import http from "node:http";
+
+const CHAIN_IDS = { mainnet: "0x1", sepolia: "0xaa36a7", hoodi: "0x88bb0" };
+const MAX_BODY_BYTES = 1_000_000;
+
+function usage(code) {
+  const text =
+    "usage: helios-rpc.mjs ethereum --network <mainnet|sepolia|hoodi> --execution-rpc <url> " +
+    "--consensus-rpc <url> [--rpc-bind-ip 127.0.0.1] [--rpc-port 8547] [--checkpoint <0x...>]\n";
+  (code === 0 ? process.stdout : process.stderr).write(text);
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const args = [...argv];
+  if (args[0] === "ethereum") args.shift();
+  const opts = { bindIp: "127.0.0.1", port: 8547 };
+  const names = {
+    "--network": "network",
+    "--execution-rpc": "executionRpc",
+    "--consensus-rpc": "consensusRpc",
+    "--rpc-bind-ip": "bindIp",
+    "--rpc-port": "port",
+    "--checkpoint": "checkpoint",
+  };
+  for (let i = 0; i < args.length; i += 2) {
+    const key = names[args[i]];
+    if (!key || args[i + 1] === undefined) usage(2);
+    opts[key] = args[i + 1];
+  }
+  opts.port = Number(opts.port);
+  if (!CHAIN_IDS[opts.network] || !opts.executionRpc || !opts.consensusRpc) usage(2);
+  if (!Number.isInteger(opts.port) || opts.port <= 0 || opts.port > 65535) usage(2);
+  if (!["127.0.0.1", "::1", "localhost"].includes(opts.bindIp)) {
+    process.stderr.write("helios-rpc: refusing to listen on a non-loopback address\n");
+    process.exit(2);
+  }
+  return opts;
+}
+
+// --check: the app's start-up check. Loads the package (proves Node and @a16z/helios are usable)
+// without contacting any network, then exits 0.
+if (process.argv.includes("--check")) {
+  try {
+    const mod = await import("@a16z/helios");
+    if (typeof mod.createHeliosProvider !== "function") throw new Error("createHeliosProvider missing");
+    process.stdout.write("ok\n");
+    process.exit(0);
+  } catch (err) {
+    process.stderr.write(`helios-rpc: the Helios package could not be loaded: ${String((err && err.message) || err).slice(0, 300)}\n`);
+    process.exit(3);
+  }
+}
+if (process.argv.includes("--help") || process.argv.includes("-h")) usage(0);
+
+const opts = parseArgs(process.argv.slice(2));
+const chainId = CHAIN_IDS[opts.network];
+let synced = false;
+let provider = null;
+
+// The WebAssembly provider returns some quantities as decimal strings or bigints (eth_getBalance
+// came back as "1921..."), but JSON-RPC quantities are 0x-hex. Normalise them so the app's parser
+// reads the same thing it gets from the native program.
+const QUANTITY_METHODS = new Set([
+  "eth_blockNumber",
+  "eth_getBalance",
+  "eth_getTransactionCount",
+  "eth_gasPrice",
+  "eth_maxPriorityFeePerGas",
+  "eth_blobBaseFee",
+  "eth_estimateGas",
+  "net_version",
+]);
+
+function toHex(value) {
+  return "0x" + BigInt(value).toString(16);
+}
+
+function normaliseResult(method, result) {
+  if (typeof result === "bigint") return toHex(result);
+  if (typeof result === "number" && Number.isInteger(result) && QUANTITY_METHODS.has(method)) return toHex(result);
+  if (typeof result === "string" && /^[0-9]+$/.test(result) && QUANTITY_METHODS.has(method)) {
+    return method === "net_version" ? result : toHex(result);
+  }
+  return result;
+}
+
+function jsonReplacer(_key, value) {
+  return typeof value === "bigint" ? toHex(value) : value;
+}
+
+function reply(res, body) {
+  const text = JSON.stringify(body, jsonReplacer);
+  res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
+  res.end(text);
+}
+
+async function answer(call) {
+  const id = call && Object.prototype.hasOwnProperty.call(call, "id") ? call.id : null;
+  if (!call || call.jsonrpc !== "2.0" || typeof call.method !== "string") {
+    return { jsonrpc: "2.0", id, error: { code: -32600, message: "invalid request" } };
+  }
+  const params = Array.isArray(call.params) ? call.params : [];
+  if (call.method === "eth_chainId") return { jsonrpc: "2.0", id, result: chainId };
+  if (call.method === "eth_syncing") return { jsonrpc: "2.0", id, result: synced ? false : { syncing: true } };
+  if (!synced || provider === null) {
+    return { jsonrpc: "2.0", id, error: { code: -32000, message: "Helios is still syncing" } };
+  }
+  try {
+    const result = await provider.request({ method: call.method, params });
+    return { jsonrpc: "2.0", id, result: result === undefined ? null : normaliseResult(call.method, result) };
+  } catch (err) {
+    const message = String((err && err.message) || err).slice(0, 500);
+    return { jsonrpc: "2.0", id, error: { code: -32000, message } };
+  }
+}
+
+const server = http.createServer((req, res) => {
+  if (req.method !== "POST") {
+    res.writeHead(405);
+    res.end();
+    return;
+  }
+  let size = 0;
+  const chunks = [];
+  req.on("data", (chunk) => {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      res.writeHead(413);
+      res.end();
+      req.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  });
+  req.on("end", async () => {
+    let body;
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      reply(res, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
+      return;
+    }
+    reply(res, Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body));
+  });
+});
+
+server.on("error", (err) => {
+  process.stderr.write(`helios-rpc: cannot listen on ${opts.bindIp}:${opts.port} (${err.code || err.message})\n`);
+  process.exit(1);
+});
+
+server.listen(opts.port, opts.bindIp, async () => {
+  try {
+    const { createHeliosProvider } = await import("@a16z/helios");
+    provider = await createHeliosProvider(
+      {
+        executionRpc: opts.executionRpc,
+        consensusRpc: opts.consensusRpc,
+        network: opts.network,
+        dbType: "config",
+        ...(opts.checkpoint ? { checkpoint: opts.checkpoint } : {}),
+      },
+      "ethereum",
+    );
+    await provider.waitSynced();
+    synced = true;
+  } catch (err) {
+    process.stderr.write(`helios-rpc: Helios could not sync: ${String((err && err.message) || err).slice(0, 500)}\n`);
+    process.exit(1);
+  }
+});
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    server.close();
+    process.exit(0);
+  });
+}

@@ -443,9 +443,19 @@ def test_too_many_tokens_refused(tmp_path: Path) -> None:
 
 
 def test_default_settings_loads_with_empty_custom_tokens() -> None:
+    import json
+    import subprocess
+
+    # The committed example ships with no added tokens (a developer's own file may have some).
+    committed = subprocess.run(
+        ["git", "show", "HEAD:examples/app_settings.json"], capture_output=True, text=True, cwd=DEFAULT_SETTINGS.parents[1]
+    )
+    if committed.returncode == 0:
+        assert json.loads(committed.stdout).get("custom_tokens", {}) == {}
+    # Whatever the local file holds must load, and every added token must be a valid, unverified ERC-20.
     s = load_settings(DEFAULT_SETTINGS)
-    assert s.custom_tokens == ()
-    assert custom_tokens() == []
+    for tok in s.custom_tokens:
+        assert tok.address and tok.address.startswith("0x") and tok.verified is False
 
 
 @pytest.mark.parametrize(

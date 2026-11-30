@@ -5241,6 +5241,25 @@ pre {
   cursor: pointer;
 }
 
+/* Helios cannot be used with this node / network / computer: greyed out, reason on hover. */
+.rpc-verify-toggle.is-disabled {
+  color: #6b7280;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rpc-verify-toggle.is-disabled input {
+  cursor: not-allowed;
+  filter: grayscale(1);
+}
+
+.rpc-verify-note {
+  margin: 2px 0 0 22px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: #6b7280;
+}
+
 /* ==========================================================================
    Reduced Motion & Responsive Layout
    ========================================================================== */

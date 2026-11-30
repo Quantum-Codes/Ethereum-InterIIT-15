@@ -84,5 +84,5 @@ def test_page_wiring_for_cloud_suggestion_helios_error_and_button_shadows() -> N
     assert "detail.suggest_cloud === true" in bridge
     assert "Switch to cloud model" in app and 'setPlannerMode("cloud")' in app and "Dismiss" in app
     assert "setup.helios" in bridge and "heliosProblem" in app
-    assert 'className="rpc-verify-error"' in composer
+    assert "heliosProblem" in composer and "heliosBlockedReason" in composer
     assert ":where(button, .btn" in css and "0 2px 0 #00803f" in css

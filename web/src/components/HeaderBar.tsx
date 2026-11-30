@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { formatChainName, isSupportedChain, shortenAddress } from "../state";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
+import "./HeaderBar.css";
 
 export interface HeaderBarProps {
   port: string;
@@ -18,9 +19,39 @@ export interface HeaderBarProps {
   onSelectAccount?: (address: string) => void;
   onRefreshWallets: () => void;
   onReconnectBridge: () => void;
+  /** Kept for callers; Settings has its own close button, so the panel does not draw one. */
   onClose?: () => void;
 }
 
+type Tone = "ok" | "wait" | "bad" | "off";
+
+function StatusRow({
+  label,
+  tone,
+  value,
+  detail,
+  action,
+}: {
+  label: string;
+  tone: Tone;
+  value: string;
+  detail?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="wb-row">
+      <span className="wb-row-label">{label}</span>
+      <span className="wb-row-value">
+        <span className={`wb-dot wb-dot-${tone}`} aria-hidden="true" />
+        <span className="wb-row-text">{value}</span>
+        {detail ? <span className="wb-row-detail">{detail}</span> : null}
+      </span>
+      {action ? <span className="wb-row-action">{action}</span> : null}
+    </div>
+  );
+}
+
+/** Wallet & Bridge settings: connection status, the active account and wallet actions. */
 export function HeaderBar({
   port,
   bridgeStatus,
@@ -37,7 +68,6 @@ export function HeaderBar({
   onSelectAccount,
   onRefreshWallets,
   onReconnectBridge,
-  onClose,
 }: HeaderBarProps) {
   const [copied, setCopied] = useState(false);
 
@@ -49,147 +79,85 @@ export function HeaderBar({
     });
   };
 
-  const bridgeLabel =
+  const bridgeTone: Tone =
     bridgeStatus === "connected"
-      ? `Connected (127.0.0.1:${port})`
+      ? "ok"
+      : bridgeStatus === "connecting" || bridgeStatus === "awaiting_wallet"
+        ? "wait"
+        : "bad";
+  const bridgeText =
+    bridgeStatus === "connected"
+      ? "Connected"
       : bridgeStatus === "awaiting_wallet"
-        ? `Waiting for wallet (127.0.0.1:${port})`
+        ? "Waiting for wallet"
         : bridgeStatus === "connecting"
-          ? "Connecting..."
+          ? "Connecting…"
           : "Disconnected";
 
-  const bridgeBadgeClass =
-    bridgeStatus === "connected"
-      ? "badge badge-ok"
-      : bridgeStatus === "connecting" || bridgeStatus === "awaiting_wallet"
-        ? "badge badge-info"
-        : "badge badge-warn";
-
-  const nextStepClass =
-    nextStep.tone === "ready"
-      ? "next-step next-step-ready"
-      : nextStep.tone === "warning"
-        ? "next-step next-step-warning"
-        : "next-step next-step-info";
-
-  const wrongChain =
-    address !== null && chainId !== null && !isSupportedChain(chainId);
+  const wrongChain = address !== null && chainId !== null && !isSupportedChain(chainId);
+  const primary = connectors.find((c) => c.id !== "injected") ?? connectors[0];
 
   return (
-    <header className="card header-card">
-      <div className="header-top">
-        <div>
-          <h1 className="app-title">Access Layer Wallet Bridge</h1>
-          <p className="app-subtitle">{statusMessage}</p>
-        </div>
-        <div className="status-pills">
-          <span className={bridgeBadgeClass}>Bridge: {bridgeLabel}</span>
-          {address ? (
-            <button
-              type="button"
-              className="address-pill"
-              title={address}
-              aria-label={`Copy full address ${address}`}
-              onClick={handleCopyAddress}
-            >
-              <span>{walletName ? `${walletName}: ` : ""}{shortenAddress(address)}</span>
-              <span className="copy-hint">{copied ? "Copied" : "Copy"}</span>
-            </button>
-          ) : (
-            <span className="badge badge-muted">Wallet: Not connected</span>
-          )}
-          <span
-            className={
-              wrongChain
-                ? "badge badge-warn"
-                : chainId !== null
-                  ? "badge badge-neutral"
-                  : "badge badge-muted"
-            }
-          >
-            Chain: {formatChainName(chainId)}
-          </span>
-          {onClose ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={onClose}
-              aria-label="Close wallet and permissions panel"
-            >
-              Close
-            </button>
-          ) : null}
-        </div>
-      </div>
-
-      <div className={nextStepClass} role="status" aria-live="polite">
-        <strong>Next step:</strong> <span>{nextStep.text}</span>
-      </div>
-
-      <div className="wallet-bar">
-        <div className="wallet-buttons">
-          {connectors.length === 0 ? (
-            <span className="muted-text">No EIP-6963 wallets discovered yet.</span>
-          ) : (() => {
-            const primary =
-              connectors.find((c) => c.id !== "injected") ?? connectors[0];
-            const isActive = address !== null;
-            return (
+    <section className="card wb-card" aria-label="Wallet and bridge">
+      <div className="wb-status">
+        <StatusRow label="Bridge" tone={bridgeTone} value={bridgeText} detail={`127.0.0.1:${port}`} />
+        <StatusRow
+          label="Wallet"
+          tone={address ? "ok" : "off"}
+          value={address ? walletName || "Wallet" : "Not connected"}
+          detail={address ? shortenAddress(address) : undefined}
+          action={
+            address ? (
               <button
                 type="button"
-                className={isActive ? "btn btn-secondary btn-active" : "btn btn-secondary"}
-                onClick={() => onConnectWallet(primary.id)}
+                className="wb-link-btn"
+                title={address}
+                aria-label={`Copy full address ${address}`}
+                onClick={handleCopyAddress}
               >
-                {isActive ? "Connected" : "Connect"}
+                {copied ? "Copied" : "Copy"}
               </button>
-            );
-          })()}
-        </div>
-        <div className="wallet-actions">
-          {address && onDisconnectWallet ? (
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={onDisconnectWallet}
-            >
-              Disconnect wallet
-            </button>
-          ) : null}
-          <button type="button" className="btn btn-ghost" onClick={onRefreshWallets}>
-            Refresh wallets
-          </button>
-          {bridgeStatus === "disconnected" ? (
-            <button type="button" className="btn btn-primary" onClick={onReconnectBridge}>
-              Reconnect bridge
-            </button>
-          ) : null}
-        </div>
+            ) : undefined
+          }
+        />
+        <StatusRow
+          label="Network"
+          tone={chainId === null ? "off" : wrongChain ? "bad" : "ok"}
+          value={chainId === null ? "Unknown" : formatChainName(chainId)}
+          detail={wrongChain ? "not supported" : undefined}
+        />
       </div>
 
+      <p className={`wb-hint wb-hint-${nextStep.tone}`} role="status" aria-live="polite">
+        {nextStep.text}
+      </p>
+
       {address && accounts.length > 0 && onSelectAccount ? (
-        <div className="sayit-account-switcher">
-          <label className="sayit-account-switcher-label" htmlFor="wallet-account-select">
-            <span>Active Account</span>
-            <select
-              id="wallet-account-select"
-              className="sayit-account-select"
-              value={address}
-              disabled={accounts.length <= 1}
-              onChange={(e) => onSelectAccount(e.target.value)}
-            >
-              {accounts.map((acct, idx) => (
-                <option key={acct} value={acct}>
-                  Account {idx + 1}: {acct}
-                </option>
-              ))}
-            </select>
-          </label>
+        <label className="wb-field" htmlFor="wallet-account-select">
+          <span className="wb-field-label">Active account</span>
+          <select
+            id="wallet-account-select"
+            className="wb-select"
+            value={address}
+            disabled={accounts.length <= 1}
+            onChange={(e) => onSelectAccount(e.target.value)}
+          >
+            {accounts.map((acct, idx) => (
+              <option key={acct} value={acct} title={acct}>
+                Account {idx + 1} · {shortenAddress(acct)}
+              </option>
+            ))}
+          </select>
           {accounts.length <= 1 ? (
-            <span className="muted-text">
-              Only 1 account permitted by wallet. Allow multiple accounts in MetaMask to switch here.
+            <span className="wb-field-note">
+              Only one account is shared with this app. Allow more accounts in MetaMask to switch here.
             </span>
           ) : null}
-        </div>
+        </label>
+      ) : null}
+
+      {connectors.length === 0 ? (
+        <p className="wb-field-note">No browser wallet found yet. Open MetaMask, then click Refresh wallets.</p>
       ) : null}
 
       {connectError ? (
@@ -197,6 +165,28 @@ export function HeaderBar({
           {connectError}
         </p>
       ) : null}
-    </header>
+
+      {statusMessage && bridgeStatus !== "connected" ? <p className="wb-field-note">{statusMessage}</p> : null}
+
+      <div className="wb-actions">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onRefreshWallets}>
+          Refresh wallets
+        </button>
+        {bridgeStatus === "disconnected" ? (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onReconnectBridge}>
+            Reconnect bridge
+          </button>
+        ) : null}
+        {address && onDisconnectWallet ? (
+          <button type="button" className="btn btn-danger btn-sm" onClick={onDisconnectWallet}>
+            Disconnect wallet
+          </button>
+        ) : primary ? (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => onConnectWallet(primary.id)}>
+            Connect wallet
+          </button>
+        ) : null}
+      </div>
+    </section>
   );
 }

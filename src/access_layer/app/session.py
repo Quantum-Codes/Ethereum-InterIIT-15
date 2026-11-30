@@ -117,7 +117,7 @@ from .display_names import (
     friendly_error_message,
 )
 from .egress import EgressRecorder, extract_host
-from .helios import HeliosManager, HeliosSettings, check_helios_binary
+from .helios import HELIOS_ENGINES, HeliosManager, HeliosSettings, check_helios
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 
@@ -162,7 +162,9 @@ _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
 _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "helios", "tor", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
 _SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_note"})
-_HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
+_HELIOS_KEYS = frozenset(
+    {"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "engine", "node", "_note"}
+)
 _SAMPLING_KEYS = ("temperature", "top_p", "max_tokens", "repeat_penalty")
 _MODEL_OPTION_KEYS = frozenset(
     {"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "tor", "_note", "reasoning_effort", *_SAMPLING_KEYS}
@@ -1258,6 +1260,15 @@ def _parse_helios_settings(raw: Any) -> HeliosSettings:
     if not isinstance(binary, str) or not binary.strip():
         raise _err("bad_settings", "helios.binary must be a non-empty string")
 
+    # "wasm" (default): the official WebAssembly Helios run by Node, works on Windows too.
+    # "native": the helios program (macOS, Linux with glibc 2.38+; no Windows build).
+    engine = raw.get("engine", "wasm")
+    if engine not in HELIOS_ENGINES:
+        raise _err("bad_settings", f"helios.engine must be one of {list(HELIOS_ENGINES)}")
+    node = raw.get("node", "node")
+    if not isinstance(node, str) or not node.strip():
+        raise _err("bad_settings", "helios.node must be a non-empty string")
+
     raw_allow_http = raw.get("allow_http", False)
     if not isinstance(raw_allow_http, bool):
         raise _err("bad_settings", "helios.allow_http must be a boolean")
@@ -1297,7 +1308,8 @@ def _parse_helios_settings(raw: Any) -> HeliosSettings:
     if isinstance(port, bool) or not isinstance(port, int) or port < 1 or port > 65535:
         raise _err("bad_settings", "helios.port must be an integer between 1 and 65535")
 
-    sync_timeout = raw.get("sync_timeout_seconds", 120)
+    # The WebAssembly Helios took about 135 s for a first Sepolia sync in testing (30 Nov 2026).
+    sync_timeout = raw.get("sync_timeout_seconds", 300 if engine == "wasm" else 120)
     if (
         isinstance(sync_timeout, bool)
         or not isinstance(sync_timeout, (int, float))
@@ -1314,6 +1326,8 @@ def _parse_helios_settings(raw: Any) -> HeliosSettings:
         port=port,
         sync_timeout_seconds=float(sync_timeout),
         allow_http=raw_allow_http,
+        engine=engine,
+        node=node.strip(),
     )
 
 
@@ -2234,7 +2248,9 @@ class _RecordedRpc:
 
     def __init__(self, inner: RpcClient, *, url: str | None, recorder: EgressRecorder) -> None:
         self._inner = inner
-        self._url = getattr(inner, "url", None) or url
+        # The node the calls really reach: with Helios on, `inner` talks to Helios on 127.0.0.1, which
+        # forwards to this node, so the given URL wins (only its host is recorded, never a key).
+        self._url = url or getattr(inner, "url", None)
         self._recorder = recorder
 
     def call(self, method: str, params: list[Any]) -> Any:
@@ -4291,7 +4307,7 @@ class AppSession:
         if self._helios_settings is None:
             return
         try:
-            self.helios_status = check_helios_binary(self._helios_settings.binary)
+            self.helios_status = check_helios(self._helios_settings)
         except Exception:  # noqa: BLE001 - a check must never stop the app
             return
         if not self.helios_status[0]:

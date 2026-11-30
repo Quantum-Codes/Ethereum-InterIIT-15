@@ -1,0 +1,165 @@
+/* Wallet & Bridge settings panel: a calm status list, one hint line, the account picker, actions. */
+.wb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.wb-status {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border, #2a2a2a);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.wb-row {
+  display: grid;
+  grid-template-columns: 96px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  min-height: 46px;
+}
+
+.wb-row + .wb-row {
+  border-top: 1px solid var(--border, #2a2a2a);
+}
+
+.wb-row-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted, #9ca3af);
+}
+
+.wb-row-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wb-row-text {
+  font-weight: 600;
+  color: var(--text, #f3f4f6);
+}
+
+.wb-row-detail {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.82rem;
+  color: var(--text-muted, #9ca3af);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.wb-dot-ok {
+  background: #00bf63;
+  box-shadow: 0 0 0 3px rgba(0, 191, 99, 0.18);
+}
+
+.wb-dot-wait {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+}
+
+.wb-dot-bad {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+}
+
+.wb-dot-off {
+  background: #6b7280;
+}
+
+.wb-link-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong, #3f3f46);
+  border-radius: 6px;
+  background: transparent;
+  color: #00bf63;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-link-btn:hover {
+  border-color: #00bf63;
+}
+
+.wb-hint {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--border-strong, #3f3f46);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text-muted, #9ca3af);
+}
+
+.wb-hint-ready {
+  border-left-color: #00bf63;
+}
+
+.wb-hint-warning {
+  border-left-color: #f59e0b;
+  color: #fcd34d;
+}
+
+.wb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wb-field-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted, #9ca3af);
+}
+
+.wb-select {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong, #3f3f46);
+  border-radius: 8px;
+  background: var(--surface-elevated, #111);
+  color: var(--text, #f3f4f6);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.86rem;
+}
+
+.wb-field-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted, #9ca3af);
+}
+
+.wb-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+@media (max-width: 560px) {
+  .wb-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .wb-row-label {
+    grid-column: 1 / -1;
+  }
+}

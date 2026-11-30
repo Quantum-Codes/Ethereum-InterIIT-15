@@ -270,6 +270,14 @@ export function ComposerPanel({
   const isRemoteRpcSelected = selectedRpcOption?.kind === "remote";
   // Nodes that cannot serve recent eth_getProof cannot be verified with Helios.
   const heliosPossible = selectedRpcOption?.helios !== false;
+  // Why Helios cannot be used right now (shown only as a hover tooltip; the box is greyed out).
+  const heliosBlockedReason: string | null = !heliosPossible
+    ? "This RPC node does not serve the proofs Helios needs. Choose PublicNode to verify with Helios."
+    : torOn
+      ? "Helios cannot use Tor. Switch Network to Use my own IP to verify with Helios."
+      : heliosProblem
+        ? heliosProblem
+        : null;
   // The chat box is locked until a wallet is connected; settings pickers only lock while a run is
   // active (choosing an RPC node, models or the document reader does not need a wallet).
   const composerDisabled = mode === "settings" ? runActive : disabledReason !== null;
@@ -474,7 +482,7 @@ export function ComposerPanel({
       selectedRpc,
       selectedModel,
       selectedCloudModel,
-      isRemoteRpcSelected ? !torOn && rpcVerify && heliosPossible : undefined,
+      isRemoteRpcSelected ? !heliosBlockedReason && rpcVerify : undefined,
       askBeforeEvery,
       selectedExchange,
       selectedSearch
@@ -610,34 +618,29 @@ export function ComposerPanel({
                     );
                   })}
                 </select>
-                {isRemoteRpcSelected && heliosPossible ? (
+                {isRemoteRpcSelected ? (
                   <label
-                    className="rpc-verify-toggle"
-                    htmlFor="rpc-verify-checkbox"
-                    title={
-                      torOn
-                        ? "Switch Network to Use my own IP to verify with Helios."
-                        : undefined
+                    className={
+                      heliosBlockedReason ? "rpc-verify-toggle is-disabled" : "rpc-verify-toggle"
                     }
+                    htmlFor="rpc-verify-checkbox"
+                    title={heliosBlockedReason ?? undefined}
                   >
                     <input
                       id="rpc-verify-checkbox"
                       name="rpcVerify"
                       type="checkbox"
-                      checked={!torOn && rpcVerify}
-                      disabled={composerDisabled || torOn}
+                      checked={!heliosBlockedReason && rpcVerify}
+                      disabled={composerDisabled || heliosBlockedReason !== null}
+                      aria-describedby={heliosBlockedReason ? "rpc-verify-reason" : undefined}
                       onChange={(e) => onRpcVerifyChange(e.target.checked)}
                     />
-                    <span>
-                      {torOn
-                        ? "Verify with Helios (off while Tor is on: Helios cannot use Tor)"
-                        : "Verify with Helios"}
-                    </span>
+                    <span>Verify with Helios</span>
                   </label>
                 ) : null}
-                {isRemoteRpcSelected && heliosPossible && !torOn && rpcVerify && heliosProblem ? (
-                  <p className="rpc-verify-error" role="alert">
-                    {heliosProblem} Runs with Helios ticked will stop with this error.
+                {isRemoteRpcSelected && heliosBlockedReason ? (
+                  <p id="rpc-verify-reason" className="rpc-verify-note">
+                    {heliosBlockedReason}
                   </p>
                 ) : null}
               </div>

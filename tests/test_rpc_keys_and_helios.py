@@ -90,19 +90,25 @@ def test_other_errors_pass_through() -> None:
     assert e.value.code == "rpc_error"
 
 
-def test_page_hides_helios_for_nodes_without_proofs() -> None:
-    composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
-    assert "const heliosPossible = selectedRpcOption?.helios !== false;" in composer
-    assert "{isRemoteRpcSelected && heliosPossible ? (" in composer
-    assert "not possible with this node" not in composer
-    assert "rpcVerify && heliosPossible" in composer  # never sent as on for such a node
-
-
-def test_page_blocks_helios_while_tor_is_on() -> None:
+def test_page_greys_out_helios_when_it_cannot_be_used() -> None:
     composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     app = (REPO / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
-    assert 'const torOn = cloudSetup?.network?.mode === "tor";' in app
-    assert "!torOn && state.composer.rpcVerify" in app  # a retry never sends Helios on with Tor
-    assert "disabled={composerDisabled || torOn}" in composer
-    assert "checked={!torOn && rpcVerify}" in composer
-    assert "Helios cannot use Tor" in composer
+    css = (REPO / "web" / "src" / "styles.css").read_text(encoding="utf-8")
+    assert "const heliosPossible = selectedRpcOption?.helios !== false;" in composer
+    # Shown for every remote node, greyed out (no bracket text) when Helios cannot be used.
+    assert "{isRemoteRpcSelected ? (" in composer
+    assert '"rpc-verify-toggle is-disabled"' in composer and ".rpc-verify-toggle.is-disabled" in css
+    assert "disabled={composerDisabled || heliosBlockedReason !== null}" in composer
+    assert "checked={!heliosBlockedReason && rpcVerify}" in composer
+    assert "<span>Verify with Helios</span>" in composer
+    assert 'className="rpc-verify-note"' in composer  # the reason, as a small grey line under the box
+    for bracket in ("not possible with this node", "off while Tor is on", "(not available"):
+        assert bracket not in composer
+    # The reason: node without proofs, Tor on, or Helios cannot run here.
+    assert "!heliosPossible" in composer and "torOn" in composer and "heliosProblem" in composer
+    # Never sent as on when blocked (run and retry).
+    assert "!heliosBlockedReason && rpcVerify" in composer
+    assert "!torOn && cloudSetup?.helios?.ok !== false && state.composer.rpcVerify" in app
+    for name in ("app_settings.json", "app_settings.cloud.json"):
+        text = (REPO / "examples" / name).read_text(encoding="utf-8")
+        assert "no Helios" not in text and "works with Helios" not in text

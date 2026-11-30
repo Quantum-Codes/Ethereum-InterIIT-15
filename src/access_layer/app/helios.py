@@ -20,6 +20,8 @@ Failure codes (ModuleError with module="app"):
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
+import shutil
 import subprocess
 import time
 from typing import Any, Callable, Optional
@@ -27,6 +29,13 @@ from typing import Any, Callable, Optional
 from ..core import HttpRpcClient, ModuleError, RpcClient
 
 MOD = "app"
+
+HELIOS_ENGINES = ("wasm", "native")
+# The WebAssembly Helios (official @a16z/helios package) run by Node: works on Windows, macOS and any
+# Linux. "native" is the `helios` program, which has no Windows build and needs glibc 2.38+ on Linux.
+WASM_SCRIPT = Path(__file__).resolve().parents[3] / "web" / "scripts" / "helios-rpc.mjs"
+WASM_PACKAGE_DIR = Path(__file__).resolve().parents[3] / "web" / "node_modules" / "@a16z" / "helios"
+NPM_INSTALL_HINT = "npm --prefix web install"
 
 _CHAIN_NETWORKS: dict[int, str] = {
     1: "mainnet",
@@ -72,6 +81,15 @@ class HeliosSettings:
     port: int = 8547
     sync_timeout_seconds: float = 120.0
     allow_http: bool = False
+    engine: str = "native"  # settings files default to "wasm" (see app.session._parse_helios_settings)
+    node: str = "node"
+
+
+def helios_launch_prefix(cfg: "HeliosSettings") -> list[str]:
+    """The program and leading arguments that start Helios for this engine."""
+    if cfg.engine == "wasm":
+        return [shutil.which(cfg.node) or cfg.node, str(WASM_SCRIPT)]
+    return [cfg.binary]
 
 
 def chain_id_to_helios_network(chain_id: int) -> str:
@@ -114,6 +132,28 @@ def build_helios_command(
     if checkpoint:
         cmd.extend(["--checkpoint", checkpoint])
     return cmd
+
+
+def check_helios(cfg: "HeliosSettings", timeout: float = 20.0) -> tuple[bool, str]:
+    """Check once (no network) that Helios can start here, for the configured engine."""
+    if cfg.engine != "wasm":
+        return check_helios_binary(cfg.binary)
+    node = shutil.which(cfg.node)
+    if node is None:
+        return False, "Node.js is not installed (needed to run Helios). Install Node.js 18 or newer from nodejs.org."
+    if not WASM_SCRIPT.is_file():
+        return False, "The Helios start script (web/scripts/helios-rpc.mjs) is missing from this copy of the app."
+    if not WASM_PACKAGE_DIR.is_dir():
+        return False, f"The Helios package is not installed. Run: {NPM_INSTALL_HINT}"
+    try:
+        proc = subprocess.run([node, str(WASM_SCRIPT), "--check"], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, "Helios took too long to load in Node.js."
+    except OSError as exc:
+        return False, f"Node.js could not start Helios ({type(exc).__name__})."
+    if proc.returncode != 0:
+        return False, f"Helios could not be loaded in Node.js. Run: {NPM_INSTALL_HINT}"
+    return True, "installed (WebAssembly)"
 
 
 def check_helios_binary(binary: str, timeout: float = 5.0) -> tuple[bool, str]:
@@ -233,7 +273,7 @@ class HeliosManager:
 
         checkpoint = cfg.checkpoint.get(chain_id)
         cmd = build_helios_command(
-            binary=cfg.binary,
+            binary="helios",
             network=network,
             execution_rpc=execution_rpc,
             consensus_rpc=consensus_rpc,
@@ -241,6 +281,7 @@ class HeliosManager:
             rpc_port=cfg.port,
             checkpoint=checkpoint,
         )
+        cmd = helios_launch_prefix(cfg) + cmd[1:]
 
         try:
             self._proc = self._popen(
@@ -251,6 +292,13 @@ class HeliosManager:
             )
         except FileNotFoundError as exc:
             self._proc = None
+            if cfg.engine == "wasm":
+                raise _err(
+                    "helios_not_installed",
+                    "Node.js was not found, so Helios cannot start. Install Node.js 18 or newer, "
+                    "or untick 'Verify with Helios'.",
+                    binary=cfg.node,
+                ) from exc
             raise _err(
                 "helios_not_installed",
                 (
