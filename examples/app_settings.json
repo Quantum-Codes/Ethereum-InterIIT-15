@@ -47,8 +47,7 @@
   "network": {
     "mode": "tor",
     "socks": "socks5h://127.0.0.1:9050",
-    "own_ip_fallback": "ask",
-    "_note": "FIX44: every outbound request goes through Tor; use port 9150 with Tor Browser; mode direct sends from your own IP"
+    "own_ip_fallback": "ask"
   },
   "helios": {
     "binary": "helios",
