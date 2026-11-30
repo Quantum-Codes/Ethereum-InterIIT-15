@@ -89,7 +89,7 @@ Keepalive: server may send `{"v":1,"type":"ping"}`; page answers `{"v":1,"type":
 ### Network (FIX44)
 - The unlocked `hello` reply's `setup` object includes `"network"`: `{"mode", "own_ip_fallback", "socks", "tor_ok"?, "tor_detail"?}`.
 - The `setup` message accepts `"network_mode"` (`"tor"` or `"direct"`) and `"own_ip_fallback"` (`"ask"` or `"never"`).
-- When a site blocks Tor and `own_ip_fallback` is `"ask"`, the own-IP prompt uses the existing `"question"` message (same as other run questions) with `options`: `["Use my IP once", "No, skip"]`; the page replies with the existing `"answer"` message.
+- When a site doesn't work over Tor and `own_ip_fallback` is `"ask"`, the own-IP prompt uses the existing `"question"` message (same as other run questions) with `options`: `["Use my IP for this prompt", "No, skip"]`; the page replies with the existing `"answer"` message. The answer covers that host for the rest of that prompt only (at most one question per host per prompt; nothing stored across prompts).
 
 ## Semantics
 - Every request takes `(sign_request, node_id, run_id, timeout)`; both `run_id` and `node_id` must be non-empty strings (`bad_run_id` / `bad_node_id`). On the wire, `id` is `"<run_id>:<node_id>"`.

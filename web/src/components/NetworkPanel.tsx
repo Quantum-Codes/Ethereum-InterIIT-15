@@ -67,7 +67,7 @@ export function NetworkPanel({ setup, disabled, onChange }: NetworkPanelProps) {
               }
             >
               <option value="ask">
-                Ask me before sending that one request from my IP (recommended)
+                Ask me before using my IP for a prompt (recommended)
               </option>
               <option value="never">Never use my IP (the step fails)</option>
             </select>

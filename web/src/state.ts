@@ -2398,6 +2398,11 @@ export function explainRunError(
       ? message.trim()
       : "A site refused the request through Tor and it was not sent from your own IP.";
   }
+  if (code === "tor_impossible") {
+    return message && message.trim()
+      ? message.trim()
+      : "That service doesn't work over Tor; you'll be asked when a prompt needs it.";
+  }
   if (code === "helios_no_tor") {
     return message && message.trim()
       ? message.trim()

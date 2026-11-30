@@ -21,8 +21,9 @@
       "kind": "remote",
       "chain_id": 11155111,
       "url": "https://eth-sepolia-testnet.api.pocket.network",
-      "_note": "checked 30 Nov 2026: answers chain 11155111, but eth_getProof fails (witness root mismatch, then 'exceeds maximum proof window'), so Helios cannot verify it",
-      "helios": false
+      "_note": "checked 30 Nov 2026: answers chain 11155111, but eth_getProof fails (witness root mismatch, then 'exceeds maximum proof window'), so Helios cannot verify it; also blocks Tor exits (HTTP 403)",
+      "helios": false,
+      "tor": false
     },
     {
       "id": "ankr-sepolia",
@@ -84,7 +85,8 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "model": "gemini-flash-latest",
       "timeout_seconds": 120,
-      "api_key_env": "ACCESS_LAYER_LLM_API_KEY"
+      "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
+      "tor": false
     },
     {
       "id": "openai",

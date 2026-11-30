@@ -1226,6 +1226,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     efforts: Array.isArray(item.efforts)
                       ? item.efforts.filter((e: unknown): e is string => typeof e === "string")
                       : [],
+                    ...(item.tor === false ? { tor: false } : {}),
                   },
                 ];
               })
@@ -1367,6 +1368,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     ? { chain_id: null }
                     : {}),
                 ...(o.helios === false ? { helios: false } : {}),
+                ...(o.tor === false ? { tor: false } : {}),
               }))
           : undefined;
         const modelOptions = Array.isArray(parsed.model_options)
@@ -1387,6 +1389,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     : o.kind === "cloud"
                       ? ("cloud" as const)
                       : ("local" as const),
+                ...(o.tor === false ? { tor: false } : {}),
               }))
           : undefined;
         const rpcDefault = typeof parsed.rpc_default === "string" ? parsed.rpc_default : undefined;

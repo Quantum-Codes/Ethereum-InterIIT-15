@@ -63,7 +63,7 @@ def _run(socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch, answer: str, fal
     txs: dict[str, dict[str, Any]] = {}
     bridge = _FakeAppBridge(
         [BridgePrompt(id="p", text=f"Send 1 ETH to {ALICE}", account=ACCOUNT, chain_id=31337)],
-        on_question=lambda rid, txt, opts: answer if "blocks Tor" in txt else opts[0],
+        on_question=lambda rid, txt, opts: answer if "over Tor" in txt else opts[0],
         on_submit=_record_success_submit(txs),
     )
     session = AppSession(
@@ -83,12 +83,14 @@ def _run(socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch, answer: str, fal
     return bridge, direct
 
 
-def test_blocked_cloud_model_asks_and_yes_sends_one_request_from_own_ip(socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_blocked_cloud_model_asks_and_yes_sends_request_from_own_ip(socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
     bridge, direct = _run(socks_srv, monkeypatch, OWN_IP_YES)
-    tor_q = [q for q in bridge.questions if "blocks Tor" in q[1]]
+    tor_q = [q for q in bridge.questions if "over Tor" in q[1]]
     assert len(tor_q) == 1
-    assert tor_q[0][1].startswith("cloud.example.test (cloud model) blocks Tor.")
+    assert tor_q[0][1].startswith("cloud.example.test (cloud model) doesn't work over Tor.")
+    assert "for the rest of this prompt" in tor_q[0][1]
     assert tor_q[0][2] == [OWN_IP_YES, OWN_IP_NO]
+    assert OWN_IP_YES == "Use my IP for this prompt"
     assert direct == ["https://cloud.example.test/v1/chat/completions"]
     assert len(socks_srv.connects) == 2 and socks_srv.connects[0].username != socks_srv.connects[1].username
     done = bridge.statuses[-1]
@@ -105,8 +107,248 @@ def test_blocked_cloud_model_answer_no_fails_the_run(socks_srv: FakeSocks, monke
 
 def test_never_fallback_fails_without_asking(socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
     bridge, direct = _run(socks_srv, monkeypatch, OWN_IP_YES, fallback="never")
-    assert [q for q in bridge.questions if "blocks Tor" in q[1]] == [] and direct == []
+    assert [q for q in bridge.questions if "over Tor" in q[1]] == [] and direct == []
     assert bridge.statuses[-1][2]["code"] == "tor_blocked"
+
+
+def test_block_sync_polling_against_tor_blocked_pocket_asks_once_and_verifies(
+    socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reproduces Problem 2: block-sync polling + receipt verification on Pocket under Tor.
+
+    Before FIX47, each eth_blockNumber poll and each verify_mined call tried Tor twice and
+    re-asked the user; with FIX47, Pocket is marked tor=False (zero SOCKS connects), the user
+    is asked once for the prompt, and the whole send + block-sync wait + receipt verification
+    completes cleanly with route='own_ip'.
+    """
+    from access_layer.app.session import RpcOption
+    from access_layer.core.rpc import HttpRpcClient
+    from access_layer.dag import executor as dag_executor
+
+    monkeypatch.setattr(dag_executor, "RECEIPT_POLL_TIMEOUT_SECONDS", 2.0)
+    monkeypatch.setattr(dag_executor, "RPC_SYNC_POLL_INTERVAL_SECONDS", 0.01)
+
+    tx_hash = "0x" + "ab" * 32
+    block_polls = 0
+    direct_methods: list[str] = []
+
+    class _PocketDirect:
+        def open(self, req: urllib.request.Request, timeout: Any = None) -> Any:
+            nonlocal block_polls
+            payload = json.loads((req.data or b"{}").decode("utf-8"))
+            method = payload.get("method")
+            direct_methods.append(method)
+            if method == "eth_chainId":
+                result: Any = hex(11155111)
+            elif method == "eth_getBalance":
+                result = hex(5 * 10**18)
+            elif method == "eth_estimateGas":
+                result = hex(21000)
+            elif method == "eth_gasPrice":
+                result = hex(10**9)
+            elif method == "eth_getTransactionCount":
+                result = hex(0)
+            elif method == "eth_blockNumber":
+                block_polls += 1
+                # Behind wallet for first 2 polls (498, 499), then catches up to block 500 on poll 3
+                result = hex(497 + block_polls) if block_polls < 3 else hex(500)
+            elif method == "eth_getTransactionByHash":
+                result = {
+                    "hash": tx_hash,
+                    "from": ACCOUNT,
+                    "to": ALICE,
+                    "value": hex(10**18),
+                    "input": "0x",
+                    "nonce": hex(0),
+                }
+            elif method == "eth_getTransactionReceipt":
+                result = {"status": "0x1", "blockNumber": hex(500), "transactionHash": tx_hash}
+            else:
+                result = "0x0"
+
+            class _RpcResp:
+                status = 200
+
+                def read(self, *a: Any) -> bytes:
+                    return json.dumps({"jsonrpc": "2.0", "id": payload.get("id", 1), "result": result}).encode()
+
+                def __enter__(self) -> "_RpcResp":
+                    return self
+
+                def __exit__(self, *a: Any) -> None:
+                    return None
+
+            return _RpcResp()
+
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers: _PocketDirect())
+
+    def _submit_with_block(run_id: str, step_id: str, sr: Any) -> dict[str, Any]:
+        return {
+            "status": "success",
+            "hash": tx_hash,
+            "block_number": 500,
+            "receipt": {"status": "0x1", "blockNumber": hex(500)},
+        }
+
+    pocket_opt = RpcOption(
+        id="pocket-sepolia",
+        label="Pocket Network (Sepolia, no Helios)",
+        url="https://eth-sepolia-testnet.api.pocket.network",
+        chain_id=11155111,
+        kind="remote",
+        helios=False,
+        tor=False,
+    )
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-pocket",
+                text=f"Send 1 ETH to {ALICE}",
+                account=ACCOUNT,
+                chain_id=11155111,
+                rpc="pocket-sepolia",
+                rpc_verify=False,
+            )
+        ],
+        on_question=lambda rid, txt, opts: OWN_IP_YES if "over Tor" in txt else opts[0],
+        on_submit=_submit_with_block,
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=real_plan,
+        llm=lambda m: CLOUD_DAG,
+        rpc=HttpRpcClient(pocket_opt.url),
+        rpc_options=[pocket_opt],
+        rpc_default="pocket-sepolia",
+        address_book={},
+        policy=_send_policy(),
+        network=t.parse_network_settings({"mode": "tor", "socks": socks_srv.url, "own_ip_fallback": "ask"}),
+        run_id_factory=lambda: "run-pocket",
+    )
+    try:
+        session.run_once(timeout=5.0)
+        tor_qs = [q for q in bridge.questions if "over Tor" in q[1]]
+        assert len(tor_qs) == 1, f"expected 1 own-IP question, got {len(tor_qs)}: {tor_qs}"
+        assert tor_qs[0][1].startswith("Pocket Network (RPC) doesn't work over Tor.")
+        assert tor_qs[0][2] == [OWN_IP_YES, OWN_IP_NO]
+        assert socks_srv.connects == []  # Pocket is tor=False: zero SOCKS attempts
+        assert block_polls >= 3  # block-sync polling actually ran multiple polls
+        assert "eth_getTransactionReceipt" in direct_methods
+        done = bridge.statuses[-1]
+        assert done[1] == "done", done
+        rpc_recs = [r for r in done[2]["egress"]["records"] if r["kind"] == "rpc"]
+        assert rpc_recs and rpc_recs[0]["route"] == "own_ip"
+    finally:
+        t.set_tor_impossible_hosts(())
+
+
+def test_settings_validate_tor_boolean_and_startup_skips_tor_impossible_rpc(tmp_path: Path) -> None:
+    (tmp_path / "ab.json").write_text(json.dumps({"Alice": ALICE}))
+    (tmp_path / "policy.json").write_text(json.dumps({"caps": {"ETH": {"per_request": "1", "per_recipient": "1"}}}))
+    sp = tmp_path / "app_settings.json"
+    base_rpc = [
+        {"id": "anvil", "label": "Anvil", "kind": "local", "chain_id": 31337, "url": "http://127.0.0.1:8545"},
+        {
+            "id": "pocket-sepolia",
+            "label": "Pocket Network (Sepolia, no Helios)",
+            "kind": "remote",
+            "chain_id": 11155111,
+            "url": "https://eth-sepolia-testnet.api.pocket.network",
+            "helios": False,
+            "tor": False,
+        },
+    ]
+    base_models = [
+        {"id": "local", "label": "Local", "kind": "local", "base_url": "http://127.0.0.1:8080/v1", "model": "m"},
+        {
+            "id": "gemini-flash",
+            "label": "Gemini Flash (cloud)",
+            "kind": "cloud",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "model": "gemini-flash-latest",
+            "api_key_env": "ACCESS_LAYER_LLM_API_KEY",
+            "tor": False,
+        },
+    ]
+    # Non-boolean tor on rpc_options or model_options is rejected
+    sp.write_text(
+        json.dumps(
+            {
+                "rpc_options": [{**base_rpc[0], "tor": "no"}],
+                "address_book": "ab.json",
+                "policy": "policy.json",
+                "model_options": base_models,
+            }
+        )
+    )
+    with pytest.raises(ModuleError) as e1:
+        load_settings(sp)
+    assert e1.value.code == "bad_settings"
+
+    sp.write_text(
+        json.dumps(
+            {
+                "rpc_options": base_rpc,
+                "address_book": "ab.json",
+                "policy": "policy.json",
+                "model_options": [base_models[0], {**base_models[1], "tor": 0}],
+            }
+        )
+    )
+    with pytest.raises(ModuleError) as e2:
+        load_settings(sp)
+    assert e2.value.code == "bad_settings"
+
+    # Valid tor: false loads cleanly
+    sp.write_text(
+        json.dumps(
+            {
+                "rpc_options": base_rpc,
+                "address_book": "ab.json",
+                "policy": "policy.json",
+                "model_options": base_models,
+            }
+        )
+    )
+    loaded = load_settings(sp)
+    assert loaded.rpc_options[1].tor is False
+    assert loaded.model_options[1].tor is False
+
+    # Startup RPC check in Tor mode skips Pocket without calling it and reports clear status
+    lines: list[str] = []
+    bridge = _B()
+    pocket_called = False
+
+    def _fail_rpc(m: str, p: list[Any]) -> Any:
+        nonlocal pocket_called
+        pocket_called = True
+        raise AssertionError("Pocket should not be called during Tor startup check")
+
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=real_plan,
+        llm=make_llm("http://127.0.0.1:8080/v1", "m", None),
+        rpc=FakeRpc(lambda m, p: hex(31337)),
+        rpc_options=loaded.rpc_options,
+        rpc_default="anvil",
+        rpc_clients={"anvil": FakeRpc(lambda m, p: hex(31337)), "pocket-sepolia": FakeRpc(_fail_rpc)},
+        model_options=loaded.model_options,
+        address_book=loaded.address_book,
+        policy=loaded.policy,
+        network=t.parse_network_settings({"mode": "tor"}),
+        write_line=lines.append,
+    )
+    try:
+        note = session._startup_rpc_note()
+        assert not pocket_called
+        assert any("doesn't work over Tor; you'll be asked when a prompt needs it" in line for line in lines) or (
+            "doesn't work over Tor; you'll be asked when a prompt needs it" in note
+        )
+    finally:
+        t.set_tor_impossible_hosts(())
+        t.configure(t.NetworkSettings(mode="direct"))
 
 
 class _B:

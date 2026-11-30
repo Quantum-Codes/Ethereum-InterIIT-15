@@ -52,6 +52,32 @@ _EXPLORER_TX_BASE: dict[int, str] = {
     17000: "https://holesky.etherscan.io/tx/",
 }
 
+# Human-readable service names for known outbound hostnames (used in own-IP prompts and status lines).
+HOST_DISPLAY_NAMES: dict[str, str] = {
+    "eth-sepolia-testnet.api.pocket.network": "Pocket Network",
+    "ethereum-sepolia-rpc.publicnode.com": "PublicNode",
+    "rpc.ankr.com": "Ankr",
+    "lb.drpc.org": "dRPC",
+    "generativelanguage.googleapis.com": "Google Gemini",
+    "api.openai.com": "OpenAI",
+    "api.x.ai": "Grok (xAI)",
+    "api.anthropic.com": "Anthropic Claude",
+    "openrouter.ai": "OpenRouter (zk-API)",
+    "org.openanonymity.ai": "Open Anonymity zk-API",
+    "api.tavily.com": "Tavily",
+    "html.duckduckgo.com": "DuckDuckGo",
+}
+
+
+def format_host_name(host: str, *, label: Optional[str] = None) -> str:
+    """Return a plain-English service name for a hostname, falling back to label or host."""
+    cleaned = (host or "").strip().lower()
+    if cleaned in HOST_DISPLAY_NAMES:
+        return HOST_DISPLAY_NAMES[cleaned]
+    if isinstance(label, str) and label.strip():
+        return label.strip()
+    return (host or "").strip()
+
 # Thresholds for treating an allowance as "unlimited" (max uint256 or Permit2 max uint160).
 _UNLIMITED_INT_THRESHOLD = 2**159
 _UNLIMITED_DEC_THRESHOLD = Decimal("1e27")
@@ -435,7 +461,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "helios_unsupported_rpc": "Helios can't verify this node. Pick a supported node or untick Verify with Helios.",
     "helios_no_tor": "Helios can't run over Tor and wasn't allowed to use your own IP. Untick Verify with Helios or switch Network to your own IP in Settings.",
     "tor_unavailable": "Tor isn't running, so nothing left your computer. Start Tor, or switch Network to your own IP in Settings.",
-    "tor_blocked": "That site blocked Tor, so I didn't send the request from your own IP.",
+    "tor_blocked": "That site doesn't work over Tor, so I didn't send the request from your own IP.",
+    "tor_impossible": "That service doesn't work over Tor; you'll be asked when a prompt needs it.",
     "bad_settings": "Some settings are invalid. Check your Settings page and try again.",
     "bad_setup": "Those setting changes couldn't be saved. Check the values you entered and try again.",
     "bad_protections_off": "That protection setting isn't valid.",
@@ -460,6 +487,7 @@ _PASSTHROUGH_SPECIFIC_CODES = frozenset({
     "helios_failed",
     "helios_no_tor",
     "tor_blocked",
+    "tor_impossible",
 })
 
 

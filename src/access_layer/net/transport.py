@@ -12,9 +12,12 @@ Purpose:
     - Tor not reachable: the request fails with `tor_unavailable`. Never a silent direct connection.
     - Blocked by the site (HTTP 403 / 429, a 503 with a Cloudflare or captcha page, a TLS or
       connection reset): one retry on a new circuit; then, with own_ip_fallback "ask" and a run
-      in progress, the user is asked whether to send that ONE request from their own IP. Yes: that
-      request goes direct (route "own_ip"); nothing is remembered. No, "never", or no run to ask
-      in: `tor_blocked`. The model never sees or decides this.
+      in progress, the user is asked once per host for the rest of this prompt whether to send
+      requests to that host from their own IP. Yes: that host goes direct (route "own_ip") for
+      the rest of the prompt; nothing is stored on disk or across prompts. No, "never", or no
+      run to ask in: `tor_blocked`. Hosts marked `"tor": false` in settings (or blocked twice in
+      the same prompt) skip Tor attempts completely; outside a run they fail with `tor_impossible`
+      without trying Tor or going direct. The model never sees or decides this.
     - Direct mode ("direct") sends everything from the user's IP (Anvil-only work and tests).
 
     Until configure() is called the mode is "direct", so library use and tests keep their old
@@ -24,7 +27,8 @@ Inputs / Outputs:
     - urlopen(url_or_request, data=None, timeout=..., *, purpose, handlers=(), isolation=None)
     - build_opener(*handlers, purpose) -> object with .open(request, data=None, timeout=...)
     - configure(NetworkSettings), current_settings(), tor_active()
-    - run_scope(asker, listener): hooks for one run (the own-IP question, route reporting)
+    - set_tor_impossible_hosts(hosts), is_tor_impossible(host)
+    - run_scope(asker, listener, *, tor_impossible=None): hooks for one prompt (the own-IP question, route reporting)
     - new_run_isolation(), fresh_isolation(), probe_socks(timeout) -> (ok, detail), check_tor(timeout) -> (ok, detail)
 
 Failure codes:
@@ -32,6 +36,8 @@ Failure codes:
     - ModuleError("net.transport", "tor_unavailable", ...): the SOCKS port did not answer.
     - ModuleError("net.transport", "tor_blocked", ...): the host refused Tor and the request was
       not sent from the user's IP.
+    - ModuleError("net.transport", "tor_impossible", ...): a host known not to work over Tor was
+      requested outside a prompt (no Tor attempt and no direct request were made).
     - ModuleError("net.transport", "bad_network_settings", ...): invalid settings block.
 """
 from __future__ import annotations
@@ -50,7 +56,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Iterable, Iterator, Optional
 
 try:
     import socks  # PySocks
@@ -90,7 +96,7 @@ _BLOCK_BODY_MARKERS = (
     "blocked",
 )
 
-Asker = Callable[[str, str], bool]  # (host, purpose) -> True to send this one request from the user's IP
+Asker = Callable[[str, str], bool]  # (host, purpose) -> True to use the user's IP for this host for this prompt
 RouteListener = Callable[[str, str], None]  # (host, route) with route "tor" or "own_ip"
 
 
@@ -157,15 +163,66 @@ class _State:
         self.run_credential = secrets.token_hex(16)
         self.asker: Optional[Asker] = None
         self.listener: Optional[RouteListener] = None
+        # Hosts known from settings not to work over Tor (lowercase hostnames).
+        self.tor_impossible_hosts: frozenset[str] = frozenset()
+        # Extra Tor-impossible hosts active for the current run_scope only.
+        self.scope_tor_impossible_hosts: frozenset[str] = frozenset()
+        # Per-prompt state (reset by new_run_isolation and run_scope; never persisted).
+        self.in_run_scope: bool = False
+        self.run_allowed_hosts: set[str] = set()
+        self.run_denied_hosts: set[str] = set()
+        self.run_block_counts: dict[str, int] = {}
+        self.run_learned_impossible: set[str] = set()
+        self.host_locks: dict[str, threading.Lock] = {}
 
 
 _STATE = _State()
+
+
+def _normalize_hosts(hosts: Iterable[str]) -> frozenset[str]:
+    out: set[str] = set()
+    for raw in hosts:
+        if not isinstance(raw, str):
+            continue
+        cleaned = raw.strip().lower()
+        if cleaned:
+            out.add(cleaned)
+    return frozenset(out)
+
+
+def _host_lock(host: str) -> threading.Lock:
+    with _STATE.lock:
+        lock = _STATE.host_locks.get(host)
+        if lock is None:
+            lock = threading.Lock()
+            _STATE.host_locks[host] = lock
+        return lock
 
 
 def configure(settings: NetworkSettings) -> None:
     """Set the network mode for the whole app (called once at start-up and from the Settings page)."""
     with _STATE.lock:
         _STATE.settings = settings
+
+
+def set_tor_impossible_hosts(hosts: Iterable[str]) -> None:
+    """Register hostnames known from settings not to work over Tor (skip Tor attempts for them)."""
+    normalized = _normalize_hosts(hosts)
+    with _STATE.lock:
+        _STATE.tor_impossible_hosts = normalized
+
+
+def is_tor_impossible(host: str) -> bool:
+    """Return True if *host* is marked Tor-impossible in settings or learned in this prompt."""
+    key = (host or "").strip().lower()
+    if not key:
+        return False
+    with _STATE.lock:
+        return (
+            key in _STATE.tor_impossible_hosts
+            or key in _STATE.scope_tor_impossible_hosts
+            or key in _STATE.run_learned_impossible
+        )
 
 
 def current_settings() -> NetworkSettings:
@@ -178,9 +235,13 @@ def tor_active() -> bool:
 
 
 def new_run_isolation() -> None:
-    """Start a new Tor circuit for the next run: a new random SOCKS credential."""
+    """Start a new Tor circuit and fresh per-prompt own-IP memory for the next prompt."""
     with _STATE.lock:
         _STATE.run_credential = secrets.token_hex(16)
+        _STATE.run_allowed_hosts.clear()
+        _STATE.run_denied_hosts.clear()
+        _STATE.run_block_counts.clear()
+        _STATE.run_learned_impossible.clear()
 
 
 def fresh_isolation() -> str:
@@ -189,16 +250,47 @@ def fresh_isolation() -> str:
 
 
 @contextlib.contextmanager
-def run_scope(asker: Optional[Asker], listener: Optional[RouteListener]) -> Iterator[None]:
-    """Install the own-IP question and the route listener for one run; restore afterwards."""
+def run_scope(
+    asker: Optional[Asker],
+    listener: Optional[RouteListener],
+    *,
+    tor_impossible: Optional[Iterable[str]] = None,
+) -> Iterator[None]:
+    """Install the own-IP question, route listener, and per-prompt host memory for one prompt; restore afterwards."""
+    extra_impossible = _normalize_hosts(tor_impossible) if tor_impossible is not None else frozenset()
     with _STATE.lock:
-        prev = (_STATE.asker, _STATE.listener)
-        _STATE.asker, _STATE.listener = asker, listener
+        prev = (
+            _STATE.in_run_scope,
+            _STATE.asker,
+            _STATE.listener,
+            _STATE.scope_tor_impossible_hosts,
+            _STATE.run_allowed_hosts,
+            _STATE.run_denied_hosts,
+            _STATE.run_block_counts,
+            _STATE.run_learned_impossible,
+        )
+        _STATE.in_run_scope = True
+        _STATE.asker = asker
+        _STATE.listener = listener
+        _STATE.scope_tor_impossible_hosts = extra_impossible
+        _STATE.run_allowed_hosts = set()
+        _STATE.run_denied_hosts = set()
+        _STATE.run_block_counts = {}
+        _STATE.run_learned_impossible = set()
     try:
         yield
     finally:
         with _STATE.lock:
-            _STATE.asker, _STATE.listener = prev
+            (
+                _STATE.in_run_scope,
+                _STATE.asker,
+                _STATE.listener,
+                _STATE.scope_tor_impossible_hosts,
+                _STATE.run_allowed_hosts,
+                _STATE.run_denied_hosts,
+                _STATE.run_block_counts,
+                _STATE.run_learned_impossible,
+            ) = prev
 
 
 # ---------------------------------------------------------------------------------------------
@@ -358,54 +450,109 @@ def _open(
     if socks is None:
         raise _err("pysocks_missing", PYSOCKS_MISSING_MESSAGE)
 
-    credential = isolation or _STATE.run_credential
-    last: Optional[BaseException] = None
-    for attempt in (1, 2):
-        try:
-            resp = _tor_opener(handlers, credential, settings).open(req, timeout=timeout)
-            _notify(host, "tor")
-            return resp
-        except urllib.error.HTTPError as exc:
-            fresh, body = _replayable_http_error(exc)
-            if not _looks_blocked(exc, body):
-                _notify(host, "tor")
-                raise fresh from None
-            last = fresh
-        except (urllib.error.URLError, OSError) as exc:
-            if _proxy_unreachable(exc):
-                raise _err(
-                    "tor_unavailable",
-                    (
-                        f"Tor is not reachable at {settings.socks_host}:{settings.socks_port}. Start Tor, or "
-                        "switch Settings > Providers & Toolchain > Network to your own IP."
-                    ),
-                    socks=f"{settings.socks_host}:{settings.socks_port}",
-                ) from None
-            if not _looks_blocked(exc):
-                raise
-            last = exc
-        if attempt == 1:
-            credential = fresh_isolation()  # one retry on a new circuit
-            log.info("%s (%s) failed through Tor; retrying once on a new circuit", host, purpose)
+    with _STATE.lock:
+        already_allowed = host in _STATE.run_allowed_hosts
+        already_denied = host in _STATE.run_denied_hosts
+        known_impossible = (
+            host in _STATE.tor_impossible_hosts
+            or host in _STATE.scope_tor_impossible_hosts
+            or host in _STATE.run_learned_impossible
+        )
+        asker = _STATE.asker
+        credential = isolation or _STATE.run_credential
 
-    asker = _STATE.asker
+    if already_allowed:
+        resp = _direct_opener(handlers).open(req, timeout=timeout)
+        _notify(host, "own_ip")
+        return resp
+    if already_denied:
+        raise _err(
+            "tor_blocked",
+            f"{host} ({purpose}) doesn't work over Tor and was not allowed to use your own IP for this prompt.",
+            host=host,
+            purpose=purpose,
+        )
+
+    last: Optional[BaseException] = None
+    if known_impossible:
+        # Never try Tor for a host known not to work with Tor.
+        if asker is None:
+            raise _err(
+                "tor_impossible",
+                f"{host} ({purpose}) doesn't work over Tor; you'll be asked when a prompt needs it.",
+                host=host,
+                purpose=purpose,
+            )
+    else:
+        for attempt in (1, 2):
+            try:
+                resp = _tor_opener(handlers, credential, settings).open(req, timeout=timeout)
+                _notify(host, "tor")
+                return resp
+            except urllib.error.HTTPError as exc:
+                fresh, body = _replayable_http_error(exc)
+                if not _looks_blocked(exc, body):
+                    _notify(host, "tor")
+                    raise fresh from None
+                last = fresh
+            except (urllib.error.URLError, OSError) as exc:
+                if _proxy_unreachable(exc):
+                    raise _err(
+                        "tor_unavailable",
+                        (
+                            f"Tor is not reachable at {settings.socks_host}:{settings.socks_port}. Start Tor, or "
+                            "switch Settings > Providers & Toolchain > Network to your own IP."
+                        ),
+                        socks=f"{settings.socks_host}:{settings.socks_port}",
+                    ) from None
+                if not _looks_blocked(exc):
+                    raise
+                last = exc
+            with _STATE.lock:
+                if _STATE.in_run_scope:
+                    count = _STATE.run_block_counts.get(host, 0) + 1
+                    _STATE.run_block_counts[host] = count
+                    if count >= 2:
+                        _STATE.run_learned_impossible.add(host)
+            if attempt == 1:
+                credential = fresh_isolation()  # one retry on a new circuit
+                log.info("%s (%s) failed through Tor; retrying once on a new circuit", host, purpose)
+
     if settings.own_ip_fallback == "ask" and asker is not None:
-        allowed = False
-        try:
-            allowed = bool(asker(host, purpose))
-        except ModuleError:
-            raise
-        except Exception:  # noqa: BLE001
-            allowed = False
+        host_lock = _host_lock(host)
+        with host_lock:
+            with _STATE.lock:
+                if host in _STATE.run_allowed_hosts:
+                    allowed: Optional[bool] = True
+                elif host in _STATE.run_denied_hosts:
+                    allowed = False
+                else:
+                    allowed = None
+            if allowed is None:
+                try:
+                    allowed = bool(asker(host, purpose))
+                except ModuleError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    allowed = False
+                with _STATE.lock:
+                    if allowed:
+                        _STATE.run_allowed_hosts.add(host)
+                    else:
+                        _STATE.run_denied_hosts.add(host)
         if allowed:
-            log.info("%s (%s): the user allowed this one request from their own IP", host, purpose)
+            log.info("%s (%s): the user allowed your own IP for this prompt", host, purpose)
             resp = _direct_opener(handlers).open(req, timeout=timeout)
             _notify(host, "own_ip")
             return resp
-    detail = f"HTTP {last.code}" if isinstance(last, urllib.error.HTTPError) else type(last).__name__
+    if last is not None:
+        detail = f"HTTP {last.code}" if isinstance(last, urllib.error.HTTPError) else type(last).__name__
+        msg = f"{host} ({purpose}) refused the request through Tor ({detail}); it was not sent from your own IP."
+    else:
+        msg = f"{host} ({purpose}) doesn't work over Tor; it was not sent from your own IP."
     raise _err(
         "tor_blocked",
-        f"{host} ({purpose}) refused the request through Tor ({detail}); it was not sent from your own IP.",
+        msg,
         host=host,
         purpose=purpose,
     )

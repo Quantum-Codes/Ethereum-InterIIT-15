@@ -189,17 +189,22 @@ def _sanitize_rpc_options(options: Optional[Sequence[dict[str, Any]]]) -> Option
             entry["chain_id"] = int(o["chain_id"])
         if o.get("helios") is False:
             entry["helios"] = False  # the node cannot be verified with Helios (no recent eth_getProof)
+        if o.get("tor") is False:
+            entry["tor"] = False  # the node doesn't work over Tor (skips Tor attempts, asks once per prompt)
         out.append(entry)
     return out
 
 
-def _sanitize_model_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, str]]]:
+def _sanitize_model_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, Any]]]:
     if options is None:
         return None
-    return [
-        {"id": str(o["id"]), "label": str(o["label"]), "kind": str(o["kind"])}
-        for o in options
-    ]
+    out: list[dict[str, Any]] = []
+    for o in options:
+        entry: dict[str, Any] = {"id": str(o["id"]), "label": str(o["label"]), "kind": str(o["kind"])}
+        if o.get("tor") is False:
+            entry["tor"] = False
+        out.append(entry)
+    return out
 
 
 def _sanitize_exchange_options(options: Optional[Sequence[dict[str, Any]]]) -> Optional[list[dict[str, Any]]]:
