@@ -335,6 +335,7 @@ export interface CloudSetupState {
   maxPermitDeadlineSeconds?: number;
   policyCaps?: Record<string, { perRequest: string; perRecipient: string }>;
   autoApproveLimit?: Record<string, string>;
+  addressBook?: Record<string, string>;
 }
 
 export type EgressKind =

@@ -174,8 +174,6 @@ def _untrusted_address_source(
             return "a document"
         if pc.tool in ("websearch", "fetch_url"):
             return "a web page"
-        if pc.tool == "ens_resolve" and pc.args:
-            return _untrusted_address_source(pc.args[0], entries_by_ph, by_id, calls, seen)
     return None
 
 

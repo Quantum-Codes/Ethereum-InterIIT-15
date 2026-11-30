@@ -153,8 +153,6 @@ export function describeStep(nodeType: string, call: string): string {
       return `Get the exchange rate from ${a(0)} to ${a(1)}`;
     case "check_registry":
       return `Look up ${a(0)} in your contacts`;
-    case "ens_resolve":
-      return `Find the wallet address for ${a(0)}`;
     case "allowance":
       return `Check how much of ${a(0)} ${a(2)} may spend from ${a(1)}`;
     case "get_permit2_allowance":

@@ -39,7 +39,7 @@ class GetPermit2AllowanceTool(Tool):
             ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="owner",
-                accepted=["string", "crypto_address", "output:check_registry", "output:ens_resolve"],
+                accepted=["string", "crypto_address", "output:check_registry"],
                 description="owner address or 'me'",
             ),
             ArgSpec(

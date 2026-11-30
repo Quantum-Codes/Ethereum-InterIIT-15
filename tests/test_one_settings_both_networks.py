@@ -110,8 +110,8 @@ def test_single_node_settings_still_fail_fast() -> None:
 
 
 def test_page_has_network_toggle() -> None:
-    toggle = (WEB / "components" / "NetworkToggle.tsx").read_text()
+    toggle = (WEB / "components" / "NetworkToggle.tsx").read_text(encoding="utf-8")
     assert "31337" in toggle and "11155111" in toggle
-    bridge = (WEB / "bridge.ts").read_text()
+    bridge = (WEB / "bridge.ts").read_text(encoding="utf-8")
     assert "switchNetwork" in bridge and "switchChain(config" in bridge
-    assert "<NetworkToggle" in (WEB / "App.tsx").read_text()
+    assert "<NetworkToggle" in (WEB / "App.tsx").read_text(encoding="utf-8")

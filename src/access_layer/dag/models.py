@@ -45,6 +45,7 @@ class DictEntry(BaseModel):
     placeholder: str              # e.g. "<currency_1>"
     value: Any
     origins: set[str] = Field(default_factory=lambda: {"user"})
+    meta: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod

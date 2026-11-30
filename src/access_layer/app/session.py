@@ -60,6 +60,7 @@ import uuid
 from .. import screening
 from ..core import HttpRpcClient, ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
 from ..core.abi import check_address
+from ..core.ens import ENS_RE as _ENS_RE
 from ..core.tokens import chain_name, format_amount
 from ..dag import Node, RunReport, check_dag, parse_call, run_dag
 from ..front import (
@@ -74,6 +75,7 @@ from ..front import (
     strip_request_chars,
     suppress_llm_observer,
 )
+from ..front.ens_lookup import resolve_tagged_ens
 from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling, check_temperature
 from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
 from .model_directory import documented_models, effort_levels
@@ -594,22 +596,48 @@ class LlmSettings:
     timeout_seconds: float = 180
 
 
-def _validate_address_book_no_duplicates(address_book: dict[str, str]) -> None:
+def _validate_address_book_no_duplicates(
+    address_book: dict[str, str],
+    *,
+    code: str = "bad_settings",
+) -> None:
     if not isinstance(address_book, dict):
-        raise _err("bad_settings", "address_book must be a dict")
+        raise _err(code, "address_book must be a dict")
     seen: set[str] = set()
     for raw_name in address_book:
         if not isinstance(raw_name, str) or not raw_name.strip():
-            raise _err("bad_settings", f"address_book key must be a non-empty string, got {raw_name!r}")
+            raise _err(code, f"address_book key must be a non-empty string, got {raw_name!r}")
         label = raw_name.strip()
         low = label.lower()
         if low in seen:
             raise _err(
-                "bad_settings",
+                code,
                 f"duplicate case-insensitive address_book contact {label!r}",
                 name=label,
             )
         seen.add(low)
+
+
+def _parse_address_book_setup(raw: Any) -> dict[str, str]:
+    """Validate an updated address book submitted from the Settings tab."""
+    _validate_address_book_no_duplicates(raw, code="bad_setup")
+    cleaned: dict[str, str] = {}
+    for raw_name, raw_addr in raw.items():
+        name = raw_name.strip()
+        if any(ch in name for ch in ("\r", "\n", "\x00")) or len(name) > 100:
+            raise _err("bad_setup", "contact name must be a single line up to 100 characters")
+        if name.lower().startswith("0x"):
+            raise _err("bad_setup", f"contact name {name!r} cannot be a 0x address")
+        if name.lower().endswith(".eth") or _ENS_RE.fullmatch(name):
+            raise _err("bad_setup", f"contact name {name!r} cannot be an ENS name")
+        if not isinstance(raw_addr, str) or not raw_addr.strip():
+            raise _err("bad_setup", f"address for {name!r} must be a 0x wallet address")
+        try:
+            addr = check_address(raw_addr.strip())
+        except ModuleError as exc:
+            raise _err("bad_setup", f"address for {name!r} is not valid: {exc.message}") from exc
+        cleaned[name] = addr
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -1560,6 +1588,7 @@ def _call_planner(
     cloud_llm: Any,
     threshold: int,
     confirm_cloud: Optional[Callable[[str], bool]] = None,
+    rpc: Any = None,
 ) -> Any:
     try:
         sig = inspect.signature(planner)
@@ -1582,6 +1611,8 @@ def _call_planner(
         kwargs["threshold"] = threshold
     if has_varkw or "confirm_cloud" in params:
         kwargs["confirm_cloud"] = confirm_cloud
+    if has_varkw or "rpc" in params:
+        kwargs["rpc"] = rpc
     return planner(tagged, address_book, llm, choose, **kwargs)
 
 
@@ -2253,6 +2284,7 @@ class AppSession:
             max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
             policy_caps=policy_caps,
             auto_approve_limit=auto_approve_limit,
+            address_book=dict(self.address_book),
         )
 
     def list_models_for_page(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2301,6 +2333,11 @@ class AppSession:
         for flag in ("cloud_planner_ask", "allow_remote_extractor", "ask_before_every_signing"):
             if flag in msg and not isinstance(msg[flag], bool):
                 raise _err("bad_setup", f"{flag} must be true or false")
+        new_address_book: Optional[dict[str, str]] = (
+            _parse_address_book_setup(msg["address_book"])
+            if "address_book" in msg
+            else None
+        )
 
         target: Optional[ModelOption] = None
         create_id: Optional[str] = None
@@ -2554,6 +2591,12 @@ class AppSession:
             self.ask_before_every_signing = bool(msg["ask_before_every_signing"])
             if hasattr(self.bridge, "set_ask_before_every_signing"):
                 self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
+        address_book_updated = False
+        if new_address_book is not None:
+            self.address_book = new_address_book
+            screening.configure_vocab(self.address_book.keys())
+            address_book_updated = True
+            log.info("Page setup updated address_book (%d contacts)", len(self.address_book))
         if new_policy is not None:
             old_policy = self.policy
             self.policy = new_policy
@@ -2668,7 +2711,11 @@ class AppSession:
             self._search_by_id[search_target.id] = updated_search_opt
             search_key_updated = True
 
-        persist_ok, persist_note = self._persist_public_setup(new_opt, policy_updated=policy_updated)
+        persist_ok, persist_note = self._persist_public_setup(
+            new_opt,
+            policy_updated=policy_updated,
+            address_book_updated=address_book_updated,
+        )
         self._publish_page_setup()
         label_changed = create_id is None and target is not None and new_opt is not None and new_opt.label != target.label
         if create_id is not None or search_key_updated or label_changed:
@@ -2912,7 +2959,13 @@ class AppSession:
 
         return tickets_path
 
-    def _persist_public_setup(self, updated: Optional[ModelOption], *, policy_updated: bool = False) -> tuple[bool, str]:
+    def _persist_public_setup(
+        self,
+        updated: Optional[ModelOption],
+        *,
+        policy_updated: bool = False,
+        address_book_updated: bool = False,
+    ) -> tuple[bool, str]:
         if not self._settings_path:
             return True, ""
         path = Path(self._settings_path)
@@ -3019,6 +3072,23 @@ class AppSession:
                 }
                 policy_log = " (token caps written to settings file)"
 
+        address_book_failed = False
+        if address_book_updated:
+            raw_ab = data.get("address_book")
+            if isinstance(raw_ab, str) and raw_ab.strip():
+                ab_path = Path(raw_ab.strip())
+                if not ab_path.is_absolute():
+                    ab_path = (path.parent / ab_path).resolve()
+                try:
+                    ab_path.write_text(json.dumps(self.address_book, indent=2) + "\n", encoding="utf-8")
+                    policy_log += f" (address book written to {ab_path.name})"
+                except OSError:
+                    address_book_failed = True
+                    log.warning("The address book file %s could not be updated", ab_path)
+            else:
+                data["address_book"] = dict(self.address_book)
+                policy_log += " (address book written to settings file)"
+
         text = json.dumps(data, indent=2) + "\n"
         secret = updated.api_key if updated is not None else None
         if secret and secret in text:
@@ -3030,7 +3100,7 @@ class AppSession:
             log.warning("Settings file %s could not be updated", path)
             return False, "Settings could not be saved."
         log.info("Complexity score and switches written to %s%s", path, policy_log)
-        if policy_failed:
+        if policy_failed or address_book_failed:
             return False, "Settings could not be saved."
         return True, ""
 
@@ -3692,6 +3762,8 @@ class AppSession:
                 front_attachments,
                 protections_off=self._protections_off,
             )
+            if isinstance(tagged_res, TaggedRequest):
+                tagged_res = resolve_tagged_ens(tagged_res, rpc)
             if tracking is not None:
                 tracking.dict_entries = list(getattr(tagged_res, "entries", []) or [])
             self._check_cancelled(run_id)
@@ -3821,6 +3893,7 @@ class AppSession:
                         cloud_llm=selected_cloud_llm,
                         threshold=self.cloud_threshold,
                         confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
+                        rpc=rpc,
                     )
                 if getattr(plan_res, "preview", False) is True:
                     preview_run = True

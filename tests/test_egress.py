@@ -70,7 +70,7 @@ def _base_policy() -> PolicyConfig:
     return PolicyConfig(
         caps={"ETH": TokenCap(per_request="5.0", per_recipient="5.0")},
         auto_approve_limit={},
-        enabled_tools={"get_bal", "ens_resolve", "websearch", "doc_search", "check_registry", "send"},
+        enabled_tools={"get_bal", "websearch", "doc_search", "check_registry", "send"},
     )
 
 
@@ -422,7 +422,7 @@ def test_app_search_web_page_cloud_reader_and_remote_rpc(
         if "127.0.0.1" in url:
             return (
                 "action: dag\n"
-                "thought: search web, read doc, resolve ens\n"
+                "thought: search web and read doc\n"
                 "nodes:\n"
                 "  - id: n1\n"
                 "    type: tool\n"
@@ -431,10 +431,6 @@ def test_app_search_web_page_cloud_reader_and_remote_rpc(
                 "  - id: n2\n"
                 "    type: tool\n"
                 "    call: \"doc_search(<doc_1>, 'text', 'who is payee')\"\n"
-                "    parents: []\n"
-                "  - id: n3\n"
-                "    type: tool\n"
-                "    call: \"ens_resolve(<ens_1>)\"\n"
                 "    parents: []\n"
             )
         joined = "\n".join(m["content"] for m in messages)

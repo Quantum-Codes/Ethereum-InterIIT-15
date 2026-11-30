@@ -40,7 +40,6 @@ const READ_TOOLS = new Set([
   "get_exchange_Rate",
   "get_exchange_rate",
   "check_registry",
-  "ens_resolve",
   "doc_search",
   "websearch",
 ]);
@@ -2293,6 +2292,14 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (code === "duplicate_contact" || code === "bad_settings") {
     return "Your address book settings contain duplicate or invalid contact names.";
   }
+  if (code === "ens_not_found") {
+    const clean = message?.trim();
+    return clean || "That ENS name does not point to an address.";
+  }
+  if (code === "bad_ens") {
+    const clean = message?.trim();
+    return clean || "That ENS name is invalid or uses non-ASCII characters.";
+  }
   if (code === "plan_failed" || code === "too_many_turns") {
     return "The model could not plan this request. Try rephrasing it.";
   }
@@ -2312,7 +2319,7 @@ export function explainRunError(moduleName: string, code: string, message?: stri
     return "The request is missing required details. Include the missing detail and try again.";
   }
   const unsupportedText =
-    "This app only supports send, swap, swap and send, approve, permit, Permit2, transferFrom, revoke allowance, balance/allowance/rate checks, and ENS lookup.";
+    "This app only supports send, swap, swap and send, approve, permit, Permit2, transferFrom, revoke allowance, and balance/allowance/rate checks.";
   if (code === "unsupported_action") {
     return unsupportedText;
   }

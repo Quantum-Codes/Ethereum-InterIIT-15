@@ -17,11 +17,12 @@ def ctx(handler=None, **kw):
 
 def test_registry_has_the_read_and_compute_tools():
     for name in [
-        "get_bal", "get_exchange_Rate", "check_registry", "ens_resolve", "math",
+        "get_bal", "get_exchange_Rate", "check_registry", "math",
         "websearch", "ask_user", "allowance", "get_permit2_allowance", "get_permit2_expiry_time",
     ]:
         assert name in TOOLS
         assert TOOLS.get(name).spec.name == name
+    assert "ens_resolve" not in TOOLS
 
 
 def test_registry_unknown_and_swap():
@@ -82,7 +83,7 @@ def test_check_registry():
 
 
 def test_ens_namehash_and_resolve():
-    from access_layer.tools.ens_resolve import namehash
+    from access_layer.core.ens import namehash, resolve_ens
     # EIP-137 test vectors
     assert namehash("eth").hex() == "93cdeb708b7545dc668eb9280176169d1c33cfd8ed6f04690a0bcc88a93fc4ae"
     assert namehash("foo.eth").hex() == "de9b09fd7c5f901e23a3f19fecc54828e9c848539801e86591bd9801b019f84f"
@@ -92,13 +93,13 @@ def test_ens_namehash_and_resolve():
     def handler(method, params):
         return "0x" + (resolver if params[0]["data"].startswith("0x0178b8bf") else target)[2:].rjust(64, "0")
 
-    out = TOOLS.get("ens_resolve").run({"ens": "Bob.eth"}, ctx(handler))
-    assert out.value == target and out.trusted is False
+    out = resolve_ens("Bob.eth", FakeRpc(handler))
+    assert out.address == target and out.name == "bob.eth"
     with pytest.raises(ModuleError) as e:
-        TOOLS.get("ens_resolve").run({"ens": "bоb.eth"}, ctx(handler))  # Cyrillic o
+        resolve_ens("bоb.eth", FakeRpc(handler))  # Cyrillic o
     assert e.value.code == "bad_ens"
     with pytest.raises(ModuleError) as e:
-        TOOLS.get("ens_resolve").run({"ens": "bob.eth"}, ctx(lambda m, p: "0x" + "0" * 64))
+        resolve_ens("bob.eth", FakeRpc(lambda m, p: "0x" + "0" * 64))
     assert e.value.code == "no_resolver"
 
 
@@ -201,14 +202,6 @@ def test_read_and_compute_origins():
         ctx(address_book={"Alice": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"}),
     )
     assert reg.origins == {"address_book"}
-
-    resolver = "0x" + "11" * 20
-    target = "0x" + "22" * 20
-    ens = TOOLS.get("ens_resolve").run(
-        {"ens": "bob.eth"},
-        ctx(lambda m, p: "0x" + (resolver if p[0]["data"].startswith("0x0178b8bf") else target)[2:].rjust(64, "0")),
-    )
-    assert ens.origins == {"ens"}
 
     math_res = TOOLS.get("math").run({"left": "2", "op": "+", "right": "3"}, ctx())
     assert math_res.origins == set()

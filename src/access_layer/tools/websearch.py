@@ -41,6 +41,7 @@ from ..webfetch.validate import (
     cut_for_text_answer,
     clean_untrusted_text,
     strip_tags,
+    validate_address_with_ens,
     validate_answer,
     validate_yes_no_with_quote,
 )
@@ -238,9 +239,18 @@ class WebSearchTool(Tool):
                 reason="not_found",
             )
         quote: str | None = None
+        resolved_ens: str | None = None
         try:
             if qtype == "yes_no":
                 validated, quote = validate_yes_no_with_quote(raw_answer, cleaned)
+            elif qtype == "address":
+                ens_reg = ctx.config.get("ens_registry") if isinstance(ctx.config, dict) else None
+                validated, resolved_ens = validate_address_with_ens(
+                    raw_answer,
+                    cleaned,
+                    rpc=ctx.rpc,
+                    ens_registry=ens_reg if isinstance(ens_reg, str) else None,
+                )
             else:
                 validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
                 if text_was_cut and isinstance(validated, str):
@@ -278,15 +288,18 @@ class WebSearchTool(Tool):
         }
         if quote is not None:
             meta["quote"] = quote
+        if resolved_ens is not None:
+            meta["ens"] = resolved_ens
         if desc is not None:
             meta["description"] = desc
         if warnings:
             meta["warnings"] = list(warnings)
+        origins = {"web", "ens"} if resolved_ens is not None else {"web"}
         return ToolResult(
             tool="websearch",
             value=validated,
             trusted=False,
-            origins={"web"},
+            origins=origins,
             meta=meta,
         )
 

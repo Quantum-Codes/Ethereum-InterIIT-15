@@ -163,6 +163,18 @@ def _append_extra_args(
                 lines.append(line_txt)
 
 
+def _format_recipient_display(recipient: str, val: Optional[Value], *, to_is_self: bool = False) -> str:
+    if to_is_self:
+        return f"your account ({recipient})"
+    if isinstance(val, Value):
+        ens_name = val.meta.get("ens")
+        if isinstance(ens_name, str) and ens_name:
+            if val.origins & frozenset({"doc", "web"}):
+                return f"{ens_name} -> {recipient}"
+            return f"{ens_name} ({recipient})"
+    return recipient
+
+
 def summarize(
     tool_name: str,
     args: dict[str, Value],
@@ -223,8 +235,7 @@ def summarize(
         )
 
     if tool_name == "send":
-        recipient = v.recipient
-        recipient_display = f"your account ({recipient})" if v.to_is_self else recipient
+        recipient_display = _format_recipient_display(v.recipient, args.get("to"), to_is_self=v.to_is_self)
         amount = format_amount(v.amount)
         token = v.token
         tok_detail = f" ({v.token_address})" if v.token_address else " (native)"
@@ -256,7 +267,7 @@ def summarize(
 
         rendered = {"from", "to", "amount"}
         if tool_name == "swap_and_send":
-            recipient = v.recipient
+            recipient = _format_recipient_display(v.recipient, args.get("to_address"))
             recip_line = f"Recipient: {recipient}{_provenance_tag('to_address', args, sources)}"
             recip_arg: Optional[str] = "to_address"
             rendered.add("to_address")
@@ -313,7 +324,7 @@ def summarize(
 
     if tool_name == "transferfrom":
         from_addr = v.from_address or ""
-        to_display = f"your account ({v.recipient})" if v.to_is_self else v.recipient
+        to_display = _format_recipient_display(v.recipient, args.get("to"), to_is_self=v.to_is_self)
         title = f"Pull {amount} {token} from {from_addr}"
         lines = []
         _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)
@@ -444,7 +455,7 @@ def summarize(
 
     if tool_name == "permit2_transferfrom":
         from_addr = v.from_address or ""
-        to_display = f"your account ({v.recipient})" if v.to_is_self else v.recipient
+        to_display = _format_recipient_display(v.recipient, args.get("to"), to_is_self=v.to_is_self)
         title = f"Pull {amount} {token} from {from_addr} through Permit2"
         lines = []
         _append_arg_line(lines, line_math, f"Token: {token}{tok_detail}{_provenance_tag('token', args, sources)}", "token", args)

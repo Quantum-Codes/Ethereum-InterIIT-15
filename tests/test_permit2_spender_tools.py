@@ -101,9 +101,15 @@ def test_set_permit2_allowance_protocol_name_on_sepolia():
     ],
 )
 def test_set_permit2_allowance_refusals(args, code):
-    chain = 11155111 if args["spender"] == "aave" else 1
+    ctx = _ctx()
+    if args["spender"] == "aave":
+        # Every built-in chain now has Aave (Sepolia since 30 Nov 2026), so use a chain with USDC but no spender table.
+        from access_layer.core.tokens import Token, TokenList
+        ctx = ToolContext(rpc=_rpc(), chain_id=17000, account=ACCOUNT,
+                          tokens=TokenList([Token(symbol="USDC", chain_id=17000,
+                                                  address="0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals=6)]))
     with pytest.raises(ModuleError) as e:
-        TOOLS.get("set_permit2_allowance").run(args, _ctx(chain_id=chain))
+        TOOLS.get("set_permit2_allowance").run(args, ctx)
     assert e.value.module == "tool.set_permit2_allowance" and e.value.code == code
 
 

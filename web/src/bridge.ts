@@ -215,6 +215,7 @@ export interface BridgeController {
     reasoningEffort?: string;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
+    addressBook?: Record<string, string>;
   }) => boolean;
   sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
   sendStop: () => void;
@@ -1024,6 +1025,15 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 }
               }
             }
+            let addressBook: Record<string, string> | undefined;
+            if (isPlainRecord(setup.address_book)) {
+              addressBook = {};
+              for (const [name, rawVal] of Object.entries(setup.address_book)) {
+                if (typeof rawVal === "string") {
+                  addressBook[name] = rawVal;
+                }
+              }
+            }
             const numOrNull = (v: unknown): number | null =>
               typeof v === "number" && Number.isFinite(v) ? v : null;
             const localModels = Array.isArray(setup.local_models)
@@ -1070,6 +1080,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   : {}),
                 policyCaps,
                 autoApproveLimit,
+                addressBook,
               },
             });
           }
@@ -1593,6 +1604,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       reasoningEffort?: string;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
+      addressBook?: Record<string, string>;
     }): boolean {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       const body: Record<string, unknown> = {
@@ -1629,6 +1641,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       if (payload.policyCaps) body.policy_caps = payload.policyCaps;
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
+      if (payload.addressBook !== undefined) body.address_book = payload.addressBook;
       send(body);
       return true;
     },

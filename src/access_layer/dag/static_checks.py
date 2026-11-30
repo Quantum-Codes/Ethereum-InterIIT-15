@@ -447,7 +447,12 @@ def check_dag(
                     )
             if origin_rules and pc.tool in ("approve", "permit", "sign_permit2_permit", "set_permit2_allowance") and aspec.name == "spender" and k == "crypto_address":
                 entry = d[a.raw]
-                if not entry.trusted or not entry.origins.issubset({"user", "paste", "address_book"}):
+                if "ens" in entry.origins:
+                    ens_name_origins = entry.origins - {"ens"}
+                    spender_ok = bool(ens_name_origins) and ens_name_origins.issubset({"user", "paste", "address_book"})
+                else:
+                    spender_ok = entry.trusted and entry.origins.issubset({"user", "paste", "address_book"})
+                if not spender_ok:
                     raise _err(
                         "untrusted_spender",
                         f"{pc.tool}.spender {a.raw} must only have trusted origins (user, paste, or address_book)",
