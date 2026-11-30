@@ -28,6 +28,8 @@ export interface ProviderOption {
   label: string;
   kind?: "local" | "remote";
   chain_id?: number | null;
+  /** false: the node does not serve recent eth_getProof, so Helios cannot verify it. */
+  helios?: boolean;
 }
 
 export interface ModelOption {

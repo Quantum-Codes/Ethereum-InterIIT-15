@@ -9,7 +9,7 @@ import sys
 from .. import screening
 from ..bridge import BridgeServer, BridgeSession, DEFAULT_REQUEST_TIMEOUT_SECONDS
 from ..core import HttpRpcClient, ModuleError
-from .session import AppSession, AppSettings, _is_loopback_url, _scrub, load_settings, make_llm_for_option
+from .session import AppSession, AppSettings, _is_loopback_url, _scrub, load_env_file, load_settings, make_llm_for_option
 
 # One settings file for Anvil and Sepolia; the page switches between them.
 DEFAULT_SETTINGS = Path(__file__).resolve().parents[3] / "examples" / "app_settings.json"
@@ -71,6 +71,9 @@ def main(argv: list[str] | None = None) -> int:
             if settings_path.parent.name == "examples"
             else settings_path.parent / ".env"
         )
+        loaded_env = load_env_file(env_path)
+        if loaded_env:
+            logging.getLogger("access_layer.app").info("Loaded from %s: %s", env_path, ", ".join(sorted(loaded_env)))
         settings = load_settings(settings_path)
         secrets = settings.all_secrets or tuple(s for s in (settings.api_key, settings.cloud_api_key) if s)
         from ..front import default_temperature, make_llm, plan, tag_request
@@ -103,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             BridgeServer(
                 cloud_reader_available=cloud_llm is not None,
                 rpc_options=[
-                    {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id}
+                    {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id, "helios": o.helios}
                     for o in settings.rpc_options
                 ],
                 rpc_default=settings.rpc_default,

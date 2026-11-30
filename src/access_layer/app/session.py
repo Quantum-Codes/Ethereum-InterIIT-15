@@ -125,7 +125,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
-_RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "_note"})
+_RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "helios", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
 _SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_note"})
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
@@ -164,6 +164,64 @@ CLOUD_PROVIDERS: dict[str, dict[str, str]] = {
     },
 }
 _PROPS_TIMEOUT_SECONDS = 1.5
+
+
+_PROOF_ERROR_MARKERS = (
+    "proof window",
+    "witness root",
+    "historical state",
+    "missing trie node",
+    "header not found",
+)
+
+
+class _HeliosProofErrors:
+    """RPC client wrapper: explain Helios failures caused by a node that cannot serve recent proofs."""
+
+    def __init__(self, inner: RpcClient, label: str) -> None:
+        self._inner = inner
+        self._label = label
+        self.url = getattr(inner, "url", None)
+
+    def call(self, method: str, params: list[Any]) -> Any:
+        try:
+            return self._inner.call(method, params)
+        except ModuleError as exc:
+            text = str(exc.message).lower()
+            if any(m in text for m in _PROOF_ERROR_MARKERS):
+                raise _err(
+                    "helios_rpc_no_proofs",
+                    (
+                        f"Helios could not verify {self._label}: the node does not serve eth_getProof for the "
+                        f"blocks Helios checks ({exc.message}). Choose a node that keeps recent state, such as "
+                        "PublicNode (Sepolia), or untick Verify with Helios."
+                    ),
+                    method=method,
+                ) from exc
+            raise
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def load_env_file(path: Path) -> list[str]:
+    """Put the .env names that are not set yet into os.environ; return the names loaded (never values).
+
+    Keys for RPC nodes (ANKR_API_KEY, DRPC_API_KEY), cloud models and search providers are read from
+    the environment when the settings load, so the app loads .env itself instead of relying on
+    `set -a && source .env`. A variable already set in the shell wins.
+    """
+    loaded: list[str] = []
+    try:
+        values = AppSession._read_env_file(path)
+    except (OSError, UnicodeError):
+        log.warning("Could not read env file %s", path)
+        return loaded
+    for name, value in values.items():
+        if value and not os.environ.get(name):
+            os.environ[name] = value
+            loaded.append(name)
+    return loaded
 
 
 def _with_app_info(tagged: "TaggedRequest", text: str) -> "TaggedRequest":
@@ -507,6 +565,8 @@ class RpcOption:
     kind: str = "local"
     api_key_env: Optional[str] = None
     api_key: Optional[str] = field(default=None, repr=False)
+    # False: the node does not serve eth_getProof for recent blocks, so Helios cannot verify it.
+    helios: bool = True
 
     def effective_url(self) -> str:
         """Return the RPC URL with any configured API key appended."""
@@ -858,7 +918,8 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
                 if has_default and raw_default == oid_clean and api_key is None:
                     raise _err(
                         "missing_api_key",
-                        f"API key environment variable {env_name!r} is not set for default rpc_options[{idx}]",
+                        f"API key environment variable {env_name!r} is not set for default rpc_options[{idx}]. "
+                        f"Add {env_name}=<your key> to the .env file next to examples/ and start the app again.",
                         api_key_env=env_name,
                     )
 
@@ -866,6 +927,9 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
             checked_url = validate_local_rpc_url(url)
         else:
             checked_url = _validate_https_url(url, f"rpc_options[{idx}].url")
+        raw_helios = item.get("helios", True)
+        if not isinstance(raw_helios, bool):
+            raise _err("bad_settings", f"rpc_options[{idx}].helios must be a boolean")
 
         options.append(
             RpcOption(
@@ -876,6 +940,7 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
                 kind=raw_kind,
                 api_key_env=env_name,
                 api_key=api_key,
+                helios=raw_helios,
             )
         )
 
@@ -2188,7 +2253,7 @@ class AppSession:
             return
         self.bridge.set_provider_options(
             rpc_options=[
-                {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id}
+                {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id, "helios": o.helios}
                 for o in self._rpc_options
             ],
             rpc_default=self._rpc_default,
@@ -3544,7 +3609,11 @@ class AppSession:
         if selected_rpc_opt.api_key_env and not selected_rpc_opt.api_key:
             raise _err(
                 "missing_api_key",
-                f"API key environment variable {selected_rpc_opt.api_key_env!r} is not set for RPC {selected_rpc_opt.id!r}",
+                (
+                    f"The {selected_rpc_opt.label} node needs an API key in {selected_rpc_opt.api_key_env}, "
+                    f"which is not set. Add {selected_rpc_opt.api_key_env}=<your key> to the .env file and start "
+                    "the app again, or choose another RPC node."
+                ),
                 api_key_env=selected_rpc_opt.api_key_env,
                 rpc=selected_rpc_opt.id,
             )
@@ -3569,7 +3638,17 @@ class AppSession:
         rpc_verified: Optional[bool] = None
         rpc_card_line: Optional[str] = None
         if selected_rpc_opt.kind == "remote":
-            verify_with_helios = True if raw_rpc_verify is None else raw_rpc_verify
+            verify_with_helios = (selected_rpc_opt.helios if raw_rpc_verify is None else raw_rpc_verify)
+            if verify_with_helios and not selected_rpc_opt.helios:
+                raise _err(
+                    "helios_unsupported_rpc",
+                    (
+                        f"{selected_rpc_opt.label} cannot be verified with Helios: it does not serve eth_getProof "
+                        "for recent blocks (Helios needs those proofs). Choose a node marked for Helios, such as "
+                        "PublicNode (Sepolia), or untick Verify with Helios to use this node without verification."
+                    ),
+                    rpc=selected_rpc_opt.id,
+                )
             if verify_with_helios:
                 helios_url = self._helios.ensure_running(
                     selected_rpc_opt.effective_url(),
@@ -3577,7 +3656,9 @@ class AppSession:
                     self._helios_settings,
                     secrets=self._secret_values,
                 )
-                selected_rpc_client = self._get_helios_rpc_client(helios_url)
+                selected_rpc_client = _HeliosProofErrors(
+                    self._get_helios_rpc_client(helios_url), selected_rpc_opt.label
+                )
                 rpc_verified = True
                 rpc_card_line = f"Chain data verified by Helios (source: {selected_rpc_opt.label})"
                 if self._helios_settings is not None:

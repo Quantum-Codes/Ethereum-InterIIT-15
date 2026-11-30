@@ -177,6 +177,8 @@ def _sanitize_rpc_options(options: Optional[Sequence[dict[str, Any]]]) -> Option
         }
         if o.get("chain_id") is not None:
             entry["chain_id"] = int(o["chain_id"])
+        if o.get("helios") is False:
+            entry["helios"] = False  # the node cannot be verified with Helios (no recent eth_getProof)
         out.append(entry)
     return out
 

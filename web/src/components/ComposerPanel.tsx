@@ -256,6 +256,8 @@ export function ComposerPanel({
   const selectedModelOption =
     localModelOptions.find((o) => o.id === selectedModel) ?? localModelOptions[0] ?? null;
   const isRemoteRpcSelected = selectedRpcOption?.kind === "remote";
+  // Nodes that cannot serve recent eth_getProof cannot be verified with Helios.
+  const heliosPossible = selectedRpcOption?.helios !== false;
   const composerDisabled = disabledReason !== null;
   const totalAttachments = docs.length;
   const wireTextPreview = buildWireTextWithPastes(text, pastes);
@@ -449,7 +451,7 @@ export function ComposerPanel({
       selectedRpc,
       selectedModel,
       selectedCloudModel,
-      isRemoteRpcSelected ? rpcVerify : undefined,
+      isRemoteRpcSelected ? rpcVerify && heliosPossible : undefined,
       askBeforeEvery,
       selectedExchange,
       selectedSearch
@@ -583,11 +585,16 @@ export function ComposerPanel({
                       id="rpc-verify-checkbox"
                       name="rpcVerify"
                       type="checkbox"
-                      checked={rpcVerify}
-                      disabled={composerDisabled}
+                      checked={rpcVerify && heliosPossible}
+                      disabled={composerDisabled || !heliosPossible}
+                      title={
+                        heliosPossible
+                          ? undefined
+                          : "This node does not serve recent eth_getProof, so Helios cannot verify it. Choose PublicNode to verify."
+                      }
                       onChange={(e) => onRpcVerifyChange(e.target.checked)}
                     />
-                    <span>Verify with Helios</span>
+                    <span>{heliosPossible ? "Verify with Helios" : "Verify with Helios (not possible with this node)"}</span>
                   </label>
                 ) : null}
               </div>

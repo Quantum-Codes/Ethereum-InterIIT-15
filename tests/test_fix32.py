@@ -278,7 +278,7 @@ def test_fix32_settings_remote_local_and_api_key_redaction(
     ex = load_settings(REPO_ROOT / "examples" / "app_settings.json")
     assert ex.rpc_default == "anvil"
     ids = [o.id for o in ex.rpc_options]
-    assert ids == ["anvil", "pocket-sepolia", "ankr-sepolia", "drpc-sepolia"]
+    assert ids == ["anvil", "publicnode-sepolia", "pocket-sepolia", "ankr-sepolia", "drpc-sepolia"]
     assert ex.helios is not None
     assert 11155111 in ex.helios.consensus_rpc
 
