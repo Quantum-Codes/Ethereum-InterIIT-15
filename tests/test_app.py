@@ -1241,7 +1241,11 @@ def test_pdf_attachment_uses_visibility_filter_and_allows_injected_doc_text():
     )
     session2.run_forever()
     assert seen_docs == [pdf_bytes]
-    assert captured_attachments == [{"<doc_1>": "Custom extracted invoice text for Alice"}]
+    # Every run also carries the app's own info document as <doc_0> (app/app_info.py).
+    assert all("<doc_0>" in a for a in captured_attachments)
+    assert [{k: v for k, v in a.items() if k != "<doc_0>"} for a in captured_attachments] == [
+        {"<doc_1>": "Custom extracted invoice text for Alice"}
+    ]
     assert bridge2.statuses[-1][1] == "done", bridge2.statuses[-1]
 
 
@@ -1308,7 +1312,9 @@ def test_tool_context_receives_attachments_extract_fetch_url_search(monkeypatch:
     assert bridge.statuses[-1][1] == "done"
     assert len(captured) == 1
     ctx = captured[0]
-    assert ctx.attachments == {"<doc_1>": "invoice note"}
+    assert {k: v for k, v in ctx.attachments.items() if k != "<doc_0>"} == {"<doc_1>": "invoice note"}
+    assert ctx.attachments["<doc_0>"].startswith("# About this app")
+    assert ctx.attachment_names["<doc_0>"] == "app info"
     assert callable(ctx.extract)
     assert callable(ctx.fetch_url)
     assert callable(ctx.search)
@@ -1850,7 +1856,7 @@ def test_fix3a_llm_is_local_defaults_false_and_invisible_chars_stripped_on_reque
     )
     session_clean.run_forever()
     assert bridge_clean.statuses[-1][1] == "done"
-    assert seen_att == [{"<doc_1>": "Doc 5 USDC"}]
+    assert [{k: v for k, v in a.items() if k != "<doc_0>"} for a in seen_att] == [{"<doc_1>": "Doc 5 USDC"}]
     assert seen_req == ["<user>use doc</user>"]
 
 

@@ -20,6 +20,8 @@ Failure codes:
     - ModuleError("tool.doc_search", "description_too_long", ...): description over 80 chars.
     - ModuleError("tool.doc_search", "wallet_data_in_question", ...): 0x+40-hex address in description.
     - ModuleError("tool.doc_search", "unknown_attachment", ...): source not in ctx.attachments.
+    - ModuleError("tool.doc_search", "app_info_text_only", ...): <doc_0> (the app's own live information
+      document, app/app_info.py) read with a type other than 'text'.
     - ModuleError("tool.doc_search", "empty_attachment", ...): attachment text is empty/whitespace.
     - ModuleError("tool.doc_search", "missing_context", ...): ctx.extract is None.
     - ModuleError("tool.doc_search", "bad_backend_result", ...): ctx.extract returned non-string.
@@ -46,7 +48,9 @@ from .base import TOOLS, Tool
 log = logging.getLogger("access_layer.tools.doc_search")
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
-_SOURCE_RE = re.compile(r"^<doc_[1-9][0-9]*>\Z")
+# <doc_0> is the app's own live information document (app/app_info.py); user documents are <doc_1>...
+_SOURCE_RE = re.compile(r"^<doc_(?:0|[1-9][0-9]*)>\Z")
+APP_INFO_SOURCE = "<doc_0>"
 MAX_DESCRIPTION = 80
 VALID_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 
@@ -94,6 +98,10 @@ class DocSearchTool(Tool):
         source = args["source"]
         if not isinstance(source, str) or not _SOURCE_RE.match(source) or source not in ctx.attachments:
             raise self.error("unknown_attachment", "requested attachment is not available")
+
+        if source == APP_INFO_SOURCE and qtype != "text":
+            # App info answers are only shown to the user; no action may take a value from them.
+            raise self.error("app_info_text_only", "the app info document <doc_0> can only be read with type 'text'")
 
         raw_text = ctx.attachments[source]
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -178,6 +186,8 @@ class DocSearchTool(Tool):
             raise
 
         source_name = ctx.attachment_names.get(source)
+        if not source_name and source == APP_INFO_SOURCE:
+            source_name = "app info"
         if not source_name:
             doc_num = source.removeprefix("<doc_").removesuffix(">")
             source_name = f"document{doc_num}"

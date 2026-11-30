@@ -37,7 +37,7 @@ The package contains `__init__.py`, `base.py`, and 20 tool modules (20 registere
 | `get_exchange_rate.py` | `get_exchange_Rate` (capital `R` in the registered name) |
 | `check_registry.py` | `check_registry` |
 | `ens_resolve.py` | `ens_resolve`, `namehash`, `keccak256`, `ENS_REGISTRY` |
-| `doc_search.py` | `doc_search`, `MAX_DESCRIPTION`, `VALID_TYPES` |
+| `doc_search.py` | `doc_search`, `MAX_DESCRIPTION`, `VALID_TYPES`, `APP_INFO_SOURCE` (`<doc_0>`, the app info document; `'text'` only) |
 | `websearch.py` | `websearch` (with optional `description`), re-exports `strip_tags` from `webfetch.validate`. Base rules in `docs/modules/webfetch.md`. |
 
 ## 3. Public interface

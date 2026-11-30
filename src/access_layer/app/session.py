@@ -79,6 +79,7 @@ from ..front.ens_lookup import resolve_tagged_ens
 from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling, check_temperature
 from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
 from .model_directory import documented_models, effort_levels
+from .app_info import APP_INFO_ID, APP_INFO_NAME, MANIFEST_LINE, AppInfoInputs, build_app_info, caps_view
 from ..policy import AutoApprover, check_plan_against_request
 from ..runner import (
     check_rpc_chain_id,
@@ -86,7 +87,7 @@ from ..runner import (
     load_policy_file,
     validate_local_rpc_url,
 )
-from ..tools import PERMIT_DEADLINE_SECONDS
+from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
@@ -163,6 +164,19 @@ CLOUD_PROVIDERS: dict[str, dict[str, str]] = {
     },
 }
 _PROPS_TIMEOUT_SECONDS = 1.5
+
+
+def _with_app_info(tagged: "TaggedRequest", text: str) -> "TaggedRequest":
+    """Add the app info document as <doc_0> and tell the planner it exists (one manifest line)."""
+    if not text or APP_INFO_ID in tagged.attachments:
+        return tagged
+    return tagged.model_copy(
+        update={
+            "text": f"{tagged.text}\n{MANIFEST_LINE}",
+            "attachments": {APP_INFO_ID: text, **tagged.attachments},
+            "attachment_names": {APP_INFO_ID: APP_INFO_NAME, **tagged.attachment_names},
+        }
+    )
 
 
 def _host_of(url: str) -> str:
@@ -2287,6 +2301,75 @@ class AppSession:
             address_book=dict(self.address_book),
         )
 
+    def _app_info_for_run(
+        self,
+        *,
+        account: str,
+        chain_id: int,
+        rpc_opt: Any,
+        rpc_verified: Optional[bool],
+        exchange_opt: Any,
+        search_opt: Any,
+        local_opt: Any,
+        cloud_opt: Any,
+        reader: str,
+    ) -> str:
+        """The live app information document for this run (read by doc_search as <doc_0>)."""
+        enabled = self.policy.enabled_tools
+        tools: list[tuple[str, str, str]] = []
+        for name in TOOLS.names():
+            if enabled is not None and name not in enabled:
+                continue
+            spec = TOOLS.get(name).spec
+            tools.append((name, spec.exec_class, spec.description))
+        all_tokens = default_token_list().all()
+        on_chain = [t.symbol for t in all_tokens if t.chain_id == chain_id]
+        if not on_chain and chain_id == 31337:
+            on_chain = [t.symbol for t in all_tokens if t.chain_id == 1]  # Anvil forks mainnet
+        on_chain = list(dict.fromkeys(["ETH", *on_chain]))
+
+        def _model(o: Any) -> Optional[str]:
+            return f"{o.label} (model id {o.model})" if o is not None else None
+
+        info = AppInfoInputs(
+            account=account,
+            chain_id=chain_id,
+            wallet_name=str(getattr(self.bridge, "wallet_name", "") or ""),
+            rpc_label=rpc_opt.label if rpc_opt is not None else "",
+            rpc_kind="remote" if getattr(rpc_opt, "kind", "") == "remote" else "local",
+            rpc_verified=rpc_verified,
+            rpc_options=[
+                f"{o.label} (chain id {o.chain_id})" if o.chain_id is not None else o.label for o in self._rpc_options
+            ],
+            exchange_label=getattr(exchange_opt, "label", None),
+            search_label=getattr(search_opt, "label", None),
+            local_model=_model(local_opt),
+            cloud_model=_model(cloud_opt),
+            cloud_kind=(
+                "zkAPI via Open Anonymity tickets" if getattr(cloud_opt, "kind", None) == "zkapi"
+                else "Normal API" if cloud_opt is not None else None
+            ),
+            cloud_effort=getattr(cloud_opt, "reasoning_effort", None),
+            model_options=[f"{o.label} ({o.kind})" for o in self._model_options],
+            reader=reader,
+            cloud_threshold=self.cloud_threshold,
+            cloud_planner_ask=self.cloud_planner_ask,
+            allow_remote_extractor=self.allow_remote_extractor,
+            ask_before_every_signing=self.ask_before_every_signing,
+            permit_expiry_seconds=self.policy.permit_expiry_seconds,
+            max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
+            caps=caps_view(self.policy),
+            auto_approve={str(k): format_amount(v) for k, v in (self.policy.auto_approve_limit or {}).items()},
+            tools=tools,
+            tokens=on_chain,
+            contacts=sorted(str(n) for n in (self.address_book or {})),
+            spenders=sorted(default_spenders_for_chain(chain_id).keys()),
+            exchanges=[
+                o.label for o in self._exchange_options if _exchange_matches_chain(o.chain_id, chain_id)
+            ],
+        )
+        return build_app_info(info)
+
     def list_models_for_page(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
         """Models a provider offers now, from its own endpoint (see model_catalog).
 
@@ -3764,6 +3847,7 @@ class AppSession:
             )
             if isinstance(tagged_res, TaggedRequest):
                 tagged_res = resolve_tagged_ens(tagged_res, rpc)
+                tagged_res = _with_app_info(tagged_res, app_info_text)
             if tracking is not None:
                 tracking.dict_entries = list(getattr(tagged_res, "entries", []) or [])
             self._check_cancelled(run_id)
@@ -3859,6 +3943,17 @@ class AppSession:
                 provider=provider_name,
             )
 
+        app_info_text = self._app_info_for_run(
+            account=account,
+            chain_id=prompt.chain_id,
+            rpc_opt=selected_rpc_opt,
+            rpc_verified=(rpc_card_line.startswith("Chain data verified") if rpc_card_line else None),
+            exchange_opt=selected_exchange_opt,
+            search_opt=selected_search_opt,
+            local_opt=selected_local_opt,
+            cloud_opt=selected_cloud_opt,
+            reader=reader,
+        )
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
         clarification_lines: list[str] = []
         user_clarifications: list[str] = []

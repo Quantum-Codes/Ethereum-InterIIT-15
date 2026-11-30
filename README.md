@@ -175,6 +175,16 @@ Tool inventory (one entry per registered tool):
 - `ask_user`: asks a bounded question through the page.
 - `websearch`: searches or fetches a page and validates one typed answer.
 - `doc_search`: extracts and validates one typed answer from an attached document.
+- Questions about the app or the session ("tell me about this app", "what is my address", "which network am I
+  connected to", "how many tools are there and what are they", "which model is planning", "what are my caps")
+  have no tool of their own. Every run carries the app's own live information document as the reserved
+  attachment `<doc_0>` (`src/access_layer/app/app_info.py`): about the app, the connected wallet address,
+  network and chain id, RPC node, exchange, search provider, AI models and reasoning effort, settings, the
+  enabled tools and their count, token caps, supported tokens and contact names (never contact addresses or
+  any key). It is rebuilt from the live session for each run. The planner answers with
+  `doc_search(<doc_0>, 'text', "...")`; `<doc_0>` is readable only as type `'text'` (enforced in `doc_search`
+  and the static checks), so its answers are only shown and can never feed an action. Like any document it
+  is read by the local model unless you choose the cloud reader for that request.
 - `send`: asks the wallet to authorize one native or ERC-20 transfer.
 - `swap`: asks the wallet to authorize a Uniswap V2 exchange and any required allowance transaction.
 - `swap_and_send`: asks the wallet to authorize an exchange and transfer of its output to the named recipient.

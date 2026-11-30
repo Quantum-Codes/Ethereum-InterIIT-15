@@ -246,13 +246,21 @@ def test_fix2_doc_search_attachment_id_regex_and_grouped_amounts():
     t = TOOLS.get("doc_search")
 
     # Fix 5: invalid attachment ids rejected even if present in ctx.attachments
-    for bad_src in ("<doc_0>", "<doc_01>", "<paste_1>", "<paste_0>", "<other_1>", "doc_1", "<doc_1>\n"):
+    for bad_src in ("<doc_01>", "<paste_1>", "<paste_0>", "<other_1>", "doc_1", "<doc_1>\n"):
         with pytest.raises(ModuleError) as e_src:
             t.run(
                 {"source": bad_src, "type": "amount", "description": "amt"},
                 _ctx(attachments={bad_src: "Pay 10 USDC"}, extract=lambda a, b, c: "10"),
             )
         assert e_src.value.module == "tool.doc_search" and e_src.value.code == "unknown_attachment"
+
+    # <doc_0> is the app's own info document: valid, but only for 'text' answers.
+    with pytest.raises(ModuleError) as e_app:
+        t.run(
+            {"source": "<doc_0>", "type": "amount", "description": "amt"},
+            _ctx(attachments={"<doc_0>": "Pay 10 USDC"}, extract=lambda a, b, c: "10"),
+        )
+    assert e_app.value.code == "app_info_text_only"
 
     # Unicode-minus and comma-grouped partial amounts fail not_in_source
     for bad_doc, cand in (("Balance \u221250 USDC", "50"), ("Total 1,500 USDC", "500")):
