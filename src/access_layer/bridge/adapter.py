@@ -237,6 +237,9 @@ class BridgeSession:
     def set_setup_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
         self.server.set_setup_handler(handler)
 
+    def set_models_handler(self, handler: Callable[[dict[str, Any]], list[dict[str, Any]]]) -> None:
+        self.server.set_models_handler(handler)
+
     def set_pin_configured(self, configured: bool) -> None:
         self.server.set_pin_configured(configured)
 

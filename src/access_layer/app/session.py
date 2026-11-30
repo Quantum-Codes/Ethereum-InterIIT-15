@@ -74,7 +74,9 @@ from ..front import (
     strip_request_chars,
     suppress_llm_observer,
 )
-from ..front.llm import SAMPLING_LIMITS, check_sampling, check_temperature
+from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling, check_temperature
+from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
+from .model_directory import documented_models, effort_levels
 from ..policy import AutoApprover, check_plan_against_request
 from ..runner import (
     check_rpc_chain_id,
@@ -126,7 +128,7 @@ _SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
 _SAMPLING_KEYS = ("temperature", "top_p", "max_tokens", "repeat_penalty")
 _MODEL_OPTION_KEYS = frozenset(
-    {"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "_note", *_SAMPLING_KEYS}
+    {"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "_note", "reasoning_effort", *_SAMPLING_KEYS}
 )
 
 # Cloud providers the page can add. All speak the OpenAI chat-completions format; each keeps its key
@@ -159,6 +161,13 @@ CLOUD_PROVIDERS: dict[str, dict[str, str]] = {
     },
 }
 _PROPS_TIMEOUT_SECONDS = 1.5
+
+
+def _host_of(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
 MAX_CLARIFICATION_ROUNDS = 2
@@ -551,6 +560,8 @@ class ModelOption:
     top_p: Optional[float] = None
     max_tokens: Optional[int] = None
     repeat_penalty: Optional[float] = None
+    # OpenAI-format reasoning_effort for cloud models (None = the provider's default).
+    reasoning_effort: Optional[str] = None
 
     def effective_temperature(self) -> Optional[float]:
         if self.temperature is not None:
@@ -1201,6 +1212,13 @@ def _parse_model_options(
             if "tickets_env" in item:
                 raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for zkapi options")
             sampling_fields = _parse_sampling_fields(item, f"model_options[{idx}]")
+            if item.get("reasoning_effort") is not None:
+                if kind != "cloud":
+                    raise _err("bad_settings", f"model_options[{idx}].reasoning_effort is only allowed for cloud options")
+                try:
+                    sampling_fields["reasoning_effort"] = check_reasoning_effort(item["reasoning_effort"])
+                except ModuleError as exc:
+                    raise _err("bad_settings", f"model_options[{idx}].{exc.message}") from exc
             llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
             llm_cfg, api_key = _parse_llm_entry(
                 llm_sub,
@@ -1668,6 +1686,7 @@ def make_llm_for_option(opt: "ModelOption", api_key: Optional[str] = None) -> An
         timeout=opt.timeout_seconds,
         temperature=opt.effective_temperature(),
         sampling=opt.sampling(),
+        reasoning_effort=opt.reasoning_effort,
     )
 
 
@@ -2078,6 +2097,8 @@ class AppSession:
 
         if hasattr(self.bridge, "set_setup_handler"):
             self.bridge.set_setup_handler(self.apply_page_setup)
+        if hasattr(self.bridge, "set_models_handler"):
+            self.bridge.set_models_handler(self.list_models_for_page)
         raw_pin_hash = pin_hash if pin_hash is not None else self._read_env_secret(_PIN_ENV_NAME)
         cleaned_pin_hash = raw_pin_hash.strip() if isinstance(raw_pin_hash, str) else ""
         self._pin_hash: Optional[str] = (
@@ -2200,6 +2221,10 @@ class AppSession:
                     "model": opt.model,
                     "timeout_seconds": opt.timeout_seconds,
                     "key_set": key_set,
+                    "reasoning_effort": opt.reasoning_effort,
+                    "efforts": effort_levels(PROVIDER_HOSTS.get(_host_of(opt.base_url), ""), opt.model)
+                    if opt.kind == "cloud"
+                    else [],
                 }
             )
         return models
@@ -2229,6 +2254,36 @@ class AppSession:
             policy_caps=policy_caps,
             auto_approve_limit=auto_approve_limit,
         )
+
+    def list_models_for_page(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
+        """Models a provider offers now, from its own endpoint (see model_catalog).
+
+        target is "zkapi" or a provider name (gemini, openai, xai, anthropic). The key is the one the
+        page sent with the request (pasted, not saved yet), else the key of a configured option for
+        that provider, else the provider's environment variable. With no key at all, the list is the
+        one from the provider's documentation (model_directory.py). Only fixed hosts are asked.
+        """
+        target = msg.get("target")
+        if target == "zkapi":
+            return list_zkapi_models()
+        if not isinstance(target, str) or target not in PROVIDER_ENDPOINTS:
+            raise _err("bad_setup", f"target must be zkapi or one of {sorted(PROVIDER_ENDPOINTS)}")
+        raw_key = msg.get("api_key")
+        key = raw_key.strip() if isinstance(raw_key, str) and raw_key.strip() else None
+        if key is not None and (len(key) > 512 or any(c.isspace() for c in key)):
+            raise _err("bad_setup", "api_key is not a valid key")
+        if key is None:
+            for opt in self._model_options:
+                if opt.kind == "cloud" and opt.api_key and PROVIDER_HOSTS.get(_host_of(opt.base_url)) == target:
+                    key = opt.api_key
+                    break
+        if key is None:
+            env_name = CLOUD_PROVIDERS.get(target, {}).get("api_key_env")
+            key = (os.environ.get(env_name) or "").strip() or None if env_name else None
+        if key is None:
+            # No key yet: the models the provider's documentation lists (model_directory.py).
+            return documented_models(target)
+        return list_provider_models(target, key)
 
     def apply_page_setup(self, msg: dict[str, Any]) -> str:
         """Apply cloud key and routing options sent from the temporary page panel.
@@ -2354,7 +2409,7 @@ class AppSession:
                 new_client = make_llm_for_option(new_opt)
             target = new_opt
         elif target is not None and any(
-            k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key", "ticket_code")
+            k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key", "ticket_code", "reasoning_effort")
         ):
             if target.kind == "zkapi" and (new_secret is not None or clear_secret):
                 raise _err("bad_setup", "zk-API models use a tickets file, not an API key")
@@ -2401,6 +2456,29 @@ class AppSession:
             )
             if target.kind == "cloud":
                 new_client = make_llm_for_option(new_opt)
+
+        if new_opt is not None and new_opt.kind == "cloud":
+            allowed = effort_levels(PROVIDER_HOSTS.get(_host_of(new_opt.base_url), ""), new_opt.model)
+            effort = new_opt.reasoning_effort
+            if "reasoning_effort" in msg:
+                raw_effort = msg.get("reasoning_effort")
+                if raw_effort in (None, ""):
+                    effort = None
+                elif not isinstance(raw_effort, str) or raw_effort not in allowed:
+                    raise _err(
+                        "bad_setup",
+                        f"reasoning_effort for {new_opt.model} must be one of {allowed}" if allowed
+                        else f"{new_opt.model} does not take a reasoning effort here",
+                    )
+                else:
+                    effort = raw_effort
+            elif effort is not None and effort not in allowed:
+                effort = None  # the new model does not take the old value
+            if effort != new_opt.reasoning_effort:
+                new_opt = replace(new_opt, reasoning_effort=effort)
+                new_client = make_llm_for_option(new_opt)
+        elif "reasoning_effort" in msg and msg.get("reasoning_effort") not in (None, ""):
+            raise _err("bad_setup", "reasoning_effort applies to a Normal API (cloud) model only")
 
         local_opt_new: Optional[ModelOption] = None
         if "local_model" in msg and msg.get("local_model") is not None:
@@ -2861,7 +2939,7 @@ class AppSession:
                         item["timeout_seconds"] = timeout
                         item["label"] = updated.label
                         item["kind"] = updated.kind
-                        for skey in _SAMPLING_KEYS:
+                        for skey in (*_SAMPLING_KEYS, "reasoning_effort"):
                             sval = getattr(updated, skey)
                             if sval is None:
                                 item.pop(skey, None)
@@ -2885,7 +2963,7 @@ class AppSession:
                         entry["api_key_env"] = updated.api_key_env
                     if updated.tickets_env:
                         entry["tickets_env"] = updated.tickets_env
-                    for skey in _SAMPLING_KEYS:
+                    for skey in (*_SAMPLING_KEYS, "reasoning_effort"):
                         sval = getattr(updated, skey)
                         if sval is not None:
                             entry[skey] = sval

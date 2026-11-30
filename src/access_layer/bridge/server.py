@@ -77,6 +77,7 @@ _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
 _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange", "search"})
+_LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "option_id"})
 _SETUP_KEYS = frozenset({
     "v",
     "type",
@@ -97,6 +98,7 @@ _SETUP_KEYS = frozenset({
     "provider",
     "local_model",
     "permit_expiry_seconds",
+    "reasoning_effort",
     "policy_caps",
     "auto_approve_limit",
 })
@@ -297,6 +299,7 @@ class BridgeServer:
             bool(ask_before_every_signing) if ask_before_every_signing is not None else None
         )
         self._setup_handler: Optional[Callable[[dict[str, Any]], str]] = None
+        self._models_handler: Optional[Callable[[dict[str, Any]], list[dict[str, Any]]]] = None
         self._runtime_setup: Optional[dict[str, Any]] = None
         self._pin_required: bool = bool(pin_required)
         self._pin_configured: Optional[bool] = None
@@ -488,6 +491,10 @@ class BridgeServer:
         self._cloud_reader_available = bool(available)
         self._push_hello_reply()
 
+    def set_models_handler(self, handler: Callable[[dict[str, Any]], list[dict[str, Any]]]) -> None:
+        """Register the model-list handler (it fetches from the provider; runs off the event loop)."""
+        self._models_handler = handler
+
     def set_setup_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
         """Register the temporary page-setup handler. The handler must not log secrets."""
         self._setup_handler = handler
@@ -564,6 +571,37 @@ class BridgeServer:
             }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
+
+    def _send_model_list(self, request_id: str, target: str, ok: bool, models: list[dict[str, Any]], message: str) -> None:
+        payload = {
+            "v": PROTOCOL_VERSION,
+            "type": "model_list",
+            "request_id": request_id,
+            "target": target,
+            "ok": bool(ok),
+            "models": models,
+            "message": message[:300],
+        }
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(self._schedule_send, payload)
+        except RuntimeError:
+            pass
+
+    def _run_list_models(self, handler: Callable[[dict[str, Any]], list[dict[str, Any]]], msg: dict[str, Any]) -> None:
+        request_id, target = msg["request_id"], msg["target"]
+        try:
+            models = handler(msg)
+        except ModuleError as exc:
+            self._send_model_list(request_id, target, False, [], exc.message)
+            return
+        except Exception:
+            log.warning("bridge: list_models failed")
+            self._send_model_list(request_id, target, False, [], "Could not load the model list.")
+            return
+        self._send_model_list(request_id, target, True, models, f"{len(models)} models")
 
     def _send_setup_result(self, ok: bool, message: str) -> None:
         self._schedule_send(
@@ -1064,6 +1102,28 @@ class BridgeServer:
                 return
             elif t == "pong":
                 pass
+            elif t == "list_models":
+                rid_raw, target_raw = msg.get("request_id"), msg.get("target")
+                if (
+                    not set(msg.keys()).issubset(_LIST_MODELS_KEYS)
+                    or not isinstance(rid_raw, str)
+                    or not 0 < len(rid_raw) <= 64
+                    or not isinstance(target_raw, str)
+                    or not 0 < len(target_raw) <= 64
+                ):
+                    log.warning("bridge: bad list_models rejected")
+                    return
+                if self._needs_pin_verification():
+                    self._send_model_list(rid_raw, target_raw, False, [], "Enter your pincode first.")
+                    return
+                models_handler = self._models_handler
+                if models_handler is None:
+                    self._send_model_list(rid_raw, target_raw, False, [], "Model lists are not available.")
+                    return
+                # Network call: keep it off the event loop.
+                threading.Thread(
+                    target=self._run_list_models, args=(models_handler, dict(msg)), daemon=True, name="list-models"
+                ).start()
             elif t == "setup":
                 if not set(msg.keys()).issubset(_SETUP_KEYS):
                     log.warning("bridge: setup with unexpected fields rejected")

@@ -187,6 +187,18 @@ def check_sampling(sampling: dict[str, Any] | None) -> dict[str, float | int]:
     return out
 
 
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def check_reasoning_effort(value: Any) -> str | None:
+    """None, or one of REASONING_EFFORTS (the values the OpenAI chat format defines)."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in REASONING_EFFORTS:
+        raise ModuleError(MOD, "bad_reasoning_effort", f"reasoning_effort must be one of {list(REASONING_EFFORTS)}")
+    return value
+
+
 def make_llm(
     base_url: str,
     model: str,
@@ -194,8 +206,13 @@ def make_llm(
     timeout: float = 60,
     temperature: float | None = 0.0,
     sampling: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
 ) -> LlmCall:
-    """Build a chat-completions callable without performing any network request."""
+    """Build a chat-completions callable without performing any network request.
+
+    reasoning_effort, when set, is sent as the OpenAI-format ``reasoning_effort`` field (OpenAI,
+    Gemini and xAI read it; see app/model_directory.effort_levels for the values per model).
+    """
     if not isinstance(base_url, str) or not base_url.strip():
         raise ModuleError(MOD, "bad_llm_url", "base_url must be a non-empty string")
     trimmed = base_url.strip()
@@ -237,6 +254,7 @@ def make_llm(
     timeout_s = float(timeout)
     temp = None if temperature is None else check_temperature(temperature)
     extra = check_sampling(sampling)
+    effort = check_reasoning_effort(reasoning_effort)
 
     def call(messages: list[dict[str, str]]) -> str:
         _validate_messages(messages)
@@ -246,6 +264,8 @@ def make_llm(
         if temp is not None:
             body["temperature"] = temp
         body.update(extra)
+        if effort is not None:
+            body["reasoning_effort"] = effort
         payload = json.dumps(body).encode("utf-8")
         headers = {
             "Content-Type": "application/json",

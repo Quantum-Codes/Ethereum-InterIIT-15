@@ -1,27 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import type { CloudSetupModel, CloudSetupState } from "../types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult } from "../types";
 
-/** Cloud providers the page can add. All use the OpenAI chat format; ids match examples/app_settings.json. */
-const CLOUD_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; model: string; timeout: number }[] = [
-  { provider: "gemini", id: "gemini-flash", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", timeout: 120 },
-  { provider: "openai", id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-5.4-mini", timeout: 120 },
-  { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", model: "grok-4.3", timeout: 120 },
-  { provider: "anthropic", id: "anthropic-claude", label: "Anthropic Claude", baseUrl: "https://api.anthropic.com/v1", model: "claude-opus-5-5", timeout: 180 },
-];
-
-/** A few of the models Open Anonymity offers through zk-API (OpenRouter ids). Any offered id can be typed. */
-const ZKAPI_MODEL_SUGGESTIONS = [
-  "google/gemini-2.5-flash",
-  "anthropic/claude-opus-5.5",
-  "anthropic/claude-haiku-5.5",
-  "openai/gpt-5.4-mini",
-  "x-ai/grok-4.3",
-  "deepseek/deepseek-v4-flash",
+/** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
+ * Models are not listed here: they come from each provider's own models endpoint. */
+const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; timeout: number }[] = [
+  { provider: "gemini", id: "gemini-flash", label: "Google (Gemini)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", timeout: 120 },
+  { provider: "openai", id: "openai", label: "OpenAI (GPT)", baseUrl: "https://api.openai.com/v1", timeout: 120 },
+  { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", timeout: 120 },
+  { provider: "anthropic", id: "anthropic-claude", label: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", timeout: 180 },
 ];
 const ZKAPI_BASE_URL = "https://openrouter.ai/api/v1";
-const ZKAPI_NEW_ID = "zkapi-new";
 
-type PanelModel = CloudSetupModel & { provider?: string; virtual?: boolean };
+/** Provider dropdown value: "cloud:<provider>" or "zkapi:<vendor>". */
+type ProviderKey = string;
 
 function zkapiIdFor(model: string): string {
   const slug = model.trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -34,6 +25,53 @@ function hostOf(url: string): string {
   } catch {
     return "";
   }
+}
+
+function vendorOf(model: string): string {
+  const clean = model.trim().replace(/^~/, "");
+  return clean.includes("/") ? clean.split("/")[0] : "other";
+}
+
+function vendorLabel(vendor: string): string {
+  const known: Record<string, string> = {
+    google: "Google",
+    anthropic: "Anthropic",
+    openai: "OpenAI",
+    "x-ai": "xAI",
+    deepseek: "DeepSeek",
+    "meta-llama": "Meta Llama",
+    mistralai: "Mistral",
+    qwen: "Qwen",
+    "z-ai": "Z.ai",
+    nvidia: "NVIDIA",
+    moonshotai: "Moonshot AI",
+  };
+  return known[vendor] ?? vendor;
+}
+
+function directFor(option: CloudSetupModel): (typeof DIRECT_PROVIDERS)[number] | undefined {
+  return DIRECT_PROVIDERS.find((p) => p.id === option.id || hostOf(p.baseUrl) === hostOf(option.baseUrl));
+}
+
+function providerKeyFor(option: CloudSetupModel): ProviderKey | null {
+  if (option.kind === "zkapi") return `zkapi:${vendorOf(option.model)}`;
+  if (option.kind === "cloud") {
+    const direct = directFor(option);
+    return direct ? `cloud:${direct.provider}` : null;
+  }
+  return null;
+}
+
+function modelText(m: ListedModel): string {
+  // "Google: Gemini 3.8 Flash" -> "Gemini 3.8 Flash": the provider is already chosen above.
+  const label = m.label ? m.label.replace(/^[^:]{1,40}:\s+/, "") : null;
+  const name = label && label !== m.id ? `${label} (${m.id})` : m.id;
+  const tags = [
+    m.category && m.category !== "chat" ? m.category : "",
+    m.status && m.status !== "stable" ? m.status : "",
+    m.tickets ? `${m.tickets} ticket${m.tickets === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+  return tags.length ? `${name} · ${tags.join(" · ")}` : name;
 }
 
 export interface SetupPanelProps {
@@ -55,8 +93,11 @@ export interface SetupPanelProps {
     ticketCode?: string;
     provider?: string;
     permitExpirySeconds?: number;
+    reasoningEffort?: string;
   }) => boolean;
   onThresholdDraft?: (cloudThreshold: number) => void;
+  /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
+  onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
 }
 
 export function SetupPanel({
@@ -66,8 +107,9 @@ export function SetupPanel({
   notice,
   onSave,
   onThresholdDraft,
+  onListModels,
 }: SetupPanelProps) {
-  const [cloudId, setCloudId] = useState("");
+  const [providerKey, setProviderKey] = useState<ProviderKey>("");
   const [apiKey, setApiKey] = useState("");
   const [ticketCode, setTicketCode] = useState("");
   const [clearKey, setClearKey] = useState(false);
@@ -79,6 +121,7 @@ export function SetupPanel({
   const [allowRemote, setAllowRemote] = useState(false);
   const [askEvery, setAskEvery] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState("30");
+  const [effort, setEffort] = useState("");
   const [seeded, setSeeded] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [localNotice, setLocalNotice] = useState<{ ok: boolean; message: string } | null>(null);
@@ -96,17 +139,18 @@ export function SetupPanel({
     if (typeof setup.permitExpirySeconds === "number") {
       setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
     }
-    const first = setup.models[0];
+    const first = setup.models.find((m) => providerKeyFor(m) !== null);
     if (first) {
-      setCloudId(first.id);
+      setProviderKey(providerKeyFor(first) as string);
       setModelName(first.model);
+      setEffort(first.reasoningEffort ?? "");
       setBaseUrl(first.baseUrl);
       setTimeoutSeconds(String(first.timeoutSeconds));
     } else {
-      setCloudId("gemini-flash");
-      setModelName("gemini-flash-latest");
-      setBaseUrl("https://generativelanguage.googleapis.com/v1beta/openai");
-      setTimeoutSeconds("120");
+      setProviderKey(`cloud:${DIRECT_PROVIDERS[0].provider}`);
+      setModelName("");
+      setBaseUrl(DIRECT_PROVIDERS[0].baseUrl);
+      setTimeoutSeconds(String(DIRECT_PROVIDERS[0].timeout));
     }
     setSeeded(true);
   }, [setup, seeded]);
@@ -143,55 +187,148 @@ export function SetupPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [dialogOpen]);
 
-  const availableModels: PanelModel[] = setup
-    ? [
-        ...setup.models,
-        // Providers not configured yet: choosing one and pasting a key adds it.
-        ...CLOUD_PROVIDERS.filter(
-          (p) =>
-            !setup.models.some(
-              (m) => m.id === p.id || (m.kind === "cloud" && hostOf(m.baseUrl) === hostOf(p.baseUrl))
-            )
-        ).map((p) => ({
-          id: p.id,
-          label: `Add ${p.label} (API key)`,
-          kind: "cloud" as const,
-          baseUrl: p.baseUrl,
-          model: p.model,
-          timeoutSeconds: p.timeout,
-          keySet: false,
-          provider: p.provider,
-          virtual: true,
-        })),
-        // zk-API: any model Open Anonymity offers, paid with tickets.
-        {
-          id: ZKAPI_NEW_ID,
-          label: "Add a zkAPI model (Open Anonymity tickets)",
-          kind: "zkapi" as const,
-          baseUrl: ZKAPI_BASE_URL,
-          model: "google/gemini-2.5-flash",
-          timeoutSeconds: 180,
-          keySet: false,
-          virtual: true,
-        },
-      ]
-    : [];
-  const selected = availableModels.find((model) => model.id === cloudId) ?? availableModels[0];
-  const isVirtualZkapi = Boolean(selected?.virtual && selected.kind === "zkapi");
-  const isVirtualCloud = Boolean(selected?.virtual && selected.kind === "cloud");
-  const shown = localNotice;
-  const keySet = selected?.keySet === true;
+  const [zkList, setZkList] = useState<ListedModel[] | null>(null);
+  const [zkError, setZkError] = useState<string | null>(null);
+  const [providerLists, setProviderLists] = useState<Record<string, ListedModel[]>>({});
+  const [listNote, setListNote] = useState<string | null>(null);
+  const [listLoading, setListLoading] = useState(false);
 
-  const chooseModel = (id: string) => {
-    setCloudId(id);
-    const model = availableModels.find((item) => item.id === id);
-    if (!model) return;
-    setModelName(model.model);
-    setBaseUrl(model.baseUrl);
-    setTimeoutSeconds(String(model.timeoutSeconds));
+  const isZkapi = providerKey.startsWith("zkapi:");
+  const direct = isZkapi ? undefined : DIRECT_PROVIDERS.find((p) => `cloud:${p.provider}` === providerKey);
+  const zkVendor = isZkapi ? providerKey.slice("zkapi:".length) : "";
+
+  // The option this provider already has in the running app, if any.
+  const existing: CloudSetupModel | undefined = setup
+    ? isZkapi
+      ? setup.models.find((m) => m.kind === "zkapi" && m.model === modelName.trim()) ??
+        setup.models.find((m) => m.kind === "zkapi")
+      : direct
+        ? setup.models.find((m) => m.kind === "cloud" && directFor(m)?.provider === direct.provider)
+        : undefined
+    : undefined;
+  const keySet = existing?.keySet === true;
+  const shown = localNotice;
+
+  const zkVendors = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of zkList ?? []) {
+      const v = m.vendor ?? vendorOf(m.id);
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    if (zkVendor && !counts.has(zkVendor)) counts.set(zkVendor, 0);
+    return [...counts.entries()].sort((a, b) => vendorLabel(a[0]).localeCompare(vendorLabel(b[0])));
+  }, [zkList, zkVendor]);
+
+  const modelChoices: ListedModel[] = useMemo(() => {
+    const list = isZkapi
+      ? (zkList ?? []).filter((m) => (m.vendor ?? vendorOf(m.id)) === zkVendor)
+      : direct
+        ? providerLists[direct.provider] ?? []
+        : [];
+    const current = modelName.trim();
+    // Keep the saved model selectable even when the list is not loaded (or no longer offers it).
+    return current && !list.some((m) => m.id === current)
+      ? [{ id: current, label: null, created: null }, ...list]
+      : list;
+  }, [isZkapi, zkList, zkVendor, direct, providerLists, modelName]);
+
+  // reasoning_effort values the chosen Normal API model accepts.
+  const allowedEfforts: string[] = direct
+    ? modelChoices.find((m) => m.id === modelName.trim())?.efforts ??
+      (existing && existing.model === modelName.trim() ? existing.efforts : undefined) ??
+      []
+    : [];
+  const allowedKey = allowedEfforts.join(",");
+  useEffect(() => {
+    if (effort && !allowedKey.split(",").includes(effort)) setEffort("");
+  }, [allowedKey, effort]);
+
+  // A list that arrives after the provider was chosen: start on its newest model.
+  useEffect(() => {
+    if (!modelName.trim() && modelChoices.length > 0) setModelName(modelChoices[0].id);
+  }, [modelChoices, modelName]);
+
+  // zk-API: Open Anonymity's list is public, so load it once when the bridge is up.
+  useEffect(() => {
+    if (!bridgeReady || zkList !== null) return;
+    let live = true;
+    void onListModels("zkapi").then((res) => {
+      if (!live) return;
+      if (res.ok) {
+        setZkList(res.models);
+        setZkError(null);
+      } else {
+        setZkError(res.message || "Could not load the zkAPI model list.");
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [bridgeReady, zkList, onListModels]);
+
+  const loadProviderModels = (provider: string, key?: string) => {
+    setListLoading(true);
+    setListNote(null);
+    void onListModels(provider, key).then((res) => {
+      setListLoading(false);
+      if (res.ok) {
+        setProviderLists((prev) => ({ ...prev, [provider]: res.models }));
+        setListNote(
+          res.models[0]?.source === "docs"
+            ? `${res.models.length} models from the provider's documentation. Paste your key and press Load models for the list your key can use.`
+            : `${res.models.length} models from the provider (live list for your key).`
+        );
+        setModelName((cur) => (cur.trim() ? cur : res.models[0]?.id ?? ""));
+      } else {
+        setListNote(res.message || "Could not load the model list.");
+      }
+    });
+  };
+
+  // A provider lists its models as soon as it is chosen: the live list with a saved key, otherwise
+  // the list from its documentation.
+  useEffect(() => {
+    if (!bridgeReady || !direct || providerLists[direct.provider]) return;
+    loadProviderModels(direct.provider);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridgeReady, direct?.provider]);
+
+  const chooseApiType = (type: "normal" | "zkapi") => {
+    if ((type === "zkapi") === isZkapi) return;
+    if (type === "zkapi") {
+      const saved = setup?.models.find((m) => m.kind === "zkapi");
+      const vendors = zkVendors.map(([v]) => v);
+      const vendor = saved ? vendorOf(saved.model) : vendors.includes("google") ? "google" : vendors[0] ?? "google";
+      chooseProvider(`zkapi:${vendor}`);
+      return;
+    }
+    const saved = setup?.models.find((m) => m.kind === "cloud" && directFor(m));
+    chooseProvider(`cloud:${saved ? directFor(saved)!.provider : DIRECT_PROVIDERS[0].provider}`);
+  };
+
+  const chooseProvider = (key: ProviderKey) => {
+    setProviderKey(key);
     setApiKey("");
     setTicketCode("");
     setClearKey(false);
+    setListNote(null);
+    if (key.startsWith("zkapi:")) {
+      const vendor = key.slice("zkapi:".length);
+      const saved = setup?.models.find((m) => m.kind === "zkapi" && vendorOf(m.model) === vendor);
+      const first = (zkList ?? []).find((m) => (m.vendor ?? vendorOf(m.id)) === vendor);
+      setModelName(saved?.model ?? first?.id ?? "");
+      setEffort("");
+      setBaseUrl(ZKAPI_BASE_URL);
+      setTimeoutSeconds(String(saved?.timeoutSeconds ?? 180));
+      return;
+    }
+    const p = DIRECT_PROVIDERS.find((d) => `cloud:${d.provider}` === key);
+    if (!p) return;
+    const saved = setup?.models.find((m) => m.kind === "cloud" && directFor(m)?.provider === p.provider);
+    setModelName(saved?.model ?? providerLists[p.provider]?.[0]?.id ?? "");
+    setEffort(saved?.reasoningEffort ?? "");
+    setBaseUrl(saved?.baseUrl ?? p.baseUrl);
+    setTimeoutSeconds(String(saved?.timeoutSeconds ?? p.timeout));
   };
 
   const showNotice = (ok: boolean, message: string) => {
@@ -207,13 +344,19 @@ export function SetupPanel({
       showNotice(false, "Complexity score must be a whole number from 1 to 10000.");
       return;
     }
-    const addingCloud = !selected && apiKey.trim().length > 0;
-    if ((selected || addingCloud) && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
+    const model = modelName.trim();
+    const addingDirect = Boolean(direct && !existing && apiKey.trim());
+    const addingZkapi = Boolean(isZkapi && !existing && ticketCode.trim());
+    const changingModel = Boolean(existing || addingDirect || addingZkapi);
+    if (changingModel && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
       showNotice(false, "Timeout must be a number from 5 to 900 seconds.");
       return;
     }
-    if (addingCloud && (!modelName.trim() || !baseUrl.trim())) {
-      showNotice(false, "Model id and base URL are required to add a cloud model.");
+    if (changingModel && !model) {
+      showNotice(
+        false,
+        isZkapi ? "Choose a zkAPI model." : "Choose a model from the list."
+      );
       return;
     }
     const maxExpiry = setup?.maxPermitDeadlineSeconds ?? 86400;
@@ -226,56 +369,38 @@ export function SetupPanel({
       );
       return;
     }
-    if (selected?.kind === "zkapi" && (!isVirtualZkapi || ticketCode.trim()) && !modelName.trim()) {
-      showNotice(false, "Choose or type the zkAPI model id, for example google/gemini-2.5-flash.");
-      return;
-    }
     const sent = onSave({
       cloudThreshold: parsedThreshold,
       cloudPlannerAsk: askCloud,
       allowRemoteExtractor: allowRemote,
       askBeforeEverySigning: askEvery,
       ...(setup && expirySeconds !== setup.permitExpirySeconds ? { permitExpirySeconds: expirySeconds } : {}),
-      ...(selected && !selected.virtual
+      ...(existing
         ? {
-            cloudModel: selected.id,
-            model: modelName.trim(),
-            baseUrl: baseUrl.trim(),
+            cloudModel: existing.id,
+            model,
+            baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
             timeoutSeconds: parsedTimeout,
           }
         : {}),
-      // A provider that is not set up yet is added only when a key is pasted; otherwise only the
-      // switches below are saved.
-      ...(isVirtualCloud && selected && apiKey.trim()
+      // A provider that is not set up yet is added only when a key (or ticket code) is pasted;
+      // otherwise only the switches below are saved.
+      ...(addingDirect && direct
         ? {
-            cloudModel: selected.id,
-            provider: selected.provider,
-            model: modelName.trim(),
-            baseUrl: baseUrl.trim(),
-            timeoutSeconds: parsedTimeout,
-            apiKey,
-          }
-        : {}),
-      ...(isVirtualZkapi && ticketCode.trim()
-        ? {
-            cloudModel: zkapiIdFor(modelName),
-            model: modelName.trim(),
-            baseUrl: baseUrl.trim(),
+            cloudModel: direct.id,
+            provider: direct.provider,
+            model,
+            baseUrl: direct.baseUrl,
             timeoutSeconds: parsedTimeout,
           }
         : {}),
-      ...(addingCloud
-        ? {
-            cloudModel: "gemini-flash",
-            model: modelName.trim(),
-            baseUrl: baseUrl.trim(),
-            timeoutSeconds: parsedTimeout,
-            apiKey,
-          }
+      ...(addingZkapi
+        ? { cloudModel: zkapiIdFor(model), model, baseUrl: ZKAPI_BASE_URL, timeoutSeconds: parsedTimeout }
         : {}),
-      ...(selected?.kind === "cloud" && apiKey.trim() ? { apiKey } : {}),
-      ...(selected?.kind === "cloud" && clearKey ? { clearApiKey: true } : {}),
-      ...(selected?.kind === "zkapi" && ticketCode.trim() ? { ticketCode: ticketCode.trim() } : {}),
+      ...(direct && (existing || addingDirect) ? { reasoningEffort: effort } : {}),
+      ...(direct && apiKey.trim() ? { apiKey } : {}),
+      ...(direct && existing && clearKey ? { clearApiKey: true } : {}),
+      ...(isZkapi && ticketCode.trim() ? { ticketCode: ticketCode.trim() } : {}),
     });
     if (!sent) {
       showNotice(
@@ -287,7 +412,7 @@ export function SetupPanel({
     setTicketCode("");
     pendingSaveRef.current = true;
     setSaving(true);
-    const isRedeemingTicket = Boolean(selected?.kind === "zkapi" && ticketCode.trim());
+    const isRedeemingTicket = Boolean(isZkapi && ticketCode.trim());
     const ticket = saveTicket.current + 1;
     saveTicket.current = ticket;
     window.setTimeout(() => {
@@ -308,35 +433,129 @@ export function SetupPanel({
         <code>.env</code> again the next time you start the app.
       </p>
 
-      {setup && availableModels.length > 0 ? (
-        <label className="setup-field" htmlFor="setup-cloud-model-select">
-          <span>Cloud model</span>
+      {setup ? (
+        <label className="setup-field" htmlFor="setup-api-type-select">
+          <span>API type</span>
           <select
-            id="setup-cloud-model-select"
-            name="setupCloudModel"
-            value={selected?.id ?? ""}
-            onChange={(event) => chooseModel(event.target.value)}
+            id="setup-api-type-select"
+            name="setupApiType"
+            value={isZkapi ? "zkapi" : "normal"}
+            onChange={(event) => chooseApiType(event.target.value === "zkapi" ? "zkapi" : "normal")}
           >
-            {availableModels.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.label}
-              </option>
-            ))}
+            <option value="normal">Normal API (provider&apos;s own endpoint, your API key)</option>
+            <option value="zkapi">zkAPI (OpenRouter via Open Anonymity tickets, unlinkable)</option>
           </select>
         </label>
-      ) : setup ? (
-        <p className="setup-note">
-          No cloud model is configured. Paste an API key below to add Gemini for this running app. Leave the
-          key blank to save only the complexity threshold.
-        </p>
+      ) : null}
+
+      {setup ? (
+        <div className="setup-grid">
+          <label className="setup-field" htmlFor="setup-provider-select">
+            <span>{isZkapi ? "Provider on OpenRouter" : "Provider"}</span>
+            <select
+              id="setup-provider-select"
+              name="setupProvider"
+              value={providerKey}
+              onChange={(event) => chooseProvider(event.target.value)}
+            >
+              {isZkapi ? (
+                zkVendors.length === 0 ? (
+                  <option value={providerKey} disabled>
+                    {zkError ? "zkAPI list unavailable" : "Loading providers..."}
+                  </option>
+                ) : (
+                  zkVendors.map(([vendor, count]) => (
+                    <option key={vendor} value={`zkapi:${vendor}`}>
+                      {vendorLabel(vendor)}
+                      {count ? ` (${count} models)` : ""}
+                    </option>
+                  ))
+                )
+              ) : (
+                DIRECT_PROVIDERS.map((p) => {
+                  const saved = setup.models.find((m) => m.kind === "cloud" && directFor(m)?.provider === p.provider);
+                  return (
+                    <option key={p.provider} value={`cloud:${p.provider}`}>
+                      {p.label}
+                      {saved ? (saved.keySet ? "" : " (key not set)") : " (add with API key)"}
+                    </option>
+                  );
+                })
+              )}
+            </select>
+          </label>
+          <label className="setup-field" htmlFor="setup-model-select">
+            <span>
+              Model{modelChoices.length ? ` (${modelChoices.length})` : ""}
+            </span>
+            <select
+              id="setup-model-select"
+              name="setupModel"
+              value={modelName.trim()}
+              title={(() => {
+                const cur = modelChoices.find((m) => m.id === modelName.trim());
+                return cur ? modelText(cur) : modelName.trim();
+              })()}
+              disabled={modelChoices.length === 0}
+              onChange={(event) => setModelName(event.target.value)}
+            >
+              {modelChoices.length === 0 ? (
+                <option value="">
+                  {isZkapi
+                    ? zkError ?? "Loading models..."
+                    : listLoading
+                      ? "Loading models..."
+                      : "Press Load models"}
+                </option>
+              ) : (
+                modelChoices.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {modelText(m)}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+        </div>
       ) : (
         <p className="setup-note">Waiting for the bridge to report the configured cloud model.</p>
       )}
 
-      {selected?.kind === "cloud" || (setup && !selected) ? (
+      {setup && direct ? (
+        allowedEfforts.length > 0 ? (
+          <label className="setup-field" htmlFor="setup-effort-select">
+            <span>Reasoning effort</span>
+            <select
+              id="setup-effort-select"
+              name="setupReasoningEffort"
+              value={effort}
+              onChange={(event) => setEffort(event.target.value)}
+            >
+              <option value="">Provider default</option>
+              {allowedEfforts.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <p className="setup-note">
+            {direct.provider === "anthropic"
+              ? "Reasoning effort: Anthropic's OpenAI-compatible endpoint ignores it. Claude 5 models think by default."
+              : modelName.trim()
+                ? `Reasoning effort: ${modelName.trim()} does not take one.`
+                : "Reasoning effort: choose a model first."}
+          </p>
+        )
+      ) : null}
+
+      {setup && direct ? (
         <>
           <label className="setup-field" htmlFor="setup-api-key-input">
-            <span>API key {keySet ? "(already set — leave blank to keep it)" : "(not set)"}</span>
+            <span>
+              {direct.label} API key {keySet ? "(already set — leave blank to keep it)" : "(not set)"}
+            </span>
             <input
               id="setup-api-key-input"
               name="setupApiKey"
@@ -346,7 +565,19 @@ export function SetupPanel({
               onChange={(event) => setApiKey(event.target.value)}
             />
           </label>
-          {selected?.kind === "cloud" ? (
+          <div className="setup-inline-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={!bridgeReady || listLoading}
+              onClick={() => loadProviderModels(direct.provider, apiKey.trim() || undefined)}
+              title={!keySet && !apiKey.trim() ? "Without a key this shows the list from the provider's docs." : undefined}
+            >
+              {listLoading ? "Loading..." : providerLists[direct.provider] ? "Reload models" : "Load models"}
+            </button>
+            {listNote ? <span className="setup-note">{listNote}</span> : null}
+          </div>
+          {existing ? (
             <label className="check" htmlFor="setup-clear-key-checkbox">
               <input
                 id="setup-clear-key-checkbox"
@@ -359,7 +590,7 @@ export function SetupPanel({
             </label>
           ) : null}
         </>
-      ) : selected?.kind === "zkapi" ? (
+      ) : setup && isZkapi ? (
         <label className="setup-field" htmlFor="setup-ticket-code-input">
           <span>
             Ticket code {keySet ? "(tickets file configured — enter a new code to add more)" : "(not set)"}
@@ -376,25 +607,8 @@ export function SetupPanel({
         </label>
       ) : null}
 
-      {selected || (setup && !selected) ? (
+      {setup ? (
         <div className="setup-grid">
-          <label className="setup-field" htmlFor="setup-model-id-input">
-            <span>{selected?.kind === "zkapi" ? "zkAPI model id (OpenRouter)" : "Model id"}</span>
-            <input
-              id="setup-model-id-input"
-              name="setupModelId"
-              list={selected?.kind === "zkapi" ? "setup-zkapi-models" : undefined}
-              value={modelName}
-              onChange={(event) => setModelName(event.target.value)}
-            />
-            {selected?.kind === "zkapi" ? (
-              <datalist id="setup-zkapi-models">
-                {ZKAPI_MODEL_SUGGESTIONS.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-            ) : null}
-          </label>
           <label className="setup-field" htmlFor="setup-timeout-input">
             <span>Timeout (seconds)</span>
             <input
@@ -407,12 +621,13 @@ export function SetupPanel({
               onChange={(event) => setTimeoutSeconds(event.target.value)}
             />
           </label>
-          <label className="setup-field setup-span" htmlFor="setup-base-url-input">
+          <label className="setup-field" htmlFor="setup-base-url-input">
             <span>Base URL</span>
             <input
               id="setup-base-url-input"
               name="setupBaseUrl"
-              value={baseUrl}
+              value={isZkapi ? ZKAPI_BASE_URL : baseUrl}
+              readOnly={isZkapi || !existing}
               onChange={(event) => setBaseUrl(event.target.value)}
             />
           </label>

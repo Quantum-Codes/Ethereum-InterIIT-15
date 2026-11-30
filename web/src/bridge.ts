@@ -27,7 +27,9 @@ import {
 import type {
   AppAction,
   DiscoveredWallet,
+  ListedModel,
   LocalModelSetupPayload,
+  ModelListResult,
   PendingRequestState,
   PlannedNode,
   PreviewCardState,
@@ -174,6 +176,8 @@ export interface BridgeController {
   disconnectWallet: () => Promise<void>;
   /** Ask the wallet to switch to Anvil or Sepolia (adds the network if missing). Returns an error message or null. */
   switchNetwork: (chainId: number) => Promise<string | null>;
+  /** Models a provider offers now (target: zkapi, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
+  listModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
   selectAccount: (address: string) => void;
   reconnectSocket: () => void;
   sendPrompt: (
@@ -208,6 +212,7 @@ export interface BridgeController {
     provider?: string;
     localModel?: LocalModelSetupPayload;
     permitExpirySeconds?: number;
+    reasoningEffort?: string;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
   }) => boolean;
@@ -237,6 +242,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   let autoRetryCount = 0;
   let promptSeq = 0;
   const abandonedRunIds = new Set<string>();
+  const pendingModelLists = new Map<string, (result: ModelListResult) => void>();
+  let modelListSeq = 0;
 
   function logLine(text: string) {
     dispatch({
@@ -874,6 +881,36 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      if (parsed.type === "model_list") {
+        const rid = typeof parsed.request_id === "string" ? parsed.request_id : "";
+        const resolve = pendingModelLists.get(rid);
+        if (!resolve) return;
+        pendingModelLists.delete(rid);
+        const models: ListedModel[] = Array.isArray(parsed.models)
+          ? parsed.models
+              .filter((m: unknown): m is Record<string, unknown> => isPlainRecord(m) && typeof m.id === "string")
+              .map((m: Record<string, unknown>) => ({
+                id: m.id as string,
+                label: typeof m.label === "string" ? m.label : null,
+                created: typeof m.created === "number" ? m.created : null,
+                ...(typeof m.vendor === "string" ? { vendor: m.vendor } : {}),
+                ...(typeof m.source === "string" ? { source: m.source } : {}),
+                ...(typeof m.category === "string" ? { category: m.category } : {}),
+                ...(typeof m.status === "string" ? { status: m.status } : {}),
+                ...(Array.isArray(m.efforts)
+                  ? { efforts: (m.efforts as unknown[]).filter((e): e is string => typeof e === "string") }
+                  : {}),
+                ...(typeof m.tickets === "number" ? { tickets: m.tickets } : {}),
+              }))
+          : [];
+        resolve({
+          ok: parsed.ok === true,
+          models,
+          message: typeof parsed.message === "string" ? parsed.message : "",
+        });
+        return;
+      }
+
       if (parsed.type === "setup_result") {
         const ok = parsed.ok === true;
         const message = typeof parsed.message === "string" ? parsed.message : ok ? "Saved." : "Setup failed.";
@@ -948,6 +985,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     model: item.model,
                     timeoutSeconds: item.timeout_seconds,
                     keySet: item.key_set === true,
+                    reasoningEffort: typeof item.reasoning_effort === "string" ? item.reasoning_effort : null,
+                    efforts: Array.isArray(item.efforts)
+                      ? item.efforts.filter((e: unknown): e is string => typeof e === "string")
+                      : [],
                   },
                 ];
               })
@@ -1354,6 +1395,32 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
     },
 
+    listModels(target: string, apiKey?: string) {
+      return new Promise<ModelListResult>((resolve) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          resolve({ ok: false, models: [], message: "The bridge is not connected." });
+          return;
+        }
+        modelListSeq += 1;
+        const rid = `models-${modelListSeq}`;
+        const timer = window.setTimeout(() => {
+          if (pendingModelLists.delete(rid)) {
+            resolve({ ok: false, models: [], message: "The model list did not arrive. Restart the app with this build." });
+          }
+        }, 25000);
+        pendingModelLists.set(rid, (result) => {
+          window.clearTimeout(timer);
+          resolve(result);
+        });
+        send({
+          type: "list_models",
+          request_id: rid,
+          target,
+          ...(apiKey && apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+        });
+      });
+    },
+
     async switchNetwork(chainId: number) {
       if (chainId !== foundry.id && chainId !== sepolia.id) {
         return `Chain ${chainId} is not supported.`;
@@ -1523,6 +1590,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       provider?: string;
       localModel?: LocalModelSetupPayload;
       permitExpirySeconds?: number;
+      reasoningEffort?: string;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
     }): boolean {
@@ -1548,6 +1616,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (payload.ticketCode && payload.ticketCode.trim()) body.ticket_code = payload.ticketCode.trim();
       if (payload.provider) body.provider = payload.provider;
       if (typeof payload.permitExpirySeconds === "number") body.permit_expiry_seconds = payload.permitExpirySeconds;
+      if (typeof payload.reasoningEffort === "string") body.reasoning_effort = payload.reasoningEffort;
       if (payload.localModel) {
         body.local_model = {
           id: payload.localModel.id,

@@ -267,6 +267,34 @@ export interface CloudSetupModel {
   model: string;
   timeoutSeconds: number;
   keySet: boolean;
+  /** Normal API only: the reasoning_effort sent with each call (null = the provider's default). */
+  reasoningEffort?: string | null;
+  /** reasoning_effort values this model accepts ([] = none). */
+  efforts?: string[];
+}
+
+/** One model a provider offers now, from its own models endpoint (see app/model_catalog.py). */
+export interface ListedModel {
+  id: string;
+  label: string | null;
+  created: number | null;
+  /** zk-API only: the OpenRouter vendor prefix (google, anthropic, openai, x-ai, ...). */
+  vendor?: string;
+  /** Normal API without a key: from the provider's docs ("docs"); with a key the live list has no source. */
+  source?: string;
+  /** Docs list only: chat, image, embedding, ... */
+  category?: string;
+  /** Docs list only: stable, preview, legacy, deprecated, or "" (the page gives none). */
+  status?: string;
+  /** Normal API: reasoning_effort values this model accepts ([] = none). */
+  efforts?: string[];
+  tickets?: number;
+}
+
+export interface ModelListResult {
+  ok: boolean;
+  models: ListedModel[];
+  message: string;
 }
 
 /** A local (llama.cpp) model option and the sampling the app sends with each call. */

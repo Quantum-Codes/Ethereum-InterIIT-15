@@ -5180,7 +5180,8 @@ pre {
 
 .setup-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, 1fr): a column may shrink below its longest dropdown option instead of overflowing. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -5895,4 +5896,31 @@ pre {
   margin: 0;
   font-size: 0.72rem;
   color: #fecaca;
+}
+
+/* Load models button and its note under the API key field. */
+.setup-inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 4px 0 10px;
+}
+
+.setup-inline-actions .setup-note {
+  margin: 0;
+}
+
+/* Long model names stay inside the panel; the full name is in the tooltip. */
+.setup-field {
+  min-width: 0;
+}
+
+.setup-field select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

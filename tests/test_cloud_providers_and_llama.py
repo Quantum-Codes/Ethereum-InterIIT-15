@@ -339,3 +339,75 @@ def test_context_size_read_from_llama_props() -> None:
     # Never asks another computer; unknown when nothing is listening.
     assert _read_llama_context_size("https://api.openai.com/v1") is None
     assert _read_llama_context_size(f"http://127.0.0.1:{port}/v1") is None
+
+
+# ---------- reasoning effort (Normal API) ----------
+
+
+def test_reasoning_effort_is_sent_and_checked(capture: _Capture) -> None:
+    make_llm("https://api.openai.com/v1", "gpt-6.1-terra", "sk-x", temperature=None, reasoning_effort="high")(MSGS)
+    assert capture.bodies[0]["reasoning_effort"] == "high"
+    make_llm("https://api.openai.com/v1", "gpt-6.1-terra", "sk-x", temperature=None)(MSGS)
+    assert "reasoning_effort" not in capture.bodies[1]
+    with pytest.raises(ModuleError):
+        make_llm("https://api.openai.com/v1", "m", "k", reasoning_effort="turbo")
+
+
+@pytest.mark.parametrize(
+    "provider, model, expected",
+    [
+        ("gemini", "gemini-4-neon", ["low", "medium", "high", "xhigh"]),
+        ("gemini", "gemini-4-argon", ["low", "medium", "high"]),
+        ("gemini", "gemini-3.8-flash", ["minimal", "low", "medium", "high"]),
+        ("openai", "gpt-6.1-sol", ["low", "medium", "high", "xhigh", "max"]),
+        ("openai", "gpt-6.2-astra", ["minimal", "low", "medium", "high", "xhigh", "max"]),
+        ("openai", "gpt-oss-120b", ["low", "medium", "high"]),
+        ("xai", "grok-4.7", ["low", "medium", "high", "xhigh"]),
+        ("xai", "grok-4.3", ["none", "low", "medium"]),
+        ("xai", "grok-4.20-0309-reasoning", []),
+        ("anthropic", "claude-sonnet-5-5", []),
+    ],
+)
+def test_effort_levels_per_model(provider: str, model: str, expected: list[str]) -> None:
+    from access_layer.app.model_directory import effort_levels
+
+    assert effort_levels(provider, model) == expected
+
+
+def test_page_sets_effort_and_it_is_saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capture: _Capture) -> None:
+    monkeypatch.delenv("ACCESS_LAYER_XAI_API_KEY", raising=False)
+    session, sp = _session(tmp_path, [LOCAL])
+    add = {**BASE, "cloud_model": "xai-grok", "provider": "xai", "model": "grok-4.7", "base_url": "https://api.x.ai/v1", "api_key": "xai-fake"}
+    session.apply_page_setup({**add, "reasoning_effort": "xhigh"})
+    assert session._model_by_id["xai-grok"].reasoning_effort == "xhigh"
+    session._llm_clients["xai-grok"](MSGS)
+    assert capture.bodies[-1]["reasoning_effort"] == "xhigh"
+    saved = {o["id"]: o for o in json.loads(sp.read_text())["model_options"]}
+    assert saved["xai-grok"]["reasoning_effort"] == "xhigh"
+    setup_entry = next(m for m in session._cloud_setup_models() if m["id"] == "xai-grok")
+    assert setup_entry["reasoning_effort"] == "xhigh" and setup_entry["efforts"] == ["low", "medium", "high", "xhigh"]
+    # A model that does not take the old value drops it; a value the model does not take is refused.
+    session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.5"})
+    assert session._model_by_id["xai-grok"].reasoning_effort is None
+    with pytest.raises(ModuleError) as e:
+        session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.5", "reasoning_effort": "xhigh"})
+    assert e.value.code == "bad_setup"
+    # "" goes back to the provider default and is removed from the file.
+    session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.7", "reasoning_effort": "low"})
+    session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.7", "reasoning_effort": ""})
+    saved = {o["id"]: o for o in json.loads(sp.read_text())["model_options"]}
+    assert "reasoning_effort" not in saved["xai-grok"]
+    # Reloading the file keeps a saved value.
+    session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.7", "reasoning_effort": "medium"})
+    assert {o.id: o for o in load_settings(sp).model_options}["xai-grok"].reasoning_effort == "medium"
+
+
+def test_effort_only_for_cloud_options_in_settings(tmp_path: Path) -> None:
+    with pytest.raises(ModuleError) as e:
+        _session(tmp_path, [{**LOCAL, "reasoning_effort": "high"}])
+    assert e.value.code == "bad_settings"
+
+
+def test_page_has_effort_select() -> None:
+    panel = (REPO_ROOT / "web" / "src" / "components" / "SetupPanel.tsx").read_text()
+    assert 'id="setup-effort-select"' in panel and "Provider default" in panel

@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { createBridgeController, type BridgeController } from "./bridge";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel } from "./components/ComposerPanel";
@@ -252,6 +252,10 @@ export function App() {
 
   const ctrl = controllerRef.current;
   const nextStep = getNextStepHint(state);
+  const listModels = useCallback(
+    (target: string, apiKey?: string) => controllerRef.current!.listModels(target, apiKey),
+    []
+  );
   const composerDisabledReason = getComposerDisabledReason(state);
 
   const ethToken = tokens.find((t) => t.symbol === "ETH") ?? tokens[0];
@@ -506,9 +510,10 @@ export function App() {
       runActive={state.run.active}
       setup={state.connection.cloudSetup}
       notice={state.connection.setupNotice}
+      onListModels={listModels}
       onSave={(payload) => {
         const sent = ctrl.sendSetup(payload);
-        if (sent && payload.cloudModel && (payload.ticketCode || payload.apiKey)) {
+        if (sent && payload.cloudModel) {
           dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel: payload.cloudModel });
         }
         return sent;
