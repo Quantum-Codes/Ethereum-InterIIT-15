@@ -326,6 +326,10 @@ export interface LocalModelSetupPayload {
 export interface CloudSetupState {
   cloudThreshold: number;
   cloudPlannerAsk: boolean;
+  /** "local": local model, cloud only at the complexity threshold. "cloud": always the cloud model. */
+  plannerMode?: "local" | "cloud";
+  /** Where sent transactions are watched until mined: the wallet's provider or the public RPC. */
+  receiptSource?: "wallet" | "public";
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];

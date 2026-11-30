@@ -102,6 +102,8 @@ _SETUP_KEYS = frozenset({
     "auto_approve_limit",
     "address_book",
     "address_book_chain_id",
+    "planner_mode",
+    "receipt_source",
 })
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
@@ -531,6 +533,8 @@ class BridgeServer:
         max_permit_deadline_seconds: Optional[int] = None,
         address_book: Optional[dict[str, str]] = None,
         address_books: Optional[dict[int, dict[str, str]]] = None,
+        planner_mode: Optional[str] = None,
+        receipt_source: Optional[str] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -608,6 +612,10 @@ class BridgeServer:
                 str(int(cid)): {str(name): str(addr) for name, addr in book.items()}
                 for cid, book in address_books.items()
             }
+        if planner_mode in ("local", "cloud"):
+            runtime_setup["planner_mode"] = planner_mode
+        if receipt_source in ("wallet", "public"):
+            runtime_setup["receipt_source"] = receipt_source
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
 

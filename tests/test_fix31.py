@@ -412,6 +412,8 @@ def test_fix31_cloud_consent_and_egress_labels() -> None:
         llm=local_llm,
         cloud_llm=cloud_llm,
         cloud_planner_ask=True,
+        # Local planner mode: the cloud model only when the score reaches the threshold.
+        cloud_threshold=1,
         rpc=rpc,
         address_book={"Alice": ALICE},
         policy=_policy_cfg(),

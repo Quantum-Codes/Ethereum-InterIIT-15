@@ -3238,7 +3238,9 @@ def test_fix16_cloud_planner_ask_approve_deny_timeout_and_disabled():
         rpc=_make_rpc(txs),
         address_book={},
         policy=_send_policy(),
-        cloud_threshold=10,
+        # Local planner mode: the cloud model only when the score reaches the threshold (no
+        # fallback when the local model fails), so the threshold is what sends this to the cloud.
+        cloud_threshold=1,
         run_id_factory=lambda: "run-cloud-approve",
     )
     s_approve.run_once(timeout=5.0)
@@ -3269,6 +3271,7 @@ def test_fix16_cloud_planner_ask_approve_deny_timeout_and_disabled():
             rpc=_make_rpc({}),
             address_book={},
             policy=_send_policy(),
+            cloud_threshold=1,
             run_id_factory=lambda: f"run-cloud-{answer or 'none'}",
         )
         s_dec.run_once(timeout=5.0)
@@ -3291,6 +3294,7 @@ def test_fix16_cloud_planner_ask_approve_deny_timeout_and_disabled():
         address_book={},
         policy=_send_policy(),
         cloud_planner_ask=False,
+        cloud_threshold=1,
         run_id_factory=lambda: "run-cloud-skip",
     )
     s_skip.run_once(timeout=5.0)

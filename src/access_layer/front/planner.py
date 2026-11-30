@@ -643,8 +643,14 @@ def plan(
     threshold: int = 10,
     confirm_cloud: Callable[[str], bool] | None = None,
     rpc: Any = None,
+    fallback_to_cloud: bool = True,
 ) -> PlanResult:
-    """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG."""
+    """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG.
+
+    The cloud model plans when the complexity score reaches `threshold` (threshold 0: always).
+    fallback_to_cloud=False keeps a request below the threshold on the local model even when the
+    local model fails or is not running (the app's "Local" planner mode).
+    """
     if not isinstance(tagged, TaggedRequest):
         raise ModuleError(MOD, "bad_input", "tagged must be a TaggedRequest")
     if not isinstance(address_book, dict):
@@ -699,7 +705,8 @@ def plan(
     except ModuleError as exc:
         local_unreachable = exc.module == "front.llm" and exc.code == "request_failed"
         if (
-            not use_cloud_first
+            fallback_to_cloud
+            and not use_cloud_first
             and cloud_llm is not None
             and (
                 (exc.module == MOD and exc.code in ("plan_failed", "too_many_turns"))
