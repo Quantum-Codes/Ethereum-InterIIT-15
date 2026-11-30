@@ -767,14 +767,27 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           keepTerminalCard = true;
           dispatch({ type: "REQUEST_MINED" });
         }
+        const blockNum =
+          typeof r.blockNumber === "bigint" &&
+          r.blockNumber >= 0n &&
+          r.blockNumber <= BigInt(Number.MAX_SAFE_INTEGER)
+            ? Number(r.blockNumber)
+            : undefined;
+        const blockHash =
+          typeof r.blockHash === "string" && /^0x[0-9a-fA-F]{64}$/.test(r.blockHash)
+            ? r.blockHash
+            : undefined;
         send({
           type: "result",
           id,
           status: r.status === "success" ? "success" : "reverted",
           hash: txHash,
+          ...(blockNum !== undefined ? { block_number: blockNum } : {}),
+          ...(blockHash !== undefined ? { block_hash: blockHash } : {}),
           receipt: {
             status: r.status,
             blockNumber: r.blockNumber.toString(),
+            ...(blockHash !== undefined ? { blockHash } : {}),
             gasUsed: r.gasUsed.toString(),
             to: r.to,
             from: r.from,

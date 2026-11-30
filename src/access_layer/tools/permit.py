@@ -64,6 +64,8 @@ class PermitTool(Tool):
                                                     "data": SELECTORS["nonces(address)"] + enc_address(owner)},
                                                    "latest"]))
         except ModuleError as e:
+            if e.code == "rpc_behind_wallet":
+                raise
             raise self.error("nonce_failed", e.message, **e.details)
         dl = permit_deadline(ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))

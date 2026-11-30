@@ -241,7 +241,7 @@ def test_page_has_the_network_switch_and_route_badges() -> None:
     assert "body.network_mode = payload.networkMode" in bridge and "body.own_ip_fallback = payload.ownIpFallback" in bridge
     assert '"via Tor"' in (web / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8") or "via Tor" in (web / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")
     state = (web / "state.ts").read_text(encoding="utf-8")
-    for code in ("tor_unavailable", "tor_blocked", "helios_no_tor"):
+    for code in ("pysocks_missing", "tor_unavailable", "tor_blocked", "helios_no_tor"):
         assert f'code === "{code}"' in state
 
 
@@ -263,17 +263,111 @@ def test_tor_mode_opens_the_bridge_before_the_slow_checks(monkeypatch: pytest.Mo
         order.append("tor check")
         return True, "connected (exit IP is a Tor exit)"
 
+    monkeypatch.setattr(t, "probe_socks", lambda timeout=2.0: (True, "running at 127.0.0.1:9050"))
     monkeypatch.setattr(t, "check_tor", slow_check)
     lines: list[str] = []
-    session = _session(_Bridge(), write_line=lines.append)
+    bridge = _Bridge()
+    session = _session(bridge, write_line=lines.append)
     try:
         session.start()  # returns without waiting for the Tor check
         assert order == ["bridge"] and any("Open the page" in l for l in lines)
+        for _ in range(50):
+            if bridge.runtime.get("network", {}).get("tor_ok") is True:
+                break
+            _th.Event().wait(0.02)
+        assert bridge.runtime["network"]["tor_ok"] is True
+        assert bridge.runtime["network"]["tor_detail"] == "running at 127.0.0.1:9050"
         gate.set()
         for _ in range(50):
             if any(l.startswith("Tor:") for l in lines):
                 break
             _th.Event().wait(0.05)
         assert "Tor: connected (exit IP is a Tor exit)" in lines
+        assert bridge.runtime["network"]["tor_ok"] is True
+        assert bridge.runtime["network"]["tor_detail"] == "connected (exit IP is a Tor exit)"
+    finally:
+        t.configure(t.NetworkSettings(mode="direct"))
+
+
+def test_probe_failure_skips_online_check_and_publishes_to_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(t, "probe_socks", lambda timeout=2.0: (False, "NOT reachable at 127.0.0.1:9050"))
+    monkeypatch.setattr(
+        t,
+        "check_tor",
+        lambda timeout=20.0: (_ for _ in ()).throw(AssertionError("online check should be skipped")),
+    )
+    bridge = _B()
+    lines: list[str] = []
+    session = _session(bridge, write_line=lines.append)
+    try:
+        session._startup_checks_through_tor()
+        assert bridge.runtime["network"]["tor_ok"] is False
+        assert bridge.runtime["network"]["tor_detail"] == "NOT reachable at 127.0.0.1:9050"
+        assert "Tor: NOT reachable at 127.0.0.1:9050" in lines
+    finally:
+        t.configure(t.NetworkSettings(mode="direct"))
+
+
+def test_startup_prints_pysocks_missing_and_publishes_to_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(t, "socks", None)
+    bridge = _B()
+    lines: list[str] = []
+    session = _session(bridge, write_line=lines.append)
+    try:
+        session._startup_checks_through_tor()
+        assert bridge.runtime["network"]["tor_ok"] is False
+        assert bridge.runtime["network"]["tor_detail"] == t.PYSOCKS_MISSING_MESSAGE
+        assert f"Tor: {t.PYSOCKS_MISSING_MESSAGE}" in lines
+    finally:
+        t.configure(t.NetworkSettings(mode="direct"))
+
+
+def test_saving_settings_without_changing_network_mode_preserves_tor_status(tmp_path: Path) -> None:
+    (tmp_path / "ab.json").write_text(json.dumps({"Alice": ALICE}))
+    (tmp_path / "policy.json").write_text(json.dumps({"caps": {"ETH": {"per_request": "1", "per_recipient": "1"}}}))
+    sp = tmp_path / "app_settings.json"
+    sp.write_text(
+        json.dumps(
+            {
+                "rpc": "http://127.0.0.1:8545",
+                "address_book": "ab.json",
+                "policy": "policy.json",
+                "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "m"},
+            }
+        )
+    )
+    bridge = _B()
+    session = _session(bridge, mode="tor", settings_path=str(sp), env_path=str(tmp_path / ".env"))
+    try:
+        session.tor_status = (True, "connected (exit IP is a Tor exit)")
+        session._publish_page_setup()
+        session.apply_page_setup({"cloud_threshold": 12})
+        assert bridge.runtime["network"]["tor_ok"] is True
+        assert bridge.runtime["network"]["tor_detail"] == "connected (exit IP is a Tor exit)"
+        session.apply_page_setup({"cloud_threshold": 12, "own_ip_fallback": "never"})
+        assert bridge.runtime["network"]["own_ip_fallback"] == "never"
+        assert bridge.runtime["network"]["tor_ok"] is True
+        assert bridge.runtime["network"]["tor_detail"] == "connected (exit IP is a Tor exit)"
+    finally:
+        t.configure(t.NetworkSettings(mode="direct"))
+
+
+def test_tor_status_reaches_bridge_hello_reply_after_pin_unlock() -> None:
+    from access_layer.bridge import BridgeServer
+
+    server = BridgeServer(pin_required=True)
+    session = _session(server, mode="tor")
+    try:
+        session.tor_status = (True, "connected (exit IP is a Tor exit)")
+        session._publish_page_setup()
+        locked_payload = server._hello_reply_payload()
+        assert locked_payload is not None and locked_payload.get("locked") is True
+        assert "cloud_setup" not in locked_payload
+        server._pin_verified = True
+        unlocked_payload = server._hello_reply_payload()
+        assert unlocked_payload is not None and unlocked_payload.get("locked") is False
+        net = unlocked_payload["cloud_setup"]["network"]
+        assert net["tor_ok"] is True
+        assert net["tor_detail"] == "connected (exit IP is a Tor exit)"
     finally:
         t.configure(t.NetworkSettings(mode="direct"))

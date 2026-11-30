@@ -28,7 +28,17 @@ from typing import Any, Callable, Iterable, Optional
 
 from pydantic import BaseModel, Field
 
-from ..core import ModuleError, SignRequest, ToolContext, ToolResult, parse_marker
+from ..core import (
+    ModuleError,
+    RPC_SYNC_POLL_INTERVAL_SECONDS,
+    RPC_SYNC_TIMEOUT_SECONDS,
+    SignRequest,
+    SyncedRpcClient,
+    ToolContext,
+    ToolResult,
+    parse_marker,
+    wait_for_block,
+)
 from ..core.tokens import format_amount
 from ..policy import (
     AutoApprover,
@@ -81,22 +91,67 @@ def _parse_rpc_int(val: Any) -> int | None:
     return None
 
 
+def _extract_wallet_block_number(receipt: Any) -> Optional[int]:
+    """Return the wallet-reported non-negative int block_number from a bridge result dict, if present."""
+    if not isinstance(receipt, dict):
+        return None
+    raw = receipt.get("block_number")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return None
+
+
+def _extract_wallet_nonce(receipt: Any) -> Optional[int]:
+    """Return the wallet-reported non-negative int nonce from a bridge result dict, if present."""
+    if not isinstance(receipt, dict):
+        return None
+    raw = receipt.get("nonce")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return None
+
+
 def _verify_mined_when_seen(
     ctx: ToolContext,
     tx_hash: Any,
     step_sr: SignRequest,
     check_cancelled: Optional[Callable[[], None]],
+    *,
+    min_block: Optional[int] = None,
 ) -> None:
-    """verify_mined, waiting for the app's RPC node to see the transaction first.
+    """verify_mined, waiting for the app's RPC node to reach the wallet's block first.
 
-    The page learns of the receipt from the wallet's own node, which can be a few blocks ahead of
-    the app's RPC node. "not found" right after the wallet reports success means "not seen here yet",
-    so the check is retried every RECEIPT_POLL_INTERVAL_SECONDS up to RECEIPT_POLL_TIMEOUT_SECONDS.
-    Any other failure (wrong sender, recipient, value or data, reverted) is raised at once.
+    When a wallet-reported block number is known (on a ``SyncedRpcClient`` or via
+    ``min_block``), waits until ``eth_blockNumber >= min_block`` (failing with
+    ``rpc_behind_wallet`` if the node does not catch up in time) before querying
+    the transaction and receipt. If ``verify_mined`` still reports ``not_found``
+    (e.g. a load-balanced node or legacy caller with no ``min_block``), retries up
+    to the remaining deadline. Any other failure (wrong sender, recipient, value
+    or data, reverted, rpc_behind_wallet) is raised at once.
     """
     cfg = ctx.config if isinstance(ctx.config, dict) else {}
     timeout = max(0.0, float(cfg.get("receipt_poll_timeout_s", RECEIPT_POLL_TIMEOUT_SECONDS)))
     interval = max(0.0, float(cfg.get("receipt_poll_interval_s", RECEIPT_POLL_INTERVAL_SECONDS)))
+    sync_timeout = max(0.0, float(cfg.get("rpc_sync_timeout_s", timeout)))
+    sync_interval = max(0.0, float(cfg.get("rpc_sync_poll_interval_s", RPC_SYNC_POLL_INTERVAL_SECONDS)))
+
+    if isinstance(ctx.rpc, SyncedRpcClient):
+        if min_block is not None:
+            ctx.rpc.note_wallet_block(min_block)
+        ctx.rpc.wait_until_synced(
+            timeout=sync_timeout,
+            interval=sync_interval,
+            check_cancelled=check_cancelled,
+        )
+    elif min_block is not None and ctx.rpc is not None:
+        wait_for_block(
+            ctx.rpc,
+            min_block,
+            timeout=sync_timeout,
+            interval=sync_interval,
+            check_cancelled=check_cancelled,
+        )
+
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -107,6 +162,8 @@ def _verify_mined_when_seen(
                 raise
         if callable(check_cancelled):
             check_cancelled()
+        if isinstance(ctx.rpc, SyncedRpcClient) and ctx.rpc.min_block is not None:
+            ctx.rpc.invalidate_sync()
         if interval > 0:
             _sleep_cancellable(interval, deadline, check_cancelled)
         elif time.monotonic() >= deadline:
@@ -263,7 +320,7 @@ def _classify_non_success_tx(
                 if isinstance(tx, dict):
                     _raise_if_nonce_gap(step_id, tx_hash, receipt, tx, ctx)
         except ModuleError as exc:
-            if exc.code in ("tx_reverted", "tx_stuck_nonce_gap"):
+            if exc.code in ("tx_reverted", "tx_stuck_nonce_gap", "rpc_behind_wallet"):
                 raise
             raise ModuleError(
                 MOD,
@@ -652,7 +709,11 @@ def _maybe_reserve_native_eth_gas(
         bal_res = tools.get("get_bal").run({"token": token.symbol}, ctx)
         raw_bal = bal_res.value
         bal = raw_bal if isinstance(raw_bal, Decimal) else Decimal(str(raw_bal))
-    except (ModuleError, InvalidOperation, ValueError, TypeError, AttributeError):
+    except ModuleError as exc:
+        if exc.code == "rpc_behind_wallet":
+            raise
+        return step_sr, spend_amt, extra_lines
+    except (InvalidOperation, ValueError, TypeError, AttributeError):
         return step_sr, spend_amt, extra_lines
     if not isinstance(bal, Decimal) or not bal.is_finite() or bal <= 0:
         return step_sr, spend_amt, extra_lines
@@ -944,6 +1005,14 @@ def _run_signing_step(
     except Exception as exc:
         raise ModuleError(MOD, "submit_error", repr(exc), {"node_id": step_id}) from exc
 
+    wallet_block = _extract_wallet_block_number(receipt)
+    wallet_nonce = _extract_wallet_nonce(receipt)
+    if isinstance(ctx.rpc, SyncedRpcClient):
+        if wallet_block is not None:
+            ctx.rpc.note_wallet_block(wallet_block)
+        if wallet_nonce is not None:
+            ctx.rpc.note_wallet_nonce(wallet_nonce)
+
     if not isinstance(receipt, dict) or receipt.get("status") != "success":
         rep.outputs[step_id] = receipt
         mined_receipt = _classify_non_success_tx(
@@ -953,7 +1022,13 @@ def _run_signing_step(
             receipt = {**receipt, "status": "success", "receipt": mined_receipt}
 
     if step_sr_copy.kind == "transaction" and verify_receipt and ctx.rpc is not None:
-        _verify_mined_when_seen(ctx, receipt.get("hash"), step_sr_copy, check_cancelled)
+        _verify_mined_when_seen(
+            ctx,
+            receipt.get("hash"),
+            step_sr_copy,
+            check_cancelled,
+            min_block=wallet_block,
+        )
 
     cap_ledger.commit(sym, spend_amt, spend_rec, via=cap_via)
     if step_tool_name in _CAP_CREDIT_TOOLS:
@@ -994,6 +1069,21 @@ def run_dag(
         cfg_check = ctx.config.get("check_cancelled")
         if callable(cfg_check):
             effective_check_cancelled = cfg_check
+    if ctx.rpc is not None and not isinstance(ctx.rpc, SyncedRpcClient):
+        cfg = ctx.config if isinstance(ctx.config, dict) else {}
+        sync_timeout = max(0.0, float(cfg.get("rpc_sync_timeout_s", RPC_SYNC_TIMEOUT_SECONDS)))
+        sync_interval = max(0.0, float(cfg.get("rpc_sync_poll_interval_s", RPC_SYNC_POLL_INTERVAL_SECONDS)))
+        ctx = replace(
+            ctx,
+            rpc=SyncedRpcClient(
+                ctx.rpc,
+                timeout=sync_timeout,
+                interval=sync_interval,
+                check_cancelled=effective_check_cancelled,
+            ),
+        )
+    elif isinstance(ctx.rpc, SyncedRpcClient) and ctx.rpc.check_cancelled is None and effective_check_cancelled is not None:
+        ctx.rpc.check_cancelled = effective_check_cancelled
     auto_approver = _get_auto_approver(ctx)
     tools = tools if tools is not None else default_tools()
     consented_search_nodes: frozenset[str] = frozenset(search_name_consent or ())

@@ -282,7 +282,7 @@ def quote_amounts_out(
             raise tool.error("no_liquidity", no_liq_msg, router=router, path=path)
         out = dec_uint(res, 1 + n)
     except ModuleError as e:
-        if e.module == tool.module:
+        if e.module == tool.module or e.code == "rpc_behind_wallet":
             raise
         if e.code in ("rpc_unreachable", "bad_url"):
             raise tool.error(e.code, e.message, **e.details)
@@ -313,6 +313,8 @@ def read_erc20_allowance(
         res = rpc.call("eth_call", [{"to": token_address, "data": data}, "latest"])
         return dec_uint(res)
     except (ModuleError, ValueError) as e:
+        if isinstance(e, ModuleError) and e.code == "rpc_behind_wallet":
+            raise
         details = e.details if isinstance(e, ModuleError) else {}
         raise tool.error("allowance_failed", str(e), **details)
 
@@ -338,6 +340,8 @@ def read_permit2_allowance(
         res = rpc.call("eth_call", [{"to": PERMIT2, "data": data}, "latest"])
         return dec_permit2_allowance(res)
     except (ModuleError, ValueError) as e:
+        if isinstance(e, ModuleError) and e.code == "rpc_behind_wallet":
+            raise
         details = e.details if isinstance(e, ModuleError) else {}
         raise tool.error(error_code, str(e), **details)
 

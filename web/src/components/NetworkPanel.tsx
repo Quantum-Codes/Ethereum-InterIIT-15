@@ -23,9 +23,11 @@ export function NetworkPanel({ setup, disabled, onChange }: NetworkPanelProps) {
 
   const torStatusText =
     net?.torOk === true
-      ? "Tor: connected (exit IP is a Tor exit)"
+      ? `Tor: ${net.torDetail || "connected (exit IP is a Tor exit)"}`
       : net?.torOk === false
-        ? `Tor: ${net.torDetail ?? ""} — start Tor (for example \`sudo systemctl start tor\`, or keep Tor Browser open and use port 9150)`
+        ? net.torDetail && net.torDetail.includes("PySocks")
+          ? `Tor: ${net.torDetail}`
+          : `Tor: ${net.torDetail ?? ""} — start Tor (for example \`sudo systemctl start tor\`, or keep Tor Browser open and use port 9150)`
         : "Tor: checking…";
 
   return (

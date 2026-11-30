@@ -118,6 +118,8 @@ class BridgeResult(BaseModel):
     id: str
     status: Literal["success", "reverted", "rejected", "pending", "error"]
     hash: Optional[str] = None
+    block_number: Optional[int] = None
+    block_hash: Optional[str] = None
     receipt: dict[str, Any] = Field(default_factory=dict)
     signature: Optional[str] = None
     error: Optional[str] = None
@@ -497,14 +499,14 @@ class BridgeServer:
             self._schedule_send(payload)
 
     def _push_hello_reply(self) -> None:
-        payload = self._hello_reply_payload()
-        if payload is None or self._conn is None or self._loop is None or self._loop.is_closed():
+        loop = self._loop
+        if loop is None or loop.is_closed():
             return
         if self._loop_thread_id == threading.get_ident():
-            self._schedule_send(payload)
+            self._send_hello_reply()
         else:
             try:
-                self._loop.call_soon_threadsafe(self._schedule_send, payload)
+                loop.call_soon_threadsafe(self._send_hello_reply)
             except RuntimeError:
                 pass
 
@@ -1231,11 +1233,32 @@ class BridgeServer:
                 if not isinstance(status, str) or status not in _STATUSES:
                     log.warning("bridge: bad status dropped")
                     return
+                block_number: Optional[int] = None
+                if "block_number" in msg and msg["block_number"] is not None:
+                    raw_bn = msg["block_number"]
+                    if isinstance(raw_bn, bool) or not isinstance(raw_bn, int) or raw_bn < 0:
+                        log.warning("bridge: bad block_number dropped")
+                        return
+                    block_number = raw_bn
+                block_hash: Optional[str] = None
+                if "block_hash" in msg and msg["block_hash"] is not None:
+                    raw_bh = msg["block_hash"]
+                    if (
+                        not isinstance(raw_bh, str)
+                        or len(raw_bh) != 66
+                        or not raw_bh.startswith(("0x", "0X"))
+                        or not all(c in "0123456789abcdefABCDEF" for c in raw_bh[2:])
+                    ):
+                        log.warning("bridge: bad block_hash dropped")
+                        return
+                    block_hash = raw_bh
                 receipt = msg.get("receipt")
                 res = BridgeResult(
                     id=rid,
                     status=status,
                     hash=msg.get("hash") if isinstance(msg.get("hash"), str) else None,
+                    block_number=block_number,
+                    block_hash=block_hash,
                     receipt=receipt if isinstance(receipt, dict) else {},
                     signature=msg.get("signature") if isinstance(msg.get("signature"), str) else None,
                     error=str(msg["error"])[:2000] if msg.get("error") is not None else None,

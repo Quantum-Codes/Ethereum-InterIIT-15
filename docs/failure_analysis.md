@@ -37,3 +37,10 @@ The following need API keys or a browser (or a newer glibc for Helios) and were 
 
 - **Gains:** The cloud model, search engines, RPC nodes, and the zkAPI station see a Tor exit IP address, not this computer's IP. Each run gets a new Tor circuit (new random SOCKS username via Tor's `IsolateSOCKSAuth`) and each minted zkAPI key gets its own circuit, so requests of different runs and keys are not linked by IP.
 - **Costs:** Extra latency (2 to 13 seconds per request in the measurements above), and services that block Tor exits require a one-request own-IP answer (`"Use my IP once"` when `own_ip_fallback` is `"ask"`) or fail with `tor_blocked`.
+
+## Wallet / RPC node block sync (`rpc_behind_wallet`)
+
+MetaMask broadcasts signed transactions through its own RPC node (typically Infura), and the page watches for the receipt through the wallet provider (or a public RPC). The Python access layer reads chain state (receipt verification, balances, allowances, nonces, permit nonces, quotes, and gas estimates) through the app's configured RPC node. When those two nodes are several blocks apart, reads right after a mined transaction can see stale state (`transaction or receipt not found`, stale balance/allowance, or stale nonce).
+
+- **Protection:** When the page reports a mined receipt, it sends the receipt's `block_number` (and `block_hash` when available) on the bridge `result` message. `dag.executor` wraps the run's RPC client in a per-run `SyncedRpcClient` that tracks the highest wallet-reported block (`min_block`). Before any subsequent chain read or receipt check, it polls `eth_blockNumber` every 1 s (up to 60 s, cancellable) until `eth_blockNumber >= min_block`, then reads at `"latest"`.
+- **Failure (`core.rpc.rpc_behind_wallet`):** Raised when the app's RPC node still reports a block below the wallet's block after the 60 s wait. The error names both block numbers and advises selecting another RPC node in Settings or pointing the app at the same RPC node MetaMask uses.

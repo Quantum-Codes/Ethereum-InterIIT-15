@@ -288,3 +288,55 @@ def test_fetch_in_tor_mode_refuses_local_names_without_dns(tor: FakeSocks, monke
             fetch(url)
         assert e.value.code == "blocked_host", url
     assert tor.connects == []  # refused before anything was sent
+
+
+def test_pysocks_missing_in_tor_mode_refuses_and_direct_still_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    monkeypatch.setattr(t, "socks", None)
+    t.configure(t.parse_network_settings({"mode": "tor"}))
+    try:
+        with pytest.raises(ModuleError) as exc:
+            t.urlopen("http://api.example.test/", timeout=3, purpose="cloud model")
+        assert exc.value.code == "pysocks_missing"
+        assert exc.value.message == t.PYSOCKS_MISSING_MESSAGE
+
+        started = time.monotonic()
+        ok, detail = t.check_tor()
+        assert ok is False
+        assert detail == t.PYSOCKS_MISSING_MESSAGE
+        assert (time.monotonic() - started) < 1.0
+
+        direct: list[str] = []
+        monkeypatch.setattr(t, "_direct_opener", lambda handlers: _DirectStub(direct))
+        t.configure(t.NetworkSettings(mode="direct"))
+        with t.urlopen("http://api.example.test/ok", timeout=3, purpose="cloud model") as resp:
+            assert resp.read() == b"direct"
+        assert direct == ["http://api.example.test/ok"]
+    finally:
+        t.configure(t.NetworkSettings(mode="direct"))
+
+
+def test_probe_socks_closed_port_returns_false_quickly() -> None:
+    import time
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    t.configure(t.parse_network_settings({"mode": "tor", "socks": f"socks5h://127.0.0.1:{port}"}))
+    try:
+        started = time.monotonic()
+        ok, detail = t.probe_socks(timeout=1.0)
+        elapsed = time.monotonic() - started
+        assert ok is False
+        assert detail == f"NOT reachable at 127.0.0.1:{port}"
+        assert elapsed < 1.5
+    finally:
+        t.configure(t.NetworkSettings(mode="direct"))
+
+
+def test_probe_socks_against_fake_socks_succeeds(tor: FakeSocks) -> None:
+    ok, detail = t.probe_socks(timeout=2.0)
+    assert ok is True
+    assert detail == f"running at 127.0.0.1:{tor.port}"

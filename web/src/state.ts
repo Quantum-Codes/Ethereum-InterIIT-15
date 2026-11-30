@@ -2361,6 +2361,14 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (key === "front.llm:timeout" || (moduleName === "front.llm" && code === "timeout")) {
     return "The model took too long to answer (more than the configured timeout). Try again, or raise timeout_seconds in the settings file.";
   }
+  if (code === "pysocks_missing") {
+    return message && message.trim()
+      ? message.trim()
+      : "PySocks is not installed, so requests cannot go through Tor. Run `.venv/bin/python -m pip install -r requirements.txt` (Windows: `.venv\\Scripts\\python.exe -m pip install -r requirements.txt`), or switch Settings → Providers & Toolchain → Network to your own IP.";
+  }
+  if (code === "rpc_behind_wallet") {
+    return "MetaMask already saw your transaction, but the app's RPC node is still behind it, so the app waited instead of reading old data. Try again in a moment, or choose another RPC node in Settings → Providers & Toolchain.";
+  }
   if (code === "tor_unavailable") {
     return "Tor is not running, so nothing was sent from this computer. Start Tor (for example `sudo systemctl start tor`), or switch Settings → Providers & Toolchain → Network to your own IP.";
   }

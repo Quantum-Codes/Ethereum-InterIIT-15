@@ -51,6 +51,7 @@ export interface ComposerPanelProps {
   rpcOptions: ProviderOption[];
   selectedRpc: string | null;
   rpcVerify: boolean;
+  torOn?: boolean;
   walletChainId: number | null;
   modelOptions: ModelOption[];
   selectedModel: string | null;
@@ -212,6 +213,7 @@ export function ComposerPanel({
   rpcOptions,
   selectedRpc,
   rpcVerify,
+  torOn = false,
   walletChainId,
   modelOptions,
   selectedModel,
@@ -451,7 +453,7 @@ export function ComposerPanel({
       selectedRpc,
       selectedModel,
       selectedCloudModel,
-      isRemoteRpcSelected ? rpcVerify && heliosPossible : undefined,
+      isRemoteRpcSelected ? !torOn && rpcVerify && heliosPossible : undefined,
       askBeforeEvery,
       selectedExchange,
       selectedSearch
@@ -579,22 +581,29 @@ export function ComposerPanel({
                     );
                   })}
                 </select>
-                {isRemoteRpcSelected ? (
-                  <label className="rpc-verify-toggle" htmlFor="rpc-verify-checkbox">
+                {isRemoteRpcSelected && heliosPossible ? (
+                  <label
+                    className="rpc-verify-toggle"
+                    htmlFor="rpc-verify-checkbox"
+                    title={
+                      torOn
+                        ? "Switch Network to Use my own IP to verify with Helios."
+                        : undefined
+                    }
+                  >
                     <input
                       id="rpc-verify-checkbox"
                       name="rpcVerify"
                       type="checkbox"
-                      checked={rpcVerify && heliosPossible}
-                      disabled={composerDisabled || !heliosPossible}
-                      title={
-                        heliosPossible
-                          ? undefined
-                          : "This node does not serve recent eth_getProof, so Helios cannot verify it. Choose PublicNode to verify."
-                      }
+                      checked={!torOn && rpcVerify}
+                      disabled={composerDisabled || torOn}
                       onChange={(e) => onRpcVerifyChange(e.target.checked)}
                     />
-                    <span>{heliosPossible ? "Verify with Helios" : "Verify with Helios (not possible with this node)"}</span>
+                    <span>
+                      {torOn
+                        ? "Verify with Helios (off while Tor is on: Helios cannot use Tor)"
+                        : "Verify with Helios"}
+                    </span>
                   </label>
                 ) : null}
               </div>
