@@ -288,3 +288,39 @@ def test_fetch_in_tor_mode_refuses_local_names_without_dns(tor: FakeSocks, monke
             fetch(url)
         assert e.value.code == "blocked_host", url
     assert tor.connects == []  # refused before anything was sent
+
+
+def test_check_internet_direct_and_tor(tor: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
+    _guard_direct(monkeypatch)
+    # In Tor mode, check_internet must go through Tor (never direct) and fail cleanly when remote fails.
+    tor.reply = b""
+    assert t.check_internet(timeout=1.0) is False
+    assert tor.connects, "check_internet in Tor mode did not use Tor"
+
+    # When local Tor SOCKS port is unreachable, check_internet returns True (do not lock user out of Settings).
+    t.configure(t.NetworkSettings(mode="tor", socks="socks5h://127.0.0.1:1"))
+    assert t.check_internet(timeout=1.0) is True
+
+    # In direct mode, returns True when a probe succeeds and False when all fail.
+    t.configure(t.NetworkSettings(mode="direct"))
+
+    class _OkResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class _OkOpener:
+        def open(self, req, timeout=None):
+            return _OkResp()
+
+    class _FailOpener:
+        def open(self, req, timeout=None):
+            raise OSError("network unreachable")
+
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers=(): _OkOpener())
+    assert t.check_internet(timeout=1.0) is True
+
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers=(): _FailOpener())
+    assert t.check_internet(timeout=1.0) is False

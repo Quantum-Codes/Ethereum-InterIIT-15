@@ -6221,3 +6221,100 @@ pre {
   outline: 2px solid #00bf63;
   outline-offset: -2px;
 }
+
+/* ==========================================================================
+   Full-Screen No Internet Overlay
+   ========================================================================== */
+
+.sayit-no-internet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: rgba(0, 0, 0, 0.9);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.sayit-no-internet-modal {
+  width: min(520px, 100%);
+  background: #0a0a0a;
+  border: 2px solid #ef4444;
+  border-radius: 0;
+  padding: 36px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  color: #f8fafc;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+
+.sayit-no-internet-icon {
+  color: #ef4444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.sayit-no-internet-title {
+  margin: 0;
+  color: #ef4444;
+  font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+
+.sayit-no-internet-message {
+  margin: 0;
+  color: #f8fafc;
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1.5;
+  max-width: 38ch;
+}
+
+.sayit-no-internet-status {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: #141414;
+  border: 1px solid #3a3a3a;
+  color: #9ca3af;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.sayit-no-internet-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: inline-block;
+  animation: sayit-no-internet-blink 1.4s ease-in-out infinite;
+}
+
+@keyframes sayit-no-internet-blink {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+}

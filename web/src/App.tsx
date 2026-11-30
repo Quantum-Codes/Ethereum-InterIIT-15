@@ -5,6 +5,7 @@ import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel"
 import { EthDiamond } from "./components/EthDiamond";
 import { HeaderBar } from "./components/HeaderBar";
 import { LoginGate } from "./components/LoginGate";
+import { NoInternetOverlay } from "./components/NoInternetOverlay";
 import { PlanView } from "./components/PlanView";
 import { PreviewCards } from "./components/PreviewCards";
 import { QuestionCard } from "./components/QuestionCard";
@@ -288,6 +289,14 @@ export function App() {
   const nextStep = getNextStepHint(state);
   const listModels = useCallback(
     (target: string, apiKey?: string) => controllerRef.current!.listModels(target, apiKey),
+    []
+  );
+  const checkInternet = useCallback(
+    () => controllerRef.current!.checkInternet(),
+    []
+  );
+  const onInternetStatus = useCallback(
+    (listener: (online: boolean) => void) => controllerRef.current!.onInternetStatus(listener),
     []
   );
   const composerDisabledReason = getComposerDisabledReason(state);
@@ -808,6 +817,12 @@ export function App() {
 
   return (
     <>
+      <NoInternetOverlay
+        bridgeStatus={state.connection.bridgeStatus}
+        checkInternet={checkInternet}
+        onInternetStatus={onInternetStatus}
+      />
+
       <LoginGate
         unlocked={isUnlocked}
         onUnlock={() => {
