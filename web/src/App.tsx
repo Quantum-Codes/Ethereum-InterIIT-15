@@ -1448,12 +1448,6 @@ export function App() {
                     onPreviewChange={(preview) =>
                       dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
                     }
-                    onAskBeforeEveryChange={(askBeforeEvery) =>
-                      dispatch({
-                        type: "SET_COMPOSER_ASK_BEFORE_EVERY",
-                        askBeforeEvery,
-                      })
-                    }
                     onRpcChange={(rpc) =>
                       dispatch({ type: "SET_COMPOSER_RPC", rpc })
                     }
@@ -1615,12 +1609,6 @@ export function App() {
                           }
                           onPreviewChange={(preview) =>
                             dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
-                          }
-                          onAskBeforeEveryChange={(askBeforeEvery) =>
-                            dispatch({
-                              type: "SET_COMPOSER_ASK_BEFORE_EVERY",
-                              askBeforeEvery,
-                            })
                           }
                           onRpcChange={(rpc) =>
                             dispatch({ type: "SET_COMPOSER_RPC", rpc })

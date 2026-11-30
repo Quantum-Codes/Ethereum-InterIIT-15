@@ -2432,6 +2432,7 @@ class AppSession:
         local_opt: Any,
         cloud_opt: Any,
         reader: str,
+        ask_before_every_signing: Optional[bool] = None,
     ) -> str:
         """The live app information document for this run (read by doc_search as <doc_0>)."""
         enabled = self.policy.enabled_tools
@@ -2474,7 +2475,11 @@ class AppSession:
             cloud_threshold=self.cloud_threshold,
             cloud_planner_ask=self.cloud_planner_ask,
             allow_remote_extractor=self.allow_remote_extractor,
-            ask_before_every_signing=self.ask_before_every_signing,
+            ask_before_every_signing=(
+                self.ask_before_every_signing
+                if ask_before_every_signing is None
+                else ask_before_every_signing
+            ),
             permit_expiry_seconds=self.policy.permit_expiry_seconds,
             max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
             caps=caps_view(self.policy),
@@ -4131,6 +4136,7 @@ class AppSession:
             local_opt=selected_local_opt,
             cloud_opt=selected_cloud_opt,
             reader=reader,
+            ask_before_every_signing=ask_before_every_run,
         )
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
         clarification_lines: list[str] = []

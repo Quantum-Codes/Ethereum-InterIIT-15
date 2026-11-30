@@ -68,7 +68,6 @@ export interface ComposerPanelProps {
   onRemovePaste: (id: string) => void;
   onReaderChange: (reader: ReaderChoice) => void;
   onPreviewChange: (preview: boolean) => void;
-  onAskBeforeEveryChange: (askBeforeEvery: boolean) => void;
   onRpcChange: (rpc: string) => void;
   onRpcVerifyChange: (rpcVerify: boolean) => void;
   onModelChange: (model: string) => void;
@@ -228,7 +227,6 @@ export function ComposerPanel({
   onRemovePaste,
   onReaderChange,
   onPreviewChange,
-  onAskBeforeEveryChange,
   onRpcChange,
   onRpcVerifyChange,
   onModelChange,
@@ -742,17 +740,6 @@ export function ComposerPanel({
           ) : null}
 
           <div className="composer-right-actions">
-            <label className="preview-toggle">
-              <input
-                id="ask-before-every-toggle"
-                name="askBeforeEvery"
-                type="checkbox"
-                checked={askBeforeEvery}
-                disabled={composerDisabled}
-                onChange={(e) => onAskBeforeEveryChange(e.target.checked)}
-              />
-              <span>Ask me before every signing action</span>
-            </label>
             <label className="preview-toggle">
               <input
                 id="preview-toggle"
