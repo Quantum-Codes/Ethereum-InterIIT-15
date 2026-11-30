@@ -1003,7 +1003,7 @@ export function App() {
                   plannedNodes={state.run.plannedNodes}
                   graphEvents={state.run.graphEvents}
                   compactForSigning={Boolean(state.pending.request)}
-                  runFinished={state.run.phase === "done" || state.run.phase === "error"}
+                  runFinished={state.run.phase === "done"}
                 />
               </div>
             ) : null}
