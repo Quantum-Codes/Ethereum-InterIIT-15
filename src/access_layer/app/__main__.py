@@ -141,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             cloud_planner_ask=settings.cloud_planner_ask,
             planner_mode=settings.planner_mode,
             receipt_source=settings.receipt_source,
+            network=settings.network,
             allow_remote_extractor=settings.allow_remote_extractor,
             llm_is_local=_is_loopback_url(settings.llm.base_url),
             llm_url=settings.llm.base_url,

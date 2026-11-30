@@ -73,6 +73,19 @@ class EgressRecorder:
         self._rpc_host: str = ""
         self._consensus_recorded: bool = False
         self.signing_steps: list[dict[str, str]] = []
+        # host -> "tor" | "own_ip": how the network layer actually sent requests to it (FIX44).
+        self.route_by_host: dict[str, str] = {}
+
+    def note_route(self, host: str, route: str) -> None:
+        """Called by net.transport for each request: remember the route used for this host.
+
+        "own_ip" wins over "tor" for a host (if any request to it went from the user's IP, say so).
+        """
+        key = (host or "").strip().lower()
+        if not key or route not in ("tor", "own_ip"):
+            return
+        if self.route_by_host.get(key) != "own_ip":
+            self.route_by_host[key] = route
 
     def _scrub(self, text: str) -> str:
         out = text
@@ -278,8 +291,9 @@ class EgressRecorder:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the egress summary payload for status messages."""
+        records = [self._with_route(dict(r)) for r in self.records]
         out: dict[str, Any] = {
-            "records": [dict(r) for r in self.records],
+            "records": records,
             "local_model_calls": self.local_model_calls,
         }
         if self.rpc_label:
@@ -297,6 +311,20 @@ class EgressRecorder:
         if self.signing_steps:
             out["signing_steps"] = [dict(s) for s in self.signing_steps]
         return out
+
+    def _with_route(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Add "route" ("tor" / "own_ip") to a record the app sent, and say whose IP was seen."""
+        if record.get("kind") in ("wallet_rpc", "wallet_broadcast"):
+            return record  # sent by the wallet (MetaMask), not by this app
+        host = extract_host(str(record.get("host", ""))) or str(record.get("host", ""))
+        route = self.route_by_host.get(host.lower())
+        if route is None:
+            return record
+        record["route"] = route
+        disclosed = record.get("disclosed")
+        if route == "tor" and isinstance(disclosed, str):
+            record["disclosed"] = disclosed.replace("User IP address", "A Tor exit IP address (not yours)")
+        return record
 
     def log_summary(self) -> dict[str, Any]:
         """Return a safe log representation containing only counts and hostnames."""

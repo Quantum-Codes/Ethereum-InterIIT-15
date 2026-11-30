@@ -332,6 +332,7 @@ export interface CloudSetupState {
   plannerMode?: "local" | "cloud";
   /** Where sent transactions are watched until mined: the wallet's provider or the public RPC. */
   receiptSource?: "wallet" | "public";
+  network?: { mode: "tor" | "direct"; ownIpFallback: "ask" | "never"; socks: string; torOk?: boolean; torDetail?: string };
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];
@@ -369,6 +370,7 @@ export interface EgressRecord {
   provider?: string;
   source?: "access_layer" | "wallet" | string;
   disclosed?: string;
+  route?: "tor" | "own_ip";
 }
 
 export interface EgressSigningStep {

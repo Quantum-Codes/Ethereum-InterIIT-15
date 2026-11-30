@@ -105,6 +105,8 @@ _SETUP_KEYS = frozenset({
     "address_book_chain_id",
     "planner_mode",
     "receipt_source",
+    "network_mode",
+    "own_ip_fallback",
 })
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
@@ -536,6 +538,7 @@ class BridgeServer:
         address_books: Optional[dict[int, dict[str, str]]] = None,
         planner_mode: Optional[str] = None,
         receipt_source: Optional[str] = None,
+        network: Optional[dict[str, Any]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -623,6 +626,11 @@ class BridgeServer:
             runtime_setup["planner_mode"] = planner_mode
         if receipt_source in ("wallet", "public"):
             runtime_setup["receipt_source"] = receipt_source
+        if isinstance(network, dict):
+            # FIX44: mode, own-IP fallback, SOCKS address and whether Tor answered. No secrets.
+            runtime_setup["network"] = {
+                k: network[k] for k in ("mode", "own_ip_fallback", "socks", "tor_ok", "tor_detail") if k in network
+            }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
 

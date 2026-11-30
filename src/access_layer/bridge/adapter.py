@@ -263,6 +263,7 @@ class BridgeSession:
         address_books: Optional[dict[int, dict[str, str]]] = None,
         planner_mode: Optional[str] = None,
         receipt_source: Optional[str] = None,
+        network: Optional[dict[str, Any]] = None,
     ) -> None:
         self.server.set_runtime_setup(
             cloud_threshold=cloud_threshold,
@@ -279,6 +280,7 @@ class BridgeSession:
             address_books=address_books,
             planner_mode=planner_mode,
             receipt_source=receipt_source,
+            network=network,
         )
 
     def set_provider_options(

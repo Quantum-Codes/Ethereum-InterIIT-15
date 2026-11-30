@@ -77,6 +77,7 @@ from ..front import (
 )
 from ..front.ens_lookup import resolve_tagged_ens
 from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling, check_temperature
+from ..net import transport as net_transport
 from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
 from .model_directory import documented_models, effort_levels
 from .app_info import APP_INFO_ID, APP_INFO_NAME, MANIFEST_LINE, AppInfoInputs, build_app_info, caps_view
@@ -91,7 +92,7 @@ from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
-from .egress import EgressRecorder
+from .egress import EgressRecorder, extract_host
 from .helios import HeliosManager, HeliosSettings
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
@@ -119,6 +120,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "cloud_planner_ask",
         "planner_mode",
         "receipt_source",
+        "network",
         "allow_remote_extractor",
         "helios",
         "ask_before_every_signing",
@@ -254,6 +256,9 @@ PLANNER_MODES = ("local", "cloud")
 # Where the page watches a sent transaction until it is mined (settings "receipt_source"):
 # "wallet" = the wallet's own provider (MetaMask's node), "public" = the network's public RPC.
 RECEIPT_SOURCES = ("wallet", "public")
+# FIX44: the question asked when a host blocks Tor (net.transport); the answer covers one request.
+OWN_IP_YES = "Use my IP once"
+OWN_IP_NO = "No, skip"
 MAX_CLARIFICATION_ANSWER_CHARS = 500
 _FORBIDDEN_CLARIFICATION_TOKENS: tuple[str, ...] = (
     "<paste>",
@@ -742,6 +747,8 @@ class AppSettings:
     # cloud_threshold. "cloud": the cloud model plans every request, without asking.
     planner_mode: str = "local"
     receipt_source: str = "wallet"
+    # FIX44: how outbound requests leave this computer (net.transport); default Tor.
+    network: "net_transport.NetworkSettings" = field(default_factory=lambda: net_transport.NetworkSettings())
     allow_remote_extractor: bool = False
     rpc_options: tuple[RpcOption, ...] = ()
     rpc_default: str = "default"
@@ -1603,6 +1610,11 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", f"planner_mode must be one of {list(PLANNER_MODES)}")
         planner_mode = raw_mode
 
+    try:
+        network = net_transport.parse_network_settings(data.get("network"))
+    except ModuleError as exc:
+        raise _err("bad_settings", exc.message) from exc
+
     receipt_source = "wallet"
     if "receipt_source" in data:
         raw_src = data["receipt_source"]
@@ -1644,6 +1656,7 @@ def load_settings(path: str | Path) -> AppSettings:
         cloud_planner_ask=cloud_planner_ask,
         planner_mode=planner_mode,
         receipt_source=receipt_source,
+        network=network,
         allow_remote_extractor=allow_remote_extractor,
         rpc_options=rpc_options,
         rpc_default=rpc_default,
@@ -2133,6 +2146,7 @@ class AppSession:
         cloud_planner_ask: bool = True,
         planner_mode: str = "local",
         receipt_source: str = "wallet",
+        network: "Optional[net_transport.NetworkSettings]" = None,
         allow_remote_extractor: bool = False,
         llm_is_local: bool = False,
         llm_url: Optional[str] = None,
@@ -2203,6 +2217,11 @@ class AppSession:
         self.cloud_planner_ask = bool(cloud_planner_ask)
         self.planner_mode = planner_mode if planner_mode in PLANNER_MODES else "local"
         self.receipt_source = receipt_source if receipt_source in RECEIPT_SOURCES else "wallet"
+        # FIX44: None keeps the network layer as it is (tests); the app passes the settings block.
+        self.network = network if network is not None else net_transport.current_settings()
+        if network is not None:
+            net_transport.configure(network)
+        self.tor_status: Optional[tuple[bool, str]] = None
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self.ask_before_every_signing = bool(ask_before_every_signing)
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
@@ -2492,6 +2511,7 @@ class AppSession:
             cloud_planner_ask=self.cloud_planner_ask,
             planner_mode=self.planner_mode,
             receipt_source=self.receipt_source,
+            network=self._network_payload(),
             allow_remote_extractor=self.allow_remote_extractor,
             ask_before_every_signing=self.ask_before_every_signing,
             models=self._cloud_setup_models(),
@@ -2642,6 +2662,18 @@ class AppSession:
             raise _err("bad_setup", f"planner_mode must be one of {list(PLANNER_MODES)}")
         if "receipt_source" in msg and msg.get("receipt_source") is not None and msg["receipt_source"] not in RECEIPT_SOURCES:
             raise _err("bad_setup", f"receipt_source must be one of {list(RECEIPT_SOURCES)}")
+        new_network: Optional[net_transport.NetworkSettings] = None
+        if msg.get("network_mode") is not None or msg.get("own_ip_fallback") is not None:
+            try:
+                new_network = net_transport.parse_network_settings(
+                    {
+                        "mode": msg.get("network_mode") or self.network.mode,
+                        "socks": self.network.socks,
+                        "own_ip_fallback": msg.get("own_ip_fallback") or self.network.own_ip_fallback,
+                    }
+                )
+            except ModuleError as exc:
+                raise _err("bad_setup", exc.message) from exc
         new_address_book: Optional[dict[str, str]] = (
             _parse_address_book_setup(msg["address_book"])
             if "address_book" in msg
@@ -2906,6 +2938,12 @@ class AppSession:
             self.planner_mode = str(msg["planner_mode"])
         if "receipt_source" in msg and msg.get("receipt_source") is not None:
             self.receipt_source = str(msg["receipt_source"])
+        if new_network is not None and new_network != self.network:
+            self.network = new_network
+            net_transport.configure(new_network)
+            self.tor_status = None
+            if new_network.mode == "tor":
+                self._recheck_tor_async()
         if "allow_remote_extractor" in msg:
             self.allow_remote_extractor = bool(msg["allow_remote_extractor"])
         if "ask_before_every_signing" in msg:
@@ -3373,6 +3411,11 @@ class AppSession:
         data["cloud_planner_ask"] = self.cloud_planner_ask
         data["planner_mode"] = self.planner_mode
         data["receipt_source"] = self.receipt_source
+        data["network"] = {
+            "mode": self.network.mode,
+            "socks": self.network.socks,
+            "own_ip_fallback": self.network.own_ip_fallback,
+        }
         data["allow_remote_extractor"] = self.allow_remote_extractor
         data["ask_before_every_signing"] = self.ask_before_every_signing
         if updated is not None:
@@ -3508,11 +3551,95 @@ class AppSession:
         for sw in sorted(self._protections_off):
             log.warning("Protection switch off at start-up: protection_off:%s", sw)
             self._write(f"WARNING: protection_off:{sw}")
+        if self.network.mode == "tor":
+            # Through Tor the Tor check and the RPC node checks take tens of seconds (nodes that block
+            # Tor are retried), so the bridge opens first and the checks report when they finish.
+            self.bridge.start()
+            url = self.bridge.page_url()
+            self._write(f"Open the page: {url}")
+            self._write("Bridge ready. Open the page and enter your PIN to start a session.")
+            self._write("Checking Tor and the RPC nodes in the background...")
+            threading.Thread(target=self._startup_checks_through_tor, daemon=True, name="startup-checks").start()
+            return
+        self._write("Network: direct (requests leave from your own IP address; Tor is off).")
         rpc_note = self._startup_rpc_note()
         self.bridge.start()
         url = self.bridge.page_url()
         self._write(f"Open the page: {url}")
         self._write(f"Bridge ready ({rpc_note}). Open the page and enter your PIN to start a session.")
+
+    def _startup_checks_through_tor(self) -> None:
+        """Tor check, then the RPC node checks through Tor; tell the terminal and the page."""
+        try:
+            self.tor_status = net_transport.check_tor()
+            self._write(f"Tor: {self.tor_status[1]}")
+            try:
+                self._publish_page_setup()
+            except Exception:  # noqa: BLE001
+                log.warning("could not publish the Tor state to the page")
+            if not self.tor_status[0]:
+                self._write(
+                    "Runs that need the network will refuse until Tor answers (start Tor, or switch "
+                    "Settings > Providers & Toolchain > Network to your own IP). Anvil and the local model still work."
+                )
+                return
+            self._write(f"RPC nodes through Tor: {self._startup_rpc_note()}")
+        except Exception as exc:  # noqa: BLE001 - a start-up note must never stop the app
+            log.warning("start-up checks through Tor failed: %s", type(exc).__name__)
+
+    def _helios_own_ip_consent(self, run_id: str, rpc_opt: Any) -> None:
+        """Helios makes its own connections (not through this app's Tor layer): ask, or refuse.
+
+        It is started without a proxy, so with Tor on it would contact the RPC node and the beacon
+        node from the user's IP. Ask once per run (own_ip_fallback "ask"), or refuse (`helios_no_tor`).
+        """
+        rpc_host = extract_host(rpc_opt.url) or rpc_opt.label
+        beacon = ""
+        if self._helios_settings is not None:
+            beacon = extract_host(str(self._helios_settings.consensus_rpc.get(getattr(rpc_opt, "chain_id", None)) or ""))
+        targets = rpc_host + (f" and {beacon}" if beacon else "")
+        if self.network.own_ip_fallback == "ask":
+            self._check_cancelled(run_id)
+            answer = self.bridge.ask_question(
+                run_id,
+                f"Helios cannot use Tor; it will contact {targets} from your own IP address. Continue with Helios?",
+                [OWN_IP_YES, OWN_IP_NO],
+            )
+            self._check_cancelled(run_id)
+            if answer == OWN_IP_YES:
+                return
+        raise _err(
+            "helios_no_tor",
+            (
+                f"Helios cannot use Tor, and contacting {targets} from your own IP address was not allowed. "
+                "Untick Verify with Helios to read through Tor without verification, or switch the network to your own IP."
+            ),
+        )
+
+    def _network_payload(self) -> dict[str, Any]:
+        """Network state for the page (FIX44): mode, fallback, and whether Tor answered."""
+        out: dict[str, Any] = {
+            "mode": self.network.mode,
+            "own_ip_fallback": self.network.own_ip_fallback,
+            "socks": self.network.socks,
+        }
+        if self.tor_status is not None:
+            out["tor_ok"] = bool(self.tor_status[0])
+            out["tor_detail"] = self.tor_status[1]
+        return out
+
+    def _recheck_tor_async(self) -> None:
+        """Check Tor in the background after the page switches to Tor, then tell the page."""
+
+        def work() -> None:
+            self.tor_status = net_transport.check_tor()
+            log.info("Tor: %s", self.tor_status[1])
+            try:
+                self._publish_page_setup()
+            except Exception:  # noqa: BLE001
+                log.warning("could not publish the Tor state to the page")
+
+        threading.Thread(target=work, daemon=True, name="tor-check").start()
 
     def _startup_rpc_note(self) -> str:
         """Check the RPC nodes at start-up without requiring any one network.
@@ -3725,8 +3852,22 @@ class AppSession:
         log_logger.addHandler(capture)
         tracking = RunTracking(run_id=run_id, prompt=prompt, recorder=recorder, log_capture=capture)
         self.bridge.begin_run(run_id, account=prompt.account, chain_id=prompt.chain_id)
+        net_transport.new_run_isolation()  # FIX44: each run gets its own Tor circuit
+
+        def _ask_own_ip(host: str, purpose: str) -> bool:
+            # The user decides, never the model. One request only; nothing is remembered.
+            self._check_cancelled(run_id)
+            answer = self.bridge.ask_question(
+                run_id,
+                f"{host} ({purpose}) blocks Tor. Send this one request from your own IP address?",
+                [OWN_IP_YES, OWN_IP_NO],
+            )
+            self._check_cancelled(run_id)
+            return answer == OWN_IP_YES
+
         try:
-            self._execute_prompt(run_id, prompt, recorder=recorder, tracking=tracking)
+            with net_transport.run_scope(_ask_own_ip, recorder.note_route):
+                self._execute_prompt(run_id, prompt, recorder=recorder, tracking=tracking)
         except ModuleError as exc:
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None and not _is_broadcast_tx_error(exc):
@@ -3898,6 +4039,8 @@ class AppSession:
                     ),
                     rpc=selected_rpc_opt.id,
                 )
+            if verify_with_helios and self.network.mode == "tor":
+                self._helios_own_ip_consent(run_id, selected_rpc_opt)
             if verify_with_helios:
                 helios_url = self._helios.ensure_running(
                     selected_rpc_opt.effective_url(),

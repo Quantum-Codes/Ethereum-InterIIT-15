@@ -2361,6 +2361,19 @@ export function explainRunError(moduleName: string, code: string, message?: stri
   if (key === "front.llm:timeout" || (moduleName === "front.llm" && code === "timeout")) {
     return "The model took too long to answer (more than the configured timeout). Try again, or raise timeout_seconds in the settings file.";
   }
+  if (code === "tor_unavailable") {
+    return "Tor is not running, so nothing was sent from this computer. Start Tor (for example `sudo systemctl start tor`), or switch Settings → Providers & Toolchain → Network to your own IP.";
+  }
+  if (code === "tor_blocked") {
+    return message && message.trim()
+      ? message.trim()
+      : "A site refused the request through Tor and it was not sent from your own IP.";
+  }
+  if (code === "helios_no_tor") {
+    return message && message.trim()
+      ? message.trim()
+      : "Helios cannot use Tor and was not allowed to use your own IP. Untick Verify with Helios or switch the network to your own IP.";
+  }
   if (key === "bridge:timeout" || code === "timeout") {
     return "The approval or question timed out before receiving a response.";
   }
@@ -2389,6 +2402,9 @@ export function normalizeEgress(raw: unknown): EgressSummary | undefined {
       }
       if (typeof item.disclosed === "string" && item.disclosed.trim()) {
         rec.disclosed = item.disclosed.trim();
+      }
+      if (item.route === "tor" || item.route === "own_ip") {
+        rec.route = item.route;
       }
       if (item.unencrypted === true) {
         rec.unencrypted = true;
