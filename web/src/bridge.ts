@@ -20,11 +20,13 @@ import { foundry, mainnet, sepolia } from "viem/chains";
 import { waitForTransactionReceipt as viemWaitForTransactionReceipt } from "viem/actions";
 import {
   buildWalletPreview,
+  formatChainName,
   formatDetailValue,
   isPlainRecord,
   normalizeDoneMessages,
   normalizeDoneRows,
   normalizeEgress,
+  shortenAddress,
 } from "./state";
 import type {
   AppAction,
@@ -136,8 +138,20 @@ function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState 
   const autoApproved = msg.auto === true;
 
   const extraDisplay: Array<[string, string]> = [];
+  let displayNames: Record<string, string> | undefined;
+  if (isPlainRecord(display.display_names)) {
+    const map: Record<string, string> = {};
+    for (const [addr, label] of Object.entries(display.display_names)) {
+      if (typeof label === "string" && label.trim()) {
+        map[addr.toLowerCase()] = label.trim();
+      }
+    }
+    if (Object.keys(map).length > 0) {
+      displayNames = map;
+    }
+  }
   for (const [k, v] of Object.entries(display)) {
-    if (k === "summary") continue;
+    if (k === "summary" || k === "display_names") continue;
     let formatted: string;
     if (typeof v === "string") {
       formatted = v;
@@ -166,6 +180,7 @@ function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState 
     fallbackSummary: String(msg.summary ?? ""),
     summary,
     extraDisplay,
+    ...(displayNames ? { displayNames } : {}),
     walletPreview: buildWalletPreview(
       kind,
       { tx: msg.tx, typedData: msg.typed_data },
@@ -378,7 +393,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     dispatch({
       type: "SET_BRIDGE_STATUS",
       status: "connected",
-      message: `Bridge connected as ${address} (chain ${cid})`,
+      message: `Connected (${shortenAddress(address)} on ${formatChainName(cid)})`,
     });
   }
 
@@ -413,13 +428,21 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const mod = typeof detail.module === "string" ? detail.module : "error";
       const code = typeof detail.code === "string" ? detail.code : "error";
       const message = typeof detail.message === "string" ? detail.message : "";
+      const friendlyMessage =
+        typeof detail.friendly_message === "string" && detail.friendly_message.trim()
+          ? detail.friendly_message.trim()
+          : undefined;
       const hash =
         typeof detail.hash === "string" && detail.hash.trim()
           ? detail.hash.trim()
           : undefined;
-      const runError = hash
-        ? { module: mod, code, message, hash }
-        : { module: mod, code, message };
+      const runError = {
+        module: mod,
+        code,
+        message,
+        ...(friendlyMessage ? { friendlyMessage } : {}),
+        ...(hash ? { hash } : {}),
+      };
 
       if (runId === "") {
         awaitingRunStart = false;
@@ -663,6 +686,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       fallbackSummary: base.fallbackSummary,
       summary: base.summary,
       extraDisplay: base.extraDisplay,
+      ...(base.displayNames ? { displayNames: base.displayNames } : {}),
       walletPreview: base.walletPreview,
       rawJson: base.rawJson,
       receivedAt: base.receivedAt,
@@ -1518,7 +1542,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
     async switchNetwork(chainId: number) {
       if (chainId !== foundry.id && chainId !== sepolia.id) {
-        return `Chain ${chainId} is not supported.`;
+        return `That network (${formatChainName(chainId)}) isn't supported yet.`;
       }
       if (!getAccount(config).isConnected) {
         return "Connect a wallet first.";
@@ -1530,7 +1554,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         // wagmi asks the wallet to switch and, when the wallet does not know the network yet
         // (Anvil in a fresh MetaMask), offers to add it from the chain definition.
         await switchChain(config, { chainId });
-        logLine(`switched network to ${chainId}`);
+        logLine(`switched network to ${formatChainName(chainId)}`);
         return null;
       } catch (e) {
         const msg = (e as Error).message || "The wallet did not switch networks.";

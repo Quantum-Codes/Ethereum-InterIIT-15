@@ -1130,7 +1130,7 @@ export function getNextStepHint(state: AppState): {
   if (!isSupportedChain(state.wallet.chainId)) {
     return {
       tone: "warning",
-      text: `Switch the wallet to Anvil (31337) or Sepolia (11155111) (currently on chain ${state.wallet.chainId ?? "unknown"}).`,
+      text: `Switch your wallet to the local test chain (Anvil) or Sepolia test network (currently on ${formatChainName(state.wallet.chainId)}).`,
     };
   }
   if (state.run.active) {
@@ -1163,15 +1163,24 @@ export function getComposerDisabledReason(state: AppState): string | null {
 
 export function shortenAddress(address: string): string {
   if (address.length <= 12) return address;
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+export function explorerTxUrl(hash: string, chainId: number | null): string | null {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) return null;
+  if (chainId === 1) return `https://etherscan.io/tx/${hash.trim()}`;
+  if (chainId === 11155111) return `https://sepolia.etherscan.io/tx/${hash.trim()}`;
+  if (chainId === 17000) return `https://holesky.etherscan.io/tx/${hash.trim()}`;
+  return null;
 }
 
 export function formatChainName(chainId: number | null): string {
-  if (chainId === null) return "Unknown chain";
-  if (chainId === 31337) return "31337 (Local / Anvil)";
-  if (chainId === 1) return "1 (Ethereum Mainnet)";
-  if (chainId === 11155111) return "11155111 (Sepolia)";
-  return String(chainId);
+  if (chainId === null) return "unknown network";
+  if (chainId === 31337) return "local test chain (Anvil)";
+  if (chainId === 1) return "Ethereum mainnet";
+  if (chainId === 11155111) return "Sepolia test network";
+  if (chainId === 17000) return "Holesky test network";
+  return `network ${chainId}`;
 }
 
 export const PASTE_OPEN_TAG = "<paste>";
@@ -1671,30 +1680,30 @@ export function normalizeNodeStatus(rawStatus: string | undefined): {
     return { category: "running", label: "running" };
   }
   if (rawStatus === "submitted") {
-    return { category: "running", label: "running (submitted)" };
+    return { category: "running", label: "sent" };
   }
   if (rawStatus === "ok" || rawStatus === "done" || rawStatus === "preview") {
     return {
       category: "done",
-      label: rawStatus === "preview" ? "done (preview)" : "done",
+      label: rawStatus === "preview" ? "previewed" : "done",
     };
   }
   if (rawStatus === "true" || rawStatus === "false") {
-    return { category: "done", label: `done (${rawStatus})` };
+    return { category: "done", label: rawStatus === "true" ? "yes" : "no" };
   }
   if (rawStatus === "skipped" || rawStatus === "stray") {
     return {
       category: "skipped",
-      label: rawStatus === "stray" ? "skipped (stray)" : "skipped",
+      label: "skipped",
     };
   }
   if (rawStatus === "denied" || rawStatus === "rejected") {
-    return { category: "failed", label: "failed (denied)" };
+    return { category: "failed", label: "declined" };
   }
   if (rawStatus === "reverted" || rawStatus === "failed" || rawStatus === "error") {
     return {
       category: "failed",
-      label: rawStatus === "reverted" ? "failed (reverted)" : "failed",
+      label: rawStatus === "reverted" ? "reverted" : "failed",
     };
   }
   return { category: "running", label: rawStatus };
@@ -2065,6 +2074,10 @@ export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[
       source:
         !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
       error: hasError ? formatDetailValue(r.error) : undefined,
+      friendlyError:
+        hasError && typeof r.friendly_error === "string" && r.friendly_error.trim()
+          ? r.friendly_error.trim()
+          : undefined,
       txHash,
       receivedAt,
     });
@@ -2094,7 +2107,15 @@ export function normalizeDoneMessages(
   return out;
 }
 
-export function explainRunError(moduleName: string, code: string, message?: string): string {
+export function explainRunError(
+  moduleName: string,
+  code: string,
+  message?: string,
+  friendlyMessage?: string
+): string {
+  if (friendlyMessage && friendlyMessage.trim()) {
+    return friendlyMessage.trim();
+  }
   const key = `${moduleName}:${code}`;
   if (code === "not_connected") {
     return "The wallet or bridge was not connected when the request ran.";
@@ -2287,7 +2308,7 @@ export function explainRunError(moduleName: string, code: string, message?: stri
     return "The wallet could not send the transaction.";
   }
   if (code === "cloud_declined") {
-    return "Not sent to the cloud. To plan requests like this on this computer, raise cloud_threshold in Settings or turn off the cloud model.";
+    return "I didn't send this to the cloud model. Raise the cloud threshold in Settings or turn off the cloud model to keep requests local.";
   }
   if (code === "cloud_unconfigured") {
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
@@ -2362,7 +2383,7 @@ export function explainRunError(moduleName: string, code: string, message?: stri
     return "The model took too long to answer (more than the configured timeout). Try again, or raise timeout_seconds in the settings file.";
   }
   if (code === "tor_unavailable") {
-    return "Tor is not running, so nothing was sent from this computer. Start Tor (for example `sudo systemctl start tor`), or switch Settings → Providers & Toolchain → Network to your own IP.";
+    return "Tor isn't running, so nothing left this computer. Start Tor, or switch Settings → Providers & Toolchain → Network to your own IP.";
   }
   if (code === "tor_blocked") {
     return message && message.trim()

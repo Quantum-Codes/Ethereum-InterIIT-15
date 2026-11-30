@@ -340,11 +340,10 @@ def test_planner_error_sends_status_error_and_continues():
     run1_statuses = [st for st in bridge.statuses if st[0] == "run-1"]
     run2_statuses = [st for st in bridge.statuses if st[0] == "run-2"]
     assert run1_statuses[-1][1] == "error"
-    assert run1_statuses[-1][2] == {
-        "module": "front.planner",
-        "code": "plan_failed",
-        "message": "The model could not plan this request. Try rephrasing it.",
-    }
+    assert run1_statuses[-1][2]["module"] == "front.planner"
+    assert run1_statuses[-1][2]["code"] == "plan_failed"
+    assert run1_statuses[-1][2]["message"] == "The model could not plan this request. Try rephrasing it."
+    assert run1_statuses[-1][2]["friendly_message"]
     assert run2_statuses[-1][1] == "done"
     assert bridge.forgotten == ["run-1", "run-2"]
 
@@ -558,7 +557,11 @@ def test_stop_cancels_run_and_continues():
     session.run_forever()
 
     r1_err = [d for rid, p, d in bridge.statuses if rid == "run-1" and p == "error"]
-    assert r1_err == [{"module": "app", "code": "stopped", "message": "run stopped by user"}]
+    assert len(r1_err) == 1
+    assert r1_err[0]["module"] == "app"
+    assert r1_err[0]["code"] == "stopped"
+    assert r1_err[0]["message"] == "run stopped by user"
+    assert r1_err[0]["friendly_message"]
     assert [p for rid, p, _ in bridge.statuses if rid == "run-2"][-1] == "done"
     assert bridge.forgotten == ["run-1", "run-2"]
 
