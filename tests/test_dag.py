@@ -109,7 +109,7 @@ def make_tools(
     reg: Registry = Registry("tool")
     amt = ["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]
     approve_amt = ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:amount_sum"]
-    to = ["crypto_address", "output:check_registry", "output:ens_resolve", "output:websearch:address", "output:doc_search:address"]
+    to = ["crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]
     cur = ["currency", "output:doc_search:currency"]
 
     def check_fail(name: str):
@@ -1835,17 +1835,24 @@ def test_wp7_static_rule7_spenders_and_me_strings():
                 y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}'),
                 dict_entries=d_bad,
             ) == ("untrusted_spender", "n1")
-        # FIX18: output:ens_resolve accepted statically as spender for approve, permit, sign_permit2_permit
+        # FIX42: pre-resolved user+ens crypto_address accepted statically as spender, doc+ens refused
+        d_ens_ok = list(D) + [
+            DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user", "ens"}, meta={"ens": "dave.eth"})
+        ]
         check_dag(
             parse_dag(
-                y(
-                    '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
-                    f'{{id: n2, type: tool, call: "{tool_name}(<currency_1>, <output_1>, <amount_1>)", parents: [n1]}}',
-                )
+                y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')
             ),
-            D,
+            d_ens_ok,
             REAL_TOOLS,
         )
+        d_ens_doc = list(D) + [
+            DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"doc", "ens"}, meta={"ens": "dave.eth"})
+        ]
+        assert _real_code_of(
+            y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}'),
+            dict_entries=d_ens_doc,
+        ) == ("untrusted_spender", "n1")
 
 
 def test_wp7_static_rule8_transferfrom_from_trusted():
@@ -1870,7 +1877,7 @@ def test_wp7_static_rule8_transferfrom_from_trusted():
         REAL_TOOLS,
     )
 
-    # Untrusted DictEntry -> untrusted_from; ens_resolve/doc_search -> arg_type
+    # Untrusted DictEntry -> untrusted_from; doc_search -> arg_type
     for origins in ({"doc"}, {"web"}, {"ens"}):
         d_bad = list(D) + [DictEntry(placeholder="<crypto_address_2>", value=ALICE, origins=origins)]
         assert _real_code_of(
@@ -1879,7 +1886,7 @@ def test_wp7_static_rule8_transferfrom_from_trusted():
         ) == ("untrusted_from", "n1")
     assert _real_code_of(
         y(
-            '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
+            '{id: n1, type: tool, call: "websearch(\'weth\', \'address\')", parents: []}',
             '{id: n2, type: tool, call: "transferfrom(<currency_1>, <output_1>, \'me\', <amount_1>)", parents: [n1]}',
         )
     ) == ("arg_type", "n2")
@@ -3506,45 +3513,47 @@ def test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries(monkeypatch
         config={"deadline_ts": fixed_now + 600, "auto_approver": approver},
     )
 
-    # 1. User-typed ENS name feeding approve: accepted in run_dag, never auto-approved
+    # 1. Pre-resolved user ENS entry feeding approve: accepted in run_dag, never auto-approved
     dag_approve = parse_dag(
         y(
-            '{id: n1, type: tool, call: "ens_resolve(<ens_1>)", parents: []}',
-            '{id: n2, type: tool, call: "approve(<currency_1>, <output_1>, <amount_1>)", parents: [n1]}',
+            '{id: n1, type: tool, call: "approve(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}',
         )
     )
+    d_user_ens = list(D) + [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user", "ens"}, meta={"ens": "dave.eth"})
+    ]
     approved_steps = []
     rep_app = run_dag(
         dag_approve,
-        D,
+        d_user_ens,
         ctx,
         REAL_TOOLS,
         approve=lambda n, s, r: approved_steps.append(n.id) or True,
         submit=lambda nid, sr: {"status": "ok", "hash": "0x" + "aa" * 32},
         verify_receipt=False,
     )
-    assert rep_app.status == {"n1": "ok", "n2": "ok"}
+    assert rep_app.status == {"n1": "ok"}
     assert rep_app.auto_approved == []
-    assert approved_steps == ["n2"]
-    sp_line = next(line for line in rep_app.summaries["n2"]["lines"] if line.startswith("Spender:"))
-    assert BOB in sp_line and "(resolved from the ENS name dave.eth)" in sp_line and "[CALCULATED]" in sp_line
-    assert "Spender is not in the known-contract list" in rep_app.summaries["n2"]["lines"]
+    assert approved_steps == ["n1"]
+    sp_line = next(line for line in rep_app.summaries["n1"]["lines"] if line.startswith("Spender:"))
+    assert BOB in sp_line and "dave.eth" in sp_line and "[CALCULATED]" in sp_line
+    assert "Spender is not in the known-contract list" in rep_app.summaries["n1"]["lines"]
 
-    # 2. Document ENS name feeding approve: refused at policy runtime with untrusted_spender
-    d_doc = [e for e in D if e.placeholder != "<ens_1>"] + [
-        DictEntry(placeholder="<ens_1>", value="dave.eth", origins={"doc"})
+    # 2. Document ENS entry feeding approve: refused at static/policy check with untrusted_spender
+    d_doc = list(D) + [
+        DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"doc", "ens"}, meta={"ens": "dave.eth"})
     ]
-    rep_doc = run_dag(
-        dag_approve,
-        d_doc,
-        ctx,
-        REAL_TOOLS,
-        approve=lambda n, s, r: True,
-        submit=lambda nid, sr: {"status": "ok", "hash": "0x" + "bb" * 32},
-        verify_receipt=False,
-    )
-    assert rep_doc.cancelled is True and rep_doc.cancel_reason == "untrusted_spender"
-    assert rep_doc.errors[0]["code"] == "untrusted_spender"
+    with pytest.raises(ModuleError) as exc_doc:
+        run_dag(
+            dag_approve,
+            d_doc,
+            ctx,
+            REAL_TOOLS,
+            approve=lambda n, s, r: True,
+            submit=lambda nid, sr: {"status": "ok", "hash": "0x" + "bb" * 32},
+            verify_receipt=False,
+        )
+    assert exc_doc.value.code == "untrusted_spender"
 
 
 def test_fix28_no_names_in_search_plan_and_runtime():

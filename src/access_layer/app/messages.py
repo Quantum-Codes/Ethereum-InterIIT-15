@@ -117,27 +117,34 @@ def _recipient_display(
     return cleaned
 
 
+def _entry_ens_map(entries: Sequence[Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for e in entries:
+        ph = getattr(e, "placeholder", None)
+        meta = getattr(e, "meta", None)
+        if isinstance(ph, str) and isinstance(meta, dict):
+            ens_name = meta.get("ens")
+            if isinstance(ens_name, str) and ens_name.strip():
+                out[ph] = ens_name.strip()
+    return out
+
+
 def _ens_name_for_arg(
     arg: Arg,
-    node_by_id: dict[str, Node],
-    entry_by_ph: dict[str, str],
+    entry_ens_by_ph: dict[str, str],
+    report: Optional[RunReport] = None,
 ) -> Optional[str]:
-    if arg.kind != "output":
-        return None
-    m = _OUTPUT_REF_RE.fullmatch(arg.raw)
-    if not m:
-        return None
-    parent = node_by_id.get(f"n{m.group(1)}")
-    if parent is None or parent.type != "tool":
-        return None
-    try:
-        ppc = parse_call(parent.call)
-    except ModuleError:
-        return None
-    if ppc.tool != "ens_resolve" or not ppc.args:
-        return None
-    raw = ppc.args[0].raw
-    return entry_by_ph.get(raw, raw)
+    if arg.kind == "placeholder":
+        return entry_ens_by_ph.get(arg.raw)
+    if arg.kind == "output" and report is not None:
+        m = _OUTPUT_REF_RE.fullmatch(arg.raw)
+        if m:
+            meta = report.output_meta.get(f"n{m.group(1)}", {})
+            if isinstance(meta, dict):
+                ens_name = meta.get("ens")
+                if isinstance(ens_name, str) and ens_name.strip():
+                    return ens_name.strip()
+    return None
 
 
 def _summary_fields(summary: Optional[dict[str, Any]]) -> dict[str, str]:
@@ -172,7 +179,7 @@ def _extract_addr(text: str) -> Optional[str]:
 def _spender_display(
     spender_line: str,
     arg: Optional[Arg],
-    node_by_id: dict[str, Node],
+    entry_ens_by_ph: dict[str, str],
     entry_by_ph: dict[str, str],
     book_by_addr: dict[str, tuple[str, str]],
     report: RunReport,
@@ -183,7 +190,7 @@ def _spender_display(
     addr = _extract_addr(spender_line)
     if addr is None and arg is not None:
         addr = _resolve_arg_text(arg, entry_by_ph, report)
-    ens = _ens_name_for_arg(arg, node_by_id, entry_by_ph) if arg is not None else None
+    ens = _ens_name_for_arg(arg, entry_ens_by_ph, report) if arg is not None else None
     return _recipient_display(addr or "", book_by_addr, ens)
 
 
@@ -216,7 +223,7 @@ def _build_signing_message(
     args: list[Arg],
     status: str,
     report: RunReport,
-    node_by_id: dict[str, Node],
+    entry_ens_by_ph: dict[str, str],
     entry_by_ph: dict[str, str],
     book_by_addr: dict[str, tuple[str, str]],
 ) -> str:
@@ -246,7 +253,7 @@ def _build_signing_message(
             recip_disp = "your account"
         else:
             addr = _extract_addr(recip_raw) or (_resolve_arg_text(args[0], entry_by_ph, report) if args else "")
-            ens = _ens_name_for_arg(args[0], node_by_id, entry_by_ph) if args else None
+            ens = _ens_name_for_arg(args[0], entry_ens_by_ph, report) if args else None
             recip_disp = _recipient_display(addr, book_by_addr, ens)
         verb = "Would send" if is_preview else "Sent"
         return f"{verb} {amt_tok} to {recip_disp}{reset_note}.{hash_sfx}"
@@ -257,7 +264,7 @@ def _build_signing_message(
             amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
         spender_disp = _spender_display(
             fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            node_by_id, entry_by_ph, book_by_addr, report,
+            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
         )
         verb = "Would approve" if is_preview else "Approved"
         return f"{verb} {spender_disp} to spend {amt_tok}{reset_note}.{hash_sfx}"
@@ -268,7 +275,7 @@ def _build_signing_message(
             tok = _resolve_arg_text(args[0], entry_by_ph, report)
         spender_disp = _spender_display(
             fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            node_by_id, entry_by_ph, book_by_addr, report,
+            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
         )
         verb = "Would revoke" if is_preview else "Revoked"
         return f"{verb} {spender_disp}'s {tok} allowance.{hash_sfx}"
@@ -286,7 +293,7 @@ def _build_signing_message(
         if tool == "swap_and_send":
             recip_raw = fields.get("Recipient", "")
             addr = _extract_addr(recip_raw) or (_resolve_arg_text(args[3], entry_by_ph, report) if len(args) > 3 else "")
-            ens = _ens_name_for_arg(args[3], node_by_id, entry_by_ph) if len(args) > 3 else None
+            ens = _ens_name_for_arg(args[3], entry_ens_by_ph, report) if len(args) > 3 else None
             recip_disp = _recipient_display(addr, book_by_addr, ens)
             send_verb = "send" if is_preview else "sent"
             return f"{verb} {amt_from} for {to_tok}{ex_part} and {send_verb} to {recip_disp}{reset_note}.{hash_sfx}"
@@ -298,7 +305,7 @@ def _build_signing_message(
             amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
         spender_disp = _spender_display(
             fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            node_by_id, entry_by_ph, book_by_addr, report,
+            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
         )
         verb = "Would sign" if is_preview else "Signed"
         return f"{verb} a permit for {spender_disp} to spend {amt_tok}.{hash_sfx}"
@@ -316,7 +323,7 @@ def _build_signing_message(
             amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
         spender_disp = _spender_display(
             fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            node_by_id, entry_by_ph, book_by_addr, report,
+            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
         )
         verb = "Would sign" if is_preview else "Signed"
         return f"{verb} a Permit2 permit for {spender_disp} to spend {amt_tok}.{hash_sfx}"
@@ -327,7 +334,7 @@ def _build_signing_message(
             amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
         spender_disp = _spender_display(
             fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            node_by_id, entry_by_ph, book_by_addr, report,
+            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
         )
         verb = "Would give" if is_preview else "Gave"
         return f"{verb} {spender_disp} a Permit2 allowance to spend {amt_tok}.{hash_sfx}"
@@ -343,7 +350,7 @@ def _build_signing_message(
         to_disp = "your account"
     else:
         to_addr = _extract_addr(to_raw) or (_resolve_arg_text(args[2], entry_by_ph, report) if len(args) > 2 else "")
-        ens = _ens_name_for_arg(args[2], node_by_id, entry_by_ph) if len(args) > 2 else None
+        ens = _ens_name_for_arg(args[2], entry_ens_by_ph, report) if len(args) > 2 else None
         to_disp = _recipient_display(to_addr, book_by_addr, ens)
     from_disp = _recipient_display(from_addr, book_by_addr)
     verb = "Would transfer" if is_preview else "Transferred"
@@ -425,16 +432,6 @@ def _build_answer_message(
             "untrusted": False,
         }
 
-    if tool == "ens_resolve":
-        ens_name = _resolve_arg_text(args[0], entry_by_ph, report) if args else ""
-        return {
-            "kind": "answer",
-            "step": sid,
-            "text": f"{ens_name} resolves to {raw_out} (looked up, not verified by you).",
-            "source": None,
-            "untrusted": True,
-        }
-
     if tool == "get_exchange_Rate" or node.type == "math":
         return {
             "kind": "answer",
@@ -481,6 +478,7 @@ def build_messages(
     """Build deterministic chat messages for signing steps and unused leaf outputs."""
     node_by_id = {n.id: n for n in nodes}
     entry_by_ph = _entry_map(entries)
+    entry_ens_by_ph = _entry_ens_map(entries)
     book_by_addr = _book_by_addr(address_book)
 
     used_nodes: set[str] = set()
@@ -526,7 +524,7 @@ def build_messages(
 
         if pc.tool in SIGNING_TOOLS:
             text = _build_signing_message(
-                sid, pc.tool, pc.args, status, report, node_by_id, entry_by_ph, book_by_addr,
+                sid, pc.tool, pc.args, status, report, entry_ens_by_ph, entry_by_ph, book_by_addr,
             )
             messages.append({
                 "kind": "action",

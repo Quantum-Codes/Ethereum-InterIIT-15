@@ -45,7 +45,7 @@ class TransferFromTool(Tool):
             ),
             ArgSpec(
                 name="to",
-                accepted=["string", "crypto_address", "output:check_registry", "output:ens_resolve"],
+                accepted=["string", "crypto_address", "output:check_registry"],
                 description="destination address or 'me'",
             ),
             ArgSpec(

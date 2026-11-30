@@ -121,7 +121,7 @@ def _test_policy() -> PolicyConfig:
     return PolicyConfig(
         caps={"ETH": TokenCap(per_request="5.0", per_recipient="5.0")},
         auto_approve_limit={},
-        enabled_tools={"get_bal", "ens_resolve", "websearch", "doc_search", "check_registry", "send"},
+        enabled_tools={"get_bal", "websearch", "doc_search", "check_registry", "send"},
     )
 
 

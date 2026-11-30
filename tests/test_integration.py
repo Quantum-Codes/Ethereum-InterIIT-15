@@ -63,8 +63,9 @@ DICT_REF = [
         ("<name_1>", "Alice"),
         ("<name_2>", "Bob"),
         ("<name_3>", "Carol"),
-        ("<ens_1>", "dave.eth"),
     ]
+] + [
+    DictEntry(placeholder="<crypto_address_1>", value=DAVE, origins={"user", "ens"}, meta={"ens": "dave.eth"})
 ]
 
 
@@ -214,26 +215,26 @@ def test_denied_approval_sends_nothing():
     (
         600,
         3000,
-        {"n9", "n10", "n11", "n14.approve", "n14", "n15"},
-        {f"n{i}" for i in range(16, 26)},
+        {"n8", "n9", "n10", "n13.approve", "n13", "n14"},
+        {f"n{i}" for i in range(15, 25)},
     ),
     (
         200,
         3500,
-        {"n21", "n22"},
-        {f"n{i}" for i in range(8, 16)} | {"n23", "n24", "n25"},
+        {"n20", "n21"},
+        {f"n{i}" for i in range(7, 15)} | {"n22", "n23", "n24"},
     ),
     (
         200,
         2500,
-        {"n23", "n24"},
-        {f"n{i}" for i in range(8, 16)} | {"n21", "n22", "n25"},
+        {"n22", "n23"},
+        {f"n{i}" for i in range(7, 15)} | {"n20", "n21", "n24"},
     ),
     (
         50,
         3500,
-        {"n25"},
-        {f"n{i}" for i in range(8, 16)} | {f"n{i}" for i in range(18, 25)},
+        {"n24"},
+        {f"n{i}" for i in range(7, 15)} | {f"n{i}" for i in range(17, 24)},
     ),
 ])
 def test_reference_dag_25_nodes_static_checks_and_all_four_paths(
@@ -243,7 +244,7 @@ def test_reference_dag_25_nodes_static_checks_and_all_four_paths(
     expected_stray,
 ):
     nodes = parse_dag(REFERENCE_DAG_PATH.read_text(encoding="utf-8"))
-    assert len(nodes) == 25
+    assert len(nodes) == 24
     check_dag(nodes, DICT_REF, TOOLS)
 
     rpc, state = _make_sim_env(usdc_raw=initial_usdc * 10**6, eth_wei=10**18, eth_rate_usdc=eth_rate_usdc)
@@ -279,29 +280,29 @@ def test_reference_dag_25_nodes_static_checks_and_all_four_paths(
         assert rep.status[nid] == "stray"
 
     if initial_usdc == 600:
-        assert submitted_ids.index("n14.approve") < submitted_ids.index("n14")
-        assert submitted_by_id["n9"].tx["data"] == "0xa9059cbb" + ALICE[2:].lower().rjust(64, "0") + enc_uint(100_000_000)
-        assert submitted_by_id["n10"].tx["data"] == "0xa9059cbb" + BOB[2:].lower().rjust(64, "0") + enc_uint(100_000_000)
-        assert submitted_by_id["n11"].tx["data"] == "0xa9059cbb" + CAROL[2:].lower().rjust(64, "0") + enc_uint(100_000_000)
-        assert submitted_by_id["n14.approve"].tx["data"] == "0x095ea7b3" + ROUTER[2:].lower().rjust(64, "0") + enc_uint(150_000_000)
-        assert submitted_by_id["n14"].tx["to"].lower() == ROUTER.lower()
-        assert submitted_by_id["n15"].tx["to"].lower() == DAVE.lower()
-        assert int(submitted_by_id["n15"].tx["value"], 16) == 10**16
-        assert any("[UNTRUSTED]" in line for line in rep.summaries["n15"]["lines"])
+        assert submitted_ids.index("n13.approve") < submitted_ids.index("n13")
+        assert submitted_by_id["n8"].tx["data"] == "0xa9059cbb" + ALICE[2:].lower().rjust(64, "0") + enc_uint(100_000_000)
+        assert submitted_by_id["n9"].tx["data"] == "0xa9059cbb" + BOB[2:].lower().rjust(64, "0") + enc_uint(100_000_000)
+        assert submitted_by_id["n10"].tx["data"] == "0xa9059cbb" + CAROL[2:].lower().rjust(64, "0") + enc_uint(100_000_000)
+        assert submitted_by_id["n13.approve"].tx["data"] == "0x095ea7b3" + ROUTER[2:].lower().rjust(64, "0") + enc_uint(150_000_000)
+        assert submitted_by_id["n13"].tx["to"].lower() == ROUTER.lower()
+        assert submitted_by_id["n14"].tx["to"].lower() == DAVE.lower()
+        assert int(submitted_by_id["n14"].tx["value"], 16) == 10**16
+        assert any("[UNTRUSTED]" in line for line in rep.summaries["n14"]["lines"])
     elif initial_usdc == 200 and eth_rate_usdc == 3500:
-        assert submitted_by_id["n21"].tx["data"] == "0xa9059cbb" + ALICE[2:].lower().rjust(64, "0") + enc_uint(50_000_000)
-        assert submitted_by_id["n22"].tx["to"].lower() == DAVE.lower()
-        assert int(submitted_by_id["n22"].tx["value"], 16) == 10**16
-        assert rep.status["n18"] == "ok" and rep.status["n19"] == "true" and rep.status["n20"] == "false"
+        assert submitted_by_id["n20"].tx["data"] == "0xa9059cbb" + ALICE[2:].lower().rjust(64, "0") + enc_uint(50_000_000)
+        assert submitted_by_id["n21"].tx["to"].lower() == DAVE.lower()
+        assert int(submitted_by_id["n21"].tx["value"], 16) == 10**16
+        assert rep.status["n17"] == "ok" and rep.status["n18"] == "true" and rep.status["n19"] == "false"
     elif initial_usdc == 200 and eth_rate_usdc == 2500:
-        assert submitted_by_id["n23"].tx["data"] == "0xa9059cbb" + ALICE[2:].lower().rjust(64, "0") + enc_uint(25_000_000)
+        assert submitted_by_id["n22"].tx["data"] == "0xa9059cbb" + ALICE[2:].lower().rjust(64, "0") + enc_uint(25_000_000)
+        assert submitted_by_id["n23"].tx["to"].lower() == DAVE.lower()
+        assert int(submitted_by_id["n23"].tx["value"], 16) == 10**16
+        assert rep.status["n17"] == "ok" and rep.status["n18"] == "false" and rep.status["n19"] == "true"
+    else:
         assert submitted_by_id["n24"].tx["to"].lower() == DAVE.lower()
         assert int(submitted_by_id["n24"].tx["value"], 16) == 10**16
-        assert rep.status["n18"] == "ok" and rep.status["n19"] == "false" and rep.status["n20"] == "true"
-    else:
-        assert submitted_by_id["n25"].tx["to"].lower() == DAVE.lower()
-        assert int(submitted_by_id["n25"].tx["value"], 16) == 10**16
-        assert rep.status["n16"] == "false" and rep.status["n17"] == "true"
+        assert rep.status["n15"] == "false" and rep.status["n16"] == "true"
 
 
 def test_real_websearch_ask_user_permit_and_swap_and_send():

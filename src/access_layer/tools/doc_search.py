@@ -37,6 +37,7 @@ from ..webfetch.validate import (
     TEXT_TRUNCATED_NOTE,
     cut_for_text_answer,
     clean_untrusted_text,
+    validate_address_with_ens,
     validate_answer,
     validate_yes_no_with_quote,
 )
@@ -140,9 +141,18 @@ class DocSearchTool(Tool):
             )
 
         quote: str | None = None
+        resolved_ens: str | None = None
         try:
             if qtype == "yes_no":
                 validated, quote = validate_yes_no_with_quote(raw_answer, cleaned)
+            elif qtype == "address":
+                ens_reg = ctx.config.get("ens_registry") if isinstance(ctx.config, dict) else None
+                validated, resolved_ens = validate_address_with_ens(
+                    raw_answer,
+                    cleaned,
+                    rpc=ctx.rpc,
+                    ens_registry=ens_reg if isinstance(ens_reg, str) else None,
+                )
             else:
                 validated = validate_answer(raw_answer, qtype, cleaned, ctx.tokens)
                 if text_was_cut and isinstance(validated, str):
@@ -179,13 +189,16 @@ class DocSearchTool(Tool):
         }
         if quote is not None:
             meta["quote"] = quote
+        if resolved_ens is not None:
+            meta["ens"] = resolved_ens
         if warnings:
             meta["warnings"] = list(warnings)
+        origins = {"doc", "ens"} if resolved_ens is not None else {"doc"}
         return ToolResult(
             tool="doc_search",
             value=validated,
             trusted=False,
-            origins={"doc"},
+            origins=origins,
             meta=meta,
         )
 

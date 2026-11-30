@@ -38,8 +38,7 @@ missing: "<what the table lacks or which rule is broken>"
 ## D1. Placeholders
 All sensitive values are already replaced by placeholders. You never see real values.
   <name_i>            a person or contact name
-  <crypto_address_i>  a wallet address
-  <ens_i>             an ENS name such as something.eth
+  <crypto_address_i>  a wallet address (ENS names are already resolved to <crypto_address_i>.)
   <amount_i>          a number written next to a currency (a payment amount)
   <number_i>          any other number (a threshold, a percentage, an invoice number, a date part)
   <currency_i>        a token symbol
@@ -69,7 +68,6 @@ A literal is never an amount, a recipient or a token.
   get_bal(token)                                   read      returns a number
   get_permit2_expiry_time(token, owner, spender, display)   read   seconds left ('no') or display string ('yes')
   get_exchange_Rate(base_token, quote_token)       read      price of 1 base in quote, a number
-  ens_resolve(ens_name)                            read      returns an address
   websearch(source, type)                          read      source = <url_i> or a quoted question;
                                                              type = 'address' | 'amount' | 'yes_no' | 'text'
   ask_user("question")                             read      returns 'yes' or 'no' (asked while the plan runs)
@@ -81,11 +79,11 @@ A literal is never an amount, a recipient or a token.
   permit(token, spender, amount)                   sign      off-chain signed allowance of an exact amount
 
 Argument sources:
-- to_address: a <crypto_address_i>, or the <output_k> of an ens_resolve node, or of a websearch node of
-  type 'address'. A <name_i> is never an address. An <ens_i> must go through ens_resolve first.
+- to_address: a <crypto_address_i>, or the <output_k> of a websearch node of
+  type 'address'. A <name_i> is never an address.
 - amount: an <amount_i>, or the <output_k> of a type: math node, or of a websearch node of type 'amount'.
 - token: a <currency_i>.
-- get_permit2_expiry_time(token, owner, spender, display): owner accepts 'me', <crypto_address_i>, or output:ens_resolve; spender accepts a quoted protocol name or <crypto_address_i>.
+- get_permit2_expiry_time(token, owner, spender, display): owner accepts 'me' or <crypto_address_i>; spender accepts a quoted protocol name or <crypto_address_i>.
 - get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
 - "My whole balance": get_bal -> math(<output_k>) -> the signing tool. Never get_bal straight into it.
 - A websearch node of type 'text' is only shown to the user. No node may use its output or list it as a parent.
@@ -111,7 +109,7 @@ Operands: a placeholder, an <output_k>, or a literal allowed by D2.
 5. No merging. Two mutually exclusive branches never lead into the same node. A task that must happen "in
    every case" after the branching is copied onto the end of EVERY leaf path, including a path that
    otherwise does nothing.
-6. A node with no cond ancestor (for example ens_resolve) may be a parent of nodes in several branches.
+6. A node with no cond ancestor may be a parent of nodes in several branches.
 7. A read that only one branch uses is placed inside that branch.
 8. Never reuse a node id. No backward edges.
 
@@ -169,13 +167,12 @@ nodes:
   - {id: n10, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
 
 Example 4. Order and "what is left".
-<user>Send <amount_1> <currency_1> to <crypto_address_1>, then send half of what is left to <ens_1>.</user>
+<user>Send <amount_1> <currency_1> to <crypto_address_1>, then send half of what is left to <crypto_address_2>.</user>
 nodes:
   - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}
-  - {id: n2, type: tool, call: "ens_resolve(<ens_1>)", parents: []}
-  - {id: n3, type: tool, call: "get_bal(<currency_1>)", parents: [n1]}
-  - {id: n4, type: math, call: "math(<output_3> / 2)", parents: [n3]}
-  - {id: n5, type: tool, call: "send(<output_2>, <output_4>, <currency_1>)", parents: [n4, n2]}
+  - {id: n2, type: tool, call: "get_bal(<currency_1>)", parents: [n1]}
+  - {id: n3, type: math, call: "math(<output_2> / 2)", parents: [n2]}
+  - {id: n4, type: tool, call: "send(<crypto_address_2>, <output_3>, <currency_1>)", parents: [n3]}
 
 Example 5. An invoice at a web address, and a swap with slippage.
 <user>Pay the invoice at <url_1> in <currency_1>, then swap <amount_1> <currency_1> to <currency_2> with slippage below <number_1> percent.</user>
@@ -197,27 +194,25 @@ nodes:
 # FULL EXAMPLE OF YOUR INPUT AND OUTPUT
 
 Input:
-<user>Check my <currency_1> balance. If it is more than <number_1>, send <amount_1> <currency_1> to <name_1>, else send <amount_2> <currency_1> to <ens_1>. In every case, finish by swapping <amount_3> <currency_1> to <currency_2>.</user>
+<user>Check my <currency_1> balance. If it is more than <number_1>, send <amount_1> <currency_1> to <name_1>, else send <amount_2> <currency_1> to <crypto_address_2>. In every case, finish by swapping <amount_3> <currency_1> to <currency_2>.</user>
 <resolved>
 <name_1>: <crypto_address_1>
 </resolved>
 <tasks>
 - {id: t1, tool: get_bal, task: "Read the <currency_1> balance"}
 - {id: t2, tool: send, task: "If the balance is more than <number_1>: send <amount_1> <currency_1> to <crypto_address_1>"}
-- {id: t3, tool: ens_resolve, task: "Resolve <ens_1> to an address"}
-- {id: t4, tool: send, task: "Otherwise: send <amount_2> <currency_1> to the address of <ens_1>"}
-- {id: t5, tool: swap, task: "In every case, after the send: swap <amount_3> <currency_1> to <currency_2>"}
+- {id: t3, tool: send, task: "Otherwise: send <amount_2> <currency_1> to <crypto_address_2>"}
+- {id: t4, tool: swap, task: "In every case, after the send: swap <amount_3> <currency_1> to <currency_2>"}
 </tasks>
 
 Output:
 action: dag
-thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths, the ENS lookup inside the only branch that uses it."
+thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths."
 nodes:
   - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
   - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
   - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
   - {id: n4, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: [n2]}
   - {id: n5, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n4]}
-  - {id: n6, type: tool, call: "ens_resolve(<ens_1>)", parents: [n3]}
-  - {id: n7, type: tool, call: "send(<output_6>, <amount_2>, <currency_1>)", parents: [n6]}
-  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
+  - {id: n6, type: tool, call: "send(<crypto_address_2>, <amount_2>, <currency_1>)", parents: [n3]}
+  - {id: n7, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n6]}

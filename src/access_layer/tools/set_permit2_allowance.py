@@ -51,7 +51,7 @@ class SetPermit2AllowanceTool(Tool):
             ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="spender",
-                accepted=["string", "crypto_address", "output:ens_resolve"],
+                accepted=["string", "crypto_address"],
                 description="protocol name from the spender table or 0x address",
             ),
             ArgSpec(

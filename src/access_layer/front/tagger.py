@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field
 
 from .. import screening
 from ..core import ModuleError, default_token_list
+from ..core.ens import ENS_RE as _ENS_RE
 from ..dag import DictEntry
 
 MOD = "front.tagger"
@@ -106,8 +107,8 @@ _ADDR_RE = re.compile(r"\b0[xX][0-9a-fA-F]{40}\b")
 _RAW_ADDR_PREFIX_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 _TX_HASH_RE = re.compile(r"(?<![A-Za-z0-9_])0[xX][0-9a-fA-F]{64}(?![A-Za-z0-9_])")
 _WORD_CHAR_RE = re.compile(r"\w")
-_ENS_RE = re.compile(
-    r"(?<![A-Za-z0-9_-])(?:[A-Za-z0-9-]+\.)+eth(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])",
+_ANY_ENS_RE = re.compile(
+    r"(?<![\w-])(?:[\w-]+\.)+eth(?![\w-]|\.[A-Za-z0-9_-])",
     re.IGNORECASE,
 )
 _NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
@@ -346,6 +347,18 @@ def _scan_spans(
 
     for m in _ENS_RE.finditer(text):
         claim(m.start(), m.end(), "ens", m.group(0))
+
+    if reject_glued_addresses:
+        for m in _ANY_ENS_RE.finditer(text):
+            s, e = m.start(), m.end()
+            if _overlaps((s, e), claimed):
+                continue
+            raise ModuleError(
+                MOD,
+                "bad_ens",
+                f"{m.group(0)!r} is not an ASCII ENS name (non-ASCII names are rejected)",
+                {"ens": m.group(0)},
+            )
 
     currency_spans: list[tuple[int, int]] = []
     for m in currency_re.finditer(text):

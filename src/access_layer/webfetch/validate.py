@@ -27,6 +27,7 @@ from typing import Any, Optional
 import unicodedata
 
 from ..core import ModuleError, TokenList, default_token_list
+from ..core.ens import ENS_REGISTRY, ENS_RE, resolve_ens
 
 MODULE = "webfetch.validate"
 MAX_TEXT_CHARS = 2000
@@ -122,11 +123,53 @@ def _validate_currency(cand: str, page_text: str, tokens: Optional[TokenList]) -
     return canonical
 
 
+def validate_address_with_ens(
+    answer: Any,
+    page_text: str,
+    *,
+    rpc: Any = None,
+    ens_registry: Optional[str] = None,
+) -> tuple[str, Optional[str]]:
+    """Validate an extracted `0x` address or verbatim ASCII ENS name (resolved via RPC)."""
+    if not isinstance(answer, str):
+        raise ModuleError(MODULE, "not_in_page", f"extractor answer must be a string, got {type(answer).__name__}")
+    cand = answer.strip()
+    if _ADDRESS_RE.fullmatch(cand):
+        pat = re.compile(rf"(?<![0-9A-Za-z]){re.escape(cand)}(?![0-9A-Za-z])", re.IGNORECASE)
+        if not pat.search(page_text):
+            raise ModuleError(MODULE, "not_in_page", "address does not appear verbatim in page text")
+        return cand, None
+    if ENS_RE.fullmatch(cand):
+        pat = re.compile(
+            rf"(?<![A-Za-z0-9_@.-]){re.escape(cand)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])",
+            re.IGNORECASE,
+        )
+        if not pat.search(page_text):
+            raise ModuleError(MODULE, "not_in_page", "ENS name does not appear verbatim in page text")
+        try:
+            res = resolve_ens(cand, rpc, ens_registry=ens_registry or ENS_REGISTRY)
+        except ModuleError as exc:
+            if exc.code in ("no_resolver", "no_address"):
+                norm = cand.lower()
+                raise ModuleError(
+                    MODULE,
+                    "ens_not_found",
+                    f"{norm} does not point to an address.",
+                    {"ens": norm, "reason": exc.code},
+                ) from exc
+            raise
+        return res.address, res.name
+    raise ModuleError(MODULE, "not_in_page", "answer is not a 0x+40-hex address or ASCII ENS name")
+
+
 def validate_answer(
     answer: Any,
     qtype: str,
     page_text: str,
     tokens: Optional[TokenList] = None,
+    *,
+    rpc: Any = None,
+    ens_registry: Optional[str] = None,
 ) -> str | Decimal:
     """Validate `answer` for `qtype` against `page_text` and return the typed value."""
     if qtype not in _VALID_TYPES:
@@ -136,13 +179,7 @@ def validate_answer(
         raise ModuleError(MODULE, code, f"extractor answer must be a string, got {type(answer).__name__}")
 
     if qtype == "address":
-        cand = answer.strip()
-        if not _ADDRESS_RE.fullmatch(cand):
-            raise ModuleError(MODULE, "not_in_page", "answer is not a 0x+40-hex address")
-        pat = re.compile(rf"(?<![0-9A-Za-z]){re.escape(cand)}(?![0-9A-Za-z])", re.IGNORECASE)
-        if not pat.search(page_text):
-            raise ModuleError(MODULE, "not_in_page", "address does not appear verbatim in page text")
-        return cand
+        return validate_address_with_ens(answer, page_text, rpc=rpc, ens_registry=ens_registry)[0]
 
     if qtype == "amount":
         return _validate_amount(normalize_amount_answer(answer, tokens), page_text)
