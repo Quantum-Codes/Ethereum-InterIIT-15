@@ -1410,8 +1410,9 @@ export function applyComposerTextEdit(
 }
 
 /**
- * Insert accepted cleaned paste text wrapped as `@pasted <text>` at `[start, end)`
- * and record its sorted range.
+ * Insert accepted cleaned paste text wrapped as `@pasted <text>` at `[start, end)` and record its
+ * sorted range. Pasting inside, over or right next to existing pasted text joins it all into one
+ * pasted block (one marker, one <paste> tag on the wire); pasted blocks are never nested.
  */
 export function insertPasteRange(
   oldText: string,
@@ -1423,39 +1424,49 @@ export function insertPasteRange(
 ): { text: string; pastes: PasteRange[] } {
   const selStart = Math.max(0, Math.min(start, end, oldText.length));
   const selEnd = Math.max(selStart, Math.min(Math.max(start, end), oldText.length));
-  const wrapped = inserted ? `${PASTE_DISPLAY_PREFIX}${inserted}` : "";
-  const nextText = oldText.slice(0, selStart) + wrapped + oldText.slice(selEnd);
-  const delta = wrapped.length - (selEnd - selStart);
-  const newPaste: PasteRange = {
-    id,
-    start: selStart,
-    end: selStart + wrapped.length,
+
+  // Pasted blocks the selection is inside of, overlaps or touches. A paste there joins them into
+  // ONE pasted block (one marker, one <paste> tag when sent): pasted text is never nested.
+  const hits = pastes.filter((b) => b.end > b.start && b.start <= selEnd && b.end >= selStart);
+  const regionStart = Math.min(selStart, ...hits.map((b) => b.start));
+  const regionEnd = Math.max(selEnd, ...hits.map((b) => b.end));
+
+  // Copy oldText[a, b) without the "@pasted " markers of the joined blocks.
+  const markerSpans = hits.map((b) => [b.start, Math.min(b.start + PASTE_DISPLAY_PREFIX.length, b.end)]);
+  const keep = (a: number, b: number): string => {
+    let out = "";
+    for (let i = a; i < b; i += 1) {
+      if (!markerSpans.some(([ms, me]) => i >= ms && i < me)) out += oldText[i];
+    }
+    return out;
+  };
+  const body = keep(regionStart, selStart) + inserted + keep(selEnd, regionEnd);
+  const wrapped = body ? `${PASTE_DISPLAY_PREFIX}${body}` : "";
+  const nextText = oldText.slice(0, regionStart) + wrapped + oldText.slice(regionEnd);
+  const delta = wrapped.length - (regionEnd - regionStart);
+  const joined: PasteRange = {
+    // Joining keeps the first block's id so its chip stays the same.
+    id: hits.length > 0 ? [...hits].sort((a, b) => a.start - b.start)[0].id : id,
+    start: regionStart,
+    end: regionStart + wrapped.length,
   };
 
   const nextPastes: PasteRange[] = [];
-  let insertedNew = false;
-
-  for (const paste of pastes) {
-    if (paste.end <= selStart) {
+  let placed = false;
+  for (const paste of [...pastes].sort((a, b) => a.start - b.start)) {
+    if (hits.includes(paste)) continue;
+    if (paste.end <= regionStart) {
       nextPastes.push(paste);
-    } else if (paste.start >= selEnd) {
-      if (!insertedNew) {
-        if (newPaste.end > newPaste.start) nextPastes.push(newPaste);
-        insertedNew = true;
+    } else if (paste.start >= regionEnd) {
+      if (!placed) {
+        if (joined.end > joined.start) nextPastes.push(joined);
+        placed = true;
       }
-      nextPastes.push({
-        id: paste.id,
-        start: paste.start + delta,
-        end: paste.end + delta,
-      });
+      nextPastes.push({ id: paste.id, start: paste.start + delta, end: paste.end + delta });
     }
-    // Any existing range strictly inside `[selStart, selEnd)` was replaced by the selection.
+    // A range strictly inside the replaced selection is gone with it.
   }
-
-  if (!insertedNew && newPaste.end > newPaste.start) {
-    nextPastes.push(newPaste);
-  }
-
+  if (!placed && joined.end > joined.start) nextPastes.push(joined);
   return { text: nextText, pastes: nextPastes };
 }
 
@@ -1489,28 +1500,6 @@ export function removePasteRange(
     }
   }
   return { text: nextText, pastes: nextPastes };
-}
-
-/**
- * Return an error message if pasting at `[start, end)` would fall inside an existing paste range.
- */
-export function getPastePositionError(
-  pastes: PasteRange[],
-  textLength: number,
-  start: number,
-  end: number
-): string | null {
-  const selStart = Math.max(0, Math.min(start, end, textLength));
-  const selEnd = Math.max(selStart, Math.min(Math.max(start, end), textLength));
-  const insideBlock = pastes.some(
-    (b) =>
-      (selStart > b.start && selStart < b.end) ||
-      (selEnd > b.start && selEnd < b.end)
-  );
-  if (insideBlock) {
-    return "Cannot paste inside existing pasted text. Move the cursor outside the pasted text and try again.";
-  }
-  return null;
 }
 
 export function hasLiteralPasteTag(text: string): boolean {

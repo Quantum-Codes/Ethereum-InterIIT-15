@@ -20,7 +20,6 @@ import {
   buildWireTextWithPastes,
   chainDisplayName,
   cleanPastedText,
-  getPastePositionError,
   hasLiteralPasteTag,
   insertPasteRange,
   isExchangeOptionAvailable,
@@ -298,11 +297,6 @@ export function ComposerPanel({
     if (!cleaned) return;
     const selStart = Math.max(0, Math.min(start, end, text.length));
     const selEnd = Math.max(selStart, Math.min(Math.max(start, end), text.length));
-    const posError = getPastePositionError(pastes, text.length, selStart, selEnd);
-    if (posError) {
-      onError(posError);
-      return;
-    }
     const simulated = insertPasteRange(text, pastes, "_preview", cleaned, selStart, selEnd);
     const resultingLength = buildWireTextWithPastes(simulated.text, simulated.pastes).length;
     if (resultingLength > MAX_PROMPT_CHARS) {

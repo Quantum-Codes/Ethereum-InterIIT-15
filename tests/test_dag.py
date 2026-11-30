@@ -1424,9 +1424,9 @@ def test_executor_submit_rejected_cancels_as_denied_without_commits(monkeypatch)
     cap_commits = []
     orig_cap_commit = CapLedger.commit
 
-    def spy_cap_commit(self, token_symbol, amount, recipient):
+    def spy_cap_commit(self, token_symbol, amount, recipient, **kwargs):
         cap_commits.append((token_symbol, amount, recipient))
-        return orig_cap_commit(self, token_symbol, amount, recipient)
+        return orig_cap_commit(self, token_symbol, amount, recipient, **kwargs)
 
     monkeypatch.setattr(CapLedger, "commit", spy_cap_commit)
 
