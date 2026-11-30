@@ -98,8 +98,8 @@ pre {
   background-size: 18px 18px;
 }
 
-.sayit-hidden-mount {
-  display: none;
+[hidden] {
+  display: none !important;
 }
 
 .sayit-eth-icon {
@@ -2868,6 +2868,32 @@ pre {
   padding: 7px 10px;
   color: #f8fafc;
   font-size: 0.86rem;
+}
+
+.sayit-add-token-form {
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.sayit-inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 160px;
+  min-width: 140px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.sayit-inline-field input {
+  flex: none;
+  width: 100%;
+}
+
+.sayit-inline-submit {
+  align-self: flex-end;
+  min-height: 36px;
 }
 
 .sayit-token-grid {
@@ -5758,6 +5784,18 @@ pre {
   color: #f87171;
 }
 
+.sayit-policy-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
 .sayit-policy-confirm-box {
   background: #141414;
   border: 1px solid #00bf63;
@@ -5766,6 +5804,16 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.sayit-policy-confirm-modal {
+  width: min(480px, 100%);
+  max-height: 80vh;
+  overflow-y: auto;
+  margin-bottom: 0;
+  padding: 18px 20px;
+  border-width: 2px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.72);
 }
 
 .sayit-policy-confirm-warn {

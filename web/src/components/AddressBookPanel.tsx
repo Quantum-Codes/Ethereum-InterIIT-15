@@ -153,29 +153,35 @@ export function AddressBookPanel({
         settings address book file and take effect on the next request.
       </p>
 
-      <form className="sayit-inline-form" onSubmit={handleAdd} aria-label="Add contact">
-        <input
-          id="ab-new-name"
-          name="abNewName"
-          type="text"
-          placeholder="Contact name (e.g. Alice)"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          disabled={disabled}
-          maxLength={100}
-        />
-        <input
-          id="ab-new-address"
-          name="abNewAddress"
-          type="text"
-          className="mono"
-          placeholder="0x wallet address"
-          value={newAddr}
-          onChange={(e) => setNewAddr(e.target.value)}
-          disabled={disabled}
-          maxLength={66}
-        />
-        <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>
+      <form className="sayit-inline-form sayit-add-token-form" onSubmit={handleAdd} aria-label="Add contact">
+        <label className="sayit-inline-field" htmlFor="ab-new-name">
+          <span>Contact name</span>
+          <input
+            id="ab-new-name"
+            name="abNewName"
+            type="text"
+            placeholder="e.g. Alice"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            disabled={disabled}
+            maxLength={100}
+          />
+        </label>
+        <label className="sayit-inline-field" htmlFor="ab-new-address">
+          <span>Wallet address</span>
+          <input
+            id="ab-new-address"
+            name="abNewAddress"
+            type="text"
+            className="mono"
+            placeholder="0x..."
+            value={newAddr}
+            onChange={(e) => setNewAddr(e.target.value)}
+            disabled={disabled}
+            maxLength={66}
+          />
+        </label>
+        <button type="submit" className="btn btn-primary btn-sm sayit-inline-submit" disabled={disabled}>
           Add
         </button>
       </form>
@@ -190,33 +196,39 @@ export function AddressBookPanel({
               <div key={name} className="setup-field">
                 {isEditing ? (
                   <form
-                    className="sayit-inline-form"
+                    className="sayit-inline-form sayit-add-token-form"
                     onSubmit={(e) => handleSaveEdit(e, name)}
                     aria-label={`Edit contact ${name}`}
                   >
-                    <input
-                      type="text"
-                      aria-label="Edit contact name"
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      disabled={disabled}
-                      maxLength={100}
-                    />
-                    <input
-                      type="text"
-                      className="mono"
-                      aria-label="Edit contact address"
-                      value={editAddr}
-                      onChange={(e) => setEditAddr(e.target.value)}
-                      disabled={disabled}
-                      maxLength={66}
-                    />
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>
+                    <label className="sayit-inline-field">
+                      <span>Contact name</span>
+                      <input
+                        type="text"
+                        aria-label="Edit contact name"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        disabled={disabled}
+                        maxLength={100}
+                      />
+                    </label>
+                    <label className="sayit-inline-field">
+                      <span>Wallet address</span>
+                      <input
+                        type="text"
+                        className="mono"
+                        aria-label="Edit contact address"
+                        value={editAddr}
+                        onChange={(e) => setEditAddr(e.target.value)}
+                        disabled={disabled}
+                        maxLength={66}
+                      />
+                    </label>
+                    <button type="submit" className="btn btn-primary btn-sm sayit-inline-submit" disabled={disabled}>
                       Save
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-sm"
+                      className="btn btn-ghost btn-sm sayit-inline-submit"
                       disabled={disabled}
                       onClick={() => setEditingKey(null)}
                     >

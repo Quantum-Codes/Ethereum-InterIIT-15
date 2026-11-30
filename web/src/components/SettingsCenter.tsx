@@ -197,19 +197,28 @@ export function SettingsCenter({
       ) : null}
 
       <div className="sayit-modules-stack">
-        {showModule("providers") && providersSlot ? (
-          <section className="sayit-module-card" aria-label="Providers and Toolchain">
+        {providersSlot ? (
+          <section
+            className="sayit-module-card"
+            aria-label="Providers and Toolchain"
+            hidden={!showModule("providers")}
+          >
             <div className="sayit-embedded-slot">{providersSlot}</div>
           </section>
         ) : null}
-        {showModule("wallet") ? (
-          <section className="sayit-module-card" aria-label="Wallet and Bridge">
-            <div className="sayit-embedded-slot">{walletSlot}</div>
-          </section>
-        ) : null}
+        <section
+          className="sayit-module-card"
+          aria-label="Wallet and Bridge"
+          hidden={!showModule("wallet")}
+        >
+          <div className="sayit-embedded-slot">{walletSlot}</div>
+        </section>
 
-        {showModule("tokens") ? (
-          <section className="sayit-module-card" aria-label="Per-Token Caps">
+        <section
+          className="sayit-module-card"
+          aria-label="Per-Token Caps"
+          hidden={!showModule("tokens")}
+        >
             <div className="sayit-module-head">
               <span />
               <button
@@ -222,46 +231,58 @@ export function SettingsCenter({
             </div>
 
             {showAddToken ? (
-              <form className="sayit-inline-form" onSubmit={handleAddTokenSubmit}>
-                <input
-                  id="add-token-symbol"
-                  name="addTokenSymbol"
-                  type="text"
-                  placeholder="Symbol (e.g. LINK)"
-                  value={newSymbol}
-                  onChange={(e) => setNewSymbol(e.target.value)}
-                  maxLength={10}
-                  required
-                />
-                <input
-                  id="add-token-name"
-                  name="addTokenName"
-                  type="text"
-                  placeholder="Token name"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                />
-                <input
-                  id="add-token-per-request"
-                  name="addTokenPerRequest"
-                  type="number"
-                  min={0.01}
-                  step="any"
-                  placeholder="Per-request cap"
-                  value={newPerTx}
-                  onChange={(e) => setNewPerTx(e.target.value)}
-                />
-                <input
-                  id="add-token-per-recipient"
-                  name="addTokenPerRecipient"
-                  type="number"
-                  min={0.01}
-                  step="any"
-                  placeholder="Per-recipient cap"
-                  value={newDaily}
-                  onChange={(e) => setNewDaily(e.target.value)}
-                />
-                <button type="submit" className="btn btn-primary btn-sm">
+              <form className="sayit-inline-form sayit-add-token-form" onSubmit={handleAddTokenSubmit}>
+                <label className="sayit-inline-field" htmlFor="add-token-symbol">
+                  <span>Symbol</span>
+                  <input
+                    id="add-token-symbol"
+                    name="addTokenSymbol"
+                    type="text"
+                    placeholder="e.g. LINK"
+                    value={newSymbol}
+                    onChange={(e) => setNewSymbol(e.target.value)}
+                    maxLength={10}
+                    required
+                  />
+                </label>
+                <label className="sayit-inline-field" htmlFor="add-token-name">
+                  <span>Token name</span>
+                  <input
+                    id="add-token-name"
+                    name="addTokenName"
+                    type="text"
+                    placeholder="e.g. Chainlink"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                  />
+                </label>
+                <label className="sayit-inline-field" htmlFor="add-token-per-request">
+                  <span>Per-request cap</span>
+                  <input
+                    id="add-token-per-request"
+                    name="addTokenPerRequest"
+                    type="number"
+                    min={0.01}
+                    step="any"
+                    placeholder="100"
+                    value={newPerTx}
+                    onChange={(e) => setNewPerTx(e.target.value)}
+                  />
+                </label>
+                <label className="sayit-inline-field" htmlFor="add-token-per-recipient">
+                  <span>Per-recipient cap</span>
+                  <input
+                    id="add-token-per-recipient"
+                    name="addTokenPerRecipient"
+                    type="number"
+                    min={0.01}
+                    step="any"
+                    placeholder="500"
+                    value={newDaily}
+                    onChange={(e) => setNewDaily(e.target.value)}
+                  />
+                </label>
+                <button type="submit" className="btn btn-primary btn-sm sayit-inline-submit">
                   Add Token
                 </button>
               </form>
@@ -475,24 +496,33 @@ export function SettingsCenter({
               })}
             </div>
           </section>
-        ) : null}
 
-        {showModule("ai") ? (
-          <section className="sayit-module-card" aria-label="AI Model Engine">
-            {llamaSlot ? <div className="sayit-embedded-slot">{llamaSlot}</div> : null}
+        <section
+          className="sayit-module-card"
+          aria-label="AI Model Engine"
+          hidden={!showModule("ai")}
+        >
+          {llamaSlot ? <div className="sayit-embedded-slot">{llamaSlot}</div> : null}
 
-            <div className="sayit-embedded-slot">{setupSlot}</div>
-          </section>
-        ) : null}
+          <div className="sayit-embedded-slot">{setupSlot}</div>
+        </section>
 
-        {showModule("search") && webSearchSlot ? (
-          <section className="sayit-module-card" aria-label="Web Search">
+        {webSearchSlot ? (
+          <section
+            className="sayit-module-card"
+            aria-label="Web Search"
+            hidden={!showModule("search")}
+          >
             <div className="sayit-embedded-slot">{webSearchSlot}</div>
           </section>
         ) : null}
 
-        {showModule("address_book") && addressBookSlot ? (
-          <section className="sayit-module-card" aria-label="Address book">
+        {addressBookSlot ? (
+          <section
+            className="sayit-module-card"
+            aria-label="Address book"
+            hidden={!showModule("address_book")}
+          >
             <div className="sayit-embedded-slot">{addressBookSlot}</div>
           </section>
         ) : null}

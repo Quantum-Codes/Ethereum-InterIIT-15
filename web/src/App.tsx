@@ -172,7 +172,10 @@ export function App() {
   } | null>(null);
 
   const controllerRef = useRef<BridgeController | null>(null);
-  const thresholdDraftRef = useRef<number | null>(null);
+  const lastPolicySigRef = useRef<string | null>(null);
+  const pendingCloudModelRef = useRef<string | null>(null);
+  const pendingPolicySaveRef = useRef(false);
+  const saveBannerTimerRef = useRef<number | null>(null);
   const chatStreamRef = useRef<HTMLElement | null>(null);
   const signingCardRef = useRef<HTMLDivElement | null>(null);
   const lastSubmittedRef = useRef<{
@@ -230,9 +233,27 @@ export function App() {
   ]);
 
   useEffect(() => {
-    const synced = tokensFromCloudSetup(state.connection.cloudSetup);
+    const setup = state.connection.cloudSetup;
+    const synced = tokensFromCloudSetup(setup);
     if (!synced) return;
-    setTokens(synced);
+    const sig = JSON.stringify([
+      Object.entries(setup?.policyCaps ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+      Object.entries(setup?.autoApproveLimit ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    ]);
+    if (lastPolicySigRef.current === sig) return;
+    lastPolicySigRef.current = sig;
+    setTokens((prev) => {
+      const prevBySymbol = new Map(prev.map((t) => [t.symbol, t]));
+      return synced.map((next) => {
+        const existing = prevBySymbol.get(next.symbol);
+        if (!existing) return next;
+        return {
+          ...next,
+          maxTxSlider: Math.max(existing.maxTxSlider, next.maxTxSlider),
+          maxDailySlider: Math.max(existing.maxDailySlider, next.maxDailySlider),
+        };
+      });
+    });
   }, [state.connection.cloudSetup]);
 
   useEffect(() => {
@@ -484,11 +505,62 @@ export function App() {
     });
   };
 
+  const showSaveBanner = useCallback((text: string, durationMs = 2600) => {
+    if (saveBannerTimerRef.current !== null) {
+      window.clearTimeout(saveBannerTimerRef.current);
+      saveBannerTimerRef.current = null;
+    }
+    setSaveBanner(text);
+    if (durationMs > 0) {
+      saveBannerTimerRef.current = window.setTimeout(() => {
+        saveBannerTimerRef.current = null;
+        setSaveBanner(null);
+      }, durationMs);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (saveBannerTimerRef.current !== null) {
+        window.clearTimeout(saveBannerTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !pendingPolicySaveRef.current) return;
+    pendingPolicySaveRef.current = false;
+    showSaveBanner(notice.ok ? "Token caps saved." : notice.message, 2600);
+  }, [state.connection.setupNotice, showSaveBanner]);
+
+  useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !pendingCloudModelRef.current) return;
+    const nextCloudModel = pendingCloudModelRef.current;
+    pendingCloudModelRef.current = null;
+    if (notice.ok) {
+      dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel: nextCloudModel });
+    }
+  }, [state.connection.setupNotice]);
+
+  useEffect(() => {
+    if (!pendingPolicySave) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPendingPolicySave(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pendingPolicySave]);
+
   const confirmSavePolicy = () => {
     if (!pendingPolicySave) return;
     const setup = state.connection.cloudSetup;
     const sent = ctrl.sendSetup({
-      cloudThreshold: thresholdDraftRef.current ?? setup?.cloudThreshold ?? 10,
+      cloudThreshold: setup?.cloudThreshold ?? 10,
       cloudPlannerAsk: setup?.cloudPlannerAsk ?? true,
       allowRemoteExtractor: setup?.allowRemoteExtractor ?? false,
       askBeforeEverySigning: setup?.askBeforeEverySigning ?? false,
@@ -496,12 +568,12 @@ export function App() {
       autoApproveLimit: pendingPolicySave.autoApproveLimit,
     });
     setPendingPolicySave(null);
-    setSaveBanner(
-      sent
-        ? "Saving token caps to backend settings..."
-        : "Bridge not connected: caps applied locally only."
-    );
-    window.setTimeout(() => setSaveBanner(null), 3200);
+    if (sent) {
+      pendingPolicySaveRef.current = true;
+      showSaveBanner("Saving token caps...", 10000);
+    } else {
+      showSaveBanner("Bridge not connected: caps applied locally only.", 3200);
+    }
   };
 
   const handleResetPolicy = () => {
@@ -510,12 +582,12 @@ export function App() {
       setTokens(liveTokens);
     }
     setPendingPolicySave(null);
-    setSaveBanner(
+    showSaveBanner(
       liveTokens
         ? "Policy reset to current backend settings."
-        : "No backend policy loaded; kept current limits."
+        : "No backend policy loaded; kept current limits.",
+      2600
     );
-    window.setTimeout(() => setSaveBanner(null), 2600);
   };
 
   const setupElement = (
@@ -526,17 +598,15 @@ export function App() {
       }
       runActive={state.run.active}
       setup={state.connection.cloudSetup}
+      selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
       notice={state.connection.setupNotice}
       onListModels={listModels}
       onSave={(payload) => {
         const sent = ctrl.sendSetup(payload);
-        if (sent && payload.cloudModel) {
-          dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel: payload.cloudModel });
+        if (sent) {
+          pendingCloudModelRef.current = payload.cloudModel ?? null;
         }
         return sent;
-      }}
-      onThresholdDraft={(cloudThreshold) => {
-        thresholdDraftRef.current = cloudThreshold;
       }}
     />
   );
@@ -552,7 +622,7 @@ export function App() {
       notice={state.connection.setupNotice}
       onSave={(localModel) =>
         ctrl.sendSetup({
-          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
           cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
           allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -573,7 +643,7 @@ export function App() {
       notice={state.connection.setupNotice}
       onSaveSearchKey={(searchId, searchApiKey) =>
         ctrl.sendSetup({
-          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
           cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
           allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -583,7 +653,7 @@ export function App() {
       }
       onClearSearchKey={(searchId) =>
         ctrl.sendSetup({
-          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
           cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
           allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -605,7 +675,7 @@ export function App() {
       notice={state.connection.setupNotice}
       onSaveAddressBook={(addressBook) =>
         ctrl.sendSetup({
-          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
           cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
           allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -642,11 +712,6 @@ export function App() {
       onClose={() => setWorkspaceMode("chat")}
     />
   );
-
-  const setupVisibleInSettings =
-    workspaceMode === "settings" && activeCategory === "ai";
-  const walletVisibleInSettings =
-    workspaceMode === "settings" && activeCategory === "wallet";
 
   const truncatedSessionTitle = state.run.requestText
     ? state.run.requestText.length > 26
@@ -921,13 +986,6 @@ export function App() {
           </aside>
 
           <div className="sayit-main">
-            {(!setupVisibleInSettings || !walletVisibleInSettings) ? (
-              <div className="sayit-hidden-mount" aria-hidden="true">
-                {!setupVisibleInSettings ? setupElement : null}
-                {!walletVisibleInSettings ? headerElement : null}
-              </div>
-            ) : null}
-
             {state.run.plannedNodes.length > 0 || state.run.graphEvents.length > 0 ? (
               <div className="sayit-graph-dock">
                 <PlanView
@@ -1398,14 +1456,14 @@ export function App() {
             </div>
           </div>
 
-          {workspaceMode === "settings" ? (
-            <div
-              className="sayit-settings-overlay-backdrop"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Settings"
-              onMouseDown={() => setWorkspaceMode("chat")}
-            >
+          <div
+            className="sayit-settings-overlay-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Settings"
+            hidden={workspaceMode !== "settings"}
+            onMouseDown={() => setWorkspaceMode("chat")}
+          >
               <div
                 className="sayit-settings-overlay-modal"
                 onMouseDown={(event) => event.stopPropagation()}
@@ -1468,61 +1526,6 @@ export function App() {
                     ✕
                   </button>
                   <div className="sayit-settings-scroll">
-                    {pendingPolicySave ? (
-                      <section
-                        className={
-                          pendingPolicySave.hasLoosening
-                            ? "sayit-policy-confirm-box sayit-policy-confirm-warn"
-                            : "sayit-policy-confirm-box"
-                        }
-                        role="alertdialog"
-                        aria-label="Confirm policy update"
-                      >
-                        <div className="sayit-policy-confirm-head">
-                          <strong>Confirm Policy Update</strong>
-                          {pendingPolicySave.hasLoosening ? (
-                            <span className="badge badge-warn">Loosens Limits</span>
-                          ) : null}
-                        </div>
-                        {pendingPolicySave.hasLoosening ? (
-                          <p className="sayit-policy-confirm-note">
-                            Warning: this update increases one or more spending or auto-approve limits.
-                          </p>
-                        ) : null}
-                        {pendingPolicySave.changes.length > 0 ? (
-                          <ul className="sayit-policy-confirm-list">
-                            {pendingPolicySave.changes.map((c) => (
-                              <li
-                                key={c.label}
-                                className={c.loosened ? "sayit-policy-change-loosened" : ""}
-                              >
-                                {c.label}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="sayit-policy-confirm-note">
-                            No token cap or auto-approve limit changes detected.
-                          </p>
-                        )}
-                        <div className="sayit-policy-confirm-actions">
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={confirmSavePolicy}
-                          >
-                            Confirm &amp; Save Policy
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => setPendingPolicySave(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </section>
-                    ) : null}
                     <SettingsCenter
                       activeCategory={activeCategory}
                       onSelectCategory={setActiveCategory}
@@ -1534,11 +1537,11 @@ export function App() {
                       onShowLogsModalChange={setShowLogsModal}
                       logs={state.logs}
                       saveBanner={saveBanner}
-                      setupSlot={setupVisibleInSettings ? setupElement : null}
+                      setupSlot={setupElement}
                       llamaSlot={llamaElement}
                       webSearchSlot={webSearchElement}
                       addressBookSlot={addressBookElement}
-                      walletSlot={walletVisibleInSettings ? headerElement : null}
+                      walletSlot={headerElement}
                       providersSlot={
                         <ComposerPanel
                           mode="settings"
@@ -1620,8 +1623,72 @@ export function App() {
                   </div>
                 </div>
               </div>
+              {pendingPolicySave ? (
+                <div
+                  className="sayit-policy-confirm-backdrop"
+                  onMouseDown={(event) => {
+                    event.stopPropagation();
+                    setPendingPolicySave(null);
+                  }}
+                >
+                  <section
+                    className={
+                      pendingPolicySave.hasLoosening
+                        ? "sayit-policy-confirm-box sayit-policy-confirm-modal sayit-policy-confirm-warn"
+                        : "sayit-policy-confirm-box sayit-policy-confirm-modal"
+                    }
+                    role="alertdialog"
+                    aria-modal="true"
+                    aria-label="Confirm policy update"
+                    onMouseDown={(event) => event.stopPropagation()}
+                  >
+                    <div className="sayit-policy-confirm-head">
+                      <strong>Confirm Policy Update</strong>
+                      {pendingPolicySave.hasLoosening ? (
+                        <span className="badge badge-warn">Loosens Limits</span>
+                      ) : null}
+                    </div>
+                    {pendingPolicySave.hasLoosening ? (
+                      <p className="sayit-policy-confirm-note">
+                        Warning: this update increases one or more spending or auto-approve limits.
+                      </p>
+                    ) : null}
+                    {pendingPolicySave.changes.length > 0 ? (
+                      <ul className="sayit-policy-confirm-list">
+                        {pendingPolicySave.changes.map((c) => (
+                          <li
+                            key={c.label}
+                            className={c.loosened ? "sayit-policy-change-loosened" : ""}
+                          >
+                            {c.label}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="sayit-policy-confirm-note">
+                        No token cap or auto-approve limit changes detected.
+                      </p>
+                    )}
+                    <div className="sayit-policy-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={confirmSavePolicy}
+                      >
+                        Confirm &amp; Save Policy
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setPendingPolicySave(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              ) : null}
             </div>
-          ) : null}
           </div>
         </div>
       ) : null}

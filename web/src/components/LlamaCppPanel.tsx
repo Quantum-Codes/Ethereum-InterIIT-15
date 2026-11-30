@@ -156,7 +156,8 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
               </select>
             </label>
           ) : null}
-          <div className="sayit-endpoint-row">
+          <label className="sayit-inference-field" htmlFor="llama-local-endpoint">
+            <span>Server endpoint URL</span>
             <input
               id="llama-local-endpoint"
               name="llamaLocalEndpoint"
@@ -164,9 +165,8 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
               value={endpoint}
               onChange={(e) => setEndpoint(e.target.value)}
               placeholder="http://127.0.0.1:8080/v1"
-              aria-label="llama.cpp server endpoint URL"
             />
-          </div>
+          </label>
           <div className="sayit-inference-grid">
             {field("temperature", "0.05", "0 (default)")}
             {field("topP", "0.05", "server default")}

@@ -2221,7 +2221,9 @@ class AppSession:
             self.bridge.set_pin_handler(self.apply_pin_auth)
         if hasattr(self.bridge, "set_pin_configured"):
             self.bridge.set_pin_configured(self._pin_hash is not None)
+        self._local_n_ctx_cache: dict[str, Optional[int]] = {}
         self._publish_page_setup()
+        self._refresh_local_context_sizes_async()
         if hasattr(self.bridge, "set_cloud_reader_available"):
             self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
         if hasattr(self.bridge, "set_ask_before_every_signing"):
@@ -2859,12 +2861,17 @@ class AppSession:
             self._search_by_id[search_target.id] = updated_search_opt
             search_key_updated = True
 
-        persist_ok, persist_note = self._persist_public_setup(
-            new_opt,
-            policy_updated=policy_updated,
-            address_book_updated=address_book_updated,
-        )
+        persist_ok = True
+        persist_note = ""
+        if local_opt_new is None or new_opt is not None or policy_updated or address_book_updated:
+            persist_ok, persist_note = self._persist_public_setup(
+                new_opt,
+                policy_updated=policy_updated,
+                address_book_updated=address_book_updated,
+            )
         self._publish_page_setup()
+        if local_opt_new is not None:
+            self._refresh_local_context_sizes_async()
         label_changed = create_id is None and target is not None and new_opt is not None and new_opt.label != target.label
         if create_id is not None or search_key_updated or label_changed:
             self._publish_provider_options()
@@ -2923,7 +2930,7 @@ class AppSession:
         )
 
     def _local_setup_models(self) -> list[dict[str, Any]]:
-        """Local model options for the llama.cpp panel, with the server's real context size."""
+        """Local model options for the llama.cpp panel, using the cached server context size."""
         models: list[dict[str, Any]] = []
         for opt in self._model_options:
             if opt.kind != "local":
@@ -2939,10 +2946,28 @@ class AppSession:
                     "top_p": opt.top_p,
                     "max_tokens": opt.max_tokens,
                     "repeat_penalty": opt.repeat_penalty,
-                    "n_ctx": _read_llama_context_size(opt.base_url),
+                    "n_ctx": self._local_n_ctx_cache.get(opt.base_url),
                 }
             )
         return models
+
+    def _refresh_local_context_sizes_async(self) -> None:
+        """Probe llama-server /props off the event loop so saving settings never blocks."""
+        local_urls = list(dict.fromkeys(opt.base_url for opt in self._model_options if opt.kind == "local"))
+        if not local_urls or not hasattr(self.bridge, "set_runtime_setup"):
+            return
+
+        def _probe() -> None:
+            changed = False
+            for url in local_urls:
+                n_ctx = _read_llama_context_size(url)
+                if self._local_n_ctx_cache.get(url) != n_ctx:
+                    self._local_n_ctx_cache[url] = n_ctx
+                    changed = True
+            if changed:
+                self._publish_page_setup()
+
+        threading.Thread(target=_probe, daemon=True, name="llama-props").start()
 
     def apply_pin_auth(self, msg: dict[str, Any]) -> tuple[bool, str, bool]:
         """Set a first-time 6-digit PIN or verify an existing PIN (never logging raw digits)."""

@@ -542,6 +542,16 @@ class BridgeServer:
                     "model": str(item["model"]),
                     "timeout_seconds": item["timeout_seconds"],
                     "key_set": bool(item.get("key_set")),
+                    "reasoning_effort": (
+                        str(item["reasoning_effort"])
+                        if isinstance(item.get("reasoning_effort"), str) and item["reasoning_effort"]
+                        else None
+                    ),
+                    "efforts": (
+                        [str(e) for e in item["efforts"] if isinstance(e, str)]
+                        if isinstance(item.get("efforts"), (list, tuple))
+                        else []
+                    ),
                 }
             )
         runtime_setup: dict[str, Any] = {

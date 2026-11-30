@@ -78,6 +78,7 @@ export interface SetupPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
+  selectedCloudModel?: string | null;
   notice: { ok: boolean; message: string } | null;
   onSave: (payload: {
     cloudThreshold: number;
@@ -95,7 +96,6 @@ export interface SetupPanelProps {
     permitExpirySeconds?: number;
     reasoningEffort?: string;
   }) => boolean;
-  onThresholdDraft?: (cloudThreshold: number) => void;
   /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
   onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
 }
@@ -104,9 +104,9 @@ export function SetupPanel({
   bridgeReady,
   runActive,
   setup,
+  selectedCloudModel,
   notice,
   onSave,
-  onThresholdDraft,
   onListModels,
 }: SetupPanelProps) {
   const [providerKey, setProviderKey] = useState<ProviderKey>("");
@@ -129,6 +129,7 @@ export function SetupPanel({
   const okButtonRef = useRef<HTMLButtonElement | null>(null);
   const saveTicket = useRef(0);
   const pendingSaveRef = useRef(false);
+  const prevSelectedModelRef = useRef<string | null | undefined>(selectedCloudModel);
 
   useEffect(() => {
     if (!setup || seeded) return;
@@ -139,7 +140,12 @@ export function SetupPanel({
     if (typeof setup.permitExpirySeconds === "number") {
       setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
     }
-    const first = setup.models.find((m) => providerKeyFor(m) !== null);
+    const first =
+      (selectedCloudModel
+        ? setup.models.find((m) => m.id === selectedCloudModel && providerKeyFor(m) !== null)
+        : undefined) ??
+      setup.models.find((m) => m.keySet === true && providerKeyFor(m) !== null) ??
+      setup.models.find((m) => providerKeyFor(m) !== null);
     if (first) {
       setProviderKey(providerKeyFor(first) as string);
       setModelName(first.model);
@@ -152,14 +158,28 @@ export function SetupPanel({
       setBaseUrl(DIRECT_PROVIDERS[0].baseUrl);
       setTimeoutSeconds(String(DIRECT_PROVIDERS[0].timeout));
     }
+    prevSelectedModelRef.current = selectedCloudModel;
     setSeeded(true);
-  }, [setup, seeded]);
+  }, [setup, seeded, selectedCloudModel]);
 
   useEffect(() => {
-    const parsed = Number(threshold);
-    if (!onThresholdDraft || !Number.isInteger(parsed) || parsed < 1 || parsed > 10000) return;
-    onThresholdDraft(parsed);
-  }, [threshold, onThresholdDraft]);
+    if (!setup || !seeded) {
+      prevSelectedModelRef.current = selectedCloudModel;
+      return;
+    }
+    if (prevSelectedModelRef.current === selectedCloudModel) return;
+    prevSelectedModelRef.current = selectedCloudModel;
+    if (!selectedCloudModel) return;
+    const match = setup.models.find(
+      (m) => m.id === selectedCloudModel && providerKeyFor(m) !== null
+    );
+    if (!match) return;
+    setProviderKey(providerKeyFor(match) as string);
+    setModelName(match.model);
+    setEffort(match.reasoningEffort ?? "");
+    setBaseUrl(match.baseUrl);
+    setTimeoutSeconds(String(match.timeoutSeconds));
+  }, [setup, seeded, selectedCloudModel]);
 
   useEffect(() => {
     if (!notice || !pendingSaveRef.current) return;
@@ -332,6 +352,7 @@ export function SetupPanel({
   };
 
   const showNotice = (ok: boolean, message: string) => {
+    pendingSaveRef.current = false;
     setSaving(false);
     setLocalNotice({ ok, message });
     setDialogOpen(true);

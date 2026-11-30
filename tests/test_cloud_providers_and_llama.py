@@ -411,3 +411,49 @@ def test_effort_only_for_cloud_options_in_settings(tmp_path: Path) -> None:
 def test_page_has_effort_select() -> None:
     panel = (REPO_ROOT / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert 'id="setup-effort-select"' in panel and "Provider default" in panel
+
+
+def test_bridge_set_runtime_setup_preserves_effort_and_strips_secrets() -> None:
+    from access_layer.bridge.server import BridgeServer
+
+    bridge = BridgeServer()
+    bridge.set_runtime_setup(
+        cloud_threshold=10,
+        cloud_planner_ask=False,
+        allow_remote_extractor=False,
+        ask_before_every_signing=True,
+        models=[
+            {
+                "id": "xai-grok",
+                "label": "xAI Grok: grok-4.7 (cloud)",
+                "kind": "cloud",
+                "base_url": "https://api.x.ai/v1",
+                "model": "grok-4.7",
+                "timeout_seconds": 30,
+                "key_set": True,
+                "reasoning_effort": "xhigh",
+                "efforts": ["low", "medium", "high", "xhigh"],
+                "api_key": "sk-secret-must-not-leak",
+                "ticket_code": "TICKET-SECRET",
+            },
+            {
+                "id": "zkapi-open",
+                "label": "grok-4.7 via zkAPI (Open Anonymity)",
+                "kind": "zkapi",
+                "base_url": "https://openrouter.ai/api/v1",
+                "model": "x-ai/grok-4.7",
+                "timeout_seconds": 60,
+                "key_set": False,
+                "reasoning_effort": "",
+                "efforts": None,
+            },
+        ],
+    )
+    assert bridge._runtime_setup is not None
+    models = bridge._runtime_setup["models"]
+    assert models[0]["reasoning_effort"] == "xhigh"
+    assert models[0]["efforts"] == ["low", "medium", "high", "xhigh"]
+    assert "api_key" not in models[0]
+    assert "ticket_code" not in models[0]
+    assert models[1]["reasoning_effort"] is None
+    assert models[1]["efforts"] == []
