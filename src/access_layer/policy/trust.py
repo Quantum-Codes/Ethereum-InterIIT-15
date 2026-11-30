@@ -74,9 +74,11 @@ def from_dict_entry(entry: Any) -> Value:
     if isinstance(entry, dict) and "value" in entry and "origins" in entry:
         val = entry["value"]
         raw_origins = entry["origins"]
+        raw_meta = entry.get("meta")
     elif hasattr(entry, "value") and hasattr(entry, "origins"):
         val = entry.value
         raw_origins = entry.origins
+        raw_meta = getattr(entry, "meta", None)
     else:
         raise ModuleError(MODULE, "bad_entry", f"expected Dict entry with value and origins, got {entry!r}")
 
@@ -85,7 +87,8 @@ def from_dict_entry(entry: Any) -> Value:
         raise ModuleError(MODULE, "bad_origin", "Dict entry origins must not be empty")
     if PLANNER in origins:
         raise ModuleError(MODULE, "bad_origin", "a Dict entry cannot have the origin 'planner'")
-    return Value(value=val, origins=origins, trusted=bool(origins & _TRUSTED_ORIGINS))
+    meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    return Value(value=val, origins=origins, trusted=bool(origins & _TRUSTED_ORIGINS), meta=meta)
 
 
 def from_literal(x: Any) -> Value:

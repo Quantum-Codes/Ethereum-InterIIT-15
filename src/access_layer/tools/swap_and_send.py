@@ -19,7 +19,7 @@ class SwapAndSendTool(Tool):
                     accepted=["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                     description="human-unit amount sold"),
             ArgSpec(name="to_address",
-                    accepted=["crypto_address", "output:check_registry", "output:ens_resolve",
+                    accepted=["crypto_address", "output:check_registry",
                               "output:websearch:address", "output:doc_search:address"],
                     description="recipient of the bought token"),
             ArgSpec(name="slippage", accepted=["number"], optional=True,

@@ -18,6 +18,7 @@ import {
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
 import { SetupPanel } from "./components/SetupPanel";
+import { AddressBookPanel } from "./components/AddressBookPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
@@ -566,6 +567,27 @@ export function App() {
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
           search: searchId,
           clearSearchApiKey: true,
+        })
+      }
+    />
+  );
+
+  const addressBookElement = (
+    <AddressBookPanel
+      bridgeReady={
+        state.connection.bridgeStatus === "connected" ||
+        state.connection.bridgeStatus === "awaiting_wallet"
+      }
+      runActive={state.run.active}
+      setup={state.connection.cloudSetup}
+      notice={state.connection.setupNotice}
+      onSaveAddressBook={(addressBook) =>
+        ctrl.sendSetup({
+          cloudThreshold: thresholdDraftRef.current ?? cloudSetup?.cloudThreshold ?? 10,
+          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+          addressBook,
         })
       }
     />
@@ -1478,6 +1500,7 @@ export function App() {
                       setupSlot={setupVisibleInSettings ? setupElement : null}
                       llamaSlot={llamaElement}
                       webSearchSlot={webSearchElement}
+                      addressBookSlot={addressBookElement}
                       walletSlot={walletVisibleInSettings ? headerElement : null}
                       providersSlot={
                         <ComposerPanel

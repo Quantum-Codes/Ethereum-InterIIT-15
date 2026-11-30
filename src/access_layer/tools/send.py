@@ -14,7 +14,7 @@ class SendTool(Tool):
         exec_class="sign",
         args=[
             ArgSpec(name="to",
-                    accepted=["string", "crypto_address", "output:check_registry", "output:ens_resolve",
+                    accepted=["string", "crypto_address", "output:check_registry",
                               "output:websearch:address", "output:doc_search:address"],
                     description="recipient address or 'me'"),
             ArgSpec(name="amount",

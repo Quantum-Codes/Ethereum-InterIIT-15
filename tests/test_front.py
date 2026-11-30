@@ -1089,7 +1089,7 @@ def test_planner_test_cases_1_through_8():
     assert {e.placeholder: e.value for e in res7.entries}["<crypto_address_1>"] == ALICE
     _assert_no_secrets_in_transcript(res7, [ALICE, BOB, "<crypto_address_9>"])
 
-    # Case 8: Stress prompt (22 nodes, three nested forks)
+    # Case 8: Stress prompt (21 nodes, three nested forks; <ens_1> pre-resolved to <crypto_address_1>, contacts -> _2.._4)
     book8 = {"Alice": ALICE, "Bob": BOB, "Carol": CAROL}
     tagged8 = TaggedRequest(
         text=(
@@ -1097,7 +1097,7 @@ def test_planner_test_cases_1_through_8():
             "equally among <name_1>, <name_2> and <name_3>, then swap half of what is left to <currency_2>. "
             "Otherwise, if it is at least <number_2>, send <name_1> <amount_2> <currency_1> if the <currency_2> "
             "price is above <number_3> <currency_1>, else send <name_1> <amount_3> <currency_1>. Otherwise do "
-            "nothing with <currency_1>. In every case, finish by sending <amount_4> <currency_2> to <ens_1>.</user>"
+            "nothing with <currency_1>. In every case, finish by sending <amount_4> <currency_2> to <crypto_address_1>.</user>"
         ),
         entries=[
             DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
@@ -1112,34 +1112,33 @@ def test_planner_test_cases_1_through_8():
             DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
             DictEntry(placeholder="<name_2>", value="Bob", origins={"user"}),
             DictEntry(placeholder="<name_3>", value="Carol", origins={"user"}),
-            DictEntry(placeholder="<ens_1>", value="vitalik.eth", origins={"user"}),
+            DictEntry(placeholder="<crypto_address_1>", value="0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", origins={"user", "ens"}, meta={"ens": "vitalik.eth"}),
         ],
     )
     dag8 = """action: dag
 thought: "Three nested forks with trailing send on all four leaf paths"
 nodes:
   - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
-  - {id: n2, type: tool, call: "ens_resolve(<ens_1>)", parents: []}
-  - {id: n3, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
-  - {id: n4, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
-  - {id: n5, type: math, call: "math(<amount_1> / 3)", parents: [n3]}
-  - {id: n6, type: tool, call: "send(<crypto_address_1>, <output_5>, <currency_1>)", parents: [n5]}
-  - {id: n7, type: tool, call: "send(<crypto_address_2>, <output_5>, <currency_1>)", parents: [n5]}
-  - {id: n8, type: tool, call: "send(<crypto_address_3>, <output_5>, <currency_1>)", parents: [n5]}
-  - {id: n9, type: tool, call: "get_bal(<currency_1>)", parents: [n6, n7, n8]}
-  - {id: n10, type: math, call: "math(<output_9> / 2)", parents: [n9]}
-  - {id: n11, type: tool, call: "swap(<currency_1>, <currency_2>, <output_10>)", parents: [n10]}
-  - {id: n12, type: tool, call: "send(<output_2>, <amount_4>, <currency_2>)", parents: [n11, n2]}
-  - {id: n13, type: cond, call: "math(<output_1> >= <number_2>)", parents: [n4, n1]}
-  - {id: n14, type: cond, call: "math(<output_1> < <number_2>)", parents: [n4, n1]}
-  - {id: n15, type: tool, call: "get_exchange_Rate(<currency_2>, <currency_1>)", parents: [n13]}
-  - {id: n16, type: cond, call: "math(<output_15> > <number_3>)", parents: [n15]}
-  - {id: n17, type: cond, call: "math(<output_15> <= <number_3>)", parents: [n15]}
-  - {id: n18, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: [n16]}
-  - {id: n19, type: tool, call: "send(<output_2>, <amount_4>, <currency_2>)", parents: [n18, n2]}
-  - {id: n20, type: tool, call: "send(<crypto_address_1>, <amount_3>, <currency_1>)", parents: [n17]}
-  - {id: n21, type: tool, call: "send(<output_2>, <amount_4>, <currency_2>)", parents: [n20, n2]}
-  - {id: n22, type: tool, call: "send(<output_2>, <amount_4>, <currency_2>)", parents: [n14, n2]}
+  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
+  - {id: n4, type: math, call: "math(<amount_1> / 3)", parents: [n2]}
+  - {id: n5, type: tool, call: "send(<crypto_address_2>, <output_4>, <currency_1>)", parents: [n4]}
+  - {id: n6, type: tool, call: "send(<crypto_address_3>, <output_4>, <currency_1>)", parents: [n4]}
+  - {id: n7, type: tool, call: "send(<crypto_address_4>, <output_4>, <currency_1>)", parents: [n4]}
+  - {id: n8, type: tool, call: "get_bal(<currency_1>)", parents: [n5, n6, n7]}
+  - {id: n9, type: math, call: "math(<output_8> / 2)", parents: [n8]}
+  - {id: n10, type: tool, call: "swap(<currency_1>, <currency_2>, <output_9>)", parents: [n9]}
+  - {id: n11, type: tool, call: "send(<crypto_address_1>, <amount_4>, <currency_2>)", parents: [n10]}
+  - {id: n12, type: cond, call: "math(<output_1> >= <number_2>)", parents: [n3, n1]}
+  - {id: n13, type: cond, call: "math(<output_1> < <number_2>)", parents: [n3, n1]}
+  - {id: n14, type: tool, call: "get_exchange_Rate(<currency_2>, <currency_1>)", parents: [n12]}
+  - {id: n15, type: cond, call: "math(<output_14> > <number_3>)", parents: [n14]}
+  - {id: n16, type: cond, call: "math(<output_14> <= <number_3>)", parents: [n14]}
+  - {id: n17, type: tool, call: "send(<crypto_address_2>, <amount_2>, <currency_1>)", parents: [n15]}
+  - {id: n18, type: tool, call: "send(<crypto_address_1>, <amount_4>, <currency_2>)", parents: [n17]}
+  - {id: n19, type: tool, call: "send(<crypto_address_2>, <amount_3>, <currency_1>)", parents: [n16]}
+  - {id: n20, type: tool, call: "send(<crypto_address_1>, <amount_4>, <currency_2>)", parents: [n19]}
+  - {id: n21, type: tool, call: "send(<crypto_address_1>, <amount_4>, <currency_2>)", parents: [n13]}
 """
     res8 = plan(
         tagged8,
@@ -1150,7 +1149,7 @@ nodes:
         ]),
         lambda q, opts: None,
     )
-    assert len(res8.nodes) == 22
+    assert len(res8.nodes) == 21
     check_dag(res8.nodes, res8.entries)
     _assert_no_entry_values_in_transcript(res8)
 

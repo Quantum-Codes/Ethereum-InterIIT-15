@@ -99,6 +99,7 @@ _SETUP_KEYS = frozenset({
     "permit_expiry_seconds",
     "policy_caps",
     "auto_approve_limit",
+    "address_book",
 })
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
@@ -505,6 +506,7 @@ class BridgeServer:
         local_models: Optional[Sequence[dict[str, Any]]] = None,
         permit_expiry_seconds: Optional[int] = None,
         max_permit_deadline_seconds: Optional[int] = None,
+        address_book: Optional[dict[str, str]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -561,6 +563,10 @@ class BridgeServer:
         if auto_approve_limit is not None:
             runtime_setup["auto_approve_limit"] = {
                 str(sym): str(val) for sym, val in auto_approve_limit.items()
+            }
+        if address_book is not None:
+            runtime_setup["address_book"] = {
+                str(name): str(addr) for name, addr in address_book.items()
             }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()

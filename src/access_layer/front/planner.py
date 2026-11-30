@@ -42,6 +42,7 @@ from ..core import ModuleError
 from ..core.abi import check_address
 from ..dag import DictEntry, Node, check_dag, parse_call, parse_dag
 from .complexity import complexity as compute_complexity
+from .ens_lookup import resolve_tagged_ens
 from .llm import LlmCall, notify_llm_call, suppress_llm_observer
 from .tagger import TaggedRequest
 
@@ -641,6 +642,7 @@ def plan(
     cloud_llm: LlmCall | None = None,
     threshold: int = 10,
     confirm_cloud: Callable[[str], bool] | None = None,
+    rpc: Any = None,
 ) -> PlanResult:
     """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG."""
     if not isinstance(tagged, TaggedRequest):
@@ -665,6 +667,7 @@ def plan(
             raise ModuleError(MOD, "bad_input", f"duplicate entry placeholder {entry.placeholder}")
         seen_phs.add(entry.placeholder)
 
+    tagged = resolve_tagged_ens(tagged, rpc)
     c = compute_complexity(tagged)
     prompt = _load_prompt("one_model.txt")
     transcript: list[dict[str, str]] = []
