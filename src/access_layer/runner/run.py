@@ -39,7 +39,21 @@ from ..dag import DictEntry, Node, RunReport, parse_call, parse_dag, run_dag
 MOD = "runner"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _DICT_ALLOWED_KEYS = frozenset({"placeholder", "value", "origins", "origin"})
-_SIGN_TOOLS = frozenset({"send", "swap", "swap_and_send", "approve", "permit"})
+_SIGN_TOOLS = frozenset(
+    {
+        "approve",
+        "approve_permit2",
+        "permit",
+        "permit2_transferfrom",
+        "revoke_allowance",
+        "send",
+        "set_permit2_allowance",
+        "sign_permit2_permit",
+        "swap",
+        "swap_and_send",
+        "transferfrom",
+    }
+)
 
 
 @dataclass(frozen=True)
