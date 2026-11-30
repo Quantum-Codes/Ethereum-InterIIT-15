@@ -215,7 +215,6 @@ export function RunTimeline({
                 : plannerModel === "local"
                   ? "Planned by the model on this computer"
                   : "Planner"}
-              {complexity !== null ? ` · complexity ${complexity}` : ""}
             </p>
           </div>
         </div>

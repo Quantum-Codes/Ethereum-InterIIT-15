@@ -31,6 +31,7 @@ import {
   buildDisplayTextWithPastes,
   createInitialState,
   explainRunError,
+  explorerTxUrl,
   formatChainName,
   formatRunWarning,
   getComposerDisabledReason,
@@ -1127,9 +1128,19 @@ export function App() {
                           </div>
                           <p className="stale-tx-notice-text">
                             A transaction you approved in the wallet after this run had ended was still sent:{" "}
-                            <code className="tx-hash">{hash}</code>. It is not part of any current run.
+                            <code className="tx-hash" title={hash}>{shortenAddress(hash)}</code>. It is not part of any current run.
                           </p>
                           <div className="tx-hash-row">
+                            {explorerTxUrl(hash, state.wallet.chainId) ? (
+                              <a
+                                href={explorerTxUrl(hash, state.wallet.chainId)!}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-ghost btn-sm"
+                              >
+                                View on explorer
+                              </a>
+                            ) : null}
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
@@ -1171,15 +1182,19 @@ export function App() {
                         {explainRunError(
                           state.notice.module,
                           state.notice.code,
-                          state.notice.message
+                          state.notice.message,
+                          state.notice.friendlyMessage
                         )}
                       </p>
-                      <p className="muted-text">
-                        <code>
-                          {state.notice.module}.{state.notice.code}
-                        </code>
-                        {state.notice.message ? `: ${state.notice.message}` : ""}
-                      </p>
+                      <details className="muted-text">
+                        <summary>Details</summary>
+                        <p>
+                          <code>
+                            {state.notice.module}.{state.notice.code}
+                          </code>
+                          {state.notice.message ? `: ${state.notice.message}` : ""}
+                        </p>
+                      </details>
                     </section>
                   ) : null}
 
@@ -1367,18 +1382,18 @@ export function App() {
                             key={`${msg.step || "msg"}-${idx}`}
                             className={
                               msg.untrusted
-                                ? "sayit-assistant-bubble sayit-assistant-bubble-untrusted sourced-output-block"
+                                ? "sayit-assistant-bubble sayit-assistant-bubble-sourced"
                                 : "sayit-assistant-bubble"
                             }
                           >
                             {msg.untrusted ? (
                               <div className="sourced-output-header">
-                                <span className="provenance-badge provenance-badge-danger">
-                                  UNTRUSTED
-                                </span>
                                 {sourceLabel ? (
-                                  <span className="provenance-badge">{sourceLabel}</span>
+                                  <span className="provenance-badge provenance-badge-neutral">{sourceLabel}</span>
                                 ) : null}
+                                <span className="provenance-badge provenance-badge-danger">
+                                  Untrusted
+                                </span>
                               </div>
                             ) : null}
                             <div
@@ -1423,6 +1438,7 @@ export function App() {
                     phase={state.run.phase}
                     doneRows={state.run.doneRows}
                     error={state.run.error}
+                    chainId={state.wallet.chainId}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
                     onRelogin={handleRelogin}

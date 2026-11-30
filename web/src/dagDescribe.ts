@@ -220,7 +220,10 @@ export function describeKind(kind: string): string {
 
 export function describeParents(parents: string[]): string {
   if (parents.length === 0) return "Runs first (does not wait for other steps)";
-  const list = parents.map((p) => `step ${p}`);
+  const list = parents.map((p) => {
+    const m = /^n(\d+)$/.exec(p);
+    return m ? `step ${m[1]}` : `step ${p}`;
+  });
   const joined = list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
   return `Runs after ${joined}`;
 }
@@ -246,7 +249,7 @@ export function describeResult(output: string): string {
     if (status === "rejected" || status === "denied") return "You rejected this in your wallet.";
     return "Transaction sent.";
   }
-  if (/^0x[0-9a-fA-F]{40}$/.test(text)) return `Address: ${text}`;
+  if (/^0x[0-9a-fA-F]{40}$/.test(text)) return `Address: ${text.slice(0, 6)}…${text.slice(-4)}`;
   if (text === "true" || text === "True") return "Yes — the check passed.";
   if (text === "false" || text === "False") return "No — the check did not pass.";
   return text;

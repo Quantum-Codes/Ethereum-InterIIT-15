@@ -437,12 +437,17 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                 explanation && expLong && !expExpanded
                   ? explanation.slice(0, WALLET_EXPLANATION_CAP).trimEnd()
                   : explanation;
+              const mappedName =
+                /^0x[0-9a-fA-F]{40}$/.test(row.rawValue) && request.displayNames
+                  ? request.displayNames[row.rawValue.toLowerCase()]
+                  : undefined;
               return (
                 <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
                   <dt className="wallet-preview-key">
                     <code>{row.field}</code>
                   </dt>
                   <dd className="wallet-preview-val">
+                    {mappedName ? <span>{mappedName} — </span> : null}
                     <code className="wallet-preview-raw">{row.rawValue}</code>
                     {displayExp ? (
                       expLong ? (

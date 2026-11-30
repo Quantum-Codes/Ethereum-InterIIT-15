@@ -2,10 +2,12 @@
 
 Purpose:
     Turn a RunReport and its DAG nodes into a list of user-facing action and answer
-    messages without calling any model, network, or RPC.
+    messages in warm, plain English using shared DisplayNames, without calling any
+    model, network, or RPC.
 
 Inputs / Outputs:
-    - build_messages(nodes, report, entries, address_book, *, secret_values=()) -> list[dict]
+    - build_messages(nodes, report, entries, address_book, *, secret_values=(),
+      display_names=None, wallet_address=None, chain_id=None, exchange_options=()) -> list[dict]
 
 Failure codes:
     - None (pure best-effort formatting; missing fields fall back to safe defaults).
@@ -20,6 +22,16 @@ from ..core import ModuleError, build_marker, parse_marker
 from ..core.tokens import format_amount
 from ..dag.executor import RunReport
 from ..dag.parser import Arg, Node, parse_call
+from ..tools.base import PERMIT2
+from .display_names import (
+    DisplayNames,
+    format_allowance_amount,
+    format_spender_key,
+    friendly_error_message,
+    is_unlimited_allowance,
+    short_address,
+    short_hash,
+)
 
 SIGNING_TOOLS = frozenset({
     "send",
@@ -53,13 +65,6 @@ def _truncate(text: str) -> str:
     if len(text) > _MAX_MESSAGE_LEN:
         return text[:_MAX_MESSAGE_LEN]
     return text
-
-
-def _short_addr(addr: str) -> str:
-    s = addr.strip()
-    if s.startswith("0x") and len(s) >= 12:
-        return f"{s[:6]}…{s[-4:]}"
-    return s
 
 
 def _format_val(val: Any) -> str:
@@ -100,23 +105,6 @@ def _book_by_addr(address_book: dict[str, str]) -> dict[str, tuple[str, str]]:
     return out
 
 
-def _recipient_display(
-    raw_addr: str,
-    book_by_addr: dict[str, tuple[str, str]],
-    ens_name: Optional[str] = None,
-) -> str:
-    cleaned = raw_addr.strip()
-    hit = book_by_addr.get(cleaned.lower())
-    if hit is not None:
-        name, addr = hit
-        return f"{name} ({_short_addr(addr)})"
-    if ens_name:
-        return f"{ens_name} ({_short_addr(cleaned)})"
-    if _ADDR_RE.fullmatch(cleaned):
-        return _short_addr(cleaned)
-    return cleaned
-
-
 def _entry_ens_map(entries: Sequence[Any]) -> dict[str, str]:
     out: dict[str, str] = {}
     for e in entries:
@@ -127,6 +115,30 @@ def _entry_ens_map(entries: Sequence[Any]) -> dict[str, str]:
             if isinstance(ens_name, str) and ens_name.strip():
                 out[ph] = ens_name.strip()
     return out
+
+
+def _collect_run_ens_by_addr(entries: Sequence[Any], report: RunReport) -> dict[str, str]:
+    ens_by_addr: dict[str, str] = {}
+    for e in entries:
+        val = getattr(e, "value", None)
+        meta = getattr(e, "meta", None)
+        if isinstance(val, str) and isinstance(meta, dict) and _ADDR_RE.fullmatch(val.strip()):
+            ens_name = meta.get("ens")
+            if isinstance(ens_name, str) and ens_name.strip():
+                ens_by_addr[val.strip().lower()] = ens_name.strip()
+    for sid, meta in (report.output_meta or {}).items():
+        if not isinstance(meta, dict):
+            continue
+        ens_name = meta.get("ens")
+        out_val = report.outputs.get(sid)
+        if (
+            isinstance(ens_name, str)
+            and ens_name.strip()
+            and isinstance(out_val, str)
+            and _ADDR_RE.fullmatch(out_val.strip())
+        ):
+            ens_by_addr[out_val.strip().lower()] = ens_name.strip()
+    return ens_by_addr
 
 
 def _ens_name_for_arg(
@@ -163,11 +175,26 @@ def _strip_provenance(val: str) -> str:
     for suffix in (" [UNTRUSTED]", " [CALCULATED]"):
         if val.endswith(suffix):
             val = val[: -len(suffix)].rstrip()
-    idx = val.rfind(" (")
-    if idx > 0 and val.endswith(")"):
-        inner = val[idx + 2 : -1]
-        if not _ADDR_RE.fullmatch(inner):
-            val = val[:idx].rstrip()
+    # Strip balanced trailing parenthetical provenance notes like "(calculated from your ETH balance (2 ETH))",
+    # while keeping raw addresses like "(0x7099...)".
+    while val.endswith(")"):
+        depth = 0
+        open_idx = -1
+        for i in range(len(val) - 1, -1, -1):
+            ch = val[i]
+            if ch == ")":
+                depth += 1
+            elif ch == "(":
+                depth -= 1
+                if depth == 0:
+                    open_idx = i
+                    break
+        if open_idx <= 0 or val[open_idx - 1] != " ":
+            break
+        inner = val[open_idx + 1 : -1]
+        if _ADDR_RE.fullmatch(inner):
+            break
+        val = val[:open_idx].rstrip()
     return val
 
 
@@ -176,22 +203,72 @@ def _extract_addr(text: str) -> Optional[str]:
     return m.group(0) if m else None
 
 
-def _spender_display(
-    spender_line: str,
+def _format_amt_tok(amt_raw: str, tok_raw: str, dn: DisplayNames) -> str:
+    tok = dn.format_token(tok_raw)
+    try:
+        amt = format_amount(amt_raw)
+    except Exception:  # noqa: BLE001
+        amt = amt_raw.strip()
+    return f"{amt} {tok}".strip()
+
+
+def _signing_party_display(
+    raw_line: str,
     arg: Optional[Arg],
     entry_ens_by_ph: dict[str, str],
     entry_by_ph: dict[str, str],
-    book_by_addr: dict[str, tuple[str, str]],
+    dn: DisplayNames,
     report: RunReport,
 ) -> str:
-    bm = _BRACKET_LABEL_RE.search(spender_line)
-    if bm:
-        return bm.group(1).strip()
-    addr = _extract_addr(spender_line)
+    """Format a recipient, sender, or spender for a signing step: name NEXT TO short address."""
+    addr = _extract_addr(raw_line)
     if addr is None and arg is not None:
-        addr = _resolve_arg_text(arg, entry_by_ph, report)
+        candidate = _resolve_arg_text(arg, entry_by_ph, report)
+        if _ADDR_RE.fullmatch(candidate.strip()):
+            addr = candidate.strip()
+
     ens = _ens_name_for_arg(arg, entry_ens_by_ph, report) if arg is not None else None
-    return _recipient_display(addr or "", book_by_addr, ens)
+
+    if "your account" in raw_line.lower() or "your wallet" in raw_line.lower():
+        own = addr or dn.wallet_address
+        if own and _ADDR_RE.fullmatch(own):
+            return f"your wallet ({short_address(own)})"
+        return "your wallet"
+
+    if addr is not None:
+        named = dn.lookup_name(addr, ens_hint=ens)
+        if named is not None:
+            return f"{named} ({short_address(addr)})"
+        bm = _BRACKET_LABEL_RE.search(raw_line)
+        if bm:
+            lbl = format_spender_key(bm.group(1).strip())
+            return f"{lbl} ({short_address(addr)})"
+        return short_address(addr)
+
+    bm = _BRACKET_LABEL_RE.search(raw_line)
+    if bm:
+        return format_spender_key(bm.group(1).strip())
+    if arg is not None:
+        resolved = _resolve_arg_text(arg, entry_by_ph, report)
+        return format_spender_key(resolved)
+    return raw_line.strip()
+
+
+def _answer_spender_display(
+    meta: dict[str, Any],
+    dn: DisplayNames,
+) -> str:
+    spender_addr = str(meta.get("spender") or "").strip()
+    if spender_addr and _ADDR_RE.fullmatch(spender_addr):
+        named = dn.lookup_name(spender_addr)
+        if named is not None:
+            return named
+    spender_label = str(meta.get("spender_label") or "").strip()
+    if spender_label and not _ADDR_RE.fullmatch(spender_label):
+        return format_spender_key(spender_label)
+    if spender_addr:
+        return dn.format_address(spender_addr)
+    return spender_label or "that contract"
 
 
 def _error_for_step(sid: str, report: RunReport) -> Optional[dict[str, Any]]:
@@ -213,7 +290,7 @@ def _tx_hash_suffix(sid: str, status: str, report: RunReport) -> str:
         return ""
     tx_hash = out.get("hash") or out.get("tx_hash")
     if isinstance(tx_hash, str) and tx_hash.strip():
-        return f" Transaction {_short_addr(tx_hash.strip())}."
+        return f" Transaction {short_hash(tx_hash.strip())}."
     return ""
 
 
@@ -225,136 +302,217 @@ def _build_signing_message(
     report: RunReport,
     entry_ens_by_ph: dict[str, str],
     entry_by_ph: dict[str, str],
-    book_by_addr: dict[str, tuple[str, str]],
+    dn: DisplayNames,
 ) -> str:
     if status in ("denied", "failed", "cancelled"):
         err = _error_for_step(sid, report)
-        if status == "denied" or (err and err.get("code") == "denied"):
-            return "Not sent: you denied the request."
-        if status == "cancelled" or (err and err.get("code") in ("run_cancelled", "cancelled")):
-            return "Not sent: run cancelled."
+        if status == "denied" or (err and err.get("code") in ("denied", "rejected")):
+            return "I didn't send it because you said no."
+        if status == "cancelled" or (err and err.get("code") in ("run_cancelled", "cancelled", "stopped")):
+            return "I stopped before sending because the request was cancelled."
         if err is not None:
-            reason = str(err.get("message") or err.get("code") or "failed").strip()
-            return f"Not sent: {reason}."
-        return f"Not sent: {report.cancel_reason or status}."
+            code = str(err.get("code") or "")
+            mod = str(err.get("module") or "")
+            raw_msg = str(err.get("message") or "")
+            return friendly_error_message(code, raw_msg, module=mod)
+        if report.cancel_reason:
+            return friendly_error_message(str(report.cancel_reason))
+        return "I couldn't complete this step."
 
     is_preview = report.preview or status == "preview"
     fields = _summary_fields(report.summaries.get(sid))
     has_reset = f"{sid}.reset" in report.status or f"{sid}.approve.reset" in report.status
-    reset_note = " (allowance reset to zero first)" if has_reset else ""
+    reset_note = " (resetting the old allowance to zero first)" if has_reset else ""
     hash_sfx = _tx_hash_suffix(sid, status, report)
 
     if tool == "send":
         amt_tok = _strip_provenance(fields.get("Amount", ""))
         if not amt_tok and len(args) >= 3:
-            amt_tok = f"{_resolve_arg_text(args[1], entry_by_ph, report)} {_resolve_arg_text(args[2], entry_by_ph, report)}"
-        recip_raw = fields.get("Recipient", "")
-        if "your account" in recip_raw.lower():
-            recip_disp = "your account"
-        else:
-            addr = _extract_addr(recip_raw) or (_resolve_arg_text(args[0], entry_by_ph, report) if args else "")
-            ens = _ens_name_for_arg(args[0], entry_ens_by_ph, report) if args else None
-            recip_disp = _recipient_display(addr, book_by_addr, ens)
-        verb = "Would send" if is_preview else "Sent"
-        return f"{verb} {amt_tok} to {recip_disp}{reset_note}.{hash_sfx}"
+            amt_tok = _format_amt_tok(
+                _resolve_arg_text(args[1], entry_by_ph, report),
+                _resolve_arg_text(args[2], entry_by_ph, report),
+                dn,
+            )
+        recip_disp = _signing_party_display(
+            fields.get("Recipient", ""),
+            args[0] if args else None,
+            entry_ens_by_ph,
+            entry_by_ph,
+            dn,
+            report,
+        )
+        if is_preview:
+            return f"Here's what would happen: I'd send {amt_tok} to {recip_disp}{reset_note}."
+        return f"Done! I sent {amt_tok} to {recip_disp}{reset_note}.{hash_sfx}"
 
     if tool == "approve":
         amt_tok = _strip_provenance(fields.get("Allowance amount", ""))
         if not amt_tok and len(args) >= 3:
-            amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
-        spender_disp = _spender_display(
-            fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
+            amt_tok = _format_amt_tok(
+                _resolve_arg_text(args[2], entry_by_ph, report),
+                _resolve_arg_text(args[0], entry_by_ph, report),
+                dn,
+            )
+        spender_disp = _signing_party_display(
+            fields.get("Spender", ""),
+            args[1] if len(args) > 1 else None,
+            entry_ens_by_ph,
+            entry_by_ph,
+            dn,
+            report,
         )
-        verb = "Would approve" if is_preview else "Approved"
-        return f"{verb} {spender_disp} to spend {amt_tok}{reset_note}.{hash_sfx}"
+        if is_preview:
+            return f"Here's what would happen: I'd approve {spender_disp} to spend up to {amt_tok}{reset_note}."
+        return f"Done! I approved {spender_disp} to spend up to {amt_tok}{reset_note}.{hash_sfx}"
 
     if tool == "revoke_allowance":
         tok = _strip_provenance(fields.get("Token", "")).split(" ", 1)[0]
         if not tok and args:
             tok = _resolve_arg_text(args[0], entry_by_ph, report)
-        spender_disp = _spender_display(
-            fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
+        tok = dn.format_token(tok)
+        spender_disp = _signing_party_display(
+            fields.get("Spender", ""),
+            args[1] if len(args) > 1 else None,
+            entry_ens_by_ph,
+            entry_by_ph,
+            dn,
+            report,
         )
-        verb = "Would revoke" if is_preview else "Revoked"
-        return f"{verb} {spender_disp}'s {tok} allowance.{hash_sfx}"
+        if is_preview:
+            return f"Here's what would happen: I'd revoke {spender_disp}'s permission to spend your {tok}."
+        return f"Done! I revoked {spender_disp}'s permission to spend your {tok}.{hash_sfx}"
 
     if tool in ("swap", "swap_and_send"):
         amt_from = _strip_provenance(fields.get("Amount sold", ""))
         to_tok = _strip_provenance(fields.get("Buy token", ""))
         if not amt_from and len(args) >= 3:
-            amt_from = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
+            amt_from = _format_amt_tok(
+                _resolve_arg_text(args[2], entry_by_ph, report),
+                _resolve_arg_text(args[0], entry_by_ph, report),
+                dn,
+            )
         if not to_tok and len(args) >= 2:
-            to_tok = _resolve_arg_text(args[1], entry_by_ph, report)
+            to_tok = dn.format_token(_resolve_arg_text(args[1], entry_by_ph, report))
         ex_label = fields.get("Exchange", "").strip()
         ex_part = f" on {ex_label}" if ex_label else ""
-        verb = "Would swap" if is_preview else "Swapped"
         if tool == "swap_and_send":
-            recip_raw = fields.get("Recipient", "")
-            addr = _extract_addr(recip_raw) or (_resolve_arg_text(args[3], entry_by_ph, report) if len(args) > 3 else "")
-            ens = _ens_name_for_arg(args[3], entry_ens_by_ph, report) if len(args) > 3 else None
-            recip_disp = _recipient_display(addr, book_by_addr, ens)
-            send_verb = "send" if is_preview else "sent"
-            return f"{verb} {amt_from} for {to_tok}{ex_part} and {send_verb} to {recip_disp}{reset_note}.{hash_sfx}"
-        return f"{verb} {amt_from} for {to_tok}{ex_part}{reset_note}.{hash_sfx}"
+            recip_disp = _signing_party_display(
+                fields.get("Recipient", ""),
+                args[3] if len(args) > 3 else None,
+                entry_ens_by_ph,
+                entry_by_ph,
+                dn,
+                report,
+            )
+            if is_preview:
+                return f"Here's what would happen: I'd swap {amt_from} for {to_tok}{ex_part} and send it to {recip_disp}{reset_note}."
+            return f"Done! I swapped {amt_from} for {to_tok}{ex_part} and sent it to {recip_disp}{reset_note}.{hash_sfx}"
+        if is_preview:
+            return f"Here's what would happen: I'd swap {amt_from} for {to_tok}{ex_part}{reset_note}."
+        return f"Done! I swapped {amt_from} for {to_tok}{ex_part}{reset_note}.{hash_sfx}"
 
     if tool == "permit":
         amt_tok = _strip_provenance(fields.get("Permitted amount", ""))
         if not amt_tok and len(args) >= 3:
-            amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
-        spender_disp = _spender_display(
-            fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
+            amt_tok = _format_amt_tok(
+                _resolve_arg_text(args[2], entry_by_ph, report),
+                _resolve_arg_text(args[0], entry_by_ph, report),
+                dn,
+            )
+        spender_disp = _signing_party_display(
+            fields.get("Spender", ""),
+            args[1] if len(args) > 1 else None,
+            entry_ens_by_ph,
+            entry_by_ph,
+            dn,
+            report,
         )
-        verb = "Would sign" if is_preview else "Signed"
-        return f"{verb} a permit for {spender_disp} to spend {amt_tok}.{hash_sfx}"
+        if is_preview:
+            return f"Here's what would happen: I'd sign a permit allowing {spender_disp} to spend up to {amt_tok}."
+        return f"Done! I signed a permit allowing {spender_disp} to spend up to {amt_tok}.{hash_sfx}"
 
     if tool == "approve_permit2":
         amt_tok = _strip_provenance(fields.get("Allowance amount", ""))
         if not amt_tok and len(args) >= 2:
-            amt_tok = f"{_resolve_arg_text(args[1], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
-        verb = "Would approve" if is_preview else "Approved"
-        return f"{verb} Permit2 to spend {amt_tok}{reset_note}.{hash_sfx}"
+            amt_tok = _format_amt_tok(
+                _resolve_arg_text(args[1], entry_by_ph, report),
+                _resolve_arg_text(args[0], entry_by_ph, report),
+                dn,
+            )
+        permit2_addr = _extract_addr(fields.get("Spender", "")) or PERMIT2
+        permit2_disp = dn.format_address(permit2_addr, with_address=True)
+        if is_preview:
+            return f"Here's what would happen: I'd approve {permit2_disp} to handle up to {amt_tok}{reset_note}."
+        return f"Done! I approved {permit2_disp} to handle up to {amt_tok}{reset_note}.{hash_sfx}"
 
     if tool == "sign_permit2_permit":
         amt_tok = _strip_provenance(fields.get("Permitted amount", ""))
         if not amt_tok and len(args) >= 3:
-            amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
-        spender_disp = _spender_display(
-            fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
+            amt_tok = _format_amt_tok(
+                _resolve_arg_text(args[2], entry_by_ph, report),
+                _resolve_arg_text(args[0], entry_by_ph, report),
+                dn,
+            )
+        spender_disp = _signing_party_display(
+            fields.get("Spender", ""),
+            args[1] if len(args) > 1 else None,
+            entry_ens_by_ph,
+            entry_by_ph,
+            dn,
+            report,
         )
-        verb = "Would sign" if is_preview else "Signed"
-        return f"{verb} a Permit2 permit for {spender_disp} to spend {amt_tok}.{hash_sfx}"
+        if is_preview:
+            return f"Here's what would happen: I'd sign a Permit2 permit allowing {spender_disp} to spend up to {amt_tok}."
+        return f"Done! I signed a Permit2 permit allowing {spender_disp} to spend up to {amt_tok}.{hash_sfx}"
 
     if tool == "set_permit2_allowance":
         amt_tok = _strip_provenance(fields.get("Permitted amount", ""))
         if not amt_tok and len(args) >= 3:
-            amt_tok = f"{_resolve_arg_text(args[2], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
-        spender_disp = _spender_display(
-            fields.get("Spender", ""), args[1] if len(args) > 1 else None,
-            entry_ens_by_ph, entry_by_ph, book_by_addr, report,
+            amt_tok = _format_amt_tok(
+                _resolve_arg_text(args[2], entry_by_ph, report),
+                _resolve_arg_text(args[0], entry_by_ph, report),
+                dn,
+            )
+        spender_disp = _signing_party_display(
+            fields.get("Spender", ""),
+            args[1] if len(args) > 1 else None,
+            entry_ens_by_ph,
+            entry_by_ph,
+            dn,
+            report,
         )
-        verb = "Would give" if is_preview else "Gave"
-        return f"{verb} {spender_disp} a Permit2 allowance to spend {amt_tok}.{hash_sfx}"
+        if is_preview:
+            return f"Here's what would happen: I'd give {spender_disp} a Permit2 allowance of up to {amt_tok}."
+        return f"Done! I gave {spender_disp} a Permit2 allowance of up to {amt_tok}.{hash_sfx}"
 
     # transferfrom / permit2_transferfrom
     via = " through Permit2" if tool == "permit2_transferfrom" else ""
     amt_tok = _strip_provenance(fields.get("Amount", ""))
     if not amt_tok and len(args) >= 4:
-        amt_tok = f"{_resolve_arg_text(args[3], entry_by_ph, report)} {_resolve_arg_text(args[0], entry_by_ph, report)}"
-    from_addr = _extract_addr(fields.get("From", "")) or (_resolve_arg_text(args[1], entry_by_ph, report) if len(args) > 1 else "")
-    to_raw = fields.get("To", "")
-    if "your account" in to_raw.lower():
-        to_disp = "your account"
-    else:
-        to_addr = _extract_addr(to_raw) or (_resolve_arg_text(args[2], entry_by_ph, report) if len(args) > 2 else "")
-        ens = _ens_name_for_arg(args[2], entry_ens_by_ph, report) if len(args) > 2 else None
-        to_disp = _recipient_display(to_addr, book_by_addr, ens)
-    from_disp = _recipient_display(from_addr, book_by_addr)
-    verb = "Would transfer" if is_preview else "Transferred"
-    return f"{verb} {amt_tok} from {from_disp} to {to_disp}{via}.{hash_sfx}"
+        amt_tok = _format_amt_tok(
+            _resolve_arg_text(args[3], entry_by_ph, report),
+            _resolve_arg_text(args[0], entry_by_ph, report),
+            dn,
+        )
+    from_disp = _signing_party_display(
+        fields.get("From", ""),
+        args[1] if len(args) > 1 else None,
+        entry_ens_by_ph,
+        entry_by_ph,
+        dn,
+        report,
+    )
+    to_disp = _signing_party_display(
+        fields.get("To", ""),
+        args[2] if len(args) > 2 else None,
+        entry_ens_by_ph,
+        entry_by_ph,
+        dn,
+        report,
+    )
+    if is_preview:
+        return f"Here's what would happen: I'd transfer {amt_tok} from {from_disp} to {to_disp}{via}."
+    return f"Done! I transferred {amt_tok} from {from_disp} to {to_disp}{via}.{hash_sfx}"
 
 
 def _build_answer_message(
@@ -365,39 +523,44 @@ def _build_answer_message(
     report: RunReport,
     entry_by_ph: dict[str, str],
     book_by_addr: dict[str, tuple[str, str]],
+    dn: DisplayNames,
 ) -> Optional[dict[str, Any]]:
     raw_out = report.outputs.get(sid)
     meta = report.output_meta.get(sid, {})
 
     if tool == "get_bal":
-        tok = _resolve_arg_text(args[0], entry_by_ph, report) if args else ""
+        tok = dn.format_token(_resolve_arg_text(args[0], entry_by_ph, report) if args else "")
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"Your {tok} balance is {_format_val(raw_out)} {tok}.",
+            "text": f"You have {_format_val(raw_out)} {tok} in your wallet.",
             "source": None,
             "untrusted": False,
         }
 
     if tool in ("allowance", "get_permit2_allowance"):
-        spender_disp = str(meta.get("spender_label") or "").strip()
-        if not spender_disp:
-            spender_disp = _recipient_display(str(meta.get("spender", "")), book_by_addr)
-        tok = str(meta.get("token") or (_resolve_arg_text(args[0], entry_by_ph, report) if args else ""))
+        spender_disp = _answer_spender_display(meta, dn)
+        tok = dn.format_token(str(meta.get("token") or (_resolve_arg_text(args[0], entry_by_ph, report) if args else "")))
         exp_sfx = " (expired)" if (tool == "get_permit2_allowance" and meta.get("expired") is True) else ""
+        unlimited = bool(meta.get("unlimited")) or is_unlimited_allowance(raw_out)
+        if unlimited:
+            text = f"{spender_disp} is allowed to spend any amount of your {tok} (unlimited){exp_sfx}."
+        elif isinstance(raw_out, (Decimal, int)) and not isinstance(raw_out, bool) and raw_out == 0:
+            text = f"{spender_disp} is not currently allowed to spend your {tok}{exp_sfx}."
+        else:
+            amt = format_allowance_amount(raw_out)
+            text = f"{spender_disp} is allowed to spend up to {amt} of your {tok}{exp_sfx}."
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"{spender_disp} may spend {_format_val(raw_out)} {tok} of yours{exp_sfx}.",
+            "text": text,
             "source": None,
             "untrusted": False,
         }
 
     if tool == "get_permit2_expiry_time":
-        spender_disp = str(meta.get("spender_label") or "").strip()
-        if not spender_disp:
-            spender_disp = _recipient_display(str(meta.get("spender", "")), book_by_addr)
-        tok = _resolve_arg_text(args[0], entry_by_ph, report) if args else ""
+        spender_disp = _answer_spender_display(meta, dn)
+        tok = dn.format_token(_resolve_arg_text(args[0], entry_by_ph, report) if args else "")
         if isinstance(raw_out, str) and parse_marker(raw_out) is not None:
             time_part = raw_out
         elif isinstance(raw_out, int) and not isinstance(raw_out, bool):
@@ -408,9 +571,11 @@ def _build_answer_message(
         else:
             time_part = str(raw_out)
         if time_part == "does not expire":
-            text = f"{spender_disp} {tok} Permit2 allowance does not expire."
+            text = f"{spender_disp}'s Permit2 allowance for {tok} does not expire."
+        elif time_part == "expired":
+            text = f"{spender_disp}'s Permit2 allowance for {tok} has expired."
         else:
-            text = f"{spender_disp} {tok} Permit2 allowance expires: {time_part}."
+            text = f"{spender_disp}'s Permit2 allowance for {tok} expires {time_part}."
         return {
             "kind": "answer",
             "step": sid,
@@ -427,16 +592,26 @@ def _build_answer_message(
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"{name} is in your address book: {raw_out}",
+            "text": f"{name} is in your address book ({raw_out}).",
             "source": None,
             "untrusted": False,
+        }
+
+    if tool == "ens_resolve":
+        ens_name = str(meta.get("ens") or (_resolve_arg_text(args[0], entry_by_ph, report) if args else "")).strip()
+        return {
+            "kind": "answer",
+            "step": sid,
+            "text": f"{ens_name} points to {raw_out} (looked up online, not verified by you).",
+            "source": "web",
+            "untrusted": True,
         }
 
     if tool == "get_exchange_Rate" or node.type == "math":
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"Calculated: {_format_val(raw_out)}",
+            "text": f"That works out to {_format_val(raw_out)}.",
             "source": None,
             "untrusted": False,
         }
@@ -445,7 +620,7 @@ def _build_answer_message(
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"From the web: {raw_out}",
+            "text": f"Here's what I found on the web: {raw_out}",
             "source": "web",
             "untrusted": True,
         }
@@ -459,10 +634,11 @@ def _build_answer_message(
         if doc_num == "0":
             # The app's own live information document (app/app_info.py), not a user attachment.
             return {"kind": "answer", "step": sid, "text": str(raw_out), "source": "app info", "untrusted": False}
+        prefix = "Your document says:" if doc_num == "1" else f"Document {doc_num} says:"
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"From Document {doc_num}: {raw_out}",
+            "text": f"{prefix} {raw_out}",
             "source": "document",
             "untrusted": True,
         }
@@ -477,12 +653,27 @@ def build_messages(
     address_book: dict[str, str],
     *,
     secret_values: tuple[str, ...] = (),
+    display_names: Optional[DisplayNames] = None,
+    wallet_address: Optional[str] = None,
+    chain_id: Optional[int] = None,
+    exchange_options: Sequence[Any] = (),
 ) -> list[dict[str, Any]]:
     """Build deterministic chat messages for signing steps and unused leaf outputs."""
     node_by_id = {n.id: n for n in nodes}
     entry_by_ph = _entry_map(entries)
     entry_ens_by_ph = _entry_ens_map(entries)
     book_by_addr = _book_by_addr(address_book)
+
+    if display_names is not None:
+        dn = display_names
+    else:
+        dn = DisplayNames.build(
+            address_book=address_book,
+            wallet_address=wallet_address,
+            chain_id=chain_id,
+            exchange_options=exchange_options,
+            ens_by_address=_collect_run_ens_by_addr(entries, report),
+        )
 
     used_nodes: set[str] = set()
     for n in nodes:
@@ -510,7 +701,7 @@ def build_messages(
 
         if node.type == "math":
             if status == "ok" and (sid not in used_nodes or node.show is True):
-                msg = _build_answer_message(sid, node, "math", [], report, entry_by_ph, book_by_addr)
+                msg = _build_answer_message(sid, node, "math", [], report, entry_by_ph, book_by_addr, dn)
                 if msg is not None:
                     msg["text"] = _truncate(_scrub(msg["text"], secret_values))
                     messages.append(msg)
@@ -527,7 +718,7 @@ def build_messages(
 
         if pc.tool in SIGNING_TOOLS:
             text = _build_signing_message(
-                sid, pc.tool, pc.args, status, report, entry_ens_by_ph, entry_by_ph, book_by_addr,
+                sid, pc.tool, pc.args, status, report, entry_ens_by_ph, entry_by_ph, dn,
             )
             messages.append({
                 "kind": "action",
@@ -537,7 +728,7 @@ def build_messages(
                 "untrusted": False,
             })
         elif status == "ok" and (sid not in used_nodes or node.show is True):
-            msg = _build_answer_message(sid, node, pc.tool, pc.args, report, entry_by_ph, book_by_addr)
+            msg = _build_answer_message(sid, node, pc.tool, pc.args, report, entry_by_ph, book_by_addr, dn)
             if msg is not None:
                 msg["text"] = _truncate(_scrub(msg["text"], secret_values))
                 messages.append(msg)

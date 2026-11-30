@@ -1,6 +1,12 @@
 import { useState } from "react";
-import { getLineProvenanceBadges, stripLineProvenanceBrackets } from "../state";
+import { getLineProvenanceBadges, renderTimeMarkers, stripLineProvenanceBrackets } from "../state";
 import type { PreviewCardState } from "../types";
+
+function friendlyKindLabel(kind: string): string {
+  if (kind === "transaction") return "Transaction";
+  if (kind === "typed_data") return "Signature request";
+  return kind;
+}
 
 export interface PreviewCardsProps {
   cards: PreviewCardState[];
@@ -40,7 +46,7 @@ function PreviewCardItem({ card }: { card: PreviewCardState }) {
                 : `${card.step}. ${card.fallbackSummary || card.kind}`}
             </h3>
           </div>
-          <span className="badge badge-neutral">{card.kind}</span>
+          <span className="badge badge-neutral">{friendlyKindLabel(card.kind)}</span>
         </div>
 
         {summary ? (
@@ -48,7 +54,7 @@ function PreviewCardItem({ card }: { card: PreviewCardState }) {
             <ul className="summary-lines">
               {summary.lines.map((line, idx) => {
                 const badges = getLineProvenanceBadges(line);
-                const cleanLine = stripLineProvenanceBrackets(line);
+                const cleanLine = renderTimeMarkers(stripLineProvenanceBrackets(line), card.receivedAt);
                 return (
                   <li key={`${idx}-${line}`}>
                     {cleanLine}
@@ -67,7 +73,9 @@ function PreviewCardItem({ card }: { card: PreviewCardState }) {
               })}
             </ul>
             {summary.authorises ? (
-              <p className="authorises-box">{summary.authorises}</p>
+              <p className="authorises-box">
+                {renderTimeMarkers(summary.authorises, card.receivedAt)}
+              </p>
             ) : null}
           </>
         ) : (
@@ -78,17 +86,24 @@ function PreviewCardItem({ card }: { card: PreviewCardState }) {
           <div className="wallet-preview-block">
             <h4>What your wallet will show</h4>
             <dl className="kv-grid">
-              {card.walletPreview.map((item) => (
-                <div key={item.field} className="kv-row">
-                  <dt>{item.field}</dt>
-                  <dd>
-                    <code>{item.rawValue}</code>
-                    {item.explanation ? (
-                      <span className="muted-text"> ({item.explanation})</span>
-                    ) : null}
-                  </dd>
-                </div>
-              ))}
+              {card.walletPreview.map((item) => {
+                const mappedName =
+                  /^0x[0-9a-fA-F]{40}$/.test(item.rawValue) && card.displayNames
+                    ? card.displayNames[item.rawValue.toLowerCase()]
+                    : undefined;
+                return (
+                  <div key={item.field} className="kv-row">
+                    <dt>{item.field}</dt>
+                    <dd>
+                      {mappedName ? <span>{mappedName} — </span> : null}
+                      <code>{item.rawValue}</code>
+                      {item.explanation ? (
+                        <span className="muted-text"> ({item.explanation})</span>
+                      ) : null}
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
           </div>
         ) : null}

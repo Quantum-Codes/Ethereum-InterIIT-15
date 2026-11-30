@@ -92,6 +92,13 @@ from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
+from .display_names import (
+    DisplayNames,
+    format_chain_name,
+    format_spender_key,
+    format_timestamp,
+    friendly_error_message,
+)
 from .egress import EgressRecorder, extract_host
 from .helios import HeliosManager, HeliosSettings
 from .messages import build_messages
@@ -178,6 +185,58 @@ _PROOF_ERROR_MARKERS = (
     "missing trie node",
     "header not found",
 )
+
+
+_SUMMARY_ADDR_RE = re.compile(r"0x[0-9a-fA-F]{40}")
+_SUMMARY_BRACKET_RE = re.compile(r"\s*\[([^\]]+)\]")
+_SUMMARY_UNIX_RE = re.compile(r"^(Expiration|Deadline):\s*(\d{9,12})(.*)$")
+_SUMMARY_CHAIN_RE = re.compile(r"^Chain ID:\s*(\d+)\s*$")
+_SUMMARY_PARTY_PREFIXES = ("Recipient:", "From:", "To:", "Spender:")
+
+
+def _enrich_summary_lines(lines: list[Any], dn: DisplayNames) -> list[Any]:
+    """Label addresses, spenders, chain IDs, and unix timestamps on approval/preview cards.
+
+    Safety rule: never remove an address from a signing card; always show the name NEXT TO it.
+    """
+    out: list[Any] = []
+    for item in lines:
+        if not isinstance(item, str):
+            out.append(item)
+            continue
+        line = item
+        m_chain = _SUMMARY_CHAIN_RE.fullmatch(line.strip())
+        if m_chain:
+            cid = int(m_chain.group(1))
+            out.append(f"Network: {format_chain_name(cid)} (Chain ID: {cid})")
+            continue
+        m_unix = _SUMMARY_UNIX_RE.fullmatch(line.strip())
+        if m_unix:
+            label, ts_str, rest = m_unix.group(1), m_unix.group(2), m_unix.group(3)
+            out.append(f"{label}: {format_timestamp(int(ts_str))} ({ts_str}){rest}")
+            continue
+        if any(line.startswith(p) for p in _SUMMARY_PARTY_PREFIXES):
+            key, val = line.split(":", 1)
+            val_s = val.strip()
+            addr_m = _SUMMARY_ADDR_RE.search(val_s)
+            if addr_m:
+                addr = addr_m.group(0)
+                name = dn.lookup_name(addr)
+                if name is None:
+                    bm = _SUMMARY_BRACKET_RE.search(val_s)
+                    if bm:
+                        name = format_spender_key(bm.group(1).strip())
+                if name and name.lower() not in val_s.lower():
+                    # Preserve full address and any trailing provenance/notes, just add friendly name next to it.
+                    cleaned_val = _SUMMARY_BRACKET_RE.sub("", val_s).strip()
+                    if cleaned_val.startswith(addr):
+                        rest = cleaned_val[len(addr):]
+                        out.append(f"{key}: {name} ({addr}){rest}")
+                        continue
+            out.append(line)
+            continue
+        out.append(line)
+    return out
 
 
 class _HeliosProofErrors:
@@ -3837,10 +3896,20 @@ class AppSession:
         entries: Sequence[Any] = (),
         node_sources: Optional[dict[str, str]] = None,
         recorder: Optional[EgressRecorder] = None,
+        wallet_address: Optional[str] = None,
+        chain_id: Optional[int] = None,
+        display_names: Optional[DisplayNames] = None,
     ) -> dict[str, Any]:
         tool_by_id = _node_tools(nodes)
         sources = _node_output_sources(nodes) if node_sources is None else node_sources
         errors_by_step = _map_errors_by_step(report)
+        dn = display_names or DisplayNames.build(
+            address_book=self.address_book,
+            wallet_address=wallet_address,
+            chain_id=chain_id,
+            exchange_options=self._exchange_options,
+            tokens=default_token_list(),
+        )
         rows: list[dict[str, Any]] = []
         for sid, status in report.status.items():
             if sid.endswith(".reset"):
@@ -3865,6 +3934,14 @@ class AppSession:
                     recorder.record_signing_step(step_id=sid, tool=tname, auto_approved=is_auto)
             if err is not None:
                 row["error"] = _scrub(f"{err['module']}.{err['code']}: {err['message']}", self._secret_values)
+                row["friendly_error"] = _scrub(
+                    friendly_error_message(
+                        str(err.get("code") or ""),
+                        str(err.get("message") or ""),
+                        module=str(err.get("module") or ""),
+                    ),
+                    self._secret_values,
+                )
             elif sid in report.outputs:
                 row["output"] = _format_node_output(sid, tname, report)
                 if sid in sources:
@@ -3879,7 +3956,12 @@ class AppSession:
                 entries,
                 self.address_book,
                 secret_values=self._secret_values,
+                display_names=dn,
+                wallet_address=wallet_address,
+                chain_id=chain_id,
+                exchange_options=self._exchange_options,
             ),
+            "display_names": dn.to_wire_map(),
         }
         if report.preview:
             out["preview"] = True
@@ -3954,7 +4036,16 @@ class AppSession:
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None and not _is_broadcast_tx_error(exc):
                 code, msg = reason
-                detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
+                scrubbed_msg = _scrub(msg, self._secret_values)
+                detail = {
+                    "module": MOD,
+                    "code": code,
+                    "message": scrubbed_msg,
+                    "friendly_message": _scrub(
+                        friendly_error_message(code, scrubbed_msg, module=MOD),
+                        self._secret_values,
+                    ),
+                }
                 tracking.outcome = "denied" if "denied" in code else "cancelled"
             else:
                 if exc.code == "plan_failed":
@@ -3981,6 +4072,10 @@ class AppSession:
                     "module": exc.module,
                     "code": exc.code,
                     "message": wire_message,
+                    "friendly_message": _scrub(
+                        friendly_error_message(exc.code, wire_message, module=exc.module),
+                        self._secret_values,
+                    ),
                 }
                 tx_hash = _extract_tx_hash(exc.details)
                 if tx_hash is not None:
@@ -4017,13 +4112,27 @@ class AppSession:
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None:
                 code, msg = reason
-                detail = {"module": MOD, "code": code, "message": _scrub(msg, self._secret_values)}
+                scrubbed_msg = _scrub(msg, self._secret_values)
+                detail = {
+                    "module": MOD,
+                    "code": code,
+                    "message": scrubbed_msg,
+                    "friendly_message": _scrub(
+                        friendly_error_message(code, scrubbed_msg, module=MOD),
+                        self._secret_values,
+                    ),
+                }
                 tracking.outcome = "denied" if "denied" in code else "cancelled"
             else:
+                scrubbed_exc = _scrub(str(exc), self._secret_values)
                 detail = {
                     "module": MOD,
                     "code": "internal_error",
-                    "message": _scrub(str(exc), self._secret_values),
+                    "message": scrubbed_exc,
+                    "friendly_message": _scrub(
+                        friendly_error_message("internal_error", scrubbed_exc, module=MOD),
+                        self._secret_values,
+                    ),
                 }
                 tracking.outcome = "error"
             if recorder.has_activity():
@@ -4796,20 +4905,29 @@ class AppSession:
         def _approve_noop(node: Node, summary: dict[str, Any], sign_request: SignRequest) -> bool:
             return True
 
+        run_display_names = DisplayNames.build(
+            address_book=self.address_book,
+            wallet_address=account,
+            chain_id=prompt.chain_id,
+            exchange_options=self._exchange_options,
+            tokens=default_token_list(),
+        )
+
         def _with_rpc_card_line(sr: SignRequest) -> SignRequest:
-            if not rpc_card_line:
-                return sr
             copied = sr.model_copy(deep=True)
             summary_obj = copied.display.get("summary")
             if isinstance(summary_obj, dict):
                 lines = summary_obj.get("lines")
                 if isinstance(lines, list):
-                    if rpc_card_line not in lines:
+                    lines = _enrich_summary_lines(lines, run_display_names)
+                    if rpc_card_line and rpc_card_line not in lines:
                         lines.append(rpc_card_line)
-                else:
+                    summary_obj["lines"] = lines
+                elif rpc_card_line:
                     summary_obj["lines"] = [rpc_card_line]
-            else:
+            elif rpc_card_line:
                 copied.display["rpc_verification"] = rpc_card_line
+            copied.display["display_names"] = run_display_names.to_wire_map()
             return copied
 
         def _submit(step_id: str, sign_request: SignRequest) -> dict[str, Any]:
@@ -5100,6 +5218,9 @@ class AppSession:
             entries=plan_res.entries,
             node_sources=node_sources,
             recorder=recorder,
+            wallet_address=account,
+            chain_id=prompt.chain_id,
+            display_names=run_display_names,
         )
         if tracking is not None:
             tracking.statuses.append("done")

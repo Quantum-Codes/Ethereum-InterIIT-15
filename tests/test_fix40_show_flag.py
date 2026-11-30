@@ -131,10 +131,10 @@ def test_balance_then_send_half_with_show_true():
     assert len(msgs) == 2
     assert msgs[0]["kind"] == "answer"
     assert msgs[0]["step"] == "n1"
-    assert msgs[0]["text"].startswith("Your ETH balance is 2 ETH")
+    assert msgs[0]["text"] == "You have 2 ETH in your wallet."
     assert msgs[1]["kind"] == "action"
     assert msgs[1]["step"] == "n3"
-    assert "Sent 1 ETH" in msgs[1]["text"]
+    assert "Done! I sent 1 ETH" in msgs[1]["text"]
     assert "Alice" in msgs[1]["text"]
 
 
@@ -212,7 +212,7 @@ def test_show_false_on_send_still_shown():
     msgs = build_messages(nodes, report, entries, {"Alice": ALICE})
     assert len(msgs) == 1
     assert msgs[0]["kind"] == "action"
-    assert "Sent 0.1 ETH to Alice" in msgs[0]["text"]
+    assert "Done! I sent 0.1 ETH to Alice" in msgs[0]["text"]
 
 
 def test_show_true_on_cond_and_ask_user_produces_no_message():

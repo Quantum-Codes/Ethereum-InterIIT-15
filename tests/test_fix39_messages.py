@@ -180,7 +180,7 @@ def test_send_done_action_message_with_contact_and_hash():
     assert m["step"] == "n1"
     assert m["source"] is None
     assert m["untrusted"] is False
-    assert "Sent 0.01 ETH to Alice" in m["text"]
+    assert "Done! I sent 0.01 ETH to Alice" in m["text"]
     assert "0x7099" in m["text"] and "79C8" in m["text"]
     assert ALICE not in m["text"]
     assert "Transaction 0xab" in m["text"]
@@ -200,7 +200,7 @@ def test_get_bal_alone_and_feeding_send():
     msgs1 = build_messages(bal_only, rep1, entries, {"Alice": ALICE})
     assert len(msgs1) == 1
     assert msgs1[0]["kind"] == "answer"
-    assert msgs1[0]["text"].startswith("Your ETH balance is 1.25 ETH")
+    assert msgs1[0]["text"] == "You have 1.25 ETH in your wallet."
 
     bal_to_send = [
         Node(id="n1", type="tool", call="get_bal(<currency_1>)", parents=[]),
@@ -295,7 +295,7 @@ def test_websearch_and_doc_search_text_leaf_messages():
     assert msgs_web[0]["kind"] == "answer"
     assert msgs_web[0]["source"] == "web"
     assert msgs_web[0]["untrusted"] is True
-    assert msgs_web[0]["text"].startswith("From the web: ")
+    assert msgs_web[0]["text"].startswith("Here's what I found on the web: ")
 
     doc_nodes = [Node(id="n1", type="tool", call='doc_search(<doc_1>, \'text\', "summary of invoice")', parents=[])]
     rep_doc = run_dag(doc_nodes, [], ctx)
@@ -304,7 +304,7 @@ def test_websearch_and_doc_search_text_leaf_messages():
     assert msgs_doc[0]["kind"] == "answer"
     assert msgs_doc[0]["source"] == "document"
     assert msgs_doc[0]["untrusted"] is True
-    assert msgs_doc[0]["text"].startswith("From Document 1: ")
+    assert msgs_doc[0]["text"].startswith("Your document says: ")
 
 
 def test_preview_and_approve_usdt_with_existing_allowance():
@@ -320,7 +320,7 @@ def test_preview_and_approve_usdt_with_existing_allowance():
     rep_prev = run_dag(send_nodes, entries, ctx, preview=True)
     msgs_prev = build_messages(send_nodes, rep_prev, entries, {"Alice": ALICE})
     assert len(msgs_prev) == 1
-    assert msgs_prev[0]["text"].startswith("Would send 0.01 ETH to Alice")
+    assert msgs_prev[0]["text"].startswith("Here's what would happen: I'd send 0.01 ETH to Alice")
 
     # Approve on mainnet USDT with an existing non-zero allowance -> n1.reset + n1 -> ONE message
     approve_entries = [
@@ -339,8 +339,8 @@ def test_preview_and_approve_usdt_with_existing_allowance():
     msgs_app = build_messages(approve_nodes, rep_app, approve_entries, {})
     assert len(msgs_app) == 1
     assert msgs_app[0]["step"] == "n1"
-    assert "Approved" in msgs_app[0]["text"]
-    assert "allowance reset to zero first" in msgs_app[0]["text"]
+    assert "approved" in msgs_app[0]["text"].lower()
+    assert "resetting the old allowance to zero first" in msgs_app[0]["text"]
 
 
 def test_denied_signing_step_message():
@@ -352,11 +352,11 @@ def test_denied_signing_step_message():
     ]
     nodes = [Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])]
     ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=1, policy=_policy(), run_id="run-1")
-    rep = run_dag(nodes, entries, ctx, approve=lambda *_: False)
+    rep = run_dag(nodes, entries, ctx, approve=lambda *_: False, submit=lambda *_: {"status": "rejected"})
     msgs = build_messages(nodes, rep, entries, {"Alice": ALICE})
     assert len(msgs) == 1
     assert msgs[0]["kind"] == "action"
-    assert msgs[0]["text"].startswith("Not sent:")
+    assert msgs[0]["text"] == "I didn't send it because you said no."
 
 
 def test_done_detail_has_messages_and_privacy_in_logs_and_run_record(tmp_path: Path, caplog: pytest.LogCaptureFixture):
@@ -463,9 +463,9 @@ def test_mixed_contact_question_and_send():
     messages = done_events[0]["messages"]
     assert len(messages) == 2
     assert messages[0]["kind"] == "answer"
-    assert messages[0]["text"] == f"Alice is in your address book: {ALICE}"
+    assert messages[0]["text"] == f"Alice is in your address book ({ALICE})."
     assert messages[1]["kind"] == "action"
-    assert messages[1]["text"].startswith("Sent 1 ETH to Alice (0x7099…79C8).")
+    assert messages[1]["text"].startswith("Done! I sent 1 ETH to Alice (0x7099…79C8).")
     assert "Transaction 0xab" in messages[1]["text"]
 
     # 3. Same request with unknown name ("Dave") -> unknown_contact, nothing sent

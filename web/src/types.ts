@@ -90,6 +90,7 @@ export interface DoneRow {
   output?: string;
   source?: string;
   error?: string;
+  friendlyError?: string;
   txHash?: string;
   receivedAt: number;
 }
@@ -107,6 +108,7 @@ export interface RunError {
   module: string;
   code: string;
   message: string;
+  friendlyMessage?: string;
   hash?: string;
 }
 
@@ -157,6 +159,7 @@ export interface PendingRequestState {
   fallbackSummary: string;
   summary: SummaryPayload | null;
   extraDisplay: Array<[string, string]>;
+  displayNames?: Record<string, string>;
   walletPreview: WalletPreviewField[];
   rawJson: string;
   autoApproved: boolean;
@@ -172,6 +175,7 @@ export interface PreviewCardState {
   fallbackSummary: string;
   summary: SummaryPayload | null;
   extraDisplay: Array<[string, string]>;
+  displayNames?: Record<string, string>;
   walletPreview: WalletPreviewField[];
   rawJson: string;
   receivedAt: number;
