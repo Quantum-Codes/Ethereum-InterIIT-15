@@ -229,7 +229,7 @@ class HttpRpcClient:
             with transport.urlopen(req, timeout=self.timeout, purpose="RPC") as r:
                 out = json.loads(r.read())
         except ModuleError as e:
-            if e.code in ("tor_unavailable", "tor_blocked"):
+            if e.code in ("tor_unavailable", "tor_blocked", "tor_impossible"):
                 raise
             raise ModuleError(MODULE, "rpc_unreachable", f"{method} failed: {e}", {"url": self.url})
         except Exception as e:  # network, timeout, bad JSON

@@ -95,6 +95,7 @@ from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_f
 from .display_names import (
     DisplayNames,
     format_chain_name,
+    format_host_name,
     format_spender_key,
     format_timestamp,
     friendly_error_message,
@@ -137,13 +138,13 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
-_RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "helios", "_note"})
+_RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "helios", "tor", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
 _SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_note"})
 _HELIOS_KEYS = frozenset({"binary", "consensus_rpc", "checkpoint", "port", "sync_timeout_seconds", "allow_http", "_note"})
 _SAMPLING_KEYS = ("temperature", "top_p", "max_tokens", "repeat_penalty")
 _MODEL_OPTION_KEYS = frozenset(
-    {"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "_note", "reasoning_effort", *_SAMPLING_KEYS}
+    {"id", "label", "kind", "base_url", "model", "api_key_env", "timeout_seconds", "tickets_env", "tor", "_note", "reasoning_effort", *_SAMPLING_KEYS}
 )
 
 # Cloud providers the page can add. All speak the OpenAI chat-completions format; each keeps its key
@@ -315,8 +316,8 @@ PLANNER_MODES = ("local", "cloud")
 # Where the page watches a sent transaction until it is mined (settings "receipt_source"):
 # "wallet" = the wallet's own provider (MetaMask's node), "public" = the network's public RPC.
 RECEIPT_SOURCES = ("wallet", "public")
-# FIX44: the question asked when a host blocks Tor (net.transport); the answer covers one request.
-OWN_IP_YES = "Use my IP once"
+# FIX44/FIX47: the question asked when a host doesn't work over Tor (net.transport); the answer covers this prompt.
+OWN_IP_YES = "Use my IP for this prompt"
 OWN_IP_NO = "No, skip"
 MAX_CLARIFICATION_ANSWER_CHARS = 500
 _FORBIDDEN_CLARIFICATION_TOKENS: tuple[str, ...] = (
@@ -640,6 +641,8 @@ class RpcOption:
     api_key: Optional[str] = field(default=None, repr=False)
     # False: the node does not serve eth_getProof for recent blocks, so Helios cannot verify it.
     helios: bool = True
+    # False: the host is known not to work over Tor (skip Tor attempts, ask once per prompt).
+    tor: bool = True
 
     def effective_url(self) -> str:
         """Return the RPC URL with any configured API key appended."""
@@ -711,6 +714,8 @@ class ModelOption:
     repeat_penalty: Optional[float] = None
     # OpenAI-format reasoning_effort for cloud models (None = the provider's default).
     reasoning_effort: Optional[str] = None
+    # False: the host is known not to work over Tor (skip Tor attempts, ask once per prompt).
+    tor: bool = True
 
     def effective_temperature(self) -> Optional[float]:
         if self.temperature is not None:
@@ -1011,6 +1016,9 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
         raw_helios = item.get("helios", True)
         if not isinstance(raw_helios, bool):
             raise _err("bad_settings", f"rpc_options[{idx}].helios must be a boolean")
+        raw_tor = item.get("tor", True)
+        if not isinstance(raw_tor, bool):
+            raise _err("bad_settings", f"rpc_options[{idx}].tor must be a boolean")
 
         options.append(
             RpcOption(
@@ -1022,6 +1030,7 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
                 api_key_env=env_name,
                 api_key=api_key,
                 helios=raw_helios,
+                tor=raw_tor,
             )
         )
 
@@ -1353,6 +1362,10 @@ def _parse_model_options(
             raise _err("bad_settings", f"duplicate model_options id {oid_clean!r}", id=oid_clean)
         seen_ids.add(oid_clean)
 
+        raw_tor = item.get("tor", True)
+        if not isinstance(raw_tor, bool):
+            raise _err("bad_settings", f"model_options[{idx}].tor must be a boolean")
+
         if kind == "zkapi":
             if "api_key_env" in item:
                 raise _err("bad_settings", f"model_options[{idx}].api_key_env is not allowed for zkapi; use tickets_env instead")
@@ -1393,6 +1406,7 @@ def _parse_model_options(
                     model=model.strip(),
                     timeout_seconds=float(raw_timeout),
                     tickets_env=tickets_env,
+                    tor=raw_tor,
                     **_parse_sampling_fields(item, f"model_options[{idx}]"),
                 )
             )
@@ -1424,6 +1438,7 @@ def _parse_model_options(
                     api_key_env=llm_cfg.api_key_env,
                     timeout_seconds=llm_cfg.timeout_seconds,
                     api_key=api_key,
+                    tor=raw_tor,
                     **sampling_fields,
                 )
             )
@@ -2437,6 +2452,8 @@ class AppSession:
         if hasattr(self.bridge, "set_pin_configured"):
             self.bridge.set_pin_configured(self._pin_hash is not None)
         self._local_n_ctx_cache: dict[str, Optional[int]] = {}
+        if network is not None or self._tor_impossible_hosts():
+            self._sync_tor_impossible_hosts()
         self._publish_page_setup()
         self._refresh_local_context_sizes_async()
         if hasattr(self.bridge, "set_cloud_reader_available"):
@@ -2465,16 +2482,48 @@ class AppSession:
         if secret and secret not in self._secret_values:
             self._secret_values.append(secret)
 
+    def _tor_impossible_hosts(self) -> frozenset[str]:
+        hosts: set[str] = set()
+        for opt in self._rpc_options:
+            if opt.tor is False:
+                h = _host_of(opt.url)
+                if h:
+                    hosts.add(h)
+        for opt in self._model_options:
+            if opt.tor is False:
+                h = _host_of(opt.base_url)
+                if h:
+                    hosts.add(h)
+        return frozenset(hosts)
+
+    def _sync_tor_impossible_hosts(self) -> None:
+        net_transport.set_tor_impossible_hosts(self._tor_impossible_hosts())
+
     def _publish_provider_options(self) -> None:
         if not hasattr(self.bridge, "set_provider_options"):
             return
         self.bridge.set_provider_options(
             rpc_options=[
-                {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id, "helios": o.helios}
+                {
+                    "id": o.id,
+                    "label": o.label,
+                    "kind": o.kind,
+                    "chain_id": o.chain_id,
+                    "helios": o.helios,
+                    **({"tor": False} if o.tor is False else {}),
+                }
                 for o in self._rpc_options
             ],
             rpc_default=self._rpc_default,
-            model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in self._model_options],
+            model_options=[
+                {
+                    "id": o.id,
+                    "label": o.label,
+                    "kind": o.kind,
+                    **({"tor": False} if o.tor is False else {}),
+                }
+                for o in self._model_options
+            ],
             model_default=self._model_default,
             cloud_model_default=self._cloud_model_default,
             exchange_options=[
@@ -2565,6 +2614,7 @@ class AppSession:
                     "efforts": effort_levels(PROVIDER_HOSTS.get(_host_of(opt.base_url), ""), opt.model)
                     if opt.kind == "cloud"
                     else [],
+                    "tor": opt.tor,
                 }
             )
         return models
@@ -2717,6 +2767,17 @@ class AppSession:
         if key is None:
             # No key yet: the models the provider's documentation lists (model_directory.py).
             return documented_models(target)
+        ep_host = _host_of(PROVIDER_ENDPOINTS[target]["url"])
+        if self.network.mode == "tor" and ep_host and (
+            ep_host in self._tor_impossible_hosts() or net_transport.is_tor_impossible(ep_host)
+        ):
+            name = format_host_name(ep_host)
+            raise ModuleError(
+                "net.transport",
+                "tor_impossible",
+                f"{name} doesn't work over Tor; you'll be asked when a prompt needs it.",
+                {"host": ep_host, "purpose": "model list"},
+            )
         return list_provider_models(target, key)
 
     def apply_page_setup(self, msg: dict[str, Any]) -> str:
@@ -3785,9 +3846,20 @@ class AppSession:
         """
         answered: list[str] = []
         silent: list[str] = []
+        tor_skipped: list[str] = []
+        tor_mode = self.network.mode == "tor"
+        impossible_hosts = self._tor_impossible_hosts()
         for opt in self._rpc_options:
             if opt.api_key_env and not opt.api_key:
                 continue  # needs a key that is not set; the run reports missing_api_key
+            host = _host_of(opt.url)
+            if tor_mode and (opt.tor is False or (host and (host in impossible_hosts or net_transport.is_tor_impossible(host)))):
+                name = format_host_name(host, label=opt.label)
+                msg = f"{name} doesn't work over Tor; you'll be asked when a prompt needs it"
+                tor_skipped.append(msg)
+                log.info("RPC %s skipped at start-up: %s", opt.label, msg)
+                self._write(f"Note: {msg}.")
+                continue
             client = self._rpc_clients.get(opt.id)
             if client is None and opt.id == self._rpc_default:
                 client = self.rpc
@@ -3795,17 +3867,24 @@ class AppSession:
                 continue
             try:
                 cid = check_rpc_chain_id(client)
-            except ModuleError:
+            except ModuleError as exc:
+                if exc.code == "tor_impossible":
+                    name = format_host_name(host, label=opt.label)
+                    msg = f"{name} doesn't work over Tor; you'll be asked when a prompt needs it"
+                    tor_skipped.append(msg)
+                    self._write(f"Note: {msg}.")
+                    continue
                 silent.append(opt.label)
                 continue
             answered.append(f"{opt.label} chain_id={cid}")
-        if not answered and len(self._rpc_options) <= 1:
+        if not answered and not tor_skipped and len(self._rpc_options) <= 1:
             # Same error as before for a single-node settings file.
             check_rpc_chain_id(self.rpc)
         for label in silent:
             log.warning("RPC %s did not answer at start-up; runs on its chain will fail until it is up", label)
             self._write(f"Note: {label} is not answering. Runs on that network fail until it is up.")
-        return "RPC: " + ("; ".join(answered) if answered else "none answering yet")
+        parts = [*answered, *tor_skipped]
+        return "RPC: " + ("; ".join(parts) if parts else "none answering yet")
 
     def stop(self) -> None:
         self._helios.stop()
@@ -4014,11 +4093,15 @@ class AppSession:
         net_transport.new_run_isolation()  # FIX44: each run gets its own Tor circuit
 
         def _ask_own_ip(host: str, purpose: str) -> bool:
-            # The user decides, never the model. One request only; nothing is remembered.
+            # The user decides, never the model. Covers this host for the rest of this prompt only.
             self._check_cancelled(run_id)
+            display_host = format_host_name(host)
             answer = self.bridge.ask_question(
                 run_id,
-                f"{host} ({purpose}) blocks Tor. Send this one request from your own IP address?",
+                (
+                    f"{display_host} ({purpose}) doesn't work over Tor. "
+                    "Use your own IP address for it for the rest of this prompt? It will see your IP address."
+                ),
                 [OWN_IP_YES, OWN_IP_NO],
             )
             self._check_cancelled(run_id)
@@ -4026,7 +4109,11 @@ class AppSession:
 
         try:
             with (
-                net_transport.run_scope(_ask_own_ip, recorder.note_route),
+                net_transport.run_scope(
+                    _ask_own_ip,
+                    recorder.note_route,
+                    tor_impossible=self._tor_impossible_hosts(),
+                ),
                 oa_tickets.observe_station_calls(
                     lambda url, purpose: recorder.record_zkapi_station(url=url, purpose=purpose)
                 ),

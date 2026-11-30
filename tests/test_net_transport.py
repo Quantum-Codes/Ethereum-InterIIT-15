@@ -138,18 +138,175 @@ def test_blocked_retries_new_circuit_then_asks_yes(tor: FakeSocks, monkeypatch: 
     assert direct == ["http://search.example.test/q"] and routes == [("search.example.test", "own_ip")]
 
 
-def test_blocked_answer_no_fails_and_nothing_is_remembered(tor: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_blocked_answer_no_fails_and_is_remembered_for_prompt(tor: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
     tor.responses = [CLOUDFLARE_403]
     direct: list[str] = []
     monkeypatch.setattr(t, "_direct_opener", lambda handlers: _DirectStub(direct))
     asked: list[str] = []
     with t.run_scope(lambda host, purpose: asked.append(host) or False, None):
-        for _ in range(2):
+        for _ in range(3):
             with pytest.raises(ModuleError) as e:
                 t.urlopen("http://search.example.test/q", timeout=5, purpose="web search")
             assert e.value.code == "tor_blocked"
-    assert asked == ["search.example.test", "search.example.test"]  # asked again: not remembered
+    assert asked == ["search.example.test"]  # asked once in this prompt; subsequent calls fail without asking
     assert direct == []
+
+
+def test_blocked_answer_yes_covers_all_requests_in_prompt_and_resets_next_prompt(
+    tor: FakeSocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tor.responses = [CLOUDFLARE_403]
+    direct: list[str] = []
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers: _DirectStub(direct))
+    asked: list[tuple[str, str]] = []
+    routes: list[tuple[str, str]] = []
+    with t.run_scope(lambda host, purpose: asked.append((host, purpose)) or True, lambda h, r: routes.append((h, r))):
+        for i in range(5):
+            with t.urlopen(f"http://rpc.example.test/{i}", timeout=5, purpose="RPC") as resp:
+                assert resp.read() == b"direct"
+    assert asked == [("rpc.example.test", "RPC")]  # exactly 1 question for all 5 requests
+    assert len(direct) == 5
+    assert routes == [("rpc.example.test", "own_ip")] * 5
+    assert len(tor.connects) == 2  # only the initial 2 attempts before asking
+
+    # New prompt -> asked again (nothing stored across prompts)
+    t.new_run_isolation()
+    with t.run_scope(lambda host, purpose: asked.append((host, purpose)) or True, lambda h, r: routes.append((h, r))):
+        with t.urlopen("http://rpc.example.test/next", timeout=5, purpose="RPC") as resp:
+            assert resp.read() == b"direct"
+    assert len(asked) == 2
+
+
+def test_two_blocked_hosts_in_one_prompt_ask_once_each(tor: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
+    tor.responses = [CLOUDFLARE_403]
+    direct: list[str] = []
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers: _DirectStub(direct))
+    asked: list[str] = []
+    with t.run_scope(lambda host, purpose: asked.append(host) or True, None):
+        for host in ("a.example.test", "b.example.test", "a.example.test", "b.example.test"):
+            with t.urlopen(f"http://{host}/x", timeout=5, purpose="RPC") as resp:
+                assert resp.read() == b"direct"
+    assert asked == ["a.example.test", "b.example.test"]
+    assert len(direct) == 4
+
+
+def test_tor_impossible_host_skips_socks_completely_and_asks_once(
+    tor: FakeSocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    direct: list[str] = []
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers: _DirectStub(direct))
+    t.set_tor_impossible_hosts(["eth-sepolia-testnet.api.pocket.network"])
+    try:
+        asked: list[tuple[str, str]] = []
+        routes: list[tuple[str, str]] = []
+        with t.run_scope(
+            lambda host, purpose: asked.append((host, purpose)) or True,
+            lambda h, r: routes.append((h, r)),
+        ):
+            for i in range(3):
+                with t.urlopen(
+                    f"http://eth-sepolia-testnet.api.pocket.network/{i}", timeout=5, purpose="RPC"
+                ) as resp:
+                    assert resp.read() == b"direct"
+        assert tor.connects == []  # zero SOCKS connection attempts
+        assert asked == [("eth-sepolia-testnet.api.pocket.network", "RPC")]
+        assert len(direct) == 3
+        assert routes == [("eth-sepolia-testnet.api.pocket.network", "own_ip")] * 3
+    finally:
+        t.set_tor_impossible_hosts(())
+
+
+def test_tor_impossible_host_outside_run_skips_tor_and_direct_with_clear_code(
+    tor: FakeSocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers: (_ for _ in ()).throw(AssertionError("direct!")))
+    t.set_tor_impossible_hosts(["eth-sepolia-testnet.api.pocket.network"])
+    try:
+        with pytest.raises(ModuleError) as e:
+            t.urlopen("http://eth-sepolia-testnet.api.pocket.network/", timeout=5, purpose="RPC")
+        assert e.value.code == "tor_impossible"
+        assert tor.connects == []
+    finally:
+        t.set_tor_impossible_hosts(())
+
+
+def test_tor_impossible_host_with_never_fallback_fails_tor_blocked_without_socks(
+    socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers: (_ for _ in ()).throw(AssertionError("direct!")))
+    t.configure(t.parse_network_settings({"mode": "tor", "socks": socks_srv.url, "own_ip_fallback": "never"}))
+    t.set_tor_impossible_hosts(["eth-sepolia-testnet.api.pocket.network"])
+    try:
+        asked: list[str] = []
+        with t.run_scope(lambda h, p: asked.append(h) or True, None):
+            with pytest.raises(ModuleError) as e:
+                t.urlopen("http://eth-sepolia-testnet.api.pocket.network/", timeout=5, purpose="RPC")
+        assert e.value.code == "tor_blocked"
+        assert asked == []
+        assert socks_srv.connects == []
+    finally:
+        t.set_tor_impossible_hosts(())
+        t.configure(t.NetworkSettings(mode="direct"))
+
+
+def test_learned_tor_impossible_after_two_blocks_in_prompt(
+    tor: FakeSocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # First request: circuit 1 blocked (403), circuit 2 blocked (403) -> learned as Tor-impossible.
+    # Second request (with own_ip_fallback="never" or asker=None): skips Tor completely (0 new SOCKS connects).
+    tor.responses = [CLOUDFLARE_403]
+    t.configure(t.parse_network_settings({"mode": "tor", "socks": tor.url, "own_ip_fallback": "never"}))
+    with t.run_scope(None, None):
+        with pytest.raises(ModuleError) as e1:
+            t.urlopen("http://flaky.example.test/1", timeout=5, purpose="RPC")
+        assert e1.value.code == "tor_blocked"
+        assert len(tor.connects) == 2
+        with pytest.raises(ModuleError) as e2:
+            t.urlopen("http://flaky.example.test/2", timeout=5, purpose="RPC")
+        assert e2.value.code in ("tor_blocked", "tor_impossible")
+        assert len(tor.connects) == 2  # no further Tor attempts in this prompt
+
+
+def test_concurrent_requests_to_same_blocked_host_ask_once(
+    tor: FakeSocks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    tor.responses = [CLOUDFLARE_403]
+    direct: list[str] = []
+    monkeypatch.setattr(t, "_direct_opener", lambda handlers: _DirectStub(direct))
+    asked: list[str] = []
+    gate = threading.Barrier(3)
+
+    def slow_asker(host: str, purpose: str) -> bool:
+        asked.append(host)
+        threading.Event().wait(0.05)
+        return True
+
+    t.set_tor_impossible_hosts(["concurrent.example.test"])
+    results: list[bytes] = []
+    errors: list[BaseException] = []
+
+    def worker(idx: int) -> None:
+        try:
+            gate.wait(2.0)
+            with t.urlopen(f"http://concurrent.example.test/{idx}", timeout=5, purpose="RPC") as resp:
+                results.append(resp.read())
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    try:
+        with t.run_scope(slow_asker, None):
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(3)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(5.0)
+        assert not errors
+        assert results == [b"direct", b"direct", b"direct"]
+        assert asked == ["concurrent.example.test"]
+    finally:
+        t.set_tor_impossible_hosts(())
 
 
 def test_never_and_no_run_do_not_ask(socks_srv: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:

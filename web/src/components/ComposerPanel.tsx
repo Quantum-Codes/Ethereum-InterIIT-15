@@ -569,11 +569,13 @@ export function ComposerPanel({
                     const available = isRpcOptionAvailable(opt, walletChainId);
                     const chainName =
                       opt.chain_id != null ? chainDisplayName(opt.chain_id) : null;
-                    const optionLabel =
+                    const baseLabel =
                       chainName &&
                       !opt.label.toLowerCase().includes(chainName.toLowerCase())
                         ? `${opt.label} (${chainName})`
                         : opt.label;
+                    const optionLabel =
+                      opt.tor === false ? `${baseLabel} — doesn't work with Tor` : baseLabel;
                     return (
                       <option key={opt.id} value={opt.id} disabled={!available}>
                         {optionLabel}
@@ -644,7 +646,7 @@ export function ComposerPanel({
                 >
                   {cloudModelOptions.map((opt) => (
                     <option key={opt.id} value={opt.id}>
-                      {opt.label}
+                      {opt.tor === false ? `${opt.label} — doesn't work with Tor` : opt.label}
                     </option>
                   ))}
                 </select>

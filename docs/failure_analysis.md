@@ -36,7 +36,7 @@ The following need API keys or a browser (or a newer glibc for Helios) and were 
 ### Gains and costs
 
 - **Gains:** The cloud model, search engines, RPC nodes, and the zkAPI station see a Tor exit IP address, not this computer's IP. Each run gets a new Tor circuit (new random SOCKS username via Tor's `IsolateSOCKSAuth`) and each minted zkAPI key gets its own circuit, so requests of different runs and keys are not linked by IP.
-- **Costs:** Extra latency (2 to 13 seconds per request in the measurements above), and services that block Tor exits require a one-request own-IP answer (`"Use my IP once"` when `own_ip_fallback` is `"ask"`) or fail with `tor_blocked`.
+- **Costs:** Extra latency (2 to 13 seconds per request in the measurements above), and services that block Tor exits require a per-prompt own-IP answer (`"Use my IP for this prompt"` when `own_ip_fallback` is `"ask"`) or fail with `tor_blocked`. Hosts known not to work with Tor (`"tor": false` in settings, such as Pocket Network and Google Gemini) skip Tor attempts and ask at most once per prompt.
 
 ## Wallet / RPC node block sync (`rpc_behind_wallet`)
 

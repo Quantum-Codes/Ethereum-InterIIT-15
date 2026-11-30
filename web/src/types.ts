@@ -29,12 +29,16 @@ export interface ProviderOption {
   chain_id?: number | null;
   /** false: the node does not serve recent eth_getProof, so Helios cannot verify it. */
   helios?: boolean;
+  /** false: the host doesn't work over Tor (skips Tor attempts, asks once per prompt). */
+  tor?: boolean;
 }
 
 export interface ModelOption {
   id: string;
   label: string;
   kind: "local" | "cloud" | "zkapi";
+  /** false: the host doesn't work over Tor (skips Tor attempts, asks once per prompt). */
+  tor?: boolean;
 }
 
 export interface ExchangeOption {
@@ -278,6 +282,8 @@ export interface CloudSetupModel {
   reasoningEffort?: string | null;
   /** reasoning_effort values this model accepts ([] = none). */
   efforts?: string[];
+  /** false: the host doesn't work over Tor. */
+  tor?: boolean;
 }
 
 /** One model a provider offers now, from its own models endpoint (see app/model_catalog.py). */

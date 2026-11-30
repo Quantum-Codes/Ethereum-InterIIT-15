@@ -580,6 +580,7 @@ export function SetupPanel({
                     <option key={p.provider} value={`cloud:${p.provider}`}>
                       {p.label}
                       {saved ? (saved.keySet ? "" : " (key not set)") : " (add with API key)"}
+                      {saved?.tor === false ? " — doesn't work with Tor" : ""}
                     </option>
                   );
                 })
