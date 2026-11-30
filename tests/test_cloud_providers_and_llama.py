@@ -246,9 +246,15 @@ def test_unknown_provider_refused(tmp_path: Path) -> None:
 def test_zkapi_takes_any_offered_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session, sp = _session(tmp_path, [LOCAL])
     redeemed: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        session, "_redeem_zkapi_ticket_code", lambda code, env, model_id=None: redeemed.append((code, model_id))
-    )
+    from types import SimpleNamespace
+
+    def fake_redeem(code: str, env: str, model_id: str | None = None) -> tuple[Path, Any]:
+        redeemed.append((code, model_id))
+        out = tmp_path / "tickets.json"
+        # Same shape as the real method: (tickets file, redeem result).
+        return out, SimpleNamespace(out_path=out, already_redeemed=False)
+
+    monkeypatch.setattr(session, "_redeem_zkapi_ticket_code", fake_redeem)
     session.apply_page_setup(
         {
             **BASE,

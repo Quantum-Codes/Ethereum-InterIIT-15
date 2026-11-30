@@ -4,6 +4,7 @@ import {
   disconnect,
   getAccount,
   getChainId,
+  getConnectorClient,
   getConnectors,
   http,
   injected,
@@ -16,6 +17,7 @@ import {
   watchChainId,
 } from "@wagmi/core";
 import { foundry, mainnet, sepolia } from "viem/chains";
+import { waitForTransactionReceipt as viemWaitForTransactionReceipt } from "viem/actions";
 import {
   buildWalletPreview,
   formatDetailValue,
@@ -41,6 +43,17 @@ import type {
 import { PLAN_APPROVAL_CANCEL, PLAN_APPROVAL_RUN, PLAN_APPROVAL_TEXT } from "./types";
 
 export const RECEIPT_WAIT_TIMEOUT_MS = 60_000;
+/** How often the page checks for a transaction receipt (wagmi's default is 4 s). */
+export const RECEIPT_POLL_MS = 1_000;
+
+/**
+ * Where the page watches a sent transaction until it is mined:
+ * - "wallet": the wallet's own provider (MetaMask's node), so the app sees the receipt when MetaMask
+ *   shows "confirmed". Falls back to the public RPC if the wallet provider errors.
+ * - "public": the chain's public RPC (wagmi's default transport).
+ */
+export type ReceiptSource = "wallet" | "public";
+
 
 type Dispatch = (action: AppAction) => void;
 type PromptOutcome = "approved" | "denied" | "cancelled";
@@ -208,6 +221,8 @@ export interface BridgeController {
     provider?: string;
     localModel?: LocalModelSetupPayload;
     permitExpirySeconds?: number;
+    plannerMode?: "local" | "cloud";
+    receiptSource?: ReceiptSource;
     reasoningEffort?: string;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
@@ -264,6 +279,40 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
     dispatch({ type: "REQUEST_CLEARED" });
     if (cancelFn) cancelFn();
+  }
+
+  // Saved in the app's settings file (receipt_source); the app sends it with the unlocked hello.
+  let receiptSource: ReceiptSource = "wallet";
+
+  async function waitForReceipt(hash: `0x${string}`, chainId: (typeof config.chains)[number]["id"]) {
+    const viaPublic = () =>
+      waitForTransactionReceipt(config, {
+        hash,
+        chainId,
+        timeout: RECEIPT_WAIT_TIMEOUT_MS,
+        pollingInterval: RECEIPT_POLL_MS,
+      });
+    if (receiptSource !== "wallet") {
+      return viaPublic();
+    }
+    const started = Date.now();
+    try {
+      // The wallet's own provider knows the transaction it just sent, so the receipt shows up here
+      // when the wallet shows "confirmed" (a public RPC may not see the pending transaction yet).
+      const client = await getConnectorClient(config, { chainId });
+      return await viemWaitForTransactionReceipt(client, {
+        hash,
+        timeout: RECEIPT_WAIT_TIMEOUT_MS,
+        pollingInterval: RECEIPT_POLL_MS,
+      });
+    } catch (e) {
+      const name = (e as { name?: string }).name ?? "";
+      if (name === "WaitForTransactionReceiptTimeoutError" || Date.now() - started >= RECEIPT_WAIT_TIMEOUT_MS) {
+        throw e;
+      }
+      logLine(`wallet provider could not watch ${hash}; using the public RPC (${(e as Error).message ?? e})`);
+      return viaPublic();
+    }
   }
 
   function send(obj: Record<string, unknown>) {
@@ -706,11 +755,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         logLine(`sent ${txHash}`);
         dispatch({ type: "REQUEST_WALLET_SETTLED" });
 
-        const r = await waitForTransactionReceipt(config, {
-          hash: txHash as `0x${string}`,
-          chainId,
-          timeout: RECEIPT_WAIT_TIMEOUT_MS,
-        });
+        const r = await waitForReceipt(txHash as `0x${string}`, chainId);
         if (!isCurrent()) {
           logLine(`ignored late receipt for abandoned request ${id} (${txHash})`);
           return;
@@ -1069,11 +1114,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   ];
                 })
               : undefined;
+            if (setup.receipt_source === "wallet" || setup.receipt_source === "public") {
+              receiptSource = setup.receipt_source;
+            }
             dispatch({
               type: "SET_CLOUD_SETUP",
               setup: {
                 cloudThreshold: setup.cloud_threshold,
                 cloudPlannerAsk: setup.cloud_planner_ask,
+                ...(setup.planner_mode === "local" || setup.planner_mode === "cloud"
+                  ? { plannerMode: setup.planner_mode as "local" | "cloud" }
+                  : {}),
+                receiptSource: receiptSource,
                 allowRemoteExtractor: setup.allow_remote_extractor,
                 askBeforeEverySigning: setup.ask_before_every_signing,
                 models,
@@ -1606,6 +1658,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       provider?: string;
       localModel?: LocalModelSetupPayload;
       permitExpirySeconds?: number;
+      plannerMode?: "local" | "cloud";
+      receiptSource?: ReceiptSource;
       reasoningEffort?: string;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
@@ -1620,6 +1674,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         allow_remote_extractor: payload.allowRemoteExtractor,
         ask_before_every_signing: payload.askBeforeEverySigning,
       };
+      if (payload.plannerMode) body.planner_mode = payload.plannerMode;
+      if (payload.receiptSource) {
+        body.receipt_source = payload.receiptSource;
+        receiptSource = payload.receiptSource;
+      }
       if (payload.cloudModel) body.cloud_model = payload.cloudModel;
       if (payload.model) body.model = payload.model;
       if (payload.baseUrl) body.base_url = payload.baseUrl;

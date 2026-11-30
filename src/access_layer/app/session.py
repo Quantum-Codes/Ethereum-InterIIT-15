@@ -117,6 +117,8 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "search_default",
         "cloud_threshold",
         "cloud_planner_ask",
+        "planner_mode",
+        "receipt_source",
         "allow_remote_extractor",
         "helios",
         "ask_before_every_signing",
@@ -246,6 +248,12 @@ def _host_of(url: str) -> str:
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
 MAX_CLARIFICATION_ROUNDS = 2
+# Planner mode (settings "planner_mode"): "local" plans on the local model and uses the cloud model
+# only when the complexity score reaches cloud_threshold; "cloud" plans every request in the cloud.
+PLANNER_MODES = ("local", "cloud")
+# Where the page watches a sent transaction until it is mined (settings "receipt_source"):
+# "wallet" = the wallet's own provider (MetaMask's node), "public" = the network's public RPC.
+RECEIPT_SOURCES = ("wallet", "public")
 MAX_CLARIFICATION_ANSWER_CHARS = 500
 _FORBIDDEN_CLARIFICATION_TOKENS: tuple[str, ...] = (
     "<paste>",
@@ -730,6 +738,10 @@ class AppSettings:
     cloud_api_key: Optional[str] = field(default=None, repr=False)
     cloud_threshold: int = 10
     cloud_planner_ask: bool = True
+    # "local": the local model plans; the cloud model only when the complexity score reaches
+    # cloud_threshold. "cloud": the cloud model plans every request, without asking.
+    planner_mode: str = "local"
+    receipt_source: str = "wallet"
     allow_remote_extractor: bool = False
     rpc_options: tuple[RpcOption, ...] = ()
     rpc_default: str = "default"
@@ -1584,6 +1596,20 @@ def load_settings(path: str | Path) -> AppSettings:
             raise _err("bad_settings", "cloud_planner_ask must be a boolean")
         cloud_planner_ask = raw_ask
 
+    planner_mode = "local"
+    if "planner_mode" in data:
+        raw_mode = data["planner_mode"]
+        if raw_mode not in PLANNER_MODES:
+            raise _err("bad_settings", f"planner_mode must be one of {list(PLANNER_MODES)}")
+        planner_mode = raw_mode
+
+    receipt_source = "wallet"
+    if "receipt_source" in data:
+        raw_src = data["receipt_source"]
+        if raw_src not in RECEIPT_SOURCES:
+            raise _err("bad_settings", f"receipt_source must be one of {list(RECEIPT_SOURCES)}")
+        receipt_source = raw_src
+
     allow_remote_extractor = False
     if "allow_remote_extractor" in data:
         raw_allow = data["allow_remote_extractor"]
@@ -1616,6 +1642,8 @@ def load_settings(path: str | Path) -> AppSettings:
         cloud_api_key=cloud_api_key,
         cloud_threshold=cloud_threshold,
         cloud_planner_ask=cloud_planner_ask,
+        planner_mode=planner_mode,
+        receipt_source=receipt_source,
         allow_remote_extractor=allow_remote_extractor,
         rpc_options=rpc_options,
         rpc_default=rpc_default,
@@ -1696,6 +1724,7 @@ def _call_planner(
     threshold: int,
     confirm_cloud: Optional[Callable[[str], bool]] = None,
     rpc: Any = None,
+    fallback_to_cloud: bool = True,
 ) -> Any:
     try:
         sig = inspect.signature(planner)
@@ -1720,6 +1749,8 @@ def _call_planner(
         kwargs["confirm_cloud"] = confirm_cloud
     if has_varkw or "rpc" in params:
         kwargs["rpc"] = rpc
+    if not fallback_to_cloud and (has_varkw or "fallback_to_cloud" in params):
+        kwargs["fallback_to_cloud"] = False
     return planner(tagged, address_book, llm, choose, **kwargs)
 
 
@@ -2052,6 +2083,8 @@ class AppSession:
         cloud_llm: Any = None,
         cloud_threshold: int = 10,
         cloud_planner_ask: bool = True,
+        planner_mode: str = "local",
+        receipt_source: str = "wallet",
         allow_remote_extractor: bool = False,
         llm_is_local: bool = False,
         llm_url: Optional[str] = None,
@@ -2120,6 +2153,8 @@ class AppSession:
         self.cloud_llm = cloud_llm
         self.cloud_threshold = cloud_threshold
         self.cloud_planner_ask = bool(cloud_planner_ask)
+        self.planner_mode = planner_mode if planner_mode in PLANNER_MODES else "local"
+        self.receipt_source = receipt_source if receipt_source in RECEIPT_SOURCES else "wallet"
         self.allow_remote_extractor = bool(allow_remote_extractor)
         self.ask_before_every_signing = bool(ask_before_every_signing)
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
@@ -2406,6 +2441,8 @@ class AppSession:
         self.bridge.set_runtime_setup(
             cloud_threshold=self.cloud_threshold,
             cloud_planner_ask=self.cloud_planner_ask,
+            planner_mode=self.planner_mode,
+            receipt_source=self.receipt_source,
             allow_remote_extractor=self.allow_remote_extractor,
             ask_before_every_signing=self.ask_before_every_signing,
             models=self._cloud_setup_models(),
@@ -2552,6 +2589,10 @@ class AppSession:
         for flag in ("cloud_planner_ask", "allow_remote_extractor", "ask_before_every_signing"):
             if flag in msg and not isinstance(msg[flag], bool):
                 raise _err("bad_setup", f"{flag} must be true or false")
+        if "planner_mode" in msg and msg.get("planner_mode") is not None and msg["planner_mode"] not in PLANNER_MODES:
+            raise _err("bad_setup", f"planner_mode must be one of {list(PLANNER_MODES)}")
+        if "receipt_source" in msg and msg.get("receipt_source") is not None and msg["receipt_source"] not in RECEIPT_SOURCES:
+            raise _err("bad_setup", f"receipt_source must be one of {list(RECEIPT_SOURCES)}")
         new_address_book: Optional[dict[str, str]] = (
             _parse_address_book_setup(msg["address_book"])
             if "address_book" in msg
@@ -2810,6 +2851,10 @@ class AppSession:
         self.cloud_threshold = threshold
         if "cloud_planner_ask" in msg:
             self.cloud_planner_ask = bool(msg["cloud_planner_ask"])
+        if "planner_mode" in msg and msg.get("planner_mode") is not None:
+            self.planner_mode = str(msg["planner_mode"])
+        if "receipt_source" in msg and msg.get("receipt_source") is not None:
+            self.receipt_source = str(msg["receipt_source"])
         if "allow_remote_extractor" in msg:
             self.allow_remote_extractor = bool(msg["allow_remote_extractor"])
         if "ask_before_every_signing" in msg:
@@ -3261,6 +3306,8 @@ class AppSession:
             return False, "Settings could not be saved."
         data["cloud_threshold"] = self.cloud_threshold
         data["cloud_planner_ask"] = self.cloud_planner_ask
+        data["planner_mode"] = self.planner_mode
+        data["receipt_source"] = self.receipt_source
         data["allow_remote_extractor"] = self.allow_remote_extractor
         data["ask_before_every_signing"] = self.ask_before_every_signing
         if updated is not None:
@@ -4183,7 +4230,17 @@ class AppSession:
                 {"clarification_round": round_num} if round_num in (1, 2) else {}
             )
             self.bridge.send_status(run_id, "planning", planning_start_detail)
-            if isinstance(tagged, TaggedRequest):
+            cloud_mode = self.planner_mode == "cloud"
+            if cloud_mode and selected_cloud_llm is None:
+                raise _err(
+                    "cloud_unconfigured",
+                    (
+                        "The planner is set to Cloud, but no cloud model is configured. Open Settings -> "
+                        "AI Model Engine, add a cloud model and its API key (or set the planner to Local), "
+                        "save, and try again."
+                    ),
+                )
+            if isinstance(tagged, TaggedRequest) and not cloud_mode:
                 score = compute_complexity(tagged)
                 if score >= self.cloud_threshold and selected_cloud_llm is None:
                     raise _err(
@@ -4205,9 +4262,15 @@ class AppSession:
                         selected_local_llm,
                         _plan_choose,
                         cloud_llm=selected_cloud_llm,
-                        threshold=self.cloud_threshold,
-                        confirm_cloud=_confirm_cloud if self.cloud_planner_ask else None,
+                        # Cloud mode: threshold 0 sends every request to the cloud model, without
+                        # asking (the user chose Cloud). Local mode: the cloud model only at the
+                        # threshold, and no switch to the cloud when the local model fails.
+                        threshold=0 if cloud_mode else self.cloud_threshold,
+                        confirm_cloud=(
+                            None if cloud_mode else (_confirm_cloud if self.cloud_planner_ask else None)
+                        ),
                         rpc=rpc,
+                        fallback_to_cloud=False,
                     )
                 if getattr(plan_res, "preview", False) is True:
                     preview_run = True

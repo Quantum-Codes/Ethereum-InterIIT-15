@@ -95,6 +95,7 @@ export interface SetupPanelProps {
     provider?: string;
     permitExpirySeconds?: number;
     reasoningEffort?: string;
+    plannerMode?: "local" | "cloud";
   }) => boolean;
   /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
   onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
@@ -118,6 +119,7 @@ export function SetupPanel({
   const [timeoutSeconds, setTimeoutSeconds] = useState("60");
   const [threshold, setThreshold] = useState("10");
   const [askCloud, setAskCloud] = useState(true);
+  const [plannerMode, setPlannerMode] = useState<"local" | "cloud">("local");
   const [allowRemote, setAllowRemote] = useState(false);
   const [askEvery, setAskEvery] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState("30");
@@ -136,6 +138,7 @@ export function SetupPanel({
     if (!setup || seeded) return;
     setThreshold(String(setup.cloudThreshold));
     setAskCloud(setup.cloudPlannerAsk);
+    setPlannerMode(setup.plannerMode === "cloud" ? "cloud" : "local");
     setAllowRemote(setup.allowRemoteExtractor);
     setAskEvery(setup.askBeforeEverySigning);
     if (typeof setup.permitExpirySeconds === "number") {
@@ -434,6 +437,7 @@ export function SetupPanel({
     const sent = onSave({
       cloudThreshold: parsedThreshold,
       cloudPlannerAsk: askCloud,
+      plannerMode,
       allowRemoteExtractor: allowRemote,
       askBeforeEverySigning: askEvery,
       ...(setup && expirySeconds !== setup.permitExpirySeconds ? { permitExpirySeconds: expirySeconds } : {}),
@@ -720,6 +724,24 @@ export function SetupPanel({
           </label>
         </div>
       ) : null}
+
+      <label className="setup-field" htmlFor="setup-planner-mode-select">
+        <span>Planner</span>
+        <select
+          id="setup-planner-mode-select"
+          name="setupPlannerMode"
+          value={plannerMode}
+          onChange={(event) => setPlannerMode(event.target.value === "cloud" ? "cloud" : "local")}
+        >
+          <option value="local">Local model (cloud only when the complexity score reaches the threshold)</option>
+          <option value="cloud">Cloud model (every request, no question asked)</option>
+        </select>
+      </label>
+      <p className="setup-note">
+        {plannerMode === "cloud"
+          ? "Every request is planned by the cloud model chosen above, straight away. The complexity threshold and the ask-before-cloud switch do not apply."
+          : "The local model plans. A request goes to the cloud model only when its complexity score reaches the threshold below; if the local model fails or is not running, you get an error instead of a switch to the cloud."}
+      </p>
 
       <label className="setup-field" htmlFor="setup-threshold-input">
         <span>Complexity score threshold</span>

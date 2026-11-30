@@ -302,7 +302,9 @@ def test_app_cloud_planner_done_carries_masked_messages_and_safe_log(
         address_book={"Alice": ALICE},
         policy=_base_policy(),
         cloud_llm=cloud_llm,
-        cloud_threshold=10,
+        # The cloud model plans because the score reaches the threshold (Local planner mode no
+        # longer switches to the cloud when the local model fails).
+        cloud_threshold=1,
         cloud_planner_ask=False,
         llm_is_local=True,
         secret_values=(secret_key,),
@@ -312,7 +314,7 @@ def test_app_cloud_planner_done_carries_masked_messages_and_safe_log(
     done_details = [d for rid, phase, d in bridge.statuses if rid == run_id and phase == "done"]
     assert len(done_details) == 1, bridge.statuses[-1]
     egress = done_details[0]["egress"]
-    assert egress["local_model_calls"] >= 1
+    assert egress["local_model_calls"] == 0  # at the threshold the request goes straight to the cloud
     assert any(r["kind"] == "cloud_model" for r in egress["records"])
 
     cloud_rec = next(r for r in egress["records"] if r["kind"] == "cloud_model")

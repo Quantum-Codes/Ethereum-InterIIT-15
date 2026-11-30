@@ -22,6 +22,7 @@ import { AddressBookPanel } from "./components/AddressBookPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
+import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
@@ -1568,7 +1569,24 @@ export function App() {
                       llamaSlot={llamaElement}
                       webSearchSlot={webSearchElement}
                       addressBookSlot={addressBookElement}
-                      walletSlot={headerElement}
+                      walletSlot={
+                        <>
+                          {headerElement}
+                          <TxTrackingPanel
+                            setup={state.connection.cloudSetup}
+                            disabled={state.run.active}
+                            onChange={(source) =>
+                              ctrl.sendSetup({
+                                cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+                                cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+                                allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+                                askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+                                receiptSource: source,
+                              })
+                            }
+                          />
+                        </>
+                      }
                       providersSlot={
                         <ComposerPanel
                           mode="settings"

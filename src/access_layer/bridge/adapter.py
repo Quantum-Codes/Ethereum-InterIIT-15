@@ -261,6 +261,8 @@ class BridgeSession:
         max_permit_deadline_seconds: Optional[int] = None,
         address_book: Optional[dict[str, str]] = None,
         address_books: Optional[dict[int, dict[str, str]]] = None,
+        planner_mode: Optional[str] = None,
+        receipt_source: Optional[str] = None,
     ) -> None:
         self.server.set_runtime_setup(
             cloud_threshold=cloud_threshold,
@@ -275,6 +277,8 @@ class BridgeSession:
             max_permit_deadline_seconds=max_permit_deadline_seconds,
             address_book=address_book,
             address_books=address_books,
+            planner_mode=planner_mode,
+            receipt_source=receipt_source,
         )
 
     def set_provider_options(
