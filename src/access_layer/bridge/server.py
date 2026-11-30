@@ -544,6 +544,12 @@ class BridgeServer:
                     "model": str(item["model"]),
                     "timeout_seconds": item["timeout_seconds"],
                     "key_set": bool(item.get("key_set")),
+                    "active_tickets": (
+                        int(item["active_tickets"])
+                        if isinstance(item.get("active_tickets"), int)
+                        and not isinstance(item.get("active_tickets"), bool)
+                        else None
+                    ),
                     "reasoning_effort": (
                         str(item["reasoning_effort"])
                         if isinstance(item.get("reasoning_effort"), str) and item["reasoning_effort"]

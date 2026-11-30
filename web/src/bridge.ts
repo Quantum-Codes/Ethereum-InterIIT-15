@@ -979,6 +979,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     model: item.model,
                     timeoutSeconds: item.timeout_seconds,
                     keySet: item.key_set === true,
+                    activeTickets: typeof item.active_tickets === "number" ? item.active_tickets : null,
                     reasoningEffort: typeof item.reasoning_effort === "string" ? item.reasoning_effort : null,
                     efforts: Array.isArray(item.efforts)
                       ? item.efforts.filter((e: unknown): e is string => typeof e === "string")

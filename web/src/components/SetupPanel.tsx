@@ -126,6 +126,7 @@ export function SetupPanel({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [localNotice, setLocalNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [redeemingTickets, setRedeemingTickets] = useState(false);
   const okButtonRef = useRef<HTMLButtonElement | null>(null);
   const saveTicket = useRef(0);
   const pendingSaveRef = useRef(false);
@@ -186,10 +187,12 @@ export function SetupPanel({
     pendingSaveRef.current = false;
     saveTicket.current += 1;
     setSaving(false);
+    setRedeemingTickets(false);
     setLocalNotice(notice);
     setDialogOpen(true);
     if (notice.ok) {
       setApiKey("");
+      setTicketCode("");
       setClearKey(false);
     }
   }, [notice]);
@@ -227,6 +230,7 @@ export function SetupPanel({
         : undefined
     : undefined;
   const keySet = existing?.keySet === true;
+  const activeTickets = typeof existing?.activeTickets === "number" ? existing.activeTickets : null;
   const shown = localNotice;
 
   const zkVendors = useMemo(() => {
@@ -354,8 +358,45 @@ export function SetupPanel({
   const showNotice = (ok: boolean, message: string) => {
     pendingSaveRef.current = false;
     setSaving(false);
+    setRedeemingTickets(false);
     setLocalNotice({ ok, message });
     setDialogOpen(true);
+  };
+
+  const clearSavedApiKey = () => {
+    if (!direct || !existing || saving || runActive) return;
+    const parsedThreshold = Number(threshold);
+    const safeThreshold =
+      Number.isInteger(parsedThreshold) && parsedThreshold >= 1 && parsedThreshold <= 10000
+        ? parsedThreshold
+        : setup?.cloudThreshold ?? 10;
+    const sent = onSave({
+      cloudThreshold: safeThreshold,
+      cloudPlannerAsk: askCloud,
+      allowRemoteExtractor: allowRemote,
+      askBeforeEverySigning: askEvery,
+      cloudModel: existing.id,
+      clearApiKey: true,
+    });
+    if (!sent) {
+      showNotice(
+        false,
+        "The bridge is not connected, so the API key could not be deleted. Start the access layer and try again."
+      );
+      return;
+    }
+    pendingSaveRef.current = true;
+    setSaving(true);
+    setRedeemingTickets(false);
+    const ticket = saveTicket.current + 1;
+    saveTicket.current = ticket;
+    window.setTimeout(() => {
+      if (saveTicket.current !== ticket) return;
+      showNotice(
+        false,
+        "The app did not answer. Restart the access layer so this build is running, open the URL it prints, and try again."
+      );
+    }, 10000);
   };
 
   const save = () => {
@@ -430,10 +471,10 @@ export function SetupPanel({
       );
       return;
     }
-    setTicketCode("");
+    const isRedeemingTicket = Boolean(isZkapi && ticketCode.trim());
     pendingSaveRef.current = true;
     setSaving(true);
-    const isRedeemingTicket = Boolean(isZkapi && ticketCode.trim());
+    setRedeemingTickets(isRedeemingTicket);
     const ticket = saveTicket.current + 1;
     saveTicket.current = ticket;
     window.setTimeout(() => {
@@ -442,7 +483,7 @@ export function SetupPanel({
         false,
         "The app did not answer. Restart the access layer so this build is running, open the URL it prints, and save again."
       );
-    }, isRedeemingTicket ? 30000 : 10000);
+    }, isRedeemingTicket ? 150000 : 10000);
   };
 
   return (
@@ -573,19 +614,36 @@ export function SetupPanel({
 
       {setup && direct ? (
         <>
-          <label className="setup-field" htmlFor="setup-api-key-input">
+          <div className="setup-field">
             <span>
-              {direct.label} API key {keySet ? "(already set — leave blank to keep it)" : "(not set)"}
+              {direct.label} API key {keySet ? "(saved)" : "(not set)"}
             </span>
-            <input
-              id="setup-api-key-input"
-              name="setupApiKey"
-              type="password"
-              autoComplete="off"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-            />
-          </label>
+            {keySet ? (
+              <div className="sayit-masked-key-box" aria-label={`${direct.label} API key is set`}>
+                <span className="sayit-masked-key-dots" aria-hidden="true">
+                  ••••••••••••••••••••••••
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={!bridgeReady || runActive || saving}
+                  onClick={clearSavedApiKey}
+                >
+                  {saving ? "Deleting..." : "Delete"}
+                </button>
+              </div>
+            ) : (
+              <input
+                id="setup-api-key-input"
+                name="setupApiKey"
+                type="password"
+                autoComplete="off"
+                placeholder={`Paste ${direct.label} API key`}
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+              />
+            )}
+          </div>
           <div className="setup-inline-actions">
             <button
               type="button"
@@ -598,34 +656,42 @@ export function SetupPanel({
             </button>
             {listNote ? <span className="setup-note">{listNote}</span> : null}
           </div>
-          {existing ? (
-            <label className="check" htmlFor="setup-clear-key-checkbox">
-              <input
-                id="setup-clear-key-checkbox"
-                name="setupClearKey"
-                type="checkbox"
-                checked={clearKey}
-                onChange={(event) => setClearKey(event.target.checked)}
-              />
-              <span>Clear the saved API key</span>
-            </label>
-          ) : null}
         </>
       ) : setup && isZkapi ? (
-        <label className="setup-field" htmlFor="setup-ticket-code-input">
-          <span>
-            Ticket code {keySet ? "(tickets file configured — enter a new code to add more)" : "(not set)"}
-          </span>
-          <input
-            id="setup-ticket-code-input"
-            name="setupTicketCode"
-            type="password"
-            autoComplete="off"
-            placeholder="Paste Open Anonymity ticket code"
-            value={ticketCode}
-            onChange={(event) => setTicketCode(event.target.value)}
-          />
-        </label>
+        <>
+          <div className="setup-inline-actions">
+            <span className={keySet ? "badge badge-ok" : "badge badge-warn"}>
+              {keySet
+                ? activeTickets !== null
+                  ? `${activeTickets} active ticket${activeTickets === 1 ? "" : "s"} bound`
+                  : "Tickets file bound"
+                : "No tickets bound"}
+            </span>
+            <span className="setup-note">
+              {keySet
+                ? "Your bound tickets stay saved across sessions. Leave the box below blank unless you want to add another code."
+                : "Paste an Open Anonymity ticket code or link once and press Save setup."}
+            </span>
+          </div>
+          <label className="setup-field" htmlFor="setup-ticket-code-input">
+            <span>
+              {keySet ? "Add another ticket code (optional)" : "Ticket code"}
+            </span>
+            <input
+              id="setup-ticket-code-input"
+              name="setupTicketCode"
+              type="password"
+              autoComplete="off"
+              placeholder={
+                keySet
+                  ? "Optional — leave blank to keep using bound tickets"
+                  : "Paste Open Anonymity ticket code or link"
+              }
+              value={ticketCode}
+              onChange={(event) => setTicketCode(event.target.value)}
+            />
+          </label>
+        </>
       ) : null}
 
       {setup ? (
@@ -727,7 +793,7 @@ export function SetupPanel({
       </p>
 
       <button type="button" className="btn btn-primary" disabled={saving || runActive} onClick={save}>
-        {saving ? "Saving..." : "Save setup"}
+        {saving ? (redeemingTickets ? "Redeeming tickets..." : "Saving...") : "Save setup"}
       </button>
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
       {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}

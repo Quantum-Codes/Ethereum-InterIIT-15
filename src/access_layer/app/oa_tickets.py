@@ -425,7 +425,16 @@ def _load_ticket_file(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _append_tickets(path: Path, new_tickets: Sequence[dict[str, Any]]) -> int:
+def _code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def _append_tickets(
+    path: Path,
+    new_tickets: Sequence[dict[str, Any]],
+    *,
+    code_hash: Optional[str] = None,
+) -> int:
     payload = _load_ticket_file(path)
     tickets = payload["data"]["tickets"]
     seen = {
@@ -440,6 +449,10 @@ def _append_tickets(path: Path, new_tickets: Sequence[dict[str, Any]]) -> int:
             tickets["active"].append(t)
             seen.add(t["finalized_ticket"])
             added += 1
+    if code_hash:
+        hashes = tickets.setdefault("redeemed_code_hashes", [])
+        if isinstance(hashes, list) and code_hash not in hashes:
+            hashes.append(code_hash)
     _write_private_json(path, payload)
     return added
 
@@ -457,6 +470,7 @@ class RedeemResult:
     key_id: str
     expires_at: Optional[str]
     resumed: bool
+    already_redeemed: bool = False
 
 
 def _fetch_issuer(org: str, http: HttpFn, timeout: float) -> tuple[str, IssuerKey]:
@@ -534,7 +548,8 @@ def _finish(record: dict[str, Any], out: Path) -> tuple[int, int, Optional[str]]
                 "status": "active",
             }
         )
-    added = _append_tickets(out, tickets)
+    code_hash = _code_hash(record["code"]) if isinstance(record.get("code"), str) and record["code"] else None
+    added = _append_tickets(out, tickets, code_hash=code_hash)
     expires = response.get("expires_at")
     return len(tickets), added, expires if isinstance(expires, str) else None
 
@@ -552,6 +567,23 @@ def redeem_ticket_code(
     org = org_api_base.rstrip("/")
     out_path = Path(out)
     pending = pending_path_for(out_path)
+
+    if not pending.exists() and out_path.exists():
+        try:
+            existing_payload = _load_ticket_file(out_path)
+            hashes = existing_payload["data"]["tickets"].get("redeemed_code_hashes")
+            if isinstance(hashes, list) and _code_hash(code) in hashes:
+                return RedeemResult(
+                    tickets_issued=0,
+                    tickets_added=0,
+                    out_path=out_path,
+                    key_id="",
+                    expires_at=None,
+                    resumed=False,
+                    already_redeemed=True,
+                )
+        except Exception:  # noqa: BLE001 - fall through to normal path
+            pass
 
     record: Optional[dict[str, Any]] = None
     resumed = False

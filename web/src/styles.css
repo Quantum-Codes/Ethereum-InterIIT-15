@@ -2896,6 +2896,27 @@ pre {
   min-height: 36px;
 }
 
+.sayit-masked-key-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #141414;
+  border: 1px solid #3a3a3a;
+  padding: 8px 12px;
+}
+
+.sayit-masked-key-dots {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1rem;
+  letter-spacing: 0.16em;
+  color: #cbd5e1;
+  user-select: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sayit-token-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
