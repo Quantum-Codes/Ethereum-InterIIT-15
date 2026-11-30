@@ -434,7 +434,7 @@ def test_hello_carries_search_options_availability_and_no_url_or_key(
         port = server._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
         try:
             async with connect(
-                f"ws://127.0.0.1:{port}/?token={server.token}",
+                f"ws://127.0.0.1:{port}/",
                 origin="http://127.0.0.1:5173",
             ) as ws:
                 await ws.send(
@@ -442,7 +442,6 @@ def test_hello_carries_search_options_availability_and_no_url_or_key(
                         {
                             "v": 1,
                             "type": "hello",
-                            "token": server.token,
                             "account": ACCOUNT,
                             "chain_id": 1,
                         }

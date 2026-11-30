@@ -186,7 +186,6 @@ def test_fix34_bridge_hello_and_prompt_exchange_validation() -> None:
         server = BridgeServer(
             host="127.0.0.1",
             port=0,
-            token="tok34",
             exchange_options=[
                 {
                     "id": "uniswap-v2",
@@ -206,7 +205,7 @@ def test_fix34_bridge_hello_and_prompt_exchange_validation() -> None:
         )
         await server.start()
         try:
-            url = f"ws://127.0.0.1:{server.port}/?token=tok34"
+            url = f"ws://127.0.0.1:{server.port}/"
             async with connect(url, origin="http://127.0.0.1:5173") as ws:
                 await ws.send(
                     json.dumps(

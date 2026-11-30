@@ -75,7 +75,7 @@ class _FakeAppBridge:
         self._cancel_reasons: dict[str, tuple[str, str]] = {}
 
     def page_url(self) -> str:
-        return "http://127.0.0.1:5173/#token=fake&port=8765"
+        return "http://127.0.0.1:5173"
 
     def start(self) -> None:
         self.started = True
@@ -352,7 +352,7 @@ def test_planner_error_sends_status_error_and_continues():
 def test_busy_and_not_connected_with_real_bridge():
     txs: dict[str, dict[str, Any]] = {}
     rpc = _make_rpc(txs)
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     bridge = BridgeSession(srv, timeout=5)
     entries = [
         DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
@@ -382,7 +382,7 @@ def test_busy_and_not_connected_with_real_bridge():
 
     def run_page() -> None:
         async def _client() -> None:
-            async with connect(f"ws://127.0.0.1:{srv.port}/?token={srv.token}", origin=ORIGIN) as ws:
+            async with connect(f"ws://127.0.0.1:{srv.port}/", origin=ORIGIN) as ws:
                 # Prompt before hello -> status error not_connected.
                 await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-0", "text": "hi"}))
                 m0 = json.loads(await ws.recv())
@@ -2964,8 +2964,7 @@ def test_fix13_private_key_masked_before_cloud_reader_and_no_leak(caplog: pytest
 
 
 def test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip():
-    token = "f" * 43
-    srv = BridgeServer(port=0, token=token, cloud_reader_available=True)
+    srv = BridgeServer(port=0, cloud_reader_available=True)
     bridge = BridgeSession(srv, timeout=5.0)
     seen_extractor_llms: list[Any] = []
     local_llm = lambda msgs: "local"
@@ -2993,7 +2992,7 @@ def test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip():
     doc_b64 = base64.b64encode(b"Sample invoice summary").decode("ascii")
 
     async def _fake_client():
-        uri = f"ws://127.0.0.1:{srv.port}/?token={token}"
+        uri = f"ws://127.0.0.1:{srv.port}/"
         async with connect(uri, origin=ORIGIN) as ws:
             await ws.send(json.dumps({"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 31337}))
             hello_msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
@@ -4714,7 +4713,7 @@ def test_pin_auth_first_time_setup_and_blocks_repeat_setup(tmp_path: Path, caplo
     from access_layer.bridge import BridgeServer, BridgeSession
 
     env_file = tmp_path / ".env"
-    srv = BridgeServer(port=0, token="p" * 43, pin_required=True)
+    srv = BridgeServer(port=0, pin_required=True)
     bridge = BridgeSession(srv, timeout=5)
     session = AppSession(
         bridge=bridge,
@@ -4745,7 +4744,7 @@ def test_pin_auth_first_time_setup_and_blocks_repeat_setup(tmp_path: Path, caplo
     assert ok2 is False and cfg2 is True and "already set" in msg2.lower()
 
     # Fresh session loading .env must also reject setup and verify against stored hash.
-    srv2 = BridgeServer(port=0, token="q" * 43, pin_required=True)
+    srv2 = BridgeServer(port=0, pin_required=True)
     session2 = AppSession(
         bridge=BridgeSession(srv2, timeout=5),
         tagger=lambda text, book: _FakeTagged(text="x", entries=[]),

@@ -273,9 +273,25 @@ export function App() {
   const handleRelogin = () => {
     dispatch({ type: "DISMISS_NOTICE" });
     dispatch({ type: "CLEAR_RUN_WARNINGS" });
+    if (state.connection.bridgeStatus === "disconnected") {
+      ctrl.reconnectSocket();
+    } else {
+      ctrl.sendLock();
+    }
     setWorkspaceMode("chat");
     setIsUnlocked(false);
   };
+
+  useEffect(() => {
+    if (
+      isUnlocked &&
+      (!state.connection.pinVerified || state.connection.bridgeStatus === "disconnected")
+    ) {
+      dispatch({ type: "DISMISS_NOTICE" });
+      setWorkspaceMode("chat");
+      setIsUnlocked(false);
+    }
+  }, [isUnlocked, state.connection.pinVerified, state.connection.bridgeStatus]);
 
   const openSettingsCategory = (category: SettingsCategory) => {
     setActiveCategory(category);
@@ -601,7 +617,6 @@ export function App() {
 
   const headerElement = (
     <HeaderBar
-      tokenPresent={state.connection.tokenPresent}
       port={state.connection.port}
       bridgeStatus={state.connection.bridgeStatus}
       statusMessage={state.connection.statusMessage}
@@ -643,7 +658,11 @@ export function App() {
     <>
       <LoginGate
         unlocked={isUnlocked}
-        onUnlock={() => setIsUnlocked(true)}
+        onUnlock={() => {
+          if (state.connection.pinVerified) {
+            setIsUnlocked(true);
+          }
+        }}
         connectors={state.wallet.connectors}
         walletName={state.wallet.walletName}
         address={state.wallet.address}
@@ -656,7 +675,11 @@ export function App() {
           void ctrl.disconnectWallet();
         }}
         onRefreshWallets={() => ctrl.refreshWallets()}
+        bridgeStatus={state.connection.bridgeStatus}
+        onReconnectBridge={() => ctrl.reconnectSocket()}
+        onCancelSession={() => ctrl.sendLock()}
         pinConfigured={state.connection.pinConfigured}
+        pinVerified={state.connection.pinVerified}
         pinPending={state.connection.pinPending}
         pinResult={state.connection.pinResult}
         onSubmitPin={(mode, pin) => ctrl.sendPinAuth(mode, pin)}
@@ -869,6 +892,7 @@ export function App() {
                   data-tooltip="Lock"
                   aria-label="Lock"
                   onClick={() => {
+                    ctrl.sendLock();
                     setWorkspaceMode("chat");
                     setIsUnlocked(false);
                   }}

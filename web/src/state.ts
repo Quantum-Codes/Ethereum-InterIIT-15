@@ -65,7 +65,6 @@ let nextDocInternalId = 1;
 export function createInitialState(): AppState {
   return {
     connection: {
-      tokenPresent: false,
       port: "8765",
       bridgeStatus: "disconnected",
       statusMessage: "Starting...",
@@ -83,6 +82,7 @@ export function createInitialState(): AppState {
       cloudSetup: null,
       setupNotice: null,
       pinConfigured: null,
+      pinVerified: false,
       pinPending: false,
       pinResult: null,
     },
@@ -262,16 +262,16 @@ export function reducer(state: AppState, action: AppAction): AppState {
         ...state,
         connection: {
           ...state.connection,
-          tokenPresent: action.tokenPresent,
           port: action.port,
-          bridgeStatus: action.tokenPresent ? "disconnected" : "missing_token",
+          bridgeStatus: "disconnected",
           statusMessage: action.statusMessage,
           cloudReaderAvailable: false,
+          pinVerified: false,
         },
       };
 
     case "SET_BRIDGE_STATUS": {
-      const disconnected = action.status === "disconnected" || action.status === "missing_token";
+      const disconnected = action.status === "disconnected";
       return {
         ...state,
         connection: {
@@ -279,6 +279,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
           bridgeStatus: action.status,
           statusMessage: action.message,
           cloudReaderAvailable: disconnected ? false : state.connection.cloudReaderAvailable,
+          cloudSetup: disconnected ? null : state.connection.cloudSetup,
+          pinVerified: disconnected ? false : state.connection.pinVerified,
           pinPending: disconnected ? false : state.connection.pinPending,
         },
         composer: disconnected
@@ -290,8 +292,28 @@ export function reducer(state: AppState, action: AppAction): AppState {
         pending: disconnected
           ? { question: null, request: null }
           : state.pending,
+        notice:
+          disconnected && state.notice?.code === "pin_required"
+            ? null
+            : state.notice,
       };
     }
+
+    case "SESSION_LOCKED":
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          pinVerified: false,
+          pinPending: false,
+          cloudSetup: null,
+          cloudReaderAvailable: false,
+        },
+        composer: { ...state.composer, reader: "local" },
+        run: { ...state.run, active: false, runId: null, stopRequested: false },
+        pending: { question: null, request: null },
+        notice: state.notice?.code === "pin_required" ? null : state.notice,
+      };
 
     case "SET_CLOUD_READER_AVAILABLE":
       return {
@@ -371,6 +393,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
         connection: {
           ...state.connection,
           pinPending: false,
+          pinVerified: action.ok ? true : state.connection.pinVerified,
           pinConfigured:
             action.configured !== undefined ? action.configured : state.connection.pinConfigured,
           pinResult: {
@@ -379,6 +402,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
             message: action.message,
           },
         },
+        notice: action.ok && state.notice?.code === "pin_required" ? null : state.notice,
       };
 
     case "SET_PROVIDER_OPTIONS": {
@@ -1085,12 +1109,6 @@ export function getNextStepHint(state: AppState): {
   tone: "info" | "warning" | "ready";
   text: string;
 } {
-  if (!state.connection.tokenPresent) {
-    return {
-      tone: "warning",
-      text: "Start the app and open the URL it prints (missing bridge token in URL).",
-    };
-  }
   if (!state.wallet.address) {
     return {
       tone: "info",
@@ -1122,9 +1140,6 @@ export function getNextStepHint(state: AppState): {
 }
 
 export function getComposerDisabledReason(state: AppState): string | null {
-  if (!state.connection.tokenPresent) {
-    return "Start the app and open its printed URL (missing token).";
-  }
   if (isRequestActiveInWallet(state.pending.request)) {
     return "A wallet request is still open";
   }

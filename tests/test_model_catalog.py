@@ -177,11 +177,11 @@ async def test_bridge_list_models_round_trip() -> None:
             raise ModuleError("app.model_catalog", "models_unavailable", "The provider refused the API key.")
         return [{"id": "x-ai/grok-4.7", "vendor": "x-ai", "label": "Grok 4.7", "created": 1, "tickets": 3}]
 
-    srv = BridgeServer(port=0, token="t" * 43, cloud_reader_available=True)
+    srv = BridgeServer(port=0, cloud_reader_available=True)
     srv.set_models_handler(handler)
     await srv.start()
     try:
-        ws = await connect(f"ws://127.0.0.1:{srv.port}/?token={srv.token}", origin="http://127.0.0.1:5173")
+        ws = await connect(f"ws://127.0.0.1:{srv.port}/", origin="http://127.0.0.1:5173")
         await ws.send(json.dumps({"v": 1, "type": "hello", "address": None, "chainId": None, "wallet": ""}))
         await asyncio.wait_for(ws.recv(), 2)  # hello reply
         await ws.send(json.dumps({"v": 1, "type": "list_models", "request_id": "r1", "target": "zkapi"}))
@@ -197,7 +197,7 @@ async def test_bridge_list_models_round_trip() -> None:
 
 
 def test_page_has_no_hard_coded_model_list() -> None:
-    panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text()
+    panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert "ZKAPI_MODEL_SUGGESTIONS" not in panel
     assert 'id="setup-api-type-select"' in panel  # Normal API or zkAPI first
     assert 'id="setup-provider-select"' in panel and 'id="setup-model-select"' in panel

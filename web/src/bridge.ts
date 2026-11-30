@@ -65,21 +65,17 @@ const config = createConfig({
   },
 });
 
-function readParams(): { token: string; port: string } {
+function readPort(): string {
   if (typeof window === "undefined") {
-    return { token: "", port: "8765" };
+    return "8765";
   }
   const frag = new URLSearchParams(window.location.hash.slice(1));
   const q = new URLSearchParams(window.location.search);
-  const token = frag.get("token") ?? q.get("token") ?? "";
   const port = frag.get("port") ?? q.get("port") ?? "8765";
-  if (window.history && typeof window.history.replaceState === "function") {
-    window.history.replaceState(null, "", window.location.pathname);
-  }
-  return { token, port: /^\d{1,5}$/.test(port) ? port : "8765" };
+  return /^\d{1,5}$/.test(port) ? port : "8765";
 }
 
-const initialParams = readParams();
+const initialPort = readPort();
 
 function parseSummaryPayload(display: Record<string, unknown>): SummaryPayload | null {
   const raw = display.summary;
@@ -218,6 +214,7 @@ export interface BridgeController {
     addressBook?: Record<string, string>;
   }) => boolean;
   sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
+  sendLock: () => void;
   sendStop: () => void;
   resetRun: () => void;
   answerQuestion: (id: string, value: string, text?: string) => void;
@@ -225,7 +222,7 @@ export interface BridgeController {
 }
 
 export function createBridgeController(dispatch: Dispatch): BridgeController {
-  const { token, port } = initialParams;
+  const port = initialPort;
   let ws: WebSocket | null = null;
   let walletName = "";
   let selectedAddress: string | null = null;
@@ -802,14 +799,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   }
 
   function openSocket() {
-    if (!token) {
-      dispatch({
-        type: "SET_BRIDGE_STATUS",
-        status: "missing_token",
-        message: "Missing token in URL.",
-      });
-      return;
-    }
     if (ws && ws.readyState === WebSocket.OPEN) {
       sendHello();
       return;
@@ -824,7 +813,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       message: `Connecting to bridge on 127.0.0.1:${port}...`,
     });
 
-    const sock = new WebSocket(`ws://127.0.0.1:${port}/?token=${encodeURIComponent(token)}`);
+    const sock = new WebSocket(`ws://127.0.0.1:${port}/`);
     ws = sock;
     let opened = false;
 
@@ -943,6 +932,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
 
       if (parsed.type === "hello") {
+        if (parsed.locked === true) {
+          dispatch({ type: "SESSION_LOCKED" });
+        }
         if (typeof parsed.pin_configured === "boolean") {
           dispatch({
             type: "SET_PIN_CONFIGURED",
@@ -1240,9 +1232,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       autoRetryCount = 0;
       dispatch({
         type: "INIT_CONNECTION",
-        tokenPresent: Boolean(token),
         port,
-        statusMessage: token ? "Choose a wallet to connect." : "Missing token in URL.",
+        statusMessage: "Connecting to local bridge...",
       });
       syncConnectors();
 
@@ -1281,9 +1272,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             }
           }
         });
-      if (token) {
-        openSocket();
-      }
+      openSocket();
 
       const t1 = window.setTimeout(syncConnectors, 500);
       const t2 = window.setTimeout(syncConnectors, 1500);
@@ -1651,6 +1640,17 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       dispatch({ type: "PIN_SUBMITTED" });
       send({ type: "pin_auth", mode, pin });
       return true;
+    },
+
+    sendLock() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        send({ type: "lock" });
+      }
+      activeRunId = null;
+      activeQuestionId = null;
+      awaitingRunStart = false;
+      abandonActiveRequest("session locked");
+      dispatch({ type: "SESSION_LOCKED" });
     },
 
     sendStop() {

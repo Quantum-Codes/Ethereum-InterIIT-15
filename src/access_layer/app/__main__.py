@@ -28,8 +28,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--connect-timeout",
         type=float,
-        default=1800.0,
-        help="Seconds to wait for initial wallet hello (default: 1800)",
+        default=None,
+        help="Deprecated and ignored (the bridge now stays on until stopped).",
     )
     parser.add_argument(
         "--request-timeout",
@@ -62,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
     screening.install_log_redaction_filter()
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.connect_timeout is not None:
+        logging.getLogger("access_layer.app").warning(
+            "--connect-timeout is deprecated and ignored; the bridge stays on until stopped."
+        )
     secrets: tuple[str, ...] = ()
     session: AppSession | None = None
     try:
@@ -136,7 +140,6 @@ def main(argv: list[str] | None = None) -> int:
             llm_url=settings.llm.base_url,
             cloud_llm_url=settings.cloud_llm.base_url if settings.cloud_llm is not None else None,
             rpc_url=settings.rpc,
-            connect_timeout=args.connect_timeout,
             secret_values=secrets,
             rpc_options=settings.rpc_options,
             rpc_default=settings.rpc_default,

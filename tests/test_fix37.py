@@ -77,7 +77,6 @@ def _policy_cfg() -> PolicyConfig:
 @pytest_asyncio.fixture
 async def bridge_server():
     srv = BridgeServer(
-        token="t" * 43,
         allowed_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
         host="127.0.0.1",
         port=0,
@@ -90,7 +89,7 @@ async def bridge_server():
 
 
 async def _connect_page(srv: BridgeServer):
-    ws = await connect(f"ws://127.0.0.1:{srv.port}/?token={srv.token}", origin=ORIGIN)
+    ws = await connect(f"ws://127.0.0.1:{srv.port}/", origin=ORIGIN)
     await ws.send(
         json.dumps(
             {"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 11155111, "wallet": "Fake"}

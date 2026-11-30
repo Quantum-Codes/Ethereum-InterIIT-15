@@ -349,9 +349,14 @@ PYTHONPATH=src .venv/bin/python -m access_layer.app   # 3. app
 
 - The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get
   this from `pytest.ini`). Without it the app fails with "No module named 'access_layer'".
-- The app prints `Open wallet bridge page: http://...:5173/#token=...&port=...`. Open THAT address. The
-  bare `http://127.0.0.1:5173` shows "Missing token in URL" and stays disabled. The token changes on
-  every start, and the app waits 30 minutes (`--connect-timeout`, default 1800 seconds) for the wallet.
+- The app stays on until you stop it (there is no connect timeout; `--connect-timeout` is deprecated and
+  ignored) and prints `Open the page: http://127.0.0.1:5173`. Open that plain address whenever you like—no
+  terminal token is required.
+- The 6-digit PIN starts your session. Until the PIN is verified, the bridge refuses every action except
+  `hello` and `pin_auth` and withholds all settings from the page. Refreshing, closing the tab, or pressing
+  **Lock** ends the session (and cancels any active run); re-entering the PIN starts a new session.
+- **Known limitation (first-time PIN):** Until a PIN is set, the first person to open the page sets it; set
+  your PIN right after installing.
 - `--settings` defaults to `examples/app_settings.json`; pass another file only for a different setup.
 - Switch networks with the **Anvil / Sepolia** buttons under the wallet card in the sidebar. They ask
   MetaMask to switch (and to add Anvil the first time); the RPC node and exchange then follow the

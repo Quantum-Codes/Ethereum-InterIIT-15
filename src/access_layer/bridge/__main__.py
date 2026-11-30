@@ -1,4 +1,4 @@
-"""python -m access_layer.bridge : start the bridge and print the wallet page URL (with token)."""
+"""python -m access_layer.bridge : start the bridge and print the wallet page URL."""
 import asyncio
 import logging
 

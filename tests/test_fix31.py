@@ -64,7 +64,7 @@ class _FakeBridge:
         pass
 
     def page_url(self) -> str:
-        return "http://127.0.0.1:5173/#token=test"
+        return "http://127.0.0.1:5173"
 
     def wait_connected(self, timeout: float = 60) -> str:
         return ACCOUNT
@@ -471,7 +471,7 @@ def test_fix31_bridge_hello_carries_no_urls_keys_or_env_names() -> None:
     received: list[dict[str, Any]] = []
     try:
         async def _client() -> None:
-            uri = f"ws://127.0.0.1:{server.port}/?token={server.token}"
+            uri = f"ws://127.0.0.1:{server.port}/"
             async with ws_connect(uri, origin="http://127.0.0.1:5173") as ws:
                 await ws.send(json.dumps({"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 31337}))
                 received.append(json.loads(await ws.recv()))

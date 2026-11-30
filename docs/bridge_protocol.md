@@ -7,11 +7,11 @@ prompts and asks the user's extension wallet to sign.
 
 ## Transport and security
 - WebSocket server bound to `127.0.0.1` only (any other host raises `ModuleError(module="bridge", code="non_loopback_host")`).
-- URL: `ws://127.0.0.1:8765/?token=<token>`; token is `secrets.token_urlsafe(32)` per session, printed by `python -m access_layer.bridge` or `python -m access_layer.app` as `http://127.0.0.1:5173/#token=...&port=8765`.
-- Handshake checks token (`hmac.compare_digest`) and `Origin` header against the allowlist (`http://127.0.0.1:5173`, `http://localhost:5173`). Any failure, or a second page while one is connected, gets the same `HTTP 403 Forbidden`.
+- URL: `ws://127.0.0.1:8765/` (no terminal token in the URL; `python -m access_layer.bridge` and `python -m access_layer.app` print the plain page address `http://127.0.0.1:5173`, or `http://127.0.0.1:5173/?port=<port>` for a non-default port). The app stays on until stopped and accepts reconnects across any number of page sessions.
+- Handshake checks the `Origin` header against the allowlist (`http://127.0.0.1:5173`, `http://localhost:5173`) and enforces a single active connection at a time. Any wrong/missing `Origin`, or a second page while one is connected, gets `HTTP 403 Forbidden`.
 - Max message size:
   - Transport-level WebSocket `max_size` is raised to `MAX_PROMPT_MESSAGE_BYTES` (`5,657,944` bytes: 2 x 2 MiB base64 docs plus `64 KiB` text/envelope overhead) because `websockets` enforces one frame size per server connection.
-  - Inside `BridgeServer`, all non-`prompt` incoming messages (`hello`, `pin_auth`, `answer`, `stop`, `wallet_pending`, `result`, `pong`, `setup`) remain capped at `64 KiB` (`64 * 1024` UTF-8 bytes) and oversized messages are dropped.
+  - Inside `BridgeServer`, all non-`prompt` incoming messages (`hello`, `pin_auth`, `lock`, `answer`, `stop`, `wallet_pending`, `result`, `pong`, `setup`) remain capped at `64 KiB` (`64 * 1024` UTF-8 bytes) and oversized messages are dropped.
 - Malformed, wrong-version, unknown-type, unknown-id, invalid-answer, inactive-stop, or bad-status messages are dropped and logged. Malformed or oversized `prompt` messages are rejected with `status` phase `"error"` (details below).
 
 ## Messages (JSON, all carry `"v": 1`)
@@ -21,15 +21,18 @@ page -> server, after connecting (and again whenever wallet account or `chainId`
 ```
 `hello` normally carries a valid `0x` + 40 hex character `address` and a positive integer `chainId`; a `hello` with no `address` (`address` omitted, `null`, or empty string) is accepted as "no wallet / wallet disconnected" and clears the server's `account`, `chain_id`, `wallet`, and connected state (cancelling any active run with `not_connected`). Any non-empty invalid `address` or bad `chainId` when `address` is set is dropped and the page is not considered connected. A `hello` with a different `address` (case-insensitive) or `chainId` while a run is active cancels the active run (`wallet_changed`).
 
-page -> server, 6-digit pincode first-time setup or login (when configured / `pin_required=True`):
+page -> server, 6-digit pincode first-time setup or login (when configured / `pin_required=True`), and session lock:
 ```json
 {"v":1,"type":"pin_auth","mode":"setup|existing","pin":"123456"}
+{"v":1,"type":"lock"}
 ```
 server -> page:
 ```json
 {"v":1,"type":"pin_result","ok":true,"message":"Pincode set.","pin_configured":true}
 ```
-When `pin_required=True` or `pin_configured=True`, `prompt` (`code="pin_required"`) and `setup` are rejected until `pin_auth` succeeds for the active WebSocket connection. First-time `setup` is refused once a pincode is already stored (`SAYIT_PIN_HASH` PBKDF2-SHA256 in `.env`).
+- **Locked state (before PIN):** When `pin_required=True` or `pin_configured=True` and the active connection has not yet verified the PIN, the server accepts **only** `hello` and `pin_auth`. Every other message type is refused with `pin_required` (`status` phase `"error"` with `detail.code = "pin_required"`, or `setup_result` / `model_list` with `ok: false, code: "pin_required"`). The pre-PIN `hello` reply carries only `{"v":1,"type":"hello","locked":true,"pin_configured":true|false}` and omits all settings (`cloud_setup`, RPC/model/exchange/search options, address book, token caps).
+- **Session start:** On a valid `pin_auth`, the server marks the active connection verified, creates an in-memory session id (`secrets.token_urlsafe(32)`, never logged, never stored on disk, never sent to the page), sends `pin_result` (`ok: true`), and immediately sends the full unlocked `hello` reply (`locked: false` plus settings). First-time `setup` is refused once a pincode is already stored (`SAYIT_PIN_HASH` PBKDF2-SHA256 in `.env`); 5 consecutive wrong PIN attempts trigger a 30 s lockout.
+- **Session end:** Disconnecting, reloading, or sending `{"v":1,"type":"lock"}` immediately ends the session (clears verified state and session id, cancels any active run cleanly via the existing cancel path, and on `lock` sends the locked `hello` reply). A session cannot be resumed without re-entering the PIN.
 
 page -> server, user prompt, question answer, and run cancellation:
 ```json

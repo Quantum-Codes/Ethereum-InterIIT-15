@@ -452,7 +452,7 @@ def test_fix33_bridge_auto_field_and_ask_before_every_bad_prompt():
         srv = BridgeServer(port=0, ask_before_every_signing=False)
         await srv.start()
         try:
-            url = f"ws://127.0.0.1:{srv.port}/?token={srv.token}"
+            url = f"ws://127.0.0.1:{srv.port}/"
             async with ws_connect(url, origin="http://127.0.0.1:5173") as ws:
                 await ws.send(json.dumps({"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 1}))
                 hello = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))

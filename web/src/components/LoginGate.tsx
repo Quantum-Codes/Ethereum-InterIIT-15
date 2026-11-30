@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { formatChainName, shortenAddress } from "../state";
-import type { DiscoveredWallet } from "../types";
+import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 import { EthDiamond } from "./EthDiamond";
 
 export interface LoginGateProps {
@@ -20,7 +20,11 @@ export interface LoginGateProps {
   onConnectWallet: (connectorId: string) => void;
   onDisconnectWallet?: () => void;
   onRefreshWallets: () => void;
+  bridgeStatus: BridgeConnectionState;
+  onReconnectBridge: () => void;
+  onCancelSession?: () => void;
   pinConfigured: boolean | null;
+  pinVerified: boolean;
   pinPending: boolean;
   pinResult: { seq: number; ok: boolean; message: string } | null;
   onSubmitPin: (mode: "existing" | "setup", pin: string) => boolean;
@@ -79,7 +83,11 @@ export function LoginGate({
   onConnectWallet,
   onDisconnectWallet,
   onRefreshWallets,
+  bridgeStatus,
+  onReconnectBridge,
+  onCancelSession,
   pinConfigured,
+  pinVerified,
   pinPending,
   pinResult,
   onSubmitPin,
@@ -118,12 +126,18 @@ export function LoginGate({
 
   useEffect(() => {
     if (unlocked || step !== "connecting") return;
+    if (!pinVerified || bridgeStatus === "disconnected") {
+      setStep("pincode");
+      return;
+    }
     const delayMs = address !== null ? 900 : 2200;
     const timer = window.setTimeout(() => {
-      onUnlock();
+      if (pinVerified) {
+        onUnlock();
+      }
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [unlocked, step, address, onUnlock]);
+  }, [unlocked, step, address, onUnlock, pinVerified, bridgeStatus]);
 
   useEffect(() => {
     if (step === "pincode") {
@@ -261,7 +275,12 @@ export function LoginGate({
           <button
             type="button"
             className="sayit-login-btn"
-            onClick={() => setStep("pincode")}
+            onClick={() => {
+              if (bridgeStatus === "disconnected") {
+                onReconnectBridge();
+              }
+              setStep("pincode");
+            }}
           >
             LOGIN
           </button>
@@ -367,6 +386,18 @@ export function LoginGate({
                   </p>
                 ) : null}
 
+                {bridgeStatus === "disconnected" ? (
+                  <div className="sayit-modal-actions">
+                    <button
+                      type="button"
+                      className="sayit-modal-link-btn"
+                      onClick={onReconnectBridge}
+                    >
+                      Reconnect to local bridge
+                    </button>
+                  </div>
+                ) : null}
+
                 <div className="sayit-modal-actions">
                   <button
                     type="button"
@@ -446,17 +477,24 @@ export function LoginGate({
                 ) : null}
 
                 <div className="sayit-modal-actions">
-                  <button
-                    type="button"
-                    className="sayit-skip-btn"
-                    onClick={onUnlock}
-                  >
-                    Skip Wait →
-                  </button>
+                  {pinVerified ? (
+                    <button
+                      type="button"
+                      className="sayit-skip-btn"
+                      onClick={() => {
+                        if (pinVerified) onUnlock();
+                      }}
+                    >
+                      Continue →
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="sayit-cancel-btn"
-                    onClick={() => setStep("landing")}
+                    onClick={() => {
+                      onCancelSession?.();
+                      setStep("landing");
+                    }}
                   >
                     CANCEL
                   </button>

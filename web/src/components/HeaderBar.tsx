@@ -3,7 +3,6 @@ import { formatChainName, isSupportedChain, shortenAddress } from "../state";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 
 export interface HeaderBarProps {
-  tokenPresent: boolean;
   port: string;
   bridgeStatus: BridgeConnectionState;
   statusMessage: string;
@@ -23,7 +22,6 @@ export interface HeaderBarProps {
 }
 
 export function HeaderBar({
-  tokenPresent,
   port,
   bridgeStatus,
   statusMessage,
@@ -58,9 +56,7 @@ export function HeaderBar({
         ? `Waiting for wallet (127.0.0.1:${port})`
         : bridgeStatus === "connecting"
           ? "Connecting..."
-          : bridgeStatus === "missing_token"
-            ? "Missing URL token"
-            : "Disconnected";
+          : "Disconnected";
 
   const bridgeBadgeClass =
     bridgeStatus === "connected"
@@ -162,7 +158,7 @@ export function HeaderBar({
           <button type="button" className="btn btn-ghost" onClick={onRefreshWallets}>
             Refresh wallets
           </button>
-          {tokenPresent && bridgeStatus === "disconnected" ? (
+          {bridgeStatus === "disconnected" ? (
             <button type="button" className="btn btn-primary" onClick={onReconnectBridge}>
               Reconnect bridge
             </button>

@@ -3104,19 +3104,16 @@ class AppSession:
             return False, "Settings could not be saved."
         return True, ""
 
-    def start(self) -> str:
-        """Verify local RPC, start the bridge, print the page URL, and wait for hello."""
+    def start(self) -> None:
+        """Verify local RPC, start the bridge, and print the page URL (always-on; does not block for hello)."""
         for sw in sorted(self._protections_off):
             log.warning("Protection switch off at start-up: protection_off:%s", sw)
             self._write(f"WARNING: protection_off:{sw}")
         rpc_note = self._startup_rpc_note()
         self.bridge.start()
         url = self.bridge.page_url()
-        self._write(f"Open wallet bridge page: {url}")
-        self._write(f"Waiting up to {self.connect_timeout:g}s for wallet hello ({rpc_note})...")
-        account = self.bridge.wait_connected(timeout=self.connect_timeout)
-        self._write(f"Wallet connected: {account} (chain_id={self.bridge.chain_id})")
-        return account
+        self._write(f"Open the page: {url}")
+        self._write(f"Bridge ready ({rpc_note}). Open the page and enter your PIN to start a session.")
 
     def _startup_rpc_note(self) -> str:
         """Check the RPC nodes at start-up without requiring any one network.

@@ -19,7 +19,7 @@ def test_default_settings_is_the_main_file() -> None:
     assert DEFAULT_SETTINGS == REPO / "examples" / "app_settings.json"
     args = _build_parser().parse_args([])
     assert Path(args.settings) == DEFAULT_SETTINGS
-    assert args.connect_timeout == 1800
+    assert args.connect_timeout is None
 
 
 def test_no_separate_network_settings_files() -> None:
@@ -44,7 +44,7 @@ class _Bridge:
         pass
 
     def page_url(self) -> str:
-        return "http://127.0.0.1:5173/#token=t&port=8765"
+        return "http://127.0.0.1:5173"
 
     def wait_connected(self, timeout: float) -> str:
         return "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
@@ -90,8 +90,9 @@ def test_starts_on_sepolia_when_anvil_is_not_running() -> None:
     out: list[str] = []
     clients = {"anvil": FakeRpc(_dead), "sep": FakeRpc(lambda m, p: "0xaa36a7")}
     s = _session([ANVIL, SEPOLIA], clients, out)
-    assert s.start().startswith("0x")
+    s.start()
     text = "\n".join(out)
+    assert "Open the page:" in text
     assert "Local Anvil is not answering" in text
     assert "Sepolia node chain_id=11155111" in text
 

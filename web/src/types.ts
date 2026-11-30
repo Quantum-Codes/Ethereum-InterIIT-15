@@ -1,5 +1,4 @@
 export type BridgeConnectionState =
-  | "missing_token"
   | "disconnected"
   | "connecting"
   | "awaiting_wallet"
@@ -178,7 +177,6 @@ export interface PreviewCardState {
 
 export interface AppState {
   connection: {
-    tokenPresent: boolean;
     port: string;
     bridgeStatus: BridgeConnectionState;
     statusMessage: string;
@@ -196,6 +194,7 @@ export interface AppState {
     cloudSetup: CloudSetupState | null;
     setupNotice: { ok: boolean; message: string } | null;
     pinConfigured: boolean | null;
+    pinVerified: boolean;
     pinPending: boolean;
     pinResult: { seq: number; ok: boolean; message: string } | null;
   };
@@ -382,8 +381,9 @@ export interface EgressSummary {
 }
 
 export type AppAction =
-  | { type: "INIT_CONNECTION"; tokenPresent: boolean; port: string; statusMessage: string }
+  | { type: "INIT_CONNECTION"; port: string; statusMessage: string }
   | { type: "SET_BRIDGE_STATUS"; status: BridgeConnectionState; message: string }
+  | { type: "SESSION_LOCKED" }
   | { type: "SET_CLOUD_READER_AVAILABLE"; available: boolean }
   | { type: "SET_ASK_BEFORE_EVERY_SIGNING"; value: boolean }
   | { type: "SET_CLOUD_SETUP"; setup: CloudSetupState }

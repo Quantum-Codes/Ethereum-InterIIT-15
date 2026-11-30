@@ -46,29 +46,29 @@ TYPED_DATA = SignRequest(
 
 @pytest_asyncio.fixture
 async def server():
-    s = BridgeServer(port=0, token="t" * 43)
+    s = BridgeServer(port=0)
     await s.start()
     yield s
     await s.stop()
 
 
-def url(s: BridgeServer, token: str | None = None) -> str:
-    return f"ws://127.0.0.1:{s.port}/?token={token or s.token}"
+def url(s: BridgeServer) -> str:
+    return f"ws://127.0.0.1:{s.port}/"
 
 
-async def page(s: BridgeServer, token: str | None = None, origin: str = ORIGIN, chain_id: int = 31337):
-    ws = await connect(url(s, token), origin=origin)
+async def page(s: BridgeServer, origin: str = ORIGIN, chain_id: int = 31337):
+    ws = await connect(url(s), origin=origin)
     await ws.send(json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": chain_id, "wallet": "Fake"}))
     await s.wait_connected(2)
     return ws
 
 
-def _start_fake_page(port: int, token: str, chain_id: int, on_ws):
+def _start_fake_page(port: int, chain_id: int, on_ws):
     errors: list[BaseException] = []
 
     def runner() -> None:
         async def main() -> None:
-            async with connect(f"ws://127.0.0.1:{port}/?token={token}", origin=ORIGIN) as ws:
+            async with connect(f"ws://127.0.0.1:{port}/", origin=ORIGIN) as ws:
                 await ws.send(
                     json.dumps({"v": 1, "type": "hello", "address": ADDR, "chainId": chain_id, "wallet": "Fake"})
                 )
@@ -124,10 +124,10 @@ async def test_typed_data_roundtrip(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("token,origin", [("wrong", ORIGIN), (None, "http://evil.example")])
-async def test_rejected(server, token, origin):
+@pytest.mark.parametrize("origin", ["http://evil.example", ""])
+async def test_rejected(server, origin):
     with pytest.raises(InvalidStatus) as e:
-        await connect(url(server, token), origin=origin)
+        await connect(url(server), origin=origin)
     assert e.value.response.status_code == 403
 
 
@@ -155,7 +155,7 @@ async def test_bad_run_id_rejected(server, bad_run):
 
 
 def test_bad_run_id_in_forget_and_adapter():
-    s = BridgeServer(port=0, token="t" * 43)
+    s = BridgeServer(port=0)
     with pytest.raises(ModuleError) as e1:
         s.forget_run("")
     assert e1.value.module == "bridge" and e1.value.code == "bad_run_id"
@@ -473,7 +473,7 @@ async def test_hello_validation_and_reconnect_update(server):
 
 
 def test_adapter_roundtrip():
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     sub = BridgeSubmitter(srv, run_id="run-a", timeout=5)
     sub.start()
     sub.start()  # idempotent
@@ -494,7 +494,7 @@ def test_adapter_roundtrip():
             )
         )
 
-    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    thread, errors = _start_fake_page(srv.port, 31337, on_ws)
     try:
         acct = sub.wait_connected(2)
         assert acct == ADDR
@@ -512,7 +512,7 @@ def test_adapter_roundtrip():
 
 
 def test_adapter_timeout():
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     sub = BridgeSubmitter(srv, run_id="run-t", timeout=0.15)
     sub.start()
 
@@ -520,7 +520,7 @@ def test_adapter_timeout():
         await ws.recv()
         await asyncio.sleep(0.4)
 
-    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    thread, errors = _start_fake_page(srv.port, 31337, on_ws)
     try:
         assert sub.wait_connected(2) == ADDR
         res = sub.submit("n1", TX)
@@ -533,7 +533,7 @@ def test_adapter_timeout():
 
 
 def test_adapter_chain_mismatch():
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     sub = BridgeSubmitter(srv, run_id="run-c", timeout=1)
     sub.start()
     done_submit = threading.Event()
@@ -544,7 +544,7 @@ def test_adapter_chain_mismatch():
         with pytest.raises(asyncio.TimeoutError):
             await asyncio.wait_for(ws.recv(), 0.15)
 
-    thread, errors = _start_fake_page(srv.port, srv.token, 1, on_ws)
+    thread, errors = _start_fake_page(srv.port, 1, on_ws)
     try:
         assert sub.wait_connected(2) == ADDR
         assert sub.chain_id == 1
@@ -559,7 +559,7 @@ def test_adapter_chain_mismatch():
 
 
 def test_adapter_unknown_chain_id_fails_closed():
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     sub = BridgeSubmitter(srv, run_id="run-nc", timeout=1)
     sub.start()
     done_submit = threading.Event()
@@ -570,7 +570,7 @@ def test_adapter_unknown_chain_id_fails_closed():
         with pytest.raises(asyncio.TimeoutError):
             await asyncio.wait_for(ws.recv(), 0.15)
 
-    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    thread, errors = _start_fake_page(srv.port, 31337, on_ws)
     try:
         assert sub.wait_connected(2) == ADDR
         # Force chain_id to None to verify adapter fails closed rather than bypassing check.
@@ -586,7 +586,7 @@ def test_adapter_unknown_chain_id_fails_closed():
 
 
 def test_adapter_not_started():
-    sub = BridgeSubmitter(BridgeServer(port=0, token="t" * 43), run_id="run-x")
+    sub = BridgeSubmitter(BridgeServer(port=0), run_id="run-x")
     with pytest.raises(ModuleError) as e1:
         sub.wait_connected(1)
     assert e1.value.module == "bridge" and e1.value.code == "not_started"
@@ -597,7 +597,7 @@ def test_adapter_not_started():
 
 
 def test_adapter_forget_run_threadsafe():
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     sub = BridgeSubmitter(srv, run_id="run-ts", timeout=5)
     sub.start()
     seen_ids: list[str] = []
@@ -608,7 +608,7 @@ def test_adapter_forget_run_threadsafe():
             seen_ids.append(msg["id"])
             await ws.send(json.dumps({"v": 1, "type": "result", "id": msg["id"], "status": "success"}))
 
-    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    thread, errors = _start_fake_page(srv.port, 31337, on_ws)
     try:
         assert sub.wait_connected(2) == ADDR
         r1 = sub.submit("n1", TX)
@@ -625,7 +625,7 @@ def test_adapter_forget_run_threadsafe():
 
 
 def test_adapter_forget_run_cancels_inflight_from_caller_thread():
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     sub = BridgeSubmitter(srv, run_id="run-fc", timeout=5)
     sub.start()
     got_request = threading.Event()
@@ -638,7 +638,7 @@ def test_adapter_forget_run_cancels_inflight_from_caller_thread():
         cancel = json.loads(await ws.recv())
         got_cancel.append(cancel)
 
-    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    thread, errors = _start_fake_page(srv.port, 31337, on_ws)
     try:
         assert sub.wait_connected(2) == ADDR
         submit_exc: list[BaseException] = []
@@ -838,7 +838,7 @@ async def test_question_timeout_sends_cancel(server):
 
 
 def test_session_ask_question_timeout_returns_none():
-    srv = BridgeServer(port=0, token="t" * 43)
+    srv = BridgeServer(port=0)
     sess = BridgeSession(srv, timeout=0.15)
     sess.start()
     cancels: list[dict] = []
@@ -848,7 +848,7 @@ def test_session_ask_question_timeout_returns_none():
         assert q["type"] == "question"
         cancels.append(json.loads(await ws.recv()))
 
-    thread, errors = _start_fake_page(srv.port, srv.token, 31337, on_ws)
+    thread, errors = _start_fake_page(srv.port, 31337, on_ws)
     try:
         assert sess.wait_connected(2) == ADDR
         sess.begin_run("run-qt", account=ADDR, chain_id=31337)
@@ -1281,7 +1281,7 @@ async def test_fix3a_bridge_disconnect_hello_pre_begin_disconnect_and_busy_run_e
 
 @pytest.mark.asyncio
 async def test_fix13_hello_cloud_reader_available_and_prompt_reader_validation():
-    srv = BridgeServer(port=0, token="t" * 43, cloud_reader_available=True)
+    srv = BridgeServer(port=0, cloud_reader_available=True)
     await srv.start()
     try:
         ws = await connect(url(srv), origin=ORIGIN)
@@ -1820,7 +1820,7 @@ async def test_page_setup_message_does_not_echo_api_key():
         assert msg["cloud_threshold"] == 6
         return "Saved."
 
-    srv = BridgeServer(port=0, token="t" * 43, cloud_reader_available=True)
+    srv = BridgeServer(port=0, cloud_reader_available=True)
     srv.set_setup_handler(handler)
     srv.set_runtime_setup(
         cloud_threshold=10,
@@ -1878,7 +1878,7 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
     from access_layer.core import HttpRpcClient, PolicyConfig, TokenCap
 
     env_file = tmp_path / ".env"
-    srv = BridgeServer(port=0, token="p" * 43, pin_required=True)
+    srv = BridgeServer(port=0, pin_required=True)
     bridge = BridgeSession(srv, timeout=5)
     AppSession(
         bridge=bridge,
@@ -1921,6 +1921,9 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
                 "message": "Pincode set.",
                 "pin_configured": True,
             }
+            hello_unlocked = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert hello_unlocked["type"] == "hello" and hello_unlocked.get("locked") is False
+            assert "cloud_setup" in hello_unlocked
 
             await ws.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "111111"}))
             pin_repeat = json.loads(await asyncio.wait_for(ws.recv(), 2))
@@ -1965,6 +1968,9 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
                 "message": "Pincode verified.",
                 "pin_configured": True,
             }
+            hello_unlocked2 = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            assert hello_unlocked2["type"] == "hello" and hello_unlocked2.get("locked") is False
+            assert "cloud_setup" in hello_unlocked2
 
             await ws2.send(json.dumps({"v": 1, "type": "prompt", "id": "p-ok", "text": "what is my ETH balance?"}))
             queued = await asyncio.to_thread(bridge.next_prompt, 2)

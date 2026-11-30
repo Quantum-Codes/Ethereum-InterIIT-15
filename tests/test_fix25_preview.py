@@ -49,7 +49,7 @@ class _FakeBridge:
         self.submitted: list[tuple[str, str, SignRequest]] = []
 
     def page_url(self) -> str:
-        return f"{ORIGIN}/#token=fake&port=8765"
+        return ORIGIN
 
     def start(self) -> None:
         pass
@@ -477,10 +477,10 @@ def test_balance_check_uses_running_table():
 
 def test_bridge_preview_card_payload_and_bad_prompt_preview():
     async def scenario() -> None:
-        srv = BridgeServer(host="127.0.0.1", port=0, token="secret-tok", allowed_origins=(ORIGIN,))
+        srv = BridgeServer(host="127.0.0.1", port=0, allowed_origins=(ORIGIN,))
         await srv.start()
         try:
-            url = f"ws://127.0.0.1:{srv.port}/?token=secret-tok"
+            url = f"ws://127.0.0.1:{srv.port}/"
             async with connect(url, origin=ORIGIN) as ws:
                 await ws.send(json.dumps({"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 31337}))
                 await srv.wait_connected(timeout=2)

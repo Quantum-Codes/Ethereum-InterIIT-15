@@ -225,9 +225,9 @@ def test_add_anthropic_from_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert opt.kind == "cloud" and opt.api_key_env == "ACCESS_LAYER_ANTHROPIC_API_KEY"
     assert opt.label == "Anthropic Claude: claude-opus-5-5 (cloud)"
     # The key goes to its own variable in .env, never into the settings file.
-    env_text = (tmp_path / ".env").read_text()
+    env_text = (tmp_path / ".env").read_text(encoding="utf-8")
     assert 'ACCESS_LAYER_ANTHROPIC_API_KEY="sk-ant-fake"' in env_text
-    assert "sk-ant-fake" not in sp.read_text()
+    assert "sk-ant-fake" not in sp.read_text(encoding="utf-8")
     # The client leaves temperature out for Claude.
     session._llm_clients["anthropic-claude"](MSGS)
     assert "temperature" not in capture.bodies[-1]
@@ -289,14 +289,14 @@ def test_llama_settings_reach_the_backend_and_file(tmp_path: Path, capture: _Cap
     body = capture.bodies[-1]
     assert capture.urls[-1] == "http://127.0.0.1:8081/v1/chat/completions"
     assert (body["temperature"], body["top_p"], body["max_tokens"], body["repeat_penalty"]) == (0.4, 0.8, 300, 1.2)
-    saved = json.loads(sp.read_text())["model_options"][0]
+    saved = json.loads(sp.read_text(encoding="utf-8"))["model_options"][0]
     assert saved["temperature"] == 0.4 and saved["max_tokens"] == 300 and saved["base_url"].endswith(":8081/v1")
     # The settings file still loads.
     assert load_settings(sp).model_options[0].top_p == 0.8
     # Clearing a number goes back to the default.
     session.apply_page_setup({**BASE, "local_model": {"id": "gemma", "temperature": None, "top_p": None}})
     assert session._model_by_id["gemma"].effective_temperature() == 0.0
-    assert "temperature" not in json.loads(sp.read_text())["model_options"][0]
+    assert "temperature" not in json.loads(sp.read_text(encoding="utf-8"))["model_options"][0]
 
 
 @pytest.mark.parametrize(
@@ -382,7 +382,7 @@ def test_page_sets_effort_and_it_is_saved(tmp_path: Path, monkeypatch: pytest.Mo
     assert session._model_by_id["xai-grok"].reasoning_effort == "xhigh"
     session._llm_clients["xai-grok"](MSGS)
     assert capture.bodies[-1]["reasoning_effort"] == "xhigh"
-    saved = {o["id"]: o for o in json.loads(sp.read_text())["model_options"]}
+    saved = {o["id"]: o for o in json.loads(sp.read_text(encoding="utf-8"))["model_options"]}
     assert saved["xai-grok"]["reasoning_effort"] == "xhigh"
     setup_entry = next(m for m in session._cloud_setup_models() if m["id"] == "xai-grok")
     assert setup_entry["reasoning_effort"] == "xhigh" and setup_entry["efforts"] == ["low", "medium", "high", "xhigh"]
@@ -395,7 +395,7 @@ def test_page_sets_effort_and_it_is_saved(tmp_path: Path, monkeypatch: pytest.Mo
     # "" goes back to the provider default and is removed from the file.
     session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.7", "reasoning_effort": "low"})
     session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.7", "reasoning_effort": ""})
-    saved = {o["id"]: o for o in json.loads(sp.read_text())["model_options"]}
+    saved = {o["id"]: o for o in json.loads(sp.read_text(encoding="utf-8"))["model_options"]}
     assert "reasoning_effort" not in saved["xai-grok"]
     # Reloading the file keeps a saved value.
     session.apply_page_setup({**BASE, "cloud_model": "xai-grok", "model": "grok-4.7", "reasoning_effort": "medium"})
@@ -409,5 +409,5 @@ def test_effort_only_for_cloud_options_in_settings(tmp_path: Path) -> None:
 
 
 def test_page_has_effort_select() -> None:
-    panel = (REPO_ROOT / "web" / "src" / "components" / "SetupPanel.tsx").read_text()
+    panel = (REPO_ROOT / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert 'id="setup-effort-select"' in panel and "Provider default" in panel

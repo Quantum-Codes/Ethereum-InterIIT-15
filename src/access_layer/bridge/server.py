@@ -10,7 +10,7 @@ Inputs:
     - SignRequest, node_id, run_id, timeout passed to BridgeServer.request().
     - text, options, run_id, timeout passed to BridgeServer.question().
     - run_id, phase, detail passed to BridgeServer.send_status().
-    - JSON protocol v1 messages ("hello", "result", "prompt", "answer", "stop", "pong") from the page.
+    - JSON protocol v1 messages ("hello", "pin_auth", "lock", "result", "prompt", "answer", "stop", "pong") from the page.
 
 Outputs:
     - BridgeResult containing id, status, hash, receipt, signature, error, account.
@@ -42,13 +42,11 @@ import base64
 import binascii
 from collections import OrderedDict
 from dataclasses import dataclass
-import hmac
 import json
 import logging
 import secrets
 import threading
 from typing import Any, Callable, Literal, Optional, Sequence
-from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, Field
 from websockets.asyncio.server import ServerConnection, serve
@@ -71,6 +69,7 @@ _ALLOWED_DOC_MIMES = frozenset(
     ("text/plain", "text/csv", "application/pdf")
 )
 MAX_STORED_RUNS = 20
+DEFAULT_BRIDGE_PORT = 8765
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 300.0
 DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "pending", "error")
@@ -104,6 +103,7 @@ _SETUP_KEYS = frozenset({
     "address_book",
 })
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
+_LOCK_KEYS = frozenset({"v", "type"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 _DOC_OPTIONAL_KEYS = frozenset({"name"})
 
@@ -232,9 +232,8 @@ class BridgeServer:
     def __init__(
         self,
         host: str = "127.0.0.1",
-        port: int = 8765,
+        port: int = DEFAULT_BRIDGE_PORT,
         allowed_origins: tuple[str, ...] = DEFAULT_ORIGINS,
-        token: Optional[str] = None,
         max_runs: int = MAX_STORED_RUNS,
         cloud_reader_available: Optional[bool] = None,
         rpc_options: Optional[Sequence[dict[str, Any]]] = None,
@@ -256,7 +255,6 @@ class BridgeServer:
         self.host = host
         self.port = port
         self.allowed_origins = tuple(allowed_origins)
-        self.token = token or secrets.token_urlsafe(32)
         self._max_runs = max_runs
         self._server = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -305,13 +303,16 @@ class BridgeServer:
         self._pin_required: bool = bool(pin_required)
         self._pin_configured: Optional[bool] = None
         self._pin_verified: bool = False
+        self._session_id: Optional[str] = None
         self._in_pin_auth: bool = False
         self._pin_handler: Optional[Callable[[dict[str, Any]], tuple[bool, str, bool]]] = None
 
     # ---------- lifecycle ----------
     def page_url(self, page_origin: str | None = None) -> str:
-        origin = page_origin or self.allowed_origins[0]
-        return f"{origin}/#token={self.token}&port={self.port}"
+        origin = (page_origin or self.allowed_origins[0]).rstrip("/")
+        if self.port != DEFAULT_BRIDGE_PORT:
+            return f"{origin}/?port={self.port}"
+        return origin
 
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -340,6 +341,8 @@ class BridgeServer:
         self._run_account = None
         self._run_chain_id = None
         self._run_cancel_reason = None
+        self._pin_verified = False
+        self._session_id = None
         self._prompt_queue.put_nowait(None)
         if self._server is not None:
             self._server.close()
@@ -358,13 +361,10 @@ class BridgeServer:
     def _process_request(self, connection: ServerConnection, request: Request):
         ok = False
         try:
-            q = parse_qs(urlsplit(request.path).query)
-            given = (q.get("token") or [""])[0]
             origin = request.headers.get("Origin", "")
-            token_ok = hmac.compare_digest(given.encode(), self.token.encode())
             origin_ok = origin in self.allowed_origins
             busy = self._conn is not None
-            ok = token_ok and origin_ok and not busy
+            ok = origin_ok and not busy
         except Exception:  # noqa: BLE001
             ok = False
         if not ok:
@@ -390,6 +390,7 @@ class BridgeServer:
             self.chain_id = None
             self.wallet = None
             self._pin_verified = False
+            self._session_id = None
             if self._active_run_id is not None:
                 self._cancel_active_run("not_connected", "wallet page disconnected", send_cancel=False)
             elif self._run_active or not self._prompt_queue.empty():
@@ -427,6 +428,15 @@ class BridgeServer:
             pass
 
     def _hello_reply_payload(self) -> Optional[dict[str, Any]]:
+        if self._needs_pin_verification():
+            payload: dict[str, Any] = {
+                "v": PROTOCOL_VERSION,
+                "type": "hello",
+                "locked": True,
+            }
+            if self._pin_configured is not None:
+                payload["pin_configured"] = self._pin_configured
+            return payload
         if (
             self._cloud_reader_available is None
             and self._rpc_options is None
@@ -436,12 +446,15 @@ class BridgeServer:
             and self._ask_before_every_signing is None
             and self._runtime_setup is None
             and self._pin_configured is None
+            and not self._pin_required
         ):
             return None
-        payload: dict[str, Any] = {
+        payload = {
             "v": PROTOCOL_VERSION,
             "type": "hello",
         }
+        if self._pin_required or self._pin_configured is not None:
+            payload["locked"] = False
         if self._cloud_reader_available is not None:
             payload["cloud_reader_available"] = self._cloud_reader_available
         if self._rpc_options is not None:
@@ -578,8 +591,17 @@ class BridgeServer:
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
 
-    def _send_model_list(self, request_id: str, target: str, ok: bool, models: list[dict[str, Any]], message: str) -> None:
-        payload = {
+    def _send_model_list(
+        self,
+        request_id: str,
+        target: str,
+        ok: bool,
+        models: list[dict[str, Any]],
+        message: str,
+        *,
+        code: Optional[str] = None,
+    ) -> None:
+        payload: dict[str, Any] = {
             "v": PROTOCOL_VERSION,
             "type": "model_list",
             "request_id": request_id,
@@ -588,6 +610,8 @@ class BridgeServer:
             "models": models,
             "message": message[:300],
         }
+        if code is not None:
+            payload["code"] = code
         loop = self._loop
         if loop is None or loop.is_closed():
             return
@@ -609,15 +633,16 @@ class BridgeServer:
             return
         self._send_model_list(request_id, target, True, models, f"{len(models)} models")
 
-    def _send_setup_result(self, ok: bool, message: str) -> None:
-        self._schedule_send(
-            {
-                "v": PROTOCOL_VERSION,
-                "type": "setup_result",
-                "ok": bool(ok),
-                "message": message[:300],
-            }
-        )
+    def _send_setup_result(self, ok: bool, message: str, *, code: Optional[str] = None) -> None:
+        payload: dict[str, Any] = {
+            "v": PROTOCOL_VERSION,
+            "type": "setup_result",
+            "ok": bool(ok),
+            "message": message[:300],
+        }
+        if code is not None:
+            payload["code"] = code
+        self._schedule_send(payload)
 
     def set_pin_configured(self, configured: bool) -> None:
         """Record whether a pincode hash is configured and notify a connected page."""
@@ -848,6 +873,85 @@ class BridgeServer:
                         "wallet account or chain changed during run",
                         send_cancel=True,
                     )
+            elif t == "pin_auth":
+                if not set(msg.keys()).issubset(_PIN_AUTH_KEYS):
+                    log.warning("bridge: pin_auth with unexpected fields rejected")
+                    self._send_pin_result(False, "Invalid pincode request.", self._pin_configured)
+                    return
+                pin_handler = self._pin_handler
+                if pin_handler is None:
+                    self._send_pin_result(False, "Pincode check is not available.", self._pin_configured)
+                    return
+                self._in_pin_auth = True
+                try:
+                    ok, note, configured = pin_handler(msg)
+                except ModuleError as exc:
+                    self._send_pin_result(False, exc.message, self._pin_configured)
+                    return
+                except Exception:
+                    log.warning("bridge: pin_auth failed")
+                    self._send_pin_result(False, "Pincode check failed.", self._pin_configured)
+                    return
+                finally:
+                    self._in_pin_auth = False
+                self._pin_configured = bool(configured)
+                if ok:
+                    self._pin_verified = True
+                    self._session_id = secrets.token_urlsafe(32)
+                self._send_pin_result(
+                    bool(ok),
+                    note if isinstance(note, str) and note.strip() else ("Verified." if ok else "Pincode rejected."),
+                    self._pin_configured,
+                )
+                if ok:
+                    self._send_hello_reply()
+            elif self._needs_pin_verification():
+                if t == "setup":
+                    self._send_setup_result(
+                        False,
+                        "Enter your pincode before changing settings.",
+                        code="pin_required",
+                    )
+                    return
+                if t == "list_models":
+                    rid_raw, target_raw = msg.get("request_id"), msg.get("target")
+                    if (
+                        isinstance(rid_raw, str)
+                        and 0 < len(rid_raw) <= 64
+                        and isinstance(target_raw, str)
+                        and 0 < len(target_raw) <= 64
+                    ):
+                        self._send_model_list(
+                            rid_raw,
+                            target_raw,
+                            False,
+                            [],
+                            "Enter your pincode first.",
+                            code="pin_required",
+                        )
+                        return
+                self._send_prompt_error(
+                    "pin_required",
+                    "Enter your pincode before running a request."
+                    if t == "prompt"
+                    else "Enter your pincode first.",
+                )
+                return
+            elif t == "lock":
+                if not set(msg.keys()).issubset(_LOCK_KEYS):
+                    log.warning("bridge: lock with unexpected fields dropped")
+                    return
+                self._pin_verified = False
+                self._session_id = None
+                if self._active_run_id is not None:
+                    self._cancel_active_run("run_stopped", "session locked by user", send_cancel=True)
+                elif self._run_active or not self._prompt_queue.empty():
+                    self._run_active = False
+                    self._run_account = None
+                    self._run_chain_id = None
+                    self._run_cancel_reason = None
+                    self._drain_pending_prompts()
+                self._send_hello_reply()
             elif t == "prompt":
                 if not set(msg.keys()).issubset(_PROMPT_KEYS):
                     log.warning("bridge: prompt with unexpected fields rejected")
@@ -1155,35 +1259,6 @@ class BridgeServer:
                     self._send_setup_result(False, "setup failed")
                     return
                 self._send_setup_result(True, note if isinstance(note, str) and note.strip() else "Saved.")
-            elif t == "pin_auth":
-                if not set(msg.keys()).issubset(_PIN_AUTH_KEYS):
-                    log.warning("bridge: pin_auth with unexpected fields rejected")
-                    self._send_pin_result(False, "Invalid pincode request.", self._pin_configured)
-                    return
-                pin_handler = self._pin_handler
-                if pin_handler is None:
-                    self._send_pin_result(False, "Pincode check is not available.", self._pin_configured)
-                    return
-                self._in_pin_auth = True
-                try:
-                    ok, note, configured = pin_handler(msg)
-                except ModuleError as exc:
-                    self._send_pin_result(False, exc.message, self._pin_configured)
-                    return
-                except Exception:
-                    log.warning("bridge: pin_auth failed")
-                    self._send_pin_result(False, "Pincode check failed.", self._pin_configured)
-                    return
-                finally:
-                    self._in_pin_auth = False
-                self._pin_configured = bool(configured)
-                if ok:
-                    self._pin_verified = True
-                self._send_pin_result(
-                    bool(ok),
-                    note if isinstance(note, str) and note.strip() else ("Verified." if ok else "Pincode rejected."),
-                    self._pin_configured,
-                )
             else:
                 log.warning("bridge: unknown message type dropped")
         except Exception as e:  # noqa: BLE001

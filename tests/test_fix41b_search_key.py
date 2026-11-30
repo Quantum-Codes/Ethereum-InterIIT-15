@@ -251,11 +251,11 @@ def test_setup_search_key_updates_hello_and_sends_bearer_header(
         port = server._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
         try:
             async with connect(
-                f"ws://127.0.0.1:{port}/?token={server.token}",
+                f"ws://127.0.0.1:{port}/",
                 origin="http://127.0.0.1:5173",
             ) as ws:
                 await ws.send(
-                    json.dumps({"v": 1, "type": "hello", "token": server.token, "account": ACCOUNT, "chain_id": 1})
+                    json.dumps({"v": 1, "type": "hello", "account": ACCOUNT, "chain_id": 1})
                 )
                 hello1 = json.loads(await ws.recv())
                 tav_h1 = next(o for o in hello1["search_options"] if o["id"] == "tavily")
