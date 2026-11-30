@@ -8,3 +8,4 @@ langdetect
 wordfreq
 pytest
 pytest-asyncio
+PySocks==1.7.1   # Tor: SOCKS5 with remote DNS (socks5h), FIX44

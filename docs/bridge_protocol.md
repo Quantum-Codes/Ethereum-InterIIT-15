@@ -85,6 +85,11 @@ page -> server (wallet hand-off and signing result):
 `wallet_pending` is sent immediately before invoking the wallet extension (`sendTransaction` / `signTypedData`) so `BridgeServer` distinguishes an in-app approval timeout (`approval_timeout`) from a wallet-extension timeout (`wallet_no_answer`).
 Keepalive: server may send `{"v":1,"type":"ping"}`; page answers `{"v":1,"type":"pong"}` (optional; WebSocket-level pings are also used).
 
+### Network (FIX44)
+- The unlocked `hello` reply's `setup` object includes `"network"`: `{"mode", "own_ip_fallback", "socks", "tor_ok"?, "tor_detail"?}`.
+- The `setup` message accepts `"network_mode"` (`"tor"` or `"direct"`) and `"own_ip_fallback"` (`"ask"` or `"never"`).
+- When a site blocks Tor and `own_ip_fallback` is `"ask"`, the own-IP prompt uses the existing `"question"` message (same as other run questions) with `options`: `["Use my IP once", "No, skip"]`; the page replies with the existing `"answer"` message.
+
 ## Semantics
 - Every request takes `(sign_request, node_id, run_id, timeout)`; both `run_id` and `node_id` must be non-empty strings (`bad_run_id` / `bad_node_id`). On the wire, `id` is `"<run_id>:<node_id>"`.
 - Idempotency is keyed by `(run_id, node_id)` and bound to the full `SignRequest`: repeating a completed `(run_id, node_id)` with an identical `SignRequest` returns the stored `BridgeResult` without re-sending; repeating it with a different `SignRequest` raises `ModuleError(module="bridge", code="request_changed")`.

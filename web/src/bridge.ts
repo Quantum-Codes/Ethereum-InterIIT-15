@@ -224,6 +224,8 @@ export interface BridgeController {
     permitExpirySeconds?: number;
     plannerMode?: "local" | "cloud";
     receiptSource?: ReceiptSource;
+    networkMode?: "tor" | "direct";
+    ownIpFallback?: "ask" | "never";
     reasoningEffort?: string;
     policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
     autoApproveLimit?: Record<string, string>;
@@ -1118,6 +1120,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             if (setup.receipt_source === "wallet" || setup.receipt_source === "public") {
               receiptSource = setup.receipt_source;
             }
+            const rawNetwork = setup.network;
+            const network =
+              isPlainRecord(rawNetwork) &&
+              (rawNetwork.mode === "tor" || rawNetwork.mode === "direct")
+                ? {
+                    mode: rawNetwork.mode as "tor" | "direct",
+                    ownIpFallback: (rawNetwork.own_ip_fallback === "never" ? "never" : "ask") as "ask" | "never",
+                    socks: typeof rawNetwork.socks === "string" ? rawNetwork.socks : "",
+                    ...(typeof rawNetwork.tor_ok === "boolean" ? { torOk: rawNetwork.tor_ok } : {}),
+                    ...(typeof rawNetwork.tor_detail === "string" ? { torDetail: rawNetwork.tor_detail } : {}),
+                  }
+                : undefined;
             dispatch({
               type: "SET_CLOUD_SETUP",
               setup: {
@@ -1127,6 +1141,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   ? { plannerMode: setup.planner_mode as "local" | "cloud" }
                   : {}),
                 receiptSource: receiptSource,
+                ...(network ? { network } : {}),
                 allowRemoteExtractor: setup.allow_remote_extractor,
                 askBeforeEverySigning: setup.ask_before_every_signing,
                 models,
@@ -1662,6 +1677,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       permitExpirySeconds?: number;
       plannerMode?: "local" | "cloud";
       receiptSource?: ReceiptSource;
+      networkMode?: "tor" | "direct";
+      ownIpFallback?: "ask" | "never";
       reasoningEffort?: string;
       policyCaps?: Record<string, { per_request: string; per_recipient: string }>;
       autoApproveLimit?: Record<string, string>;
@@ -1681,6 +1698,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         body.receipt_source = payload.receiptSource;
         receiptSource = payload.receiptSource;
       }
+      if (payload.networkMode) body.network_mode = payload.networkMode;
+      if (payload.ownIpFallback) body.own_ip_fallback = payload.ownIpFallback;
       if (payload.cloudModel) body.cloud_model = payload.cloudModel;
       if (payload.model) body.model = payload.model;
       if (payload.baseUrl) body.base_url = payload.baseUrl;

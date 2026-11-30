@@ -312,6 +312,17 @@ export function WhatLeftPanel({
                                   <dd>
                                     {rec.disclosed}
                                     {srcPill ? ` (${srcPill})` : ""}
+                                    {rec.route === "tor" ? (
+                                      <>
+                                        {" "}
+                                        <span className="provenance-badge">via Tor</span>
+                                      </>
+                                    ) : rec.route === "own_ip" ? (
+                                      <>
+                                        {" "}
+                                        <span className="provenance-badge">from your own IP</span>
+                                      </>
+                                    ) : null}
                                   </dd>
                                 </div>
                               ) : null}

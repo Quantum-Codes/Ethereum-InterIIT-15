@@ -28,6 +28,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from ..core import ModuleError
+from ..net import transport
 from .model_directory import DEPRECATED, effort_levels
 
 MODULE = "app.model_catalog"
@@ -85,8 +86,10 @@ def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, A
     for k, v in headers.items():
         req.add_header(k, v)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with transport.urlopen(req, timeout=timeout, purpose="model list") as resp:
             status, raw = resp.status, resp.read(8_000_000)
+    except ModuleError:
+        raise
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, b""
     except (urllib.error.URLError, TimeoutError, OSError) as exc:

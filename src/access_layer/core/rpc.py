@@ -5,6 +5,7 @@ import urllib.request
 from typing import Any, Callable, Protocol
 
 from .errors import ModuleError
+from ..net import transport
 
 MODULE = "core.rpc"
 DEFAULT_RPC_URL = "http://127.0.0.1:8545"
@@ -23,8 +24,12 @@ class HttpRpcClient:
         body = json.dumps({"jsonrpc": "2.0", "id": self._id, "method": method, "params": params}).encode()
         req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with transport.urlopen(req, timeout=self.timeout, purpose="RPC") as r:
                 out = json.loads(r.read())
+        except ModuleError as e:
+            if e.code in ("tor_unavailable", "tor_blocked"):
+                raise
+            raise ModuleError(MODULE, "rpc_unreachable", f"{method} failed: {e}", {"url": self.url})
         except Exception as e:  # network, timeout, bad JSON
             raise ModuleError(MODULE, "rpc_unreachable", f"{method} failed: {e}", {"url": self.url})
         if "error" in out:

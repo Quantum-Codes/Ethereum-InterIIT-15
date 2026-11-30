@@ -4,6 +4,8 @@ Purpose:
     Build a `Callable[[str], str]` URL fetcher that performs a single HTTP(S) GET (no cookies,
     generic User-Agent, safe redirects only), blocks loopback/private/link-local hosts, enforces
     timeout, size, and text content-type limits, and passes the response through `visible_text`.
+    In Tor mode no local DNS lookup is made; local-only hostnames are refused by name and private
+    addresses behind public names are left to the Tor exit policy.
 
 Inputs / Outputs:
     - make_fetcher(proxy=None, timeout=15, max_bytes=2_000_000, *, resolver=None, opener=None)
@@ -32,6 +34,7 @@ import urllib.request
 
 from .boilerplate import strip_boilerplate
 from ..core import ModuleError
+from ..net import transport as net_transport
 from .. import visibility
 from .visible_text import _HtmlVisibleText, non_html_visible_text, plain_tag_strip
 
@@ -40,11 +43,22 @@ DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; AccessLayer/1.0)"
 _TEXT_APPLICATION_TYPES = frozenset({"application/xhtml+xml", "application/xml", "application/json"})
 _HTML_MIME_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _CHARSET_RE = re.compile(r"charset\s*=\s*['\"]?([A-Za-z0-9._-]+)['\"]?", re.I)
+_LOCAL_ONLY_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa", ".intranet", ".corp")
 
 
 def _default_resolver(host: str) -> list[str]:
     infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     return [info[4][0] for info in infos if info[4]]
+
+
+def _auto_resolver(host: str) -> list[str]:
+    return _default_resolver(host)
+
+
+def _check_name_without_dns(host: str) -> None:
+    lower = host.rstrip(".").lower()
+    if "." not in lower or lower.endswith(_LOCAL_ONLY_SUFFIXES):
+        raise ModuleError(MODULE, "blocked_host", f"refusing local-only host {host!r}", {"host": host})
 
 
 def _is_blocked_ip(ip_str: str) -> bool:
@@ -92,6 +106,13 @@ def _check_host_allowed(host: str, resolver: Callable[[str], Iterable[str]]) -> 
     if is_literal:
         if "%" in host or _is_blocked_ip(host):
             raise ModuleError(MODULE, "blocked_host", f"refusing blocked IP {host!r}", {"host": host})
+        return
+
+    if resolver is _auto_resolver and net_transport.tor_active():
+        # Tor mode: no local DNS lookup (it would tell the local DNS server every host). Local-only
+        # names are refused here; private addresses behind public names are refused by the Tor exit
+        # (ExitPolicyRejectPrivate, Tor's default).
+        _check_name_without_dns(host)
         return
 
     try:
@@ -216,18 +237,21 @@ def _validate_proxy(proxy: str) -> str:
     return proxy
 
 
-def _build_default_opener(proxy: Optional[str], resolver: Callable[[str], Iterable[str]]) -> urllib.request.OpenerDirector:
-    opener = urllib.request.OpenerDirector()
-    if proxy is not None:
-        opener.add_handler(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-    else:
-        opener.add_handler(urllib.request.ProxyHandler({}))
-    opener.add_handler(urllib.request.HTTPHandler())
-    opener.add_handler(urllib.request.HTTPSHandler())
-    opener.add_handler(_SafeRedirectHandler(resolver))
-    opener.add_handler(urllib.request.HTTPErrorProcessor())
-    opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
-    return opener
+def _build_default_opener(
+    proxy: Optional[str],
+    resolver: Callable[[str], Iterable[str]],
+    purpose: str = "web page",
+) -> Any:
+    proxy_handler = (
+        urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+        if proxy is not None
+        else urllib.request.ProxyHandler({})
+    )
+    return net_transport.build_opener(
+        _SafeRedirectHandler(resolver),
+        proxy_handler,
+        purpose=purpose,
+    )
 
 
 def _header_get(headers: Any, name: str, default: str = "") -> str:
@@ -317,13 +341,20 @@ def make_fetcher(
     resolver: Optional[Callable[[str], Iterable[str]]] = None,
     opener: Any = None,
     visibility_filter: bool = True,
+    purpose: str = "web page",
 ) -> Callable[[str], str]:
     """Return a single-GET URL fetcher that blocks local/private hosts and extracts visible text."""
     if timeout <= 0 or max_bytes <= 0:
         raise ModuleError(MODULE, "bad_config", "timeout and max_bytes must be positive")
+    if proxy is not None and net_transport.tor_active():
+        raise ModuleError(
+            MODULE,
+            "proxy_unsupported",
+            "an extra proxy cannot be combined with Tor (Settings > Network)",
+        )
     checked_proxy = _validate_proxy(proxy) if proxy is not None else None
-    resolve = resolver if resolver is not None else _default_resolver
-    transport = opener if opener is not None else _build_default_opener(checked_proxy, resolve)
+    resolve = resolver if resolver is not None else _auto_resolver
+    transport = opener if opener is not None else _build_default_opener(checked_proxy, resolve, purpose=purpose)
 
     def fetch(url: str) -> str:
         deadline = time.monotonic() + timeout
@@ -418,13 +449,20 @@ def http_request(
     allow_loopback: bool = False,
     resolver: Optional[Callable[[str], Iterable[str]]] = None,
     opener: Any = None,
+    purpose: str = "web search",
 ) -> str:
     """Perform a single HTTP(S) request with timeout, proxy, and size limits, returning decoded text."""
     if timeout <= 0 or max_bytes <= 0:
         raise ModuleError(MODULE, "bad_config", "timeout and max_bytes must be positive")
+    if proxy is not None and net_transport.tor_active():
+        raise ModuleError(
+            MODULE,
+            "proxy_unsupported",
+            "an extra proxy cannot be combined with Tor (Settings > Network)",
+        )
     checked_proxy = _validate_proxy(proxy) if proxy is not None else None
-    resolve = resolver if resolver is not None else _default_resolver
-    transport = opener if opener is not None else _build_default_opener(checked_proxy, resolve)
+    resolve = resolver if resolver is not None else _auto_resolver
+    transport = opener if opener is not None else _build_default_opener(checked_proxy, resolve, purpose=purpose)
 
     deadline = time.monotonic() + timeout
     if allow_loopback:

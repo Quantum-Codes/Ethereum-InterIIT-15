@@ -48,6 +48,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Sequence
 
+from ..core import ModuleError
+from ..net import transport
+
 DEFAULT_ORG_API_BASE = "https://org.openanonymity.ai"
 
 _STATION_OBSERVER: contextvars.ContextVar[Optional[Callable[[str, str], None]]] = contextvars.ContextVar(
@@ -373,7 +376,14 @@ def ticket_count_for_code(code: str) -> int:
 HttpFn = Callable[[str, str, Optional[dict[str, Any]], float], tuple[int, Any]]
 
 
-def _http_json(method: str, url: str, body: Optional[dict[str, Any]], timeout: float) -> tuple[int, Any]:
+def _http_json(
+    method: str,
+    url: str,
+    body: Optional[dict[str, Any]],
+    timeout: float,
+    *,
+    isolation: str | None = None,
+) -> tuple[int, Any]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Accept", "application/json")
@@ -381,8 +391,12 @@ def _http_json(method: str, url: str, body: Optional[dict[str, Any]], timeout: f
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with transport.urlopen(req, timeout=timeout, purpose="zkAPI ticket station", isolation=isolation) as resp:
             status, raw = resp.status, resp.read()
+    except ModuleError as exc:
+        if exc.code in ("tor_unavailable", "tor_blocked"):
+            raise TicketRedeemError(exc.code, exc.message) from exc
+        raise
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -755,6 +769,7 @@ def request_unlinkable_key(
     """
     if ticket_count < 1:
         raise ValueError("ticket_count must be at least 1")
+    isolation = transport.fresh_isolation()
     path = Path(ticket_file)
     url = f"{org_api_base.rstrip('/')}/api/request_key"
     notified = False
@@ -771,7 +786,9 @@ def request_unlinkable_key(
         if not notified:
             notified = True
             notify_station_call(url, "redeeming a zk-API payment ticket for a short-lived key")
-        status, data = _http_with_headers("POST", url, {"Authorization": header}, http, timeout)
+        status, data = _http_with_headers(
+            "POST", url, {"Authorization": header}, http, timeout, isolation=isolation
+        )
         if 200 <= status < 300 and isinstance(data, dict) and isinstance(data.get("key"), str) and data["key"]:
             _archive(path, payload, chosen, "consumed")
             return data
@@ -792,7 +809,13 @@ def request_unlinkable_key(
 
 
 def _http_with_headers(
-    method: str, url: str, headers: dict[str, str], http: HttpFn, timeout: float
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    http: HttpFn,
+    timeout: float,
+    *,
+    isolation: str | None = None,
 ) -> tuple[int, Any]:
     """Like ``http`` but with extra headers. Test doubles get them as ``body={'__headers__': ...}``."""
     if http is not _http_json:
@@ -803,8 +826,12 @@ def _http_with_headers(
     for k, v in headers.items():
         req.add_header(k, v)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with transport.urlopen(req, timeout=timeout, purpose="zkAPI ticket station", isolation=isolation) as resp:
             status, raw = resp.status, resp.read()
+    except ModuleError as exc:
+        if exc.code in ("tor_unavailable", "tor_blocked"):
+            raise TicketRedeemError(exc.code, exc.message) from exc
+        raise
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()
     except (urllib.error.URLError, TimeoutError, OSError) as exc:

@@ -24,6 +24,7 @@ import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
+import { NetworkPanel } from "./components/NetworkPanel";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
@@ -1689,6 +1690,19 @@ export function App() {
                           previewDisabled={composerDisabledReason !== null}
                           onPreviewChange={(preview) =>
                             dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
+                          }
+                        />
+                        <NetworkPanel
+                          setup={state.connection.cloudSetup}
+                          disabled={state.run.active}
+                          onChange={(change) =>
+                            ctrl.sendSetup({
+                              cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+                              cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+                              allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+                              askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+                              ...change,
+                            })
                           }
                         />
                         {renderSettingsPickers(["rpc", "exchange"])}

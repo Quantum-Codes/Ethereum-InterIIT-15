@@ -1,0 +1,437 @@
+"""net.transport: every outbound HTTP(S) request of the app goes through here (FIX44).
+
+Purpose:
+    One network layer so no request leaves this computer from the user's own IP address without the
+    user knowing. In Tor mode every non-loopback request goes through Tor's SOCKS5 port with remote
+    DNS (socks5h: the hostname is resolved by Tor, never by the local DNS server). Loopback hosts
+    (llama-server, Anvil, Helios's local RPC) always go direct and never through Tor.
+
+    - Circuit isolation: Tor's default IsolateSOCKSAuth gives each distinct SOCKS username/password
+      its own circuit. Each run gets a new random credential (new_run_isolation); a zk-API key mint
+      uses a credential of its own (fresh_isolation). Credentials are never logged.
+    - Tor not reachable: the request fails with `tor_unavailable`. Never a silent direct connection.
+    - Blocked by the site (HTTP 403 / 429, a 503 with a Cloudflare or captcha page, a TLS or
+      connection reset): one retry on a new circuit; then, with own_ip_fallback "ask" and a run
+      in progress, the user is asked whether to send that ONE request from their own IP. Yes: that
+      request goes direct (route "own_ip"); nothing is remembered. No, "never", or no run to ask
+      in: `tor_blocked`. The model never sees or decides this.
+    - Direct mode ("direct") sends everything from the user's IP (Anvil-only work and tests).
+
+    Until configure() is called the mode is "direct", so library use and tests keep their old
+    behaviour; the app configures the mode from settings at start-up (default "tor").
+
+Inputs / Outputs:
+    - urlopen(url_or_request, data=None, timeout=..., *, purpose, handlers=(), isolation=None)
+    - build_opener(*handlers, purpose) -> object with .open(request, data=None, timeout=...)
+    - configure(NetworkSettings), current_settings(), tor_active()
+    - run_scope(asker, listener): hooks for one run (the own-IP question, route reporting)
+    - new_run_isolation(), fresh_isolation(), check_tor(timeout) -> (ok, detail)
+
+Failure codes:
+    - ModuleError("net.transport", "tor_unavailable", ...): the SOCKS port did not answer.
+    - ModuleError("net.transport", "tor_blocked", ...): the host refused Tor and the request was
+      not sent from the user's IP.
+    - ModuleError("net.transport", "bad_network_settings", ...): invalid settings block.
+"""
+from __future__ import annotations
+
+import contextlib
+import functools
+import http.client
+import io
+import json
+import logging
+import secrets
+import socket
+import ssl
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Any, Callable, Iterator, Optional
+
+import socks  # PySocks
+
+from ..core.errors import ModuleError
+
+MODULE = "net.transport"
+log = logging.getLogger("access_layer.net")
+
+NETWORK_MODES = ("tor", "direct")
+OWN_IP_FALLBACKS = ("ask", "never")
+DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
+TOR_CHECK_URL = "https://check.torproject.org/api/ip"
+# Tor's default IsolateSOCKSAuth isolates by the username/password pair; the password is constant.
+_SOCKS_PASSWORD = "access-layer"
+_BLOCK_BODY_MARKERS = (
+    "cloudflare",
+    "cf-ray",
+    "captcha",
+    "attention required",
+    "access denied",
+    "are you a robot",
+    "unusual traffic",
+    "blocked",
+)
+
+Asker = Callable[[str, str], bool]  # (host, purpose) -> True to send this one request from the user's IP
+RouteListener = Callable[[str, str], None]  # (host, route) with route "tor" or "own_ip"
+
+
+def _err(code: str, message: str, **details: Any) -> ModuleError:
+    return ModuleError(MODULE, code, message, details)
+
+
+def _is_loopback_host(host: str) -> bool:
+    from ..app.egress import is_loopback_host  # local import: app.egress imports nothing from net
+
+    return is_loopback_host(host)
+
+
+@dataclass(frozen=True)
+class NetworkSettings:
+    mode: str = "tor"
+    socks: str = DEFAULT_SOCKS
+    own_ip_fallback: str = "ask"
+
+    @property
+    def socks_host(self) -> str:
+        return urllib.parse.urlsplit(self.socks).hostname or "127.0.0.1"
+
+    @property
+    def socks_port(self) -> int:
+        return urllib.parse.urlsplit(self.socks).port or 9050
+
+
+def parse_network_settings(raw: Any) -> NetworkSettings:
+    """Validate the settings "network" block: {"mode", "socks", "own_ip_fallback"} (all optional)."""
+    if raw is None:
+        return NetworkSettings()
+    if not isinstance(raw, dict):
+        raise _err("bad_network_settings", "network must be an object")
+    extra = set(raw) - {"mode", "socks", "own_ip_fallback", "_note"}
+    if extra:
+        raise _err("bad_network_settings", f"unknown network fields: {sorted(extra)}")
+    mode = raw.get("mode", "tor")
+    if mode not in NETWORK_MODES:
+        raise _err("bad_network_settings", f"network.mode must be one of {list(NETWORK_MODES)}")
+    fallback = raw.get("own_ip_fallback", "ask")
+    if fallback not in OWN_IP_FALLBACKS:
+        raise _err("bad_network_settings", f"network.own_ip_fallback must be one of {list(OWN_IP_FALLBACKS)}")
+    proxy = raw.get("socks", DEFAULT_SOCKS)
+    if not isinstance(proxy, str):
+        raise _err("bad_network_settings", "network.socks must be a string such as socks5h://127.0.0.1:9050")
+    parts = urllib.parse.urlsplit(proxy.strip())
+    if parts.scheme != "socks5h":
+        # socks5h: Tor resolves the hostname. Plain socks5 would resolve it on this computer.
+        raise _err("bad_network_settings", "network.socks must use socks5h:// so Tor resolves hostnames")
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if not parts.hostname or port is None or parts.path not in ("", "/") or parts.username or parts.password:
+        raise _err("bad_network_settings", "network.socks must look like socks5h://127.0.0.1:9050")
+    return NetworkSettings(mode=mode, socks=f"socks5h://{parts.hostname}:{port}", own_ip_fallback=fallback)
+
+
+class _State:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.settings = NetworkSettings(mode="direct")
+        self.run_credential = secrets.token_hex(16)
+        self.asker: Optional[Asker] = None
+        self.listener: Optional[RouteListener] = None
+
+
+_STATE = _State()
+
+
+def configure(settings: NetworkSettings) -> None:
+    """Set the network mode for the whole app (called once at start-up and from the Settings page)."""
+    with _STATE.lock:
+        _STATE.settings = settings
+
+
+def current_settings() -> NetworkSettings:
+    with _STATE.lock:
+        return _STATE.settings
+
+
+def tor_active() -> bool:
+    return current_settings().mode == "tor"
+
+
+def new_run_isolation() -> None:
+    """Start a new Tor circuit for the next run: a new random SOCKS credential."""
+    with _STATE.lock:
+        _STATE.run_credential = secrets.token_hex(16)
+
+
+def fresh_isolation() -> str:
+    """A credential used once (e.g. one zk-API key mint) so it gets a circuit of its own."""
+    return secrets.token_hex(16)
+
+
+@contextlib.contextmanager
+def run_scope(asker: Optional[Asker], listener: Optional[RouteListener]) -> Iterator[None]:
+    """Install the own-IP question and the route listener for one run; restore afterwards."""
+    with _STATE.lock:
+        prev = (_STATE.asker, _STATE.listener)
+        _STATE.asker, _STATE.listener = asker, listener
+    try:
+        yield
+    finally:
+        with _STATE.lock:
+            _STATE.asker, _STATE.listener = prev
+
+
+# ---------------------------------------------------------------------------------------------
+# SOCKS5 connections (PySocks socket, Python's default TLS verification)
+
+
+class _SocksHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host: str, port: Optional[int] = None, *, socks_kw: dict[str, Any], **kw: Any) -> None:
+        super().__init__(host, port, **kw)
+        self._socks_kw = socks_kw
+
+    def connect(self) -> None:
+        self.sock = _socks_connect(self.host, self.port, self.timeout, self._socks_kw)
+
+
+class _SocksHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host: str, port: Optional[int] = None, *, socks_kw: dict[str, Any], **kw: Any) -> None:
+        super().__init__(host, port, **kw)
+        self._socks_kw = socks_kw
+
+    def connect(self) -> None:
+        raw = _socks_connect(self.host, self.port, self.timeout, self._socks_kw)
+        # self._context is Python's default HTTPS context: certificates and hostnames are verified.
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+def _socks_connect(host: str, port: int, timeout: Any, socks_kw: dict[str, Any]) -> socket.socket:
+    to = timeout if isinstance(timeout, (int, float)) else None
+    return socks.create_connection(
+        (host, port),
+        timeout=to,
+        proxy_type=socks.SOCKS5,
+        proxy_addr=socks_kw["host"],
+        proxy_port=socks_kw["port"],
+        proxy_rdns=True,  # the hostname goes to Tor; no local DNS lookup for it
+        proxy_username=socks_kw["username"],
+        proxy_password=_SOCKS_PASSWORD,
+    )
+
+
+class _SocksHandler(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    def __init__(self, socks_kw: dict[str, Any]) -> None:
+        urllib.request.HTTPHandler.__init__(self)
+        urllib.request.HTTPSHandler.__init__(self)
+        self._socks_kw = socks_kw
+
+    def http_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(functools.partial(_SocksHTTPConnection, socks_kw=self._socks_kw), req)
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(
+            functools.partial(_SocksHTTPSConnection, socks_kw=self._socks_kw), req, context=self._context
+        )
+
+
+# ---------------------------------------------------------------------------------------------
+# Opening requests
+
+
+def _host_of(req: urllib.request.Request) -> str:
+    return (urllib.parse.urlsplit(req.full_url).hostname or "").lower()
+
+
+def _notify(host: str, route: str) -> None:
+    listener = _STATE.listener
+    if listener is not None:
+        try:
+            listener(host, route)
+        except Exception:  # noqa: BLE001 - reporting must never break a request
+            log.warning("route listener failed for %s", host)
+
+
+def _direct_opener(handlers: tuple[Any, ...]) -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(*handlers)
+
+
+def _tor_safe_handlers(handlers: tuple[Any, ...]) -> tuple[Any, ...]:
+    """Drop handlers that could open a connection around Tor.
+
+    A plain HTTPHandler / HTTPSHandler passed by a caller would compete with the SOCKS handler (urllib
+    may pick it and connect directly), and a ProxyHandler could send the request to another proxy.
+    Redirect, cookie and error handlers are kept.
+    """
+    kept = []
+    for h in handlers:
+        if isinstance(h, _SocksHandler):
+            continue
+        if isinstance(h, (urllib.request.HTTPHandler, urllib.request.HTTPSHandler, urllib.request.ProxyHandler)):
+            continue
+        kept.append(h)
+    return tuple(kept)
+
+
+def _tor_opener(handlers: tuple[Any, ...], credential: str, settings: NetworkSettings) -> urllib.request.OpenerDirector:
+    socks_kw = {"host": settings.socks_host, "port": settings.socks_port, "username": credential}
+    # ProxyHandler({}) stops HTTP(S)_PROXY environment variables from rerouting the request.
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), *_tor_safe_handlers(handlers), _SocksHandler(socks_kw)
+    )
+
+
+def _proxy_unreachable(exc: BaseException) -> bool:
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    return isinstance(reason, socks.ProxyConnectionError)
+
+
+def _looks_blocked(exc: BaseException, body: bytes = b"") -> bool:
+    """Does this failure look like the site refusing Tor (not like an ordinary error)?"""
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code in (403, 429):
+            return True
+        if exc.code == 503:
+            text = body[:20000].decode("utf-8", "replace").lower()
+            headers = {k.lower(): str(v).lower() for k, v in (exc.headers or {}).items()}
+            return (
+                any(m in text for m in _BLOCK_BODY_MARKERS)
+                or "cf-ray" in headers
+                or "cloudflare" in headers.get("server", "")
+            )
+        return False
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    return isinstance(
+        reason,
+        (ssl.SSLError, ConnectionResetError, ConnectionAbortedError, socks.GeneralProxyError, socks.SOCKS5Error),
+    )
+
+
+def _replayable_http_error(exc: urllib.error.HTTPError) -> tuple[urllib.error.HTTPError, bytes]:
+    """Read the error body once and return an equivalent HTTPError whose body can still be read."""
+    try:
+        body = exc.read() or b""
+    except Exception:  # noqa: BLE001
+        body = b""
+    fresh = urllib.error.HTTPError(exc.url, exc.code, exc.msg, exc.headers, io.BytesIO(body))
+    return fresh, body
+
+
+def _open(
+    req: urllib.request.Request,
+    timeout: Any,
+    purpose: str,
+    handlers: tuple[Any, ...],
+    isolation: Optional[str],
+) -> Any:
+    host = _host_of(req)
+    settings = current_settings()
+    if not host or _is_loopback_host(host):
+        return _direct_opener(handlers).open(req, timeout=timeout)
+    if settings.mode == "direct":
+        resp = _direct_opener(handlers).open(req, timeout=timeout)
+        _notify(host, "own_ip")
+        return resp
+
+    credential = isolation or _STATE.run_credential
+    last: Optional[BaseException] = None
+    for attempt in (1, 2):
+        try:
+            resp = _tor_opener(handlers, credential, settings).open(req, timeout=timeout)
+            _notify(host, "tor")
+            return resp
+        except urllib.error.HTTPError as exc:
+            fresh, body = _replayable_http_error(exc)
+            if not _looks_blocked(exc, body):
+                _notify(host, "tor")
+                raise fresh from None
+            last = fresh
+        except (urllib.error.URLError, OSError) as exc:
+            if _proxy_unreachable(exc):
+                raise _err(
+                    "tor_unavailable",
+                    (
+                        f"Tor is not reachable at {settings.socks_host}:{settings.socks_port}. Start Tor, or "
+                        "switch Settings > Providers & Toolchain > Network to your own IP."
+                    ),
+                    socks=f"{settings.socks_host}:{settings.socks_port}",
+                ) from None
+            if not _looks_blocked(exc):
+                raise
+            last = exc
+        if attempt == 1:
+            credential = fresh_isolation()  # one retry on a new circuit
+            log.info("%s (%s) failed through Tor; retrying once on a new circuit", host, purpose)
+
+    asker = _STATE.asker
+    if settings.own_ip_fallback == "ask" and asker is not None:
+        allowed = False
+        try:
+            allowed = bool(asker(host, purpose))
+        except ModuleError:
+            raise
+        except Exception:  # noqa: BLE001
+            allowed = False
+        if allowed:
+            log.info("%s (%s): the user allowed this one request from their own IP", host, purpose)
+            resp = _direct_opener(handlers).open(req, timeout=timeout)
+            _notify(host, "own_ip")
+            return resp
+    detail = f"HTTP {last.code}" if isinstance(last, urllib.error.HTTPError) else type(last).__name__
+    raise _err(
+        "tor_blocked",
+        f"{host} ({purpose}) refused the request through Tor ({detail}); it was not sent from your own IP.",
+        host=host,
+        purpose=purpose,
+    )
+
+
+def urlopen(
+    url: Any,
+    data: Optional[bytes] = None,
+    timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,  # type: ignore[attr-defined]
+    *,
+    purpose: str,
+    handlers: tuple[Any, ...] = (),
+    isolation: Optional[str] = None,
+) -> Any:
+    """urllib.request.urlopen through the network layer (Tor, or direct for loopback)."""
+    req = url if isinstance(url, urllib.request.Request) else urllib.request.Request(url, data=data)
+    if data is not None and isinstance(url, urllib.request.Request):
+        req.data = data
+    return _open(req, timeout, purpose, tuple(handlers), isolation)
+
+
+class _Opener:
+    def __init__(self, handlers: tuple[Any, ...], purpose: str) -> None:
+        self._handlers = handlers
+        self._purpose = purpose
+
+    def open(self, url: Any, data: Optional[bytes] = None, timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT) -> Any:  # type: ignore[attr-defined]
+        return urlopen(url, data, timeout, purpose=self._purpose, handlers=self._handlers)
+
+
+def build_opener(*handlers: Any, purpose: str) -> _Opener:
+    """urllib.request.build_opener through the network layer; keeps the caller's handlers."""
+    return _Opener(tuple(handlers), purpose)
+
+
+def check_tor(timeout: float = 20.0) -> tuple[bool, str]:
+    """Ask check.torproject.org through the SOCKS port whether requests leave through Tor."""
+    settings = current_settings()
+    where = f"{settings.socks_host}:{settings.socks_port}"
+    try:
+        opener = _tor_opener((), fresh_isolation(), settings)
+        with opener.open(TOR_CHECK_URL, timeout=timeout) as resp:
+            data = json.loads(resp.read(10000).decode("utf-8", "replace"))
+    except Exception as exc:  # noqa: BLE001
+        if _proxy_unreachable(exc):
+            return False, f"NOT reachable at {where}"
+        return False, f"reached {where}, but the Tor check failed ({type(exc).__name__})"
+    if isinstance(data, dict) and data.get("IsTor") is True:
+        return True, "connected (exit IP is a Tor exit)"
+    return False, f"reached {where}, but the exit is not a Tor exit"

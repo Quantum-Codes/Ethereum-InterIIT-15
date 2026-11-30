@@ -39,6 +39,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 from ..core import ModuleError
+from ..net import transport
 
 MOD = "front.llm"
 LlmCall = Callable[[list[dict[str, str]]], str]
@@ -99,7 +100,7 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         )
 
 
-_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+_NO_REDIRECT_OPENER = transport.build_opener(_NoRedirectHandler(), purpose="cloud model")
 
 
 def _is_loopback(host: str) -> bool:

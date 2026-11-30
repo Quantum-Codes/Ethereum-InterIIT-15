@@ -72,7 +72,7 @@ class DuckDuckGoHtmlProvider:
     def search(self, query: str) -> str:
         if not isinstance(query, str) or not query.strip():
             raise ModuleError(MODULE, "bad_query", "search query must be a non-empty string")
-        fetcher = self._fetcher if self._fetcher is not None else make_fetcher(proxy=self._proxy)
+        fetcher = self._fetcher if self._fetcher is not None else make_fetcher(proxy=self._proxy, purpose="web search DuckDuckGo")
         raw = fetcher(self.build_url(query.strip()))
         if all(p.search(str(raw)) for p in _DDG_BOT_CHECK_RES):
             raise ModuleError(
@@ -156,6 +156,7 @@ class SearXNGProvider:
                     proxy=self._proxy,
                     timeout=self._timeout,
                     allow_loopback=True,
+                    purpose="web search SearXNG",
                 )
         except ModuleError as exc:
             if exc.code == "http_error":
@@ -237,6 +238,7 @@ class TavilyProvider:
                     proxy=self._proxy,
                     timeout=self._timeout,
                     allow_loopback=False,
+                    purpose="web search Tavily",
                 )
         except ModuleError as exc:
             if exc.code == "http_error":
