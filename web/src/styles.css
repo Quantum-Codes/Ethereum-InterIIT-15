@@ -2308,6 +2308,10 @@ pre {
   gap: 12px;
 }
 
+.sayit-assistant-bubbles + .scs-result-section {
+  margin-top: -10px;
+}
+
 .sayit-tx-failed-heading {
   margin: 0 0 10px;
   font-size: 1.15rem;
@@ -6141,42 +6145,37 @@ pre {
   outline-offset: 2px;
 }
 
-/* Result: a small block; the full result opens as an overlay with a close cross. */
+/* Result: a compact underlined link; the full result opens as an overlay with a close cross. */
 .result-mini {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
-  padding: 8px 14px;
-  border: 2px solid #00bf63;
-  border-radius: 999px;
-  background: #1e1e1e;
-  color: #f8fafc;
+  align-self: flex-start;
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #d1d5db;
   font: inherit;
   font-size: 0.88rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
+  transition: color 0.12s ease;
 }
 
-.result-mini:hover {
-  background: #262626;
+.result-mini:hover,
+.result-mini:active,
+.result-mini[aria-expanded="true"] {
+  background: transparent;
+  color: #00bf63;
 }
 
 .result-mini:focus-visible {
   outline: 2px solid #00bf63;
   outline-offset: 3px;
-}
-
-.result-mini-title {
-  font-weight: 700;
-}
-
-.result-mini-count {
-  color: #cbd5e1;
-}
-
-.result-mini-open {
-  color: #00bf63;
-  font-weight: 700;
 }
 
 .result-overlay-modal {
