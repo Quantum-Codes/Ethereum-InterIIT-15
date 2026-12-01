@@ -399,6 +399,42 @@ def test_add_persists_chain_isolated_and_remove_refuses_builtin(tmp_path: Path) 
     assert saved_after["custom_tokens"] == {}
 
 
+def test_caps_for_added_token_save_publish_and_persist(tmp_path: Path) -> None:
+    """Settings > Token caps for an added token (LINK) save, reach the page and land in the policy file."""
+    rpc = _make_erc20_rpc(
+        {
+            LINK_LOWER: {
+                "symbol": _enc_abi_string("LINK"),
+                "name": _enc_abi_string("ChainLink Token"),
+                "decimals": _enc_uint(18),
+            }
+        }
+    )
+    session, _sp, bridge = _make_session(tmp_path, rpc)
+    session.apply_page_setup(
+        {"add_token": {"chain_id": 11155111, "address": LINK_LOWER, "symbol": "LINK", "decimals": 18}}
+    )
+    # The page sends every listed token's caps, as the Save button does.
+    session.apply_page_setup(
+        {
+            "cloud_threshold": 10,
+            "cloud_planner_ask": True,
+            "allow_remote_extractor": False,
+            "ask_before_every_signing": False,
+            "policy_caps": {
+                "ETH": {"per_request": "1", "per_recipient": "1"},
+                "LINK": {"per_request": "245", "per_recipient": "203"},
+            },
+            "auto_approve_limit": {"LINK": "5"},
+        }
+    )
+    assert bridge.runtime["policy_caps"]["LINK"] == {"per_request": "245", "per_recipient": "203"}
+    assert bridge.runtime["auto_approve_limit"]["LINK"] == "5"
+    saved_policy = json.loads((tmp_path / "policy.json").read_text(encoding="utf-8"))
+    assert saved_policy["caps"]["LINK"] == {"per_request": "245", "per_recipient": "203"}
+    assert saved_policy["auto_approve_limit"] == {"LINK": "5"}
+
+
 def test_add_token_refuses_when_onchain_metadata_changed(tmp_path: Path) -> None:
     rpc = _make_erc20_rpc(
         {

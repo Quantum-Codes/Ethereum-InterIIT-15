@@ -602,13 +602,12 @@ def test_fix33_examples_and_web_auto_false_guard(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "test-key")
     # 1. examples/send_eth/policy.json limits
     pol = json.loads((REPO_ROOT / "examples" / "send_eth" / "policy.json").read_text(encoding="utf-8"))
+    # Only ETH and USDC are listed by default; other tokens get caps when the user adds them.
     assert pol["auto_approve_limit"] == {
         "ETH": "0.05",
-        "WETH": "0.05",
         "USDC": "50",
-        "USDT": "50",
-        "DAI": "50",
     }
+    assert set(pol["caps"]) == {"ETH", "USDC"}
 
     # 2. examples/app_settings*.json ask_before_every_signing default false
     for fname in ("app_settings.json", "app_settings.cloud.json"):

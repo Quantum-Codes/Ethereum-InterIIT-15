@@ -392,6 +392,41 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   let promptSeq = 0;
   const internetStatusListeners = new Set<(online: boolean) => void>();
   const abandonedRunIds = new Set<string>();
+  // The prompt the page is waiting on. The bridge tags every status with the prompt it answers, so
+  // a run the user cleared before it reported its id (or one from before a reconnect) is told apart
+  // from the current request: it is stopped and ignored instead of taking over the screen.
+  let currentPromptId: string | null = null;
+  const abandonedPromptIds = new Set<string>();
+  // A new prompt sent while a cleared run is still stopping waits for it (the bridge runs one at a time).
+  let deferredPrompt: Record<string, unknown> | null = null;
+  let deferredTimer: number | null = null;
+
+  function clearDeferredPrompt() {
+    deferredPrompt = null;
+    if (deferredTimer !== null) {
+      window.clearTimeout(deferredTimer);
+      deferredTimer = null;
+    }
+  }
+
+  function staleRunsPending(): boolean {
+    return abandonedPromptIds.size > 0 || abandonedRunIds.size > 0;
+  }
+
+  function flushDeferredPrompt(force = false) {
+    if (!deferredPrompt || (!force && staleRunsPending())) return;
+    const payload = deferredPrompt;
+    clearDeferredPrompt();
+    if (force) {
+      // The cleared run never reported back in time: forget it so it cannot be mistaken for this one.
+      abandonedPromptIds.clear();
+      abandonedRunIds.clear();
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      logLine(`sending prompt ${String(payload.id)} now that the cleared request has stopped`);
+      send(payload);
+    }
+  }
   const pendingModelLists = new Map<string, (result: ModelListResult) => void>();
   let modelListSeq = 0;
   const pendingTokenLookups = new Map<string, (result: TokenLookupResult) => void>();
@@ -570,6 +605,22 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
     const phase = rawPhase as RunPhase;
     const runId = typeof msg.run === "string" ? msg.run : "";
+    const promptId = typeof msg.prompt === "string" ? msg.prompt : null;
+    if (promptId !== null && promptId !== currentPromptId) {
+      // A run for a prompt the page no longer waits on (cleared, or from before a reconnect).
+      if (phase === "done" || phase === "error") {
+        abandonedPromptIds.delete(promptId);
+        if (runId) abandonedRunIds.delete(runId);
+        logLine(`stale run ${runId || "?"} for prompt ${promptId} ended (${phase}); ignored`);
+        flushDeferredPrompt();
+      } else if (runId && !abandonedRunIds.has(runId)) {
+        abandonedRunIds.add(runId);
+        abandonedPromptIds.delete(promptId);
+        send({ type: "stop", id: runId });
+        logLine(`stopped stale run ${runId} for prompt ${promptId}`);
+      }
+      return;
+    }
     const detail = isPlainRecord(msg.detail) ? msg.detail : {};
     const egress = normalizeEgress(detail.egress);
     const runRecord = isPlainRecord(detail.run_record)
@@ -584,6 +635,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     if (runId && abandonedRunIds.has(runId)) {
       if (phase === "done" || phase === "error") {
         abandonedRunIds.delete(runId);
+        flushDeferredPrompt();
       }
       logLine(`ignored status (${phase}) for abandoned run ${runId}`);
       return;
@@ -1089,6 +1141,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       activeRunId = null;
       activeQuestionId = null;
       awaitingRunStart = false;
+      // The bridge cancels a run when the page disconnects; anything it reports later is stale.
+      currentPromptId = null;
+      clearDeferredPrompt();
       abandonActiveRequest("bridge disconnected");
       if (pendingTokenLookups.size > 0) {
         const resolvers = Array.from(pendingTokenLookups.values());
@@ -2008,9 +2063,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       dispatch({ type: "RUN_SUBMITTED", requestText: displayText });
       activeRunId = null;
       awaitingRunStart = true;
+      const newPromptId = `p-${++promptSeq}`;
+      currentPromptId = newPromptId;
       const payload: Record<string, unknown> = {
         type: "prompt",
-        id: `p-${++promptSeq}`,
+        id: newPromptId,
         text,
         reader: reader === "cloud" ? "cloud" : "local",
       };
@@ -2040,6 +2097,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       if (attachments.length > 0) {
         payload.attachments = attachments;
+      }
+      if (staleRunsPending()) {
+        clearDeferredPrompt();
+        deferredPrompt = payload;
+        logLine(`prompt ${newPromptId} waits for the cleared request to stop`);
+        deferredTimer = window.setTimeout(() => {
+          deferredTimer = null;
+          flushDeferredPrompt(true);
+        }, 15000);
+        return;
       }
       send(payload);
     },
@@ -2152,6 +2219,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       activeRunId = null;
       activeQuestionId = null;
       awaitingRunStart = false;
+      currentPromptId = null;
+      clearDeferredPrompt();
       abandonActiveRequest("session locked");
       dispatch({ type: "SESSION_LOCKED" });
     },
@@ -2167,7 +2236,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         abandonedRunIds.add(activeRunId);
         send({ type: "stop", id: activeRunId });
         logLine(`start over; stopped run ${activeRunId}`);
+      } else if (awaitingRunStart && currentPromptId) {
+        // Cleared before the run reported its id: stop it as soon as its first status arrives.
+        abandonedPromptIds.add(currentPromptId);
+        logLine(`start over; will stop the run for prompt ${currentPromptId} when it starts`);
       }
+      currentPromptId = null;
+      clearDeferredPrompt();
       activeRunId = null;
       activeQuestionId = null;
       awaitingRunStart = false;

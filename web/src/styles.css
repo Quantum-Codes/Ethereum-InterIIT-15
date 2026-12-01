@@ -5629,6 +5629,7 @@ pre {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 12px;
   padding: 12px 24px;
   border-top: 1px solid #3a3a3a;
   background: #000000;
@@ -5848,6 +5849,20 @@ pre {
 .sayit-policy-change-loosened {
   color: #fbbf24;
   font-weight: 700;
+}
+
+.sayit-policy-save-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #d1d5db;
+}
+
+.sayit-policy-save-error {
+  padding: 8px 10px;
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #fecaca;
 }
 
 .sayit-policy-confirm-actions {

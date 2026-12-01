@@ -437,20 +437,37 @@ export function App() {
     state.run.error !== cloudSuggestDismissed &&
     cloudSetup?.plannerMode !== "cloud";
 
-  const isSettingsDirty = useMemo(() => {
+  // Tokens with only one of the two caps set: the backend needs both, so such an edit cannot be
+  // saved. Counted as unsaved and named, instead of being dropped without a word.
+  const incompleteCapTokens = useMemo(
+    () => tokens.filter((t) => (t.perTxCap > 0) !== (t.dailyCap > 0)).map((t) => t.symbol),
+    [tokens]
+  );
+
+  const unsavedSettingsChanges = useMemo((): Array<{ label: string; loosened: boolean }> => {
     const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(tokens, cloudSetup);
-    const hasCloudPolicyCaps = Boolean(
-      cloudSetup?.policyCaps && Object.keys(cloudSetup.policyCaps).length > 0
-    );
-    if (hasCloudPolicyCaps) {
-      return buildPolicyDiff(cloudSetup, policyCaps, autoApproveLimit).changes.length > 0;
+    const incomplete = incompleteCapTokens.map((sym) => ({
+      label: `${sym}: set both the per-request and the per-recipient cap (or neither)`,
+      loosened: false,
+    }));
+    if (cloudSetup) {
+      return [...buildPolicyDiff(cloudSetup, policyCaps, autoApproveLimit).changes, ...incomplete];
     }
     const initialPayload = buildPolicyPayloadFromTokens(INITIAL_TOKENS);
-    return JSON.stringify({ policyCaps, autoApproveLimit }) !== JSON.stringify(initialPayload);
-  }, [tokens, cloudSetup]);
+    const changed = JSON.stringify({ policyCaps, autoApproveLimit }) !== JSON.stringify(initialPayload);
+    return [...(changed ? [{ label: "Token caps", loosened: false }] : []), ...incomplete];
+  }, [tokens, cloudSetup, incompleteCapTokens]);
+  const unsavedLoosens = unsavedSettingsChanges.some((c) => c.loosened);
+  // The token-cap save in flight (or the reason the last one failed), shown in the save dialogs.
+  const [policySaveStatus, setPolicySaveStatus] = useState<
+    { phase: "saving" | "error"; message: string } | null
+  >(null);
+  const policySaveTimerRef = useRef<number | null>(null);
+  const isSettingsDirty = unsavedSettingsChanges.length > 0;
 
   const requestCloseSettings = useCallback(() => {
     if (isSettingsDirty) {
+      setPolicySaveStatus((prev) => (prev?.phase === "saving" ? prev : null));
       setShowUnsavedSettingsDialog(true);
     } else {
       setWorkspaceMode("chat");
@@ -661,6 +678,14 @@ export function App() {
   };
 
   const handleSavePolicy = () => {
+    if (incompleteCapTokens.length > 0) {
+      closeAfterPolicySaveRef.current = false;
+      showSaveBanner(
+        `Not saved: set both caps for ${incompleteCapTokens.join(", ")}, or leave both empty.`,
+        6000
+      );
+      return;
+    }
     const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(
       tokens,
       state.connection.cloudSetup
@@ -682,14 +707,33 @@ export function App() {
     setTokens(liveTokens ?? INITIAL_TOKENS);
     setPendingPolicySave(null);
     closeAfterPolicySaveRef.current = false;
+    setPolicySaveStatus(null);
     setShowUnsavedSettingsDialog(false);
     setWorkspaceMode("chat");
   };
 
+  // "Save and close" is the confirmation: it sends the save at once (no second dialog), keeps
+  // this dialog open while saving, closes Settings when the app confirms, and shows any failure here.
   const handleSaveAndCloseSettings = () => {
-    setShowUnsavedSettingsDialog(false);
-    closeAfterPolicySaveRef.current = true;
-    handleSavePolicy();
+    if (policySaveStatus?.phase === "saving") return;
+    if (!isSettingsDirty) {
+      setShowUnsavedSettingsDialog(false);
+      setPolicySaveStatus(null);
+      setWorkspaceMode("chat");
+      return;
+    }
+    if (incompleteCapTokens.length > 0) {
+      setPolicySaveStatus({
+        phase: "error",
+        message: `Set both caps for ${incompleteCapTokens.join(", ")}, or leave both empty.`,
+      });
+      return;
+    }
+    const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(
+      tokens,
+      state.connection.cloudSetup
+    );
+    sendPolicySave({ policyCaps, autoApproveLimit }, true);
   };
 
   const showSaveBanner = useCallback((text: string, durationMs = 2600) => {
@@ -714,17 +758,88 @@ export function App() {
     };
   }, []);
 
+  const clearPolicySaveTimer = () => {
+    if (policySaveTimerRef.current !== null) {
+      window.clearTimeout(policySaveTimerRef.current);
+      policySaveTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearPolicySaveTimer(), []);
+
+  const failPolicySave = useCallback(
+    (message: string) => {
+      pendingPolicySaveRef.current = false;
+      closeAfterPolicySaveRef.current = false;
+      setPolicySaveStatus({ phase: "error", message });
+      showSaveBanner(`Not saved: ${message}`, 8000);
+    },
+    [showSaveBanner]
+  );
+
+  /** Send the token caps to the app. The result arrives as setup_result (handled below). */
+  const sendPolicySave = (
+    payload: {
+      policyCaps: Record<string, { per_request: string; per_recipient: string }>;
+      autoApproveLimit: Record<string, string>;
+    },
+    closeAfter: boolean
+  ): boolean => {
+    if (state.run.active) {
+      failPolicySave("a request is still running. Wait for it to finish (or stop it), then save.");
+      return false;
+    }
+    const setup = state.connection.cloudSetup;
+    const sent = ctrl.sendSetup({
+      cloudThreshold: setup?.cloudThreshold ?? 10,
+      cloudPlannerAsk: setup?.cloudPlannerAsk ?? true,
+      allowRemoteExtractor: setup?.allowRemoteExtractor ?? false,
+      askBeforeEverySigning: setup?.askBeforeEverySigning ?? false,
+      policyCaps: payload.policyCaps,
+      autoApproveLimit: payload.autoApproveLimit,
+    });
+    if (!sent) {
+      failPolicySave("the access layer is not connected. Start it (or reconnect), then save again.");
+      return false;
+    }
+    pendingPolicySaveRef.current = true;
+    closeAfterPolicySaveRef.current = closeAfter;
+    setPolicySaveStatus({ phase: "saving", message: "Saving token caps..." });
+    showSaveBanner("Saving token caps...", 0);
+    clearPolicySaveTimer();
+    policySaveTimerRef.current = window.setTimeout(() => {
+      policySaveTimerRef.current = null;
+      if (!pendingPolicySaveRef.current) return;
+      failPolicySave("no answer from the access layer. Check that it is still running, then save again.");
+    }, 15000);
+    return true;
+  };
+
   useEffect(() => {
     const notice = state.connection.setupNotice;
     if (!notice || !pendingPolicySaveRef.current) return;
+    clearPolicySaveTimer();
+    if (!notice.ok) {
+      // The edits stay on screen, unsaved; the reason is shown in the dialog and the banner.
+      const reason =
+        notice.code === "pin_required"
+          ? "enter your pincode again, then save."
+          : /run is already active/i.test(notice.message)
+            ? "a request is still running. Wait for it to finish (or stop it), then save."
+            : notice.message;
+      failPolicySave(reason);
+      return;
+    }
     pendingPolicySaveRef.current = false;
     const shouldClose = closeAfterPolicySaveRef.current;
     closeAfterPolicySaveRef.current = false;
-    showSaveBanner(notice.ok ? "Token caps saved." : notice.message, 2600);
-    if (notice.ok && shouldClose) {
+    setPolicySaveStatus(null);
+    showSaveBanner("Token caps saved.", 2600);
+    if (shouldClose) {
+      setShowUnsavedSettingsDialog(false);
       setWorkspaceMode("chat");
     }
-  }, [state.connection.setupNotice, showSaveBanner]);
+  }, [state.connection.setupNotice, showSaveBanner, failPolicySave]);
 
   useEffect(() => {
     const notice = state.connection.setupNotice;
@@ -801,23 +916,9 @@ export function App() {
 
   const confirmSavePolicy = () => {
     if (!pendingPolicySave) return;
-    const setup = state.connection.cloudSetup;
-    const sent = ctrl.sendSetup({
-      cloudThreshold: setup?.cloudThreshold ?? 10,
-      cloudPlannerAsk: setup?.cloudPlannerAsk ?? true,
-      allowRemoteExtractor: setup?.allowRemoteExtractor ?? false,
-      askBeforeEverySigning: setup?.askBeforeEverySigning ?? false,
-      policyCaps: pendingPolicySave.policyCaps,
-      autoApproveLimit: pendingPolicySave.autoApproveLimit,
-    });
+    const payload = pendingPolicySave;
     setPendingPolicySave(null);
-    if (sent) {
-      pendingPolicySaveRef.current = true;
-      showSaveBanner("Saving token caps...", 10000);
-    } else {
-      closeAfterPolicySaveRef.current = false;
-      showSaveBanner("Bridge not connected: caps applied locally only.", 3200);
-    }
+    sendPolicySave(payload, closeAfterPolicySaveRef.current);
   };
 
   const handleResetPolicy = () => {
@@ -1985,6 +2086,11 @@ export function App() {
                     />
                   </div>
                   <div className="sayit-settings-save-footer">
+                    {policySaveStatus?.phase === "error" && !showUnsavedSettingsDialog ? (
+                      <p className="sayit-policy-save-status sayit-policy-save-error" role="alert">
+                        Not saved: {policySaveStatus.message}
+                      </p>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn-primary sayit-settings-save-btn"
@@ -2024,18 +2130,50 @@ export function App() {
                         ✕
                       </button>
                     </div>
-                    <p className="sayit-policy-confirm-note">Your changes will not be saved.</p>
+                    <p className="sayit-policy-confirm-note">These changes are not saved yet:</p>
+                    <ul className="sayit-policy-confirm-list">
+                      {unsavedSettingsChanges.map((c) => (
+                        <li key={c.label} className={c.loosened ? "sayit-policy-change-loosened" : ""}>
+                          {c.label}
+                        </li>
+                      ))}
+                    </ul>
+                    {unsavedLoosens ? (
+                      <p className="sayit-policy-confirm-note">
+                        Saving raises one or more spending or auto-approve limits.
+                      </p>
+                    ) : null}
+                    {policySaveStatus ? (
+                      <p
+                        className={
+                          policySaveStatus.phase === "error"
+                            ? "sayit-policy-save-status sayit-policy-save-error"
+                            : "sayit-policy-save-status"
+                        }
+                        role={policySaveStatus.phase === "error" ? "alert" : "status"}
+                      >
+                        {policySaveStatus.phase === "error"
+                          ? `Not saved: ${policySaveStatus.message}`
+                          : policySaveStatus.message}
+                      </p>
+                    ) : null}
                     <div className="sayit-policy-confirm-actions">
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
+                        disabled={policySaveStatus?.phase === "saving"}
                         onClick={handleSaveAndCloseSettings}
                       >
-                        Save and close
+                        {policySaveStatus?.phase === "saving"
+                          ? "Saving..."
+                          : policySaveStatus?.phase === "error"
+                            ? "Try again"
+                            : "Save and close"}
                       </button>
                       <button
                         type="button"
                         className="btn btn-danger btn-sm"
+                        disabled={policySaveStatus?.phase === "saving"}
                         onClick={handleDiscardAndCloseSettings}
                       >
                         Don&apos;t save and exit

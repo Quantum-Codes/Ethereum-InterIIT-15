@@ -293,6 +293,10 @@ class BridgeServer:
         self._question_seq: dict[str, int] = {}
         self._results: OrderedDict[str, dict[str, _StoredEntry]] = OrderedDict()
         self._prompt_queue: asyncio.Queue[Optional[BridgePrompt]] = asyncio.Queue()
+        # Which page prompt each run answers: every status carries it, so the page can tell a
+        # stale run (one it cleared, or one from before a reconnect) from the prompt it is waiting for.
+        self._last_dequeued_prompt_id: Optional[str] = None
+        self._run_prompt_ids: dict[str, str] = {}
         self._run_active: bool = False
         self._active_run_id: Optional[str] = None
         self._run_account: Optional[str] = None
@@ -1613,6 +1617,11 @@ class BridgeServer:
     def _begin_run_on_loop(self, run_id: str, account: Optional[str], chain_id: Optional[int]) -> None:
         self._run_active = True
         self._active_run_id = run_id
+        if self._last_dequeued_prompt_id is not None:
+            self._run_prompt_ids[run_id] = self._last_dequeued_prompt_id
+            self._last_dequeued_prompt_id = None
+            while len(self._run_prompt_ids) > 32:  # runs that never sent done/error
+                self._run_prompt_ids.pop(next(iter(self._run_prompt_ids)))
         self._run_cancel_reason = None
         if account is not None:
             self._run_account = account
@@ -1678,6 +1687,7 @@ class BridgeServer:
             raise _err("timeout", "timed out waiting for prompt", timeout=timeout) from None
         if item is None:
             raise _err("stopped", "bridge stopped")
+        self._last_dequeued_prompt_id = item.id
         return item
 
     async def send_status(self, run_id: str, phase: str, detail: Optional[dict[str, Any]] = None) -> None:
@@ -1690,6 +1700,11 @@ class BridgeServer:
             "phase": phase,
             "detail": detail if detail is not None else {},
         }
+        prompt_id = self._run_prompt_ids.get(run_id)
+        if prompt_id is not None:
+            payload["prompt"] = prompt_id
+        if phase in ("done", "error"):
+            self._run_prompt_ids.pop(run_id, None)
         if self._conn is None:
             log.warning("bridge: status %s dropped (no connection)", phase)
             return

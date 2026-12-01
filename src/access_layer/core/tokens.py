@@ -191,6 +191,12 @@ _SEPOLIA = [
 _CUSTOM_TOKENS_LOCK = threading.RLock()
 _CUSTOM_TOKENS: list[Token] = []
 
+# Built-in tokens listed for the user by default (Settings token list, caps). Every other built-in
+# (WETH, USDT, DAI) stays known to the app (WETH routes swaps; USDT keeps its reset-to-zero rule)
+# but is hidden and has no cap until the user adds it by address (settings "listed_tokens").
+DEFAULT_LISTED_SYMBOLS: frozenset[str] = frozenset({"ETH", "USDC"})
+_LISTED_BUILTINS: dict[int, frozenset[str]] = {}
+
 
 def to_checksum_address(addr: Any) -> str:
     """Validate a 20-byte 0x hex address and return its EIP-55 checksummed form."""
@@ -296,6 +302,29 @@ def custom_tokens() -> list[Token]:
     """Return a snapshot list of all registered user-added tokens (thread-safe)."""
     with _CUSTOM_TOKENS_LOCK:
         return [t.model_copy(deep=True) for t in _CUSTOM_TOKENS]
+
+
+def set_listed_builtins(listed: dict[int, Any]) -> None:
+    """Replace the user-listed built-in symbols per chain (beyond DEFAULT_LISTED_SYMBOLS)."""
+    cleaned = {int(cid): frozenset(str(s).upper() for s in syms) for cid, syms in listed.items() if syms}
+    with _CUSTOM_TOKENS_LOCK:
+        _LISTED_BUILTINS.clear()
+        _LISTED_BUILTINS.update(cleaned)
+
+
+def listed_builtins() -> dict[int, frozenset[str]]:
+    """Return the user-listed built-in symbols per chain (thread-safe snapshot)."""
+    with _CUSTOM_TOKENS_LOCK:
+        return dict(_LISTED_BUILTINS)
+
+
+def is_builtin_listed(token: Token) -> bool:
+    """True when a built-in token is shown to the user: a default one, or one the user added."""
+    sym = token.symbol.upper()
+    if sym in DEFAULT_LISTED_SYMBOLS:
+        return True
+    with _CUSTOM_TOKENS_LOCK:
+        return sym in _LISTED_BUILTINS.get(token.chain_id, frozenset())
 
 
 def default_token_list() -> TokenList:
