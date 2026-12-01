@@ -11,8 +11,8 @@ export interface TxTrackingPanelProps {
 export function TxTrackingPanel({ setup, disabled, onChange }: TxTrackingPanelProps) {
   const source: ReceiptSource = setup?.receiptSource === "public" ? "public" : "wallet";
   return (
-    <details className="card setup-card" open>
-      <summary>Transaction tracking</summary>
+    <section className="card setup-card">
+      <h2>Transaction tracking</h2>
       <label className="setup-field" htmlFor="tx-tracking-select">
         <span>Watch sent transactions through</span>
         <select
@@ -31,6 +31,6 @@ export function TxTrackingPanel({ setup, disabled, onChange }: TxTrackingPanelPr
         wallet&apos;s own node shows the result as soon as MetaMask shows it confirmed; a public RPC may see it
         later. If the wallet&apos;s node fails, the public RPC is used. Checked every second.
       </p>
-    </details>
+    </section>
   );
 }

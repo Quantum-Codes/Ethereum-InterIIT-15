@@ -1276,7 +1276,6 @@ export function App() {
       bridgeReady={bridgeReady}
       runActive={state.run.active}
       setup={settingsView}
-      onOpenTokenCaps={() => setActiveCategory("tokens")}
     />
   );
   const llamaElement = (

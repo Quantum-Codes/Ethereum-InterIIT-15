@@ -750,12 +750,11 @@ export interface SigningPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
-  onOpenTokenCaps?: () => void;
 }
 
 /** Signing confirmation and permit expiry settings. A draft until the Save at the bottom of Settings. */
 export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>(function SigningPanel(
-  { bridgeReady, runActive, setup, onOpenTokenCaps },
+  { bridgeReady, runActive, setup },
   ref
 ) {
   const [askEvery, setAskEvery] = useState(false);
@@ -827,21 +826,6 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
         On: every transaction waits for your Approve click on our card before MetaMask. Off: small
         transactions under your auto-approve limit are approved automatically (the card still shows them,
         and MetaMask still asks you to sign).
-      </p>
-      <p className="setup-note">
-        Per-token auto-approve limits are set in{" "}
-        {onOpenTokenCaps ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onOpenTokenCaps}
-          >
-            Per-Token Caps
-          </button>
-        ) : (
-          "Per-Token Caps"
-        )}
-        .
       </p>
 
       <h4 className="settings-subhead settings-subhead-divided">Permits</h4>
