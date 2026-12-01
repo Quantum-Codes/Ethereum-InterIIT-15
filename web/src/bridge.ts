@@ -344,8 +344,11 @@ export interface PageDefaultsPayload {
 export interface BridgeController {
   init: () => () => void;
   refreshWallets: () => void;
-  connectWallet: (connectorId: string) => Promise<void>;
+  /** Connects (or switches to) a wallet; true once it is the active wallet. */
+  connectWallet: (connectorId: string) => Promise<boolean>;
   disconnectWallet: () => Promise<void>;
+  /** After a restore: make the saved wallet active if it came back, and keep only one wallet connected. */
+  settleRestoredWallets: (preferredId: string | null) => Promise<void>;
   /** Return the connected wallet's EIP-1193 provider (for in-page balance reads via the wallet). */
   getWalletProvider: () => Promise<EIP1193Provider | null>;
   /** Ask the wallet to switch to Anvil or Sepolia (adds the network if missing). Returns an error message or null. */
@@ -588,6 +591,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   function send(obj: Record<string, unknown>) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ v: 1, ...obj }));
+    }
+  }
+
+  /** One wallet at a time: drop every connection the wallet library holds except `keepUid`. */
+  async function dropOtherWallets(keepUid: string) {
+    for (const other of getConnections(config)) {
+      if (other.connector.uid === keepUid) continue;
+      try {
+        await disconnect(config, { connector: other.connector });
+      } catch {
+        // Already gone.
+      }
     }
   }
 
@@ -2031,7 +2046,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           type: "SET_WALLET_ERROR",
           error: "That wallet is no longer available. Turn its extension on, then reload this page.",
         });
-        return;
+        return false;
       }
       dispatch({ type: "SET_WALLET_ERROR", error: null });
       try {
@@ -2069,15 +2084,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             window.clearTimeout(timer);
           }
         }
-        // One wallet at a time: drop any other wallet the library still holds a connection to.
-        for (const other of getConnections(config)) {
-          if (other.connector.uid === connector.uid) continue;
-          try {
-            await disconnect(config, { connector: other.connector });
-          } catch {
-            // Already gone.
-          }
-        }
+        await dropOtherWallets(connector.uid);
         walletName = connector.name;
         const addr = accounts[0] ?? null;
         selectedAddress = addr;
@@ -2091,13 +2098,48 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         });
         logLine(`connected ${connector.name} ${addr ?? ""} chain ${chainId}`);
         openSocket();
+        return true;
       } catch (e) {
         const raw = (e as Error).message || "Wallet connection failed.";
         // Show the wallet's own reason without the wallet library's version footer.
         const msg = raw.split(/\n|Version: /)[0].trim() || "Wallet connection failed.";
         dispatch({ type: "SET_WALLET_ERROR", error: msg });
         logLine(`connect failed: ${msg}`);
+        return false;
       }
+    },
+
+    async settleRestoredWallets(preferredId: string | null) {
+      const connections = getConnections(config);
+      if (connections.length === 0) return;
+      const currentUid = getAccount(config).connector?.uid ?? null;
+      const preferred = preferredId ? connections.find((c) => c.connector.id === preferredId) : undefined;
+      if (connections.length === 1 && (!preferred || preferred.connector.uid === currentUid)) return;
+      try {
+        // The saved wallet came back on its own (already approved): use it, without a popup.
+        if (preferred && preferred.connector.uid !== currentUid) {
+          await switchAccount(config, { connector: preferred.connector });
+        }
+        const keepUid = preferred?.connector.uid ?? currentUid;
+        if (keepUid) await dropOtherWallets(keepUid);
+      } catch (e) {
+        logLine(`wallet restore notice: ${(e as Error).message || "could not settle wallets"}`);
+      }
+      const info = getActiveAccountInfo();
+      const cid = walletChainId();
+      walletName = info.connector?.name ?? walletName;
+      dispatch({
+        type: "SET_WALLET",
+        address: info.address,
+        accounts: info.accounts,
+        chainId: typeof cid === "number" ? cid : null,
+        walletName: info.address ? walletName : "",
+        activeConnectorId: info.address ? (info.connector?.id ?? null) : null,
+      });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendHello(info.address, typeof cid === "number" ? cid : null);
+      }
+      logLine(`using ${info.address ? walletName : "no wallet"} after restore`);
     },
 
     listModels(target: string, apiKey?: string) {
@@ -2258,10 +2300,21 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     },
 
     async disconnectWallet() {
-      try {
-        await disconnect(config);
-      } catch (e) {
-        logLine(`disconnect notice: ${(e as Error).message || "disconnected locally"}`);
+      // Every connection, not only the active one: the wallet library otherwise makes the next
+      // connected wallet active while the page shows no wallet.
+      for (const c of getConnections(config)) {
+        try {
+          await disconnect(config, { connector: c.connector });
+        } catch (e) {
+          logLine(`disconnect notice: ${(e as Error).message || "disconnected locally"}`);
+        }
+      }
+      if (getAccount(config).connector) {
+        try {
+          await disconnect(config);
+        } catch {
+          // Disconnected locally.
+        }
       }
       walletName = "";
       selectedAddress = null;

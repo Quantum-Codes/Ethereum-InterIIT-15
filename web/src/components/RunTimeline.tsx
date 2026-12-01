@@ -199,9 +199,6 @@ export function RunTimeline({
             {stageNote && !displayedStage.isError ? (
               <span className="sayit-feed-pill-note">{stageNote}</span>
             ) : null}
-            {displayedStage.isError ? (
-              <span className="sayit-feed-pill-meta sayit-meta-error">stopped</span>
-            ) : null}
           </div>
         </div>
       ) : null}
