@@ -545,8 +545,10 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
           </div>
         </div>
       ) : request.phase === "mined" ? (
-        <p className="muted-text" role="status">
-          Mined
+        // Mined; the app now checks the receipt and the result before reporting it.
+        <p className="approval-verifying" role="status" aria-live="polite">
+          <span className="approval-spinner" aria-hidden="true" />
+          Mined. Verifying the transaction…
         </p>
       ) : request.phase === "rejected" ? (
         <p className="muted-text" role="status">

@@ -6741,3 +6741,35 @@ pre {
   font-weight: 500;
   color: #a1a1aa;
 }
+
+/* "Mined. Verifying the transaction…" under the approval card while the app checks the result. */
+.approval-verifying {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #d4d4d8;
+}
+
+.approval-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-top-color: #00bf63;
+  border-radius: 50%;
+  animation: approval-spin 0.8s linear infinite;
+}
+
+@keyframes approval-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approval-spinner {
+    animation-duration: 2.4s;
+  }
+}
