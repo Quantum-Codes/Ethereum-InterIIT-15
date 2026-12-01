@@ -13,7 +13,6 @@ export interface WalletChooserProps {
   disabled: boolean;
   connectError: string | null;
   onChoose: (connectorId: string) => Promise<void>;
-  onRefresh: () => void;
 }
 
 /**
@@ -29,7 +28,6 @@ export function WalletChooser({
   disabled,
   connectError,
   onChoose,
-  onRefresh,
 }: WalletChooserProps) {
   const [pending, setPending] = useState<string | null>(null);
   const options = selectableWallets(connectors);
@@ -37,9 +35,6 @@ export function WalletChooser({
 
   const actions = (
     <div className="wallet-chooser-actions">
-      <button type="button" className="btn btn-ghost btn-sm" onClick={onRefresh}>
-        Refresh wallets
-      </button>
       <button
         type="button"
         className="btn btn-ghost btn-sm"

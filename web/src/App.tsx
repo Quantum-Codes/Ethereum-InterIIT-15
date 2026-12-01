@@ -1405,7 +1405,6 @@ export function App() {
         ctrl.selectAccount(addr);
         handleResetRun();
       }}
-      onRefreshWallets={() => ctrl.refreshWallets()}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={requestCloseSettings}
     />
@@ -1446,7 +1445,6 @@ export function App() {
         onDisconnectWallet={() => {
           void ctrl.disconnectWallet();
         }}
-        onRefreshWallets={() => ctrl.refreshWallets()}
         bridgeStatus={state.connection.bridgeStatus}
         onReconnectBridge={() => ctrl.reconnectSocket()}
         onCancelSession={() => ctrl.sendLock()}
@@ -2321,7 +2319,6 @@ export function App() {
                           disabled={state.run.active}
                           connectError={state.wallet.connectError}
                           onChoose={chooseWallet}
-                          onRefresh={() => ctrl.refreshWallets()}
                         />
                         <NetworkToggle
                           chainId={state.wallet.chainId}
