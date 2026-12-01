@@ -407,8 +407,6 @@ export interface BridgeController {
   resetRun: () => void;
   answerQuestion: (id: string, value: string, text?: string) => void;
   decideRequest: (decision: "approved" | "denied") => void;
-  checkInternet: () => boolean;
-  onInternetStatus: (listener: (online: boolean) => void) => () => void;
 }
 
 export function createBridgeController(dispatch: Dispatch): BridgeController {
@@ -429,7 +427,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   let retryTimer: number | null = null;
   let autoRetryCount = 0;
   let promptSeq = 0;
-  const internetStatusListeners = new Set<(online: boolean) => void>();
   const abandonedRunIds = new Set<string>();
   // The prompt the page is waiting on. The bridge tags every status with the prompt it answers, so
   // a run the user cleared before it reported its id (or one from before a reconnect) is told apart
@@ -1310,14 +1307,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
       if (parsed.type === "ping") {
         send({ type: "pong" });
-        return;
-      }
-
-      if (parsed.type === "internet_status") {
-        const online = parsed.online === true;
-        for (const listener of internetStatusListeners) {
-          listener(online);
-        }
         return;
       }
 
@@ -2486,19 +2475,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (resolvePromptDecision) {
         resolvePromptDecision(decision);
       }
-    },
-
-    checkInternet(): boolean {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-      send({ type: "internet_check" });
-      return true;
-    },
-
-    onInternetStatus(listener: (online: boolean) => void): () => void {
-      internetStatusListeners.add(listener);
-      return () => {
-        internetStatusListeners.delete(listener);
-      };
     },
   };
 }

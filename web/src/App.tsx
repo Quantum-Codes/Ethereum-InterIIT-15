@@ -446,14 +446,6 @@ export function App() {
       controllerRef.current!.watchWalletAsset(asset),
     []
   );
-  const checkInternet = useCallback(
-    () => controllerRef.current!.checkInternet(),
-    []
-  );
-  const onInternetStatus = useCallback(
-    (listener: (online: boolean) => void) => controllerRef.current!.onInternetStatus(listener),
-    []
-  );
   const composerDisabledReason = getComposerDisabledReason(state);
 
   const cloudSetup = state.connection.cloudSetup;
@@ -1406,11 +1398,7 @@ export function App() {
 
   return (
     <>
-      <NoInternetOverlay
-        bridgeStatus={state.connection.bridgeStatus}
-        checkInternet={checkInternet}
-        onInternetStatus={onInternetStatus}
-      />
+      <NoInternetOverlay />
 
       <WalletOverlay
         open={showWalletOverlay}
