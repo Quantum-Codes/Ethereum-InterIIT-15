@@ -64,14 +64,12 @@ def test_prompts_include_sushiswap_spender_and_example() -> None:
     assert "a named exchange (Uniswap or SushiSwap) is not an argument" in one_dag
 
 
-def test_one_model_matches_parts_bytes_and_has_no_crlf() -> None:
+def test_one_model_matches_parts_bytes() -> None:
+    # No "no \r" check: with core.autocrlf=true a Windows checkout writes CRLF into all three files.
     head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_bytes()
     rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_bytes()
     combined = (REPO_ROOT / "prompts" / "one_model.txt").read_bytes()
 
-    assert b"\r" not in head
-    assert b"\r" not in rules
-    assert b"\r" not in combined
     assert combined == head + rules
 
 
