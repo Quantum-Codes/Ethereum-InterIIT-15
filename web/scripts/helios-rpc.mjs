@@ -122,12 +122,24 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function requestWithCatchUp(method, params) {
   const started = Date.now();
+  let waited = false;
   for (;;) {
     try {
-      return await provider.request({ method, params });
+      const result = await provider.request({ method, params });
+      if (waited) {
+        process.stderr.write(
+          `helios-rpc: Helios was behind the chain; waited ${((Date.now() - started) / 1000).toFixed(1)}s for ${method}\n`,
+        );
+      }
+      return result;
     } catch (err) {
       const message = String((err && err.message) || err);
-      if (!OUT_OF_SYNC_RE.test(message) || Date.now() - started >= OUT_OF_SYNC_WAIT_MS) throw err;
+      if (!OUT_OF_SYNC_RE.test(message)) throw err;
+      if (Date.now() - started >= OUT_OF_SYNC_WAIT_MS) {
+        process.stderr.write(`helios-rpc: Helios still behind after ${OUT_OF_SYNC_WAIT_MS / 1000}s (${message.slice(0, 80)})\n`);
+        throw err;
+      }
+      waited = true;
       await sleep(OUT_OF_SYNC_POLL_MS);
     }
   }
