@@ -408,25 +408,19 @@ export function ResultPanel({
         <>
           {/* Folded: a small block. Clicking it opens the full result as an overlay; the cross,
               Esc or a click outside closes it again. */}
-          <button
-            type="button"
+          <a
+            href="#result-details"
             className="result-mini"
             aria-haspopup="dialog"
             aria-expanded={resultOpen}
-            onClick={() => setResultOpen(true)}
+            onClick={(event) => {
+              event.preventDefault();
+              setResultOpen(true);
+            }}
             title="Show the complete result"
           >
-            {!error ? (
-              <span className="badge badge-ok">{headline.text}</span>
-            ) : null}
-            <span className="result-mini-title">Result</span>
-            <span className="result-mini-count">
-              {executedRows.length} step{executedRows.length === 1 ? "" : "s"}
-            </span>
-            <span className="result-mini-open" aria-hidden="true">
-              Open ▸
-            </span>
-          </button>
+            Show more details
+          </a>
 
           {resultOpen && typeof document !== "undefined"
             ? createPortal(
