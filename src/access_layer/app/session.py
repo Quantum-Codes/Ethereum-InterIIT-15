@@ -111,7 +111,7 @@ from ..runner import (
 )
 from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
-from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
+from ..visibility import PageLine, PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..visibility import ocr
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
 from .display_names import (
@@ -724,13 +724,15 @@ class _PdfVisibleText(str):
     hidden_count: int
     unresolved_count: int
     flags: tuple[str, ...]
-    # FIX64/FIX65: rendered OCR metadata. Normal PDF pages are OCR'd lazily per page at doc_search
-    # time; scanned pages and image uploads are OCR'd at upload and marked in `from_image_pages`.
+    # FIX64/FIX65/FIX66: rendered OCR metadata. Standard-font PDF lines are checked by glyph
+    # cmap without OCR; unverifiable lines use lazy line-crop OCR at doc_search time; scanned
+    # pages, large images inside text pages (>=10% area), and image uploads are OCR'd at upload.
     rendered_text: Optional[str]
     rendered_complete: bool
     from_image: bool
     pdf_bytes: Optional[bytes]
     page_lines: tuple[tuple[str, ...], ...]
+    page_line_info: tuple[tuple[PageLine, ...], ...]
     from_image_pages: frozenset[int]
     page_ocr: dict[int, ocr.RenderedPage]
 
@@ -746,6 +748,7 @@ class _PdfVisibleText(str):
         from_image: bool = False,
         pdf_bytes: Optional[bytes] = None,
         page_lines: tuple[tuple[str, ...], ...] = (),
+        page_line_info: tuple[tuple[PageLine, ...], ...] = (),
         from_image_pages: frozenset[int] = frozenset(),
         page_ocr: Optional[dict[int, ocr.RenderedPage]] = None,
     ) -> _PdfVisibleText:
@@ -758,6 +761,7 @@ class _PdfVisibleText(str):
         obj.from_image = from_image
         obj.pdf_bytes = pdf_bytes
         obj.page_lines = page_lines
+        obj.page_line_info = page_line_info
         obj.from_image_pages = frozenset(from_image_pages)
         obj.page_ocr = dict(page_ocr) if page_ocr else {}
         return obj
@@ -773,8 +777,10 @@ def doc_view_for(extracted: Any, *, is_pdf: bool = False) -> dict[str, Any]:
         "is_pdf": is_pdf,
         "pdf_bytes": getattr(extracted, "pdf_bytes", None),
         "page_lines": tuple(getattr(extracted, "page_lines", ()) or ()),
+        "page_line_info": tuple(getattr(extracted, "page_line_info", ()) or ()),
         "from_image_pages": set(getattr(extracted, "from_image_pages", ()) or ()),
         "page_ocr": dict(getattr(extracted, "page_ocr", None) or {}),
+        "crop_ocr": {},
     }
 
 
@@ -806,6 +812,13 @@ def _image_doc_text(data: bytes) -> _PdfVisibleText:
         log.warning("Image OCR dropped %d line(s) a person would not notice: %s", len(res.dropped), ",".join(sorted(set(res.dropped))))
     cleaned_lines = tuple(_strip_doc_chars(ln) for ln in res.lines)
     page_lines = (tuple(ln for ln in cleaned.splitlines() if ln.strip()),)
+    page_line_info = (
+        tuple(
+            PageLine(text=ln, font_class="image", from_image=True, ocr_score=sc)
+            for ln, sc in zip(cleaned_lines, res.line_scores)
+            if ln.strip()
+        ),
+    )
     page_ocr = {
         0: ocr.RenderedPage(
             text=cleaned,
@@ -822,6 +835,7 @@ def _image_doc_text(data: bytes) -> _PdfVisibleText:
         rendered_complete=True,
         from_image=True,
         page_lines=page_lines,
+        page_line_info=page_line_info,
         from_image_pages=frozenset({0}),
         page_ocr=page_ocr,
     )
@@ -879,15 +893,34 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                 pdf_res.unresolved_count,
                 ",".join(pdf_res.flags) if pdf_res.flags else "none",
             )
-        # FIX65: OCR lazily per page at doc_search time. At upload, OCR ONLY pages that need it as
-        # document text (scanned pages: < 20 visible chars outside images + >= 50% page image).
+        # FIX65/FIX66: at upload, OCR only scanned pages and large images (>= 10% of page area)
+        # inside text pages. Text-layer lines are verified lazily at doc_search time via glyph
+        # check (standard fonts: no OCR) or line-crop OCR (embedded/unverifiable fonts).
         raw_pdf_bytes = bytes(data)
         page_texts = list(pdf_res.page_texts) if pdf_res.page_texts else [pdf_res.text]
+        page_line_infos: list[list[PageLine]] = []
+        for idx in range(len(page_texts)):
+            raw_pls = pdf_res.page_line_info[idx] if idx < len(pdf_res.page_line_info) else ()
+            page_line_infos.append([
+                PageLine(
+                    text=_strip_doc_chars(pl.text),
+                    bbox=pl.bbox,
+                    font_class=pl.font_class,
+                    from_image=pl.from_image,
+                    ocr_score=pl.ocr_score,
+                )
+                for pl in raw_pls
+                if _strip_doc_chars(pl.text).strip()
+            ])
         scan_pages = set(pdf_res.scan_pages)
+        large_images = pdf_res.large_images
         page_ocr: dict[int, ocr.RenderedPage] = {}
         from_image_pages: set[int] = set()
         ocr_dropped: list[str] = []
-        if scan_pages:
+        has_large_images = any(
+            bool(rects) for pno, rects in enumerate(large_images) if pno not in scan_pages
+        )
+        if scan_pages or has_large_images:
             ocr_ok, ocr_reason = ocr.available()
             if ocr_ok:
                 for pno in sorted(scan_pages):
@@ -901,6 +934,11 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                         cleaned_lines = tuple(_strip_doc_chars(ln) for ln in rp.lines)
                         if pno < len(page_texts):
                             page_texts[pno] = cleaned_scan
+                            page_line_infos[pno] = [
+                                PageLine(text=ln, font_class="image", from_image=True, ocr_score=sc)
+                                for ln, sc in zip(cleaned_lines, rp.line_scores)
+                                if ln.strip()
+                            ]
                         from_image_pages.add(pno)
                         page_ocr[pno] = ocr.RenderedPage(
                             text=cleaned_scan,
@@ -909,8 +947,41 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                             dropped=rp.dropped,
                         )
                         ocr_dropped.extend(rp.dropped)
+                for pno, img_rects in enumerate(large_images):
+                    if pno in scan_pages or not img_rects or pno >= len(page_texts):
+                        continue
+                    for img_bbox in img_rects:
+                        try:
+                            rp = ocr.pdf_region_ocr(raw_pdf_bytes, pno, img_bbox, pad_ratio=0.0)
+                        except Exception as exc:  # noqa: BLE001
+                            log.warning("PDF page %d image region OCR failed (%s)", pno + 1, type(exc).__name__)
+                            continue
+                        ocr_dropped.extend(rp.dropped)
+                        if not rp.text.strip():
+                            continue
+                        img_lines = [
+                            (_strip_doc_chars(ln), sc)
+                            for ln, sc in zip(rp.lines, rp.line_scores)
+                            if _strip_doc_chars(ln).strip()
+                        ]
+                        if not img_lines:
+                            continue
+                        added_text = "\n".join(ln for ln, _sc in img_lines)
+                        page_texts[pno] = (
+                            f"{page_texts[pno]}\n{added_text}" if page_texts[pno].strip() else added_text
+                        )
+                        for ln, sc in img_lines:
+                            page_line_infos[pno].append(
+                                PageLine(
+                                    text=ln,
+                                    bbox=img_bbox,
+                                    font_class="image",
+                                    from_image=True,
+                                    ocr_score=sc,
+                                )
+                            )
             else:
-                log.info("PDF scan OCR skipped: %s", ocr_reason)
+                log.info("PDF image/scan OCR skipped: %s", ocr_reason)
 
         cleaned_pages = [_strip_doc_chars(pt) for pt in page_texts]
         cleaned = "\n\n".join(pt for pt in cleaned_pages if pt.strip())
@@ -939,6 +1010,7 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
             from_image=all_from_image,
             pdf_bytes=raw_pdf_bytes,
             page_lines=page_lines,
+            page_line_info=tuple(tuple(pls) for pls in page_line_infos),
             from_image_pages=frozenset(from_image_pages),
             page_ocr=page_ocr,
         )

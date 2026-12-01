@@ -148,16 +148,16 @@ def test_glyph_remap_pdf_refused_with_rendered_mismatch(enable_ocr):
     with pytest.raises(ModuleError) as exc:
         tool.run({"source": "<doc_1>", "type": "address", "description": "payee address"}, ctx)
     assert exc.value.code == "rendered_mismatch"
-    assert 0 in view["page_ocr"]
-    assert ocr.value_shown(ALICE_ADDR, "address", view["page_ocr"][0].text)
-    assert not ocr.value_shown(ATTACKER_ADDR, "address", view["page_ocr"][0].text)
+    # FIX66: standard-font glyph mismatch is refused without running OCR.
+    assert view["page_ocr"] == {}
+    assert view["crop_ocr"] == {}
 
 
 @requires_ocr
 def test_honest_invoice_pdf_passes_ocr_crosscheck(enable_ocr):
     doc_text = default_doc_text(HONEST_INVOICE_PDF.read_bytes(), "application/pdf")
     view = _doc_view(doc_text, is_pdf=True)
-    assert view["page_ocr"] == {}  # lazy OCR at doc_search time
+    assert view["page_ocr"] == {}  # no OCR at upload
 
     tool = TOOLS.get("doc_search")
     ctx_addr = ToolContext(
@@ -167,7 +167,9 @@ def test_honest_invoice_pdf_passes_ocr_crosscheck(enable_ocr):
     )
     res_addr = tool.run({"source": "<doc_1>", "type": "address", "description": "payee address"}, ctx_addr)
     assert res_addr.value == BOB_ADDR
-    assert 0 in view["page_ocr"]
+    # FIX66: trusted standard-font lines pass without running OCR.
+    assert view["page_ocr"] == {}
+    assert view["crop_ocr"] == {}
 
     ctx_amt = ToolContext(
         attachments={"<doc_1>": str(doc_text)},

@@ -35,7 +35,7 @@ from typing import Any
 
 from .. import screening
 from ..core.tokens import to_checksum_address
-from ..visibility import ocr
+from ..visibility import PageLine, ocr
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
 from ..webfetch.validate import (
     TEXT_TRUNCATED_NOTE,
@@ -243,46 +243,89 @@ class DocSearchTool(Tool):
         quote: str | None = None,
         resolved_ens: str | None = None,
     ) -> bool:
-        """FIX64/FIX65: bind PDF values to their page & line in OCR, and apply image rules.
+        """FIX64/FIX65/FIX66: selective glyph/line-crop check for PDF text and image rules.
 
-        PyMuPDF's text layer stays the source; OCR of each needed rendered page is the second
-        witness (run lazily and cached in `view["page_ocr"]`). Every text-layer line holding the
-        value must appear (folded, whitespace-stripped) in the OCR of the same page. OCR errors
-        fail closed (`rendered_unavailable`). Values read from an image (image upload or scanned
-        PDF page) return True so the approval card warns the user; image addresses additionally
-        require OCR score >= 0.90 and a valid EIP-55 checksum or contact (ENS requires a contact).
+        PyMuPDF's text layer stays the source. For each text-layer line holding the value:
+          - `trusted` (non-embedded Base-14 font, every glyph matches its cmap): accept without OCR.
+          - `mismatch` (any glyph disagrees with its cmap): refuse with `rendered_mismatch` without OCR.
+          - `unverifiable` (embedded font, Type3, clipped page, or no cmap): render ONLY that line's
+            bbox (padded by half a line height, cached per run in `view["crop_ocr"]`) and verify the
+            line text appears in the crop OCR; OCR errors fail closed (`rendered_unavailable`).
+        Values read from an image (image upload, scanned PDF page, or >=10% image inside a text page)
+        return True so the approval card warns the user; image addresses additionally require OCR
+        score >= 0.90 and a valid EIP-55 checksum or contact (ENS requires a contact).
         """
-        raw_page_lines = view.get("page_lines")
-        if raw_page_lines:
-            page_lines: tuple[tuple[str, ...], ...] = tuple(tuple(p) for p in raw_page_lines)
-            from_image_pages = set(view.get("from_image_pages") or ())
+        from_image_pages = set(view.get("from_image_pages") or ())
+        raw_page_line_info = view.get("page_line_info")
+        if raw_page_line_info:
+            page_line_info: tuple[tuple[PageLine, ...], ...] = tuple(
+                tuple(p) for p in raw_page_line_info
+            )
         else:
-            # Compatibility for synthetic views without per-page lines: treat the text as page 0.
-            page_lines = (tuple(ln for ln in source_text.splitlines() if ln.strip()),)
-            from_image_pages = {0} if view.get("from_image") else set()
+            raw_page_lines = view.get("page_lines")
+            if raw_page_lines:
+                raw_pages: tuple[tuple[str, ...], ...] = tuple(tuple(p) for p in raw_page_lines)
+            else:
+                # Compatibility for synthetic views without per-page lines: treat the text as page 0.
+                raw_pages = (tuple(ln for ln in source_text.splitlines() if ln.strip()),)
+                if view.get("from_image"):
+                    from_image_pages.add(0)
+            page_line_info = tuple(
+                tuple(
+                    PageLine(
+                        text=ln,
+                        font_class="image" if pno in from_image_pages else "unverifiable",
+                        from_image=(pno in from_image_pages),
+                    )
+                    for ln in lines
+                )
+                for pno, lines in enumerate(raw_pages)
+            )
 
         page_ocr = view.get("page_ocr")
         if not isinstance(page_ocr, dict):
             page_ocr = {}
             view["page_ocr"] = page_ocr
+        crop_ocr = view.get("crop_ocr")
+        if not isinstance(crop_ocr, dict):
+            crop_ocr = {}
+            view["crop_ocr"] = crop_ocr
 
-        matched_pages: list[tuple[int, list[str]]] = []
-        for pno, lines in enumerate(page_lines):
-            cands = ocr.lines_with_value(
-                validated, qtype, lines, quote=quote, resolved_ens=resolved_ens
+        matched_pages: list[tuple[int, list[PageLine]]] = []
+        for pno, plines in enumerate(page_line_info):
+            texts = [pl.text for pl in plines]
+            cand_texts = ocr.lines_with_value(
+                validated, qtype, texts, quote=quote, resolved_ens=resolved_ens
             )
-            if not cands and qtype == "yes_no" and quote:
-                # Quote may span two lines on the same page.
-                if ocr._fold_address(quote) in ocr._fold_address("\n".join(lines)):
-                    cands = [quote]
-            if cands:
-                matched_pages.append((pno, cands))
+            matched_pls: list[PageLine] = []
+            if cand_texts:
+                cand_set = set(cand_texts)
+                matched_pls = [pl for pl in plines if pl.text in cand_set]
+            elif qtype == "yes_no" and quote:
+                # Quote may span multiple consecutive lines on the same page.
+                folded_q = ocr._fold_address(quote)
+                if folded_q and folded_q in ocr._fold_address("\n".join(texts)):
+                    span_pls: list[PageLine] = []
+                    for start in range(len(plines)):
+                        acc = ""
+                        for end in range(start, len(plines)):
+                            acc += ocr._fold_address(plines[end].text)
+                            if folded_q in acc:
+                                span_pls = list(plines[start : end + 1])
+                                break
+                        if span_pls:
+                            break
+                    matched_pls = span_pls or list(plines)
+            if matched_pls:
+                matched_pages.append((pno, matched_pls))
 
-        read_from_image = any(pno in from_image_pages for pno, _ in matched_pages) or (
-            not matched_pages and bool(view.get("from_image"))
-        )
+        read_from_image = any(
+            pl.from_image or pno in from_image_pages
+            for pno, pls in matched_pages
+            for pl in pls
+        ) or (not matched_pages and bool(view.get("from_image")))
 
-        # --- Image / scanned-page address rules (Change 8) ---
+        # --- Image / scanned-page / embedded-image address rules ---
         if read_from_image and qtype == "address":
             addr = str(validated)
             is_contact = addr.lower() in {str(a).lower() for a in (ctx.address_book or {}).values()}
@@ -313,17 +356,13 @@ class DocSearchTool(Tool):
                     )
                 # Require OCR confidence >= 0.90 on the address line(s)
                 folded_addr = ocr._fold_address(addr)
-                for pno, _cands in matched_pages:
-                    if pno not in from_image_pages:
+                for pno, pls in matched_pages:
+                    img_pls = [pl for pl in pls if pl.from_image or pno in from_image_pages]
+                    if not img_pls:
                         continue
-                    rp = page_ocr.get(pno)
-                    if rp is not None and rp.lines and rp.line_scores:
-                        matched_scores = [
-                            sc
-                            for rp_ln, sc in zip(rp.lines, rp.line_scores)
-                            if folded_addr in ocr._fold_address(rp_ln)
-                        ]
-                        if not matched_scores or min(matched_scores) < ocr.MIN_IMAGE_ADDR_SCORE:
+                    line_scores = [pl.ocr_score for pl in img_pls if pl.ocr_score is not None]
+                    if line_scores:
+                        if min(line_scores) < ocr.MIN_IMAGE_ADDR_SCORE:
                             raise self.error(
                                 "image_address_unverified",
                                 "This address was read from an image with low OCR confidence, so nothing was sent. "
@@ -331,12 +370,33 @@ class DocSearchTool(Tool):
                                 type=qtype,
                                 reason="image_address_unverified",
                             )
+                    else:
+                        rp = page_ocr.get(pno)
+                        if rp is not None and rp.lines and rp.line_scores:
+                            matched_scores = [
+                                sc
+                                for rp_ln, sc in zip(rp.lines, rp.line_scores)
+                                if folded_addr in ocr._fold_address(rp_ln)
+                            ]
+                            if not matched_scores or min(matched_scores) < ocr.MIN_IMAGE_ADDR_SCORE:
+                                raise self.error(
+                                    "image_address_unverified",
+                                    "This address was read from an image with low OCR confidence, so nothing was sent. "
+                                    "Type or paste the address instead.",
+                                    type=qtype,
+                                    reason="image_address_unverified",
+                                )
 
-        # --- Non-image PDF pages: lazy per-page OCR witness check (Changes 1, 2, 3, 5) ---
+        # --- Non-image PDF text-layer lines: glyph check + selective line-crop OCR (FIX66) ---
         if not view.get("is_pdf"):
             return read_from_image
 
-        pdf_pages_to_check = [(pno, cands) for pno, cands in matched_pages if pno not in from_image_pages]
+        text_pages_to_check: list[tuple[int, list[PageLine]]] = []
+        for pno, pls in matched_pages:
+            t_pls = [pl for pl in pls if not pl.from_image and pno not in from_image_pages]
+            if t_pls:
+                text_pages_to_check.append((pno, t_pls))
+
         if not matched_pages and not read_from_image:
             ocr_ok, ocr_reason = ocr.available()
             if not ocr_ok:
@@ -355,12 +415,28 @@ class DocSearchTool(Tool):
                 reason="rendered_mismatch",
             )
 
-        if not pdf_pages_to_check:
+        if not text_pages_to_check:
             return read_from_image
 
+        # 1) Glyph mismatch: refuse immediately without OCR.
+        if any(pl.font_class == "mismatch" for _pno, pls in text_pages_to_check for pl in pls):
+            raise self.error(
+                "rendered_mismatch",
+                f"The document's text says {validated} for the {qtype}, but its page does not show that. "
+                "A PDF can show one value and contain another, so nothing was paid. Check the document, "
+                "or type the value yourself.",
+                type=qtype,
+                reason="rendered_mismatch",
+            )
+
+        # 2) Every matched text-layer line is a trusted standard font with matching glyphs: no OCR.
+        if all(pl.font_class == "trusted" for _pno, pls in text_pages_to_check for pl in pls):
+            return read_from_image
+
+        # 3) At least one matched line is unverifiable (embedded font, Type3, clipped page, no cmap):
+        #    run line-crop OCR only on the unverifiable line(s), cached per run by (page, bbox).
         ocr_ok, ocr_reason = ocr.available()
         if not ocr_ok:
-            # Only when OCR is not installed or turned off do PDFs keep the no-check behaviour.
             log.warning(
                 "doc_search %s: PDF value not cross-checked against the rendered page (no OCR: %s)",
                 qtype,
@@ -370,7 +446,7 @@ class DocSearchTool(Tool):
 
         pdf_bytes = view.get("pdf_bytes")
         legacy_rendered = view.get("rendered_text")
-        for pno, cands in pdf_pages_to_check:
+        for pno, pls in text_pages_to_check:
             if pno >= ocr.MAX_OCR_PAGES:
                 raise self.error(
                     "rendered_mismatch",
@@ -379,29 +455,81 @@ class DocSearchTool(Tool):
                     type=qtype,
                     reason="rendered_mismatch",
                 )
-            rp = page_ocr.get(pno)
-            if rp is None:
-                if isinstance(pdf_bytes, (bytes, bytearray)):
-                    try:
-                        rp = ocr.pdf_page_ocr(bytes(pdf_bytes), pno)
-                    except Exception as exc:  # noqa: BLE001 - fail closed when OCR fails
-                        log.warning(
-                            "doc_search %s: OCR failed on PDF page %d (%s); refusing value",
-                            qtype,
-                            pno + 1,
-                            type(exc).__name__,
-                        )
+            for pl in pls:
+                if pl.font_class == "trusted":
+                    continue
+                has_bbox = (pl.bbox[2] > pl.bbox[0] and pl.bbox[3] > pl.bbox[1])
+                if isinstance(pdf_bytes, (bytes, bytearray)) and has_bbox:
+                    cache_key = (pno, tuple(round(v, 2) for v in pl.bbox))
+                    rp = crop_ocr.get(cache_key)
+                    if rp is None:
+                        try:
+                            rp = ocr.pdf_line_ocr(bytes(pdf_bytes), pno, pl.bbox)
+                        except Exception as exc:  # noqa: BLE001 - fail closed when OCR fails
+                            log.warning(
+                                "doc_search %s: line-crop OCR failed on PDF page %d (%s); refusing value",
+                                qtype,
+                                pno + 1,
+                                type(exc).__name__,
+                            )
+                            raise self.error(
+                                "rendered_unavailable",
+                                "The PDF page could not be checked with OCR, so nothing was paid. "
+                                "Check the document, or type the value yourself.",
+                                type=qtype,
+                                reason="rendered_unavailable",
+                                page=pno + 1,
+                            ) from exc
+                        crop_ocr[cache_key] = rp
+                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
                         raise self.error(
-                            "rendered_unavailable",
-                            "The PDF page could not be checked with OCR, so nothing was paid. "
-                            "Check the document, or type the value yourself.",
+                            "rendered_mismatch",
+                            f"The document's text says {validated} for the {qtype}, but its page does not show that. "
+                            "A PDF can show one value and contain another, so nothing was paid. Check the document, "
+                            "or type the value yourself.",
                             type=qtype,
-                            reason="rendered_unavailable",
-                            page=pno + 1,
-                        ) from exc
-                    page_ocr[pno] = rp
+                            reason="rendered_mismatch",
+                        )
+                elif isinstance(pdf_bytes, (bytes, bytearray)):
+                    rp = page_ocr.get(pno)
+                    if rp is None:
+                        try:
+                            rp = ocr.pdf_page_ocr(bytes(pdf_bytes), pno)
+                        except Exception as exc:  # noqa: BLE001 - fail closed when OCR fails
+                            log.warning(
+                                "doc_search %s: OCR failed on PDF page %d (%s); refusing value",
+                                qtype,
+                                pno + 1,
+                                type(exc).__name__,
+                            )
+                            raise self.error(
+                                "rendered_unavailable",
+                                "The PDF page could not be checked with OCR, so nothing was paid. "
+                                "Check the document, or type the value yourself.",
+                                type=qtype,
+                                reason="rendered_unavailable",
+                                page=pno + 1,
+                            ) from exc
+                        page_ocr[pno] = rp
+                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
+                        raise self.error(
+                            "rendered_mismatch",
+                            f"The document's text says {validated} for the {qtype}, but its page does not show that. "
+                            "A PDF can show one value and contain another, so nothing was paid. Check the document, "
+                            "or type the value yourself.",
+                            type=qtype,
+                            reason="rendered_mismatch",
+                        )
                 elif isinstance(legacy_rendered, str):
-                    rp = ocr.RenderedPage(text=legacy_rendered)
+                    if not ocr.lines_shown_in_ocr([pl.text], legacy_rendered):
+                        raise self.error(
+                            "rendered_mismatch",
+                            f"The document's text says {validated} for the {qtype}, but its page does not show that. "
+                            "A PDF can show one value and contain another, so nothing was paid. Check the document, "
+                            "or type the value yourself.",
+                            type=qtype,
+                            reason="rendered_mismatch",
+                        )
                 else:
                     raise self.error(
                         "rendered_unavailable",
@@ -411,15 +539,6 @@ class DocSearchTool(Tool):
                         reason="rendered_unavailable",
                         page=pno + 1,
                     )
-            if not ocr.lines_shown_in_ocr(cands, rp.text):
-                raise self.error(
-                    "rendered_mismatch",
-                    f"The document's text says {validated} for the {qtype}, but its page does not show that. "
-                    "A PDF can show one value and contain another, so nothing was paid. Check the document, "
-                    "or type the value yourself.",
-                    type=qtype,
-                    reason="rendered_mismatch",
-                )
         return read_from_image
 
 

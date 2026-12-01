@@ -342,22 +342,30 @@ def test_yes_no_quote_crosschecked_against_rendered_page(enable_ocr):
 
 @requires_ocr
 def test_lazy_per_page_ocr_page_11_and_caching(enable_ocr, monkeypatch):
-    pages = [_line("F1", 12, 72, 700, f"Terms and conditions page {i + 1}") for i in range(10)]
-    pages.append(
-        _line("F5", 18, 72, 740, "INVOICE #2026-11")
-        + _line("F1", 12, 72, 670, "Amount due: 0.05 ETH")
-        + _line("F1", 12, 72, 650, "Pay to: " + BOB_ADDR)
-    )
-    pdf = _build_pdf(pages)
+    # FIX66: use an embedded font on page 11 so line-crop OCR runs lazily only on that line and caches.
+    buf = pymupdf.Font("helv").buffer
+    d = pymupdf.open()
+    try:
+        for i in range(10):
+            p = d.new_page()
+            p.insert_text((72, 100), f"Terms and conditions page {i + 1}", fontsize=12)
+        p11 = d.new_page()
+        p11.insert_font(fontname="emb", fontbuffer=buf)
+        p11.insert_text((72, 80), "INVOICE #2026-11", fontname="emb", fontsize=18)
+        p11.insert_text((72, 120), "Amount due: 0.05 ETH", fontname="emb", fontsize=12)
+        p11.insert_text((72, 140), "Pay to: " + BOB_ADDR, fontname="emb", fontsize=12)
+        pdf = d.tobytes()
+    finally:
+        d.close()
 
     calls: list[int] = []
-    real_page_ocr = ocr.pdf_page_ocr
+    real_line_ocr = ocr.pdf_line_ocr
 
-    def spy_page_ocr(pdf_bytes: bytes, page_index: int):
+    def spy_line_ocr(pdf_bytes: bytes, page_index: int, bbox):
         calls.append(page_index)
-        return real_page_ocr(pdf_bytes, page_index)
+        return real_line_ocr(pdf_bytes, page_index, bbox)
 
-    monkeypatch.setattr(ocr, "pdf_page_ocr", spy_page_ocr)
+    monkeypatch.setattr(ocr, "pdf_line_ocr", spy_line_ocr)
 
     # Upload does zero OCR for a text-layer PDF
     doc = default_doc_text(pdf, "application/pdf")
@@ -366,23 +374,34 @@ def test_lazy_per_page_ocr_page_11_and_caching(enable_ocr, monkeypatch):
     view = doc_view_for(doc, is_pdf=True)
     res_addr = _run_doc_search(doc, view, "address", BOB_ADDR)
     assert res_addr.value == BOB_ADDR
-    assert calls == [10]  # only page 11 (0-based index 10) was OCR'd
+    assert calls == [10]  # only the payee line on page 11 (0-based index 10) was OCR'd
 
-    # Second doc_search on the same page hits the cache
-    res_amt = _run_doc_search(doc, view, "amount", "0.05")
-    assert res_amt.value == Decimal("0.05")
+    # Second doc_search for the same line hits the crop cache
+    res_addr2 = _run_doc_search(doc, view, "address", BOB_ADDR)
+    assert res_addr2.value == BOB_ADDR
     assert calls == [10]
 
 
 @requires_ocr
 def test_fail_closed_on_ocr_error_returns_rendered_unavailable(enable_ocr, monkeypatch):
-    doc = default_doc_text(HONEST_INVOICE_PDF.read_bytes(), "application/pdf")
+    # FIX66: embedded font requires line-crop OCR; an OCR failure must fail closed with rendered_unavailable.
+    buf = pymupdf.Font("helv").buffer
+    d = pymupdf.open()
+    try:
+        p = d.new_page()
+        p.insert_font(fontname="emb", fontbuffer=buf)
+        p.insert_text((72, 100), "Pay to: " + BOB_ADDR, fontname="emb", fontsize=12)
+        pdf = d.tobytes()
+    finally:
+        d.close()
+
+    doc = default_doc_text(pdf, "application/pdf")
     view = doc_view_for(doc, is_pdf=True)
 
-    def boom(pdf_bytes: bytes, page_index: int):
+    def boom(pdf_bytes: bytes, page_index: int, bbox):
         raise RuntimeError("ResizeImgError: degenerate page")
 
-    monkeypatch.setattr(ocr, "pdf_page_ocr", boom)
+    monkeypatch.setattr(ocr, "pdf_line_ocr", boom)
     with pytest.raises(ModuleError) as exc:
         _run_doc_search(doc, view, "address", BOB_ADDR)
     assert exc.value.code == "rendered_unavailable"

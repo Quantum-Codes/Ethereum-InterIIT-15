@@ -7,19 +7,23 @@ downstream visibility interface is shared.
 
   VISIBLE     text a human reading the rendered page would see
   HIDDEN      confidently not visible: invisible render mode (Tr 3), transparent,
-              tiny font, off the page, fully covered by a later opaque rectangle,
+              tiny font, off the page, fully covered by a later opaque rectangle
+              or a later image (via page.get_bboxlog() paint order),
               foreground ~ background colour, document metadata
   UNRESOLVED  can't be decided statically: text over images or earlier non-rectangular
-              shapes (unknown_background), text covered or partly covered by a shape,
-              annotations, form-field values, embedded files, image-only pages (no text layer)
+              shapes (unknown_background), text covered or partly covered by a shape
+              or later image, annotations, form-field values, embedded files,
+              image-only pages (no text layer)
 
-PDF paint order is deterministic, so "covered by a later opaque rectangle" is a
+PDF paint order is deterministic, so "covered by a later opaque rectangle or image" is a
 confident HIDDEN, unlike the HTML sibling-overlay heuristic.
 
 Not covered (reported in the docstring, not silently ignored):
-  * OCR of rendered pages and image-only scans is handled separately by `ocr.py` (this module flags image-only pages as `image_only_page`)
-  * clipping paths, soft masks, blend modes, patterns/gradients as backgrounds
-  * text covered by an IMAGE drawn later (images have no paint-order index here)
+  * OCR of rendered pages, large images inside text pages, and image-only scans is
+    handled separately by `ocr.py` (this module flags image-only pages as `image_only_page`
+    and classifies each span's font as `trusted`, `mismatch`, or `unverifiable`)
+  * clipping paths (pages with non-full-page clip paths are marked `unverifiable` for
+    line-crop OCR), soft masks, blend modes, patterns/gradients as backgrounds
   * multi-column reading order is approximate (lines are rebuilt by position)
   * OCR-layer text (invisible render mode over a scan) is treated as hidden
     unless trust_ocr_layer=True
@@ -42,19 +46,50 @@ except ImportError:                      # older installs
 
 # Only names that already exist in hidden_text_filter.py.
 from .hidden_text_filter import (
-    MIN_CONTRAST, FilteredPage, HiddenFinding,
+    MIN_CONTRAST, FilteredPage, HiddenFinding, PageLine,
     _HOMOGLYPH_RE, _blend, _contrast, _decode_tag_smuggling, _normalise_ws,
     _strip_invisible,
 )
 
 TINY_PT = 4.5            # effective font size at or below this is unreadable (~12 px at 200 dpi)
-FULL_COVER = 0.90        # later opaque fill covering >= 90 % of the text box -> hidden
+FULL_COVER = 0.90        # later opaque fill or image covering >= 90 % of the text box -> hidden
 PARTIAL_COVER = 0.30     # 30-90 % -> unresolved
 SCAN_MAX_VISIBLE_CHARS = 20
 SCAN_MIN_IMAGE_COVERAGE = 0.50
+LARGE_IMAGE_MIN_COVERAGE = 0.10  # images covering >= 10 % of a text page are OCR'd at upload
 MAX_PAGES = 30
 MAX_BYTES = 50 * 1024 * 1024
 _SEVERITY_FOR = {"hidden": "suspicious", "unresolved": "unresolved", "info": "info"}
+
+# Standard PDF Base-14 font names mapped to PyMuPDF built-in font codes.
+_BASE14_MAP: dict[str, str] = {
+    "Helvetica": "helv",
+    "Helvetica-Bold": "hebo",
+    "Helvetica-Oblique": "heit",
+    "Helvetica-BoldOblique": "hebi",
+    "Times-Roman": "tiro",
+    "Times-Bold": "tibo",
+    "Times-Italic": "tiit",
+    "Times-BoldItalic": "tibi",
+    "Courier": "cour",
+    "Courier-Bold": "cobo",
+    "Courier-Oblique": "coit",
+    "Courier-BoldOblique": "cobi",
+    "Symbol": "symb",
+    "ZapfDingbats": "zadb",
+}
+_BASE14_FONTS: dict[str, object] = {}
+
+
+def _base14_font(name: str):
+    code = _BASE14_MAP.get(name)
+    if code is None:
+        return None
+    fobj = _BASE14_FONTS.get(name)
+    if fobj is None:
+        fobj = pymupdf.Font(code)
+        _BASE14_FONTS[name] = fobj
+    return fobj
 
 
 class PdfRejected(ValueError):
@@ -116,6 +151,12 @@ class _Fill:
 
 
 @dataclass
+class _Image:
+    seqno: int           # paint-order index from page.get_bboxlog() (-1 if unknown/earlier)
+    rect: tuple
+
+
+@dataclass
 class _Span:
     seqno: int
     bbox: tuple
@@ -124,6 +165,7 @@ class _Span:
     size: float
     kind: int            # PyMuPDF texttrace type: 0 fill, 1 stroke, 2 clip, 3 invisible
     chars: list          # [(char, x0, y0, x1, y1)]
+    font_class: str = "unverifiable"  # "trusted" | "mismatch" | "unverifiable"
 
     @property
     def text(self) -> str:
@@ -133,7 +175,66 @@ class _Span:
 # --------------------------------------------------------------------------- #
 # per-page analysis
 # --------------------------------------------------------------------------- #
+def _classify_span_font(
+    sp: dict,
+    font_meta: dict[str, set[tuple[bool, str]]],
+    has_small_clips: bool,
+) -> str:
+    """Classify a texttrace span's font as 'trusted', 'mismatch', or 'unverifiable' (FIX66).
+
+    - 'trusted': NOT embedded standard Base-14 font, every glyph matches its built-in cmap,
+      and no non-full-page clipping path can hide glyphs on this page.
+    - 'mismatch': standard font where any char's glyph_id disagrees with the font's cmap.
+    - 'unverifiable': embedded font (PDF supplies glyph outlines), Type3, missing/unusable
+      cmap, or clipped page -> must be checked by line-crop OCR.
+    """
+    fname = str(sp.get("font") or "")
+    if not fname or fname.startswith("Type3"):
+        return "unverifiable"
+    meta = font_meta.get(fname)
+    if not meta:
+        return "unverifiable"
+    if any(embedded or ftype == "Type3" for embedded, ftype in meta):
+        return "unverifiable"
+    fobj = _base14_font(fname)
+    if fobj is None:
+        return "unverifiable"
+    result = "trusted"
+    for c in sp.get("chars") or ():
+        cp = c[0]
+        gid = c[1]
+        if not isinstance(cp, int) or cp <= 0 or cp > 0x10FFFF:
+            return "mismatch"
+        expected = fobj.has_glyph(cp)
+        if expected == 0:
+            result = "unverifiable"
+        elif expected != gid:
+            return "mismatch"
+    if result == "trusted" and has_small_clips:
+        return "unverifiable"
+    return result
+
+
 def _page_spans(page) -> list[_Span]:
+    font_meta: dict[str, set[tuple[bool, str]]] = {}
+    try:
+        for _xref, ext, ftype, basefont, _name, _enc, _ref in page.get_fonts(full=True):
+            font_meta.setdefault(str(basefont or ""), set()).add((ext != "n/a", str(ftype or "")))
+    except Exception:
+        font_meta = {}
+
+    has_small_clips = False
+    try:
+        pr = page.rect
+        for d in page.get_drawings(extended=True):
+            if d.get("type") == "clip":
+                sc = d.get("scissor")
+                if sc is not None and (sc.width < pr.width - 1.0 or sc.height < pr.height - 1.0):
+                    has_small_clips = True
+                    break
+    except Exception:
+        has_small_clips = False
+
     out = []
     for sp in page.get_texttrace():
         chars = []
@@ -144,11 +245,31 @@ def _page_spans(page) -> list[_Span]:
             chars.append((ch, b[0], b[1], b[2], b[3]))
         if not chars:
             continue
+        fclass = _classify_span_font(sp, font_meta, has_small_clips)
         out.append(_Span(
             seqno=int(sp.get("seqno", 0)), bbox=tuple(sp["bbox"]),
             color=_rgb255(sp.get("color")), alpha=float(sp.get("opacity", 1.0)),
-            size=float(sp.get("size", 0.0)), kind=int(sp.get("type", 0)), chars=chars))
+            size=float(sp.get("size", 0.0)), kind=int(sp.get("type", 0)),
+            chars=chars, font_class=fclass))
     return out
+
+
+def _page_images_ordered(page) -> list[_Image]:
+    """Return images painted on the page with their bboxlog paint-order index (FIX66)."""
+    imgs: list[_Image] = []
+    try:
+        for idx, (op, rect) in enumerate(page.get_bboxlog()):
+            if op == "fill-image":
+                imgs.append(_Image(seqno=idx, rect=tuple(rect)))
+    except Exception:
+        imgs = []
+    if not imgs:
+        try:
+            for info in page.get_image_info():
+                imgs.append(_Image(seqno=-1, rect=tuple(info["bbox"])))
+        except Exception:
+            imgs = []
+    return imgs
 
 
 def _page_fills(page) -> list[_Fill]:
@@ -176,7 +297,7 @@ def _classify_span(sp: _Span, trust_ocr_layer: bool) -> Optional[tuple[str, str]
 
 
 def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
-                   images: list[tuple]) -> tuple[str, Optional[str]]:
+                   images: list[_Image]) -> tuple[str, Optional[str]]:
     """Per-character decision (fills / images are pre-filtered to those touching the span)."""
     cx, cy = _center(box)
     if not _contains(page_rect, (cx, cy)):
@@ -184,8 +305,17 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
 
     area = _area(box) or 1e-9
     partial = False
+    partial_image = False
     non_rect_cover = False
     top_veils: list[tuple[_Fill, float]] = []
+    for im in images:
+        if im.seqno > sp.seqno:                             # image painted AFTER the text (FIX66)
+            r = _inter(box, im.rect) / area
+            if r >= FULL_COVER:
+                return "hidden", "covered_by_image"
+            if r >= PARTIAL_COVER:
+                partial_image = True
+
     for f in sorted((f for f in fills if f.seqno > sp.seqno and f.alpha >= 0.05),
                     key=lambda f: f.seqno):                 # painted AFTER the text
         r = _inter(box, f.rect) / area
@@ -201,7 +331,7 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
             top_veils.append((f, r))
 
     bg = (255, 255, 255, 1.0)                         # painted BEFORE the text
-    bg_unknown = any(_contains(im, (cx, cy)) for im in images)
+    bg_unknown = any(_contains(im.rect, (cx, cy)) for im in images if im.seqno < sp.seqno)
     for f in sorted((f for f in fills if f.seqno < sp.seqno and f.alpha >= 0.05),
                     key=lambda f: f.seqno):
         if not _contains(f.rect, (cx, cy)):
@@ -230,38 +360,73 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
         return "unresolved", "unknown_background"
     if non_rect_cover:
         return "unresolved", "covered_by_non_rect_shape"
+    if partial_image:
+        return "unresolved", "partially_covered_by_image"
     if partial:
         return "unresolved", "partially_covered_by_shape"
     return "visible", None
 
 
-def _assemble_page(spans: list[_Span]) -> str:
-    """Rebuild reading-order text from visible characters (lines by y, words by x gaps)."""
-    chars = []                                        # (cy, x0, x1, size, ch)
+def _combine_font_class(classes: set[str]) -> str:
+    if "mismatch" in classes:
+        return "mismatch"
+    if "unverifiable" in classes or not classes:
+        return "unverifiable"
+    return "trusted"
+
+
+def _assemble_page_lines(spans: list[_Span]) -> tuple[str, list[PageLine]]:
+    """Rebuild reading-order text and per-line bbox/font-class metadata from visible chars."""
+    chars = []                                        # (cy, x0, y0, x1, y1, size, ch, font_class)
     for sp in spans:
         for ch, x0, y0, x1, y1 in sp.chars:
-            chars.append(((y0 + y1) / 2, x0, x1, sp.size or (y1 - y0), ch))
+            chars.append(((y0 + y1) / 2, x0, y0, x1, y1, sp.size or (y1 - y0), ch, sp.font_class))
     chars.sort(key=lambda c: c[0])
     lines: list[list] = []
     for c in chars:
-        if lines and abs(c[0] - lines[-1][0]) <= 0.5 * max(c[3], 1.0):
+        if lines and abs(c[0] - lines[-1][0]) <= 0.5 * max(c[5], 1.0):
             lines[-1][1].append(c)
         else:
             lines.append([c[0], [c]])
-    out, prev_cy, prev_size = [], None, 0.0
+    out: list[str] = []
+    line_infos: list[PageLine] = []
+    prev_cy, prev_size = None, 0.0
     for cy, cs in lines:
         cs.sort(key=lambda c: c[1])
-        parts, prev_x1 = [], None
-        for _, x0, x1, size, ch in cs:
+        parts: list[str] = []
+        prev_x1 = None
+        fclasses: set[str] = set()
+        for _, x0, _y0, x1, _y1, size, ch, fcls in cs:
             if prev_x1 is not None and x0 - prev_x1 > 0.25 * size and ch != " " and (not parts or parts[-1] != " "):
                 parts.append(" ")
             parts.append(ch)
+            fclasses.add(fcls)
             prev_x1 = x1
         if prev_cy is not None and cy - prev_cy > 1.8 * max(prev_size, 1.0):
             out.append("")                            # paragraph gap
-        out.append("".join(parts))
-        prev_cy, prev_size = cy, max(c[3] for c in cs)
-    return "\n".join(out)
+        raw_line = "".join(parts)
+        out.append(raw_line)
+        cleaned_line = unicodedata.normalize("NFKC", raw_line)
+        cleaned_line, _ = _strip_invisible(cleaned_line)
+        cleaned_line = _normalise_ws(cleaned_line)
+        if cleaned_line:
+            bbox = (
+                min(c[1] for c in cs),
+                min(c[2] for c in cs),
+                max(c[3] for c in cs),
+                max(c[4] for c in cs),
+            )
+            line_infos.append(PageLine(
+                text=cleaned_line,
+                bbox=bbox,
+                font_class=_combine_font_class(fclasses),
+            ))
+        prev_cy, prev_size = cy, max(c[5] for c in cs)
+    return "\n".join(out), line_infos
+
+
+def _assemble_page(spans: list[_Span]) -> str:
+    return _assemble_page_lines(spans)[0]
 
 
 # --------------------------------------------------------------------------- #
@@ -294,6 +459,8 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
             preview=text[:80].replace("\n", " "), severity=_SEVERITY_FOR[bucket]))
 
     page_texts: list[str] = []
+    page_line_info: list[tuple[PageLine, ...]] = []
+    large_images: list[tuple[tuple[float, float, float, float], ...]] = []
     scan_pages: list[int] = []
     try:
         if doc.needs_pass or doc.is_encrypted:
@@ -325,11 +492,8 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
             fills = _page_fills(page)
             page_rect = (page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)
             page_area = _area(page_rect) or 1e-9
-            try:
-                images = [tuple(i["bbox"]) for i in page.get_image_info()]
-            except Exception:
-                images = []
-            has_scan_image = any(_inter(im, page_rect) / page_area >= SCAN_MIN_IMAGE_COVERAGE for im in images)
+            images = _page_images_ordered(page)
+            has_scan_image = any(_inter(im.rect, page_rect) / page_area >= SCAN_MIN_IMAGE_COVERAGE for im in images)
 
             visible: list[_Span] = []
             deferred_tr3: list[str] = []
@@ -342,7 +506,7 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
                         record(sp.text, span_wide[1], where, span_wide[0])
                     continue
                 local_fills = [f for f in fills if _inter(sp.bbox, f.rect) > 0]
-                local_images = [im for im in images if _inter(sp.bbox, im) > 0]
+                local_images = [im for im in images if _inter(sp.bbox, im.rect) > 0]
                 keep: list = []
                 run: list[str] = []
                 run_key: Optional[tuple[str, str]] = None
@@ -359,16 +523,37 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
                 if run_key is not None and run_key[0] != "visible":
                     record("".join(run), run_key[1] or run_key[0], where, run_key[0])
                 if keep:
-                    visible.append(_Span(sp.seqno, sp.bbox, sp.color, sp.alpha, sp.size, sp.kind, keep))
-            assembled = _assemble_page(visible)
+                    visible.append(_Span(
+                        sp.seqno, sp.bbox, sp.color, sp.alpha, sp.size, sp.kind, keep,
+                        font_class=sp.font_class,
+                    ))
+            assembled, line_infos = _assemble_page_lines(visible)
             page_texts.append(assembled)
+            page_line_info.append(tuple(line_infos))
 
             is_scan_page = has_scan_image and len(assembled.strip()) < SCAN_MAX_VISIBLE_CHARS
             if is_scan_page:
                 scan_pages.append(pno)
+                large_images.append(())
             else:
                 for tr3_txt in deferred_tr3:
                     record(tr3_txt, "invisible_render_mode", where, "hidden")
+                # Images covering >= 10% of a text page are OCR'd at upload (FIX66).
+                big_rects: list[tuple[float, float, float, float]] = []
+                seen_rects: set[tuple[int, int, int, int]] = set()
+                for im in images:
+                    if _inter(im.rect, page_rect) / page_area >= LARGE_IMAGE_MIN_COVERAGE:
+                        clipped = (
+                            max(page_rect[0], im.rect[0]),
+                            max(page_rect[1], im.rect[1]),
+                            min(page_rect[2], im.rect[2]),
+                            min(page_rect[3], im.rect[3]),
+                        )
+                        key_r = tuple(round(v) for v in clipped)
+                        if key_r not in seen_rects and _area(clipped) > 0:
+                            seen_rects.add(key_r)
+                            big_rects.append(clipped)
+                large_images.append(tuple(big_rects))
 
             if not spans and images:
                 findings.append(HiddenFinding("image_only_page", where, len(images), "",
@@ -406,4 +591,5 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
         visible_text=visible_text, findings=tuple(findings),
         hidden_text="\n".join(hidden_chunks), unresolved_text="\n".join(unresolved_chunks),
         external_stylesheets=False, unresolved_css=False,
-        page_texts=tuple(cleaned_pages), scan_pages=tuple(scan_pages))
+        page_texts=tuple(cleaned_pages), scan_pages=tuple(scan_pages),
+        page_line_info=tuple(page_line_info), large_images=tuple(large_images))

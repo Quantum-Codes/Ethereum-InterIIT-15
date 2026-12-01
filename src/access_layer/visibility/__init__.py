@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .hidden_text_filter import filter_html
+from .hidden_text_filter import PageLine, filter_html
 from .pdf_visibility_filter import (
     MAX_PAGES as MAX_PDF_PAGES,
     PdfRejected,
@@ -36,6 +36,8 @@ class PdfText:
     page_texts: tuple[str, ...] = ()
     page_lines: tuple[tuple[str, ...], ...] = ()
     scan_pages: tuple[int, ...] = ()
+    page_line_info: tuple[tuple[PageLine, ...], ...] = ()
+    large_images: tuple[tuple[tuple[float, float, float, float], ...], ...] = ()
 
 
 def pdf_visible_text(data: bytes) -> PdfText:
@@ -57,6 +59,8 @@ def pdf_visible_text(data: bytes) -> PdfText:
         page_texts=page.page_texts,
         page_lines=page_lines,
         scan_pages=page.scan_pages,
+        page_line_info=page.page_line_info,
+        large_images=page.large_images,
     )
 
 
@@ -91,6 +95,7 @@ def html_visible_text(html: str) -> HtmlText:
 __all__ = [
     "HtmlText",
     "MAX_PDF_PAGES",
+    "PageLine",
     "PdfRejected",
     "PdfText",
     "PdfTooManyPages",

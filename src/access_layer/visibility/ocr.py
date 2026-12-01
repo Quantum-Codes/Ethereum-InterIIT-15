@@ -24,6 +24,8 @@ PDFs are read as before without the cross-check, and image uploads are refused.
 Inputs / Outputs:
   available() -> (bool, reason)
   pdf_page_ocr(pdf_bytes, page_index) -> RenderedPage
+  pdf_region_ocr(pdf_bytes, page_index, bbox, pad_ratio=0.0) -> RenderedPage
+  pdf_line_ocr(pdf_bytes, page_index, bbox) -> RenderedPage
   pdf_rendered_text(pdf_bytes, max_pages=MAX_OCR_PAGES) -> RenderedText
   image_text(image_bytes) -> RenderedText
   lines_with_value(value, kind, lines, *, quote=None, resolved_ens=None) -> list[str]
@@ -323,6 +325,63 @@ def pdf_page_ocr(pdf_bytes: bytes, page_index: int) -> RenderedPage:
         line_scores=tuple(line_scores),
         dropped=tuple(dropped),
     )
+
+
+def pdf_region_ocr(
+    pdf_bytes: bytes,
+    page_index: int,
+    bbox: tuple[float, float, float, float],
+    *,
+    pad_ratio: float = 0.0,
+) -> RenderedPage:
+    """Render and OCR a single clipped region of a PDF page (200 dpi with 12 MP cap)."""
+    import numpy as np  # noqa: PLC0415
+
+    try:
+        import pymupdf  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - older installs
+        import fitz as pymupdf  # type: ignore  # noqa: PLC0415
+
+    with pymupdf.open(stream=bytes(pdf_bytes), filetype="pdf") as doc:
+        page = doc[page_index]
+        pr = page.rect
+        x0, y0, x1, y1 = (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3]))
+        if pad_ratio > 0:
+            h = max(y1 - y0, 1.0)
+            pad = pad_ratio * h
+            x0 -= pad
+            y0 -= pad
+            x1 += pad
+            y1 += pad
+        clip = pymupdf.Rect(
+            max(pr.x0, x0),
+            max(pr.y0, y0),
+            min(pr.x1, x1),
+            min(pr.y1, y1),
+        )
+        if clip.is_empty or clip.width <= 0 or clip.height <= 0:
+            return RenderedPage(text="")
+        render_dpi = _capped_dpi(clip.width, clip.height)
+        pix = page.get_pixmap(clip=clip, dpi=render_dpi, alpha=False)
+        img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+        img = np.ascontiguousarray(img[:, :, 2::-1]) if pix.n >= 3 else img  # RGB -> BGR
+    min_px = max(float(MIN_TEXT_PX), MIN_PDF_TEXT_PX * (render_dpi / float(DPI)))
+    lines, line_scores, dropped = _lines_from_bgr(img, min_px=min_px)
+    return RenderedPage(
+        text="\n".join(lines),
+        lines=tuple(lines),
+        line_scores=tuple(line_scores),
+        dropped=tuple(dropped),
+    )
+
+
+def pdf_line_ocr(
+    pdf_bytes: bytes,
+    page_index: int,
+    bbox: tuple[float, float, float, float],
+) -> RenderedPage:
+    """Render and OCR a single text-layer line bbox padded by half a line height (FIX66)."""
+    return pdf_region_ocr(pdf_bytes, page_index, bbox, pad_ratio=0.5)
 
 
 def pdf_rendered_text(pdf_bytes: bytes, max_pages: int = MAX_OCR_PAGES) -> RenderedText:

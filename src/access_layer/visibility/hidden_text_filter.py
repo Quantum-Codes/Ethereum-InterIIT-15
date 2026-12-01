@@ -98,6 +98,17 @@ class HiddenFinding:
 
 
 @dataclass(frozen=True)
+class PageLine:
+    """One visible line on a PDF/image page, with its bbox and font trust class (FIX66)."""
+
+    text: str
+    bbox: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    font_class: str = "unverifiable"  # "trusted" | "mismatch" | "unverifiable" | "image"
+    from_image: bool = False
+    ocr_score: Optional[float] = None
+
+
+@dataclass(frozen=True)
 class FilteredPage:
     visible_text: str
     findings: tuple[HiddenFinding, ...]
@@ -107,6 +118,8 @@ class FilteredPage:
     unresolved_css: bool
     page_texts: tuple[str, ...] = ()
     scan_pages: tuple[int, ...] = ()
+    page_line_info: tuple[tuple[PageLine, ...], ...] = ()
+    large_images: tuple[tuple[tuple[float, float, float, float], ...], ...] = ()
 
 
 # --------------------------------------------------------------------------- #

@@ -188,7 +188,7 @@ def test_fix14_non_rect_cover_unknown_backgrounds_and_direct_filter_pdf_safety()
     assert res_circle_bg.unresolved_count > 0
     assert "unknown_background" in res_circle_bg.flags
 
-    # 4. Text covered by a later raster image is dropped as unresolved (conservative fail-closed)
+    # 4. Text covered by a later raster image is dropped as hidden via bboxlog paint order (FIX66)
     def build_text_covered_by_later_image(_doc, page):
         page.insert_text((72, 72), "Safe clean header", fontsize=12, color=(0, 0, 0))
         page.insert_text((72, 210), "COVERED_BY_LATER_IMAGE", fontsize=12, color=(0, 0, 0))
@@ -199,8 +199,8 @@ def test_fix14_non_rect_cover_unknown_backgrounds_and_direct_filter_pdf_safety()
     res_img_cover = pdf_visible_text(_build_pdf(build_text_covered_by_later_image))
     assert "Safe clean header" in res_img_cover.text
     assert "COVERED_BY_LATER_IMAGE" not in res_img_cover.text
-    assert res_img_cover.unresolved_count > 0
-    assert "unknown_background" in res_img_cover.flags
+    assert res_img_cover.hidden_count > 0
+    assert "covered_by_image" in res_img_cover.flags
 
     # 5. Text covered by a semi-transparent white veil (93% opacity) drops below contrast threshold
     def build_semi_transparent_veil(_doc, page):
