@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import { formatEgressKindLabel, formatEgressSummaryLine } from "../state";
+import {
+  annotateAddressesWithNames,
+  formatEgressKindLabel,
+  formatEgressSummaryLine,
+} from "../state";
 import type { EgressRecord, EgressSummary, RunPhase } from "../types";
 
 export interface WhatLeftPanelProps {
@@ -7,6 +11,7 @@ export interface WhatLeftPanelProps {
   egress: EgressSummary | null;
   runRecord?: Record<string, unknown> | null;
   heading?: string;
+  displayNames?: Record<string, string>;
 }
 
 function downloadRunRecord(record: Record<string, unknown>) {
@@ -38,6 +43,7 @@ export function WhatLeftPanel({
   egress,
   runRecord,
   heading = "What left this computer",
+  displayNames,
 }: WhatLeftPanelProps) {
   const [open, setOpen] = useState(false);
   const [expandedRecords, setExpandedRecords] = useState<Record<number, boolean>>({});
@@ -98,7 +104,9 @@ export function WhatLeftPanel({
         </div>
       </div>
 
-      <p className="what-left-summary">{summaryLine}</p>
+      <p className="what-left-summary">
+        {annotateAddressesWithNames(summaryLine, displayNames)}
+      </p>
       {finished ? (
         <p className="what-left-timing">As of the end of the run</p>
       ) : phase !== "idle" ? (
@@ -258,7 +266,7 @@ export function WhatLeftPanel({
                               </div>
                               <div className="kv-row">
                                 <dt>Why</dt>
-                                <dd>{rec.purpose}</dd>
+                                <dd>{annotateAddressesWithNames(rec.purpose, displayNames)}</dd>
                               </div>
                               {rec.source ? (
                                 <div className="kv-row">
@@ -274,7 +282,7 @@ export function WhatLeftPanel({
                                 <div className="kv-row">
                                   <dt>What left</dt>
                                   <dd>
-                                    {rec.disclosed}
+                                    {annotateAddressesWithNames(rec.disclosed, displayNames)}
                                     {srcPill ? ` (${srcPill})` : ""}
                                     {rec.route === "tor" ? (
                                       <>

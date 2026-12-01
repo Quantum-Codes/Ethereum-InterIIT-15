@@ -120,6 +120,7 @@ export function createInitialState(): AppState {
     notice: null,
     staleTxNotices: [],
     logs: [],
+    displayNames: {},
   };
 }
 
@@ -860,6 +861,10 @@ export function reducer(state: AppState, action: AppAction): AppState {
 
       return {
         ...state,
+        displayNames:
+          action.displayNames && Object.keys(action.displayNames).length > 0
+            ? { ...state.displayNames, ...action.displayNames }
+            : state.displayNames,
         composer: state.composer,
         run: {
           active: !terminal,
@@ -987,6 +992,10 @@ export function reducer(state: AppState, action: AppAction): AppState {
     case "REQUEST_RECEIVED":
       return {
         ...state,
+        displayNames:
+          action.request.displayNames && Object.keys(action.request.displayNames).length > 0
+            ? { ...state.displayNames, ...action.request.displayNames }
+            : state.displayNames,
         pending: {
           ...state.pending,
           request: action.request,
@@ -1178,6 +1187,51 @@ export function getComposerDisabledReason(state: AppState): string | null {
 export function shortenAddress(address: string): string {
   if (address.length <= 12) return address;
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+const STANDALONE_ETH_ADDR_RE = /(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
+
+/**
+ * Format a single 0x address using the exact-match lowercase map sent by Python's DisplayNames.
+ * Known address -> "Alice (0x7099…79C8)" (or full address when `full: true`);
+ * Unknown address -> "0x7099…79C8" (or full address when `full: true`).
+ */
+export function formatAddressWithName(
+  address: string,
+  displayNames?: Record<string, string>,
+  opts?: { full?: boolean }
+): string {
+  const trimmed = address.trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(trimmed)) return address;
+  const shown = opts?.full ? trimmed : shortenAddress(trimmed);
+  const name = displayNames?.[trimmed.toLowerCase()];
+  return name ? `${name} (${shown})` : shown;
+}
+
+/**
+ * Place known display names next to standalone 0x addresses in arbitrary UI text,
+ * using only the exact-match map sent by Python's DisplayNames.
+ * Unknown addresses are left untouched (or shortened if `shortenUnknown: true`);
+ * addresses already preceded by "<Name> (" are not double-labelled.
+ */
+export function annotateAddressesWithNames(
+  text: string,
+  displayNames?: Record<string, string>,
+  opts?: { full?: boolean; shortenUnknown?: boolean }
+): string {
+  if (!text || !text.includes("0x")) return text;
+  return text.replace(STANDALONE_ETH_ADDR_RE, (addr, offset: number) => {
+    const name = displayNames?.[addr.toLowerCase()];
+    if (!name) {
+      return opts?.shortenUnknown ? shortenAddress(addr) : addr;
+    }
+    const before = text.slice(0, offset).trimEnd();
+    if (before.endsWith(`${name} (`) || before.endsWith(`${name}(`) || before.endsWith(`${name} —`)) {
+      return addr;
+    }
+    const shown = opts?.full ? addr : shortenAddress(addr);
+    return `${name} (${shown})`;
+  });
 }
 
 export function explorerTxUrl(hash: string, chainId: number | null): string | null {

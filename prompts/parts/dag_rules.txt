@@ -25,7 +25,7 @@ Literal values are allowed only in these places:
 - the second argument of websearch: 'address', 'amount', 'yes_no' or 'text';
 - 'me' (the user's own wallet address) as a string where accepted for owner (get_permit2_expiry_time);
 - the spender of approve, permit or get_permit2_expiry_time: a protocol name in quotes, exactly one of 'aave',
-  'uniswap', 'uniswap_v2_router', 'permit2', 'uniswap_universal_router';
+  'uniswap', 'uniswap_v2_router', 'sushiswap', 'permit2', 'uniswap_universal_router';
 - the question of ask_user and a websearch question: a quoted sentence.
 A literal is never an amount, a recipient or a token.
 

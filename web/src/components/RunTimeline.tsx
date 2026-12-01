@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { unescapeAngleBrackets } from "../state";
+import { annotateAddressesWithNames, unescapeAngleBrackets } from "../state";
 import type { ClarificationTurn, RunPhase } from "../types";
 import "./RunTimeline.css";
 
@@ -15,6 +15,7 @@ export interface RunTimelineProps {
   waitingForAnswer?: boolean;
   requestText?: string;
   clarifications?: ClarificationTurn[];
+  displayNames?: Record<string, string>;
 }
 
 const STAGE_LABELS: Partial<Record<RunPhase, string>> = {
@@ -124,6 +125,7 @@ export function RunTimeline({
   waitingForAnswer = false,
   requestText = "",
   clarifications = [],
+  displayNames,
 }: RunTimelineProps) {
   const targetStage = resolveTargetStage(phase, lastActivePhase, waitingForAnswer);
   const [displayedStage, setDisplayedStage] = useState<StageDisplay | null>(targetStage);
@@ -221,12 +223,17 @@ export function RunTimeline({
           </div>
           <div id="run-clarifications" className="sayit-feed-pill sayit-feed-pill-block">
             {requestText ? (
-              <p className="clarification-request-line">{unescapeAngleBrackets(requestText)}</p>
+              <p className="clarification-request-line">
+                {annotateAddressesWithNames(unescapeAngleBrackets(requestText), displayNames)}
+              </p>
             ) : null}
             <ul className="clarification-list">
               {clarifications.map((item, idx) => (
                 <li key={`${idx}-${item.answer.slice(0, 16)}`} className="clarification-line">
-                  {`You were asked: ${unescapeAngleBrackets(item.question)} You answered: ${unescapeAngleBrackets(item.answer)}`}
+                  {annotateAddressesWithNames(
+                    `You were asked: ${unescapeAngleBrackets(item.question)} You answered: ${unescapeAngleBrackets(item.answer)}`,
+                    displayNames
+                  )}
                 </li>
               ))}
             </ul>

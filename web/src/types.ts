@@ -283,6 +283,8 @@ export interface AppState {
   notice: RunError | null;
   staleTxNotices: string[];
   logs: string[];
+  /** Exact-match lowercase-address -> human display name map sent by Python DisplayNames. */
+  displayNames: Record<string, string>;
 }
 
 export interface ZkTicketInfo {
@@ -546,6 +548,7 @@ export type AppAction =
       clarificationRound?: number;
       preview?: boolean;
       runRecord?: Record<string, unknown>;
+      displayNames?: Record<string, string>;
     }
   | { type: "RUN_RECORD_RECEIVED"; runId: string; runRecord: Record<string, unknown> }
   | { type: "QUESTION_RECEIVED"; question: QuestionState }

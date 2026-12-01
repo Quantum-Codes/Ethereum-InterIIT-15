@@ -1306,12 +1306,18 @@ def test_wp8_auto_approve_rejects_new_tools_and_untrusted_origins():
     for tool_name, args in [
         ("transferfrom", {"token": _u("USDC"), "from": _u(BOB), "to": ab_to, "amount": _u("5")}),
         ("revoke_allowance", {"token": _u("USDC"), "spender": _u("uniswap")}),
-        ("approve_permit2", {"token": _u("USDC"), "amount": _u("5")}),
-        ("sign_permit2_permit", {"token": _u("USDC"), "spender": _u("uniswap"), "amount": _u("5")}),
     ]:
         expected_amt = Decimal("0") if tool_name == "revoke_allowance" else Decimal("5")
         ok, reason = approver.eligible(tool_name, args, "USDC", expected_amt)
         assert ok is True and reason == ""
+
+    # FIX48 C8: allowance-granting Permit2 tools never auto-approve
+    for tool_name, args in [
+        ("approve_permit2", {"token": _u("USDC"), "amount": _u("5")}),
+        ("sign_permit2_permit", {"token": _u("USDC"), "spender": _u("uniswap"), "amount": _u("5")}),
+    ]:
+        ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
+        assert ok is False and "approval" in reason.lower()
 
     for origin in ("doc", "web"):
         ok_rec, _ = approver.eligible(
@@ -1766,14 +1772,14 @@ def test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary():
     assert s_app["sources"]["spender"] == "pasted by you"
     assert all("[UNTRUSTED]" not in line for line in s_app["lines"])
 
-    # AutoApprover (FIX33 + HC-14): address_book recipients are eligible under limit,
-    # even with pasted amount/token, while pasted recipient addresses always require a click.
+    # AutoApprover (FIX48 C7): pasted amounts/tokens and pasted recipient addresses always require a click;
+    # only user-typed / address_book values auto-approve under limit.
     approver = AutoApprover(_policy_with_caps())
     ab_rec = Value(value=BOB, origins=frozenset({"address_book"}), trusted=True)
-    assert approver.eligible("send", {"to": ab_rec, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")) == (
-        True,
-        "",
+    ok_paste, reason_paste = approver.eligible(
+        "send", {"to": ab_rec, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")
     )
+    assert ok_paste is False and "pasted" in reason_paste.lower()
     ok_raw, reason_raw = approver.eligible(
         "send", {"to": paste_spender, "amount": paste_amt, "token": paste_tok}, "USDC", Decimal("5")
     )
@@ -2320,19 +2326,18 @@ def test_hc14_paste_addresses_not_auto_approved() -> None:
     approver = AutoApprover(_policy_with_caps())
     paste_addr = Value(value=BOB, origins=frozenset({"paste"}), trusted=True)
     user_amt = Value(value="5", origins=frozenset({"user"}), trusted=True)
-    tok = Value(value="USDC", origins=frozenset({"planner"}), trusted=True)
+    tok = Value(value="USDC", origins=frozenset({"user"}), trusted=True)
 
     for tool_name, args in [
         ("send", {"to": paste_addr, "amount": user_amt, "token": tok}),
-        ("swap_and_send", {"from": tok, "to": Value("ETH", frozenset({"planner"}), True), "amount": user_amt, "to_address": paste_addr}),
-        ("approve", {"token": tok, "spender": paste_addr, "amount": user_amt}),
+        ("swap_and_send", {"from": tok, "to": Value("ETH", frozenset({"user"}), True), "amount": user_amt, "to_address": paste_addr}),
         ("transferfrom", {"token": tok, "from": paste_addr, "to": Value(ACCOUNT, frozenset({"address_book"}), True), "amount": user_amt}),
     ]:
         ok, reason = approver.eligible(tool_name, args, "USDC", Decimal("5"))
         assert ok is False, tool_name
         assert "pasted address" in reason
 
-    # Pasted amount/token with an address_book recipient stays auto-approvable under limit
+    # FIX48 C7: pasted amount/token with an address_book recipient also requires a click
     ok_ab, reason_ab = approver.eligible(
         "send",
         {
@@ -2343,7 +2348,7 @@ def test_hc14_paste_addresses_not_auto_approved() -> None:
         "USDC",
         Decimal("5"),
     )
-    assert (ok_ab, reason_ab) == (True, "")
+    assert ok_ab is False and "pasted" in reason_ab.lower()
 
 
 def test_fl025_let_spend_allows_approve_while_bare_spend_still_refused() -> None:

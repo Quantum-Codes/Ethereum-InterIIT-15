@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { getLineProvenanceBadges, stripLineProvenanceBrackets } from "../state";
+import {
+  annotateAddressesWithNames,
+  formatAddressWithName,
+  getLineProvenanceBadges,
+  stripLineProvenanceBrackets,
+} from "../state";
 import type { PendingRequestState } from "../types";
 
 export interface ApprovalCardProps {
   request: PendingRequestState;
   onApprove: () => void;
   onDeny: () => void;
+  displayNames?: Record<string, string>;
 }
 
 function MathNodeControl({
@@ -188,7 +194,8 @@ function resolveArgDisplayValue(
 const SOURCE_DESC_CAP = 55;
 const WALLET_EXPLANATION_CAP = 60;
 
-export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) {
+export function ApprovalCard({ request, onApprove, onDeny, displayNames }: ApprovalCardProps) {
+  const names = request.displayNames ?? displayNames;
   const [showRaw, setShowRaw] = useState(request.summary === null);
   const [showAllData, setShowAllData] = useState(false);
   const [expandedDescs, setExpandedDescs] = useState<Record<string, boolean>>({});
@@ -325,7 +332,9 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                       <dt>{arg}</dt>
                       <dd className="source-arg-val-cell">
                         {argValue !== null ? (
-                          <span className="source-arg-value">{argValue}</span>
+                          <span className="source-arg-value">
+                            {formatAddressWithName(argValue, names, { full: true })}
+                          </span>
                         ) : (
                           <span className="source-arg-empty">—</span>
                         )}
@@ -381,7 +390,7 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
           {visibleExtraDisplay.map(([k, v]) => (
             <div key={k} className="kv-row">
               <dt>{k}</dt>
-              <dd>{v}</dd>
+              <dd>{annotateAddressesWithNames(v, names, { full: true })}</dd>
             </div>
           ))}
         </dl>
@@ -438,8 +447,8 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
                   ? explanation.slice(0, WALLET_EXPLANATION_CAP).trimEnd()
                   : explanation;
               const mappedName =
-                /^0x[0-9a-fA-F]{40}$/.test(row.rawValue) && request.displayNames
-                  ? request.displayNames[row.rawValue.toLowerCase()]
+                /^0x[0-9a-fA-F]{40}$/.test(row.rawValue) && names
+                  ? names[row.rawValue.toLowerCase()]
                   : undefined;
               return (
                 <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
@@ -499,7 +508,7 @@ export function ApprovalCard({ request, onApprove, onDeny }: ApprovalCardProps) 
               {internalExtraDisplay.map(([k, v]) => (
                 <div key={k} className="kv-row">
                   <dt>{k}</dt>
-                  <dd>{v}</dd>
+                  <dd>{annotateAddressesWithNames(v, names, { full: true })}</dd>
                 </div>
               ))}
             </dl>

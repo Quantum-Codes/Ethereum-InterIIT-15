@@ -153,7 +153,7 @@ def test_document_says_what_is_and_is_not_supported() -> None:
     for word in ("NFTs", "Stake", "Bridge", "Aave can only be approved as a spender", "Unlimited token approvals"):
         assert word in unsupported, word
     # Tool groups answer "which are the smart contract tools".
-    assert "Smart contract tools, which call a token, Permit2 or Uniswap contract (14):" in text
+    assert "Smart contract tools, which call a token, Permit2 or exchange router contract (Uniswap V2 or SushiSwap V2) (14):" in text
     assert "Tools that need your signature (11):" in text
 
 

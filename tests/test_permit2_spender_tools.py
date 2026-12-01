@@ -56,7 +56,10 @@ def _u(val: object) -> Value:
 def test_registered_as_sign_tools():
     for name in ("set_permit2_allowance", "permit2_transferfrom"):
         assert TOOLS.get(name).spec.exec_class == "sign"
-        assert name in _AUTO_APPROVE_TOOLS
+    # FIX48 C8: set_permit2_allowance grants an allowance and is never auto-approved;
+    # permit2_transferfrom remains eligible under strict origin checks.
+    assert "set_permit2_allowance" not in _AUTO_APPROVE_TOOLS
+    assert "permit2_transferfrom" in _AUTO_APPROVE_TOOLS
 
 
 def test_selectors_match_permit2_abi():

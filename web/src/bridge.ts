@@ -649,6 +649,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       return;
     }
     const detail = isPlainRecord(msg.detail) ? msg.detail : {};
+    let statusDisplayNames: Record<string, string> | undefined;
+    if (isPlainRecord(detail.display_names)) {
+      const map: Record<string, string> = {};
+      for (const [addr, label] of Object.entries(detail.display_names)) {
+        if (typeof label === "string" && label.trim()) {
+          map[addr.toLowerCase()] = label.trim();
+        }
+      }
+      if (Object.keys(map).length > 0) {
+        statusDisplayNames = map;
+      }
+    }
     const egress = normalizeEgress(detail.egress);
     const runRecord = isPlainRecord(detail.run_record)
       ? (detail.run_record as Record<string, unknown>)
@@ -773,7 +785,15 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         ? detail.manifest.map((item) => String(item))
         : undefined;
       const note = typeof detail.note === "string" && detail.note.trim() ? detail.note.trim().slice(0, 300) : undefined;
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, manifest, warnings, ...(note ? { note } : {}) });
+      dispatch({
+        type: "STATUS_RECEIVED",
+        runId,
+        phase,
+        manifest,
+        warnings,
+        ...(note ? { note } : {}),
+        ...(statusDisplayNames ? { displayNames: statusDisplayNames } : {}),
+      });
       return;
     }
 
@@ -866,11 +886,19 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         egress,
         preview,
         ...(runRecord ? { runRecord } : {}),
+        ...(statusDisplayNames ? { displayNames: statusDisplayNames } : {}),
       });
       return;
     }
 
-    dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, ...(runRecord ? { runRecord } : {}) });
+    dispatch({
+      type: "STATUS_RECEIVED",
+      runId,
+      phase,
+      warnings,
+      ...(runRecord ? { runRecord } : {}),
+      ...(statusDisplayNames ? { displayNames: statusDisplayNames } : {}),
+    });
   }
 
   function handleQuestion(msg: Record<string, unknown>) {

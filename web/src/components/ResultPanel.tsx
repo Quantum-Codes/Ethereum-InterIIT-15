@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  annotateAddressesWithNames,
   explainRunError,
   explorerTxUrl,
   extractTxFromText,
@@ -17,6 +18,7 @@ export interface ResultPanelProps {
   doneRows: DoneRow[];
   error: RunError | null;
   chainId?: number | null;
+  displayNames?: Record<string, string>;
   onOpenCapSettings?: () => void;
   onOpenAiSettings?: () => void;
   onRelogin?: () => void;
@@ -178,6 +180,7 @@ export function ResultPanel({
   doneRows,
   error: rawError,
   chainId = null,
+  displayNames,
   onOpenCapSettings,
   onOpenAiSettings,
   onRelogin,
@@ -230,7 +233,10 @@ export function ResultPanel({
 
   const errorInfo = error ? classifyRunError(error) : null;
   const errorExplanation = error
-    ? explainRunError(error.module, error.code, error.message, error.friendlyMessage)
+    ? annotateAddressesWithNames(
+        explainRunError(error.module, error.code, error.message, error.friendlyMessage),
+        displayNames
+      )
     : "";
   const hasSigningAction = executedRows.some(
     (row) =>
@@ -528,14 +534,22 @@ export function ResultPanel({
                               {tx?.from ? (
                                 <div className="rx-row">
                                   <span className="rx-label">From</span>
-                                  <span className="rx-value">{tx.from}</span>
+                                  <span className="rx-value" title={tx.from}>
+                                    {displayNames?.[tx.from.toLowerCase()]
+                                      ? `${displayNames[tx.from.toLowerCase()]} · ${tx.from}`
+                                      : tx.from}
+                                  </span>
                                   {copyBtn(`${row.id}-from`, tx.from)}
                                 </div>
                               ) : null}
                               {tx?.to ? (
                                 <div className="rx-row">
                                   <span className="rx-label">To</span>
-                                  <span className="rx-value">{tx.to}</span>
+                                  <span className="rx-value" title={tx.to}>
+                                    {displayNames?.[tx.to.toLowerCase()]
+                                      ? `${displayNames[tx.to.toLowerCase()]} · ${tx.to}`
+                                      : tx.to}
+                                  </span>
                                   {copyBtn(`${row.id}-to`, tx.to)}
                                 </div>
                               ) : null}
@@ -558,7 +572,7 @@ export function ResultPanel({
                                 <div className="rx-row rx-row-output">
                                   <span className="rx-label">{sourceBadge ?? "Output"}</span>
                                   <span className="rx-value rx-value-text result-full-text">
-                                    {renderTimeMarkers(row.output, row.receivedAt)}
+                                    {annotateAddressesWithNames(renderTimeMarkers(row.output, row.receivedAt), displayNames)}
                                   </span>
                                 </div>
                               ) : null}

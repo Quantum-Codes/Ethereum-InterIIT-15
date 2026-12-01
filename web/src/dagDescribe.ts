@@ -7,6 +7,8 @@
 
 const PLACEHOLDER_RE = /^<([a-z_]+)_(\d+)>$/;
 
+import { annotateAddressesWithNames, formatAddressWithName } from "./state";
+
 const PLACEHOLDER_LABELS: Record<string, string> = {
   amount: "the requested amount",
   currency: "the requested token",
@@ -102,7 +104,11 @@ function parseCall(call: string): { tool: string; args: string[] } | null {
 }
 
 /** Describe one argument (placeholder, step output, quoted name, or number) in words. */
-export function describeArg(raw: string | undefined, role: "who" | "what" = "what"): string {
+export function describeArg(
+  raw: string | undefined,
+  role: "who" | "what" = "what",
+  displayNames?: Record<string, string>
+): string {
   if (raw === undefined) return "something";
   const t = raw.trim();
   const ph = PLACEHOLDER_RE.exec(t);
@@ -117,32 +123,39 @@ export function describeArg(raw: string | undefined, role: "who" | "what" = "wha
     const key = quoted.trim().toLowerCase();
     if (key === "me") return role === "who" ? "your own wallet" : "your wallet";
     if (NAMED_STRINGS[key]) return NAMED_STRINGS[key];
+    if (/^0x[0-9a-fA-F]{40}$/.test(quoted.trim())) {
+      return formatAddressWithName(quoted.trim(), displayNames);
+    }
     return `"${quoted}"`;
   }
-  if (/^0x[0-9a-fA-F]{40}$/.test(t)) return `${t.slice(0, 6)}…${t.slice(-4)}`;
+  if (/^0x[0-9a-fA-F]{40}$/.test(t)) return formatAddressWithName(t, displayNames);
   return t;
 }
 
-function describeExpression(expr: string): string {
+function describeExpression(expr: string, displayNames?: Record<string, string>): string {
   const parts = expr.trim().split(/\s+/).filter(Boolean);
-  return parts.map((p) => OPERATOR_WORDS[p] ?? describeArg(p)).join(" ");
+  return parts.map((p) => OPERATOR_WORDS[p] ?? describeArg(p, "what", displayNames)).join(" ");
 }
 
 /** Plain-English sentence for a planned step, e.g. "Send the requested amount of the requested token to your own wallet". */
-export function describeStep(nodeType: string, call: string): string {
+export function describeStep(
+  nodeType: string,
+  call: string,
+  displayNames?: Record<string, string>
+): string {
   const parsed = parseCall(call);
-  if (!parsed) return call;
+  if (!parsed) return annotateAddressesWithNames(call, displayNames);
   const { tool, args } = parsed;
-  const a = (i: number, role: "who" | "what" = "what") => describeArg(args[i], role);
+  const a = (i: number, role: "who" | "what" = "what") => describeArg(args[i], role, displayNames);
 
   if (nodeType === "cond" || (tool === "math" && /[<>]=?|[!=]=/.test(args[0] ?? ""))) {
-    return `Check whether ${describeExpression(args[0] ?? "")}`;
+    return `Check whether ${describeExpression(args[0] ?? "", displayNames)}`;
   }
   if (tool === "math") {
     const expr = args[0] ?? "";
     const pieces = expr.trim().split(/\s+/).filter(Boolean);
-    if (pieces.length === 1) return `Use ${describeArg(pieces[0])}`;
-    return `Calculate ${describeExpression(expr)}`;
+    if (pieces.length === 1) return `Use ${describeArg(pieces[0], "what", displayNames)}`;
+    return `Calculate ${describeExpression(expr, displayNames)}`;
   }
 
   switch (tool) {
@@ -232,7 +245,7 @@ export function describeParents(parents: string[]): string {
  * Turn a node's raw output text (e.g. "run abc:n1, status: success, hash: 0x…, receipt: status: success,
  * blockNumber: 3, …") into a short sentence. Returns null when there is nothing worth saying.
  */
-export function describeResult(output: string): string {
+export function describeResult(output: string, displayNames?: Record<string, string>): string {
   const text = output.trim();
   const status = /(?:^|[\s,{])"?status"?\s*:\s*"?([a-z_]+)/i.exec(text)?.[1]?.toLowerCase();
   const block = /"?blockNumber"?\s*:\s*"?(\d+)/i.exec(text)?.[1];
@@ -249,8 +262,8 @@ export function describeResult(output: string): string {
     if (status === "rejected" || status === "denied") return "You rejected this in your wallet.";
     return "Transaction sent.";
   }
-  if (/^0x[0-9a-fA-F]{40}$/.test(text)) return `Address: ${text.slice(0, 6)}…${text.slice(-4)}`;
+  if (/^0x[0-9a-fA-F]{40}$/.test(text)) return `Address: ${formatAddressWithName(text, displayNames)}`;
   if (text === "true" || text === "True") return "Yes — the check passed.";
   if (text === "false" || text === "False") return "No — the check did not pass.";
-  return text;
+  return annotateAddressesWithNames(text, displayNames);
 }

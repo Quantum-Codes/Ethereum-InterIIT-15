@@ -85,7 +85,7 @@ export interface SetupPanelProps {
   onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
 }
 
-/** Cloud model, keys, complexity threshold and signing switches. A draft until the Save at the bottom of Settings. */
+/** Cloud model, keys and complexity threshold. A draft until the Save at the bottom of Settings. */
 export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(function SetupPanel(
   { bridgeReady, runActive, setup, selectedCloudModel, onListModels },
   ref
@@ -103,8 +103,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   // allow_remote_extractor is not shown here (who reads documents is the "Read documents and web pages
   // with" switch at the top of this tab); the saved value is sent back unchanged.
   const [allowRemote, setAllowRemote] = useState(false);
-  const [askEvery, setAskEvery] = useState(false);
-  const [expiryMinutes, setExpiryMinutes] = useState("30");
   const [effort, setEffort] = useState("");
   const [seeded, setSeeded] = useState(false);
   const prevSelectedModelRef = useRef<string | null | undefined>(selectedCloudModel);
@@ -116,10 +114,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     setThreshold(String(setup.cloudThreshold));
     setAskCloud(setup.cloudPlannerAsk);
     setAllowRemote(setup.allowRemoteExtractor);
-    setAskEvery(setup.askBeforeEverySigning);
-    if (typeof setup.permitExpirySeconds === "number") {
-      setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
-    }
     const first =
       (selectedCloudModel
         ? setup.models.find((m) => m.id === selectedCloudModel && providerKeyFor(m) !== null)
@@ -315,15 +309,9 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     const parsedThreshold = Number(threshold);
     const parsedTimeout = Number(timeoutSeconds);
     const model = modelName.trim();
-    const maxExpiry = setup.maxPermitDeadlineSeconds ?? 86400;
-    const parsedExpiryMinutes = Number(expiryMinutes);
-    const expirySeconds = Math.round(parsedExpiryMinutes * 60);
 
     if (threshold.trim() !== String(setup.cloudThreshold)) changes.push(`Complexity score threshold: ${setup.cloudThreshold} -> ${threshold.trim()}`);
     if (askCloud !== setup.cloudPlannerAsk) changes.push(`Ask before using the cloud model: ${askCloud ? "on" : "off"}`);
-    if (askEvery !== setup.askBeforeEverySigning) changes.push(`Ask before every signing action: ${askEvery ? "on" : "off"}`);
-    const expiryChanged = typeof setup.permitExpirySeconds === "number" && expirySeconds !== setup.permitExpirySeconds;
-    if (expiryChanged) changes.push(`Permit expiry: ${expiryMinutes.trim()} min`);
 
     const addingDirect = Boolean(direct && !existing && apiKey.trim());
     const addingZkapi = Boolean(isZkapi && !existing && ticketCode.trim());
@@ -352,12 +340,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     if (!Number.isInteger(parsedThreshold) || parsedThreshold < 1 || parsedThreshold > 10000) {
       return { changes, error: "Complexity score must be a whole number from 1 to 10000." };
     }
-    if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
-      return {
-        changes,
-        error: `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`,
-      };
-    }
     const touchesModel = addingDirect || addingZkapi || modelEdited || switchedModel || newKey || newTickets;
     if (touchesModel && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
       return { changes, error: "Cloud model timeout must be a number from 5 to 900 seconds." };
@@ -370,8 +352,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       cloudThreshold: parsedThreshold,
       cloudPlannerAsk: askCloud,
       allowRemoteExtractor: allowRemote,
-      askBeforeEverySigning: askEvery,
-      ...(expiryChanged ? { permitExpirySeconds: expirySeconds } : {}),
     };
     if (existing && (touchesModel || dropKey || dropTickets)) {
       Object.assign(payload, {
@@ -712,37 +692,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         />
         <span>Ask before sending a request to the cloud model</span>
       </label>
-      <h4 className="settings-subhead settings-subhead-divided">Signing</h4>
-      <label className="check" htmlFor="setup-ask-every-checkbox">
-        <input
-          id="setup-ask-every-checkbox"
-          name="setupAskBeforeEverySigning"
-          type="checkbox"
-          checked={askEvery}
-          onChange={(event) => setAskEvery(event.target.checked)}
-        />
-        <span>Ask before every signing action</span>
-      </label>
-
-      <label className="setup-field" htmlFor="setup-permit-expiry-input">
-        <span>Permit expiry (minutes)</span>
-        <input
-          id="setup-permit-expiry-input"
-          name="setupPermitExpiryMinutes"
-          type="number"
-          min={1}
-          max={Math.floor((setup?.maxPermitDeadlineSeconds ?? 86400) / 60)}
-          step={1}
-          value={expiryMinutes}
-          onChange={(event) => setExpiryMinutes(event.target.value)}
-        />
-      </label>
-      <p className="setup-note">
-        How long a signed permit, a signed Permit2 permit, or a Permit2 allowance given with
-        &quot;Give X a Permit2 allowance&quot; stays usable. Shorter is safer: a permission that ends on its own
-        limits the damage if the wrong spender was approved. The usual value is 30 minutes; the maximum is the
-        policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
-      </p>
 
       {clearKey || clearTickets ? (
         <p className="setup-note">
@@ -796,3 +745,128 @@ function ZkTicketSummary({ info }: { info: ZkTicketInfo }) {
     </div>
   );
 }
+
+export interface SigningPanelProps {
+  bridgeReady: boolean;
+  runActive: boolean;
+  setup: CloudSetupState | null;
+  onOpenTokenCaps?: () => void;
+}
+
+/** Signing confirmation and permit expiry settings. A draft until the Save at the bottom of Settings. */
+export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>(function SigningPanel(
+  { bridgeReady, runActive, setup, onOpenTokenCaps },
+  ref
+) {
+  const [askEvery, setAskEvery] = useState(false);
+  const [expiryMinutes, setExpiryMinutes] = useState("30");
+  const [seeded, setSeeded] = useState(false);
+
+  useEffect(() => {
+    if (!setup || seeded) return;
+    setAskEvery(setup.askBeforeEverySigning);
+    if (typeof setup.permitExpirySeconds === "number") {
+      setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
+    }
+    setSeeded(true);
+  }, [setup, seeded]);
+
+  const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; error?: string } => {
+    if (!setup || !seeded) return { changes: [] };
+    const changes: string[] = [];
+    const maxExpiry = setup.maxPermitDeadlineSeconds ?? 86400;
+    const parsedExpiryMinutes = Number(expiryMinutes);
+    const expirySeconds = Math.round(parsedExpiryMinutes * 60);
+
+    const askChanged = askEvery !== setup.askBeforeEverySigning;
+    if (askChanged) {
+      changes.push(`Ask before every signing action: ${askEvery ? "on" : "off"}`);
+    }
+    const expiryChanged =
+      typeof setup.permitExpirySeconds === "number" && expirySeconds !== setup.permitExpirySeconds;
+    if (expiryChanged) {
+      changes.push(`Permit expiry: ${expiryMinutes.trim()} min`);
+    }
+    if (changes.length === 0) return { changes };
+
+    if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
+      return {
+        changes,
+        error: `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`,
+      };
+    }
+
+    const payload: Partial<SetupPayload> = {
+      ...(askChanged ? { askBeforeEverySigning: askEvery } : {}),
+      ...(expiryChanged ? { permitExpirySeconds: expirySeconds } : {}),
+    };
+    return { setup: payload, changes };
+  };
+
+  useImperativeHandle(ref, () => ({
+    collect: buildDraft,
+    reset: () => {
+      setSeeded(false);
+    },
+  }));
+
+  return (
+    <section className="card setup-card" aria-label="Signing and Approvals">
+      <h4 className="settings-subhead">Signing</h4>
+      <label className="check" htmlFor="setup-ask-every-checkbox">
+        <input
+          id="setup-ask-every-checkbox"
+          name="setupAskBeforeEverySigning"
+          type="checkbox"
+          checked={askEvery}
+          onChange={(event) => setAskEvery(event.target.checked)}
+        />
+        <span>Ask before every signing action</span>
+      </label>
+      <p className="setup-note">
+        On: every transaction waits for your Approve click on our card before MetaMask. Off: small
+        transactions under your auto-approve limit are approved automatically (the card still shows them,
+        and MetaMask still asks you to sign).
+      </p>
+      <p className="setup-note">
+        Per-token auto-approve limits are set in{" "}
+        {onOpenTokenCaps ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onOpenTokenCaps}
+          >
+            Per-Token Caps
+          </button>
+        ) : (
+          "Per-Token Caps"
+        )}
+        .
+      </p>
+
+      <h4 className="settings-subhead settings-subhead-divided">Permits</h4>
+      <label className="setup-field" htmlFor="setup-permit-expiry-input">
+        <span>Permit expiry (minutes)</span>
+        <input
+          id="setup-permit-expiry-input"
+          name="setupPermitExpiryMinutes"
+          type="number"
+          min={1}
+          max={Math.floor((setup?.maxPermitDeadlineSeconds ?? 86400) / 60)}
+          step={1}
+          value={expiryMinutes}
+          onChange={(event) => setExpiryMinutes(event.target.value)}
+        />
+      </label>
+      <p className="setup-note">
+        How long a signed permit, a signed Permit2 permit, or a Permit2 allowance given with
+        &quot;Give X a Permit2 allowance&quot; stays usable. Shorter is safer: a permission that ends on its own
+        limits the damage if the wrong spender was approved. The usual value is 30 minutes; the maximum is the
+        policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
+      </p>
+
+      {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
+      {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}
+    </section>
+  );
+});
