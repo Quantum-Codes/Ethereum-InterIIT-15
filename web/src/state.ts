@@ -476,7 +476,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
               state.wallet.chainId
             )
           : state.composer.exchange;
-      // The default search (Tavily) falls back to another engine while it has no API key. When the
+      // A default search that needs an API key (Tavily) falls back to another engine until it has one. When the
       // key arrives (Settings -> Web Search), the default becomes available: switch to it.
       const defaultWasUnavailable =
         searchDefault !== null &&
@@ -2538,7 +2538,7 @@ export function explainRunError(
     return "The transaction was mined but reverted. Nothing was transferred.";
   }
   if (code === "tx_stuck_nonce_gap") {
-    return "The wallet sent this transaction with a higher nonce than the chain expects, so it will wait for ever. Clear MetaMask activity tab data and try again.";
+    return "The wallet sent this transaction with a higher nonce than the chain expects, so it will wait for ever. Clear your wallet's pending or activity data for this account (MetaMask: Settings → Advanced → Clear activity tab data; Rabby and others: clear pending transactions) and try again.";
   }
   if (code === "tx_pending") {
     return "The transaction was sent and is still waiting to be mined. Check your wallet before sending it again.";
@@ -2637,7 +2637,7 @@ export function explainRunError(
       : "PySocks is not installed, so requests cannot go through Tor. Run `.venv/bin/python -m pip install -r requirements.txt` (Windows: `.venv\\Scripts\\python.exe -m pip install -r requirements.txt`), or switch Settings → Providers & Toolchain → Network to your own IP.";
   }
   if (code === "rpc_behind_wallet") {
-    return "MetaMask already saw your transaction, but the app's RPC node is still behind it, so the app waited instead of reading old data. Try again in a moment, or choose another RPC node in Settings → Providers & Toolchain.";
+    return "Your wallet already saw your transaction, but the app's RPC node is still behind it, so the app waited instead of reading old data. Try again in a moment, or choose another RPC node in Settings → Providers & Toolchain.";
   }
   if (code === "tor_unavailable") {
     return "Tor isn't running, so nothing left this computer. Start Tor, or switch Settings → Providers & Toolchain → Network to your own IP.";

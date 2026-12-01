@@ -215,9 +215,27 @@ class EgressRecorder:
             self.record_dns(host)
 
     def record_search(self, *, url: str, query: str, label: str | None = None) -> None:
-        """Record a non-loopback web search provider query."""
+        """Record a web search provider query (also a local metasearch server: it sends the query on)."""
         host = extract_host(url)
-        if not host or is_loopback_host(host):
+        if not host:
+            return
+        if is_loopback_host(host):
+            # A local SearXNG still forwards the query to public search engines (FL-085).
+            record_local: dict[str, Any] = {
+                "kind": "search",
+                "host": f"{self._scrub(host)} (local search server) -> public search engines",
+                "purpose": "search",
+                "source": "access_layer",
+                "disclosed": (
+                    "Search query, sent on by your local search server to the search engines it uses "
+                    "(through Tor if SearXNG was started by examples/searxng without --no-tor; the app cannot check this)"
+                ),
+            }
+            resolved = label or self.search_label
+            if resolved:
+                record_local["label"] = resolved
+            record_local.update(self._sent_fields(query))
+            self._append_record(record_local)
             return
         record: dict[str, Any] = {
             "kind": "search",
@@ -311,7 +329,7 @@ class EgressRecorder:
     def record_wallet_rpc(
         self,
         *,
-        host: str = "wallet RPC provider (e.g. MetaMask / Infura)",
+        host: str = "your wallet's RPC provider (e.g. MetaMask / Infura)",
         purpose: str = "wallet chain lookups and transaction submission",
         sent: str = "account address and read/submission RPC queries sent directly by browser wallet",
     ) -> None:
@@ -323,7 +341,7 @@ class EgressRecorder:
             "source": "wallet",
             "disclosed": (
                 "Your IP address, account address, and the transaction you are asked to sign "
-                "(MetaMask's own node, by default Infura). This app cannot route or hide this traffic."
+                "(your wallet's own node; for MetaMask, Infura by default). This app cannot route or hide this traffic."
             ),
         }
         record.update(self._sent_fields(sent))
@@ -393,7 +411,7 @@ class EgressRecorder:
 
             if record.get("kind") == "wallet_rpc" and tor_active():
                 record["disclosed"] = (
-                    f"{record.get('disclosed', '')} Not routed through Tor: MetaMask uses its own connection."
+                    f"{record.get('disclosed', '')} Not routed through Tor: your wallet uses its own connection."
                 ).strip()
                 record["not_routed_through_tor"] = True
             return record

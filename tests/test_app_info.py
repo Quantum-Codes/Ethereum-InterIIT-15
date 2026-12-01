@@ -272,7 +272,7 @@ def test_session_doc_0_includes_sepolia_addresses_and_blocks_secrets() -> None:
         llm_is_local=True,
         planner_mode="local",
         receipt_source="public",
-        network=NetworkSettings(mode="tor", socks="socks5h://127.0.0.1:9050", own_ip_fallback="block"),
+        network=NetworkSettings(mode="tor", socks="socks5h://127.0.0.1:9050", own_ip_fallback="never"),
         rpc_options=[
             RpcOption(
                 id="sepolia-secret",
@@ -303,7 +303,7 @@ def test_session_doc_0_includes_sepolia_addresses_and_blocks_secrets() -> None:
         "Planner mode: local (cloud only above complexity threshold)",
         "Transaction tracking (receipts): public RPC",
         "Outbound network mode: Tor",
-        "When a site blocks Tor (own-IP fallback): block",
+        "When a site blocks Tor (own-IP fallback): never",
     ):
         assert line in doc, line
 

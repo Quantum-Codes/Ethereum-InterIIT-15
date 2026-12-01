@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { formatChainName, isSupportedChain, shortenAddress } from "../state";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 import "./HeaderBar.css";
+import { pickWallet } from "../walletChoice";
 
 export interface HeaderBarProps {
   port: string;
@@ -15,6 +16,8 @@ export interface HeaderBarProps {
   connectError: string | null;
   nextStep: { tone: "info" | "warning" | "ready"; text: string };
   onConnectWallet: (connectorId: string) => void;
+  /** The wallet chosen in Settings, if any. */
+  preferredWalletId?: string | null;
   onDisconnectWallet?: () => void;
   onSelectAccount?: (address: string) => void;
   onRefreshWallets: () => void;
@@ -63,6 +66,7 @@ export function HeaderBar({
   chainId,
   connectError,
   onConnectWallet,
+  preferredWalletId = null,
   onDisconnectWallet,
   onSelectAccount,
   onRefreshWallets,
@@ -94,7 +98,7 @@ export function HeaderBar({
           : "Disconnected";
 
   const wrongChain = address !== null && chainId !== null && !isSupportedChain(chainId);
-  const primary = connectors.find((c) => c.id !== "injected") ?? connectors[0];
+  const primary = pickWallet(connectors, preferredWalletId) ?? undefined;
 
   return (
     <section className="card wb-card" aria-label="Wallet and bridge">
@@ -177,14 +181,14 @@ export function HeaderBar({
                 </div>
                 {accounts.length <= 1 ? (
                   <span className="wb-field-note">
-                    Only one account is shared with this app. Allow more accounts in MetaMask to switch here.
+                    Only one account is shared with this app. Allow more accounts in your wallet to switch here.
                   </span>
                 ) : null}
               </div>
             ) : null}
 
             {connectors.length === 0 ? (
-              <p className="wb-field-note">No browser wallet found yet. Open MetaMask, then click Refresh wallets.</p>
+              <p className="wb-field-note">No browser wallet found yet. Open your wallet extension, then click Refresh wallets.</p>
             ) : null}
 
             {connectError ? (

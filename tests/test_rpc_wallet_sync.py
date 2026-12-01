@@ -138,7 +138,7 @@ def test_synced_rpc_never_catches_up_raises_rpc_behind_wallet() -> None:
     err = exc_info.value
     assert err.code == "rpc_behind_wallet"
     assert "95" in err.message and "100" in err.message
-    assert "MetaMask" in err.message
+    assert "your wallet" in err.message
     assert err.details["rpc_block"] == 95
     assert err.details["wallet_block"] == 100
     assert "eth_getBalance" not in calls

@@ -95,7 +95,7 @@ def wait_for_block(
                 (
                     f"The app's RPC node is behind your wallet (RPC node is at block {node_desc}, "
                     f"wallet reported block {min_block}) and did not catch up within {wait_timeout:g}s. "
-                    "Choose another RPC node in Settings or use the same RPC node that MetaMask uses."
+                    "Choose another RPC node in Settings or use the same RPC node that your wallet uses."
                 ),
                 {
                     "rpc_block": last_node_block,

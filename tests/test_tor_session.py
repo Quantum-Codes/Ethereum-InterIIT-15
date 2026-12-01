@@ -476,7 +476,7 @@ def test_page_has_the_network_switch_and_route_badges() -> None:
     web = Path(__file__).resolve().parents[1] / "web" / "src"
     panel = (web / "components" / "NetworkPanel.tsx").read_text(encoding="utf-8")
     assert "Send everything through Tor" in panel and "Use my own IP" in panel
-    assert "When a site blocks Tor" in panel and "MetaMask is not routed by this app" in panel
+    assert "When a site blocks Tor" in panel and "Your wallet is not routed by this app" in panel
     app = (web / "App.tsx").read_text(encoding="utf-8")
     providers = app[app.index("providersSlot={") :]
     assert providers.index("<PlannerModeSwitch") < providers.index("<NetworkPanel")  # Execution, then Network

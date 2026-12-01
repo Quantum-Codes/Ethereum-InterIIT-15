@@ -1,6 +1,7 @@
 """Local-model timeout offers the cloud planner; Helios is checked before a run, not after."""
 from __future__ import annotations
 
+import os
 import socket
 import stat
 from pathlib import Path
@@ -56,12 +57,25 @@ def test_helios_check_missing_binary() -> None:
     assert ok is False and "not installed" in detail
 
 
-def test_helios_check_binary_that_cannot_run(tmp_path: Path) -> None:
+def _fake_helios(tmp_path: Path, posix_script: str, windows_cmd: str) -> Path:
+    """A stand-in Helios binary: a shell script on POSIX, a .cmd file on Windows (no /bin/sh there,
+    so a shebang script makes CreateProcess raise OSError before Helios's own stderr is read)."""
+    if os.name == "nt":
+        fake = tmp_path / "helios.cmd"
+        fake.write_text("@echo off\r\n" + windows_cmd, newline="")
+        return fake
     fake = tmp_path / "helios"
-    fake.write_text(
-        "#!/bin/sh\necho \"helios: /lib/libc.so.6: version \\`GLIBC_2.38' not found\" >&2\nexit 1\n"
-    )
+    fake.write_text("#!/bin/sh\n" + posix_script)
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    return fake
+
+
+def test_helios_check_binary_that_cannot_run(tmp_path: Path) -> None:
+    fake = _fake_helios(
+        tmp_path,
+        "echo \"helios: /lib/libc.so.6: version \\`GLIBC_2.38' not found\" >&2\nexit 1\n",
+        "echo helios: /lib/libc.so.6: version `GLIBC_2.38' not found 1>&2\r\nexit /b 1\r\n",
+    )
     ok, detail = helios_mod.check_helios_binary(str(fake))
     assert ok is False
     assert "GLIBC_2.38" in detail and "cannot run" in detail
@@ -69,9 +83,7 @@ def test_helios_check_binary_that_cannot_run(tmp_path: Path) -> None:
 
 
 def test_helios_check_working_binary(tmp_path: Path) -> None:
-    fake = tmp_path / "helios"
-    fake.write_text("#!/bin/sh\necho usage\nexit 0\n")
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    fake = _fake_helios(tmp_path, "echo usage\nexit 0\n", "echo usage\r\nexit /b 0\r\n")
     assert helios_mod.check_helios_binary(str(fake)) == (True, "installed")
 
 

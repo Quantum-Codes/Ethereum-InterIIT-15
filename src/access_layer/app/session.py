@@ -168,6 +168,8 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 PAGE_DEFAULT_SWITCHES = ("rpc_verify", "preview")
 # Who reads documents and web pages (the composer's reader), also kept in "page_defaults".
 PAGE_DEFAULT_READERS = ("local", "cloud")
+# The browser wallet chosen in Settings: the id it announces to the page (EIP-6963 rdns, e.g. io.rabby).
+_PAGE_WALLET_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _CUSTOM_TOKEN_ENTRY_KEYS = frozenset({"address", "symbol", "decimals", "name"})
 _ERC20_SEL_SYMBOL = "0x95d89b41"
@@ -1680,6 +1682,11 @@ def _parse_page_defaults(raw: Any) -> dict[str, Any]:
                 raise _err("bad_settings", "page_defaults.reader must be 'local' or 'cloud'")
             out[key] = val
             continue
+        if key == "wallet":
+            if not isinstance(val, str) or _PAGE_WALLET_ID_RE.fullmatch(val) is None:
+                raise _err("bad_settings", "page_defaults.wallet must be a wallet id such as 'io.metamask'")
+            out[key] = val
+            continue
         if key not in PAGE_DEFAULT_SWITCHES:
             raise _err("bad_settings", f"page_defaults has an unknown key {key!r}")
         if not isinstance(val, bool):
@@ -2834,7 +2841,9 @@ class AppSession:
         self._page_defaults: dict[str, Any] = {
             k: v
             for k, v in (page_defaults or {}).items()
-            if (k in PAGE_DEFAULT_SWITCHES and isinstance(v, bool)) or (k == "reader" and v in PAGE_DEFAULT_READERS)
+            if (k in PAGE_DEFAULT_SWITCHES and isinstance(v, bool))
+            or (k == "reader" and v in PAGE_DEFAULT_READERS)
+            or (k == "wallet" and isinstance(v, str) and _PAGE_WALLET_ID_RE.fullmatch(v) is not None)
         }
 
         if hasattr(self.bridge, "set_setup_handler"):
@@ -4718,6 +4727,10 @@ class AppSession:
             if msg["reader"] not in PAGE_DEFAULT_READERS:
                 raise _err("bad_defaults", "reader must be 'local' or 'cloud'")
             switches["reader"] = msg["reader"]
+        if msg.get("wallet") is not None:
+            if not isinstance(msg["wallet"], str) or _PAGE_WALLET_ID_RE.fullmatch(msg["wallet"]) is None:
+                raise _err("bad_defaults", "wallet must be a wallet id such as 'io.metamask'")
+            switches["wallet"] = msg["wallet"]
 
         with self._setup_lock:
             if rpc is not None:

@@ -11,6 +11,8 @@ export interface AddTokenPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   walletConnected: boolean;
+  /** The connected wallet's name (Rabby, MetaMask, ...), for the "Also add to ..." button. */
+  walletName?: string;
   chainId: number | null;
   setupNotice: { ok: boolean; message: string; code?: string } | null;
   onLookupToken: (chainId: number, address: string) => Promise<TokenLookupResult>;
@@ -28,6 +30,7 @@ export function AddTokenPanel({
   bridgeReady,
   runActive,
   walletConnected,
+  walletName = "",
   chainId,
   setupNotice,
   onLookupToken,
@@ -301,7 +304,7 @@ export function AddTokenPanel({
               disabled={watchingAsset || !walletConnected}
               onClick={() => void handleWatchAsset()}
             >
-              {watchingAsset ? "Waiting for wallet..." : "Also add to MetaMask"}
+              {watchingAsset ? "Waiting for wallet..." : `Also add to ${walletName || "your wallet"}`}
             </button>
             <button
               type="button"

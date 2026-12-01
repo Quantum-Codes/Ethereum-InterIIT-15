@@ -29,12 +29,14 @@ from typing import Any, Callable, Optional
 
 from ..core import ModuleError
 from ..net import transport
+from ..webfetch.fetch import DEFAULT_USER_AGENT
 from .model_directory import DEPRECATED, effort_levels
 
 MODULE = "app.model_catalog"
 MAX_MODELS = 1000
 _ID_RE = re.compile(r"^[A-Za-z0-9~][A-Za-z0-9._:/@~+-]{0,199}$")
-_USER_AGENT = "access-layer/1"
+# The same generic browser User-Agent as every page fetch: never the app's name (C14, FIX61).
+_USER_AGENT = DEFAULT_USER_AGENT
 
 OA_MODEL_TICKETS_URL = "https://org.openanonymity.ai/chat/model-tickets"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"

@@ -2080,3 +2080,27 @@ def test_runtime_setup_passes_ticket_counts_only():
     model = s._runtime_setup["models"][0]
     assert model["tickets"] == {"active": 7, "spent_recent": 2, "window_seconds": 1200, "key_expires_at": 99}
     assert s._runtime_setup["page_defaults"] == {"rpc_verify": False}
+
+
+def test_runtime_setup_keeps_remembered_wallet_and_drops_bad_ids():
+    """The real bridge (not a test double) must accept the chosen wallet id; a crash here once made
+    every wallet choice fail to save."""
+    s = BridgeServer(port=0)
+    s.set_runtime_setup(
+        cloud_threshold=5,
+        cloud_planner_ask=True,
+        allow_remote_extractor=False,
+        ask_before_every_signing=False,
+        models=[],
+        page_defaults={"rpc_verify": True, "wallet": "com.okex.wallet"},
+    )
+    assert s._runtime_setup["page_defaults"] == {"rpc_verify": True, "wallet": "com.okex.wallet"}
+    s.set_runtime_setup(
+        cloud_threshold=5,
+        cloud_planner_ask=True,
+        allow_remote_extractor=False,
+        ask_before_every_signing=False,
+        models=[],
+        page_defaults={"wallet": "<script>"},
+    )
+    assert s._runtime_setup["page_defaults"] == {}

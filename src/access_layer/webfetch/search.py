@@ -17,14 +17,17 @@ Failure codes:
 from __future__ import annotations
 from html.parser import HTMLParser
 import json
+import logging
 from typing import Any, Callable, Optional, Protocol
 import re
 import urllib.parse
 
 from ..core import ModuleError, Registry
+from ..net import transport as net_transport
 from .fetch import _HtmlVisibleText, http_request, make_fetcher
 
 MODULE = "webfetch.search"
+log = logging.getLogger(__name__)
 
 # Phrases of DuckDuckGo's bot-check page ("anomaly" challenge). Both must appear, so an ordinary
 # results page that happens to mention bots is not mistaken for it.
@@ -70,19 +73,43 @@ class DuckDuckGoHtmlProvider:
             )
         return stripped
 
+    # DuckDuckGo judges Tor exit IPs: in testing (FIX61) it answered most searches from some exits
+    # with its bot check and served others. Over Tor, a bot check is retried on a new circuit (a
+    # different exit), up to this many tries in all. The retries carry the same masked query and
+    # the same generic headers, so they tell DuckDuckGo nothing new. Without Tor every try would
+    # come from the same IP address, so there is one try only.
+    TOR_ATTEMPTS = 4
+
     def search(self, query: str) -> str:
         if not isinstance(query, str) or not query.strip():
             raise ModuleError(MODULE, "bad_query", "search query must be a non-empty string")
-        fetcher = self._fetcher if self._fetcher is not None else make_fetcher(proxy=self._proxy, purpose="web search DuckDuckGo")
-        raw = fetcher(self.build_url(query.strip()))
-        if all(p.search(str(raw)) for p in _DDG_BOT_CHECK_RES):
-            raise ModuleError(
-                MODULE,
-                "search_blocked",
-                "DuckDuckGo answered with a bot check instead of search results. "
-                "Try again later, or give the page URL instead of a search.",
-            )
-        return self.parse_response(raw)
+        url = self.build_url(query.strip())
+        use_circuits = (
+            self._fetcher is None
+            and net_transport.tor_active()
+            # If the user already let this host see their own IP for this prompt, every try would
+            # come from that same IP: one try only.
+            and not net_transport.own_ip_allowed(urllib.parse.urlsplit(url).hostname or "")
+        )
+        attempts = self.TOR_ATTEMPTS if use_circuits else 1
+        for attempt in range(1, attempts + 1):
+            if self._fetcher is not None:
+                fetcher = self._fetcher
+            else:
+                isolation = net_transport.fresh_isolation() if attempt > 1 else None
+                fetcher = make_fetcher(proxy=self._proxy, purpose="web search DuckDuckGo", isolation=isolation)
+            raw = fetcher(url)
+            if not all(p.search(str(raw)) for p in _DDG_BOT_CHECK_RES):
+                return self.parse_response(raw)
+            if attempt < attempts:
+                log.info("DuckDuckGo answered with a bot check; trying again on a new Tor circuit (%d of %d)", attempt + 1, attempts)
+        raise ModuleError(
+            MODULE,
+            "search_blocked",
+            "DuckDuckGo answered with a bot check instead of search results"
+            + (f" on {attempts} different Tor circuits" if attempts > 1 else "")
+            + ". Try again later, pick SearXNG (local) under Web search, or give the page URL instead of a search.",
+        )
 
 
 def _format_json_results(raw_json: str, *, provider_label: str, limit: int) -> str:
