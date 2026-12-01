@@ -79,7 +79,7 @@ class AppInfoInputs:
     planner_mode: Optional[str] = None  # "local" or "cloud"
     receipt_source: Optional[str] = None  # "wallet" or "public"
     network_mode: Optional[str] = None  # "tor" or "direct"
-    own_ip_fallback: Optional[str] = None  # "ask", "allow", or "block"
+    own_ip_fallback: Optional[str] = None  # "ask" or "never" (net.transport.OWN_IP_FALLBACKS)
     spender_addresses: dict[str, str] = field(default_factory=dict)  # named protocol/router -> 0x address on this chain
     token_addresses: dict[str, str] = field(default_factory=dict)  # ERC-20 symbol -> 0x address on this chain
 
