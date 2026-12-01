@@ -1900,7 +1900,7 @@ export function formatRunWarning(code: string): string {
     return "Your model is not running on this computer. Text from your documents and from web pages will be sent to it.";
   }
   if (code === "hidden_text_ignored") {
-    return "This document contains text that is not visible when you read it. That hidden text was ignored.";
+    return "This document or image contains hidden or hard-to-see text. That hidden text was ignored.";
   }
   if (code === "unclear_text_ignored") {
     return "Some text in this document could not be confirmed as visible and was ignored. If a value is missing, type it yourself.";
@@ -2398,6 +2398,9 @@ export function explainRunError(
   if (moduleName === "front.llm" && code === "timeout") {
     return "The model on this computer took too long to answer. Try again, raise its timeout, or use a cloud model in Settings → AI Model Engine.";
   }
+  if (moduleName === "front.llm" && code === "http_error" && message && /rejected the api key/i.test(message)) {
+    return "Your cloud AI provider rejected the API key. Check or replace your key in Settings → AI Model Engine and try again.";
+  }
   if (code === "pin_required") {
     return "Enter your pincode before running a request.";
   }
@@ -2592,7 +2595,10 @@ export function explainRunError(
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
   }
   if (code === "missing_api_key") {
-    return "An API key is missing for the selected model or RPC provider. Open Settings to configure it and try again.";
+    if (message && /search provider|tavily/i.test(message)) {
+      return "Web search needs an API key for the selected search provider. Add your key in Settings → Web Search, or switch to DuckDuckGo.";
+    }
+    return "An API key is missing for the selected model, search, or RPC provider. Open Settings to configure it and try again.";
   }
   if (code === "search_name_declined") {
     return "Nothing was searched or sent: the search would have included your contact's name.";

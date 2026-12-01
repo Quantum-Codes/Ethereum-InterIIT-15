@@ -2355,6 +2355,33 @@ def _node_tools(nodes: list[Node]) -> dict[str, str]:
     return out
 
 
+def _plan_uses_web_search(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> bool:
+    """Return True when any planned websearch node performs a search query rather than a direct URL fetch."""
+    entry_by_ph = {
+        e.placeholder: str(e.value)
+        for e in entries
+        if getattr(e, "placeholder", None)
+    }
+    for node in nodes:
+        if node.type != "tool":
+            continue
+        try:
+            pc = parse_call(node.call)
+        except ModuleError:
+            continue
+        if pc.tool != "websearch" or not pc.args:
+            continue
+        first = pc.args[0]
+        if first.kind == "placeholder" and first.ptype == "url":
+            continue
+        raw = entry_by_ph.get(first.raw, first.raw) if first.kind == "placeholder" else first.raw
+        scheme = urlsplit(str(raw).strip()).scheme.lower()
+        if scheme in ("http", "https"):
+            continue
+        return True
+    return False
+
+
 def _map_errors_by_step(report: RunReport) -> dict[str, dict[str, Any]]:
     by_step: dict[str, dict[str, Any]] = {}
     unassigned: list[dict[str, Any]] = []
@@ -5421,6 +5448,91 @@ class AppSession:
     def _protection_off_warnings(self) -> list[str]:
         return [f"protection_off:{name}" for name in sorted(self._protections_off)]
 
+    def _known_contact_answers_for_unknown(
+        self,
+        prompt_text: str,
+        tagged: Any,
+        exc: ModuleError,
+    ) -> list[dict[str, Any]]:
+        """Build ordered contact-book answers when a pure contact question mixes known and unknown names."""
+        if exc.code != "unknown_contact" or not isinstance(prompt_text, str):
+            return []
+        typed = re.sub(r"<paste>.*?</paste>", " ", prompt_text, flags=re.IGNORECASE | re.DOTALL)
+        if re.search(
+            r"\b(send|sending|pay|paying|transfer|transferring|swap|swapping|trade|trading|"
+            r"exchange|convert|approve|approving|permit|revoke|revoking|allowance|balance|"
+            r"buy|buying|sell|selling|stake|staking|bridge|bridging|mint|minting|deposit|withdraw)\b",
+            typed,
+            re.IGNORECASE,
+        ):
+            return []
+        if not re.search(
+            r"\b(contacts?|address\s+book|address(?:es)?|saved|registry)\b|"
+            r"^\s*(?:is|are|do\s+i\s+have|check\s+(?:if|whether))\b",
+            typed,
+            re.IGNORECASE,
+        ):
+            return []
+
+        exact_book = {
+            k.strip().lower(): (k, v)
+            for k, v in self.address_book.items()
+            if isinstance(k, str) and k.strip()
+        }
+        if not exact_book:
+            return []
+
+        def _find_pos(needle: str) -> int:
+            cleaned = needle.strip()
+            if not cleaned:
+                return len(typed)
+            m = re.search(rf"(?<![A-Za-z0-9_]){re.escape(cleaned)}(?![A-Za-z0-9_])", typed, re.IGNORECASE)
+            if m is not None:
+                return m.start()
+            idx = typed.lower().find(cleaned.lower())
+            return idx if idx >= 0 else len(typed)
+
+        known_items: list[tuple[int, int, str]] = []
+        seen_names: set[str] = set()
+        for entry in getattr(tagged, "entries", None) or ():
+            ph = str(getattr(entry, "placeholder", "") or "")
+            origins = getattr(entry, "origins", ()) or ()
+            raw_val = str(getattr(entry, "value", "") or "").strip()
+            if not ph.startswith("<name_") or "user" not in origins or not raw_val:
+                continue
+            hit = exact_book.get(raw_val.lower())
+            if hit is None:
+                continue
+            canonical_name, addr = hit
+            canon_key = canonical_name.lower()
+            if canon_key in seen_names:
+                continue
+            seen_names.add(canon_key)
+            pos = min(_find_pos(raw_val), _find_pos(canonical_name))
+            known_items.append((pos, len(known_items) + 1, f"{canonical_name} is in your address book ({addr})."))
+
+        if not known_items:
+            return []
+
+        details = exc.details if isinstance(exc.details, dict) else {}
+        unknown_name = str(details.get("name") or "").strip()
+        unknown_text = _scrub(exc.message, self._secret_values).strip()
+        unknown_pos = _find_pos(unknown_name) if unknown_name else len(typed)
+
+        ordered = [(unknown_pos, 0, unknown_text), *known_items]
+        ordered.sort(key=lambda item: (item[0], item[1]))
+        return [
+            {
+                "kind": "answer",
+                "step": "contact",
+                "text": text,
+                "source": None,
+                "untrusted": False,
+            }
+            for _pos, _tie, text in ordered
+            if text
+        ]
+
     def _build_done_detail(
         self,
         run_id: str,
@@ -5649,6 +5761,9 @@ class AppSession:
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
+            for pw in prot_warnings:
+                if pw not in tracking.warnings:
+                    tracking.warnings.append(pw)
             if prot_warnings:
                 detail["warnings"] = prot_warnings
             tracking.error = detail
@@ -5663,7 +5778,10 @@ class AppSession:
             send_rec = getattr(self.bridge, "send_run_record", None)
             if callable(send_rec):
                 send_rec(run_id, run_rec)
-            self.bridge.send_status(run_id, "error", detail)
+            wire_detail = dict(detail)
+            if tracking.page_error_messages:
+                wire_detail["messages"] = list(tracking.page_error_messages)
+            self.bridge.send_status(run_id, "error", wire_detail)
         except Exception as exc:  # noqa: BLE001
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None:
@@ -5695,6 +5813,9 @@ class AppSession:
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
+            for pw in prot_warnings:
+                if pw not in tracking.warnings:
+                    tracking.warnings.append(pw)
             if prot_warnings:
                 detail["warnings"] = prot_warnings
             tracking.error = detail
@@ -5709,7 +5830,10 @@ class AppSession:
             send_rec = getattr(self.bridge, "send_run_record", None)
             if callable(send_rec):
                 send_rec(run_id, run_rec)
-            self.bridge.send_status(run_id, "error", detail)
+            wire_detail = dict(detail)
+            if tracking.page_error_messages:
+                wire_detail["messages"] = list(tracking.page_error_messages)
+            self.bridge.send_status(run_id, "error", wire_detail)
         finally:
             try:
                 log_logger.removeHandler(capture)
@@ -5961,14 +6085,6 @@ class AppSession:
                 raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
             else:
                 selected_search_opt = self._search_by_id[raw_search_id.strip()]
-            if not selected_search_opt.available:
-                env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
-                raise _err(
-                    "missing_api_key",
-                    f"Search provider {selected_search_opt.label!r} requires environment variable {env_name}.",
-                    search=selected_search_opt.id,
-                    api_key_env=env_name,
-                )
         elif raw_search_id is not None:
             raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
         recorder.search_label = selected_search_opt.label if selected_search_opt is not None else None
@@ -6078,6 +6194,13 @@ class AppSession:
                 log.warning("Run %s warning: %s", run_id, pw)
                 run_warnings.append(pw)
         emitted_warnings: set[str] = set(run_warnings)
+
+        def _record_warning(code: str) -> None:
+            if tracking is not None and code and code not in tracking.warnings:
+                tracking.warnings.append(code)
+
+        for w in run_warnings:
+            _record_warning(w)
         run_display_names = DisplayNames.build(
             address_book=self.address_book,
             wallet_address=account,
@@ -6110,6 +6233,7 @@ class AppSession:
                 w = str(raw_w)
                 if w and w not in emitted_warnings:
                     emitted_warnings.add(w)
+                    _record_warning(w)
                     new_tag_warnings.append(w)
                     log.warning("Run %s warning: %s", run_id, w)
             manifest = [str(item) for item in (getattr(tagged_res, "manifest", None) or ())]
@@ -6272,6 +6396,10 @@ class AppSession:
                     and exc.details.get("error") == "ambiguous_prompt"
                 )
                 if not is_ambiguous:
+                    if exc.code == "unknown_contact" and tracking is not None:
+                        tracking.page_error_messages = self._known_contact_answers_for_unknown(
+                            prompt.text, tagged, exc
+                        )
                     raise
                 missing_raw = exc.details.get("missing", "")
                 current_entries = list(getattr(tagged, "entries", None) or ())
@@ -6348,7 +6476,9 @@ class AppSession:
                     )
                     if inj_res.suspicious_removed and "suspicious_text_removed" not in emitted_warnings:
                         emitted_warnings.add("suspicious_text_removed")
+                        _record_warning("suspicious_text_removed")
                         log.warning("Run %s warning: suspicious_text_removed", run_id)
+                        self.bridge.send_status(run_id, "planning", {"warnings": ["suspicious_text_removed"]})
                     final_ans = inj_res.clean_text
                 else:
                     final_ans = ans_after_sec
@@ -6466,6 +6596,21 @@ class AppSession:
                 )
         tool_by_id = _node_tools(plan_res.nodes)
         if (
+            selected_search_opt is not None
+            and not selected_search_opt.available
+            and _plan_uses_web_search(plan_res.nodes, plan_res.entries)
+        ):
+            env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
+            raise _err(
+                "missing_api_key",
+                (
+                    f"Search provider {selected_search_opt.label!r} requires an API key ({env_name}). "
+                    "Add your key in Settings -> Web Search, or switch to DuckDuckGo."
+                ),
+                search=selected_search_opt.id,
+                api_key_env=env_name,
+            )
+        if (
             reader == "local"
             and not warned_remote_extractor
             and not selected_local_is_local
@@ -6473,6 +6618,8 @@ class AppSession:
             and any(tool in _EXTRACTOR_TOOLS for tool in tool_by_id.values())
         ):
             warned_remote_extractor = True
+            emitted_warnings.add("extractor_not_local")
+            _record_warning("extractor_not_local")
             log.warning("Run %s warning: extractor_not_local", run_id)
             self.bridge.send_status(run_id, "checking", {"warnings": ["extractor_not_local"]})
         self._check_cancelled(run_id)
@@ -6605,8 +6752,7 @@ class AppSession:
             if code and code not in emitted_warnings:
                 emitted_warnings.add(code)
                 log.warning("Run %s warning: %s", run_id, code)
-                if tracking is not None:
-                    tracking.warnings.append(code)
+                _record_warning(code)
                 self.bridge.send_status(run_id, "running", {"warnings": [code]})
 
         pending_extract_purpose: list[Optional[str]] = [None]
@@ -6680,6 +6826,17 @@ class AppSession:
             search_label = selected_search_opt.label if selected_search_opt is not None else None
 
             def _recorded_search(query: str) -> str:
+                if selected_search_opt is not None and not selected_search_opt.available:
+                    env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
+                    raise _err(
+                        "missing_api_key",
+                        (
+                            f"Search provider {selected_search_opt.label!r} requires an API key ({env_name}). "
+                            "Add your key in Settings -> Web Search, or switch to DuckDuckGo."
+                        ),
+                        search=selected_search_opt.id,
+                        api_key_env=env_name,
+                    )
                 recorder.record_search(url=search_endpoint, query=query, label=search_label)
                 if tracking is not None:
                     tracking.searches.append(query)

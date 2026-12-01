@@ -24,7 +24,6 @@ export interface LoginGateProps {
   /** The app's settings (with the saved wallet choice) have arrived after the PIN. */
   settingsReady?: boolean;
   onDisconnectWallet?: () => void;
-  onRefreshWallets: () => void;
   bridgeStatus: BridgeConnectionState;
   onReconnectBridge: () => void;
   onCancelSession?: () => void;
@@ -89,7 +88,6 @@ export function LoginGate({
   onConnectWallet,
   preferredWalletId = null,
   settingsReady = true,
-  onRefreshWallets,
   bridgeStatus,
   onReconnectBridge,
   pinConfigured,

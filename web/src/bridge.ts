@@ -343,7 +343,6 @@ export interface PageDefaultsPayload {
 
 export interface BridgeController {
   init: () => () => void;
-  refreshWallets: () => void;
   /** Connects (or switches to) a wallet; true once it is the active wallet. */
   connectWallet: (connectorId: string) => Promise<boolean>;
   disconnectWallet: () => Promise<void>;
@@ -726,6 +725,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         typeof detail.hash === "string" && detail.hash.trim()
           ? detail.hash.trim()
           : undefined;
+      const doneMessages = Array.isArray(detail.messages)
+        ? normalizeDoneMessages(detail.messages, Date.now())
+        : undefined;
       const runError = {
         module: mod,
         code,
@@ -764,6 +766,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             warnings,
             error: runError,
             egress,
+            ...(doneMessages ? { doneMessages } : {}),
             ...(runRecord ? { runRecord } : {}),
           });
           return;
@@ -794,6 +797,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         warnings,
         error: runError,
         egress,
+        ...(doneMessages ? { doneMessages } : {}),
         ...(runRecord ? { runRecord } : {}),
       });
       return;
@@ -2014,17 +2018,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           sock.close();
         }
       };
-    },
-
-    refreshWallets() {
-      // Ask every installed wallet to announce itself again, then read the list once they have.
-      try {
-        window.dispatchEvent(new Event("eip6963:requestProvider"));
-      } catch {
-        // Older browsers: the current list is still read below.
-      }
-      syncConnectors();
-      window.setTimeout(syncConnectors, 400);
     },
 
     async connectWallet(connectorId: string) {

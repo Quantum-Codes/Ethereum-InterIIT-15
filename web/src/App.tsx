@@ -409,14 +409,6 @@ export function App() {
   }, [state.connection.cloudSetup, state.wallet.chainId]);
 
   useEffect(() => {
-    if (state.run.warnings.length === 0) return;
-    const timer = window.setTimeout(() => {
-      dispatch({ type: "CLEAR_RUN_WARNINGS" });
-    }, 5000);
-    return () => window.clearTimeout(timer);
-  }, [state.run.warnings]);
-
-  useEffect(() => {
     if (!state.notice) return;
     const timer = window.setTimeout(() => {
       dispatch({ type: "DISMISS_NOTICE" });
@@ -881,11 +873,6 @@ export function App() {
       search,
       displayText,
     };
-    const chosenSearchOpt =
-      state.connection.searchOptions.find((o) => o.id === (search ?? state.composer.search)) ?? null;
-    if (chosenSearchOpt?.kind === "tavily" && !chosenSearchOpt.available) {
-      return;
-    }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
@@ -977,9 +964,6 @@ export function App() {
       search: state.composer.search,
       displayText,
     };
-    if (tavilyMissingKey) {
-      return false;
-    }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return true;
@@ -1421,7 +1405,6 @@ export function App() {
         ctrl.selectAccount(addr);
         handleResetRun();
       }}
-      onRefreshWallets={() => ctrl.refreshWallets()}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={requestCloseSettings}
     />
@@ -1462,7 +1445,6 @@ export function App() {
         onDisconnectWallet={() => {
           void ctrl.disconnectWallet();
         }}
-        onRefreshWallets={() => ctrl.refreshWallets()}
         bridgeStatus={state.connection.bridgeStatus}
         onReconnectBridge={() => ctrl.reconnectSocket()}
         onCancelSession={() => ctrl.sendLock()}
@@ -1714,7 +1696,11 @@ export function App() {
                   ) : null}
 
                   {state.run.warnings.length > 0 ? (
-                    <WarnCard role="status" title={state.run.warnings.length === 1 ? "Heads up" : "A few things to check"}>
+                    <WarnCard
+                      role="status"
+                      title={state.run.warnings.length === 1 ? "Heads up" : "A few things to check"}
+                      onDismiss={() => dispatch({ type: "CLEAR_RUN_WARNINGS" })}
+                    >
                       {state.run.warnings.length === 1 ? (
                         <p>{formatRunWarning(state.run.warnings[0])}</p>
                       ) : (
@@ -1803,7 +1789,6 @@ export function App() {
                               initialText={promptEditDraft}
                               attachmentsCount={lastSubmittedRef.current?.attachments.length ?? 0}
                               disabledReason={composerDisabledReason}
-                              tavilyMissingKeyLabel={tavilyMissingKey?.label ?? null}
                               onCancel={cancelPromptEdit}
                               onSend={sendPromptEdit}
                             />
@@ -1884,6 +1869,7 @@ export function App() {
                     waitingForAnswer={Boolean(
                       state.pending.question && state.pending.question.input === "text"
                     )}
+                    neutralError={state.run.error?.code === "unknown_contact"}
                     clarifications={state.run.clarifications}
                     displayNames={state.displayNames}
                   />
@@ -2011,7 +1997,8 @@ export function App() {
                           </div>
                         );
                       })}
-                      {state.run.error?.code === "unknown_contact" ? (
+                      {state.run.error?.code === "unknown_contact" &&
+                      state.run.doneMessages.length === 0 ? (
                         <div className="sayit-assistant-bubble">
                           <div className="sayit-assistant-bubble-text">
                             {explainRunError(
@@ -2034,6 +2021,7 @@ export function App() {
                     displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
+                    onOpenSearchSettings={() => openSettingsCategory("search")}
                     onRelogin={handleRelogin}
                   />
                   {showCloudSuggest ? (
@@ -2118,10 +2106,10 @@ export function App() {
                     })()
                   ) : null}
                   {tavilyMissingKey ? (
-                    <WarnCard role="alert" title="Web search needs an API key">
+                    <WarnCard role="status" title="Web search needs an API key">
                       <p>
-                        No API key is set up for {tavilyMissingKey.label}. Add your API key in Settings → Web Search
-                        before running your prompt.
+                        No API key is set up for {tavilyMissingKey.label}. Requests that don&apos;t search the
+                        web still run; add your key in Settings → Web Search to use web search.
                       </p>
                       <div className="warn-card-actions">
                         <button
@@ -2331,7 +2319,6 @@ export function App() {
                           disabled={state.run.active}
                           connectError={state.wallet.connectError}
                           onChoose={chooseWallet}
-                          onRefresh={() => ctrl.refreshWallets()}
                         />
                         <NetworkToggle
                           chainId={state.wallet.chainId}

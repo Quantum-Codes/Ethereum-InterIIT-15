@@ -159,6 +159,7 @@ def _make_session(
     planner: Any,
     extractor_factory: Any,
     search_providers: dict[str, Any] | None = None,
+    fetch_url: Any = None,
 ) -> AppSession:
     return AppSession(
         bridge=bridge,
@@ -179,6 +180,7 @@ def _make_session(
         search_options=settings.search_options,
         search_default=settings.search_default,
         search_providers=search_providers,
+        fetch_url=fetch_url,
         run_record_dir=settings.run_record_dir,
         extractor_factory=extractor_factory,
     )
@@ -701,3 +703,90 @@ def test_settings_without_search_options_behave_as_before(tmp_path: Path) -> Non
     )
     assert bridge.provider_options.get("search_options") is None
     assert bridge.provider_options.get("search_default") is None
+
+
+# ---------------------------------------------------------------------------
+# 9. FL-049: Tavily without key still allows non-search and direct-URL runs
+# ---------------------------------------------------------------------------
+
+def test_tavily_without_key_allows_non_search_and_url_fetch_only_blocks_websearch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    sp = _write_settings_files(
+        tmp_path,
+        {
+            "search_options": [
+                {"id": "duckduckgo", "label": "DuckDuckGo (no key)", "kind": "duckduckgo"},
+                {"id": "tavily", "label": "Tavily (API key)", "kind": "tavily", "api_key_env": "TAVILY_API_KEY"},
+            ],
+            "search_default": "tavily",
+        },
+    )
+    settings = load_settings(sp)
+
+    # 1. Balance check succeeds even with Tavily selected and no key.
+    def _balance_planner(tagged: Any, address_book: dict[str, str], llm: Any, choose: Any, **kwargs: Any) -> PlanResult:
+        return PlanResult(
+            nodes=[Node(id="n1", type="tool", call="get_bal(<currency_1>)")],
+            entries=[DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"})],
+            answer="<output_1>",
+            dag_text="n1: get_bal(<currency_1>)",
+        )
+
+    bridge_bal = _RecordingBridge(
+        [BridgePrompt(id="p-bal", text="check my balance", account=ACCOUNT, chain_id=1, search="tavily")]
+    )
+    sess_bal = _make_session(
+        settings,
+        bridge=bridge_bal,
+        planner=_balance_planner,
+        extractor_factory=lambda *a, **kw: (lambda text, qt, q: "1"),
+    )
+    sess_bal.run_once()
+    assert any(ph == "done" for _rid, ph, _d in bridge_bal.statuses), bridge_bal.statuses
+
+    # 2. Direct URL fetch does not need a search key.
+    fetched_urls: list[str] = []
+
+    def _fake_fetch(url: str) -> str:
+        fetched_urls.append(url)
+        return "Ethereum info from direct page."
+
+    def _url_planner(tagged: Any, address_book: dict[str, str], llm: Any, choose: Any, **kwargs: Any) -> PlanResult:
+        return PlanResult(
+            nodes=[Node(id="n1", type="tool", call='websearch("https://example.com/info", "text")')],
+            entries=[],
+            answer="<output_1>",
+            dag_text='n1: websearch("https://example.com/info", "text")',
+        )
+
+    bridge_url = _RecordingBridge(
+        [BridgePrompt(id="p-url", text="read https://example.com/info", account=ACCOUNT, chain_id=1, search="tavily")]
+    )
+    sess_url = _make_session(
+        settings,
+        bridge=bridge_url,
+        planner=_url_planner,
+        extractor_factory=lambda *a, **kw: (lambda text, qt, q: "Ethereum info from direct page."),
+        fetch_url=_fake_fetch,
+    )
+    sess_url.run_once()
+    assert fetched_urls == ["https://example.com/info"]
+    assert any(ph == "done" for _rid, ph, _d in bridge_url.statuses), bridge_url.statuses
+
+    # 3. Actual web search query fails before execution/egress with missing_api_key.
+    bridge_search = _RecordingBridge(
+        [BridgePrompt(id="p-search", text="check ethereum gas", account=ACCOUNT, chain_id=1, search="tavily")]
+    )
+    sess_search = _make_session(
+        settings,
+        bridge=bridge_search,
+        planner=_make_search_plan("ethereum gas"),
+        extractor_factory=lambda *a, **kw: (lambda text, qt, q: "1"),
+    )
+    sess_search.run_once()
+    err = next((d for _rid, ph, d in bridge_search.statuses if ph == "error"), None)
+    assert err is not None and err["code"] == "missing_api_key"
+    assert "Settings -> Web Search" in err["message"]
+    assert err.get("egress") is None
