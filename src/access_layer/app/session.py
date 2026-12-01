@@ -5130,6 +5130,18 @@ class AppSession:
             chain_id=chain_id,
             exchange_options=self._exchange_options,
             tokens=default_token_list(),
+            ens_by_address={
+                **{
+                    str(getattr(e, "value", "")).strip(): str(getattr(e, "meta", {}).get("ens", "")).strip()
+                    for e in entries
+                    if isinstance(getattr(e, "meta", None), dict) and getattr(e, "meta", {}).get("ens")
+                },
+                **{
+                    str(report.outputs.get(sid, "")).strip(): str(meta.get("ens", "")).strip()
+                    for sid, meta in (report.output_meta or {}).items()
+                    if isinstance(meta, dict) and meta.get("ens") and isinstance(report.outputs.get(sid), str)
+                },
+            },
         )
         rows: list[dict[str, Any]] = []
         for sid, status in report.status.items():

@@ -24,7 +24,7 @@ import re
 from typing import Any, Mapping, Optional, Sequence
 
 from ..core.tokens import TokenList, default_token_list, format_amount
-from ..tools.base import DEFAULT_SPENDERS_BY_CHAIN, default_spenders_for_chain
+from ..tools.base import DEFAULT_SPENDERS_BY_CHAIN, PERMIT2, default_spenders_for_chain
 
 _ADDR_RE = re.compile(r"0x[0-9a-fA-F]{40}")
 _HASH_RE = re.compile(r"0x[0-9a-fA-F]{64}")
@@ -226,14 +226,15 @@ class DisplayNames:
 
         # 2. Built-in spenders (for active chain, or all default chains if chain_id is unknown)
         if chain_id is not None:
-            builtin_spenders = default_spenders_for_chain(chain_id)
+            spender_tables = [default_spenders_for_chain(chain_id)]
         else:
-            builtin_spenders = {}
-            for table in DEFAULT_SPENDERS_BY_CHAIN.values():
-                builtin_spenders.update(table)
-        for key, addr in builtin_spenders.items():
-            if isinstance(addr, str) and _ADDR_RE.fullmatch(addr.strip()):
-                contracts.setdefault(addr.strip().lower(), format_spender_key(key))
+            spender_tables = list(DEFAULT_SPENDERS_BY_CHAIN.values())
+        for table in spender_tables:
+            for key, addr in table.items():
+                if isinstance(addr, str) and _ADDR_RE.fullmatch(addr.strip()):
+                    contracts.setdefault(addr.strip().lower(), format_spender_key(key))
+        # Permit2 is canonical at the same address across EVM chains.
+        contracts.setdefault(PERMIT2.lower(), "Permit2")
 
         # 3. Extra spenders if supplied
         if spenders:
@@ -265,6 +266,31 @@ class DisplayNames:
             tokens_by_addr=tokens_by_addr,
             ens_by_addr=ens_map,
             chain_id=chain_id,
+        )
+
+    def with_ens(self, ens_by_address: Optional[Mapping[str, str]]) -> DisplayNames:
+        """Return a copy merged with additional exact-match ENS address mappings."""
+        if not ens_by_address:
+            return self
+        merged = dict(self.ens_by_addr)
+        changed = False
+        for addr, ens in ens_by_address.items():
+            if isinstance(addr, str) and isinstance(ens, str):
+                cleaned = addr.strip()
+                if _ADDR_RE.fullmatch(cleaned) and ens.strip():
+                    key = cleaned.lower()
+                    if key not in merged:
+                        merged[key] = ens.strip()
+                        changed = True
+        if not changed:
+            return self
+        return DisplayNames(
+            contacts=self.contacts,
+            wallet_address=self.wallet_address,
+            contracts=self.contracts,
+            tokens_by_addr=self.tokens_by_addr,
+            ens_by_addr=merged,
+            chain_id=self.chain_id,
         )
 
     def lookup_name(self, addr: str, *, ens_hint: Optional[str] = None) -> Optional[str]:

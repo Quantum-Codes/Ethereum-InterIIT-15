@@ -1,0 +1,2 @@
+prompts/**/*.txt text eol=lf
+prompts/*.txt text eol=lf
