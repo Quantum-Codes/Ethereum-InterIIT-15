@@ -4,7 +4,13 @@ import "./SettingsCenter.css";
 
 export type SettingsCategory = "providers" | "tokens" | "signing" | "address_book" | "ai" | "search" | "wallet";
 
-type EditableCapField = "perTxCap" | "dailyCap" | "maxTxSlider" | "maxDailySlider";
+type EditableCapField =
+  | "perTxCap"
+  | "dailyCap"
+  | "minTxSlider"
+  | "maxTxSlider"
+  | "minDailySlider"
+  | "maxDailySlider";
 
 export interface TokenCapPolicy {
   symbol: string;
@@ -16,7 +22,9 @@ export interface TokenCapPolicy {
   perTxCap: number;
   /** 0 means "not set" (no cap configured yet). */
   dailyCap: number;
+  minTxSlider?: number;
   maxTxSlider: number;
+  minDailySlider?: number;
   maxDailySlider: number;
   step: number;
   autoSignThreshold: number;
@@ -133,14 +141,28 @@ export function SettingsCenter({
         dailyCap: parsed,
         ...(parsed > tok.maxDailySlider ? { maxDailySlider: parsed } : {}),
       });
+    } else if (field === "minTxSlider") {
+      const nextMin = Math.min(parsed, tok.maxTxSlider);
+      onUpdateToken(symbol, {
+        minTxSlider: nextMin,
+        ...(tok.perTxCap > 0 && tok.perTxCap < nextMin ? { perTxCap: nextMin } : {}),
+      });
     } else if (field === "maxTxSlider") {
-      const nextMax = Math.max(tok.step, parsed);
+      const minTx = tok.minTxSlider ?? tok.step;
+      const nextMax = Math.max(minTx, parsed);
       onUpdateToken(symbol, {
         maxTxSlider: nextMax,
         ...(tok.perTxCap > nextMax ? { perTxCap: nextMax } : {}),
       });
+    } else if (field === "minDailySlider") {
+      const nextMin = Math.min(parsed, tok.maxDailySlider);
+      onUpdateToken(symbol, {
+        minDailySlider: nextMin,
+        ...(tok.dailyCap > 0 && tok.dailyCap < nextMin ? { dailyCap: nextMin } : {}),
+      });
     } else if (field === "maxDailySlider") {
-      const nextMax = Math.max(tok.step, parsed);
+      const minDaily = tok.minDailySlider ?? tok.step;
+      const nextMax = Math.max(minDaily, parsed);
       onUpdateToken(symbol, {
         maxDailySlider: nextMax,
         ...(tok.dailyCap > nextMax ? { dailyCap: nextMax } : {}),
@@ -173,33 +195,31 @@ export function SettingsCenter({
 
     if (editingField?.key === fieldKey) {
       return (
-        <span className={`${boxClass} sayit-cap-box-editing`}>
-          <input
-            type="number"
-            className={
-              options.isMax
-                ? "sayit-inline-cap-input sayit-inline-max-input sayit-cap-input-inner"
-                : "sayit-inline-cap-input sayit-cap-input-inner"
+        <input
+          type="number"
+          className={
+            options.isMax
+              ? "sayit-inline-cap-input sayit-inline-max-input"
+              : "sayit-inline-cap-input"
+          }
+          aria-label={options.ariaLabel}
+          min={options.min}
+          step="any"
+          autoFocus
+          value={editingField.value}
+          onChange={(e) =>
+            setEditingField({ key: editingField.key, value: e.target.value })
+          }
+          onBlur={() => commitInlineEdit(tok.symbol, field, tok)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              commitInlineEdit(tok.symbol, field, tok);
+            } else if (e.key === "Escape") {
+              e.stopPropagation();
+              setEditingField(null);
             }
-            aria-label={options.ariaLabel}
-            min={options.min}
-            step="any"
-            autoFocus
-            value={editingField.value}
-            onChange={(e) =>
-              setEditingField({ key: editingField.key, value: e.target.value })
-            }
-            onBlur={() => commitInlineEdit(tok.symbol, field, tok)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                commitInlineEdit(tok.symbol, field, tok);
-              } else if (e.key === "Escape") {
-                e.stopPropagation();
-                setEditingField(null);
-              }
-            }}
-          />
-        </span>
+          }}
+        />
       );
     }
 
@@ -210,7 +230,6 @@ export function SettingsCenter({
         className={boxClass}
         title={options.title}
         aria-label={options.ariaLabel}
-        onClick={() => startInlineEdit(fieldKey, value)}
         onDoubleClick={() => startInlineEdit(fieldKey, value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -377,7 +396,7 @@ export function SettingsCenter({
                         {renderEditableCap(tok, "perTxCap", tok.perTxCap, {
                           min: 0.000001,
                           ariaLabel: `Edit per-request cap for ${tok.symbol}`,
-                          title: "Click to enter a custom value",
+                          title: "Double-click to enter a custom value",
                           displayText:
                             tok.perTxCap > 0 ? `${tok.perTxCap} ${tok.symbol}` : "not set",
                           isUnset: tok.perTxCap <= 0,
@@ -388,9 +407,9 @@ export function SettingsCenter({
                         name={`capPerRequest_${slug}`}
                         type="range"
                         className="sayit-range"
-                        min={tok.perTxCap > 0 ? tok.step : 0}
+                        min={tok.perTxCap > 0 ? (tok.minTxSlider ?? tok.step) : 0}
                         max={tok.maxTxSlider}
-                        step={tok.step}
+                        step={Math.min(tok.step, tok.minTxSlider ?? tok.step)}
                         value={Math.min(Math.max(0, tok.perTxCap), tok.maxTxSlider)}
                         onChange={(e) => {
                           const nextVal = Number(e.target.value);
@@ -402,12 +421,18 @@ export function SettingsCenter({
                         }}
                       />
                       <div className="sayit-slider-bounds">
-                        <span>{tok.step}</span>
+                        {renderEditableCap(tok, "minTxSlider", tok.minTxSlider ?? tok.step, {
+                          min: 0.000001,
+                          ariaLabel: `Edit per-request slider minimum for ${tok.symbol}`,
+                          title: "Double-click to edit slider minimum",
+                          displayText: `${tok.minTxSlider ?? tok.step} ${tok.symbol}`,
+                          isMax: true,
+                        })}
                         {renderEditableCap(tok, "maxTxSlider", tok.maxTxSlider, {
-                          min: tok.step,
+                          min: tok.minTxSlider ?? tok.step,
                           ariaLabel: `Edit per-request slider maximum for ${tok.symbol}`,
-                          title: "Click to edit slider maximum",
-                          displayText: `Max: ${tok.maxTxSlider} ${tok.symbol}`,
+                          title: "Double-click to edit slider maximum",
+                          displayText: `${tok.maxTxSlider} ${tok.symbol}`,
                           isMax: true,
                         })}
                       </div>
@@ -419,7 +444,7 @@ export function SettingsCenter({
                         {renderEditableCap(tok, "dailyCap", tok.dailyCap, {
                           min: 0.000001,
                           ariaLabel: `Edit per-recipient cap for ${tok.symbol}`,
-                          title: "Click to enter a custom value",
+                          title: "Double-click to enter a custom value",
                           displayText:
                             tok.dailyCap > 0 ? `${tok.dailyCap} ${tok.symbol}` : "not set",
                           isUnset: tok.dailyCap <= 0,
@@ -430,9 +455,9 @@ export function SettingsCenter({
                         name={`capPerRecipient_${slug}`}
                         type="range"
                         className="sayit-range"
-                        min={tok.dailyCap > 0 ? tok.step : 0}
+                        min={tok.dailyCap > 0 ? (tok.minDailySlider ?? tok.step) : 0}
                         max={tok.maxDailySlider}
-                        step={tok.step}
+                        step={Math.min(tok.step, tok.minDailySlider ?? tok.step)}
                         value={Math.min(Math.max(0, tok.dailyCap), tok.maxDailySlider)}
                         onChange={(e) => {
                           const nextVal = Number(e.target.value);
@@ -444,12 +469,18 @@ export function SettingsCenter({
                         }}
                       />
                       <div className="sayit-slider-bounds">
-                        <span>{tok.step}</span>
+                        {renderEditableCap(tok, "minDailySlider", tok.minDailySlider ?? tok.step, {
+                          min: 0.000001,
+                          ariaLabel: `Edit per-recipient slider minimum for ${tok.symbol}`,
+                          title: "Double-click to edit slider minimum",
+                          displayText: `${tok.minDailySlider ?? tok.step} ${tok.symbol}`,
+                          isMax: true,
+                        })}
                         {renderEditableCap(tok, "maxDailySlider", tok.maxDailySlider, {
-                          min: tok.step,
+                          min: tok.minDailySlider ?? tok.step,
                           ariaLabel: `Edit per-recipient slider maximum for ${tok.symbol}`,
-                          title: "Click to edit slider maximum",
-                          displayText: `Max: ${tok.maxDailySlider} ${tok.symbol}`,
+                          title: "Double-click to edit slider maximum",
+                          displayText: `${tok.maxDailySlider} ${tok.symbol}`,
                           isMax: true,
                         })}
                       </div>
