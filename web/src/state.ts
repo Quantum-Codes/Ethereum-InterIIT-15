@@ -36,6 +36,7 @@ const READ_TOOLS = new Set([
   "allowance",
   "get_permit2_allowance",
   "get_permit2_expiry_time",
+  "list_approvals",
   "get_bal",
   "get_exchange_Rate",
   "get_exchange_rate",

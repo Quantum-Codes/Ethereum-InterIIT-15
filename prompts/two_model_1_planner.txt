@@ -30,6 +30,7 @@ renumber or rename one. Never write a real value. Never do arithmetic or a compa
   approve             on-chain allowance of an exact amount to a protocol
   permit              off-chain signed allowance of an exact amount to a protocol
   get_permit2_expiry_time(token, owner, spender, display)  seconds left on a Permit2 allowance ('no' for math and conditions, zero or negative when expired; 'yes' only to show the user)
+  list_approvals(period, kind, count?)  the approvals and permits the user gave through this app in a time window
 Do not list math, comparisons or conditions as tasks. The second model adds those.
 
 # PROTOCOL

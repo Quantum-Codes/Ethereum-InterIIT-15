@@ -29,6 +29,7 @@ const FRIENDLY_ROW_TOOLS: Record<string, string> = {
   allowance: "Check allowance",
   get_permit2_allowance: "Check Permit2 allowance",
   get_permit2_expiry_time: "Check Permit2 expiry",
+  list_approvals: "List your approvals",
   check_registry: "Check address book",
   ens_resolve: "Look up ENS name",
   get_exchange_Rate: "Check exchange rate",
