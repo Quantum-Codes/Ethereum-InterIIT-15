@@ -96,7 +96,18 @@ export interface DoneRow {
   error?: string;
   friendlyError?: string;
   txHash?: string;
+  /** A sent transaction or signature, read from the step's structured output. */
+  tx?: TxResult;
   receivedAt: number;
+}
+
+export interface TxResult {
+  state: "confirmed" | "reverted" | "pending" | "signed";
+  hash?: string;
+  from?: string;
+  to?: string;
+  block?: number;
+  gasUsed?: number;
 }
 
 export interface DoneMessage {

@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import {
   explainRunError,
   explorerTxUrl,
+  extractTxFromText,
+  formatChainName,
   formatOutputSourceBadge,
   formatSigningOutputSummary,
   renderTimeMarkers,
@@ -102,6 +104,13 @@ const SIGNING_TOOLS = new Set([
   "set_permit2_allowance",
   "permit2_transferfrom",
 ]);
+
+/** The approval note on a step, short. */
+function approvalLabel(raw: string): string {
+  if (raw === "sent without a click (under limit)") return "Auto-sent · under limit";
+  if (raw === "approved by you") return "Approved by you";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
 
 function isSigningTool(tool: string): boolean {
   return SIGNING_TOOLS.has(tool.trim().toLowerCase());
@@ -428,154 +437,159 @@ export function ResultPanel({
                   aria-labelledby="result-overlay-title"
                   onMouseDown={() => setResultOpen(false)}
                 >
-                  <div className="result-overlay-modal" onMouseDown={(event) => event.stopPropagation()}>
-                    <div className="sayit-modal-top-row">
-                      <div className="title-with-id">
-                        {!error ? (
-                          <span className="badge badge-ok">
-                            {hasSigningAction ? "TRANSACTION CONFIRMED" : "COMPLETED"}
-                          </span>
-                        ) : null}
-                        <h2 id="result-overlay-title">Result</h2>
-                      </div>
+                  <div className="result-overlay-modal rx-modal" onMouseDown={(event) => event.stopPropagation()}>
+                    <div className="rx-head">
+                      <span className="rx-head-title">
+                        <span className={error ? "rx-badge rx-badge-bad" : "rx-badge"}>
+                          {error ? "Failed" : hasSigningAction ? "Transaction confirmed" : "Completed"}
+                        </span>
+                        <h2 id="result-overlay-title" className="rx-title">
+                          Result
+                        </h2>
+                      </span>
                       <button
                         type="button"
-                        className="sayit-modal-close-cross result-overlay-close"
+                        className="rx-close"
                         aria-label="Close the result"
                         onClick={() => setResultOpen(false)}
                         autoFocus
                       >
-                        ✕
+                        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                          <path d="M2.25 2.25L9.75 9.75M9.75 2.25L2.25 9.75" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" />
+                        </svg>
                       </button>
                     </div>
                     {executedRows.length > 0 ? (
-                  <div className="table-wrap" id="run-table-wrap">
-                    <table id="run-table" className="result-table">
-                      <thead>
-                        <tr>
-                          <th>ID</th>
-                          <th>Tool</th>
-                          <th>Status</th>
-                          <th>Detail</th>
-                        </tr>
-                      </thead>
-                      <tbody id="run-table-body">
+                      <div id="run-table">
                         {executedRows.map((row) => {
-                          const hashKey = `${row.id}-${row.txHash ?? ""}`;
+                          const tx = row.tx ?? extractTxFromText(row.output) ?? undefined;
+                          const hash = tx?.hash ?? row.txHash;
+                          const approvalText = row.approval
+                            ? approvalLabel(row.approval)
+                            : row.autoApproved
+                              ? approvalLabel("sent without a click (under limit)")
+                              : null;
+                          const explorerUrl = hash ? explorerTxUrl(hash, chainId) : null;
                           const sourceBadge = formatOutputSourceBadge(row.source);
+                          const copyBtn = (key: string, value: string) => (
+                            <button
+                              type="button"
+                              className={copiedHashKey === key ? "rx-copy is-copied" : "rx-copy"}
+                              aria-label={copiedHashKey === key ? "Copied" : "Copy"}
+                              title={copiedHashKey === key ? "Copied" : "Copy"}
+                              onClick={() => handleCopyHash(key, value)}
+                            >
+                              {copiedHashKey === key ? (
+                                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                                  <path d="M2.5 7.5L5.5 10.5L11.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+                                </svg>
+                              ) : (
+                                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                                  <rect x="4.5" y="4.5" width="7.5" height="7.5" stroke="currentColor" strokeWidth="1.25" />
+                                  <path d="M9.5 4.5V2H2V9.5H4.5" stroke="currentColor" strokeWidth="1.25" />
+                                </svg>
+                              )}
+                            </button>
+                          );
                           return (
-                            <tr key={row.id}>
-                              <td>
-                                <code>{row.id}</code>
-                              </td>
-                              <td>
-                                <span>{friendlyToolName(row.tool)}</span>
-                              </td>
-                              <td>
-                                <span>{row.status === "ok" ? "done" : row.status}</span>
-                                {row.approval ? (
-                                  <span className="auto-approved">{row.approval}</span>
-                                ) : row.autoApproved ? (
-                                  <span className="auto-approved">
-                                    sent without a click (under limit)
+                            <section key={row.id} className="rx-step" aria-label={friendlyToolName(row.tool)}>
+                              <div className="rx-step-head">
+                                <span className="rx-step-title">
+                                  <span className="rx-step-name">{friendlyToolName(row.tool)}</span>
+                                  <span className="rx-step-id">{row.id}</span>
+                                </span>
+                                {approvalText ? <span className="rx-tag">{approvalText}</span> : null}
+                              </div>
+                              <div className="rx-fields">
+
+                              {row.error !== undefined ? (
+                                <div className="rx-row">
+                                  <span className="rx-label">Error</span>
+                                  <span className="rx-value rx-value-text rx-error">{row.friendlyError ?? row.error}</span>
+                                </div>
+                              ) : null}
+
+                              {tx?.state === "reverted" ? (
+                                <div className="rx-row">
+                                  <span className="rx-label">Status</span>
+                                  <span className="rx-value rx-value-text rx-error">Reverted. Nothing was transferred.</span>
+                                </div>
+                              ) : null}
+
+                              {hash ? (
+                                <div className="rx-row">
+                                  <span className="rx-label">Tx hash</span>
+                                  <span className="rx-value" title={hash}>
+                                    {hash.length > 20 ? `${hash.slice(0, 10)}...${hash.slice(-7)}` : hash}
                                   </span>
-                                ) : null}
-                              </td>
-                              <td>
-                                {row.error !== undefined ? (
-                                  <span className="row-error">{row.friendlyError ?? row.error}</span>
-                                ) : (
-                                  <div className="row-output-cell">
-                                    {row.output !== undefined ? (
-                                      (() => {
-                                        const signingSummary = formatSigningOutputSummary(row.output);
-                                        if (signingSummary) {
-                                          const isExpanded = Boolean(expandedRows[row.id]);
-                                          return (
-                                            <div className="signing-output-block">
-                                              <div className="signing-output-header">
-                                                <span className="signing-output-headline">
-                                                  {signingSummary.headline}
-                                                </span>
-                                                <button
-                                                  type="button"
-                                                  className="btn btn-ghost btn-sm"
-                                                  aria-expanded={isExpanded}
-                                                  onClick={() =>
-                                                    setExpandedRows((prev) => ({
-                                                      ...prev,
-                                                      [row.id]: !prev[row.id],
-                                                    }))
-                                                  }
-                                                >
-                                                  {isExpanded ? "Hide details" : "Show details"}
-                                                </button>
-                                              </div>
-                                              {isExpanded ? (
-                                                <pre className="raw-box">{signingSummary.rawPretty}</pre>
-                                              ) : null}
-                                            </div>
-                                          );
-                                        }
-                                        if (sourceBadge) {
-                                          return (
-                                            <div className="sourced-output-block">
-                                              <div className="sourced-output-header">
-                                                <span className="provenance-badge">{sourceBadge}</span>
-                                              </div>
-                                              <p className="sourced-output-text result-full-text">
-                                                {renderTimeMarkers(row.output, row.receivedAt)}
-                                              </p>
-                                            </div>
-                                          );
-                                        }
-                                        return (
-                                          <span className="result-full-text">
-                                            {renderTimeMarkers(row.output, row.receivedAt)}
-                                          </span>
-                                        );
-                                      })()
-                                    ) : null}
-                                    {row.txHash ? (
-                                      (() => {
-                                        const explorerUrl = explorerTxUrl(row.txHash, chainId);
-                                        return (
-                                          <div className="tx-hash-row">
-                                            <code className="tx-hash" title={row.txHash}>
-                                              {shortenAddress(row.txHash)}
-                                            </code>
-                                            {explorerUrl ? (
-                                              <a
-                                                href={explorerUrl}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="btn btn-ghost btn-sm"
-                                              >
-                                                View on explorer
-                                              </a>
-                                            ) : null}
-                                            <button
-                                              type="button"
-                                              className="btn btn-ghost btn-sm"
-                                              onClick={() => handleCopyHash(hashKey, row.txHash!)}
-                                            >
-                                              {copiedHashKey === hashKey ? "Copied" : "Copy hash"}
-                                            </button>
-                                          </div>
-                                        );
-                                      })()
+                                  {copyBtn(`${row.id}-hash`, hash)}
+                                </div>
+                              ) : null}
+                              {tx?.from ? (
+                                <div className="rx-row">
+                                  <span className="rx-label">From</span>
+                                  <span className="rx-value">{tx.from}</span>
+                                  {copyBtn(`${row.id}-from`, tx.from)}
+                                </div>
+                              ) : null}
+                              {tx?.to ? (
+                                <div className="rx-row">
+                                  <span className="rx-label">To</span>
+                                  <span className="rx-value">{tx.to}</span>
+                                  {copyBtn(`${row.id}-to`, tx.to)}
+                                </div>
+                              ) : null}
+                              {tx && (tx.block !== undefined || tx.gasUsed !== undefined) ? (
+                                <div className="rx-row rx-row-split">
+                                  <div className="rx-cell">
+                                    <span className="rx-label">Block</span>
+                                    <span className="rx-value">{tx.block !== undefined ? tx.block.toLocaleString("en-US") : "—"}</span>
+                                  </div>
+                                  <div className="rx-cell">
+                                    <span className="rx-label">Gas used</span>
+                                    <span className="rx-value">
+                                      {tx.gasUsed !== undefined ? tx.gasUsed.toLocaleString("en-US") : "—"}
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : null}
+
+                              {!tx && row.error === undefined && row.output !== undefined ? (
+                                <div className="rx-row rx-row-output">
+                                  <span className="rx-label">{sourceBadge ?? "Output"}</span>
+                                  <span className="rx-value rx-value-text result-full-text">
+                                    {renderTimeMarkers(row.output, row.receivedAt)}
+                                  </span>
+                                </div>
+                              ) : null}
+                              </div>
+
+                              {hash ? (
+                                <div className="rx-foot">
+                                  <span className="rx-network">{chainId !== null ? formatChainName(chainId) : ""}</span>
+                                  <div className="rx-actions">
+                                    <button
+                                      type="button"
+                                      className={copiedHashKey === `${row.id}-foot` ? "rx-btn is-copied" : "rx-btn"}
+                                      onClick={() => handleCopyHash(`${row.id}-foot`, hash)}
+                                    >
+                                      {copiedHashKey === `${row.id}-foot` ? "Copied" : "Copy hash"}
+                                    </button>
+                                    {explorerUrl ? (
+                                      <a className="rx-btn rx-btn-primary" href={explorerUrl} target="_blank" rel="noopener noreferrer">
+                                        <span>View on explorer</span>
+                                        <span aria-hidden="true">↗</span>
+                                      </a>
                                     ) : null}
                                   </div>
-                                )}
-                              </td>
-                            </tr>
+                                </div>
+                              ) : null}
+                            </section>
                           );
                         })}
-                      </tbody>
-                    </table>
-                  </div>
+                      </div>
                     ) : (
-                      <p className="muted-text">All done — there were no extra step details to show.</p>
+                      <p className="rx-empty">All done. There were no step details to show.</p>
                     )}
                   </div>
                 </div>,

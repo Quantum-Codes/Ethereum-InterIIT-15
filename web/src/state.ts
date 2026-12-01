@@ -1,4 +1,4 @@
-import type {
+import type { TxResult,
   AppAction,
   AppState,
   DocAttachment,
@@ -2120,6 +2120,75 @@ export function extractTxHash(val: unknown): string | undefined {
   return undefined;
 }
 
+function toInt(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const v = value.trim();
+    const n = v.startsWith("0x") ? parseInt(v, 16) : Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+
+function addr(value: unknown): string | undefined {
+  return typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value.trim()) ? value.trim() : undefined;
+}
+
+/** A transaction or signature from a step's structured output (null for any other output). */
+export function extractTxResult(output: unknown): TxResult | null {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return null;
+  const obj = output as Record<string, unknown>;
+  const receipt =
+    obj.receipt && typeof obj.receipt === "object" && !Array.isArray(obj.receipt)
+      ? (obj.receipt as Record<string, unknown>)
+      : null;
+  const hash = typeof obj.hash === "string" && obj.hash.trim() ? obj.hash.trim() : undefined;
+  const hasSignature = typeof obj.signature === "string" && obj.signature.length > 0;
+  if (!receipt && !hash && !hasSignature) return null;
+  const status = String((receipt && receipt.status) ?? obj.status ?? "").toLowerCase();
+  const state: TxResult["state"] =
+    status === "reverted" || status === "0x0"
+      ? "reverted"
+      : receipt || status === "success"
+        ? "confirmed"
+        : hasSignature && !hash
+          ? "signed"
+          : "pending";
+  const from = addr(receipt?.from) ?? addr(obj.from) ?? addr(obj.account);
+  const to = addr(receipt?.to) ?? addr(obj.to);
+  const block = toInt(receipt?.blockNumber ?? obj.block_number);
+  const gasUsed = toInt(receipt?.gasUsed);
+  return {
+    state,
+    ...(hash ? { hash } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(block !== undefined ? { block } : {}),
+    ...(gasUsed !== undefined ? { gasUsed } : {}),
+  };
+}
+
+/** The same details from an output that arrived already flattened to "key: value, ..." text. */
+export function extractTxFromText(text: unknown): TxResult | null {
+  if (typeof text !== "string") return null;
+  const hash = /(?:^|[\s,])hash:\s*(0x[0-9a-fA-F]{64})/.exec(text)?.[1];
+  if (!hash) return null;
+  const pick = (re: RegExp) => re.exec(text)?.[1];
+  const status = (pick(/receipt:\s*status:\s*(\w+)/) ?? pick(/(?:^|[\s,])status:\s*(\w+)/) ?? "").toLowerCase();
+  const from = pick(/(?:^|[\s,])from:\s*(0x[0-9a-fA-F]{40})\b/);
+  const to = pick(/(?:^|[\s,])to:\s*(0x[0-9a-fA-F]{40})\b/);
+  const block = toInt(pick(/blockNumber:\s*(0x[0-9a-fA-F]+|\d+)/) ?? pick(/block_number:\s*(\d+)/));
+  const gasUsed = toInt(pick(/gasUsed:\s*(0x[0-9a-fA-F]+|\d+)/));
+  return {
+    state: status === "reverted" ? "reverted" : status === "success" || block !== undefined ? "confirmed" : "pending",
+    hash,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(block !== undefined ? { block } : {}),
+    ...(gasUsed !== undefined ? { gasUsed } : {}),
+  };
+}
+
 export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[] {
   const out: DoneRow[] = [];
   for (const item of rows) {
@@ -2142,6 +2211,10 @@ export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[
           ? r.friendly_error.trim()
           : undefined,
       txHash,
+      ...(() => {
+        const tx = !hasError ? extractTxResult(r.output) ?? extractTxFromText(r.output) : null;
+        return tx ? { tx } : {};
+      })(),
       receivedAt,
     });
   }
