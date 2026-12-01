@@ -601,7 +601,18 @@ def test_fix33_app_session_ask_before_every_and_run_record_and_what_left():
 def test_fix33_examples_and_web_auto_false_guard(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "test-key")
     # 1. examples/send_eth/policy.json limits
-    pol = json.loads((REPO_ROOT / "examples" / "send_eth" / "policy.json").read_text(encoding="utf-8"))
+    # The shipped (committed) file; a developer's own copy may hold caps they saved in Settings.
+    import subprocess
+
+    shipped = subprocess.run(
+        ["git", "show", "HEAD:examples/send_eth/policy.json"], capture_output=True, text=True, cwd=REPO_ROOT
+    )
+    pol_text = (
+        shipped.stdout
+        if shipped.returncode == 0
+        else (REPO_ROOT / "examples" / "send_eth" / "policy.json").read_text(encoding="utf-8")
+    )
+    pol = json.loads(pol_text)
     # Only ETH and USDC are listed by default; other tokens get caps when the user adds them.
     assert pol["auto_approve_limit"] == {
         "ETH": "0.05",

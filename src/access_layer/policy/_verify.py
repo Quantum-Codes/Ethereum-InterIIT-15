@@ -30,7 +30,6 @@ from ..core.tokens import default_token_list
 from ..tools.base import PERMIT2, is_calculated_amount, round_down_amount
 from .trust import Value
 
-_DEFAULT_TOKENS = default_token_list()
 _HEX_RE = re.compile(r"^0x[0-9a-fA-F]*$")
 _ERC20_UNLIMITED = 2**255
 _PERMIT2_UNLIMITED = 2**160 - 1
@@ -236,7 +235,7 @@ def _parse_uint_value(module: str, val: Any, what: str) -> int:
 
 
 def _lookup_token(module: str, sym: str, chain_id: int, tokens: Optional[TokenList] = None) -> Token:
-    tlist = tokens if tokens is not None else _DEFAULT_TOKENS
+    tlist = tokens if tokens is not None else default_token_list()
     try:
         return tlist.get(sym, chain_id)
     except ModuleError as exc:
@@ -244,7 +243,7 @@ def _lookup_token(module: str, sym: str, chain_id: int, tokens: Optional[TokenLi
 
 
 def _to_base(module: str, amt: Decimal, token: Token, tokens: Optional[TokenList] = None) -> int:
-    tlist = tokens if tokens is not None else _DEFAULT_TOKENS
+    tlist = tokens if tokens is not None else default_token_list()
     try:
         return tlist.to_base_units(amt, token)
     except ModuleError as exc:
@@ -258,7 +257,7 @@ def _to_base_for_arg(
     token: Token,
     tokens: Optional[TokenList] = None,
 ) -> tuple[Decimal, int, Optional[Decimal], Optional[int]]:
-    tlist = tokens if tokens is not None else _DEFAULT_TOKENS
+    tlist = tokens if tokens is not None else default_token_list()
     if _is_calculated_arg(raw_arg):
         rounded, was_rounded = round_down_amount(amt, token.decimals)
         if was_rounded:
@@ -1195,7 +1194,7 @@ def _verify_swap(
     if to_address is not None and tx_recipient.lower() != to_address.lower():
         raise _mismatch(module, f"calldata recipient ({tx_recipient}) does not match to_address ({to_address})")
 
-    tlist = tokens if tokens is not None else _DEFAULT_TOKENS
+    tlist = tokens if tokens is not None else default_token_list()
     decoded_min_out = tlist.from_base_units(tx_min_out, dst)
 
     if "action" in display and display["action"] != tool_name:

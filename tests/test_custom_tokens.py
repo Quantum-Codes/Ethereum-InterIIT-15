@@ -711,3 +711,26 @@ async def test_bridge_setup_returns_error_code_for_builtin_token() -> None:
             }
     finally:
         await server.stop()
+
+
+def test_added_token_is_tagged_as_currency_in_requests() -> None:
+    """'swap 0.01 ETH to LINK' with LINK added: LINK becomes a <currency_i> the planner can use."""
+    from access_layer.front.tagger import tag_request
+
+    try:
+        before = tag_request("swap 0.01 ETH to LINK", {})
+        assert not any(e.value == "LINK" for e in before.entries)
+
+        set_custom_tokens(
+            [Token(symbol="LINK", chain_id=11155111, address=LINK_CHECKSUM, decimals=18, name="ChainLink Token")]
+        )
+        tagged = tag_request("swap 0.01 ETH to LINK", {})
+        currencies = {e.value for e in tagged.entries if e.placeholder.startswith("<currency_")}
+        assert currencies == {"ETH", "LINK"}
+        assert "LINK" not in tagged.text  # replaced by its placeholder
+        # The policy checks resolve it too (no token list frozen at start-up).
+        from access_layer.policy._verify import _lookup_token
+
+        assert _lookup_token("t", "LINK", 11155111).address == LINK_CHECKSUM
+    finally:
+        set_custom_tokens([])
