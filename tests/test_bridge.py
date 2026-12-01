@@ -1366,8 +1366,9 @@ def test_fix13_web_ui_reader_toggle_contract():
     )
     assert warn_text in composer_tsx
     assert "Choose this only if you accept that." in composer_tsx
-    assert '<span className="badge badge-warn">Warning</span>' in composer_tsx
-    assert composer_tsx.index("reader-cloud-warning") < composer_tsx.index('id="run-btn"')
+    # Shown with the shared warning card (components/WarnCard.tsx), above the Run button.
+    assert '<WarnCard title="Documents and web pages go to the cloud model"' in composer_tsx
+    assert composer_tsx.index("<WarnCard") < composer_tsx.index('id="run-btn"')
     assert "cloudReaderAvailable ?" in composer_tsx
 
     # Wire protocol handling + resets + warnings/errors
@@ -1491,7 +1492,7 @@ def test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract():
     assert "staleTxNotices: string[]" in types_ts
     assert 'type: "STALE_TX_NOTICE"' in types_ts and 'type: "DISMISS_STALE_TX_NOTICE"' in types_ts
     assert "staleTxNotices: []" in state_ts
-    assert '<span className="badge badge-warn">Notice</span>' in app_tsx
+    assert 'title="A late wallet transaction was sent"' in app_tsx
     assert "A transaction you approved in the wallet after this run had ended was still sent:" in app_tsx
     assert "It is not part of any current run." in app_tsx
     assert "Copy hash" in app_tsx

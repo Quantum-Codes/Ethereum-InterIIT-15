@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { WarnCard } from "./WarnCard";
 
 const NETWORKS: ReadonlyArray<{ chainId: number; label: string; hint: string }> = [
   { chainId: 31337, label: "Anvil", hint: "Local Anvil test chain (127.0.0.1:8545)" },
@@ -67,9 +68,9 @@ export function NetworkToggle({ chainId, walletConnected, disabled, onSwitch }: 
           </p>
         </div>
         {error ? (
-          <p className="settings-warn-note" role="status">
+          <WarnCard role="status" title="Could not switch the chain" onDismiss={() => setError(null)}>
             {error}
-          </p>
+          </WarnCard>
         ) : null}
       </div>
     </section>

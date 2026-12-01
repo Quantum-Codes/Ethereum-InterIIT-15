@@ -133,6 +133,7 @@ function emptyRunState(): AppState["run"] {
     warnings: [],
     plannerModel: null,
     complexity: null,
+    stageNote: null,
     plannedNodes: [],
     nodeStatuses: {},
     graphEvents: [],
@@ -871,6 +872,8 @@ export function reducer(state: AppState, action: AppAction): AppState {
             action.plannerModel !== undefined ? action.plannerModel : state.run.plannerModel,
           complexity:
             action.complexity !== undefined ? action.complexity : state.run.complexity,
+          // A note belongs to the status that sent it; the next status clears it.
+          stageNote: terminal ? null : action.note ?? null,
           plannedNodes:
             action.plannedNodes !== undefined ? action.plannedNodes : state.run.plannedNodes,
           nodeStatuses: nextNodeStatuses,

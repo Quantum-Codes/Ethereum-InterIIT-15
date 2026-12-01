@@ -35,6 +35,7 @@ import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
 import { WalletOverlay } from "./components/WalletOverlay";
+import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
@@ -850,6 +851,31 @@ export function App() {
     ctrl.resetRun();
   };
 
+  // Copy / Edit under the sent prompt (shown on hover, like chat apps).
+  const [promptCopied, setPromptCopied] = useState(false);
+  const sentPromptText = () => (lastSubmittedRef.current?.displayText || state.run.requestText || "").trim();
+  const handleCopyPrompt = () => {
+    const text = sentPromptText();
+    if (!text || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(text).then(() => {
+      setPromptCopied(true);
+      window.setTimeout(() => setPromptCopied(false), 1600);
+    });
+  };
+  // Put the prompt back in the box to change it; sending it runs it as a new request.
+  const handleEditPrompt = () => {
+    if (state.run.active) return;
+    const text = sentPromptText();
+    if (!text) return;
+    dispatch({ type: "SET_COMPOSER_TEXT", text });
+    window.requestAnimationFrame(() => {
+      const box = document.getElementById("prompt-input") as HTMLTextAreaElement | null;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    });
+  };
+
   const handleRetryPrompt = () => {
     if (state.run.active || composerDisabledReason !== null) return;
     const fallbackText = state.run.requestText.trim();
@@ -1234,7 +1260,7 @@ export function App() {
       error={state.composer.error}
       disabledReason={composerDisabledReason}
       runActive={state.run.active}
-      canStop={state.run.runId !== null}
+      canStop={state.run.active}
       stopRequested={state.run.stopRequested}
       onTextChange={(text) =>
         dispatch({ type: "SET_COMPOSER_TEXT", text })
@@ -1533,31 +1559,18 @@ export function App() {
               <div className="sayit-chat-right-column">
                 <main ref={chatStreamRef} className="sayit-chat-stream">
                   {state.staleTxNotices.length > 0 ? (
-                    <section
-                      className="card notice-card stale-tx-notices"
-                      role="status"
-                      aria-live="polite"
-                      aria-label="Late wallet transactions"
-                    >
+                    <div className="warn-card-stack" role="status" aria-live="polite" aria-label="Late wallet transactions">
                       {state.staleTxNotices.map((hash) => (
-                        <div key={hash} className="stale-tx-notice-item">
-                          <div className="section-header">
-                            <span className="badge badge-warn">Notice</span>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() =>
-                                dispatch({ type: "DISMISS_STALE_TX_NOTICE", hash })
-                              }
-                            >
-                              Dismiss
-                            </button>
-                          </div>
-                          <p className="stale-tx-notice-text">
+                        <WarnCard
+                          key={hash}
+                          title="A late wallet transaction was sent"
+                          onDismiss={() => dispatch({ type: "DISMISS_STALE_TX_NOTICE", hash })}
+                        >
+                          <p>
                             A transaction you approved in the wallet after this run had ended was still sent:{" "}
                             <code className="tx-hash" title={hash}>{shortenAddress(hash)}</code>. It is not part of any current run.
                           </p>
-                          <div className="tx-hash-row">
+                          <div className="warn-card-actions">
                             {explorerTxUrl(hash, state.wallet.chainId) ? (
                               <a
                                 href={explorerTxUrl(hash, state.wallet.chainId)!}
@@ -1568,44 +1581,26 @@ export function App() {
                                 View on explorer
                               </a>
                             ) : null}
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => handleCopyStaleHash(hash)}
-                            >
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleCopyStaleHash(hash)}>
                               {copiedStaleHash === hash ? "Copied" : "Copy hash"}
                             </button>
                           </div>
-                        </div>
+                        </WarnCard>
                       ))}
-                    </section>
+                    </div>
                   ) : null}
 
                   {state.notice ? (
-                    <section className="card notice-card" role="alert" aria-live="polite">
-                      <div className="section-header">
-                        <h2>Notice</h2>
-                        <div className="wallet-actions">
-                          {state.notice.code === "pin_required" ||
-                          state.notice.code === "wallet_changed" ? (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={handleRelogin}
-                            >
-                              Re-login
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => dispatch({ type: "DISMISS_NOTICE" })}
-                          >
-                            Dismiss
-                          </button>
-                        </div>
-                      </div>
-                      <p className="error-plain">
+                    <WarnCard
+                      role="alert"
+                      title={
+                        state.notice.code === "pin_required" || state.notice.code === "wallet_changed"
+                          ? "Please log in again"
+                          : "Something went wrong"
+                      }
+                      onDismiss={() => dispatch({ type: "DISMISS_NOTICE" })}
+                    >
+                      <p>
                         {explainRunError(
                           state.notice.module,
                           state.notice.code,
@@ -1613,7 +1608,14 @@ export function App() {
                           state.notice.friendlyMessage
                         )}
                       </p>
-                      <details className="muted-text">
+                      {state.notice.code === "pin_required" || state.notice.code === "wallet_changed" ? (
+                        <div className="warn-card-actions">
+                          <button type="button" className="btn btn-primary btn-sm" onClick={handleRelogin}>
+                            Re-login
+                          </button>
+                        </div>
+                      ) : null}
+                      <details className="warn-card-details">
                         <summary>Details</summary>
                         <p>
                           <code>
@@ -1622,36 +1624,38 @@ export function App() {
                           {state.notice.message ? `: ${state.notice.message}` : ""}
                         </p>
                       </details>
-                    </section>
+                    </WarnCard>
                   ) : null}
 
                   {state.run.warnings.length > 0 ? (
-                    <section
-                      className="card warning-notice-card"
-                      role="status"
-                      aria-live="polite"
-                      aria-label="Run warnings"
-                    >
-                      <ul className="warning-notice-list">
-                        {state.run.warnings.map((code) => (
-                          <li key={code} className="warning-notice-item">
-                            <span className="badge badge-warn">Warning</span>
-                            <span className="warning-notice-text">
-                              {formatRunWarning(code)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
+                    <WarnCard role="status" title={state.run.warnings.length === 1 ? "Heads up" : "A few things to check"}>
+                      {state.run.warnings.length === 1 ? (
+                        <p>{formatRunWarning(state.run.warnings[0])}</p>
+                      ) : (
+                        <ul className="warn-card-list">
+                          {state.run.warnings.map((code) => (
+                            <li key={code}>{formatRunWarning(code)}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </WarnCard>
                   ) : null}
 
-                  {!state.run.active && (composerDisabledReason || nextStep.tone !== "ready") ? (
+                  {!state.run.active && (composerDisabledReason || nextStep.tone !== "ready") && nextStep.tone === "warning" ? (
+                    <WarnCard role="status" title={composerDisabledReason ?? nextStep.text}>
+                      <div className="warn-card-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => openSettingsCategory("wallet")}
+                        >
+                          Open wallet &amp; permissions
+                        </button>
+                      </div>
+                    </WarnCard>
+                  ) : !state.run.active && (composerDisabledReason || nextStep.tone !== "ready") ? (
                     <div
-                      className={
-                        nextStep.tone === "warning"
-                          ? "sayit-status-banner sayit-status-banner-warn"
-                          : "sayit-status-banner sayit-status-banner-info"
-                      }
+                      className="sayit-status-banner sayit-status-banner-info"
                       role="status"
                       aria-live="polite"
                     >
@@ -1706,8 +1710,50 @@ export function App() {
                           </svg>
                         </button>
                       ) : null}
-                      <div className="sayit-user-bubble">
-                        {state.run.requestText || "Current request"}
+                      <div className="sayit-user-msg-stack">
+                        <div className="sayit-user-bubble">
+                          {state.run.requestText || "Current request"}
+                        </div>
+                        {state.run.requestText ? (
+                          <div className="sayit-user-msg-actions">
+                            <button
+                              type="button"
+                              className="sayit-user-msg-action"
+                              aria-label={promptCopied ? "Copied" : "Copy prompt"}
+                              data-tooltip={promptCopied ? "Copied" : "Copy"}
+                              onClick={handleCopyPrompt}
+                            >
+                              {promptCopied ? (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                  <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              ) : (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                  <rect x="8.5" y="8.5" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="2" />
+                                  <path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5" stroke="currentColor" strokeWidth="2" />
+                                </svg>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className="sayit-user-msg-action"
+                              aria-label="Edit prompt"
+                              data-tooltip={state.run.active ? "Wait for this request to finish" : "Edit"}
+                              disabled={state.run.active}
+                              onClick={handleEditPrompt}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path
+                                  d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinejoin="round"
+                                />
+                                <path d="M13.5 6.5l4 4" stroke="currentColor" strokeWidth="2" />
+                              </svg>
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                       <div className="sayit-avatar-circle" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
@@ -1730,6 +1776,7 @@ export function App() {
                     manifest={state.run.manifest}
                     plannerModel={state.run.plannerModel}
                     complexity={state.run.complexity}
+                    stageNote={state.run.stageNote}
                     waitingForAnswer={Boolean(
                       state.pending.question && state.pending.question.input === "text"
                     )}
@@ -1929,19 +1976,9 @@ export function App() {
                               ? `No API key is set up for ${targetCloud.label}. Add your API key in Settings → AI Model Engine before running your prompt.`
                               : "No cloud model API key is set up yet. Add your API key in Settings → AI Model Engine before running your prompt.";
                       return (
-                        <section
-                          className="sayit-policy-confirm-box sayit-policy-confirm-warn sayit-apikey-guard"
-                          role="alert"
-                          aria-live="polite"
-                        >
-                          <div className="sayit-policy-confirm-head">
-                            <strong>{heading}</strong>
-                            <span className="badge badge-warn">
-                              {zkapiExhausted ? "0 tickets left" : "Setup required"}
-                            </span>
-                          </div>
-                          <p className="sayit-policy-confirm-note">{description}</p>
-                          <div className="sayit-policy-confirm-actions">
+                        <WarnCard role="alert" title={heading} onDismiss={() => setMissingApiKeyPrompt(null)}>
+                          <p>{description}</p>
+                          <div className="warn-card-actions">
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
@@ -1956,33 +1993,18 @@ export function App() {
                             >
                               Run anyway (local)
                             </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => setMissingApiKeyPrompt(null)}
-                            >
-                              Dismiss
-                            </button>
                           </div>
-                        </section>
+                        </WarnCard>
                       );
                     })()
                   ) : null}
                   {tavilyMissingKey ? (
-                    <section
-                      className="sayit-policy-confirm-box sayit-policy-confirm-warn sayit-apikey-guard"
-                      role="alert"
-                      aria-live="polite"
-                    >
-                      <div className="sayit-policy-confirm-head">
-                        <strong>API key not set up</strong>
-                        <span className="badge badge-warn">Setup required</span>
-                      </div>
-                      <p className="sayit-policy-confirm-note">
-                        No API key is set up for {tavilyMissingKey.label}. Add your API key in
-                        Settings → Web Search before running your prompt.
+                    <WarnCard role="alert" title="Web search needs an API key">
+                      <p>
+                        No API key is set up for {tavilyMissingKey.label}. Add your API key in Settings → Web Search
+                        before running your prompt.
                       </p>
-                      <div className="sayit-policy-confirm-actions">
+                      <div className="warn-card-actions">
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
@@ -1991,7 +2013,7 @@ export function App() {
                           Set up API key
                         </button>
                       </div>
-                    </section>
+                    </WarnCard>
                   ) : null}
                   <ComposerPanel
                     text={state.composer.text}
@@ -2017,7 +2039,7 @@ export function App() {
                     error={state.composer.error}
                     disabledReason={state.run.active ? "" : composerDisabledReason}
                     runActive={state.run.active}
-                    canStop={state.run.runId !== null}
+                    canStop={state.run.active}
                     stopRequested={state.run.stopRequested}
                     onTextChange={(text) =>
                       dispatch({ type: "SET_COMPOSER_TEXT", text })

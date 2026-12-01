@@ -422,6 +422,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   // from the current request: it is stopped and ignored instead of taking over the screen.
   let currentPromptId: string | null = null;
   const abandonedPromptIds = new Set<string>();
+  // Stop pressed before the run reported its id: stop that run as soon as its first status arrives.
+  let stopWhenRunStarts: string | null = null;
   // A new prompt sent while a cleared run is still stopping waits for it (the bridge runs one at a time).
   let deferredPrompt: Record<string, unknown> | null = null;
   let deferredTimer: number | null = null;
@@ -754,6 +756,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     if (runId) {
       awaitingRunStart = false;
       activeRunId = runId;
+      if (stopWhenRunStarts !== null && stopWhenRunStarts === currentPromptId && phase !== "done") {
+        stopWhenRunStarts = null;
+        send({ type: "stop", id: runId });
+        logLine(`stop sent for run ${runId} (pressed before it started)`);
+      }
     }
     if (warnings && warnings.length > 0) {
       for (const w of warnings) {
@@ -765,7 +772,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const manifest = Array.isArray(detail.manifest)
         ? detail.manifest.map((item) => String(item))
         : undefined;
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, manifest, warnings });
+      const note = typeof detail.note === "string" && detail.note.trim() ? detail.note.trim().slice(0, 300) : undefined;
+      dispatch({ type: "STATUS_RECEIVED", runId, phase, manifest, warnings, ...(note ? { note } : {}) });
       return;
     }
 
@@ -2308,9 +2316,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     },
 
     sendStop() {
-      if (!activeRunId) return;
-      send({ type: "stop", id: activeRunId });
-      dispatch({ type: "STOP_REQUESTED" });
+      if (activeRunId) {
+        send({ type: "stop", id: activeRunId });
+        dispatch({ type: "STOP_REQUESTED" });
+        return;
+      }
+      if (awaitingRunStart && currentPromptId) {
+        stopWhenRunStarts = currentPromptId;
+        logLine(`stop requested for prompt ${currentPromptId} before its run started`);
+        dispatch({ type: "STOP_REQUESTED" });
+      }
     },
 
     resetRun() {

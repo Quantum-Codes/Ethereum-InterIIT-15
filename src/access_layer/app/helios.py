@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import shutil
 import subprocess
+import threading
 import time
 from typing import Any, Callable, Optional
 
@@ -188,6 +189,10 @@ def check_helios_binary(binary: str, timeout: float = 5.0) -> tuple[bool, str]:
     return True, "installed"
 
 
+class HeliosWaitCancelled(Exception):
+    """The run stopped while Helios was still syncing (Helios keeps syncing for the next request)."""
+
+
 class HeliosManager:
     """Lifecycle manager for a single local Helios subprocess."""
 
@@ -211,6 +216,12 @@ class HeliosManager:
         self._consensus_rpc: Optional[str] = None
         self._port: Optional[int] = None
         self._rpc_url: Optional[str] = None
+        # One start at a time: a request that arrives while Helios is still syncing (for example
+        # during the start-up warm-up) waits for that sync instead of starting a second Helios.
+        self._lock = threading.RLock()
+        # The node a still-syncing Helios was started for: a later call for the same node resumes the
+        # wait instead of restarting (a run stopped mid-sync leaves Helios syncing for the next one).
+        self._starting: Optional[tuple[str, int, str, int]] = None
 
     @property
     def rpc_url(self) -> Optional[str]:
@@ -235,6 +246,17 @@ class HeliosManager:
         tail = "\n".join(lines[-max_lines:])
         return _scrub(tail, secrets)
 
+    def is_ready_for(self, execution_rpc: str, chain_id: int) -> bool:
+        """True when Helios is already running (and synced) for this node and chain."""
+        proc = self._proc
+        return (
+            proc is not None
+            and proc.poll() is None
+            and self._execution_rpc == execution_rpc
+            and self._chain_id == chain_id
+            and self._rpc_url is not None
+        )
+
     def ensure_running(
         self,
         execution_rpc: str,
@@ -242,8 +264,27 @@ class HeliosManager:
         settings: Optional[HeliosSettings],
         *,
         secrets: tuple[str, ...] = (),
+        cancelled: Optional[Callable[[], bool]] = None,
     ) -> str:
-        """Start or reuse Helios for (execution_rpc, chain_id) and wait until synced."""
+        """Start or reuse Helios for (execution_rpc, chain_id) and wait until synced.
+
+        ``cancelled`` is polled while waiting; when it returns True the wait ends with
+        HeliosWaitCancelled and Helios keeps syncing in the background for the next request.
+        """
+        with self._lock:
+            return self._ensure_running_locked(
+                execution_rpc, chain_id, settings, secrets=secrets, cancelled=cancelled
+            )
+
+    def _ensure_running_locked(
+        self,
+        execution_rpc: str,
+        chain_id: int,
+        settings: Optional[HeliosSettings],
+        *,
+        secrets: tuple[str, ...] = (),
+        cancelled: Optional[Callable[[], bool]] = None,
+    ) -> str:
         cfg = settings or HeliosSettings()
         consensus_rpc = cfg.consensus_rpc.get(chain_id)
         if not consensus_rpc:
@@ -268,6 +309,11 @@ class HeliosManager:
             and self._port == cfg.port
         ):
             return local_url
+
+        key = (execution_rpc, chain_id, consensus_rpc, cfg.port)
+        if self._proc is not None and self._proc.poll() is None and self._starting == key:
+            # Started earlier for this node and still syncing: keep waiting on it.
+            return self._wait_synced(cfg, chain_id, local_url, key, secrets, cancelled)
 
         self.stop()
 
@@ -316,9 +362,24 @@ class HeliosManager:
                 binary=cfg.binary,
             ) from exc
 
+        self._starting = key
+        return self._wait_synced(cfg, chain_id, local_url, key, secrets, cancelled)
+
+    def _wait_synced(
+        self,
+        cfg: HeliosSettings,
+        chain_id: int,
+        local_url: str,
+        key: tuple[str, int, str, int],
+        secrets: tuple[str, ...],
+        cancelled: Optional[Callable[[], bool]],
+    ) -> str:
+        execution_rpc, _cid, consensus_rpc, _port = key
         client = self._rpc_factory(local_url)
         deadline = self._clock() + cfg.sync_timeout_seconds
         while True:
+            if cancelled is not None and cancelled():
+                raise HeliosWaitCancelled()
             rc = self._proc.poll()
             if rc is not None:
                 tail = self._read_stderr_tail(secrets)
@@ -339,6 +400,7 @@ class HeliosManager:
                         self._consensus_rpc = consensus_rpc
                         self._port = cfg.port
                         self._rpc_url = local_url
+                        self._starting = None
                         return local_url
             except ModuleError:
                 pass
@@ -363,6 +425,7 @@ class HeliosManager:
         """Stop any running Helios subprocess and clear cached state."""
         proc = self._proc
         self._proc = None
+        self._starting = None
         self._execution_rpc = None
         self._chain_id = None
         self._consensus_rpc = None

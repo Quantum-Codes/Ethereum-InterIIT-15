@@ -6547,3 +6547,198 @@ pre {
   background: rgba(255, 255, 255, 0.03);
   color: #9ca3af;
 }
+
+/* ==========================================================================
+   Warning card (components/WarnCard.tsx): every warning in the app uses it.
+   ========================================================================== */
+.warn-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 8px;
+  padding: 14px 48px 14px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #26211f;
+  box-shadow: none;
+  text-align: left;
+}
+
+.warn-card-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #ef4444;
+}
+
+.warn-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.warn-card-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #f5f5f5;
+}
+
+.warn-card-text {
+  margin: 0;
+  max-width: 72ch;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: #a8a29e;
+}
+
+.warn-card-text p {
+  margin: 4px 0 0;
+}
+
+.warn-card-text p:first-child {
+  margin-top: 0;
+}
+
+.warn-card-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #9ca3af;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.warn-card-close:hover,
+.warn-card-close:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f5f5f5;
+}
+
+/* A card without a close button needs no room for it. */
+.warn-card:not(:has(.warn-card-close)) {
+  padding-right: 16px;
+}
+
+/* Inside a warning card: action buttons, a list, collapsible details, a stack of cards. */
+.warn-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.warn-card-list {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.warn-card-details {
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: #8b8b93;
+}
+
+.warn-card-details summary {
+  cursor: pointer;
+}
+
+.warn-card-text code {
+  color: #e5e7eb;
+}
+
+.warn-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Settings cards are already framed: a warning inside one sits flatter. */
+.setup-card .warn-card,
+.planner-mode-card .warn-card,
+.settings-models-card .warn-card {
+  background: #2a2422;
+}
+
+/* Copy / Edit under a sent prompt: shown while the prompt is hovered (or focused); space kept so
+   nothing moves when they appear. */
+.sayit-user-msg-row {
+  align-items: flex-start;
+}
+
+.sayit-user-msg-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sayit-user-msg-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease;
+}
+
+.sayit-user-msg-row:hover .sayit-user-msg-actions,
+.sayit-user-msg-row:focus-within .sayit-user-msg-actions {
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (hover: none) {
+  .sayit-user-msg-actions {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+.sayit-user-msg-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: #9ca3af;
+  cursor: pointer;
+}
+
+.sayit-user-msg-action:hover:not(:disabled),
+.sayit-user-msg-action:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+}
+
+.sayit-user-msg-action:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* A note under the current stage (for example "Starting Helios ... can take a few minutes"). */
+.sayit-feed-pill-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #a1a1aa;
+}
