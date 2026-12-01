@@ -262,6 +262,18 @@ export function LoginGate({
     }
   }, [pinResult, step]);
 
+  useEffect(() => {
+    if (step !== "pincode" || !pinError || pinPending) return;
+    const timer = window.setTimeout(() => {
+      const lastInput = pinInputRefs.current[5];
+      if (!lastInput || lastInput.disabled) return;
+      lastInput.focus();
+      const len = lastInput.value.length;
+      lastInput.setSelectionRange(len, len);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [step, pinError, pinPending]);
+
   if (unlocked) {
     return null;
   }
@@ -537,29 +549,6 @@ export function LoginGate({
                         {connectError}
                       </p>
                     ) : null}
-
-                    <div className="sayit-wallet-connect-list">
-                      {primaryConnector === null ? (
-                        <p className="sayit-wallet-empty-note">
-                          No EIP-6963 browser wallets detected yet.
-                        </p>
-                      ) : (
-                        <button
-                          type="button"
-                          className="sayit-wallet-connect-btn"
-                          onClick={() => onConnectWallet(primaryConnector.id)}
-                        >
-                          Connect wallet
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="sayit-modal-link-btn"
-                        onClick={onRefreshWallets}
-                      >
-                        Refresh wallets
-                      </button>
-                    </div>
                   </>
                 ) : null}
               </>
