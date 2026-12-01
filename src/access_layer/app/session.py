@@ -70,7 +70,11 @@ from ..core.tokens import (
     chain_name,
     clean_token_name,
     custom_tokens as get_custom_tokens,
+    DEFAULT_LISTED_SYMBOLS,
     decode_abi_string_or_bytes32,
+    is_builtin_listed,
+    listed_builtins as get_listed_builtins,
+    set_listed_builtins,
     decode_abi_uint8_decimals,
     format_amount,
     set_custom_tokens,
@@ -151,6 +155,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "run_record_dir",
         "address_books",
         "custom_tokens",
+        "listed_tokens",
     }
 )
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
@@ -851,6 +856,8 @@ class AppSettings:
     all_secrets: tuple[str, ...] = field(default=(), repr=False)
     run_record_dir: Optional[str] = None
     custom_tokens: tuple[Token, ...] = ()
+    # chain id -> built-in symbols the user added back (beyond ETH and USDC), settings "listed_tokens".
+    listed_tokens: dict[int, frozenset[str]] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
@@ -1502,6 +1509,33 @@ def _parse_model_options(
     return tuple(options), local_default, cloud_default
 
 
+def _parse_listed_tokens_settings(raw: Any) -> dict[int, frozenset[str]]:
+    """Validate the optional 'listed_tokens' map: chain id -> built-in symbols the user added back."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _err("bad_settings", "listed_tokens must be a JSON object mapping chain_id to a list of symbols")
+    builtin_syms: dict[int, set[str]] = {}
+    for b in builtin_tokens():
+        builtin_syms.setdefault(b.chain_id, set()).add(b.symbol.upper())
+    out: dict[int, frozenset[str]] = {}
+    for raw_cid, raw_list in raw.items():
+        raw_cid_str = str(raw_cid).strip()
+        if not raw_cid_str.isdigit() or int(raw_cid_str) <= 0 or str(int(raw_cid_str)) != raw_cid_str:
+            raise _err("bad_settings", f"listed_tokens key {raw_cid!r} must be a positive chain id integer")
+        cid = int(raw_cid_str)
+        if not isinstance(raw_list, list) or not all(isinstance(x, str) for x in raw_list):
+            raise _err("bad_settings", f"listed_tokens[{raw_cid!r}] must be a list of token symbols")
+        syms = {x.strip().upper() for x in raw_list if x.strip()}
+        unknown = syms - builtin_syms.get(cid, set())
+        if unknown:
+            raise _err("bad_settings", f"listed_tokens[{raw_cid!r}]: {sorted(unknown)} are not built-in tokens on chain {cid}")
+        syms -= DEFAULT_LISTED_SYMBOLS
+        if syms:
+            out[cid] = frozenset(syms)
+    return out
+
+
 def _parse_custom_tokens_settings(raw: Any) -> tuple[Token, ...]:
     """Validate the optional 'custom_tokens' map in app_settings.json."""
     if raw is None:
@@ -1850,6 +1884,8 @@ def load_settings(path: str | Path) -> AppSettings:
 
     custom_tokens = _parse_custom_tokens_settings(data.get("custom_tokens"))
     set_custom_tokens(custom_tokens)
+    listed_tokens = _parse_listed_tokens_settings(data.get("listed_tokens"))
+    set_listed_builtins(listed_tokens)
 
     return AppSettings(
         rpc=rpc_url,
@@ -1880,6 +1916,7 @@ def load_settings(path: str | Path) -> AppSettings:
         all_secrets=all_secrets,
         run_record_dir=run_record_dir,
         custom_tokens=custom_tokens,
+        listed_tokens=listed_tokens,
     )
 
 
@@ -2778,14 +2815,15 @@ class AppSession:
         for cid in chains:
             entries: list[dict[str, Any]] = []
             for t in builtins:
-                if t.chain_id == cid:
+                if t.chain_id == cid and is_builtin_listed(t):
                     entries.append(
                         {
                             "symbol": t.symbol,
                             "address": t.address,
                             "decimals": t.decimals,
                             "name": t.name or BUILTIN_TOKEN_NAMES.get(t.symbol, ""),
-                            "builtin": True,
+                            # Only ETH and USDC are fixed; a built-in the user added back can be removed again.
+                            "builtin": t.symbol.upper() in DEFAULT_LISTED_SYMBOLS,
                         }
                     )
             for t in self._custom_tokens:
@@ -3027,7 +3065,14 @@ class AppSession:
             added_on_chain = [t for t in self._custom_tokens if t.chain_id == chain_id]
 
         addr_low = checksum_addr.lower()
+        # A hidden built-in (WETH, USDT, DAI until the user adds it) may be added back by its address.
+        hidden_match = next(
+            (b for b in builtins if b.address is not None and b.address.lower() == addr_low and not is_builtin_listed(b)),
+            None,
+        )
         for existing in (*builtins, *added_on_chain):
+            if existing is hidden_match:
+                continue
             if existing.address is not None and existing.address.lower() == addr_low:
                 raise _err(
                     "token_exists",
@@ -3106,10 +3151,12 @@ class AppSession:
         token_name = clean_token_name(raw_name or "")
 
         taken_syms = {t.symbol.upper() for t in (*builtins, *added_on_chain)} | {"ETH"}
-        if symbol.upper() in taken_syms:
+        if hidden_match is None and symbol.upper() in taken_syms:
+            known = next((b for b in builtins if b.symbol.upper() == symbol.upper() and b.address), None)
+            hint = f" The known {known.symbol} on this network is {known.address}." if known and not is_builtin_listed(known) else ""
             raise _err(
                 "symbol_taken",
-                f"Symbol {symbol} is already used by another token on {chain_name(chain_id)}.",
+                f"Symbol {symbol} is already used by another token on {chain_name(chain_id)}.{hint}",
                 chain_id=chain_id,
                 symbol=symbol,
             )
@@ -3470,13 +3517,22 @@ class AppSession:
                 rem_addr = to_checksum_address(raw_rem.get("address"))
             except ModuleError as exc:
                 raise _err("bad_address", exc.message) from exc
-            if any(
-                b.chain_id == rem_cid and b.address is not None and b.address.lower() == rem_addr.lower()
-                for b in builtin_tokens()
-            ):
-                raise _err("builtin_token", "Built-in tokens cannot be removed.")
+            rem_builtin = next(
+                (
+                    b for b in builtin_tokens()
+                    if b.chain_id == rem_cid and b.address is not None and b.address.lower() == rem_addr.lower()
+                ),
+                None,
+            )
+            if rem_builtin is not None and rem_builtin.symbol.upper() in DEFAULT_LISTED_SYMBOLS:
+                raise _err("builtin_token", "ETH and USDC are always listed and cannot be removed.")
+            if rem_builtin is not None and not is_builtin_listed(rem_builtin):
+                raise _err(
+                    "unknown_token",
+                    f"Token {rem_addr} is not in the added tokens for {chain_name(rem_cid)}.",
+                )
             with self._setup_lock:
-                found_rem = any(
+                found_rem = rem_builtin is not None or any(
                     t.chain_id == rem_cid and t.address is not None and t.address.lower() == rem_addr.lower()
                     for t in self._custom_tokens
                 )
@@ -3684,7 +3740,28 @@ class AppSession:
 
         custom_tokens_updated = False
         token_change_note = ""
+        hidden_builtin_add: Optional[Token] = None
         if add_token_obj is not None:
+            hidden_builtin_add = next(
+                (
+                    b for b in builtin_tokens()
+                    if b.chain_id == add_token_obj.chain_id and b.address is not None
+                    and add_token_obj.address is not None
+                    and b.address.lower() == add_token_obj.address.lower() and not is_builtin_listed(b)
+                ),
+                None,
+            )
+        if hidden_builtin_add is not None:
+            # Adding a hidden built-in lists it again, keeping its built-in rules (permit, reset-to-zero).
+            with self._setup_lock:
+                current = get_listed_builtins()
+                cid_h = hidden_builtin_add.chain_id
+                current[cid_h] = frozenset(current.get(cid_h, frozenset()) | {hidden_builtin_add.symbol.upper()})
+                set_listed_builtins(current)
+            custom_tokens_updated = True
+            token_change_note = f"Added {hidden_builtin_add.symbol} on {chain_name(hidden_builtin_add.chain_id)}."
+            log.info("Page setup listed built-in token %s on chain %d", hidden_builtin_add.symbol, hidden_builtin_add.chain_id)
+        elif add_token_obj is not None:
             with self._setup_lock:
                 same_chain = [t for t in self._custom_tokens if t.chain_id == add_token_obj.chain_id]
                 chain_builtins = [t for t in builtin_tokens() if t.chain_id == add_token_obj.chain_id]
@@ -3719,6 +3796,40 @@ class AppSession:
                 add_token_obj.decimals,
                 add_token_obj.chain_id,
             )
+        elif remove_token_target is not None and any(
+            b.chain_id == remove_token_target[0] and b.address is not None
+            and b.address.lower() == remove_token_target[1].lower()
+            for b in builtin_tokens()
+        ):
+            # A built-in the user added back (WETH, USDT, DAI): hide it again.
+            rem_cid, rem_addr = remove_token_target
+            rem_b = next(
+                b for b in builtin_tokens()
+                if b.chain_id == rem_cid and b.address is not None and b.address.lower() == rem_addr.lower()
+            )
+            with self._setup_lock:
+                current = get_listed_builtins()
+                current[rem_cid] = frozenset(current.get(rem_cid, frozenset()) - {rem_b.symbol.upper()})
+                set_listed_builtins(current)
+            custom_tokens_updated = True
+            token_change_note = f"Removed {rem_b.symbol} from {chain_name(rem_cid)}."
+            log.info("Page setup hid built-in token %s on chain %d", rem_b.symbol, rem_cid)
+            # A hidden token must not stay spendable through an old cap: drop its cap and
+            # auto-approve limit unless the same symbol is still listed on another network.
+            sym_u = rem_b.symbol.upper()
+            still_listed = any(
+                is_builtin_listed(b) for b in builtin_tokens() if b.symbol.upper() == sym_u
+            ) or any(t.symbol.upper() == sym_u for t in self._custom_tokens)
+            if not still_listed and (sym_u in self.policy.caps or sym_u in self.policy.auto_approve_limit):
+                trimmed = self.policy.model_copy(
+                    update={
+                        "caps": {k: v for k, v in self.policy.caps.items() if k != sym_u},
+                        "auto_approve_limit": {k: v for k, v in self.policy.auto_approve_limit.items() if k != sym_u},
+                    }
+                )
+                self.policy = trimmed
+                self._auto_approver._policy = trimmed
+                policy_updated = True
         elif remove_token_target is not None:
             rem_cid, rem_addr = remove_token_target
             removed_tok: Optional[Token] = None
@@ -4082,6 +4193,8 @@ class AppSession:
                     }
                 )
             data["custom_tokens"] = by_chain
+            listed_now = get_listed_builtins()
+            data["listed_tokens"] = {str(cid): sorted(syms) for cid, syms in sorted(listed_now.items()) if syms}
         if updated is not None:
             timeout: int | float = int(updated.timeout_seconds) if updated.timeout_seconds == int(updated.timeout_seconds) else updated.timeout_seconds
             if isinstance(data.get("model_options"), list):

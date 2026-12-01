@@ -2006,3 +2006,27 @@ async def test_internet_check_works_before_and_after_pin():
 
 
 
+
+
+@pytest.mark.asyncio
+async def test_status_carries_the_prompt_id_of_its_run(server):
+    """The page tells a cleared or pre-reconnect run apart from the prompt it waits on by this tag."""
+    ws = await page(server)
+    await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-7", "text": "check"}))
+    p = await server.next_prompt()
+    assert p.id == "p-7"
+    server.begin_run("run-tag", account=ADDR, chain_id=31337)
+
+    await server.send_status("run-tag", "tagging", {})
+    m1 = json.loads(await ws.recv())
+    assert m1["type"] == "status" and m1["run"] == "run-tag" and m1["prompt"] == "p-7"
+
+    await server.send_status("run-tag", "done", {})
+    m2 = json.loads(await ws.recv())
+    assert m2["prompt"] == "p-7"
+    # After the run ends its tag is forgotten; an unknown run carries none.
+    await server.send_status("run-other", "tagging", {})
+    m3 = json.loads(await ws.recv())
+    assert "prompt" not in m3
+    server.end_run("run-tag")
+    await ws.close()

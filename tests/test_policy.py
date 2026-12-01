@@ -2307,8 +2307,13 @@ def test_example_send_eth_policy_caps_stablecoins() -> None:
     policy_path = Path(__file__).resolve().parent.parent / "examples" / "send_eth" / "policy.json"
     policy = load_policy_file(policy_path)
     ledger = CapLedger(policy)
-    for symbol in ("USDC", "USDT", "DAI"):
-        ledger.check(symbol, Decimal("1"), BOB)
+    ledger.check("USDC", Decimal("1"), BOB)
+    # Only ETH and USDC are listed by default; any other token is refused until the user adds it
+    # and sets its caps in Settings (fail closed, no default cap).
+    for symbol in ("USDT", "DAI", "WETH"):
+        with pytest.raises(ModuleError) as exc:
+            ledger.check(symbol, Decimal("1"), BOB)
+        assert exc.value.code == "no_cap_set"
 
 
 def test_hc14_paste_addresses_not_auto_approved() -> None:

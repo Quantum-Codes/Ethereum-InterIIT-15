@@ -177,6 +177,10 @@ class TaggedRequest(BaseModel):
 
 
 def _default_currency_symbols() -> list[str]:
+    """Token symbols the tagger marks as <currency_i>: the built-ins plus tokens the user added.
+
+    Read on every request, so a token added in Settings (LINK on Sepolia, say) is recognised at once.
+    """
     tokens = default_token_list()
     symbols: list[str] = ["ETH"]
     for sym in _KNOWN_DEFAULT_SYMBOLS:
@@ -185,6 +189,11 @@ def _default_currency_symbols() -> list[str]:
         except ModuleError:
             continue
         if tok.symbol not in symbols:
+            symbols.append(tok.symbol)
+    seen = {s.upper() for s in symbols}
+    for tok in tokens.all():
+        if tok.symbol.upper() not in seen:
+            seen.add(tok.symbol.upper())
             symbols.append(tok.symbol)
     return symbols
 
@@ -549,7 +558,8 @@ def tag_request(
                 {"length": len(att.text), "max_length": MAX_ATTACHMENT_CHARS},
             )
 
-    screening.configure_vocab(address_book.keys())
+    # Tokens added in Settings (LINK, say) count as known words, like the built-in symbols.
+    screening.configure_vocab([*address_book.keys(), *(t.symbol for t in default_token_list().all())])
     warnings: list[str] = []
 
     def _warn(code: str) -> None:
