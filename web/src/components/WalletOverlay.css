@@ -205,10 +205,6 @@
   min-width: 0;
 }
 
-.sayit-wallet-balance-native {
-  border-color: rgba(0, 191, 99, 0.55);
-}
-
 .sayit-wallet-balance-symbol {
   font-size: 0.72rem;
   font-weight: 800;
