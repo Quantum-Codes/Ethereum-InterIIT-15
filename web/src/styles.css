@@ -6751,6 +6751,14 @@ pre {
   min-width: 0;
 }
 
+.sayit-user-bubble-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .sayit-user-msg-actions {
   display: flex;
   gap: 2px;
