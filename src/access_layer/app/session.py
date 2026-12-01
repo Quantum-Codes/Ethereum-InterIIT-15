@@ -228,6 +228,7 @@ _PROOF_ERROR_MARKERS = (
 
 _SUMMARY_ADDR_RE = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
 _SUMMARY_BRACKET_RE = re.compile(r"\s*\[([^\]]+)\]")
+_SUMMARY_TRUST_BADGES = frozenset({"UNTRUSTED", "CALCULATED"})  # policy/summaries.py badges
 _SUMMARY_UNIX_RE = re.compile(r"^(Expiration|Deadline):\s*(\d{9,12})(.*)$")
 _SUMMARY_CHAIN_RE = re.compile(r"^Chain ID:\s*(\d+)\s*$")
 _SUMMARY_PARTY_PREFIXES = ("Recipient:", "From:", "To:", "Spender:", "Router:")
@@ -285,9 +286,13 @@ def _enrich_summary_lines(lines: list[Any], dn: DisplayNames) -> list[Any]:
                 name = dn.lookup_name(addr)
                 if name is None:
                     bm = _SUMMARY_BRACKET_RE.search(val_s)
-                    if bm:
+                    if bm and bm.group(1).strip().upper() not in _SUMMARY_TRUST_BADGES:
                         name = format_spender_key(bm.group(1).strip())
-                cleaned_val = _SUMMARY_BRACKET_RE.sub("", val_s).strip()
+                # Drop a spender-key bracket (now shown as the name) but keep trust badges such as
+                # [UNTRUSTED]: they are never a name and must stay on the line.
+                cleaned_val = _SUMMARY_BRACKET_RE.sub(
+                    lambda m: m.group(0) if m.group(1).strip().upper() in _SUMMARY_TRUST_BADGES else "", val_s
+                ).strip()
                 if name and cleaned_val.startswith(addr):
                     # Preserve full address and any trailing provenance/notes, just add friendly name next to it.
                     rest = cleaned_val[len(addr):]
@@ -6124,6 +6129,12 @@ class AppSession:
         tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
         if tracking is not None:
             tracking.statuses.append("checking")
+        # The "What left" panel names the exchange only when this plan quotes or swaps.
+        recorder.exchange_used = any(
+            str(getattr(n, "call", "") or "").split("(", 1)[0].strip()
+            in ("swap", "swap_and_send", "get_exchange_rate")
+            for n in plan_res.nodes
+        )
         self.bridge.send_status(run_id, "checking", {})
         if "static_checks" not in self._protections_off:
             check_dag(

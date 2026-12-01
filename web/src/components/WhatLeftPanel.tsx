@@ -121,7 +121,8 @@ export function WhatLeftPanel({
             <>
               <p className="what-left-note">
                 This is exactly what was sent. Addresses, amounts and names appear as placeholders
-                because that is how they were sent.
+                because that is how they were sent. The app&apos;s fixed instructions to a model (the
+                same for every request) are shown as a one-line note.
               </p>
 
               {egress?.rpc_label ||
