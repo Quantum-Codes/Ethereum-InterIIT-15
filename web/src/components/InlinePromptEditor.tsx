@@ -27,7 +27,6 @@ export interface InlinePromptEditorProps {
   initialText: string;
   attachmentsCount: number;
   disabledReason: string | null;
-  tavilyMissingKeyLabel: string | null;
   onCancel: () => void;
   onSend: (wireText: string, displayText: string) => boolean;
 }
@@ -42,7 +41,6 @@ export function InlinePromptEditor({
   initialText,
   attachmentsCount,
   disabledReason,
-  tavilyMissingKeyLabel,
   onCancel,
   onSend,
 }: InlinePromptEditorProps) {
@@ -219,12 +217,6 @@ export function InlinePromptEditor({
     }
     if (attachmentsCount > MAX_ATTACHMENTS) {
       setError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
-      return;
-    }
-    if (tavilyMissingKeyLabel) {
-      setError(
-        `No API key is set up for ${tavilyMissingKeyLabel}. Add your API key in Settings → Web Search before running your prompt.`
-      );
       return;
     }
     setError(null);

@@ -2592,7 +2592,10 @@ export function explainRunError(
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
   }
   if (code === "missing_api_key") {
-    return "An API key is missing for the selected model or RPC provider. Open Settings to configure it and try again.";
+    if (message && /search provider|tavily/i.test(message)) {
+      return "Web search needs an API key for the selected search provider. Add your key in Settings → Web Search, or switch to DuckDuckGo.";
+    }
+    return "An API key is missing for the selected model, search, or RPC provider. Open Settings to configure it and try again.";
   }
   if (code === "search_name_declined") {
     return "Nothing was searched or sent: the search would have included your contact's name.";

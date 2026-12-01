@@ -881,11 +881,6 @@ export function App() {
       search,
       displayText,
     };
-    const chosenSearchOpt =
-      state.connection.searchOptions.find((o) => o.id === (search ?? state.composer.search)) ?? null;
-    if (chosenSearchOpt?.kind === "tavily" && !chosenSearchOpt.available) {
-      return;
-    }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
@@ -977,9 +972,6 @@ export function App() {
       search: state.composer.search,
       displayText,
     };
-    if (tavilyMissingKey) {
-      return false;
-    }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return true;
@@ -1803,7 +1795,6 @@ export function App() {
                               initialText={promptEditDraft}
                               attachmentsCount={lastSubmittedRef.current?.attachments.length ?? 0}
                               disabledReason={composerDisabledReason}
-                              tavilyMissingKeyLabel={tavilyMissingKey?.label ?? null}
                               onCancel={cancelPromptEdit}
                               onSend={sendPromptEdit}
                             />
@@ -2034,6 +2025,7 @@ export function App() {
                     displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
+                    onOpenSearchSettings={() => openSettingsCategory("search")}
                     onRelogin={handleRelogin}
                   />
                   {showCloudSuggest ? (
@@ -2118,10 +2110,10 @@ export function App() {
                     })()
                   ) : null}
                   {tavilyMissingKey ? (
-                    <WarnCard role="alert" title="Web search needs an API key">
+                    <WarnCard role="status" title="Web search needs an API key">
                       <p>
-                        No API key is set up for {tavilyMissingKey.label}. Add your API key in Settings → Web Search
-                        before running your prompt.
+                        No API key is set up for {tavilyMissingKey.label}. Requests that don&apos;t search the
+                        web still run; add your key in Settings → Web Search to use web search.
                       </p>
                       <div className="warn-card-actions">
                         <button

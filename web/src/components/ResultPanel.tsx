@@ -23,6 +23,7 @@ export interface ResultPanelProps {
   displayNames?: Record<string, string>;
   onOpenCapSettings?: () => void;
   onOpenAiSettings?: () => void;
+  onOpenSearchSettings?: () => void;
   onRelogin?: () => void;
 }
 
@@ -183,6 +184,7 @@ export function ResultPanel({
   displayNames,
   onOpenCapSettings,
   onOpenAiSettings,
+  onOpenSearchSettings,
   onRelogin,
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
@@ -322,7 +324,20 @@ export function ResultPanel({
                           Adjust Caps in Settings
                         </button>
                       ) : null}
-                      {(error.code === "cloud_unconfigured" ||
+                      {error.code === "missing_api_key" &&
+                      /search provider|tavily/i.test(error.message || error.friendlyMessage || "") &&
+                      onOpenSearchSettings ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            setErrorOverlayOpen(false);
+                            onOpenSearchSettings();
+                          }}
+                        >
+                          Open Web Search Settings
+                        </button>
+                      ) : (error.code === "cloud_unconfigured" ||
                         error.code === "missing_api_key" ||
                         error.code.startsWith("zkapi_") ||
                         (error.module === "front.llm" &&

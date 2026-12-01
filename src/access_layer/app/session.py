@@ -2355,6 +2355,33 @@ def _node_tools(nodes: list[Node]) -> dict[str, str]:
     return out
 
 
+def _plan_uses_web_search(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> bool:
+    """Return True when any planned websearch node performs a search query rather than a direct URL fetch."""
+    entry_by_ph = {
+        e.placeholder: str(e.value)
+        for e in entries
+        if getattr(e, "placeholder", None)
+    }
+    for node in nodes:
+        if node.type != "tool":
+            continue
+        try:
+            pc = parse_call(node.call)
+        except ModuleError:
+            continue
+        if pc.tool != "websearch" or not pc.args:
+            continue
+        first = pc.args[0]
+        if first.kind == "placeholder" and first.ptype == "url":
+            continue
+        raw = entry_by_ph.get(first.raw, first.raw) if first.kind == "placeholder" else first.raw
+        scheme = urlsplit(str(raw).strip()).scheme.lower()
+        if scheme in ("http", "https"):
+            continue
+        return True
+    return False
+
+
 def _map_errors_by_step(report: RunReport) -> dict[str, dict[str, Any]]:
     by_step: dict[str, dict[str, Any]] = {}
     unassigned: list[dict[str, Any]] = []
@@ -5961,14 +5988,6 @@ class AppSession:
                 raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
             else:
                 selected_search_opt = self._search_by_id[raw_search_id.strip()]
-            if not selected_search_opt.available:
-                env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
-                raise _err(
-                    "missing_api_key",
-                    f"Search provider {selected_search_opt.label!r} requires environment variable {env_name}.",
-                    search=selected_search_opt.id,
-                    api_key_env=env_name,
-                )
         elif raw_search_id is not None:
             raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
         recorder.search_label = selected_search_opt.label if selected_search_opt is not None else None
@@ -6466,6 +6485,21 @@ class AppSession:
                 )
         tool_by_id = _node_tools(plan_res.nodes)
         if (
+            selected_search_opt is not None
+            and not selected_search_opt.available
+            and _plan_uses_web_search(plan_res.nodes, plan_res.entries)
+        ):
+            env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
+            raise _err(
+                "missing_api_key",
+                (
+                    f"Search provider {selected_search_opt.label!r} requires an API key ({env_name}). "
+                    "Add your key in Settings -> Web Search, or switch to DuckDuckGo."
+                ),
+                search=selected_search_opt.id,
+                api_key_env=env_name,
+            )
+        if (
             reader == "local"
             and not warned_remote_extractor
             and not selected_local_is_local
@@ -6680,6 +6714,17 @@ class AppSession:
             search_label = selected_search_opt.label if selected_search_opt is not None else None
 
             def _recorded_search(query: str) -> str:
+                if selected_search_opt is not None and not selected_search_opt.available:
+                    env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
+                    raise _err(
+                        "missing_api_key",
+                        (
+                            f"Search provider {selected_search_opt.label!r} requires an API key ({env_name}). "
+                            "Add your key in Settings -> Web Search, or switch to DuckDuckGo."
+                        ),
+                        search=selected_search_opt.id,
+                        api_key_env=env_name,
+                    )
                 recorder.record_search(url=search_endpoint, query=query, label=search_label)
                 if tracking is not None:
                     tracking.searches.append(query)
