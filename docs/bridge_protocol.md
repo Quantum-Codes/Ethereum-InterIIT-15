@@ -107,6 +107,18 @@ server -> page:
 - The unlocked `hello` reply's `cloud_setup` includes `"tokens"`: `{"<chain_id>": [{"symbol", "address" (null for ETH), "decimals", "name", "builtin": true|false}]}` covering every chain the app knows (`1`, `31337`, `11155111`) with built-in and added tokens.
 - Failure codes (`token_info` / `setup_result` `code`): `bad_address`, `unknown_chain`, `no_contract`, `not_erc20`, `bad_symbol`, `bad_decimals`, `token_exists`, `symbol_taken`, `too_many_tokens`, `token_changed`, `builtin_token`, `rpc_error`, `pin_required`.
 
+### Remembered composer choices
+page -> server (PIN required), sent when the user picks an RPC node, model, exchange, search engine or flips Helios verify / preview:
+```json
+{"v":1,"type":"defaults","rpc":"sepolia","cloud_model":"zk-gemini","rpc_verify":false}
+```
+server -> page: `{"v":1,"type":"defaults_result","ok":true,"message":"Saved."}`
+- Allowed keys: `rpc`, `model`, `cloud_model`, `exchange`, `search` (ids checked against the configured options) and `rpc_verify`, `preview` (booleans); any other field is refused. The ids are written to the settings file as `rpc_default`, `model_default`, `cloud_model_default`, `exchange_default`, `search_default`, the switches as `"page_defaults": {"rpc_verify": false, "preview": true}`. The `hello` reply carries the new defaults and `cloud_setup.page_defaults`.
+- It has its own result message, so it never answers a pending `setup`.
+
+### zk-API tickets in `cloud_setup.models`
+A `zkapi` model carries `"tickets": {"active", "spent_recent", "spent_total", "window_seconds": 1200, "key_expires_at"?, "key_cost"?}`: counts from the local tickets file (tickets spent in the last 20-minute key window, in total), plus when the live key lease ends and what it cost. Numbers only: never a ticket or a key.
+
 ## Semantics
 - Every request takes `(sign_request, node_id, run_id, timeout)`; both `run_id` and `node_id` must be non-empty strings (`bad_run_id` / `bad_node_id`). On the wire, `id` is `"<run_id>:<node_id>"`.
 - Idempotency is keyed by `(run_id, node_id)` and bound to the full `SignRequest`: repeating a completed `(run_id, node_id)` with an identical `SignRequest` returns the stored `BridgeResult` without re-sending; repeating it with a different `SignRequest` raises `ModuleError(module="bridge", code="request_changed")`.

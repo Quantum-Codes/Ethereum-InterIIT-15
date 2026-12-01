@@ -164,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             run_record_dir=settings.run_record_dir,
             settings_path=str(settings_path),
             env_path=str(env_path),
+            page_defaults=settings.page_defaults,
         )
         session.start()
         session.run_forever()

@@ -6402,3 +6402,50 @@ pre {
     transform: none;
   }
 }
+
+/* zk-API ticket summary (Settings > AI model) */
+.zk-tickets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.zk-tickets-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  background: #0d0d0d;
+  min-width: 0;
+}
+
+.zk-tickets-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #9ca3af;
+}
+
+.zk-tickets-value {
+  font-size: 1.25rem;
+  color: #f3f4f6;
+}
+
+.zk-tickets-live {
+  color: #00bf63;
+}
+
+.zk-tickets-sub {
+  font-size: 0.76rem;
+  color: #9ca3af;
+}
+
+@media (max-width: 560px) {
+  .zk-tickets {
+    grid-template-columns: 1fr;
+  }
+}

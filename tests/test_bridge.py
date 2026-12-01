@@ -2030,3 +2030,52 @@ async def test_status_carries_the_prompt_id_of_its_run(server):
     assert "prompt" not in m3
     server.end_run("run-tag")
     await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_defaults_message_reaches_handler_and_rejects_extra_fields(server):
+    """Composer choices go to the defaults handler; unknown fields are refused (nothing else is accepted)."""
+    seen: list[dict] = []
+    server.set_defaults_handler(lambda msg: seen.append(msg) or "Saved.")
+    ws = await page(server)
+    await ws.send(json.dumps({"v": 1, "type": "defaults", "rpc": "sepolia", "rpc_verify": False}))
+    reply = json.loads(await ws.recv())
+    while reply.get("type") != "defaults_result":
+        reply = json.loads(await ws.recv())
+    assert reply["ok"] is True
+    assert seen and seen[0]["rpc"] == "sepolia" and seen[0]["rpc_verify"] is False
+
+    await ws.send(json.dumps({"v": 1, "type": "defaults", "api_key": "x"}))
+    reply = json.loads(await ws.recv())
+    while reply.get("type") != "defaults_result":
+        reply = json.loads(await ws.recv())
+    assert reply["ok"] is False
+    assert len(seen) == 1
+    await ws.close()
+
+
+def test_runtime_setup_passes_ticket_counts_only():
+    s = BridgeServer(port=0)
+    s.set_runtime_setup(
+        cloud_threshold=5,
+        cloud_planner_ask=True,
+        allow_remote_extractor=False,
+        ask_before_every_signing=False,
+        models=[
+            {
+                "id": "zk",
+                "label": "zk",
+                "kind": "zkapi",
+                "base_url": "https://openrouter.ai/api/v1",
+                "model": "m",
+                "timeout_seconds": 60,
+                "key_set": True,
+                "active_tickets": 7,
+                "tickets": {"active": 7, "spent_recent": 2, "window_seconds": 1200, "key_expires_at": 99, "key": "SECRET"},
+            }
+        ],
+        page_defaults={"rpc_verify": False},
+    )
+    model = s._runtime_setup["models"][0]
+    assert model["tickets"] == {"active": 7, "spent_recent": 2, "window_seconds": 1200, "key_expires_at": 99}
+    assert s._runtime_setup["page_defaults"] == {"rpc_verify": False}

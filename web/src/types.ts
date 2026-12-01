@@ -270,6 +270,19 @@ export interface AppState {
   logs: string[];
 }
 
+export interface ZkTicketInfo {
+  /** Unspent tickets in the local tickets file. */
+  active: number;
+  /** Tickets spent within the last window (one key lease, 20 minutes). */
+  spentRecent: number;
+  spentTotal: number;
+  windowSeconds: number;
+  /** Unix seconds when the live key lease ends; absent when no key is live. */
+  keyExpiresAt?: number;
+  /** Tickets one key lease cost for this model. */
+  keyCost?: number;
+}
+
 export interface CloudSetupModel {
   id: string;
   label: string;
@@ -280,6 +293,8 @@ export interface CloudSetupModel {
   keySet: boolean;
   /** zkAPI only: number of active unspent tickets in the local tickets file, if known. */
   activeTickets?: number | null;
+  /** zkAPI only: ticket counts and the current key lease (a key bought with tickets lasts ~20 min). */
+  tickets?: ZkTicketInfo;
   /** Normal API only: the reasoning_effort sent with each call (null = the provider's default). */
   reasoningEffort?: string | null;
   /** reasoning_effort values this model accepts ([] = none). */
@@ -382,6 +397,8 @@ export interface CloudSetupState {
   network?: { mode: "tor" | "direct"; ownIpFallback: "ask" | "never"; socks: string; torOk?: boolean; torDetail?: string };
   /** Whether the Helios binary can run on this computer (checked by the app at start-up). */
   helios?: { ok: boolean; detail: string };
+  /** Remembered composer switches from the settings file (page_defaults). */
+  pageDefaults?: { rpcVerify?: boolean; preview?: boolean };
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];

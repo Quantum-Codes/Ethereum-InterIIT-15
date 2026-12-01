@@ -156,8 +156,13 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "address_books",
         "custom_tokens",
         "listed_tokens",
+        "cloud_model_default",
+        "page_defaults",
     }
 )
+# Composer switches remembered between sessions (settings "page_defaults"); the pickers' choices are
+# remembered in rpc_default / model_default / cloud_model_default / exchange_default / search_default.
+PAGE_DEFAULT_SWITCHES = ("rpc_verify", "preview")
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _CUSTOM_TOKEN_ENTRY_KEYS = frozenset({"address", "symbol", "decimals", "name"})
 _ERC20_SEL_SYMBOL = "0x95d89b41"
@@ -858,6 +863,8 @@ class AppSettings:
     custom_tokens: tuple[Token, ...] = ()
     # chain id -> built-in symbols the user added back (beyond ETH and USDC), settings "listed_tokens".
     listed_tokens: dict[int, frozenset[str]] = field(default_factory=dict)
+    # Remembered composer switches (rpc_verify, preview), settings "page_defaults".
+    page_defaults: dict[str, bool] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
@@ -1509,6 +1516,22 @@ def _parse_model_options(
     return tuple(options), local_default, cloud_default
 
 
+def _parse_page_defaults(raw: Any) -> dict[str, bool]:
+    """Validate the optional 'page_defaults' map: remembered composer switches (true/false each)."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _err("bad_settings", "page_defaults must be a JSON object")
+    out: dict[str, bool] = {}
+    for key, val in raw.items():
+        if key not in PAGE_DEFAULT_SWITCHES:
+            raise _err("bad_settings", f"page_defaults has an unknown key {key!r}")
+        if not isinstance(val, bool):
+            raise _err("bad_settings", f"page_defaults.{key} must be true or false")
+        out[key] = val
+    return out
+
+
 def _parse_listed_tokens_settings(raw: Any) -> dict[int, frozenset[str]]:
     """Validate the optional 'listed_tokens' map: chain id -> built-in symbols the user added back."""
     if raw is None:
@@ -1758,6 +1781,11 @@ def load_settings(path: str | Path) -> AppSettings:
             "model_default" in data,
         )
         by_id = {o.id: o for o in model_options}
+        if "cloud_model_default" in data:
+            raw_cmd = data.get("cloud_model_default")
+            if not isinstance(raw_cmd, str) or raw_cmd.strip() not in by_id or by_id[raw_cmd.strip()].kind not in ("cloud", "zkapi"):
+                raise _err("bad_settings", "cloud_model_default must be the id of a cloud or zkapi entry in model_options")
+            cloud_model_default = raw_cmd.strip()
         local_opt = by_id[model_default]
         llm_settings = local_opt.to_llm_settings()
         api_key = local_opt.api_key
@@ -1917,6 +1945,7 @@ def load_settings(path: str | Path) -> AppSettings:
         run_record_dir=run_record_dir,
         custom_tokens=custom_tokens,
         listed_tokens=listed_tokens,
+        page_defaults=_parse_page_defaults(data.get("page_defaults")),
     )
 
 
@@ -2144,6 +2173,14 @@ class ZkApiLlm:
         self._active_client: Optional[Any] = None
         self._expires_at_unix: Optional[float] = None
         self._last_acquire_was_fresh: bool = False
+        # Tickets the last key lease cost (OA's price for this model); shown in Settings.
+        self.last_ticket_cost: Optional[int] = None
+
+    def key_expires_at(self) -> Optional[float]:
+        """Unix time the current key lease ends, or None when no live key is held. Never the key itself."""
+        if self._active_key is None or self._expires_at_unix is None:
+            return None
+        return self._expires_at_unix if time.time() < self._expires_at_unix else None
 
     def _clear_active_key(self) -> None:
         self._active_key = None
@@ -2191,16 +2228,19 @@ class ZkApiLlm:
             if outer_observer is not None:
                 outer_observer(url, purpose)
 
+        lease_failed = True
         try:
             with oa_tickets.observe_station_calls(_track_station):
                 # Price of one key lease for this model; None when OA's public price list is unreachable.
                 cost = oa_tickets.fetch_model_ticket_cost(self.model)
                 lease = oa_tickets.request_unlinkable_key(tickets_path, ticket_count=cost or 1)
+                self.last_ticket_cost = cost or 1
             if not station_notified and outer_observer is not None:
                 outer_observer(
                     f"{oa_tickets.DEFAULT_ORG_API_BASE.rstrip('/')}/api/request_key",
                     "redeeming a zk-API payment ticket for a short-lived key",
                 )
+            lease_failed = False
         except oa_tickets.TicketRedeemError as exc:
             code = {
                 "tickets_exhausted": "zkapi_exhausted",
@@ -2222,10 +2262,12 @@ class ZkApiLlm:
         except OSError as exc:
             raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} cannot be read: {exc}", error=str(exc)) from exc
         finally:
-            self._notify_tickets_changed()
+            if lease_failed:
+                self._notify_tickets_changed()  # tickets may have been archived; refresh Settings
 
         key = lease.get("key") if isinstance(lease, dict) else None
         if not isinstance(key, str) or not key.strip():
+            self._notify_tickets_changed()
             raise _err("zkapi_failed", "zk-API station did not return an ephemeral key")
 
         key_clean = key.strip()
@@ -2243,6 +2285,7 @@ class ZkApiLlm:
             temperature=self.temperature,
         )
         self._last_acquire_was_fresh = True
+        self._notify_tickets_changed()  # Settings now shows the live key's 20-minute window
         return key_clean
 
     def __call__(self, messages: list[dict[str, str]]) -> str:
@@ -2445,6 +2488,7 @@ class AppSession:
         env_path: Optional[str] = None,
         pin_hash: Optional[str] = None,
         custom_tokens: Optional[Sequence[Token]] = None,
+        page_defaults: Optional[dict[str, bool]] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -2620,9 +2664,14 @@ class AppSession:
             set_custom_tokens(self._custom_tokens)
         else:
             self._custom_tokens = list(get_custom_tokens())
+        self._page_defaults: dict[str, bool] = {
+            k: v for k, v in (page_defaults or {}).items() if k in PAGE_DEFAULT_SWITCHES and isinstance(v, bool)
+        }
 
         if hasattr(self.bridge, "set_setup_handler"):
             self.bridge.set_setup_handler(self.apply_page_setup)
+        if hasattr(self.bridge, "set_defaults_handler"):
+            self.bridge.set_defaults_handler(self.apply_page_defaults)
         if hasattr(self.bridge, "set_models_handler"):
             self.bridge.set_models_handler(self.list_models_for_page)
         if hasattr(self.bridge, "set_token_lookup_handler"):
@@ -2772,6 +2821,7 @@ class AppSession:
             if opt.kind not in ("cloud", "zkapi"):
                 continue
             active_tickets: Optional[int] = None
+            tickets_info: Optional[dict[str, Any]] = None
             if opt.kind == "zkapi":
                 ticket_env = opt.tickets_env or "ZKAPI_TICKETS_FILE"
                 ticket_path = os.environ.get(ticket_env, "").strip() or (self._read_env_secret(ticket_env) or "").strip()
@@ -2780,9 +2830,22 @@ class AppSession:
                     try:
                         from . import oa_tickets
 
-                        active_tickets = oa_tickets.count_active_tickets(ticket_path)
+                        summary = oa_tickets.ticket_summary(ticket_path)
+                        active_tickets = summary["active"]
+                        tickets_info = {
+                            **summary,
+                            "window_seconds": oa_tickets.KEY_LEASE_SECONDS,
+                        }
+                        zk_client = self._llm_clients.get(opt.id)
+                        if isinstance(zk_client, ZkApiLlm):
+                            expires = zk_client.key_expires_at()
+                            if expires is not None:
+                                tickets_info["key_expires_at"] = int(expires)
+                            if zk_client.last_ticket_cost is not None:
+                                tickets_info["key_cost"] = int(zk_client.last_ticket_cost)
                     except Exception:  # noqa: BLE001
                         active_tickets = None
+                        tickets_info = None
                     key_set = active_tickets is None or active_tickets > 0
                 else:
                     key_set = False
@@ -2798,6 +2861,7 @@ class AppSession:
                     "timeout_seconds": opt.timeout_seconds,
                     "key_set": key_set,
                     "active_tickets": active_tickets,
+                    **({"tickets": tickets_info} if tickets_info is not None else {}),
                     "reasoning_effort": opt.reasoning_effort,
                     "efforts": effort_levels(PROVIDER_HOSTS.get(_host_of(opt.base_url), ""), opt.model)
                     if opt.kind == "cloud"
@@ -2871,6 +2935,7 @@ class AppSession:
                 address_book=dict(self._fallback_address_book),
                 address_books={cid: dict(book) for cid, book in self._address_books.items()},
                 tokens=self._tokens_payload(),
+                page_defaults=dict(self._page_defaults),
                 **(
                     {"helios": {"ok": self.helios_status[0], "detail": self.helios_status[1]}}
                     if self.helios_status is not None
@@ -4322,6 +4387,94 @@ class AppSession:
         if policy_failed or address_book_failed:
             return False, "Settings could not be saved."
         return True, ""
+
+    def apply_page_defaults(self, msg: dict[str, Any]) -> str:
+        """Remember the composer choices (RPC node, models, exchange, search, Helios verify, preview).
+
+        Each value is checked against the configured options, applied as the new default the page gets
+        on its next load, and written to the settings file. Nothing secret is involved.
+        """
+        if not isinstance(msg, dict):
+            raise _err("bad_defaults", "defaults must be an object")
+
+        def _pick(key: str, ids: set[str]) -> Optional[str]:
+            raw = msg.get(key)
+            if raw is None:
+                return None
+            if not isinstance(raw, str) or raw.strip() not in ids:
+                raise _err("bad_defaults", f"{key} is not a configured option")
+            return raw.strip()
+
+        rpc = _pick("rpc", {o.id for o in self._rpc_options})
+        model = _pick("model", {o.id for o in self._model_options if o.kind == "local"})
+        cloud_model = _pick("cloud_model", {o.id for o in self._model_options if o.kind in ("cloud", "zkapi")})
+        exchange = _pick("exchange", {o.id for o in self._exchange_options})
+        search = _pick("search", {o.id for o in self._search_options}) if self._has_explicit_search_options else None
+        switches: dict[str, bool] = {}
+        for key in PAGE_DEFAULT_SWITCHES:
+            if key in msg and msg[key] is not None:
+                if not isinstance(msg[key], bool):
+                    raise _err("bad_defaults", f"{key} must be true or false")
+                switches[key] = msg[key]
+
+        with self._setup_lock:
+            if rpc is not None:
+                self._rpc_default = rpc
+            if model is not None:
+                self._model_default = model
+            if cloud_model is not None:
+                self._cloud_model_default = cloud_model
+            if exchange is not None:
+                self._exchange_default = exchange
+            if search is not None:
+                self._search_default = search
+            self._page_defaults.update(switches)
+            saved = self._persist_page_defaults(
+                rpc=rpc, model=model, cloud_model=cloud_model, exchange=exchange, search=search
+            )
+        self._publish_provider_options()
+        self._publish_page_setup()
+        return "Saved." if saved else "Applied for this session; the settings file could not be updated."
+
+    def _persist_page_defaults(
+        self,
+        *,
+        rpc: Optional[str],
+        model: Optional[str],
+        cloud_model: Optional[str],
+        exchange: Optional[str],
+        search: Optional[str],
+    ) -> bool:
+        if not self._settings_path:
+            return True
+        path = Path(self._settings_path)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            log.warning("Could not read settings file %s", path)
+            return False
+        if not isinstance(data, dict):
+            return False
+        # Only keys the settings file can hold: *_default needs its options list in the file.
+        if rpc is not None and "rpc_options" in data:
+            data["rpc_default"] = rpc
+        if model is not None and "model_options" in data:
+            data["model_default"] = model
+        if cloud_model is not None and "model_options" in data:
+            data["cloud_model_default"] = cloud_model
+        if exchange is not None and "exchange_options" in data:
+            data["exchange_default"] = exchange
+        if search is not None and "search_options" in data:
+            data["search_default"] = search
+        if self._page_defaults:
+            data["page_defaults"] = dict(sorted(self._page_defaults.items()))
+        try:
+            path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            log.warning("Settings file %s could not be updated", path)
+            return False
+        log.info("Composer choices written to %s", path)
+        return True
 
     def start(self) -> None:
         """Verify local RPC, start the bridge, and print the page URL (always-on; does not block for hello)."""

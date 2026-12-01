@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { createBridgeController, type BridgeController } from "./bridge";
+import { createBridgeController, type BridgeController, type PageDefaultsPayload } from "./bridge";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
 import { EthDiamond } from "./components/EthDiamond";
@@ -419,6 +419,62 @@ export function App() {
   const cloudSetup = state.connection.cloudSetup;
   const torOn = cloudSetup?.network?.mode === "tor";
 
+  // Composer choices the user makes are remembered in the app's settings file, so they survive a
+  // reload or restart. Automatic changes (a wallet switching network) are not saved, only picks.
+  const pinVerified = state.connection.pinVerified;
+  const rememberChoice = useCallback(
+    (choice: PageDefaultsPayload) => {
+      if (pinVerified) controllerRef.current?.sendDefaults(choice);
+    },
+    [pinVerified]
+  );
+  const pickPreview = (preview: boolean) => {
+    dispatch({ type: "SET_COMPOSER_PREVIEW", preview });
+    rememberChoice({ preview });
+  };
+  const pickRpc = (rpc: string) => {
+    dispatch({ type: "SET_COMPOSER_RPC", rpc });
+    rememberChoice({ rpc });
+  };
+  const pickRpcVerify = (rpcVerify: boolean) => {
+    dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify });
+    rememberChoice({ rpcVerify });
+  };
+  const pickModel = (model: string) => {
+    dispatch({ type: "SET_COMPOSER_MODEL", model });
+    rememberChoice({ model });
+  };
+  const pickCloudModel = (cloudModel: string) => {
+    dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel });
+    rememberChoice({ cloudModel });
+  };
+  const pickExchange = (exchange: string) => {
+    dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange });
+    rememberChoice({ exchange });
+  };
+  const pickSearch = (search: string) => {
+    dispatch({ type: "SET_COMPOSER_SEARCH", search });
+    rememberChoice({ search });
+  };
+
+  // Restore the remembered switches once per unlock (the pickers come back through the defaults).
+  const pageDefaultsAppliedRef = useRef(false);
+  const pageDefaults = cloudSetup?.pageDefaults;
+  useEffect(() => {
+    if (!pinVerified) {
+      pageDefaultsAppliedRef.current = false;
+      return;
+    }
+    if (pageDefaultsAppliedRef.current || !cloudSetup) return;
+    pageDefaultsAppliedRef.current = true;
+    if (typeof pageDefaults?.rpcVerify === "boolean") {
+      dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify: pageDefaults.rpcVerify });
+    }
+    if (typeof pageDefaults?.preview === "boolean") {
+      dispatch({ type: "SET_COMPOSER_PREVIEW", preview: pageDefaults.preview });
+    }
+  }, [pinVerified, cloudSetup, pageDefaults]);
+
   const setPlannerMode = (plannerMode: "local" | "cloud") =>
     controllerRef.current?.sendSetup({
       cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
@@ -431,6 +487,7 @@ export function App() {
   // Local model timed out: offer the cloud planner next to the error (dismissable, per error).
   const [cloudSuggestDismissed, setCloudSuggestDismissed] = useState<RunError | null>(null);
   const [cloudSwitchNote, setCloudSwitchNote] = useState<string | null>(null);
+  const cloudRetryPendingRef = useRef(false);
   const showCloudSuggest =
     state.run.error?.suggestCloud === true &&
     state.run.error !== cloudSuggestDismissed &&
@@ -670,6 +727,21 @@ export function App() {
     submitPromptNow(sub);
   };
 
+  // "Switch to cloud model" after a local timeout: when the app confirms the planner switch, start the
+  // same request over on the cloud model instead of asking the user to press Start over.
+  useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !cloudRetryPendingRef.current) return;
+    cloudRetryPendingRef.current = false;
+    if (!notice.ok) {
+      setCloudSwitchNote(`Could not switch the planner to the cloud model: ${notice.message}`);
+      return;
+    }
+    setCloudSwitchNote(null);
+    handleRetryPrompt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.connection.setupNotice]);
+
   const handleUpdateToken = (symbol: string, patch: Partial<TokenCapPolicy>) => {
     setTokens((prev) =>
       prev.map((t) => (t.symbol === symbol ? { ...t, ...patch } : t))
@@ -878,6 +950,7 @@ export function App() {
     pendingCloudModelRef.current = null;
     if (notice.ok) {
       dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel: nextCloudModel });
+      rememberChoice({ cloudModel: nextCloudModel });
     }
   }, [state.connection.setupNotice]);
 
@@ -1052,30 +1125,13 @@ export function App() {
       onReaderChange={(reader) =>
         dispatch({ type: "SET_COMPOSER_READER", reader })
       }
-      onPreviewChange={(preview) =>
-        dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
-      }
-      onRpcChange={(rpc) =>
-        dispatch({ type: "SET_COMPOSER_RPC", rpc })
-      }
-      onRpcVerifyChange={(rpcVerify) =>
-        dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify })
-      }
-      onModelChange={(model) =>
-        dispatch({ type: "SET_COMPOSER_MODEL", model })
-      }
-      onCloudModelChange={(cloudModel) =>
-        dispatch({
-          type: "SET_COMPOSER_CLOUD_MODEL",
-          cloudModel,
-        })
-      }
-      onExchangeChange={(exchange) =>
-        dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange })
-      }
-      onSearchChange={(search) =>
-        dispatch({ type: "SET_COMPOSER_SEARCH", search })
-      }
+      onPreviewChange={pickPreview}
+      onRpcChange={pickRpc}
+      onRpcVerifyChange={pickRpcVerify}
+      onModelChange={pickModel}
+      onCloudModelChange={pickCloudModel}
+      onExchangeChange={pickExchange}
+      onSearchChange={pickSearch}
       onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
       onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
       onError={(error) =>
@@ -1730,9 +1786,11 @@ export function App() {
                           onClick={() => {
                             const sent = setPlannerMode("cloud");
                             setCloudSuggestDismissed(state.run.error);
+                            // Once the app confirms the switch, the same request runs again on the cloud model.
+                            cloudRetryPendingRef.current = sent;
                             setCloudSwitchNote(
                               sent
-                                ? "Planner switched to the cloud model. Run your request again."
+                                ? "Switching the planner to the cloud model and running your request again..."
                                 : "Could not switch the planner: the app is not connected."
                             );
                           }}
@@ -1876,30 +1934,13 @@ export function App() {
                     onReaderChange={(reader) =>
                       dispatch({ type: "SET_COMPOSER_READER", reader })
                     }
-                    onPreviewChange={(preview) =>
-                      dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
-                    }
-                    onRpcChange={(rpc) =>
-                      dispatch({ type: "SET_COMPOSER_RPC", rpc })
-                    }
-                    onRpcVerifyChange={(rpcVerify) =>
-                      dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify })
-                    }
-                    onModelChange={(model) =>
-                      dispatch({ type: "SET_COMPOSER_MODEL", model })
-                    }
-                    onCloudModelChange={(cloudModel) =>
-                      dispatch({
-                        type: "SET_COMPOSER_CLOUD_MODEL",
-                        cloudModel,
-                      })
-                    }
-                    onExchangeChange={(exchange) =>
-                      dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange })
-                    }
-                    onSearchChange={(search) =>
-                      dispatch({ type: "SET_COMPOSER_SEARCH", search })
-                    }
+                    onPreviewChange={pickPreview}
+                    onRpcChange={pickRpc}
+                    onRpcVerifyChange={pickRpcVerify}
+                    onModelChange={pickModel}
+                    onCloudModelChange={pickCloudModel}
+                    onExchangeChange={pickExchange}
+                    onSearchChange={pickSearch}
                     onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
                     onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
                     onError={(error) =>
@@ -2032,9 +2073,7 @@ export function App() {
                           onChange={(plannerMode) => setPlannerMode(plannerMode)}
                           preview={state.composer.preview}
                           previewDisabled={composerDisabledReason !== null}
-                          onPreviewChange={(preview) =>
-                            dispatch({ type: "SET_COMPOSER_PREVIEW", preview })
-                          }
+                          onPreviewChange={pickPreview}
                         />
                         <NetworkPanel
                           setup={state.connection.cloudSetup}

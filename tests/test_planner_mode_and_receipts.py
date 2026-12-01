@@ -159,7 +159,7 @@ def test_each_setting_lives_in_one_settings_tab() -> None:
     app = (REPO / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
     # Providers & Toolchain: planner + execution (Live/Simulation) switch, Tor network panel, RPC node, exchange.
     assert 'renderSettingsPickers(["rpc", "exchange"])' in app
-    assert "onPreviewChange={(preview) =>" in app
+    assert "onPreviewChange={pickPreview}" in app
     # AI Model Engine: which local and cloud model runs use, and who reads documents.
     assert 'renderSettingsPickers(["models", "reader"])' in app
     # Web Search: the search provider.

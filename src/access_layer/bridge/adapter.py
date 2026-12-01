@@ -240,6 +240,9 @@ class BridgeSession:
     def set_models_handler(self, handler: Callable[[dict[str, Any]], list[dict[str, Any]]]) -> None:
         self.server.set_models_handler(handler)
 
+    def set_defaults_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
+        self.server.set_defaults_handler(handler)
+
     def set_token_lookup_handler(self, handler: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
         self.server.set_token_lookup_handler(handler)
 
@@ -269,6 +272,7 @@ class BridgeSession:
         network: Optional[dict[str, Any]] = None,
         tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
         helios: Optional[dict[str, Any]] = None,
+        page_defaults: Optional[dict[str, bool]] = None,
     ) -> None:
         self.server.set_runtime_setup(
             cloud_threshold=cloud_threshold,
@@ -288,6 +292,7 @@ class BridgeSession:
             network=network,
             tokens=tokens,
             helios=helios,
+            page_defaults=page_defaults,
         )
 
     def set_provider_options(

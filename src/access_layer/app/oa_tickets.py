@@ -716,6 +716,40 @@ def count_active_tickets(ticket_file: str | os.PathLike[str]) -> int:
     return sum(1 for t in tickets["active"] if _is_active(t))
 
 
+KEY_LEASE_SECONDS = 1200  # an OA key lease lasts about 20 minutes
+
+
+def _parse_iso(value: Any) -> Optional[float]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return _dt.datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def ticket_summary(
+    ticket_file: str | os.PathLike[str], *, window_seconds: int = KEY_LEASE_SECONDS, now: Optional[float] = None
+) -> dict[str, int]:
+    """Counts for Settings: unspent tickets, tickets spent in the last window (one key lease), all spent.
+
+    Reads the file only; no network. Spent means archived as consumed (bought a key) or used.
+    """
+    _, tickets = _ticket_bucket(Path(ticket_file))
+    t_now = _dt.datetime.now(_dt.timezone.utc).timestamp() if now is None else now
+    active = sum(1 for t in tickets["active"] if _is_active(t))
+    spent_recent = 0
+    spent_total = 0
+    for t in tickets.get("archived", []):
+        if not isinstance(t, dict) or str(t.get("status") or "").lower() not in {"consumed", "used"}:
+            continue
+        spent_total += 1
+        when = _parse_iso(t.get("consumed_at"))
+        if when is not None and 0 <= t_now - when <= window_seconds:
+            spent_recent += 1
+    return {"active": active, "spent_recent": spent_recent, "spent_total": spent_total}
+
+
 def _archive(path: Path, payload: dict[str, Any], used: Sequence[dict[str, Any]], status: str) -> None:
     tickets = payload["data"]["tickets"]
     ids = {id(t) for t in used}

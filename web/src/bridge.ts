@@ -298,6 +298,16 @@ function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState 
   };
 }
 
+export interface PageDefaultsPayload {
+  rpc?: string;
+  model?: string;
+  cloudModel?: string;
+  exchange?: string;
+  search?: string;
+  rpcVerify?: boolean;
+  preview?: boolean;
+}
+
 export interface BridgeController {
   init: () => () => void;
   refreshWallets: () => void;
@@ -363,6 +373,8 @@ export interface BridgeController {
     removeToken?: RemoveTokenSetupPayload;
   }) => boolean;
   sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
+  /** Remember composer choices in the app's settings file (RPC node, models, exchange, search, switches). */
+  sendDefaults: (defaults: PageDefaultsPayload) => boolean;
   sendLock: () => void;
   sendStop: () => void;
   resetRun: () => void;
@@ -1286,6 +1298,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      if (parsed.type === "defaults_result") {
+        const ok = parsed.ok === true;
+        const message = typeof parsed.message === "string" ? parsed.message : "";
+        dispatch({
+          type: "LOG",
+          entry: `${new Date().toISOString()} choices ${ok ? "remembered" : "not remembered"}${message ? `: ${message}` : ""}`,
+        });
+        return;
+      }
+
       if (parsed.type === "pin_result") {
         const ok = parsed.ok === true;
         const message =
@@ -1353,6 +1375,21 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     timeoutSeconds: item.timeout_seconds,
                     keySet: item.key_set === true,
                     activeTickets: typeof item.active_tickets === "number" ? item.active_tickets : null,
+                    ...(isPlainRecord(item.tickets) && typeof item.tickets.active === "number"
+                      ? {
+                          tickets: {
+                            active: item.tickets.active,
+                            spentRecent: typeof item.tickets.spent_recent === "number" ? item.tickets.spent_recent : 0,
+                            spentTotal: typeof item.tickets.spent_total === "number" ? item.tickets.spent_total : 0,
+                            windowSeconds:
+                              typeof item.tickets.window_seconds === "number" ? item.tickets.window_seconds : 1200,
+                            ...(typeof item.tickets.key_expires_at === "number"
+                              ? { keyExpiresAt: item.tickets.key_expires_at }
+                              : {}),
+                            ...(typeof item.tickets.key_cost === "number" ? { keyCost: item.tickets.key_cost } : {}),
+                          },
+                        }
+                      : {}),
                     reasoningEffort: typeof item.reasoning_effort === "string" ? item.reasoning_effort : null,
                     efforts: Array.isArray(item.efforts)
                       ? item.efforts.filter((e: unknown): e is string => typeof e === "string")
@@ -1523,6 +1560,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 addressBook,
                 ...(addressBooks ? { addressBooks } : {}),
                 ...(tokens ? { tokens } : {}),
+                ...(isPlainRecord(setup.page_defaults)
+                  ? {
+                      pageDefaults: {
+                        ...(typeof setup.page_defaults.rpc_verify === "boolean"
+                          ? { rpcVerify: setup.page_defaults.rpc_verify }
+                          : {}),
+                        ...(typeof setup.page_defaults.preview === "boolean"
+                          ? { preview: setup.page_defaults.preview }
+                          : {}),
+                      },
+                    }
+                  : {}),
               },
             });
           }
@@ -2201,6 +2250,21 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           address: payload.removeToken.address,
         };
       }
+      send(body);
+      return true;
+    },
+
+    sendDefaults(defaults: PageDefaultsPayload): boolean {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      const body: Record<string, unknown> = { type: "defaults" };
+      if (defaults.rpc) body.rpc = defaults.rpc;
+      if (defaults.model) body.model = defaults.model;
+      if (defaults.cloudModel) body.cloud_model = defaults.cloudModel;
+      if (defaults.exchange) body.exchange = defaults.exchange;
+      if (defaults.search) body.search = defaults.search;
+      if (typeof defaults.rpcVerify === "boolean") body.rpc_verify = defaults.rpcVerify;
+      if (typeof defaults.preview === "boolean") body.preview = defaults.preview;
+      if (Object.keys(body).length === 1) return true;
       send(body);
       return true;
     },

@@ -79,6 +79,8 @@ _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
 _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange", "search"})
 _LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "option_id"})
 _TOKEN_LOOKUP_KEYS = frozenset({"v", "type", "request_id", "chain_id", "address"})
+# Remembered composer choices (page -> app); ids are checked against the configured options.
+_DEFAULTS_KEYS = frozenset({"v", "type", "rpc", "model", "cloud_model", "exchange", "search", "rpc_verify", "preview"})
 _SETUP_KEYS = frozenset({
     "v",
     "type",
@@ -112,6 +114,7 @@ _SETUP_KEYS = frozenset({
     "add_token",
     "remove_token",
 })
+_TICKET_INFO_KEYS = frozenset({"active", "spent_recent", "spent_total", "window_seconds", "key_expires_at", "key_cost"})
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
 _INTERNET_CHECK_KEYS = frozenset({"v", "type"})
@@ -323,6 +326,7 @@ class BridgeServer:
             bool(ask_before_every_signing) if ask_before_every_signing is not None else None
         )
         self._setup_handler: Optional[Callable[[dict[str, Any]], str]] = None
+        self._defaults_handler: Optional[Callable[[dict[str, Any]], str]] = None
         self._models_handler: Optional[Callable[[dict[str, Any]], list[dict[str, Any]]]] = None
         self._token_lookup_handler: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None
         self._runtime_setup: Optional[dict[str, Any]] = None
@@ -542,6 +546,13 @@ class BridgeServer:
         """Register the ERC-20 token-lookup handler (reads RPC off the event loop)."""
         self._token_lookup_handler = handler
 
+    def set_defaults_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
+        """Register the handler that remembers the page's composer choices (no secrets)."""
+        self._defaults_handler = handler
+
+    def _send_defaults_result(self, ok: bool, message: str) -> None:
+        self._schedule_send({"v": PROTOCOL_VERSION, "type": "defaults_result", "ok": bool(ok), "message": message[:300]})
+
     def set_setup_handler(self, handler: Callable[[dict[str, Any]], str]) -> None:
         """Register the temporary page-setup handler. The handler must not log secrets."""
         self._setup_handler = handler
@@ -566,6 +577,7 @@ class BridgeServer:
         network: Optional[dict[str, Any]] = None,
         tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
         helios: Optional[dict[str, Any]] = None,
+        page_defaults: Optional[dict[str, bool]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -594,6 +606,18 @@ class BridgeServer:
                         [str(e) for e in item["efforts"] if isinstance(e, str)]
                         if isinstance(item.get("efforts"), (list, tuple))
                         else []
+                    ),
+                    # zk-API ticket counts and the live key lease's end time (numbers only, no ticket or key).
+                    **(
+                        {
+                            "tickets": {
+                                k: int(v)
+                                for k, v in item["tickets"].items()
+                                if k in _TICKET_INFO_KEYS and isinstance(v, (int, float)) and not isinstance(v, bool)
+                            }
+                        }
+                        if isinstance(item.get("tickets"), dict)
+                        else {}
                     ),
                 }
             )
@@ -677,6 +701,11 @@ class BridgeServer:
                     )
                 safe_tokens[str(cid)] = safe_list
             runtime_setup["tokens"] = safe_tokens
+        if page_defaults:
+            # Remembered composer switches (Helios verify, preview).
+            runtime_setup["page_defaults"] = {
+                str(k): bool(v) for k, v in page_defaults.items() if isinstance(v, bool)
+            }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
 
@@ -1470,6 +1499,28 @@ class BridgeServer:
                     daemon=True,
                     name="token-lookup",
                 ).start()
+            elif t == "defaults":
+                if set(msg.keys()) - _DEFAULTS_KEYS:
+                    log.warning("bridge: defaults with unexpected fields rejected")
+                    self._send_defaults_result(False, "defaults has unexpected fields")
+                    return
+                if self._needs_pin_verification():
+                    self._send_defaults_result(False, "Enter your pincode first.")
+                    return
+                defaults_handler = self._defaults_handler
+                if defaults_handler is None:
+                    self._send_defaults_result(False, "remembering choices is not available")
+                    return
+                try:
+                    note = defaults_handler(dict(msg))
+                except ModuleError as exc:
+                    self._send_defaults_result(False, exc.message)
+                    return
+                except Exception:  # noqa: BLE001
+                    log.warning("bridge: saving the composer choices failed")
+                    self._send_defaults_result(False, "saving the choices failed")
+                    return
+                self._send_defaults_result(True, note)
             elif t == "setup":
                 extra_keys = sorted(str(k) for k in set(msg.keys()) - _SETUP_KEYS)
                 if extra_keys:

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult } from "../types";
+import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ZkTicketInfo } from "../types";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
  * Models are not listed here: they come from each provider's own models endpoint. */
@@ -745,6 +745,7 @@ export function SetupPanel({
               />
             </>
           )}
+          {existing?.tickets ? <ZkTicketSummary info={existing.tickets} /> : null}
         </div>
       ) : null}
 
@@ -869,5 +870,47 @@ export function SetupPanel({
         </div>
       ) : null}
     </details>
+  );
+}
+
+/** zk-API tickets at a glance: what is left, the live 20-minute key, and what the last 20 minutes spent. */
+function ZkTicketSummary({ info }: { info: ZkTicketInfo }) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now() / 1000), 15000);
+    return () => window.clearInterval(t);
+  }, []);
+  const windowMin = Math.round(info.windowSeconds / 60);
+  const secondsLeft = info.keyExpiresAt !== undefined ? info.keyExpiresAt - now : 0;
+  const keyLive = secondsLeft > 0;
+  const minutesLeft = Math.max(1, Math.ceil(secondsLeft / 60));
+  const leases = info.keyCost && info.keyCost > 0 ? Math.floor(info.active / info.keyCost) : null;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return (
+    <div className="zk-tickets" aria-label="zk-API tickets">
+      <div className="zk-tickets-stat">
+        <span className="zk-tickets-label">Active tickets</span>
+        <strong className="zk-tickets-value">{info.active}</strong>
+        <span className="zk-tickets-sub">
+          {leases !== null ? `about ${plural(leases, "key")} of ${windowMin} min` : "unspent"}
+        </span>
+      </div>
+      <div className="zk-tickets-stat">
+        <span className="zk-tickets-label">Current key</span>
+        <strong className={keyLive ? "zk-tickets-value zk-tickets-live" : "zk-tickets-value"}>
+          {keyLive ? `${minutesLeft} min left` : "None"}
+        </strong>
+        <span className="zk-tickets-sub">
+          {keyLive
+            ? `of ${windowMin} min${info.keyCost ? `, cost ${plural(info.keyCost, "ticket")}` : ""}`
+            : "bought on the next cloud request"}
+        </span>
+      </div>
+      <div className="zk-tickets-stat">
+        <span className="zk-tickets-label">Spent in last {windowMin} min</span>
+        <strong className="zk-tickets-value">{info.spentRecent}</strong>
+        <span className="zk-tickets-sub">{plural(info.spentTotal, "ticket")} spent in total</span>
+      </div>
+    </div>
   );
 }
