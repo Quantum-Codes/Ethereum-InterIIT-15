@@ -276,3 +276,118 @@ export function describeResult(output: string, displayNames?: Record<string, str
   if (text === "false" || text === "False") return "No — the check did not pass.";
   return annotateAddressesWithNames(text, displayNames);
 }
+
+const COMPACT_PLACEHOLDER_LABELS: Record<string, string> = {
+  amount: "Amount",
+  currency: "Token",
+  crypto_address: "Address",
+  name: "Contact",
+  ens: "ENS",
+  number: "Number",
+  url: "URL",
+  doc: "Document",
+  paste: "Pasted text",
+  option: "Choice",
+};
+
+function compactArg(raw: string | undefined, displayNames?: Record<string, string>): string {
+  if (raw === undefined) return "";
+  const t = raw.trim();
+  const ph = PLACEHOLDER_RE.exec(t);
+  if (ph) {
+    const [, kind, idx] = ph;
+    if (kind === "output") return `Step ${idx}`;
+    return COMPACT_PLACEHOLDER_LABELS[kind] ?? kind.replace(/_/g, " ");
+  }
+  const quoted = unquote(t);
+  if (quoted !== null) {
+    const q = quoted.trim();
+    const key = q.toLowerCase();
+    if (key === "me") return "Your Wallet";
+    if (NAMED_STRINGS[key]) return NAMED_STRINGS[key];
+    if (/^0x[0-9a-fA-F]{40}$/.test(q)) {
+      return formatAddressWithName(q, displayNames);
+    }
+    return q;
+  }
+  if (/^0x[0-9a-fA-F]{40}$/.test(t)) return formatAddressWithName(t, displayNames);
+  return annotateAddressesWithNames(t, displayNames);
+}
+
+/** Concise human-readable parameter line for a DAG node card. */
+export function describeNodeSummary(
+  nodeType: string,
+  call: string,
+  displayNames?: Record<string, string>
+): string {
+  const parsed = parseCall(call);
+  if (!parsed) return annotateAddressesWithNames(call, displayNames);
+  const { tool, args } = parsed;
+  const a = (i: number) => compactArg(args[i], displayNames);
+
+  if (nodeType === "cond" || (tool === "math" && /[<>]=?|[!=]=/.test(args[0] ?? ""))) {
+    const expr = (args[0] ?? "").trim();
+    if (!expr) return "Check condition";
+    return expr
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((part) => (/^[<>]=?|[!=]=|[+\-*/]$/.test(part) ? part : compactArg(part, displayNames)))
+      .join(" ");
+  }
+
+  if (tool === "math") {
+    const expr = (args[0] ?? "").trim();
+    return expr
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((part) => (/^[+\-*/]$/.test(part) ? part : compactArg(part, displayNames)))
+      .join(" ") || "Calculate";
+  }
+
+  switch (tool) {
+    case "get_bal":
+      return `${a(0) || "Wallet"} Wallet`;
+    case "get_exchange_Rate":
+    case "get_exchange_rate":
+      return `${a(0)} → ${a(1)}`;
+    case "check_registry":
+      return `Contact: ${a(0)}`;
+    case "allowance":
+    case "get_permit2_allowance":
+      return `${a(0)} · ${a(2)}`;
+    case "get_permit2_expiry_time":
+      return `${a(0)} expiry`;
+    case "list_approvals":
+      return "Your approvals";
+    case "ask_user":
+      return "Ask confirmation";
+    case "websearch":
+      return a(2) || a(0) || "Web search";
+    case "doc_search":
+      return a(2) || ((args[0] ?? "").trim() === "<doc_0>" ? "App info" : a(0) || "Document");
+    case "send":
+      return `${a(1)} ${a(2)} → ${a(0)}`.trim();
+    case "swap":
+      return `${a(2)} ${a(0)} → ${a(1)}`.trim();
+    case "swap_and_send":
+      return `${a(2)} ${a(0)} → ${a(1)} → ${a(3)}`.trim();
+    case "approve":
+    case "set_permit2_allowance":
+      return `${a(1)} · ${a(2)} ${a(0)}`.trim();
+    case "permit":
+    case "sign_permit2_permit":
+      return `Sign · ${a(2)} ${a(0)}`.trim();
+    case "revoke_allowance":
+    case "reset_allowance":
+      return `Revoke ${a(0)} · ${a(1)}`.trim();
+    case "approve_permit2":
+      return `Permit2 · ${a(1)} ${a(0)}`.trim();
+    case "transferfrom":
+    case "permit2_transferfrom":
+      return `${a(3)} ${a(0)} → ${a(2)}`.trim();
+    default: {
+      const parts = args.slice(0, 2).map((_, idx) => a(idx)).filter(Boolean);
+      return parts.join(" · ") || tool.replace(/_/g, " ");
+    }
+  }
+}

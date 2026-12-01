@@ -1342,21 +1342,20 @@ pre {
   position: relative;
   z-index: 1;
   flex-shrink: 0;
-  padding: 14px 24px 8px;
+  padding: 0 0 6px;
   background: #000000;
 }
 
 .sayit-graph-card {
   background: #000000;
-  border: 1px solid #3a3a3a;
+  border: none;
   border-radius: 0;
-  padding: 10px 14px;
+  padding: 10px 0 4px;
   box-shadow: none;
 }
 
 .sayit-graph-card-empty {
-  padding: 11px 18px;
-  border-radius: 16px;
+  padding: 10px 0;
 }
 
 .sayit-graph-header {
@@ -1365,6 +1364,7 @@ pre {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  padding: 0 18px;
 }
 
 .sayit-plan-gate {
@@ -1457,54 +1457,77 @@ pre {
   flex: 1;
   min-width: 0;
   margin-top: 0;
-  background-color: #202020;
-  border: 1px solid #3a3a3a;
-  border-radius: 14px;
-  padding: 12px 14px;
+  background-color: #12151b;
+  border: none;
+  border-top: 1px solid #262b33;
+  border-bottom: 1px solid #262b33;
+  border-radius: 0 !important;
+  padding: 16px 24px;
   overflow: hidden;
   cursor: grab;
   user-select: none;
   touch-action: none;
-  min-height: 110px;
+  min-height: 120px;
   display: flex;
   align-items: center;
+  justify-content: center;
 }
 
 .sayit-graph-overlay-controls {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 5;
+  bottom: 10px;
+  right: 12px;
+  z-index: 6;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 10px !important;
+  background: rgba(15, 18, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 }
 
-.sayit-graph-zoom-row {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-
-.sayit-graph-overlay-controls .sayit-graph-reset-btn {
-  width: 28px;
-  height: 28px;
+.sayit-graph-tool-btn {
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border-radius: 999px;
+  border: none;
+  border-radius: 6px !important;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.sayit-graph-overlay-controls .sayit-graph-reset-btn svg {
-  width: 20px;
-  height: 20px;
-  display: block;
-  flex-shrink: 0;
+.sayit-graph-tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.sayit-graph-tool-btn.is-active {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+}
+
+.sayit-graph-tool-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sayit-graph-tool-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 0 2px;
 }
 
 .sayit-graph-minimize-btn {
@@ -1520,9 +1543,10 @@ pre {
 .scs-graph-flow {
   position: relative;
   display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: 52px;
-  transform-origin: left center;
+  gap: 54px;
+  transform-origin: center center;
   will-change: transform;
 }
 
@@ -1535,6 +1559,35 @@ pre {
   z-index: 0;
 }
 
+.sayit-dag-edge-group {
+  transition: opacity 400ms ease;
+}
+
+.sayit-dag-edge-group.is-dimmed {
+  opacity: 0.35;
+}
+
+.sayit-dag-edge-flow {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: dag-edge-flow 550ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+  filter: drop-shadow(0 0 3px rgba(16, 185, 129, 0.45));
+}
+
+.sayit-dag-edge-group.is-lit .sayit-dag-edge-head {
+  fill: #10b981;
+  transition: fill 180ms ease 680ms;
+}
+
+@keyframes dag-edge-flow {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 .scs-graph-stage {
   display: flex;
   align-items: center;
@@ -1544,31 +1597,39 @@ pre {
 .scs-graph-layer {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 14px;
 }
 
-.sayit-dag-node {
+.sayit-workspace .sayit-dag-node {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  gap: 3px;
-  width: 96px;
-  height: 96px;
-  padding: 8px;
-  border-radius: 999px;
-  border: 2px solid #3a3a3a;
-  background: #1e1e1e;
-  color: #ffffff;
-  text-align: center;
+  gap: 5px;
+  min-width: 158px;
+  max-width: 215px;
+  min-height: 60px;
+  padding: 10px 14px;
+  border-radius: 3px !important;
+  border: none;
+  background-color: #1c2026;
+  color: #f8fafc;
+  text-align: left;
   flex-shrink: 0;
   position: relative;
   z-index: 1;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: background-color 400ms ease, opacity 400ms ease, box-shadow 400ms ease;
+}
+
+.sayit-dag-node.is-selected {
+  box-shadow: 0 0 0 2px #60a5fa, 0 8px 22px rgba(0, 0, 0, 0.55);
 }
 
 .sayit-dag-edges path {
-  transition: stroke 0.2s ease, fill 0.2s ease;
+  transition: stroke 400ms ease, fill 400ms ease;
 }
 
 .sayit-dag-tip {
@@ -1697,46 +1758,51 @@ pre {
 }
 
 .sayit-dag-node.dag-waiting {
-  background: #1e1e1e;
-  color: #e5e7eb;
-  border-color: #4b5563;
+  background-color: #1c2026;
+  color: #f8fafc;
 }
 
 .sayit-dag-node.dag-running {
-  background: #bbf7d0;
-  color: #052e16;
-  border: 3px solid #4ade80;
-  animation: dag-node-live 1.2s ease-in-out infinite;
+  background-color: #222831;
+  color: #ffffff;
+  animation: dag-node-live 1.1s ease-in-out infinite;
 }
 
 .sayit-dag-node.dag-done {
-  background: #047857;
-  color: #ecfdf5;
-  border-color: #065f46;
+  background-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.18);
 }
 
 .sayit-dag-node.dag-failed {
-  background: #991b1b;
+  background-color: #dc2626;
   color: #ffffff;
-  border: 2px solid #ef4444;
+  box-shadow: 0 3px 10px rgba(239, 68, 68, 0.2);
 }
 
 .sayit-dag-node.dag-skipped {
-  background: #242424;
-  color: #9ca3af;
-  border-color: #404040;
-  opacity: 0.78;
+  background-color: #1c2026;
+  color: #94a3b8;
+  opacity: 0.35;
 }
 
-.sayit-dag-badge {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  background: #111827;
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+.sayit-dag-node-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sayit-workspace .sayit-dag-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 2px !important;
+  background: rgba(255, 255, 255, 0.09);
+  color: #cbd5e1;
+  border: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -1744,81 +1810,167 @@ pre {
   flex-shrink: 0;
 }
 
-.dag-waiting .sayit-dag-badge {
-  background: #374151;
-  color: #e5e7eb;
-  border-color: #4b5563;
-}
-
-.dag-done .sayit-dag-badge {
-  background: #ecfdf5;
-  color: #047857;
-  border-color: #ecfdf5;
-}
-
+.dag-done .sayit-dag-badge,
 .dag-failed .sayit-dag-badge {
-  background: #dc2626;
+  background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
-  border-color: #fca5a5;
 }
 
 .dag-running .sayit-dag-badge {
-  background: #052e16;
-  color: #bbf7d0;
-  border-color: #4ade80;
+  background: rgba(16, 185, 129, 0.25);
+  color: #6ee7b7;
 }
 
 @keyframes dag-node-live {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35), 0 4px 14px rgba(0, 0, 0, 0.42);
   }
   50% {
-    box-shadow: 0 0 0 7px rgba(74, 222, 128, 0);
+    box-shadow: 0 0 10px 2px rgba(16, 185, 129, 0.2), 0 4px 14px rgba(0, 0, 0, 0.42);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sayit-dag-node.dag-running {
     animation: none;
-    box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.45);
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.6);
+  }
+  .sayit-dag-edge-flow {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 }
 
-.sayit-dag-node-text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  width: 100%;
-}
-
 .sayit-dag-node-title {
-  font-size: 0.72rem;
-  font-weight: 800;
-  line-height: 1.15;
-  max-width: 80px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: inherit;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sayit-dag-node-sub {
-  font-size: 0.62rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  opacity: 0.85;
-  max-width: 78px;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  color: #94a3b8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+}
+
+.dag-done .sayit-dag-node-sub,
+.dag-failed .sayit-dag-node-sub {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.sayit-dag-drawer {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: 295px;
+  max-width: calc(100% - 16px);
+  z-index: 20;
+  background: rgba(18, 22, 28, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px !important;
+  padding: 14px;
+  overflow-y: auto;
+  backdrop-filter: blur(10px);
+  box-shadow: -6px 4px 24px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: dag-drawer-in 200ms ease-out;
+}
+
+@keyframes dag-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.sayit-dag-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sayit-dag-drawer-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sayit-dag-drawer-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.sayit-dag-drawer-close {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px !important;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sayit-dag-drawer-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.sayit-dag-drawer-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #86efac;
+}
+
+.sayit-dag-drawer-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  word-break: break-all;
+}
+
+.sayit-dag-drawer-result {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #e5e7eb;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .sayit-graph-resizer {
   height: 12px;
-  margin-top: 6px;
-  border-radius: 999px;
-  background: #2e2e2e;
-  border: 1px solid #404040;
+  margin: 8px 18px 0;
+  border-radius: 999px !important;
+  background: #1c2026;
+  border: 1px solid #2c333f;
   cursor: ns-resize;
   display: flex;
   align-items: center;
