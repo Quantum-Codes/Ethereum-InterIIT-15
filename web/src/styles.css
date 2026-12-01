@@ -972,7 +972,7 @@ pre {
 .sayit-sidebar-header {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.25);
@@ -1013,7 +1013,9 @@ pre {
   border: 1px solid rgba(255, 255, 255, 0.4);
   color: #ffffff;
   border-radius: 8px;
-  padding: 5px 8px;
+  width: 38px;
+  height: 30px;
+  padding: 0;
   font-size: 0.74rem;
   font-weight: 700;
   cursor: pointer;
@@ -1021,12 +1023,6 @@ pre {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-}
-
-.sayit-sidebar-wallet-btn {
-  width: 30px;
-  height: 30px;
-  padding: 0;
 }
 
 .sayit-sidebar-toggle:hover,
