@@ -6,6 +6,7 @@ import base64
 from dataclasses import dataclass, field
 import json
 import logging
+import os
 from pathlib import Path
 import threading
 from typing import Any, Callable, Optional
@@ -4755,9 +4756,15 @@ def test_pin_auth_first_time_setup_and_blocks_repeat_setup(tmp_path: Path, caplo
         ok, msg, configured = session.apply_pin_auth({"mode": "setup", "pin": "246810"})
     assert ok is True and msg == "Pincode set." and configured is True
     assert srv._pin_configured is True
-    env_text = env_file.read_text(encoding="utf-8")
-    assert 'SAYIT_PIN_HASH="pbkdf2_sha256:200000:' in env_text
-    assert "246810" not in env_text
+    pin_key_file = tmp_path / ".pin.key"
+    assert pin_key_file.is_file()
+    pin_key_text = pin_key_file.read_text(encoding="utf-8")
+    assert pin_key_text.startswith("pbkdf2_sha256:200000:")
+    assert pin_key_text.endswith("\n")
+    if os.name == "posix":
+        assert (pin_key_file.stat().st_mode & 0o777) == 0o600
+    assert not env_file.exists() or "SAYIT_PIN_HASH" not in env_file.read_text(encoding="utf-8")
+    assert "246810" not in pin_key_text
     assert "246810" not in caplog.text
 
     # Same session must reject repeat first-time setup.
@@ -4817,6 +4824,49 @@ def test_pin_auth_brute_force_lockout(tmp_path: Path, monkeypatch: pytest.Monkey
 
     clock[0] += 31.0
     assert session.apply_pin_auth({"mode": "existing", "pin": "123456"}) == (
+        True,
+        "Pincode verified.",
+        True,
+    )
+
+
+def test_pin_hash_migrates_from_legacy_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from access_layer.app.session import _hash_pin
+    from access_layer.bridge import BridgeServer, BridgeSession
+
+    legacy_hash = _hash_pin("654321")
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f'TAVILY_API_KEY="tvly-keep-me"\nSAYIT_PIN_HASH="{legacy_hash}"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SAYIT_PIN_HASH", legacy_hash)
+
+    srv = BridgeServer(port=0, pin_required=True)
+    session = AppSession(
+        bridge=BridgeSession(srv, timeout=5),
+        tagger=lambda text, book: _FakeTagged(text="x", entries=[]),
+        planner=lambda tagged, book, llm, choose: _send_plan(tagged.entries),
+        llm=lambda msgs: "",
+        rpc=_make_rpc({}),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        env_path=str(env_file),
+    )
+
+    assert srv._pin_configured is True
+    pin_key_file = tmp_path / ".pin.key"
+    assert pin_key_file.is_file()
+    assert pin_key_file.read_text(encoding="utf-8").strip() == legacy_hash
+    if os.name == "posix":
+        assert (pin_key_file.stat().st_mode & 0o777) == 0o600
+
+    env_text = env_file.read_text(encoding="utf-8")
+    assert "SAYIT_PIN_HASH" not in env_text
+    assert "TAVILY_API_KEY" in env_text
+    assert "SAYIT_PIN_HASH" not in os.environ
+
+    assert session.apply_pin_auth({"mode": "existing", "pin": "654321"}) == (
         True,
         "Pincode verified.",
         True,

@@ -17,6 +17,7 @@ import {
   watchChainId,
 } from "@wagmi/core";
 import { foundry, mainnet, sepolia } from "viem/chains";
+import type { EIP1193Provider } from "viem";
 import {
   waitForTransactionReceipt as viemWaitForTransactionReceipt,
   watchAsset as viemWatchAsset,
@@ -326,6 +327,8 @@ export interface BridgeController {
   refreshWallets: () => void;
   connectWallet: (connectorId: string) => Promise<void>;
   disconnectWallet: () => Promise<void>;
+  /** Return the connected wallet's EIP-1193 provider (for in-page balance reads via the wallet). */
+  getWalletProvider: () => Promise<EIP1193Provider | null>;
   /** Ask the wallet to switch to Anvil or Sepolia (adds the network if missing). Returns an error message or null. */
   switchNetwork: (chainId: number) => Promise<string | null>;
   /** Models a provider offers now (target: zkapi, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
@@ -2008,6 +2011,35 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           address: address.trim(),
         });
       });
+    },
+
+    async getWalletProvider() {
+      const acct = getAccount(config);
+      if (acct.connector && typeof acct.connector.getProvider === "function") {
+        try {
+          const prov = await acct.connector.getProvider();
+          if (
+            prov &&
+            typeof prov === "object" &&
+            typeof (prov as { request?: unknown }).request === "function"
+          ) {
+            return prov as EIP1193Provider;
+          }
+        } catch {
+          // Fall through to window.ethereum fallback
+        }
+      }
+      if (typeof window !== "undefined") {
+        const eth = (window as unknown as { ethereum?: unknown }).ethereum;
+        if (
+          eth &&
+          typeof eth === "object" &&
+          typeof (eth as { request?: unknown }).request === "function"
+        ) {
+          return eth as EIP1193Provider;
+        }
+      }
+      return null;
     },
 
     async watchWalletAsset(asset: { address: string; symbol: string; decimals: number }) {

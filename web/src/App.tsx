@@ -1374,6 +1374,7 @@ export function App() {
         walletName={state.wallet.walletName}
         chainId={state.wallet.chainId}
         tokensByChain={state.connection.cloudSetup?.tokens}
+        getWalletProvider={() => ctrl.getWalletProvider()}
       />
 
       <LoginGate
