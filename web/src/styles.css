@@ -972,7 +972,7 @@ pre {
 .sayit-sidebar-header {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
 }
@@ -982,12 +982,19 @@ pre {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  background: #000000;
+  border: 1px solid #3a3a3a;
+  padding: 6px 10px;
+}
+
+.sayit-sidebar-collapsed .sayit-sidebar-brand {
+  padding: 6px;
 }
 
 .sayit-sidebar .sayit-brand-badge {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #00bf63;
+  background: #00bf63;
+  border-color: #00bf63;
+  color: #090A0F;
 }
 
 .sayit-sidebar .sayit-brand-wordmark {
@@ -995,7 +1002,7 @@ pre {
 }
 
 .sayit-sidebar .sayit-brand-accent {
-  color: #ffffff;
+  color: #00bf63;
 }
 
 .sayit-sidebar-collapsed .sayit-sidebar-header {
@@ -1003,6 +1010,10 @@ pre {
   justify-content: center;
   padding: 10px 6px;
   gap: 8px;
+}
+
+.sayit-sidebar-collapsed .sayit-brand-wordmark {
+  display: none;
 }
 
 .sayit-sidebar-toggle,
@@ -1120,7 +1131,9 @@ pre {
 }
 
 .sayit-sidebar-collapsed .sayit-sidebar-footer {
-  padding: 12px 6px;
+  padding: 12px 8px;
+  flex-direction: column-reverse;
+  gap: 8px;
 }
 
 .sayit-sidebar-footer-actions {
@@ -1135,23 +1148,37 @@ pre {
   flex: 1 1 0;
   min-width: 0;
   width: auto;
-  justify-content: center;
-  padding: 9px 8px;
+  justify-content: flex-start;
+  padding: 9px 10px;
 }
 
 .sayit-sidebar-collapsed .sayit-sidebar-footer-actions {
-  gap: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.sayit-sidebar-collapsed .sayit-sidebar-footer-actions:last-child {
+  flex-direction: column-reverse;
 }
 
 .sayit-sidebar-collapsed .sayit-sidebar-footer-actions .sayit-nav-btn {
-  padding: 8px 2px;
+  flex: none;
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  padding: 11px 8px;
+}
+
+.sayit-sidebar-collapsed .sayit-sidebar-footer-actions .sayit-nav-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
 .sayit-lock-btn {
   background: #000000;
   border: 1px solid #3a3a3a;
   color: #ffffff;
-  justify-content: center;
 }
 
 .sayit-lock-btn:hover {
@@ -1443,44 +1470,46 @@ pre {
   align-items: center;
 }
 
-.sayit-graph-side-controls {
+.sayit-graph-overlay-controls {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
+  align-items: center;
   gap: 8px;
-  flex-shrink: 0;
-  padding: 8px;
-  background: #141414;
-  border: 1px solid #3a3a3a;
-  border-radius: 10px;
 }
 
 .sayit-graph-zoom-row {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 10px;
 }
 
-.sayit-graph-side-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 5px;
+.sayit-graph-overlay-controls .sayit-graph-reset-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.sayit-graph-overlay-controls .sayit-graph-reset-btn svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .sayit-graph-minimize-btn {
-  margin-top: auto;
-  width: 100%;
+  min-width: 30px;
   justify-content: center;
-}
-
-.sayit-graph-side-controls .btn-sm {
-  padding: 3px 6px;
-  font-size: 0.72rem;
-  line-height: 1.15;
 }
 
 .sayit-graph-canvas.is-panning {
