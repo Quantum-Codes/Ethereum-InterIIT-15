@@ -126,6 +126,7 @@ def source_label(v: Value) -> str:
     origins = _validate_origins(v.origins) - {PLANNER}
     if not origins:
         if v.trusted:
-            return "literal"
+            # Written by the app itself, e.g. a known contract name like 'uniswap' (FL-069).
+            return "built into the app"
         raise ModuleError(MODULE, "bad_origin", "untrusted value has no origin")
     return ", ".join(_ORIGIN_LABELS[o] for o in _ORIGIN_ORDER if o in origins)

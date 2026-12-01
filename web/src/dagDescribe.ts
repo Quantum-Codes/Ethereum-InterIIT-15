@@ -172,6 +172,14 @@ export function describeStep(
       return `Check the Permit2 allowance of ${a(0)} that ${a(1)} gave ${a(2)}`;
     case "get_permit2_expiry_time":
       return `Check when the Permit2 approval of ${a(0)} from ${a(1)} for ${a(2)} expires`;
+    case "list_approvals": {
+      const period = unquote(args[0] ?? "") ?? "all";
+      const kind = unquote(args[1] ?? "") ?? "all";
+      const what =
+        kind === "permit" ? "permits" : kind === "permit2" ? "Permit2 approvals and permits" : kind === "approve" ? "approvals" : "approvals and permits";
+      const span = period === "all" ? "so far" : args[2] ? `in the last ${describeArg(args[2])} ${period}s` : `in the last ${period}`;
+      return `List the ${what} you gave through this app ${span}`;
+    }
     case "ask_user": {
       const q = unquote(args[0] ?? "") ?? args[0] ?? "";
       return `Ask you: ${q.replace(/<[a-z_]+_\d+>/g, (m) => describeArg(m))}`;

@@ -7186,3 +7186,63 @@ pre {
     flex-wrap: wrap;
   }
 }
+
+/* Editing a sent prompt in place (Edit under the prompt). */
+.sayit-user-bubble-editing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(560px, 70vw);
+  padding: 10px 12px;
+}
+
+.sayit-user-edit-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #111827;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+}
+
+.sayit-user-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sayit-user-edit-btn {
+  padding: 5px 12px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  box-shadow: none;
+  color: #111827;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sayit-user-edit-btn:hover:not(:disabled) {
+  background: #f3f4f6;
+}
+
+.sayit-user-edit-send {
+  border-color: #111827;
+  background: #111827;
+  color: #ffffff;
+}
+
+.sayit-user-edit-send:hover:not(:disabled) {
+  background: #000000;
+}
+
+.sayit-user-edit-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

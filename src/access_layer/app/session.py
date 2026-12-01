@@ -123,6 +123,7 @@ from .display_names import (
 )
 from .egress import EgressRecorder, extract_host
 from .helios import HELIOS_ENGINES, HeliosManager, HeliosSettings, check_helios, HeliosWaitCancelled
+from ..core.approval_record import RECORD_FILENAME as APPROVAL_RECORD_FILENAME, ApprovalRecord
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 
@@ -311,6 +312,16 @@ class _HeliosProofErrors:
             return self._inner.call(method, params)
         except ModuleError as exc:
             text = str(exc.message).lower()
+            if "out of sync" in text:
+                raise _err(
+                    "helios_out_of_sync",
+                    (
+                        "Helios fell behind the chain: the consensus server's updates came in late, so Helios "
+                        f"would not vouch for {self._label}'s data ({exc.message}). It usually catches up within a "
+                        "minute: try again shortly, or untick Verify with Helios."
+                    ),
+                    method=method,
+                ) from exc
             if any(m in text for m in _PROOF_ERROR_MARKERS):
                 raise _err(
                     "helios_rpc_no_proofs",
@@ -2569,6 +2580,10 @@ class AppSession:
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
         self._settings_path = str(settings_path) if settings_path else None
         self._env_path = str(env_path) if env_path else None
+        # Every approval / permit the user gives through the app, kept next to .env (see core/approval_record.py).
+        self._approval_record: Optional[ApprovalRecord] = (
+            ApprovalRecord(Path(self._env_path).parent / APPROVAL_RECORD_FILENAME) if self._env_path else None
+        )
         if pin_key_path:
             self._pin_key_path: Optional[Path] = Path(pin_key_path)
         elif self._env_path:
@@ -4835,6 +4850,38 @@ class AppSession:
         self._helios.stop()
         self.bridge.stop()
 
+    def _record_approval_step(
+        self,
+        run_id: str,
+        step_id: str,
+        sign_request: SignRequest,
+        receipt: Any,
+        *,
+        owner: Optional[str],
+    ) -> Optional[dict[str, Any]]:
+        """Write a confirmed approval / permit / Permit2 permission to the approvals record.
+
+        Other signing steps (send, swap, ...) are ignored. Never raises: a record that cannot be
+        written must not undo a step the wallet already confirmed.
+        """
+        if self._approval_record is None:
+            return None
+        try:
+            summary = sign_request.display.get("summary") or {}
+            return self._approval_record.record_signed(
+                display=sign_request.display,
+                chain_id=sign_request.chain_id,
+                owner=owner,
+                run_id=run_id,
+                step_id=step_id,
+                tx_hash=_extract_tx_hash(receipt),
+                signed_message=sign_request.kind == "typed_data",
+                auto_approved=bool(summary.get("auto_approved", False)) if isinstance(summary, dict) else False,
+            )
+        except Exception:  # noqa: BLE001
+            log.warning("Could not add step %s to the approvals record", step_id)
+            return None
+
     def _check_cancelled(self, run_id: str) -> None:
         reason = self.bridge.cancel_reason(run_id)
         if reason is not None:
@@ -5279,8 +5326,8 @@ class AppSession:
                         "tagging",
                         {
                             "note": (
-                                "Starting Helios to verify the RPC node. The first sync can take a "
-                                "few minutes; later requests reuse it."
+                                "Waiting for Helios to sync so it can verify the RPC node. A first start "
+                                "takes a few minutes; catching up after a lag takes seconds."
                             )
                         },
                     )
@@ -6001,6 +6048,9 @@ class AppSession:
             if _extract_tx_hash(receipt) is None:
                 self._check_cancelled(run_id)
             st = receipt.get("status") if isinstance(receipt, dict) else "error"
+            if st == "success":
+                # Approvals, permits and Permit2 allowances outlive this request: write them down.
+                self._record_approval_step(run_id, step_id, with_rpc, receipt, owner=prompt.account)
             if st == "success" and with_rpc.kind == "transaction":
                 recorder.record_wallet_broadcast(tx_hash=receipt.get("hash"))
                 if self.receipt_source == "wallet":
@@ -6172,6 +6222,7 @@ class AppSession:
                 "exchange_label": selected_exchange_opt.label if selected_exchange_opt is not None else None,
                 "exchange_router": effective_exchange_router,
                 "protections_off": self._protections_off,
+                "approval_record": self._approval_record,
             },
         )
         def _show_preview(

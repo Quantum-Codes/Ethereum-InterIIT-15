@@ -67,6 +67,7 @@ A literal is never an amount, a recipient or a token.
 ## D3. Tools (one node = exactly one call)
   get_bal(token)                                   read      returns a number
   get_permit2_expiry_time(token, owner, spender, display)   read   seconds left ('no') or display string ('yes')
+  list_approvals(period, kind, count?)             read      the user's approvals/permits recorded by this app, as text
   get_exchange_Rate(base_token, quote_token)       read      price of 1 base in quote, a number
   websearch(source, type)                          read      source = <url_i> or a quoted question;
                                                              type = 'address' | 'amount' | 'yes_no' | 'text'
@@ -84,6 +85,7 @@ Argument sources:
 - amount: an <amount_i>, or the <output_k> of a type: math node, or of a websearch node of type 'amount'.
 - token: a <currency_i>.
 - get_permit2_expiry_time(token, owner, spender, display): owner accepts 'me' or <crypto_address_i>; spender accepts a quoted protocol name or <crypto_address_i>.
+- list_approvals: period is 'day', 'week', 'month', 'year' or 'all'; kind is 'all', 'approve', 'permit' or 'permit2'; optional count is a <number_i> ("last 3 days" -> 'day', <number_1>). Its output is only shown to the user.
 - get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
 - "My whole balance": get_bal -> math(<output_k>) -> the signing tool. Never get_bal straight into it.
 - A websearch node of type 'text' is only shown to the user. No node may use its output or list it as a parent.
