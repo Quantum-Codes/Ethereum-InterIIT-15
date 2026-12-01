@@ -121,7 +121,7 @@ from .display_names import (
     friendly_error_message,
 )
 from .egress import EgressRecorder, extract_host
-from .helios import HELIOS_ENGINES, HeliosManager, HeliosSettings, check_helios
+from .helios import HELIOS_ENGINES, HeliosManager, HeliosSettings, check_helios, HeliosWaitCancelled
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 
@@ -4638,6 +4638,37 @@ class AppSession:
             self._publish_page_setup()
         except Exception:  # noqa: BLE001
             log.warning("could not publish the Helios state to the page")
+        if self.helios_status[0]:
+            self._warm_up_helios()
+
+    def _warm_up_helios(self) -> None:
+        """Start and sync Helios for the default RPC node in the background, so the first request does
+        not wait minutes for it. Only with Network on your own IP (through Tor, Helios needs the user's
+        OK each time) and when Verify with Helios is on for that node."""
+        try:
+            network = getattr(self, "network", None)
+            if network is None or network.mode == "tor":
+                return
+            if getattr(self, "_page_defaults", {}).get("rpc_verify") is False:
+                return
+            opt = next((o for o in self._rpc_options if o.id == self._rpc_default), None)
+            if (
+                opt is None
+                or opt.kind != "remote"
+                or not opt.helios
+                or opt.chain_id is None
+                or (opt.api_key_env and not opt.api_key)
+                or self._helios_settings is None
+                or not self._helios_settings.consensus_rpc.get(opt.chain_id)
+            ):
+                return
+            log.info("Helios: syncing in the background for %s so requests do not wait", opt.label)
+            self._helios.ensure_running(
+                opt.effective_url(), opt.chain_id, self._helios_settings, secrets=self._secret_values
+            )
+            log.info("Helios: ready for %s", opt.label)
+        except Exception as exc:  # noqa: BLE001 - a warm-up must never stop the app
+            log.info("Helios warm-up skipped: %s", getattr(exc, "message", str(exc))[:200])
 
     def _suggest_cloud_after(self, exc: ModuleError) -> bool:
         """True when the model on this computer timed out and a cloud model is set up to plan instead."""
@@ -5176,12 +5207,33 @@ class AppSession:
             if verify_with_helios and self.network.mode == "tor":
                 self._helios_own_ip_consent(run_id, selected_rpc_opt)
             if verify_with_helios:
-                helios_url = self._helios.ensure_running(
-                    selected_rpc_opt.effective_url(),
-                    prompt.chain_id,
-                    self._helios_settings,
-                    secrets=self._secret_values,
-                )
+                exec_url = selected_rpc_opt.effective_url()
+                if not self._helios.is_ready_for(exec_url, prompt.chain_id):
+                    # Report at once: the page learns the run (so Stop works) and sees why it waits.
+                    # The first Helios sync takes a few minutes; later requests reuse it.
+                    self.bridge.send_status(
+                        run_id,
+                        "tagging",
+                        {
+                            "note": (
+                                "Starting Helios to verify the RPC node. The first sync can take a "
+                                "few minutes; later requests reuse it."
+                            )
+                        },
+                    )
+                cancel_reason = getattr(self.bridge, "cancel_reason", None)
+                try:
+                    helios_url = self._helios.ensure_running(
+                        exec_url,
+                        prompt.chain_id,
+                        self._helios_settings,
+                        secrets=self._secret_values,
+                        # Stop works during the sync; Helios keeps syncing for the next request.
+                        cancelled=(lambda: cancel_reason(run_id) is not None) if callable(cancel_reason) else None,
+                    )
+                except HeliosWaitCancelled:
+                    self._check_cancelled(run_id)
+                    raise _err("run_stopped", "run stopped by user", run_id=run_id)
                 selected_rpc_client = _HeliosProofErrors(
                     self._get_helios_rpc_client(helios_url), selected_rpc_opt.label
                 )

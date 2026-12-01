@@ -37,6 +37,7 @@ import type {
   WireAttachment,
 } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
+import { WarnCard } from "./WarnCard";
 
 export type ComposerSection = "rpc" | "exchange" | "models" | "search" | "reader" | "preview";
 
@@ -689,11 +690,13 @@ export function ComposerPanel({
                   const chosen =
                     cloudModelOptions.find((o) => o.id === selectedCloudModel) ?? cloudModelOptions[0];
                   if (chosen?.tor !== false) return null;
-                  return (
-                    <span className={torOn ? "settings-warn-note" : "settings-soft-note"} role="note">
-                      {torOn
-                        ? "This provider blocks Tor. While Network is set to Tor, each request asks before using your own IP."
-                        : "This provider blocks Tor. That's fine now: Network is set to your own IP."}
+                  return torOn ? (
+                    <WarnCard title="This provider blocks Tor">
+                      While Network is set to Tor, each request to it asks before using your own IP.
+                    </WarnCard>
+                  ) : (
+                    <span className="settings-soft-note" role="note">
+                      This provider blocks Tor. That&apos;s fine now: Network is set to your own IP.
                     </span>
                   );
                 })()}
@@ -857,23 +860,11 @@ export function ComposerPanel({
       ) : null}
 
       {cloudReaderAvailable && reader === "cloud" && !cloudWarningDismissed && (!isSettingsMode || shows("reader")) ? (
-        <div className="reader-cloud-warning" role="note">
-          <button
-            type="button"
-            className="reader-cloud-warning-close"
-            aria-label="Dismiss warning"
-            title="Dismiss"
-            onClick={() => setCloudWarningDismissed(true)}
-          >
-            ✕
-          </button>
-          <span className="badge badge-warn">Warning</span>
-          <span>
-            Visible text from your documents and any web page this request reads (after visibility
-            filtering, screening, and masking of values) will leave this computer and be sent to the
-            cloud model. Choose this only if you accept that.
-          </span>
-        </div>
+        <WarnCard title="Documents and web pages go to the cloud model" onDismiss={() => setCloudWarningDismissed(true)}>
+          Visible text from your documents and any web page this request reads (after visibility
+          filtering, screening, and masking of values) will leave this computer and be sent to the
+          cloud model. Choose this only if you accept that.
+        </WarnCard>
       ) : null}
 
       {!isSettingsMode ? (

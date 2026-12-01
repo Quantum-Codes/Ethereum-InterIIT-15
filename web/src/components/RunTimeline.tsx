@@ -10,6 +10,8 @@ export interface RunTimelineProps {
   manifest: string[];
   plannerModel: string | null;
   complexity: number | null;
+  /** What the current stage is waiting for (for example Helios syncing), shown under it. */
+  stageNote?: string | null;
   waitingForAnswer?: boolean;
   requestText?: string;
   clarifications?: ClarificationTurn[];
@@ -119,6 +121,7 @@ export function RunTimeline({
   manifest,
   plannerModel,
   complexity,
+  stageNote = null,
   waitingForAnswer = false,
   requestText = "",
   clarifications = [],
@@ -129,7 +132,8 @@ export function RunTimeline({
   const [fadingOut, setFadingOut] = useState(false);
 
   const targetKey = targetStage?.key ?? null;
-  const targetLabel = targetStage?.label ?? null;
+  // While a note explains a wait (Helios syncing), the stage reads "Getting ready", not "Tagging inputs".
+  const targetLabel = targetStage ? (stageNote && !targetStage.isError ? "Getting ready" : targetStage.label) : null;
   const targetIsError = targetStage?.isError ?? false;
 
   useEffect(() => {
@@ -202,6 +206,9 @@ export function RunTimeline({
           </div>
           <div className="sayit-feed-pill">
             <span className="sayit-feed-pill-label">{displayedStage.label}</span>
+            {stageNote && !displayedStage.isError ? (
+              <span className="sayit-feed-pill-note">{stageNote}</span>
+            ) : null}
             {displayedStage.isError ? (
               <span className="sayit-feed-pill-meta sayit-meta-error">stopped</span>
             ) : null}

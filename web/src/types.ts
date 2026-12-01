@@ -246,6 +246,8 @@ export interface AppState {
     warnings: string[];
     plannerModel: string | null;
     complexity: number | null;
+    /** A short line on what the current stage is waiting for (e.g. Helios syncing); null when none. */
+    stageNote: string | null;
     plannedNodes: PlannedNode[];
     nodeStatuses: Record<string, NodeProgress>;
     graphEvents: NodeProgress[];
@@ -521,6 +523,7 @@ export type AppAction =
       type: "STATUS_RECEIVED";
       runId: string;
       phase: RunPhase;
+      note?: string;
       manifest?: string[];
       warnings?: string[];
       plannerModel?: string;

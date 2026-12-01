@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
 import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ZkTicketInfo } from "../types";
+import { WarnCard } from "./WarnCard";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
  * Models are not listed here: they come from each provider's own models endpoint. */
@@ -615,12 +616,9 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
           ) : (
             <>
               {activeTickets === 0 ? (
-                <div className="setup-inline-actions">
-                  <span className="badge badge-warn">All tickets exhausted</span>
-                  <span className="setup-note">
-                    Paste a new Open Anonymity ticket code below, or switch to a cloud API key or local model.
-                  </span>
-                </div>
+                <WarnCard role="status" title="All tickets are used up">
+                  Paste a new Open Anonymity ticket code below, or switch to a cloud API key or the local model.
+                </WarnCard>
               ) : null}
               <input
                 id="setup-ticket-code-input"
