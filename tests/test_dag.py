@@ -2891,13 +2891,13 @@ def test_fix6_half_of_amount_behaves_as_before():
 
 
 def test_fix6_string_literal_arguments_keep_their_trust():
-    # a spender written as a quoted name has origin {planner}; it is still accepted and still labelled "literal"
+    # a spender written as a quoted name has origin {planner}; it is still accepted and still labelled "built into the app"
     rep, calls = _half_run(
         "address_book",
         "user",
         dag=y('{id: n1, type: tool, call: "approve(<currency_1>, \'uniswap_v2_router\', <amount_1>)", parents: []}'),
     )
-    assert rep.errors == [] and rep.summaries["n1"]["sources"]["spender"] == "literal"
+    assert rep.errors == [] and rep.summaries["n1"]["sources"]["spender"] == "built into the app"
 
 
 def test_fix7a_executor_rejects_description_placeholder_with_check_false():

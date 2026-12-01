@@ -1876,6 +1876,15 @@ export function stripLineProvenanceBrackets(text: string): string {
   return out.trimEnd();
 }
 
+/** A preview step's stand-in output ("status: preview, step: n1, would: ...") as plain text, else null. */
+export function formatPreviewOutput(output: string | undefined): string | null {
+  if (typeof output !== "string") return null;
+  const m = /^\s*status:\s*preview\b[\s\S]*?\bwould:\s*([\s\S]+)$/.exec(output);
+  if (!m) return null;
+  const text = m[1].trim();
+  return text ? text : null;
+}
+
 export function formatOutputSourceBadge(source: string | undefined): string | null {
   if (source === "document") return "from document";
   if (source === "web") return "from the web";

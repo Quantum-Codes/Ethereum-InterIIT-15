@@ -241,7 +241,7 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
                 ? "Signed"
                 : "Mined"
               : request.phase === "rejected"
-                ? "Rejected in wallet"
+                ? "Rejected by you"
                 : request.phase === "awaiting_receipt"
                   ? "Sent"
                   : request.autoApproved || request.phase === "awaiting_wallet"
@@ -565,7 +565,7 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
         </p>
       ) : request.phase === "rejected" ? (
         <p className="muted-text" role="status">
-          Rejected in wallet
+          Rejected by you in your wallet. Nothing was sent.
         </p>
       ) : (
         <p className="muted-text" role="status">
