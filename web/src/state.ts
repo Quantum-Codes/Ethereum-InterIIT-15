@@ -2389,7 +2389,7 @@ export function explainRunError(
       : "Helios exited unexpectedly before the run could start.";
   }
   if (code === "stopped" || code === "cancelled" || code === "run_cancelled") {
-    return "You stopped the request, so it cannot proceed.";
+    return "You stopped the run. Nothing more was sent after that; a transaction you had already approved in your wallet still goes through.";
   }
   if (code === "wallet_changed") {
     return "The run was cancelled because your wallet account or network changed mid-run.";

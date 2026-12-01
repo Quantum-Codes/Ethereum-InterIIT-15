@@ -1595,12 +1595,12 @@ export function App() {
                       {state.staleTxNotices.map((hash) => (
                         <WarnCard
                           key={hash}
-                          title="A late wallet transaction was sent"
+                          title="A wallet transaction was still sent"
                           onDismiss={() => dispatch({ type: "DISMISS_STALE_TX_NOTICE", hash })}
                         >
                           <p>
-                            A transaction you approved in the wallet after this run had ended was still sent:{" "}
-                            <code className="tx-hash" title={hash}>{shortenAddress(hash)}</code>. It is not part of any current run.
+                            A transaction you approved in your wallet was sent although the run was stopped or had already ended:{" "}
+                            <code className="tx-hash" title={hash}>{shortenAddress(hash)}</code>. Sending cannot be undone; it is not part of any current run.
                           </p>
                           <div className="warn-card-actions">
                             {explorerTxUrl(hash, state.wallet.chainId) ? (

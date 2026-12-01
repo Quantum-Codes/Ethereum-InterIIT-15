@@ -12,6 +12,9 @@ function formatSearchKeyStatus(opt: SearchOption): string {
   if (opt.keySource === "saved") {
     return "Key saved";
   }
+  if (opt.keySource === "keystore") {
+    return "Key saved in your system keystore";
+  }
   if (opt.hasKey) {
     return "Using TAVILY_API_KEY from the environment";
   }

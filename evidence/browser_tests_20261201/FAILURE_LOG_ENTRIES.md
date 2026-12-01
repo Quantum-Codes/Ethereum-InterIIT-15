@@ -15,6 +15,8 @@
 | FL-056 | minor (record) | Run record `request` masking is inconsistent: some records keep contact names in plain text ("Send some ETH to Baishalli.") while the model input for the same run is masked. Local file only; nothing extra left the computer | run record writer |
 | FL-057 | harness note | MetaMask side-panel buttons (Connect, Confirm, Cancel) did not accept CDP clicks ("did not become interactive") and were clicked by script after reading the page text | test harness only |
 | FL-069 | minor (UX) | FIX52 hand test (afternoon, `0a967c7`): preview result window shows raw "status: preview, step: n1, would: …"; permit card shows the spender source as "literal"; card "Rejected in wallet" vs popup "Rejected by you" | `ResultPanel.tsx` output rendering; `ApprovalCard.tsx` status lines; provenance labels |
+| FL-077 | medium (UX) | Stop after confirming in MetaMask: the tx is mined and the activity log is right, but the run says "Nothing was sent because you cancelled the request." and the banner says it was approved "after this run had ended" | run-stop message choice in the page (`state.ts`, `bridge.ts` STALE_TX_NOTICE) |
+| FL-078 | medium | A network switch to a chain the page does not configure (Linea Sepolia) is reported to the bridge as Sepolia, so the run is not cancelled; auto-approved, stopped only by viem's chain check | `web/src/bridge.ts` watchChainId / getChainId(config) |
 
 Still open from 27 Nov: FL-029 ("TRANSACTION CONFIRMED" on reads and previews), FL-031(c) (payment memos to the cloud).
 

@@ -409,7 +409,7 @@ def test_pasted_search_key_survives_restart(tmp_path: Path, monkeypatch: pytest.
     tav = next(o for o in bridge2.provider_options["search_options"] if o["id"] == "tavily")
     assert tav["available"] is True
     assert tav["has_key"] is True
-    assert tav["key_source"] == "env"
+    assert tav["key_source"] == "keystore"  # FIX55: a saved key lives in the keystore
 
 
 # ---------------------------------------------------------------------------

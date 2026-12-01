@@ -2955,7 +2955,15 @@ class AppSession:
                                 "key_source": (
                                     "saved"
                                     if o.id in self._pasted_search_keys
-                                    else ("env" if o.api_key else "none")
+                                    else (
+                                        "none"
+                                        if not o.api_key
+                                        else (
+                                            "env"
+                                            if o.api_key_env and os.environ.get(o.api_key_env, "").strip()
+                                            else "keystore"
+                                        )
+                                    )
                                 ),
                             }
                             if o.kind == "tavily"

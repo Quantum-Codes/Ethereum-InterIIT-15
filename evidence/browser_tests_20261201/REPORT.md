@@ -51,7 +51,8 @@
 3. [03: Changes since 27 Nov](sections/03_changes_since_27nov.md)
 4. [04: Re-check of FL-DEAD-01..08](sections/04_recheck_27nov_findings.md)
 5. [05: FIX52 result headlines (afternoon, `0a967c7`)](sections/05_fix52_headlines.md)
-6. [New failures (FL-046…FL-057)](FAILURE_LOG_ENTRIES.md)
+6. [06: FIX54 stop/account switch and FIX55 keystore (`bfd8e78`)](sections/06_fix54_fix55.md)
+7. [New failures (FL-046…FL-057, FL-069, FL-077, FL-078)](FAILURE_LOG_ENTRIES.md)
 
 ## Files
 

@@ -186,6 +186,17 @@ const config = createConfig({
   },
 });
 
+/**
+ * The chain the wallet is actually on. `getChainId(config)` only knows the chains configured above, so a wallet
+ * on any other network (e.g. Linea Sepolia) was reported as the last known one and a network switch mid-run was
+ * missed (FL-078). The connected account's chainId is the wallet's real one; fall back to the config only when
+ * no account is connected.
+ */
+function walletChainId(): number | undefined {
+  const acctChain = getAccount(config).chainId;
+  return typeof acctChain === "number" && acctChain > 0 ? acctChain : getChainId(config);
+}
+
 function readPort(): string {
   if (typeof window === "undefined") {
     return "8765";
@@ -600,7 +611,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   function sendHello(addressOverride?: string | null, chainIdOverride?: number | null) {
     const { address: activeAddr } = getActiveAccountInfo();
     const address = addressOverride !== undefined ? addressOverride : activeAddr;
-    const cid = chainIdOverride !== undefined ? chainIdOverride : getChainId(config);
+    const cid = chainIdOverride !== undefined ? chainIdOverride : walletChainId();
     if (!address) {
       walletName = "";
       send({ type: "hello", address: null });
@@ -1051,13 +1062,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         }
       }
 
+      // Compare the wallet's REAL chain (FL-078), and also the chain wagmi will sign on: both must be the
+      // requested one, so a wallet on a network wagmi doesn't know can never pass as the last known chain.
+      const realChainId = walletChainId();
       const chainId = getChainId(config);
-      if (chainId !== msg.chain_id) {
+      if (realChainId !== msg.chain_id || chainId !== msg.chain_id) {
         send({
           type: "result",
           id,
           status: "error",
-          error: `wallet chain ${chainId} != requested ${String(msg.chain_id ?? "unknown")}`,
+          error: `wallet chain ${realChainId} != requested ${String(msg.chain_id ?? "unknown")}`,
         });
         return;
       }
@@ -1839,7 +1853,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       syncConnectors();
 
       const acct = getActiveAccountInfo();
-      const cid = getChainId(config);
+      const cid = walletChainId();
       if (acct.address) {
         walletName = acct.connector?.name ?? walletName;
         dispatch({
@@ -1857,7 +1871,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           if (disposed) return;
           syncConnectors();
           const rehydrated = getActiveAccountInfo();
-          const rehydratedCid = getChainId(config);
+          const rehydratedCid = walletChainId();
           if (rehydrated.address) {
             walletName = rehydrated.connector?.name ?? walletName;
             dispatch({
@@ -1895,7 +1909,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             nextAddresses.some((a, i) => a !== prevAddresses[i]);
 
           if (next.address !== prev.address || next.chainId !== prev.chainId || addressesChanged) {
-            const currentChain = getChainId(config);
+            const currentChain = walletChainId();
             if (next.address !== prev.address) {
               selectedAddress = next.address ?? null;
             }
@@ -2132,7 +2146,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (!getAccount(config).isConnected) {
         return "Connect a wallet first.";
       }
-      if (getChainId(config) === chainId) {
+      if (walletChainId() === chainId) {
         return null;
       }
       try {
@@ -2186,7 +2200,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const matched = accounts.find((a) => a.toLowerCase() === address.toLowerCase());
       if (!matched) return;
       selectedAddress = matched;
-      const cid = getChainId(config);
+      const cid = walletChainId();
       const chainId = typeof cid === "number" ? cid : null;
       dispatch({
         type: "SET_WALLET",
@@ -2226,7 +2240,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       search?: string | null
     ) {
       const acct = getActiveAccountInfo();
-      const cid = getChainId(config);
+      const cid = walletChainId();
       if (
         busy ||
         !ws ||
