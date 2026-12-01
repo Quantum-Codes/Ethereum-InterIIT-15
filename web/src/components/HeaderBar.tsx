@@ -20,7 +20,6 @@ export interface HeaderBarProps {
   preferredWalletId?: string | null;
   onDisconnectWallet?: () => void;
   onSelectAccount?: (address: string) => void;
-  onRefreshWallets: () => void;
   onReconnectBridge: () => void;
   /** Kept for callers; Settings has its own close button, so the panel does not draw one. */
   onClose?: () => void;
@@ -69,7 +68,6 @@ export function HeaderBar({
   preferredWalletId = null,
   onDisconnectWallet,
   onSelectAccount,
-  onRefreshWallets,
   onReconnectBridge,
 }: HeaderBarProps) {
   const [copied, setCopied] = useState(false);
@@ -134,8 +132,8 @@ export function HeaderBar({
       {(() => {
         const actions = (
           <div className="wb-actions">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onRefreshWallets}>
-              Refresh wallets
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.location.reload()}>
+              Reload page
             </button>
             {bridgeStatus === "disconnected" ? (
               <button type="button" className="btn btn-secondary btn-sm" onClick={onReconnectBridge}>
@@ -188,7 +186,7 @@ export function HeaderBar({
             ) : null}
 
             {connectors.length === 0 ? (
-              <p className="wb-field-note">No browser wallet found yet. Open your wallet extension, then click Refresh wallets.</p>
+              <p className="wb-field-note">No browser wallet found yet. Open your wallet extension, then click Reload page.</p>
             ) : null}
 
             {connectError ? (
