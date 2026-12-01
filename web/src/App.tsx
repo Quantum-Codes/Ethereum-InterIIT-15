@@ -730,12 +730,28 @@ export function App() {
   // The choice is saved in the settings file (page_defaults.wallet) like the other remembered picks.
   const [walletChoiceOverride, setWalletChoiceOverride] = useState<string | null>(null);
   const preferredWallet = walletChoiceOverride ?? state.connection.cloudSetup?.pageDefaults?.wallet ?? null;
-  const chooseWallet = async (connectorId: string) => {
-    setWalletChoiceOverride(connectorId);
-    ctrl.sendDefaults({ wallet: connectorId });
-    // connectWallet switches over itself: the old wallet stays in use until the new one has said yes.
-    await ctrl.connectWallet(connectorId);
+  // Any wallet you connect yourself (chooser, header, login) becomes the remembered one, but only once
+  // it has actually connected: a locked, rejected or timed-out wallet never replaces a working choice.
+  const connectAndRemember = async (connectorId: string) => {
+    const ok = await ctrl.connectWallet(connectorId);
+    if (ok && connectorId !== preferredWallet) {
+      setWalletChoiceOverride(connectorId);
+      ctrl.sendDefaults({ wallet: connectorId });
+    }
+    return ok;
   };
+  const chooseWallet = async (connectorId: string) => {
+    // connectWallet switches over itself: the old wallet stays in use until the new one has said yes.
+    await connectAndRemember(connectorId);
+  };
+
+  // A page reload restores every wallet that has approved this site; once the saved choice is known,
+  // use that wallet (no popup, it is already approved) and keep only one wallet connected.
+  const savedWalletForRestore = state.connection.cloudSetup ? preferredWallet : undefined;
+  useEffect(() => {
+    if (savedWalletForRestore === undefined || !state.wallet.address) return;
+    void ctrl.settleRestoredWallets(savedWalletForRestore);
+  }, [ctrl, savedWalletForRestore, state.wallet.address, state.wallet.activeConnectorId]);
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -1404,7 +1420,7 @@ export function App() {
       connectError={state.wallet.connectError}
       nextStep={nextStep}
       onConnectWallet={(id) => {
-        void ctrl.connectWallet(id);
+        void connectAndRemember(id);
       }}
       onDisconnectWallet={() => {
         void ctrl.disconnectWallet();
@@ -1453,7 +1469,7 @@ export function App() {
         chainId={state.wallet.chainId}
         connectError={state.wallet.connectError}
         onConnectWallet={(id) => {
-          void ctrl.connectWallet(id);
+          void connectAndRemember(id);
         }}
         onDisconnectWallet={() => {
           void ctrl.disconnectWallet();
