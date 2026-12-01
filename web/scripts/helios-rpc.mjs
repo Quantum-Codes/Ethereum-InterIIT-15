@@ -14,6 +14,22 @@
  */
 import http from "node:http";
 
+// Privacy (FIX62): Helios fetches from the execution and consensus servers with Node's fetch,
+// which would send "User-Agent: node". Send the same common browser User-Agent as the rest of the
+// app (access_layer/net/transport.py GENERIC_USER_AGENT) and nothing else extra.
+const GENERIC_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+const nodeFetch = globalThis.fetch;
+if (typeof nodeFetch === "function") {
+  globalThis.fetch = (input, init) => {
+    init = init ?? {};
+    const base = init.headers ?? (input instanceof Request ? input.headers : undefined);
+    const headers = new Headers(base);
+    headers.set("user-agent", GENERIC_USER_AGENT);
+    return nodeFetch(input, { ...init, headers });
+  };
+}
+
 const CHAIN_IDS = { mainnet: "0x1", sepolia: "0xaa36a7", hoodi: "0x88bb0" };
 const MAX_BODY_BYTES = 1_000_000;
 

@@ -289,13 +289,12 @@ def _enrich_summary_lines(lines: list[Any], dn: DisplayNames) -> list[Any]:
                     bm = _SUMMARY_BRACKET_RE.search(val_s)
                     if bm:
                         name = format_spender_key(bm.group(1).strip())
-                if name and name.lower() not in val_s.lower():
+                cleaned_val = _SUMMARY_BRACKET_RE.sub("", val_s).strip()
+                if name and cleaned_val.startswith(addr):
                     # Preserve full address and any trailing provenance/notes, just add friendly name next to it.
-                    cleaned_val = _SUMMARY_BRACKET_RE.sub("", val_s).strip()
-                    if cleaned_val.startswith(addr):
-                        rest = cleaned_val[len(addr):]
-                        out.append(f"{key}: {name} ({addr}){rest}")
-                        continue
+                    rest = cleaned_val[len(addr):]
+                    out.append(f"{key}: {name} ({addr}){rest}")
+                    continue
             out.append(line)
             continue
         out.append(line)

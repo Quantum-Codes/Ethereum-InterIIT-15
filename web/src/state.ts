@@ -476,7 +476,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
               state.wallet.chainId
             )
           : state.composer.exchange;
-      // The default search (Tavily) falls back to another engine while it has no API key. When the
+      // A default search that needs an API key (Tavily) falls back to another engine until it has one. When the
       // key arrives (Settings -> Web Search), the default becomes available: switch to it.
       const defaultWasUnavailable =
         searchDefault !== null &&

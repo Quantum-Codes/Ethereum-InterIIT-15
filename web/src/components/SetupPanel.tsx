@@ -397,38 +397,30 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   }));
 
   return (
-    <details className="card setup-card">
-      <summary>Cloud model setup</summary>
-      <p className="setup-note">
-        Add or change a cloud model and its key. Keys and tickets are kept on this computer only.
-      </p>
+    <section className="card setup-card" aria-labelledby="cloud-model-setup-title">
+      <h2 id="cloud-model-setup-title" className="sayit-static-card-title">
+        Cloud model setup
+      </h2>
 
       {setup ? (
-        <div className="settings-switch-block">
-          <h4 id="setup-api-type-title" className="settings-subhead">API type</h4>
-          <div className="planner-mode-row">
-            <div id="setup-api-type-select" className="planner-mode-switch" role="radiogroup" aria-labelledby="setup-api-type-title">
-              {(["normal", "zkapi"] as const).map((type) => {
-                const active = (type === "zkapi") === isZkapi;
-                return (
-                  <button
-                    key={type}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={active ? "planner-mode-btn is-active" : "planner-mode-btn"}
-                    onClick={() => chooseApiType(type)}
-                  >
-                    {type === "zkapi" ? "zkAPI" : "Normal API"}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="setup-note planner-mode-note">
-              {isZkapi
-                ? "OpenRouter through Open Anonymity tickets: requests cannot be linked to you."
-                : "The provider's own endpoint with your API key."}
-            </p>
+        <div className="settings-switch-block settings-switch-inline">
+          <h4 id="setup-api-type-title" className="planner-mode-title">API type:</h4>
+          <div id="setup-api-type-select" className="planner-mode-switch" role="radiogroup" aria-labelledby="setup-api-type-title">
+            {(["normal", "zkapi"] as const).map((type) => {
+              const active = (type === "zkapi") === isZkapi;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={active ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                  onClick={() => chooseApiType(type)}
+                >
+                  {type === "zkapi" ? "zkAPI" : "Normal API"}
+                </button>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -678,8 +670,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         />
       </label>
       <p className="setup-note">
-        With the Planner on Local, a request whose score reaches this number goes to the cloud model
-        (&ldquo;Send 1 ETH to Alice&rdquo; scores 3; &ldquo;hello&rdquo; scores 0). Usual value: 5. Not used when the Planner is Cloud.
+        Usual value: 5. Not used when the Planner is Cloud.
       </p>
 
       <label className="check" htmlFor="setup-ask-cloud-checkbox">
@@ -700,7 +691,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       ) : null}
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
       {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}
-    </details>
+    </section>
   );
 });
 

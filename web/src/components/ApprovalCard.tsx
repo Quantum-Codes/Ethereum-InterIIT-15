@@ -257,7 +257,9 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
 
       {summary ? (
         <div id="req-summary-box" className="summary-box">
-          <h3 className="summary-title">{summary.title}</h3>
+          <h3 className="summary-title">
+            {annotateAddressesWithNames(summary.title, names, { full: true })}
+          </h3>
 
           {summary.lines.length > 0 ? (
             <ul className="summary-lines">
@@ -271,7 +273,9 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
                     className={isUntrusted ? "summary-line untrusted" : "summary-line"}
                   >
                     <span className="summary-line-main">
-                      <span className="summary-line-text">{displayLine}</span>
+                      <span className="summary-line-text">
+                        {annotateAddressesWithNames(displayLine, names, { full: true })}
+                      </span>
                       {mathSteps && mathSteps.length > 0 ? (
                         <MathNodeControl
                           steps={mathSteps}
@@ -306,7 +310,9 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
           {summary.authorises ? (
             <div className="authorises-box">
               <strong className="authorises-label">What signing authorises</strong>
-              <p className="authorises-text">{summary.authorises}</p>
+              <p className="authorises-text">
+                {annotateAddressesWithNames(summary.authorises, names, { full: true })}
+              </p>
             </div>
           ) : null}
 
@@ -381,7 +387,7 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
           </p>
           {request.fallbackSummary ? (
             <p id="req-summary" className="fallback-summary">
-              {request.fallbackSummary}
+              {annotateAddressesWithNames(request.fallbackSummary, names, { full: true })}
             </p>
           ) : null}
         </div>

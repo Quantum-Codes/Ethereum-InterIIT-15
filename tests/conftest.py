@@ -49,6 +49,20 @@ def _isolated_in_memory_keyring():
 
 
 @pytest.fixture(autouse=True)
+def _restore_network_settings():
+    """The network mode is process-wide (``net.transport.configure``), and ``AppSession(network=...)``
+    sets it. Put back whatever was there so one test's Tor mode or own-IP fallback cannot reach a
+    later session built without ``network=`` (TESTFIX01)."""
+    from access_layer.net import transport
+
+    previous = transport.current_settings()
+    try:
+        yield
+    finally:
+        transport.configure(previous)
+
+
+@pytest.fixture(autouse=True)
 def _short_receipt_polling(monkeypatch):
     from access_layer.dag import executor
 

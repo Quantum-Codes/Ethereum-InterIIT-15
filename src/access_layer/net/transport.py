@@ -55,6 +55,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator, Optional
 
@@ -92,6 +93,9 @@ OWN_IP_ASK_PURPOSES: frozenset[str] = frozenset({
     "watching transaction receipt",
 })
 DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
+# The one User-Agent every outbound request sends (FIX61/FIX62): Firefox 140 ESR on Windows, the
+# base of Tor Browser 15 and a common desktop browser. Never the app's name or Python's version.
+GENERIC_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 TOR_CHECK_URL = "https://check.torproject.org/api/ip"
 INTERNET_CHECK_URLS = (
     "https://connectivitycheck.gstatic.com/generate_204",
@@ -256,6 +260,12 @@ def new_run_isolation() -> None:
         _STATE.run_denied_hosts.clear()
         _STATE.run_block_counts.clear()
         _STATE.run_learned_impossible.clear()
+
+
+def own_ip_allowed(host: str) -> bool:
+    """Did the user allow their own IP for this host for the current prompt? (Then a new circuit changes nothing.)"""
+    with _STATE.lock:
+        return (host or "").strip().lower().rstrip(".") in _STATE.run_allowed_hosts
 
 
 def fresh_isolation() -> str:
@@ -600,8 +610,14 @@ def _looks_blocked(exc: BaseException, body: bytes = b"") -> bool:
         if exc.code in (403, 429):
             return True
         if exc.code == 503:
-            text = body[:20000].decode("utf-8", "replace").lower()
             headers = {k.lower(): str(v).lower() for k, v in (exc.headers or {}).items()}
+            if headers.get("content-encoding", "").strip() in ("gzip", "x-gzip", "deflate"):
+                # Requests ask for gzip (FIX61): unpack at most 20 kB so the markers below are seen.
+                try:
+                    body = zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(body, 20000)
+                except zlib.error:
+                    body = b""
+            text = body[:20000].decode("utf-8", "replace").lower()
             return (
                 any(m in text for m in _BLOCK_BODY_MARKERS)
                 or "cf-ray" in headers
@@ -632,6 +648,10 @@ def _open(
     handlers: tuple[Any, ...],
     isolation: Optional[str],
 ) -> Any:
+    if not req.has_header("User-agent"):
+        # Without this, urllib sends "Python-urllib/3.x" (the Python version). Every request gets
+        # the same common browser User-Agent instead (FIX62).
+        req.add_header("User-Agent", GENERIC_USER_AGENT)
     host = _host_of(req)
     settings = current_settings()
     if not host or _is_loopback_host(host):
@@ -836,17 +856,21 @@ def urlopen(
 
 
 class _Opener:
-    def __init__(self, handlers: tuple[Any, ...], purpose: str) -> None:
+    def __init__(self, handlers: tuple[Any, ...], purpose: str, isolation: Optional[str] = None) -> None:
         self._handlers = handlers
         self._purpose = purpose
+        self._isolation = isolation
 
     def open(self, url: Any, data: Optional[bytes] = None, timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT) -> Any:  # type: ignore[attr-defined]
-        return urlopen(url, data, timeout, purpose=self._purpose, handlers=self._handlers)
+        return urlopen(url, data, timeout, purpose=self._purpose, handlers=self._handlers, isolation=self._isolation)
 
 
-def build_opener(*handlers: Any, purpose: str) -> _Opener:
-    """urllib.request.build_opener through the network layer; keeps the caller's handlers."""
-    return _Opener(tuple(handlers), purpose)
+def build_opener(*handlers: Any, purpose: str, isolation: Optional[str] = None) -> _Opener:
+    """urllib.request.build_opener through the network layer; keeps the caller's handlers.
+
+    isolation: a credential from fresh_isolation() to use a Tor circuit of its own (default: this run's).
+    """
+    return _Opener(tuple(handlers), purpose, isolation)
 
 
 def probe_socks(timeout: float = 2.0) -> tuple[bool, str]:
@@ -884,7 +908,8 @@ def check_tor(timeout: float = 20.0) -> tuple[bool, str]:
     where = f"{settings.socks_host}:{settings.socks_port}"
     try:
         opener = _tor_opener((), fresh_isolation(), settings)
-        with opener.open(TOR_CHECK_URL, timeout=timeout) as resp:
+        req = urllib.request.Request(TOR_CHECK_URL, headers={"User-Agent": GENERIC_USER_AGENT})
+        with opener.open(req, timeout=timeout) as resp:
             data = json.loads(resp.read(10000).decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001
         if _proxy_unreachable(exc):
@@ -908,7 +933,7 @@ def check_internet(timeout: float = 4.0) -> bool:
         return True  # cannot test without PySocks; the Network panel shows pysocks_missing
     effective_timeout = max(timeout, 6.0) if use_tor else timeout
     for url in INTERNET_CHECK_URLS:
-        req = urllib.request.Request(url, method="HEAD")
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": GENERIC_USER_AGENT})
         opener = _tor_opener((), fresh_isolation(), settings) if use_tor else _direct_opener(())
         try:
             with opener.open(req, timeout=effective_timeout):
