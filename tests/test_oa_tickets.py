@@ -151,7 +151,9 @@ def test_redeem_end_to_end_writes_oa_sdk_ticket_file(tmp_path: Path, rsa_key: RS
     assert [i for i, _ in body["blinded_requests"]] == [0, 1, 2]
     assert all(len(s) == 348 and s.endswith("=") for _, s in body["blinded_requests"])
 
-    payload = json.loads(out.read_text(encoding="utf-8"))
+    from access_layer.app import secrets_store
+
+    payload = secrets_store.read_encrypted_json(out)
     active = payload["data"]["tickets"]["active"]
     assert len(active) == 3 and payload["data"]["tickets"]["archived"] == []
     for t in active:
@@ -166,7 +168,9 @@ def test_redeem_appends_and_dedupes(tmp_path: Path, rsa_key: RSA.RsaKey) -> None
     out = tmp_path / "tickets.json"
     out.write_text(json.dumps({"data": {"tickets": {"active": [{"finalized_ticket": "old"}], "archived": []}}}))
     ot.redeem_ticket_code(CODE_3, out, http=FakeIssuer(rsa_key))
-    assert len(json.loads(out.read_text(encoding="utf-8"))["data"]["tickets"]["active"]) == 4
+    from access_layer.app import secrets_store
+
+    assert len(secrets_store.read_encrypted_json(out)["data"]["tickets"]["active"]) == 4
 
 
 def test_crash_after_server_signs_resumes_without_reusing_the_code(tmp_path: Path, rsa_key: RSA.RsaKey) -> None:
@@ -225,7 +229,9 @@ def test_tickets_file_secrets_are_picked_up_for_redaction(tmp_path: Path, rsa_ke
     out = tmp_path / "tickets.json"
     ot.redeem_ticket_code(CODE_3, out, http=FakeIssuer(rsa_key))
     found = set(_extract_ticket_secrets_from_file(out))
-    for t in json.loads(out.read_text(encoding="utf-8"))["data"]["tickets"]["active"]:
+    from access_layer.app import secrets_store
+
+    for t in secrets_store.read_encrypted_json(out)["data"]["tickets"]["active"]:
         assert t["finalized_ticket"] in found
 
 
@@ -269,7 +275,9 @@ class FakeStation:
 
 
 def _state(p: Path) -> tuple[list[str], list[tuple[str, str]]]:
-    t = json.loads(p.read_text(encoding="utf-8"))["data"]["tickets"]
+    from access_layer.app import secrets_store
+
+    t = secrets_store.read_encrypted_json(p)["data"]["tickets"]
     return [x["finalized_ticket"] for x in t["active"]], [(x["finalized_ticket"], x["status"]) for x in t["archived"]]
 
 

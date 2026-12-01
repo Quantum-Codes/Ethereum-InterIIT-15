@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Optional
@@ -35,6 +36,12 @@ _ERC20_UNLIMITED = 2**255
 _PERMIT2_UNLIMITED = 2**160 - 1
 _PERMIT2_MAX_UINT48 = 2**48 - 1
 _DEFAULT_MAX_PERMIT_DEADLINE_SECONDS = 86400
+# A swap's deadline must be in the future and at most this far ahead (the swap tool uses 10 minutes) (C1, FIX53).
+_MAX_SWAP_DEADLINE_SECONDS = 3600
+# The app's spender table (lowercase name -> address) for the verification in progress, set by
+# verify_and_extract when the caller passes one, so a spender NAME is checked against the address it
+# stands for (C6, FIX53). None means "not given" (direct unit-test calls).
+_SPENDER_TABLE: ContextVar[Optional[dict[str, str]]] = ContextVar("_SPENDER_TABLE", default=None)
 _TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
 _EXPECTED_PERMIT_TYPES: dict[str, tuple[tuple[str, str], ...]] = {
     "EIP712Domain": (
@@ -385,6 +392,16 @@ def _verify_spender(
         canonical_spender = arg_spender
     else:
         spender_label = raw_spender.lower()
+        table = _SPENDER_TABLE.get()
+        if table is not None and spender_label != "me":
+            known = table.get(spender_label)
+            if known is None:
+                raise _mismatch(module, f"spender name {raw_spender!r} is not a known contract in your settings")
+            if known.lower() != decoded_spender.lower():
+                raise _mismatch(
+                    module,
+                    f"spender {raw_spender!r} is {known} in your settings, but the request uses {decoded_spender}",
+                )
         if "spender_label" in display and display["spender_label"] is not None:
             if str(display["spender_label"]).strip().lower() != spender_label:
                 raise _mismatch(module, f"display.spender_label {display['spender_label']!r} != {spender_label!r}")
@@ -1108,6 +1125,8 @@ def _verify_swap(
     arg_recip_code: str,
     tokens: Optional[TokenList] = None,
     expected_router: Optional[str] = None,
+    account: Optional[str] = None,
+    now: Optional[float] = None,
 ) -> VerifiedSpend:
     from_sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("from")))
     to_sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("to")))
@@ -1156,6 +1175,7 @@ def _verify_swap(
         tx_min_out = _decode_abi_word_uint(module, words[0], "amountOutMin")
         offset_bytes = _decode_abi_word_uint(module, words[1], "path offset")
         tx_recipient = _decode_abi_word_addr(module, words[2], "swap recipient")
+        tx_deadline = _decode_abi_word_uint(module, words[3], "swap deadline")
         min_offset = 128
     else:
         expected_sel = (
@@ -1175,25 +1195,44 @@ def _verify_swap(
         tx_min_out = _decode_abi_word_uint(module, words[1], "amountOutMin")
         offset_bytes = _decode_abi_word_uint(module, words[2], "path offset")
         tx_recipient = _decode_abi_word_addr(module, words[3], "swap recipient")
+        tx_deadline = _decode_abi_word_uint(module, words[4], "swap deadline")
         min_offset = 160
 
-    if offset_bytes < min_offset or offset_bytes % 32 != 0:
-        raise _mismatch(module, f"invalid ABI array offset {offset_bytes}")
+    # Exact layout (C1, FIX53): the path array sits right after the fixed head and nothing follows it.
+    if offset_bytes != min_offset:
+        raise _mismatch(module, f"invalid ABI array offset {offset_bytes} (expected {min_offset})")
     path_idx = offset_bytes // 32
     if path_idx >= len(words):
         raise _mismatch(module, "swap path offset out of range")
     path_len = _decode_abi_word_uint(module, words[path_idx], "path length")
     if path_len < 2 or path_idx + 1 + path_len > len(words):
         raise _mismatch(module, "invalid swap path length in calldata")
+    if path_idx + 1 + path_len != len(words):
+        raise _mismatch(module, "swap calldata has extra data after the path")
     path = [_decode_abi_word_addr(module, words[path_idx + 1 + i], f"path[{i}]") for i in range(path_len)]
     if path[0].lower() != expected_src.lower() or path[-1].lower() != expected_dst.lower():
         raise _mismatch(
             module,
             f"swap path endpoints {path[0]}->{path[-1]} do not match {from_sym}->{to_sym}",
         )
+    # Full route: direct, or one hop through WETH (the only routes the swap tool builds).
+    if path_len > 3 or (path_len == 3 and path[1].lower() != weth.address.lower()):
+        raise _mismatch(module, f"swap route {path} is not direct or via WETH")
+
+    if tx_min_out <= 0:
+        raise _mismatch(module, "swap amountOutMin is 0 (no protection against a bad price)")
+    now_ts = int(_clock() if now is None else now)
+    if tx_deadline <= now_ts or tx_deadline > now_ts + _MAX_SWAP_DEADLINE_SECONDS:
+        raise _mismatch(
+            module,
+            f"swap deadline {tx_deadline} is not within the next {_MAX_SWAP_DEADLINE_SECONDS} seconds",
+        )
 
     if to_address is not None and tx_recipient.lower() != to_address.lower():
         raise _mismatch(module, f"calldata recipient ({tx_recipient}) does not match to_address ({to_address})")
+    if to_address is None and account is not None and tx_recipient.lower() != account.lower():
+        # A plain swap pays out to the user's own account, never to anyone else (C1, FIX53).
+        raise _mismatch(module, f"swap pays out to {tx_recipient}, not to your account ({account})")
 
     tlist = tokens if tokens is not None else default_token_list()
     decoded_min_out = tlist.from_base_units(tx_min_out, dst)
@@ -1523,8 +1562,46 @@ def verify_and_extract(
     verify_request: bool = True,
     origin_rules: bool = True,
     expected_router: Optional[str] = None,
+    spender_table: Optional[dict[str, str]] = None,
 ) -> VerifiedSpend:
     """Verify SignRequest matches resolved_args and return canonical spend/summary fields."""
+    if spender_table is None:
+        return _verify_and_extract(
+            module, tool_name, resolved_args, sign_request, unknown_code=unknown_code,
+            arg_token_code=arg_token_code, arg_amount_code=arg_amount_code, arg_recip_code=arg_recip_code,
+            now=now, account=account, tokens=tokens, max_permit_deadline_seconds=max_permit_deadline_seconds,
+            verify_request=verify_request, origin_rules=origin_rules, expected_router=expected_router,
+        )
+    token = _SPENDER_TABLE.set({str(k).lower(): str(v) for k, v in spender_table.items()})
+    try:
+        return _verify_and_extract(
+            module, tool_name, resolved_args, sign_request, unknown_code=unknown_code,
+            arg_token_code=arg_token_code, arg_amount_code=arg_amount_code, arg_recip_code=arg_recip_code,
+            now=now, account=account, tokens=tokens, max_permit_deadline_seconds=max_permit_deadline_seconds,
+            verify_request=verify_request, origin_rules=origin_rules, expected_router=expected_router,
+        )
+    finally:
+        _SPENDER_TABLE.reset(token)
+
+
+def _verify_and_extract(
+    module: str,
+    tool_name: str,
+    resolved_args: dict[str, Any],
+    sign_request: Optional[SignRequest],
+    *,
+    unknown_code: str = "unknown_sign_tool",
+    arg_token_code: str = "bad_token",
+    arg_amount_code: str = "bad_amount",
+    arg_recip_code: str = "bad_recipient",
+    now: Optional[float] = None,
+    account: Optional[str] = None,
+    tokens: Optional[TokenList] = None,
+    max_permit_deadline_seconds: Optional[int] = None,
+    verify_request: bool = True,
+    origin_rules: bool = True,
+    expected_router: Optional[str] = None,
+) -> VerifiedSpend:
     if not verify_request:
         return _extract_unverified(
             module,
@@ -1581,6 +1658,8 @@ def verify_and_extract(
             arg_recip_code=arg_recip_code,
             tokens=tokens,
             expected_router=expected_router,
+            account=account,
+            now=now,
         )
     if tool_name in ("approve", "permit"):
         return _verify_approve_or_permit(

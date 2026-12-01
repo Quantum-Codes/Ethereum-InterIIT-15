@@ -126,6 +126,7 @@ from .helios import HELIOS_ENGINES, HeliosManager, HeliosSettings, check_helios,
 from ..core.approval_record import RECORD_FILENAME as APPROVAL_RECORD_FILENAME, ApprovalRecord
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
+from . import secrets_store
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
@@ -338,12 +339,112 @@ class _HeliosProofErrors:
         return getattr(self._inner, name)
 
 
+def _get_api_key(env_name: str) -> Optional[str]:
+    """Read an API key: shell environment variable wins, then OS keystore."""
+    val = os.environ.get(env_name, "").strip()
+    if val:
+        return val
+    ks_val = secrets_store.get(env_name)
+    if ks_val:
+        stripped = ks_val.strip()
+        if stripped:
+            return stripped
+    return None
+
+
+def _collect_settings_secret_envs(settings_path: Path) -> tuple[set[str], set[str]]:
+    """Return (api_key_env_names, tickets_env_names) referenced in ``settings_path``."""
+    api_envs: set[str] = set()
+    ticket_envs: set[str] = {"ZKAPI_TICKETS_FILE"}
+    if not settings_path.is_file():
+        return api_envs, ticket_envs
+    try:
+        data = json.loads(settings_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return api_envs, ticket_envs
+    if not isinstance(data, dict):
+        return api_envs, ticket_envs
+    for key in ("llm", "cloud_llm"):
+        block = data.get(key)
+        if isinstance(block, dict):
+            ev = block.get("api_key_env")
+            if isinstance(ev, str) and _ENV_NAME_RE.fullmatch(ev.strip()):
+                api_envs.add(ev.strip())
+    for list_key in ("model_options", "rpc_options", "search_options"):
+        items = data.get(list_key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            ev = item.get("api_key_env")
+            if isinstance(ev, str) and _ENV_NAME_RE.fullmatch(ev.strip()):
+                api_envs.add(ev.strip())
+            tv = item.get("tickets_env")
+            if isinstance(tv, str) and _ENV_NAME_RE.fullmatch(tv.strip()):
+                ticket_envs.add(tv.strip())
+    return api_envs, ticket_envs
+
+
+def migrate_secrets_on_start(settings_path: Path, env_path: Path) -> dict[str, Any]:
+    """Migrate plain-file secrets (.env, .pin.key, plain zkAPI tickets) to the OS keystore.
+
+    Every item is copied and read back to confirm before the old copy is removed or replaced.
+    Does nothing (and logs the fallback notice once) when no system keystore is available.
+    """
+    result: dict[str, Any] = {"env": [], "pin": False, "tickets": []}
+    if not secrets_store.available():
+        return result
+
+    settings_api_envs, ticket_envs = _collect_settings_secret_envs(settings_path)
+    secret_names = set(secrets_store.KNOWN_API_KEY_ENVS) | {_PIN_ENV_NAME} | settings_api_envs
+    result["env"] = secrets_store.migrate_env_file(env_path, secret_names)
+
+    pin_key_path = env_path.parent / _PIN_KEY_FILENAME
+    result["pin"] = secrets_store.migrate_pin_file(pin_key_path, _is_valid_pin_hash) is not None
+
+    env_values: dict[str, str] = {}
+    try:
+        env_values = AppSession._read_env_file(env_path)
+    except (OSError, UnicodeError):
+        pass
+
+    candidate_tickets: list[Path] = []
+    for t_env in sorted(ticket_envs):
+        raw_path = (os.environ.get(t_env) or env_values.get(t_env) or "").strip()
+        if raw_path:
+            candidate_tickets.append(Path(raw_path))
+    default_tickets = env_path.parent / ".zkapi_tickets.json"
+    if default_tickets.is_file():
+        candidate_tickets.append(default_tickets)
+
+    seen_ticket_paths: set[Path] = set()
+    migrated_tickets: list[str] = []
+    from . import oa_tickets
+
+    for t_path in candidate_tickets:
+        try:
+            resolved = t_path.resolve()
+        except OSError:
+            resolved = t_path
+        if resolved in seen_ticket_paths:
+            continue
+        seen_ticket_paths.add(resolved)
+        if t_path.is_file() and secrets_store.migrate_ticket_file(t_path):
+            migrated_tickets.append(str(t_path))
+        pending = oa_tickets.pending_path_for(t_path)
+        if pending.is_file() and secrets_store.migrate_ticket_file(pending):
+            migrated_tickets.append(str(pending))
+    result["tickets"] = migrated_tickets
+    return result
+
+
 def load_env_file(path: Path) -> list[str]:
     """Put the .env names that are not set yet into os.environ; return the names loaded (never values).
 
-    Keys for RPC nodes (ANKR_API_KEY, DRPC_API_KEY), cloud models and search providers are read from
-    the environment when the settings load, so the app loads .env itself instead of relying on
-    `set -a && source .env`. A variable already set in the shell wins.
+    Reading order: a variable already set in the shell wins, then the system keystore, then .env.
+    Keys for RPC nodes (ANKR_API_KEY, DRPC_API_KEY), cloud models and search providers are loaded
+    here so headless / .env setups keep working without `set -a && source .env`.
     """
     loaded: list[str] = []
     try:
@@ -352,7 +453,7 @@ def load_env_file(path: Path) -> list[str]:
         log.warning("Could not read env file %s", path)
         return loaded
     for name, value in values.items():
-        if value and not os.environ.get(name):
+        if value and not os.environ.get(name) and not secrets_store.get(name):
             os.environ[name] = value
             loaded.append(name)
     return loaded
@@ -953,8 +1054,7 @@ def _parse_llm_entry(
 
     api_key: Optional[str] = None
     if env_name is not None:
-        val = os.environ.get(env_name, "").strip()
-        api_key = val or None
+        api_key = _get_api_key(env_name)
 
     if not _is_loopback_url(base_url) and api_key is None and not allow_missing_key:
         raise _err(
@@ -1074,13 +1174,12 @@ def _parse_rpc_options(raw_list: Any, raw_default: Any, has_default: bool) -> tu
                         f"rpc_options[{idx}].api_key_env must be an environment variable name, not a secret key",
                     )
                 env_name = stripped_env
-                val = os.environ.get(env_name, "").strip()
-                api_key = val or None
+                api_key = _get_api_key(env_name)
                 if has_default and raw_default == oid_clean and api_key is None:
                     raise _err(
                         "missing_api_key",
                         f"API key environment variable {env_name!r} is not set for default rpc_options[{idx}]. "
-                        f"Add {env_name}=<your key> to the .env file next to examples/ and start the app again.",
+                        f"Save it in the system keystore or add {env_name}=<your key> to the .env file next to examples/ and start the app again.",
                         api_key_env=env_name,
                     )
 
@@ -1266,8 +1365,7 @@ def _parse_search_options(
                     f"search_options[{idx}].api_key_env must be an environment variable name, not a secret key",
                 )
             env_name = stripped_env
-            val = os.environ.get(env_name, "").strip()
-            api_key = val or None
+            api_key = _get_api_key(env_name)
         else:
             if "url" in item and item["url"] is not None:
                 raise _err("bad_settings", f"search_options[{idx}].url is not valid for duckduckgo")
@@ -1387,8 +1485,7 @@ def _extract_ticket_secrets_from_file(path: str | Path) -> list[str]:
     if not p.is_file():
         return []
     try:
-        raw = p.read_text(encoding="utf-8")
-        data = json.loads(raw)
+        data = secrets_store.read_encrypted_json(p)
     except Exception:
         return []
     secrets: list[str] = []
@@ -2737,10 +2834,9 @@ class AppSession:
             if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash):
                 self._pin_hash = cleaned_pin_hash
         else:
-            key_file_hash = self._read_pin_key_file()
-            cleaned_pin_hash = key_file_hash.strip() if isinstance(key_file_hash, str) else ""
-            if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash):
-                self._pin_hash = cleaned_pin_hash
+            stored_hash = self._load_pin_hash()
+            if stored_hash is not None:
+                self._pin_hash = stored_hash
             else:
                 env_secret = self._read_env_secret(_PIN_ENV_NAME)
                 legacy_raw = env_secret if env_secret is not None else os.environ.get(_PIN_ENV_NAME)
@@ -2749,11 +2845,14 @@ class AppSession:
                     self._pin_hash = legacy_cleaned
                     try:
                         if self._pin_key_path is not None:
-                            self._write_pin_key_file(legacy_cleaned)
+                            self._save_pin_hash(legacy_cleaned)
                         if env_secret is not None:
-                            self._write_env_secret(_PIN_ENV_NAME, None)
+                            if secrets_store.available() and self._env_path:
+                                secrets_store.migrate_env_file(Path(self._env_path), (_PIN_ENV_NAME,))
+                            else:
+                                self._write_env_secret(_PIN_ENV_NAME, None)
                     except OSError:
-                        log.warning("Could not migrate legacy pincode hash to pin key file")
+                        log.warning("Could not migrate legacy pincode hash")
                     os.environ.pop(_PIN_ENV_NAME, None)
         self._pin_lock = threading.Lock()
         self._pin_failures: int = 0
@@ -3129,7 +3228,7 @@ class AppSession:
                     break
         if key is None:
             env_name = CLOUD_PROVIDERS.get(target, {}).get("api_key_env")
-            key = (os.environ.get(env_name) or "").strip() or None if env_name else None
+            key = _get_api_key(env_name) if env_name else None
         if key is None:
             # No key yet: the models the provider's documentation lists (model_directory.py).
             return documented_models(target)
@@ -3806,18 +3905,19 @@ class AppSession:
                 elif new_secret is not None:
                     os.environ[env_name] = new_secret
                 try:
-                    self._write_env_secret(env_name, None if clear_secret else new_secret)
+                    where = self._save_api_key_secret(env_name, None if clear_secret else new_secret)
                 except OSError:
                     env_failed = True
-                    log.warning("page setup could not update the env file")
+                    log.warning("page setup could not update saved API key for %s", env_name)
                 else:
+                    dest = "system keystore" if where == "keystore" else (self._env_path or ".env")
                     if clear_secret:
-                        log.info("Cleared saved API key in %s and %s", env_name, self._env_path or ".env")
+                        log.info("Cleared saved API key in %s and %s", env_name, dest)
                     else:
                         log.info(
                             "Updated API key in %s and %s (not written to settings file)",
                             env_name,
-                            self._env_path or ".env",
+                            dest,
                         )
 
         local_persist_ok = True
@@ -3858,16 +3958,17 @@ class AppSession:
                     os.environ.pop(search_env, None)
             if search_env:
                 try:
-                    self._write_env_secret(search_env, effective_search_key)
+                    where = self._save_api_key_secret(search_env, effective_search_key)
                 except OSError:
                     env_failed = True
-                    log.warning("page setup could not update the env file for the search key")
+                    log.warning("page setup could not update saved search API key for %s", search_env)
                 else:
+                    dest = "system keystore" if where == "keystore" else (self._env_path or ".env")
                     log.info(
                         "%s search API key in %s and %s (not written to settings file)",
                         "Updated" if effective_search_key else "Cleared",
                         search_env,
-                        self._env_path or ".env",
+                        dest,
                     )
             updated_search_opt = replace(search_target, api_key=effective_search_key)
             self._search_options = tuple(
@@ -4144,9 +4245,9 @@ class AppSession:
                 hashed = _hash_pin(pin)
                 if self._pin_key_path is not None:
                     try:
-                        self._write_pin_key_file(hashed)
+                        self._save_pin_hash(hashed)
                     except OSError:
-                        log.warning("Pincode could not be saved to pin key file")
+                        log.warning("Pincode could not be saved")
                         return False, "Pincode could not be saved.", False
                 self._pin_hash = hashed
                 self._pin_failures = 0
@@ -4178,6 +4279,47 @@ class AppSession:
                 )
             log.warning("Rejected pincode login: incorrect pincode")
             return False, "Incorrect pincode.", True
+
+    def _load_pin_hash(self) -> Optional[str]:
+        if self._pin_key_path is not None and secrets_store.available():
+            if self._pin_key_path.is_file():
+                secrets_store.migrate_pin_file(self._pin_key_path, _is_valid_pin_hash)
+            ks_hash = secrets_store.get(_PIN_ENV_NAME)
+            cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
+            if cleaned and _is_valid_pin_hash(cleaned):
+                return cleaned
+        key_file_hash = self._read_pin_key_file()
+        cleaned_file = key_file_hash.strip() if isinstance(key_file_hash, str) else ""
+        if cleaned_file and _is_valid_pin_hash(cleaned_file):
+            return cleaned_file
+        return None
+
+    def _save_pin_hash(self, hashed: str) -> None:
+        if self._pin_key_path is None:
+            return
+        cleaned = hashed.strip()
+        if secrets_store.available():
+            if secrets_store.set(_PIN_ENV_NAME, cleaned) and secrets_store.get(_PIN_ENV_NAME) == cleaned:
+                return
+        self._write_pin_key_file(cleaned)
+
+    def _save_api_key_secret(self, name: str, value: Optional[str]) -> str:
+        """Save or clear an API key in the OS keystore (falling back to .env when unavailable)."""
+        if not _ENV_NAME_RE.fullmatch(name):
+            return "none"
+        if value is None:
+            if secrets_store.available():
+                secrets_store.delete(name)
+            if self._env_path and Path(self._env_path).is_file():
+                self._write_env_secret(name, None)
+            return "keystore" if secrets_store.available() else "env"
+        if secrets_store.available():
+            if secrets_store.set(name, value) and secrets_store.get(name) == value:
+                if self._env_path and Path(self._env_path).is_file():
+                    secrets_store.migrate_env_file(Path(self._env_path), (name,))
+                return "keystore"
+        self._write_env_secret(name, value)
+        return "env"
 
     def _read_pin_key_file(self) -> Optional[str]:
         if self._pin_key_path is None:
@@ -4521,7 +4663,7 @@ class AppSession:
                 # Saved as the default, a node whose key is missing would stop the app at its next start.
                 raise _err(
                     "bad_defaults",
-                    f"{rpc_opt.label} needs the API key {rpc_opt.api_key_env}; add it to .env first, then choose it.",
+                    f"{rpc_opt.label} needs the API key {rpc_opt.api_key_env}; save it in the system keystore or add it to .env first, then choose it.",
                 )
         model = _pick("model", {o.id for o in self._model_options if o.kind == "local"})
         cloud_model = _pick("cloud_model", {o.id for o in self._model_options if o.kind in ("cloud", "zkapi")})
@@ -5166,7 +5308,7 @@ class AppSession:
                     tracking.outcome = "denied" if "denied" in code else "cancelled"
                 elif exc.code == "denied":
                     tracking.outcome = "denied"
-                elif exc.code in ("run_cancelled", "cancelled"):
+                elif exc.code in ("run_cancelled", "cancelled", "stopped", "run_stopped"):
                     tracking.outcome = "cancelled"
                 else:
                     tracking.outcome = "error"
@@ -5273,8 +5415,8 @@ class AppSession:
                 "missing_api_key",
                 (
                     f"The {selected_rpc_opt.label} node needs an API key in {selected_rpc_opt.api_key_env}, "
-                    f"which is not set. Add {selected_rpc_opt.api_key_env}=<your key> to the .env file and start "
-                    "the app again, or choose another RPC node."
+                    f"which is not set. Save it in the system keystore or add {selected_rpc_opt.api_key_env}=<your key> "
+                    "to the .env file and start the app again, or choose another RPC node."
                 ),
                 api_key_env=selected_rpc_opt.api_key_env,
                 rpc=selected_rpc_opt.id,
@@ -6309,7 +6451,7 @@ class AppSession:
                 if tracking is not None:
                     if first.get("code") == "denied":
                         tracking.outcome = "denied"
-                    elif first.get("code") in ("run_cancelled", "cancelled"):
+                    elif first.get("code") in ("run_cancelled", "cancelled", "stopped", "run_stopped"):
                         tracking.outcome = "cancelled"
                     else:
                         tracking.outcome = "error"

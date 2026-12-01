@@ -904,12 +904,24 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     });
   }
 
+  function runIdOfWireId(wireId: string): string {
+    const idx = wireId.indexOf(":");
+    return idx > 0 ? wireId.slice(0, idx) : "";
+  }
+
   function handleQuestion(msg: Record<string, unknown>) {
     const qid = typeof msg.id === "string" ? msg.id : "";
     const text = typeof msg.text === "string" ? msg.text : "";
     const options = Array.isArray(msg.options) ? msg.options.map((o) => String(o)) : [];
     const input = msg.input === "text" ? "text" : undefined;
     if (!qid || !text || options.length === 0) return;
+
+    const qRunId = runIdOfWireId(qid);
+    if (qRunId && abandonedRunIds.has(qRunId)) {
+      send({ type: "stop", id: qRunId });
+      logLine(`ignored question ${qid} for stopped/cleared run ${qRunId}`);
+      return;
+    }
 
     activeQuestionId = qid;
     if (
@@ -982,6 +994,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
     const id = typeof msg.id === "string" ? msg.id : "";
     if (!id) return;
+
+    const reqRunId = runIdOfWireId(id);
+    if (reqRunId && abandonedRunIds.has(reqRunId)) {
+      send({ type: "stop", id: reqRunId });
+      logLine(`ignored signing request ${id} for stopped/cleared run ${reqRunId}`);
+      return;
+    }
 
     if (busy) {
       send({ type: "result", id, status: "error", error: "page busy" });
@@ -1059,8 +1078,21 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           chainId,
         });
         if (!isCurrent()) {
-          logLine(`stale wallet transaction sent after request ${id} ended: ${sentHash}`);
+          logLine(`Transaction ${sentHash} was sent before you stopped the run; watching its receipt...`);
           dispatch({ type: "STALE_TX_NOTICE", hash: sentHash });
+          void waitForReceipt(sentHash, chainId).then(
+            (r) => {
+              const outcome = r.status === "success" ? "confirmed" : "reverted";
+              logLine(
+                `Transaction ${sentHash} (${outcome}, block ${r.blockNumber.toString()}) — sent before you stopped the run`
+              );
+            },
+            (err) => {
+              logLine(
+                `Transaction ${sentHash} (sent before you stopped the run): receipt check ended (${formatReceiptErrorSummary(err)})`
+              );
+            }
+          );
           return;
         }
         txHash = sentHash;
@@ -1069,7 +1101,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
         const r = await waitForReceipt(txHash as `0x${string}`, chainId);
         if (!isCurrent()) {
-          logLine(`ignored late receipt for abandoned request ${id} (${txHash})`);
+          const outcome = r.status === "success" ? "confirmed" : "reverted";
+          logLine(
+            `Transaction ${txHash} (${outcome}, block ${r.blockNumber.toString()}) — sent before you stopped the run`
+          );
+          dispatch({ type: "STALE_TX_NOTICE", hash: txHash });
           return;
         }
         if (r.status === "success") {
@@ -1128,9 +1164,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const err = e as { name?: string; message?: string; shortMessage?: string };
       const reason = String(err.shortMessage ?? err.message ?? e).trim() || String(e);
       if (!isCurrent()) {
-        logLine(
-          `ignored late wallet result for abandoned request ${id}: ${reason.slice(0, 200)}`
-        );
+        if (txHash) {
+          logLine(
+            `Transaction ${txHash} was sent before you stopped the run; receipt check ended: ${reason.slice(0, 200)}`
+          );
+          dispatch({ type: "STALE_TX_NOTICE", hash: txHash });
+        } else {
+          logLine(
+            `ignored late wallet result for abandoned request ${id}: ${reason.slice(0, 200)}`
+          );
+        }
         return;
       }
       if (txHash) {
@@ -2383,6 +2426,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       if (awaitingRunStart && currentPromptId) {
         stopWhenRunStarts = currentPromptId;
+        send({ type: "stop", id: currentPromptId });
         logLine(`stop requested for prompt ${currentPromptId} before its run started`);
         dispatch({ type: "STOP_REQUESTED" });
       }
@@ -2394,9 +2438,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         send({ type: "stop", id: activeRunId });
         logLine(`start over; stopped run ${activeRunId}`);
       } else if (awaitingRunStart && currentPromptId) {
-        // Cleared before the run reported its id: stop it as soon as its first status arrives.
+        // Send stop immediately with the prompt id (backend matches queued/starting prompts),
+        // and keep abandonedPromptIds so any late status is also stopped and ignored.
         abandonedPromptIds.add(currentPromptId);
-        logLine(`start over; will stop the run for prompt ${currentPromptId} when it starts`);
+        send({ type: "stop", id: currentPromptId });
+        logLine(`start over; stopped prompt ${currentPromptId} before its run started`);
       }
       currentPromptId = null;
       clearDeferredPrompt();

@@ -9,7 +9,16 @@ import sys
 from .. import screening
 from ..bridge import BridgeServer, BridgeSession, DEFAULT_REQUEST_TIMEOUT_SECONDS
 from ..core import HttpRpcClient, ModuleError
-from .session import AppSession, AppSettings, _is_loopback_url, _scrub, load_env_file, load_settings, make_llm_for_option
+from .session import (
+    AppSession,
+    AppSettings,
+    _is_loopback_url,
+    _scrub,
+    load_env_file,
+    load_settings,
+    make_llm_for_option,
+    migrate_secrets_on_start,
+)
 
 # One settings file for Anvil and Sepolia; the page switches between them.
 DEFAULT_SETTINGS = Path(__file__).resolve().parents[3] / "examples" / "app_settings.json"
@@ -75,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             if settings_path.parent.name == "examples"
             else settings_path.parent / ".env"
         )
+        migrate_secrets_on_start(settings_path, env_path)
         loaded_env = load_env_file(env_path)
         if loaded_env:
             logging.getLogger("access_layer.app").info("Loaded from %s: %s", env_path, ", ".join(sorted(loaded_env)))

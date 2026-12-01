@@ -232,7 +232,10 @@ async def test_locked_state_strips_hello_and_refuses_all_other_messages(tmp_path
             assert sid not in json.dumps(hello_post)
             assert sid not in caplog.text
             assert not (tmp_path / ".env").exists() or sid not in (tmp_path / ".env").read_text(encoding="utf-8")
-            assert sid not in (tmp_path / ".pin.key").read_text(encoding="utf-8")
+            assert not (tmp_path / ".pin.key").exists()
+            from access_layer.app import secrets_store
+            stored_pin = secrets_store.get("SAYIT_PIN_HASH")
+            assert stored_pin is not None and sid not in stored_pin
     finally:
         bridge.stop()
 

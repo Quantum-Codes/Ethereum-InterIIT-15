@@ -111,11 +111,21 @@ def _check_arg_origins(arg_name: str, val: Any, *, strict: bool, origin_rules: b
 
 
 class AutoApprover:
-    """Tracks cumulative session auto-approved amounts per token and checks eligibility."""
+    """Tracks cumulative session auto-approved amounts per (account, chain_id) and token."""
 
     def __init__(self, policy: PolicyConfig):
         self._policy = policy
-        self._session_totals: dict[str, Decimal] = {}
+        self._session_totals: dict[tuple[str, int | None], dict[str, Decimal]] = {}
+
+    @staticmethod
+    def _scope_key(account: str | None, chain_id: int | None) -> tuple[str, int | None]:
+        acct = account.strip().lower() if isinstance(account, str) and account.strip() else ""
+        cid = int(chain_id) if isinstance(chain_id, int) and not isinstance(chain_id, bool) else None
+        return (acct, cid)
+
+    def reset(self) -> None:
+        """Clear all session totals (only after PIN unlock; never on reconnect or account switch)."""
+        self._session_totals.clear()
 
     def eligible(
         self,
@@ -126,6 +136,8 @@ class AutoApprover:
         *,
         branch_causes: Any = None,
         origin_rules: bool = True,
+        account: str | None = None,
+        chain_id: int | None = None,
     ) -> tuple[bool, str]:
         """Return (True, '') iff all auto-approval rules hold; else (False, failed_rule)."""
         if origin_rules and branch_causes:
@@ -154,7 +166,8 @@ class AutoApprover:
         amt = _parse_non_negative_decimal(amount)
         if amt is None:
             return False, "rule 5 failed: amount must be a finite non-negative Decimal"
-        sent_so_far = self._session_totals.get(sym, Decimal(0))
+        bucket = self._session_totals.get(self._scope_key(account, chain_id), {})
+        sent_so_far = bucket.get(sym, Decimal(0))
         new_total = sent_so_far + amt
         if new_total > limit:
             over_by = new_total - limit
@@ -166,8 +179,15 @@ class AutoApprover:
 
         return True, ""
 
-    def commit(self, symbol: str, amount: Decimal) -> None:
-        """Record an auto-approved step in the session total."""
+    def commit(
+        self,
+        symbol: str,
+        amount: Decimal,
+        *,
+        account: str | None = None,
+        chain_id: int | None = None,
+    ) -> None:
+        """Record an auto-approved step in the session total for (account, chain_id)."""
         if not isinstance(symbol, str) or not symbol.strip():
             raise ModuleError(MODULE, "no_limit_set", f"invalid token symbol {symbol!r}")
         sym = symbol.strip().upper()
@@ -179,7 +199,9 @@ class AutoApprover:
         if amt is None:
             raise ModuleError(MODULE, "bad_amount", f"amount must be finite and >= 0, got {amount!r}")
 
-        new_total = self._session_totals.get(sym, Decimal(0)) + amt
+        key = self._scope_key(account, chain_id)
+        bucket = self._session_totals.get(key, {})
+        new_total = bucket.get(sym, Decimal(0)) + amt
         if new_total > limit:
             raise ModuleError(
                 MODULE,
@@ -187,4 +209,6 @@ class AutoApprover:
                 f"session total {new_total} exceeds auto-approve limit {limit} for {sym}",
                 {"token": sym, "total": str(new_total), "limit": str(limit)},
             )
-        self._session_totals[sym] = new_total
+        if key not in self._session_totals:
+            self._session_totals[key] = {}
+        self._session_totals[key][sym] = new_total

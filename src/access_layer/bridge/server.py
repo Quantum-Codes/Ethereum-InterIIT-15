@@ -301,6 +301,7 @@ class BridgeServer:
         # Which page prompt each run answers: every status carries it, so the page can tell a
         # stale run (one it cleared, or one from before a reconnect) from the prompt it is waiting for.
         self._last_dequeued_prompt_id: Optional[str] = None
+        self._queued_prompt_id: Optional[str] = None
         self._run_prompt_ids: dict[str, str] = {}
         self._run_active: bool = False
         self._active_run_id: Optional[str] = None
@@ -435,7 +436,8 @@ class BridgeServer:
                 self._run_cancel_reason = None
                 self._drain_pending_prompts()
 
-    def _drain_pending_prompts(self) -> None:
+    def _drain_pending_prompts(self) -> list[str]:
+        drained: list[str] = []
         while True:
             try:
                 item = self._prompt_queue.get_nowait()
@@ -444,6 +446,9 @@ class BridgeServer:
             if item is None:
                 self._prompt_queue.put_nowait(None)
                 break
+            drained.append(item.id)
+        self._queued_prompt_id = None
+        return drained
 
     async def _send_json(self, payload: dict[str, Any]) -> None:
         conn = self._conn
@@ -923,20 +928,28 @@ class BridgeServer:
                 except RuntimeError:
                     pass
 
-    def _send_prompt_error(self, code: str, message: str, *, run: str = "") -> None:
-        self._schedule_send(
-            {
-                "v": PROTOCOL_VERSION,
-                "type": "status",
-                "run": run,
-                "phase": "error",
-                "detail": {
-                    "module": "bridge",
-                    "code": code,
-                    "message": message,
-                },
-            }
-        )
+    def _send_prompt_error(
+        self,
+        code: str,
+        message: str,
+        *,
+        run: str = "",
+        prompt: Optional[str] = None,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "v": PROTOCOL_VERSION,
+            "type": "status",
+            "run": run,
+            "phase": "error",
+            "detail": {
+                "module": "bridge",
+                "code": code,
+                "message": message,
+            },
+        }
+        if prompt is not None:
+            payload["prompt"] = prompt
+        self._schedule_send(payload)
 
     @staticmethod
     def _parse_prompt_attachments(
@@ -1051,7 +1064,6 @@ class BridgeServer:
                     return
                 changed = (
                     self._run_active
-                    and self._active_run_id is not None
                     and self._run_account is not None
                     and self._run_chain_id is not None
                     and (addr.lower() != self._run_account.lower() or cid != self._run_chain_id)
@@ -1063,11 +1075,33 @@ class BridgeServer:
                 self._connected.set()
                 self._send_hello_reply()
                 if changed:
-                    self._cancel_active_run(
-                        "wallet_changed",
-                        "wallet account or chain changed during run",
-                        send_cancel=True,
-                    )
+                    if self._active_run_id is not None:
+                        self._cancel_active_run(
+                            "wallet_changed",
+                            "wallet account or chain changed during run",
+                            send_cancel=True,
+                        )
+                    else:
+                        drained = self._drain_pending_prompts()
+                        if drained:
+                            self._run_active = False
+                            self._run_account = None
+                            self._run_chain_id = None
+                            self._run_cancel_reason = None
+                            self._send_prompt_error(
+                                "wallet_changed",
+                                "wallet account or chain changed during run",
+                                run="",
+                                prompt=drained[-1],
+                            )
+                        else:
+                            # Prompt was just dequeued by next_prompt() before begin_run():
+                            # record the cancel reason so begin_run() preserves it and cancels before planning.
+                            self._cancel_active_run(
+                                "wallet_changed",
+                                "wallet account or chain changed during run",
+                                send_cancel=True,
+                            )
             elif t == "pin_auth":
                 if not set(msg.keys()).issubset(_PIN_AUTH_KEYS):
                     log.warning("bridge: pin_auth with unexpected fields rejected")
@@ -1310,6 +1344,7 @@ class BridgeServer:
                 self._run_cancel_reason = None
                 self._run_account = self.account
                 self._run_chain_id = self.chain_id
+                self._queued_prompt_id = pid
                 self._prompt_queue.put_nowait(
                     BridgePrompt(
                         id=pid,
@@ -1379,10 +1414,28 @@ class BridgeServer:
                 if not isinstance(rid, str) or not rid.strip():
                     log.warning("bridge: malformed stop dropped")
                     return
-                if not self._run_active or self._active_run_id is None or rid != self._active_run_id:
+                if not self._run_active:
                     log.warning("bridge: stop for unknown/inactive run dropped")
                     return
-                self._cancel_active_run("run_stopped", "run stopped by user", send_cancel=True)
+                if self._active_run_id is not None:
+                    active_prompt_id = self._run_prompt_ids.get(self._active_run_id)
+                    if rid != self._active_run_id and rid != active_prompt_id:
+                        log.warning("bridge: stop for unknown/inactive run dropped")
+                        return
+                    self._cancel_active_run("run_stopped", "run stopped by user", send_cancel=True)
+                elif rid == self._queued_prompt_id or rid == self._last_dequeued_prompt_id:
+                    drained = self._drain_pending_prompts()
+                    if drained:
+                        self._run_active = False
+                        self._run_account = None
+                        self._run_chain_id = None
+                        self._run_cancel_reason = None
+                        self._send_prompt_error("stopped", "run stopped by user", run="", prompt=drained[-1])
+                    else:
+                        self._cancel_active_run("run_stopped", "run stopped by user", send_cancel=True)
+                else:
+                    log.warning("bridge: stop for unknown/inactive run dropped")
+                    return
             elif t == "wallet_pending":
                 wid = msg.get("id")
                 if not isinstance(wid, str) or not wid.strip():
@@ -1670,6 +1723,7 @@ class BridgeServer:
         )
 
     def _begin_run_on_loop(self, run_id: str, account: Optional[str], chain_id: Optional[int]) -> None:
+        prev_active_run_id = self._active_run_id
         self._run_active = True
         self._active_run_id = run_id
         if self._last_dequeued_prompt_id is not None:
@@ -1677,7 +1731,8 @@ class BridgeServer:
             self._last_dequeued_prompt_id = None
             while len(self._run_prompt_ids) > 32:  # runs that never sent done/error
                 self._run_prompt_ids.pop(next(iter(self._run_prompt_ids)))
-        self._run_cancel_reason = None
+        if prev_active_run_id is not None:
+            self._run_cancel_reason = None
         if account is not None:
             self._run_account = account
         elif self._run_account is None:
@@ -1686,6 +1741,17 @@ class BridgeServer:
             self._run_chain_id = chain_id
         elif self._run_chain_id is None:
             self._run_chain_id = self.chain_id
+        # If the wallet switched while the prompt was between next_prompt() and begin_run(),
+        # cancel immediately so it never runs against a different account or chain.
+        if (
+            self._run_cancel_reason is None
+            and self.account is not None
+            and self.chain_id is not None
+            and self._run_account is not None
+            and self._run_chain_id is not None
+            and (self.account.lower() != self._run_account.lower() or self.chain_id != self._run_chain_id)
+        ):
+            self._run_cancel_reason = ("wallet_changed", "wallet account or chain changed during run")
 
     def begin_run(self, run_id: str, account: Optional[str] = None, chain_id: Optional[int] = None) -> None:
         _validate_nonempty(run_id, "bad_run_id", "run_id")
@@ -1742,6 +1808,7 @@ class BridgeServer:
             raise _err("timeout", "timed out waiting for prompt", timeout=timeout) from None
         if item is None:
             raise _err("stopped", "bridge stopped")
+        self._queued_prompt_id = None
         self._last_dequeued_prompt_id = item.id
         return item
 

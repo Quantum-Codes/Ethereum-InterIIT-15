@@ -2009,6 +2009,7 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
         account=None,
         tokens=None,
         max_permit_deadline_seconds=None,
+        **_kw,
     ):
         amt = arg_values["amount"].value if "amount" in arg_values else Decimal(1)
         recip = (
@@ -2027,6 +2028,7 @@ def test_wp7_executor_new_sign_tools_with_patched_policy(monkeypatch):
         tokens=None,
         max_permit_deadline_seconds=None,
         branch_causes=None,
+        **_kw,
     ):
         return {
             "title": f"{tool_name}",
@@ -4536,13 +4538,15 @@ def test_new06_pending_tx_poll_respects_cancellation(monkeypatch):
             return "0x2"
         raise AssertionError(f"unexpected RPC call: {method} {params!r}")
 
-    cancel_checks = 0
+    submitted = {"flag": False}
 
     def check_cancelled() -> None:
-        nonlocal cancel_checks
-        cancel_checks += 1
-        if cancel_checks >= 2:
+        if submitted["flag"]:
             raise ModuleError("app", "stopped", "Run stopped by user.")
+
+    def submit_pending(_id, _sr):
+        submitted["flag"] = True
+        return {"status": "pending", "hash": tx_hash}
 
     started = time.monotonic()
     rep = run_dag(
@@ -4557,7 +4561,7 @@ def test_new06_pending_tx_poll_respects_cancellation(monkeypatch):
         ),
         make_tools(Decimal(100)),
         approve=lambda n, s, r: True,
-        submit=lambda _id, _sr: {"status": "pending", "hash": tx_hash},
+        submit=submit_pending,
         verify_receipt=True,
         check_cancelled=check_cancelled,
     )

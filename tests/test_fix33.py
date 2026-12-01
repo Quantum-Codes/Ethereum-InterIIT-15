@@ -104,7 +104,7 @@ def test_fix33_under_limit_send_skips_approve_callback():
 
 def test_fix33_over_limit_shows_warning_and_requires_approval():
     aa = AutoApprover(_policy(eth_limit="0.05"))
-    aa.commit("ETH", Decimal("0.02"))
+    aa.commit("ETH", Decimal("0.02"), account=ACCOUNT, chain_id=1)
 
     nodes, entries = _send_eth_dag(amount="0.04")
     approve_calls: list[dict[str, Any]] = []

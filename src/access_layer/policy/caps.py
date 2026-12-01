@@ -151,6 +151,7 @@ def spend_of(
     policy_verify: bool = True,
     origin_rules: bool = True,
     expected_router: Optional[str] = None,
+    spender_table: Optional[dict[str, str]] = None,
 ) -> tuple[str, Decimal, str]:
     """Return (symbol, Decimal amount, recipient) from resolved_args after verifying sign_request agrees."""
     v = verify_and_extract(
@@ -164,5 +165,6 @@ def spend_of(
         verify_request=policy_verify,
         origin_rules=origin_rules,
         expected_router=expected_router,
+        spender_table=spender_table,
     )
     return v.token, (Decimal(0) if v.charge_zero else v.amount), v.recipient

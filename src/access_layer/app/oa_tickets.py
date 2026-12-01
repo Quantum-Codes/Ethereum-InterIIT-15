@@ -50,6 +50,7 @@ from typing import Any, Callable, Iterator, Optional, Sequence
 
 from ..core import ModuleError
 from ..net import transport
+from . import secrets_store
 
 DEFAULT_ORG_API_BASE = "https://org.openanonymity.ai"
 
@@ -429,22 +430,8 @@ def _error_from(data: Any, fallback: str) -> tuple[Optional[str], str]:
 
 
 def _write_private_json(path: Path, payload: Any) -> None:
-    """Write atomically with owner-only permissions (tickets are bearer secrets)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    try:
-        os.chmod(tmp, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=2)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    """Write atomically (AES-GCM encrypted with a keystore-held key when available, else owner-only JSON)."""
+    secrets_store.write_encrypted_json(path, payload)
 
 
 def pending_path_for(out: Path) -> Path:
@@ -454,7 +441,7 @@ def pending_path_for(out: Path) -> Path:
 def _load_ticket_file(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {"data": {"tickets": {"active": [], "archived": []}}}
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = secrets_store.read_encrypted_json(path)
     tickets = payload.get("data", {}).get("tickets") if isinstance(payload, dict) else None
     if not isinstance(tickets, dict):
         raise TicketRedeemError(
@@ -629,7 +616,7 @@ def redeem_ticket_code(
     record: Optional[dict[str, Any]] = None
     resumed = False
     if pending.exists():
-        existing = json.loads(pending.read_text(encoding="utf-8"))
+        existing = secrets_store.read_encrypted_json(pending)
         if existing.get("code") != code:
             raise TicketRedeemError(
                 "pending_other_code",
@@ -689,8 +676,8 @@ def _now_iso() -> str:
 def _ticket_bucket(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     try:
         payload = _load_ticket_file(path) if path.exists() else None
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise TicketRedeemError("tickets_unreadable", f"{path} is not valid JSON: {exc}") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        raise TicketRedeemError("tickets_unreadable", f"{path} could not be read: {exc}") from exc
     if payload is None:
         raise TicketRedeemError("tickets_missing", f"tickets file not found at {str(path)!r}")
     return payload, payload["data"]["tickets"]
@@ -897,7 +884,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(
         f"Redeemed {result.tickets_issued} tickets ({result.tickets_added} new) into {result.out_path}"
         + (f"; they expire {result.expires_at}" if result.expires_at else "")
-        + f".\nSet ZKAPI_TICKETS_FILE={result.out_path.resolve()} in .env to use them."
+        + f".\nPaste a ticket code in Settings or set ZKAPI_TICKETS_FILE={result.out_path.resolve()} in .env to use them."
     )
     return 0
 
