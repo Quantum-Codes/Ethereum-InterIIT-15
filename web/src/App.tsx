@@ -1934,6 +1934,7 @@ export function App() {
                     phase={state.run.phase}
                     doneRows={state.run.doneRows}
                     error={state.run.error}
+                    preview={state.run.preview}
                     chainId={state.wallet.chainId}
                     displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}

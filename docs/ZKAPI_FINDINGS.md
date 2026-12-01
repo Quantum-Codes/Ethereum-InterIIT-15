@@ -18,13 +18,13 @@ The zk-API integration has two distinct network stages:
 
 2. **Stage 2 — Ephemeral Key Lease & Inference (`tickets.json` → `/api/request_key` → OpenRouter)**:
    Sends `Authorization: InferenceTicket token=<finalized_ticket>` via `oa.request_unlinkable_key()` to obtain a short-lived (~20 min) unlinkable OpenRouter API key, then calls `https://openrouter.ai/api/v1/chat/completions`.
-   - **Status:** Built and unit-tested in [session.py](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/src/access_layer/app/session.py) (`ZkApiLlm`), including secret redaction, egress labelling (`Open Anonymity zk-API`), OpenRouter model ID `google/gemini-2.0-flash-001`, and automatic fallback to a configured standard `cloud` API key if zk-API tickets are missing, exhausted, or unreachable.
+   - **Status:** Built and unit-tested in [session.py](src/access_layer/app/session.py) (`ZkApiLlm`), including secret redaction, egress labelling (`Open Anonymity zk-API`), OpenRouter model ID `google/gemini-2.0-flash-001`, and automatic fallback to a configured standard `cloud` API key if zk-API tickets are missing, exhausted, or unreachable.
 
 ---
 
 ## 2. Why `oa-sdk` Does Not Work Out of the Box
 
-Inspecting `.venv/lib/python3.13/site-packages/oa_sdk/` (pinned at commit `2529156e46137b716de05484ab0056aaa54a5294` in [requirements-zkapi.txt](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/requirements-zkapi.txt)) revealed three concrete issues in `oa-sdk`'s ticket-code redemption path (`oa.add_tickets`):
+Inspecting `.venv/lib/python3.13/site-packages/oa_sdk/` (pinned at commit `2529156e46137b716de05484ab0056aaa54a5294` in [requirements-zkapi.txt](requirements-zkapi.txt)) revealed three concrete issues in `oa-sdk`'s ticket-code redemption path (`oa.add_tickets`):
 
 1. **No Python blind-signature implementation in `oa-sdk`**:
    - In `oa_sdk/tickets/issuer.py`, `PrivacyPassTokenClient.__init__` simply runs `import privacypass_py`.
@@ -40,7 +40,7 @@ Inspecting `.venv/lib/python3.13/site-packages/oa_sdk/` (pinned at commit `25291
    - Open Anonymity's live server rejects this with HTTP 422 `Validation error`: `'loc': ['body', 'expected_key_id'], 'msg': 'Field required'`.
 3. **Hardcoded issuer base URL (`https://org.openanonymity.ai`)**:
    - `oa_sdk/constants.py` hardcodes `DEFAULT_ORG_API_BASE = "https://org.openanonymity.ai"`.
-   - Meanwhile, [docs/ZKAPI_NOTES.md](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/docs/ZKAPI_NOTES.md#L91) records `https://org-live.openanonymity.ai` as the live Ticket Issuer, and split-ticket share links (`https://chat.openanonymity.ai/?tickets=<24-char-code>`) are generated on `chat.openanonymity.ai` via `/api/split_tickets`.
+   - Meanwhile, [docs/ZKAPI_NOTES.md](docs/ZKAPI_NOTES.md#L91) records `https://org-live.openanonymity.ai` as the live Ticket Issuer, and split-ticket share links (`https://chat.openanonymity.ai/?tickets=<24-char-code>`) are generated on `chat.openanonymity.ai` via `/api/split_tickets`.
 
 *(Note: Stage 2 — `oa.request_unlinkable_key()` in `oa_sdk/keys.py` — does **not** import `privacypass_py`; it is pure HTTP and only reads already-finalized strings from `tickets.json`.)*
 
@@ -48,16 +48,16 @@ Inspecting `.venv/lib/python3.13/site-packages/oa_sdk/` (pinned at commit `25291
 
 ## 3. What Was Built & Verified in This Repo
 
-1. **Pure-Python RFC 9578 Type `0x0002` Privacy Pass Client** ([privacypass.py](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/src/access_layer/app/privacypass.py)):
+1. **Pure-Python RFC 9578 Type `0x0002` Privacy Pass Client** ([privacypass.py](src/access_layer/app/privacypass.py)):
    - Uses **only Python's standard library** (`hashlib`, `hmac`/`secrets`, `base64`, `struct`, `math`, `uuid`) — zero external packages.
    - Verified against the live `GET https://org.openanonymity.ai/api/ticket/issue/public-key` response:
      - ASN.1 DER SPKI parser produces `SHA-256(spki_der) == 9886af4a2bd4ac779dea97de79e830ee86ec203ec9523b12e7565de60a45f5fe`, matching the server's `key_id` byte-for-byte.
      - Parses 2048-bit RSA modulus (`e = 65537`) and `id-RSASSA-PSS` `saltLength = 48` (`RSABSSA-SHA384-PSS-Deterministic`, RFC 9474).
      - Verifies the issuer's blind signature locally via `EMSA-PSS-VERIFY` before accepting any finalized ticket.
 2. **UI + Bridge + Session Plumbing**:
-   - [SetupPanel.tsx](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/web/src/components/SetupPanel.tsx): Always surfaces **Gemini 2.0 Flash via zkAPI (Open Anonymity)** (`zkapi-gemini`, default OpenRouter model ID `google/gemini-2.0-flash-001`) in **Settings → AI Model Engine** with a **Ticket code** input.
-   - [server.py](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/src/access_layer/bridge/server.py): Added `"ticket_code"` to `_SETUP_KEYS`.
-   - [session.py](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/src/access_layer/app/session.py):
+   - [SetupPanel.tsx](web/src/components/SetupPanel.tsx): Always surfaces **Gemini 2.0 Flash via zkAPI (Open Anonymity)** (`zkapi-gemini`, default OpenRouter model ID `google/gemini-2.0-flash-001`) in **Settings → AI Model Engine** with a **Ticket code** input.
+   - [server.py](src/access_layer/bridge/server.py): Added `"ticket_code"` to `_SETUP_KEYS`.
+   - [session.py](src/access_layer/app/session.py):
      - Extracts the 24-char code if a full `?tickets=...` URL is pasted.
      - Injects `"expected_key_id"` from `/api/ticket/issue/public-key` into `/api/alpha-register`.
      - Saves redeemed tickets to `.zkapi_tickets.json`, writes `ZKAPI_TICKETS_FILE` to `.env`, and registers ticket secrets for log/egress redaction.
@@ -92,7 +92,7 @@ Mathematically, RSA blinding computes $\text{blinded\_msg} = m \cdot r^e \bmod n
 Since opening `?tickets=<code-you-already-tested>` in your browser already redeemed valid tickets into `chat.openanonymity.ai`:
 1. On `https://chat.openanonymity.ai`, open **DevTools (`F12`) → Application** → check **Local Storage** and **IndexedDB** under `https://chat.openanonymity.ai`.
 2. Look for objects containing `"finalized_ticket"` (with `"blinded_request"`, `"signed_response"`, `"created_at"`).
-3. Save them into a local file (outside git, e.g. `.zkapi_tickets.json`) in the shape `oa-sdk` expects ([oa_sdk/tickets/parser.py](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/.venv/lib/python3.13/site-packages/oa_sdk/tickets/parser.py#L58-L67)):
+3. Save them into a local file (outside git, e.g. `.zkapi_tickets.json`) in the shape `oa-sdk` expects ([oa_sdk/tickets/parser.py](.venv/lib/python3.13/site-packages/oa_sdk/tickets/parser.py#L58-L67)):
    ```json
    {
      "data": {
@@ -115,9 +115,9 @@ Since opening `?tickets=<code-you-already-tested>` in your browser already redee
 ## 5. What to Do Once Checked
 
 1. **Update Issuer Host / Endpoint (if different from `https://org.openanonymity.ai/api/alpha-register`)**:
-   - Update `pk_url` and `reg_url` in `_redeem_zkapi_ticket_code()` in [src/access_layer/app/session.py](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/src/access_layer/app/session.py#L2350-L2378) (and pass `OAConfig(org_api_base=...)` into `oa.request_unlinkable_key` in `ZkApiLlm._acquire_key()` if `/api/request_key` also uses `org-live.openanonymity.ai`).
+   - Update `pk_url` and `reg_url` in `_redeem_zkapi_ticket_code()` in [src/access_layer/app/session.py](src/access_layer/app/session.py#L2350-L2378) (and pass `OAConfig(org_api_base=...)` into `oa.request_unlinkable_key` in `ZkApiLlm._acquire_key()` if `/api/request_key` also uses `org-live.openanonymity.ai`).
 2. **Match `TokenRequest` Byte Length & Base64 Alphabet** (if Check A.3 differs):
-   - In [src/access_layer/app/privacypass.py](file:///home/O-tech477/Desktop/Ethereum-InterIIT-15/src/access_layer/app/privacypass.py#L276-L286), adjust `token_request` (259 bytes vs 256 bytes) and `_b64url_encode` (padded vs unpadded, standard vs URL-safe) to match Check A.3.
+   - In [src/access_layer/app/privacypass.py](src/access_layer/app/privacypass.py#L276-L286), adjust `token_request` (259 bytes vs 256 bytes) and `_b64url_encode` (padded vs unpadded, standard vs URL-safe) to match Check A.3.
 3. **Test End-to-End with an Unopened Ticket Code**:
    - Generate a fresh ticket code on `chat.openanonymity.ai`, **do not open the URL in the browser**, paste the 24-char code into **Settings → AI Model Engine → Gemini 2.0 Flash via zkAPI (Open Anonymity) → Ticket code**, click **Save setup**, and run a prompt.
 4. **Verify Fallback**:
