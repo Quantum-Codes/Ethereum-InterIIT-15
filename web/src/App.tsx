@@ -25,7 +25,7 @@ import {
   type SettingsCategory,
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
-import { SetupPanel } from "./components/SetupPanel";
+import { SetupPanel, SigningPanel } from "./components/SetupPanel";
 import { AddTokenPanel } from "./components/AddTokenPanel";
 import { AddressBookPanel } from "./components/AddressBookPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
@@ -535,6 +535,7 @@ export function App() {
 
   // One Save for all of Settings: every panel keeps its edits as a draft until then.
   const setupSectionRef = useRef<SettingsSectionHandle>(null);
+  const signingSectionRef = useRef<SettingsSectionHandle>(null);
   const llamaSectionRef = useRef<SettingsSectionHandle>(null);
   const webSearchSectionRef = useRef<SettingsSectionHandle>(null);
   const addressBookSectionRef = useRef<SettingsSectionHandle>(null);
@@ -591,7 +592,7 @@ export function App() {
 
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
-    for (const section of [setupSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
       const res = section.current?.collect();
       if (!res) continue;
       res.changes.forEach(plain);
@@ -918,7 +919,7 @@ export function App() {
   const discardSettingsDrafts = () => {
     const liveTokens = tokensFromCloudSetup(state.connection.cloudSetup, state.wallet.chainId);
     setTokens(liveTokens ?? INITIAL_TOKENS);
-    for (const section of [setupSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
@@ -1025,7 +1026,7 @@ export function App() {
       dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel });
       if (!c.cloudModel) rememberChoice({ cloudModel });
     }
-    for (const section of [setupSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
@@ -1194,6 +1195,15 @@ export function App() {
       setup={settingsView}
       selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
       onListModels={listModels}
+    />
+  );
+  const signingElement = (
+    <SigningPanel
+      ref={signingSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
+      onOpenTokenCaps={() => setActiveCategory("tokens")}
     />
   );
   const llamaElement = (
@@ -1436,6 +1446,7 @@ export function App() {
                       phase={state.run.phase}
                       egress={state.run.egress}
                       runRecord={state.run.runRecord}
+                      displayNames={state.displayNames}
                     />
                   </div>
                 ) : null}
@@ -1525,6 +1536,7 @@ export function App() {
                   graphEvents={state.run.graphEvents}
                   compactForSigning={Boolean(state.pending.request)}
                   runFinished={state.run.phase === "done"}
+                  displayNames={state.displayNames}
                 />
               </div>
             ) : null}
@@ -1735,6 +1747,7 @@ export function App() {
                     )}
                     requestText={state.run.requestText}
                     clarifications={state.run.clarifications}
+                    displayNames={state.displayNames}
                   />
 
                   {state.run.planGate ? (
@@ -1773,6 +1786,7 @@ export function App() {
                       onAnswer={(id, value, text) =>
                         ctrl.answerQuestion(id, value, text)
                       }
+                      displayNames={state.displayNames}
                     />
                   ) : null}
 
@@ -1783,6 +1797,7 @@ export function App() {
                         request={state.pending.request}
                         onApprove={() => ctrl.decideRequest("approved")}
                         onDeny={() => ctrl.decideRequest("denied")}
+                        displayNames={state.displayNames}
                       />
                     </div>
                   ) : null}
@@ -1866,6 +1881,7 @@ export function App() {
                     doneRows={state.run.doneRows}
                     error={state.run.error}
                     chainId={state.wallet.chainId}
+                    displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
                     onRelogin={handleRelogin}
@@ -2129,6 +2145,7 @@ export function App() {
                       showLogsModal={showLogsModal}
                       onShowLogsModalChange={setShowLogsModal}
                       logs={state.logs}
+                      displayNames={state.displayNames}
                       saveBanner={saveBanner}
                       setupSlot={
                         <>
@@ -2136,6 +2153,7 @@ export function App() {
                           {llamaElement}
                         </>
                       }
+                      signingSlot={signingElement}
                       llamaSlot={
                         <>
                           <PlannerModeSwitch

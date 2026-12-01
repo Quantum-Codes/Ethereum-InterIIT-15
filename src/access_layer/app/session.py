@@ -223,11 +223,33 @@ _PROOF_ERROR_MARKERS = (
 )
 
 
-_SUMMARY_ADDR_RE = re.compile(r"0x[0-9a-fA-F]{40}")
+_SUMMARY_ADDR_RE = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
 _SUMMARY_BRACKET_RE = re.compile(r"\s*\[([^\]]+)\]")
 _SUMMARY_UNIX_RE = re.compile(r"^(Expiration|Deadline):\s*(\d{9,12})(.*)$")
 _SUMMARY_CHAIN_RE = re.compile(r"^Chain ID:\s*(\d+)\s*$")
-_SUMMARY_PARTY_PREFIXES = ("Recipient:", "From:", "To:", "Spender:")
+_SUMMARY_PARTY_PREFIXES = ("Recipient:", "From:", "To:", "Spender:", "Router:")
+
+
+def _enrich_text_addresses(text: str, dn: DisplayNames) -> str:
+    """Place known display names next to standalone 0x addresses in signing card text.
+
+    Safety rule: always keep the full address visible; never replace an address with a name alone.
+    """
+    if not isinstance(text, str) or "0x" not in text:
+        return text
+
+    def _repl(m: re.Match[str]) -> str:
+        addr = m.group(0)
+        name = dn.lookup_name(addr)
+        if not name:
+            return addr
+        # Avoid double-labelling when the text already has "<Name> (0x...)" right before this address.
+        before = text[: m.start()]
+        if before.rstrip().endswith(f"{name} (") or before.rstrip().endswith(f"{name}("):
+            return addr
+        return f"{name} ({addr})"
+
+    return _SUMMARY_ADDR_RE.sub(_repl, text)
 
 
 def _enrich_summary_lines(lines: list[Any], dn: DisplayNames) -> list[Any]:
@@ -5417,6 +5439,14 @@ class AppSession:
                 log.warning("Run %s warning: %s", run_id, pw)
                 run_warnings.append(pw)
         emitted_warnings: set[str] = set(run_warnings)
+        run_display_names = DisplayNames.build(
+            address_book=self.address_book,
+            wallet_address=account,
+            chain_id=prompt.chain_id,
+            exchange_options=self._exchange_options,
+            tokens=default_token_list(),
+        )
+        tagging_detail["display_names"] = run_display_names.to_wire_map()
         if run_warnings:
             tagging_detail["warnings"] = run_warnings
         def _run_tagging_stage(request_text: str, initial_detail: dict[str, Any]) -> Any:
@@ -5750,8 +5780,8 @@ class AppSession:
                 allow_search_name=True,
                 origin_rules=("origin_rules" not in self._protections_off),
             )
+        user_text = "\n".join([prompt.text, *user_clarifications])
         if "plan_request_check" not in self._protections_off:
-            user_text = "\n".join([prompt.text, *user_clarifications])
             check_plan_against_request(
                 plan_res.nodes,
                 plan_res.entries,
@@ -5826,18 +5856,14 @@ class AppSession:
         def _approve_noop(node: Node, summary: dict[str, Any], sign_request: SignRequest) -> bool:
             return True
 
-        run_display_names = DisplayNames.build(
-            address_book=self.address_book,
-            wallet_address=account,
-            chain_id=prompt.chain_id,
-            exchange_options=self._exchange_options,
-            tokens=default_token_list(),
-        )
-
         def _with_rpc_card_line(sr: SignRequest) -> SignRequest:
             copied = sr.model_copy(deep=True)
             summary_obj = copied.display.get("summary")
             if isinstance(summary_obj, dict):
+                if isinstance(summary_obj.get("title"), str):
+                    summary_obj["title"] = _enrich_text_addresses(summary_obj["title"], run_display_names)
+                if isinstance(summary_obj.get("authorises"), str):
+                    summary_obj["authorises"] = _enrich_text_addresses(summary_obj["authorises"], run_display_names)
                 lines = summary_obj.get("lines")
                 if isinstance(lines, list):
                     lines = _enrich_summary_lines(lines, run_display_names)
@@ -6026,6 +6052,7 @@ class AppSession:
                 "auto_approver": self._auto_approver,
                 "_screening_warn": _on_runtime_warning,
                 "_masked_prompt": str(getattr(tagged, "text", "") or ""),
+                "_user_text": user_text,
                 "exchange_id": selected_exchange_opt.id if selected_exchange_opt is not None else None,
                 "exchange_label": selected_exchange_opt.label if selected_exchange_opt is not None else None,
                 "exchange_router": effective_exchange_router,

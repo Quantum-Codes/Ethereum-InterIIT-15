@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ActivityLog } from "./ActivityLog";
 import "./SettingsCenter.css";
 
-export type SettingsCategory = "providers" | "tokens" | "address_book" | "ai" | "search" | "wallet";
+export type SettingsCategory = "providers" | "tokens" | "signing" | "address_book" | "ai" | "search" | "wallet";
 
 type EditableCapField = "perTxCap" | "dailyCap" | "maxTxSlider" | "maxDailySlider";
 
@@ -29,6 +29,7 @@ export const SETTINGS_CATEGORIES: Array<{
 }> = [
   { id: "providers", label: "Providers & Toolchain", shortLabel: "Providers" },
   { id: "tokens", label: "Per-Token Caps", shortLabel: "Token Caps" },
+  { id: "signing", label: "Signing & Approvals", shortLabel: "Signing" },
   { id: "address_book", label: "Address book", shortLabel: "Address book" },
   { id: "ai", label: "AI Model Engine", shortLabel: "AI Model" },
   { id: "search", label: "Web Search", shortLabel: "Web Search" },
@@ -69,8 +70,10 @@ export interface SettingsCenterProps {
   showLogsModal: boolean;
   onShowLogsModalChange: (open: boolean) => void;
   logs: string[];
+  displayNames?: Record<string, string>;
   saveBanner: string | null;
   setupSlot: ReactNode;
+  signingSlot?: ReactNode;
   llamaSlot?: ReactNode;
   webSearchSlot?: ReactNode;
   walletSlot: ReactNode;
@@ -90,8 +93,10 @@ export function SettingsCenter({
   showLogsModal,
   onShowLogsModalChange,
   logs,
+  displayNames,
   saveBanner,
   setupSlot,
+  signingSlot,
   llamaSlot,
   webSearchSlot,
   walletSlot,
@@ -475,6 +480,16 @@ export function SettingsCenter({
             <p className="sayit-caps-hint">Click a value to change it.</p>
           </section>
 
+        {signingSlot ? (
+          <section
+            className="sayit-module-card"
+            aria-label="Signing and Approvals"
+            hidden={!showModule("signing")}
+          >
+            <div className="sayit-embedded-slot">{signingSlot}</div>
+          </section>
+        ) : null}
+
         <section
           className="sayit-module-card"
           aria-label="AI Model Engine"
@@ -531,7 +546,7 @@ export function SettingsCenter({
                 </button>
               </div>
             </div>
-            <ActivityLog logs={logs} />
+            <ActivityLog logs={logs} displayNames={displayNames} />
           </div>
         </div>
       ) : null}

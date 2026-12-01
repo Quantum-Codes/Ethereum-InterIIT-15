@@ -596,6 +596,46 @@ def _token_args_for_step(pc: ParsedCall) -> list[Arg]:
     return []
 
 
+def check_doc_token_against_request(
+    resolved_sym: str,
+    user_text: Optional[str],
+    *,
+    user_currencies: Sequence[str] = (),
+    known_symbols: Sequence[str] = (),
+    node_id: str = "",
+) -> None:
+    """Refuse a document-derived token when the user explicitly typed a different currency (FIX48 C11).
+
+    If the user named no currency at all (e.g. 'pay the attached invoice'), any
+    document-derived currency is allowed here (and still requires approval via C11a).
+    """
+    sym = (resolved_sym or "").strip().upper()
+    if not sym:
+        return
+    requested: set[str] = {
+        c.strip().upper()
+        for c in user_currencies
+        if isinstance(c, str) and c.strip()
+    }
+    text = user_text or ""
+    if text:
+        candidates = {s.strip().upper() for s in known_symbols if isinstance(s, str) and s.strip()}
+        candidates.update(_TOKEN_USUAL_NAMES.keys())
+        for cand in candidates:
+            if _token_in_user_text(cand, text):
+                requested.add(cand)
+    if not requested:
+        return
+    if sym in requested or (text and _token_in_user_text(sym, text)):
+        return
+    raise _err(
+        "token_not_requested",
+        f"The document picked {sym}, which you did not ask for. Nothing was sent.",
+        token=sym,
+        node_id=node_id,
+    )
+
+
 def _check_token_not_requested(
     nodes: Sequence[Node],
     calls: dict[str, ParsedCall],

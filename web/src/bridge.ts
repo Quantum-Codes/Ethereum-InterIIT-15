@@ -647,6 +647,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       return;
     }
     const detail = isPlainRecord(msg.detail) ? msg.detail : {};
+    let statusDisplayNames: Record<string, string> | undefined;
+    if (isPlainRecord(detail.display_names)) {
+      const map: Record<string, string> = {};
+      for (const [addr, label] of Object.entries(detail.display_names)) {
+        if (typeof label === "string" && label.trim()) {
+          map[addr.toLowerCase()] = label.trim();
+        }
+      }
+      if (Object.keys(map).length > 0) {
+        statusDisplayNames = map;
+      }
+    }
     const egress = normalizeEgress(detail.egress);
     const runRecord = isPlainRecord(detail.run_record)
       ? (detail.run_record as Record<string, unknown>)
@@ -765,7 +777,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const manifest = Array.isArray(detail.manifest)
         ? detail.manifest.map((item) => String(item))
         : undefined;
-      dispatch({ type: "STATUS_RECEIVED", runId, phase, manifest, warnings });
+      dispatch({
+        type: "STATUS_RECEIVED",
+        runId,
+        phase,
+        manifest,
+        warnings,
+        ...(statusDisplayNames ? { displayNames: statusDisplayNames } : {}),
+      });
       return;
     }
 
@@ -858,11 +877,19 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         egress,
         preview,
         ...(runRecord ? { runRecord } : {}),
+        ...(statusDisplayNames ? { displayNames: statusDisplayNames } : {}),
       });
       return;
     }
 
-    dispatch({ type: "STATUS_RECEIVED", runId, phase, warnings, ...(runRecord ? { runRecord } : {}) });
+    dispatch({
+      type: "STATUS_RECEIVED",
+      runId,
+      phase,
+      warnings,
+      ...(runRecord ? { runRecord } : {}),
+      ...(statusDisplayNames ? { displayNames: statusDisplayNames } : {}),
+    });
   }
 
   function handleQuestion(msg: Record<string, unknown>) {

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { cleanPastedText, renderTimeMarkers, unescapeAngleBrackets } from "../state";
+import { annotateAddressesWithNames, cleanPastedText, renderTimeMarkers, unescapeAngleBrackets } from "../state";
 import type { QuestionState } from "../types";
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
 export interface QuestionCardProps {
   question: QuestionState;
   onAnswer: (id: string, value: string, text?: string) => void;
+  displayNames?: Record<string, string>;
 }
 
 const CLOUD_PROMPT_PREFIX = "Use the cloud model for this request?\n\n";
@@ -20,6 +21,7 @@ interface PendingAnswerPaste {
 export function QuestionCard({
   question,
   onAnswer,
+  displayNames,
 }: QuestionCardProps) {
   const [answerText, setAnswerText] = useState("");
   const [pendingPaste, setPendingPaste] = useState<PendingAnswerPaste | null>(null);
@@ -114,7 +116,10 @@ export function QuestionCard({
       >
         <h2 id="question-heading">{heading}</h2>
         <p id="question-text" className="question-text">
-          {renderTimeMarkers(unescapeAngleBrackets(body), question.receivedAt)}
+          {annotateAddressesWithNames(
+            renderTimeMarkers(unescapeAngleBrackets(body), question.receivedAt),
+            displayNames
+          )}
         </p>
         {isTextInput ? (
           <div className="question-text-input-area">
@@ -177,7 +182,9 @@ export function QuestionCard({
                     onClick={() => onAnswer(question.id, opt)}
                   >
                     <span className="sayit-option-checkbox" aria-hidden="true" />
-                    <span className="sayit-option-label">{opt}</span>
+                    <span className="sayit-option-label">
+                      {annotateAddressesWithNames(opt, displayNames)}
+                    </span>
                   </button>
                 </div>
               ))}

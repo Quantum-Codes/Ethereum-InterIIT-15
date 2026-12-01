@@ -1,5 +1,8 @@
+import { annotateAddressesWithNames } from "../state";
+
 export interface ActivityLogProps {
   logs: string[];
+  displayNames?: Record<string, string>;
 }
 
 function parseLogEntry(entry: string): { dateTime: string; task: string } {
@@ -25,7 +28,7 @@ function parseLogEntry(entry: string): { dateTime: string; task: string } {
   return { dateTime, task };
 }
 
-export function ActivityLog({ logs }: ActivityLogProps) {
+export function ActivityLog({ logs, displayNames }: ActivityLogProps) {
   if (logs.length === 0) {
     return <p className="sayit-logs-empty">No activity recorded yet.</p>;
   }
@@ -45,7 +48,7 @@ export function ActivityLog({ logs }: ActivityLogProps) {
             return (
               <tr key={`${idx}-${entry}`}>
                 <td className="sayit-logs-time">{dateTime}</td>
-                <td className="sayit-logs-task">{task}</td>
+                <td className="sayit-logs-task">{annotateAddressesWithNames(task, displayNames)}</td>
               </tr>
             );
           })}

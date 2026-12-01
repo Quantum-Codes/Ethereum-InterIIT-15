@@ -53,6 +53,7 @@ from ..policy import (
     summarize,
     verify_mined,
 )
+from ..policy.plan_request import check_doc_token_against_request
 from ..tools.websearch import check_no_names_in_source, raise_name_in_query
 from .models import Arg, DictEntry, Node, node_num
 from .parser import parse_call
@@ -822,6 +823,23 @@ def _run_signing_step(
             {"node_id": step_id, "tool": step_tool_name},
         )
 
+    protections_off = set(ctx.config.get("protections_off") or ())
+    if "plan_request_check" not in protections_off:
+        token_arg_names = ("from", "to") if step_tool_name in ("swap", "swap_and_send") else ("token",)
+        user_text = ctx.config.get("_user_text")
+        user_currencies = ctx.config.get("_user_currencies") or ()
+        known_syms = [t.symbol for t in ctx.tokens.all()] if ctx.tokens is not None else []
+        for t_arg in token_arg_names:
+            t_val = step_arg_values.get(t_arg)
+            if isinstance(t_val, Value) and "doc" in t_val.origins:
+                check_doc_token_against_request(
+                    str(t_val.value),
+                    user_text if isinstance(user_text, str) else None,
+                    user_currencies=user_currencies,
+                    known_symbols=known_syms,
+                    node_id=step_id,
+                )
+
     spend_kwargs: dict[str, Any] = {
         "account": ctx.account,
         "tokens": ctx.tokens,
@@ -966,7 +984,7 @@ def _run_signing_step(
             origin_rules=origin_rules,
         )
         if not is_auto and reason:
-            if reason.startswith("Over your no-click limit:"):
+            if reason.startswith(("Over your no-click limit:", "Approvals ", "This ")):
                 extra_line = reason
             else:
                 clean_reason = reason.rstrip(".")
@@ -1105,6 +1123,16 @@ def run_dag(
 
     preflight_values = preflight(nodes, dict_entries, ctx, tools, choose=choose)
     d = dict_map(dict_entries, default_origins={"doc"})
+    user_currencies = tuple(
+        str(entry.value).strip()
+        for ph, entry in d.items()
+        if ph.startswith("<currency_")
+        and "user" in (entry.origins or ())
+        and isinstance(entry.value, str)
+        and entry.value.strip()
+    )
+    if user_currencies and "_user_currencies" not in ctx.config:
+        ctx.config["_user_currencies"] = user_currencies
     by_id = {n.id: n for n in nodes}
     sched = Scheduler(nodes)
     cap_ledger = CapLedger(ctx.policy)

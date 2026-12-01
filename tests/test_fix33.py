@@ -222,19 +222,19 @@ def test_fix33_typed_contact_passes_rule2_and_chain_math_passes():
     assert rep.auto_approved == ["n2"]
     assert approve_calls == []
 
-    # Chain-computed amount (origins={"chain", "planner"}) also passes
+    # FIX48 C7: chain-computed amount (origins={"chain", "planner"}) must NOT auto-approve
     aa = AutoApprover(_policy())
     ok, reason = aa.eligible(
         "send",
         {
             "to": Value(value=ALICE, origins=frozenset({"user", "address_book"}), trusted=True),
             "amount": Value(value=Decimal("0.01"), origins=frozenset({"chain", "planner"}), trusted=False),
-            "token": Value(value="ETH", origins=frozenset({"planner"}), trusted=True),
+            "token": Value(value="ETH", origins=frozenset({"user"}), trusted=True),
         },
         "ETH",
         Decimal("0.01"),
     )
-    assert ok is True and reason == ""
+    assert ok is False and "balance" in reason.lower()
 
 
 def test_fix33_ask_before_every_forces_approval_without_extra_lines():
@@ -286,7 +286,7 @@ def test_fix33_wallet_rejection_ends_run_and_does_not_count_toward_total():
         {
             "to": Value(value=ALICE, origins=frozenset({"user"}), trusted=True),
             "amount": Value(value="0.03", origins=frozenset({"user"}), trusted=True),
-            "token": Value(value="ETH", origins=frozenset({"planner"}), trusted=True),
+            "token": Value(value="ETH", origins=frozenset({"user"}), trusted=True),
         },
         "ETH",
         Decimal("0.03"),
@@ -417,26 +417,32 @@ def test_fix33_preview_unchanged_and_revoke_counts_zero():
 def test_fix33_all_signing_tools_and_inserted_approve_eligible():
     aa = AutoApprover(_policy(usdc_limit="50"))
     for tool_name, args, amt in [
-        ("send", {"to": Value(ALICE, frozenset({"user"}), True), "amount": Value("10", frozenset({"user"}), True), "token": Value("USDC", frozenset({"planner"}), True)}, Decimal("10")),
-        ("swap", {"from": Value("USDC", frozenset({"planner"}), True), "to": Value("ETH", frozenset({"planner"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
-        ("swap_and_send", {"from": Value("USDC", frozenset({"planner"}), True), "to": Value("ETH", frozenset({"planner"}), True), "amount": Value("10", frozenset({"user"}), True), "to_address": Value(ALICE, frozenset({"user"}), True)}, Decimal("10")),
-        ("approve", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
-        ("revoke_allowance", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True)}, Decimal("0")),
-        ("reset_allowance", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True)}, Decimal("0")),
-        ("transferfrom", {"token": Value("USDC", frozenset({"planner"}), True), "from": Value(BOB, frozenset({"user"}), True), "to": Value(ALICE, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
-        ("permit", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
-        ("approve_permit2", {"token": Value("USDC", frozenset({"planner"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
-        ("sign_permit2_permit", {"token": Value("USDC", frozenset({"planner"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
+        ("send", {"to": Value(ALICE, frozenset({"user"}), True), "amount": Value("10", frozenset({"user"}), True), "token": Value("USDC", frozenset({"user"}), True)}, Decimal("10")),
+        ("swap", {"from": Value("USDC", frozenset({"user"}), True), "to": Value("ETH", frozenset({"user"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
+        ("swap_and_send", {"from": Value("USDC", frozenset({"user"}), True), "to": Value("ETH", frozenset({"user"}), True), "amount": Value("10", frozenset({"user"}), True), "to_address": Value(ALICE, frozenset({"user"}), True)}, Decimal("10")),
+        ("revoke_allowance", {"token": Value("USDC", frozenset({"user"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True)}, Decimal("0")),
+        ("reset_allowance", {"token": Value("USDC", frozenset({"user"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True)}, Decimal("0")),
+        ("transferfrom", {"token": Value("USDC", frozenset({"user"}), True), "from": Value(BOB, frozenset({"user"}), True), "to": Value(ALICE, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
     ]:
         ok, reason = aa.eligible(tool_name, args, "USDC", amt)
         assert ok is True, f"{tool_name} failed: {reason}"
+
+    # FIX48 C8: allowance-granting tools never auto-approve
+    for tool_name, args, amt in [
+        ("approve", {"token": Value("USDC", frozenset({"user"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
+        ("permit", {"token": Value("USDC", frozenset({"user"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
+        ("approve_permit2", {"token": Value("USDC", frozenset({"user"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
+        ("sign_permit2_permit", {"token": Value("USDC", frozenset({"user"}), True), "spender": Value(ROUTER, frozenset({"address_book"}), True), "amount": Value("10", frozenset({"user"}), True)}, Decimal("10")),
+    ]:
+        ok, reason = aa.eligible(tool_name, args, "USDC", amt)
+        assert ok is False and "approval" in reason.lower(), f"{tool_name} should not auto-approve"
 
     # Pasted recipient on swap_and_send requires user confirmation (HC-14)
     ok_paste, paste_reason = aa.eligible(
         "swap_and_send",
         {
-            "from": Value("USDC", frozenset({"planner"}), True),
-            "to": Value("ETH", frozenset({"planner"}), True),
+            "from": Value("USDC", frozenset({"user"}), True),
+            "to": Value("ETH", frozenset({"user"}), True),
             "amount": Value("10", frozenset({"user"}), True),
             "to_address": Value(ALICE, frozenset({"paste"}), True),
         },

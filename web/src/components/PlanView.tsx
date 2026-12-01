@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { createPortal } from "react-dom";
 import { describeKind, describeParents, describeResult, describeStep } from "../dagDescribe";
 import {
+  annotateAddressesWithNames,
   extractToolName,
   formatOutputSourceBadge,
   formatSigningOutputSummary,
@@ -16,6 +17,7 @@ export interface PlanViewProps {
   graphEvents: NodeProgress[];
   compactForSigning?: boolean;
   runFinished?: boolean;
+  displayNames?: Record<string, string>;
 }
 
 const KIND_LABELS: Record<StepKind, string> = {
@@ -124,17 +126,22 @@ function edgePath(x1: number, y1: number, x2: number, y2: number): { d: string; 
 }
 
 function hoverResult(
-  step: ReturnType<typeof mergePlanSteps>[number]
+  step: ReturnType<typeof mergePlanSteps>[number],
+  displayNames?: Record<string, string>
 ): { text: string; source: string | null; isError: boolean } | null {
   if (step.progress?.error) {
-    return { text: step.progress.error, source: null, isError: true };
+    return {
+      text: annotateAddressesWithNames(step.progress.error, displayNames),
+      source: null,
+      isError: true,
+    };
   }
   const output = step.progress?.output;
   if (output === undefined || output === "") return null;
   const signing = formatSigningOutputSummary(output);
   const text = signing
-    ? signing.headline
-    : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0));
+    ? annotateAddressesWithNames(signing.headline, displayNames)
+    : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0), displayNames);
   const source = formatOutputSourceBadge(step.progress?.source);
   return { text, source: source || null, isError: false };
 }
@@ -174,6 +181,7 @@ export function PlanView({
   graphEvents,
   compactForSigning = false,
   runFinished = false,
+  displayNames,
 }: PlanViewProps) {
   const [minimized, setMinimized] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
@@ -385,7 +393,7 @@ export function PlanView({
   const stepIndexMap = new Map<string, number>();
   steps.forEach((s, idx) => stepIndexMap.set(s.id, idx));
   const hovered = hoveredId ? steps.find((step) => step.id === hoveredId) ?? null : null;
-  const hoveredResult = hovered ? hoverResult(hovered) : null;
+  const hoveredResult = hovered ? hoverResult(hovered, displayNames) : null;
 
   return (
     <section
@@ -605,7 +613,9 @@ export function PlanView({
                     </span>
                   </div>
 
-                  <p className="sayit-dag-tip-call">{describeStep(hovered.type, hovered.call)}</p>
+                  <p className="sayit-dag-tip-call">
+                    {describeStep(hovered.type, hovered.call, displayNames)}
+                  </p>
 
                   <dl className="sayit-dag-tip-grid">
                     <div className="sayit-dag-tip-row">

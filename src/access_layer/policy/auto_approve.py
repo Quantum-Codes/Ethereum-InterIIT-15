@@ -24,37 +24,47 @@ from ..core.tokens import format_amount
 from .trust import Value
 
 MODULE = "policy.auto_approve"
-_ALLOWED_ORIGINS = frozenset({"user", "paste", "address_book", "chain"})
+_ALLOWED_ORIGINS = frozenset({"user", "address_book"})
 _ADDRESS_ARGS = frozenset({"to", "to_address", "spender", "from"})
+_APPROVAL_TOOLS = frozenset(
+    {
+        "approve",
+        "permit",
+        "approve_permit2",
+        "sign_permit2_permit",
+        "set_permit2_allowance",
+    }
+)
 _AUTO_APPROVE_TOOLS = frozenset(
     {
         "send",
         "swap",
         "swap_and_send",
-        "approve",
         "revoke_allowance",
         "reset_allowance",
         "transferfrom",
-        "permit",
-        "approve_permit2",
-        "sign_permit2_permit",
-        "set_permit2_allowance",
         "permit2_transferfrom",
     }
 )
 _CHECKED_TRUST_ARGS: dict[str, tuple[str, ...]] = {
-    "send": ("to", "amount"),
-    "swap": ("amount",),
-    "swap_and_send": ("to_address", "amount"),
-    "approve": ("spender", "amount"),
-    "revoke_allowance": ("spender",),
-    "reset_allowance": ("spender",),
-    "transferfrom": ("from", "to", "amount"),
-    "permit": ("spender", "amount"),
-    "approve_permit2": ("amount",),
-    "sign_permit2_permit": ("spender", "amount"),
-    "set_permit2_allowance": ("spender", "amount"),
-    "permit2_transferfrom": ("from", "to", "amount"),
+    "send": ("to", "amount", "token"),
+    "swap": ("from", "to", "amount"),
+    "swap_and_send": ("from", "to", "amount", "to_address"),
+    "approve": ("token", "spender", "amount"),
+    "revoke_allowance": ("token", "spender"),
+    "reset_allowance": ("token", "spender"),
+    "transferfrom": ("token", "from", "to", "amount"),
+    "permit": ("token", "spender", "amount"),
+    "approve_permit2": ("token", "amount"),
+    "sign_permit2_permit": ("token", "spender", "amount"),
+    "set_permit2_allowance": ("token", "spender", "amount"),
+    "permit2_transferfrom": ("token", "from", "to", "amount"),
+}
+_ARG_PLAIN_LABELS: dict[str, str] = {
+    "amount": "amount",
+    "token": "token",
+    "from": "token",
+    "to": "token",
 }
 
 
@@ -88,6 +98,12 @@ def _check_arg_origins(arg_name: str, val: Any, *, strict: bool, origin_rules: b
         return f"{arg_name} has a planner-only origin"
     if arg_name in _ADDRESS_ARGS and "paste" in non_planner:
         return f"{arg_name} has a pasted address"
+    if "paste" in non_planner:
+        label = _ARG_PLAIN_LABELS.get(arg_name, arg_name)
+        return f"This {label} was pasted, so I'm asking you to confirm."
+    if "chain" in non_planner:
+        label = _ARG_PLAIN_LABELS.get(arg_name, arg_name)
+        return f"This {label} was calculated from your balance, so I'm asking you to confirm."
     if not non_planner.issubset(_ALLOWED_ORIGINS):
         bad = sorted(non_planner - _ALLOWED_ORIGINS)
         return f"{arg_name} has an unallowed origin ({', '.join(bad)})"
@@ -117,6 +133,8 @@ class AutoApprover:
                 False,
                 "rule 6 failed: step runs inside a branch conditioned on document or web output",
             )
+        if tool_name in _APPROVAL_TOOLS:
+            return False, "Approvals let someone spend your tokens later, so I always ask."
         if tool_name not in _AUTO_APPROVE_TOOLS:
             return False, f"rule 1 failed: tool {tool_name!r} is not eligible for no-click signing"
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  annotateAddressesWithNames,
   explainRunError,
   explorerTxUrl,
   formatOutputSourceBadge,
@@ -15,6 +16,7 @@ export interface ResultPanelProps {
   doneRows: DoneRow[];
   error: RunError | null;
   chainId?: number | null;
+  displayNames?: Record<string, string>;
   onOpenCapSettings?: () => void;
   onOpenAiSettings?: () => void;
   onRelogin?: () => void;
@@ -169,6 +171,7 @@ export function ResultPanel({
   doneRows,
   error: rawError,
   chainId = null,
+  displayNames,
   onOpenCapSettings,
   onOpenAiSettings,
   onRelogin,
@@ -221,7 +224,10 @@ export function ResultPanel({
 
   const errorInfo = error ? classifyRunError(error) : null;
   const errorExplanation = error
-    ? explainRunError(error.module, error.code, error.message, error.friendlyMessage)
+    ? annotateAddressesWithNames(
+        explainRunError(error.module, error.code, error.message, error.friendlyMessage),
+        displayNames
+      )
     : "";
   const hasSigningAction = executedRows.some(
     (row) =>
@@ -495,7 +501,10 @@ export function ResultPanel({
                                             <div className="signing-output-block">
                                               <div className="signing-output-header">
                                                 <span className="signing-output-headline">
-                                                  {signingSummary.headline}
+                                                  {annotateAddressesWithNames(
+                                                    signingSummary.headline,
+                                                    displayNames
+                                                  )}
                                                 </span>
                                                 <button
                                                   type="button"
@@ -524,14 +533,20 @@ export function ResultPanel({
                                                 <span className="provenance-badge">{sourceBadge}</span>
                                               </div>
                                               <p className="sourced-output-text result-full-text">
-                                                {renderTimeMarkers(row.output, row.receivedAt)}
+                                                {annotateAddressesWithNames(
+                                                  renderTimeMarkers(row.output, row.receivedAt),
+                                                  displayNames
+                                                )}
                                               </p>
                                             </div>
                                           );
                                         }
                                         return (
                                           <span className="result-full-text">
-                                            {renderTimeMarkers(row.output, row.receivedAt)}
+                                            {annotateAddressesWithNames(
+                                              renderTimeMarkers(row.output, row.receivedAt),
+                                              displayNames
+                                            )}
                                           </span>
                                         );
                                       })()
