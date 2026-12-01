@@ -2259,11 +2259,14 @@ export function App() {
                             preview={simpleDraft.preview ?? state.composer.preview}
                             onPreviewChange={(preview) => editDraft({ preview })}
                           />
+                          <section className="card setup-card settings-reader-card" aria-label="Document model">
+                            {renderSettingsPickers(["reader"])}
+                          </section>
                           <section className="card setup-card settings-models-card" aria-labelledby="settings-models-title">
                             <h3 id="settings-models-title" className="planner-mode-title">
                               Models
                             </h3>
-                            {renderSettingsPickers(["models", "reader"])}
+                            {renderSettingsPickers(["models"])}
                           </section>
                         </>
                       }

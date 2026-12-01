@@ -734,7 +734,14 @@ export function ComposerPanel({
             ) : null}
 
             {shows("search") && searchOptions.length > 0 ? (
-              <label className="provider-select-group" htmlFor="search-select">
+              <label
+                className={
+                  isSettingsMode
+                    ? "provider-select-group provider-select-group-inline"
+                    : "provider-select-group"
+                }
+                htmlFor="search-select"
+              >
                 <span className="provider-select-label">Web search:</span>
                 <select
                   id="search-select"
@@ -774,10 +781,10 @@ export function ComposerPanel({
         {shows("reader") || shows("preview") ? (
         <div className="composer-controls-row">
           {shows("reader") && cloudReaderAvailable && isSettingsMode ? (
-            // In Settings the reader is a segmented switch like the Planner's.
-            <div className="settings-switch-block">
+            // In Settings the reader is a single-line segmented switch like the Planner's.
+            <div className="settings-switch-block settings-switch-inline">
               <h3 id="reader-switch-title" className="planner-mode-title">
-                Read documents and web pages with
+                Read documents and web pages with:
               </h3>
               <div className="planner-mode-switch" role="radiogroup" aria-labelledby="reader-switch-title">
                 {(["local", "cloud"] as const).map((value) => (
@@ -850,7 +857,7 @@ export function ComposerPanel({
           ) : null}
         </div>
         ) : null}
-        {shows("reader") ? (
+        {shows("reader") && !isSettingsMode ? (
         <p className="composer-note">
           Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions.
         </p>

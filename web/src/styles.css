@@ -2385,6 +2385,22 @@ pre {
   gap: 6px;
 }
 
+.sayit-embedded-slot .provider-select-group.provider-select-group-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sayit-embedded-slot .provider-select-group.provider-select-group-inline .provider-select-label {
+  white-space: nowrap;
+}
+
+.sayit-embedded-slot .provider-select-group.provider-select-group-inline .provider-select {
+  width: auto;
+  min-width: 220px;
+}
+
 .sayit-embedded-slot .provider-select {
   width: 100%;
 }
@@ -5254,10 +5270,16 @@ pre {
 }
 
 .provider-select {
-  padding: 6px 10px;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 6px 36px 6px 10px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
-  background: var(--code-bg);
+  background-color: var(--code-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23d1d5db' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 12px 12px;
   color: var(--text);
   font-size: 0.88rem;
 }
@@ -5312,6 +5334,17 @@ pre {
   border-radius: 8px;
   background: #181818;
   color: var(--text);
+}
+
+.setup-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 8px 36px 8px 10px;
+  background-color: #181818;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23d1d5db' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 12px 12px;
 }
 
 .setup-saved-dialog {
@@ -6260,6 +6293,28 @@ pre {
   border-top: 1px solid #2a2a2a;
 }
 
+.planner-mode-group-inline,
+.settings-switch-block.settings-switch-inline {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  flex-wrap: nowrap;
+  width: 100%;
+  margin: 0;
+}
+
+.planner-mode-group-inline .planner-mode-title,
+.settings-switch-block.settings-switch-inline .planner-mode-title {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.setup-card > .sayit-static-card-title + .settings-switch-block.settings-switch-inline {
+  margin-top: 14px;
+}
+
 .planner-mode-row {
   display: flex;
   align-items: center;
@@ -6580,15 +6635,18 @@ pre {
   margin: 6px 0 4px;
 }
 
-/* Models card: the pickers sit directly in the card (no second black box inside). */
-.settings-models-card {
+/* Models & Reader cards: the pickers sit directly in the card (no second black box inside). */
+.settings-models-card,
+.settings-reader-card {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
 .settings-models-card .scs-options-panel,
-.settings-models-card .sayit-options-panel {
+.settings-models-card .sayit-options-panel,
+.settings-reader-card .scs-options-panel,
+.settings-reader-card .sayit-options-panel {
   padding: 0;
   background: transparent;
 }
@@ -6599,13 +6657,21 @@ pre {
   border-top: 1px solid #2a2a2a;
 }
 
-.settings-models-card .composer-note {
+.settings-reader-card .composer-controls-row {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.settings-models-card .composer-note,
+.settings-reader-card .composer-note {
   margin: 10px 0 0;
   font-size: 0.84rem;
   color: var(--text-muted);
 }
 
-.settings-models-card .reader-cloud-warning {
+.settings-models-card .reader-cloud-warning,
+.settings-reader-card .reader-cloud-warning {
   margin-top: 12px;
 }
 
@@ -6618,9 +6684,11 @@ pre {
   margin-top: 8px;
 }
 
-/* Models card: the pickers line up with the card's own padding (no inner box or border). */
+/* Models & Reader cards: the pickers line up with the card's own padding (no inner box or border). */
 .settings-models-card .scs-options-panel,
-.settings-models-card .sayit-options-panel {
+.settings-models-card .sayit-options-panel,
+.settings-reader-card .scs-options-panel,
+.settings-reader-card .sayit-options-panel {
   border: 0;
 }
 

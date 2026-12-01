@@ -15,6 +15,7 @@ Failure codes:
       bot check instead of results. It is reported, never solved or bypassed.
 """
 from __future__ import annotations
+from html.parser import HTMLParser
 import json
 import logging
 from typing import Any, Callable, Optional, Protocol
@@ -146,8 +147,104 @@ def _format_json_results(raw_json: str, *, provider_label: str, limit: int) -> s
     return "\n\n".join(blocks)
 
 
+class _SearXNGHtmlParser(HTMLParser):
+    """Extract (title, url, content) blocks from SearXNG's default HTML results page."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(convert_charrefs=True)
+        self._limit = limit
+        self.blocks: list[str] = []
+        self._in_article = False
+        self._article_depth = 0
+        self._in_heading = False
+        self._in_title_link = False
+        self._in_content = False
+        self._content_depth = 0
+        self._skip_depth = 0
+        self._title_parts: list[str] = []
+        self._url = ""
+        self._content_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        t = tag.lower()
+        if t in ("script", "style"):
+            self._skip_depth += 1
+            return
+        attr_map = dict(attrs)
+        cls_tokens = set((attr_map.get("class") or "").split())
+        if not self._in_article:
+            if t == "article" and "result" in cls_tokens:
+                self._in_article = True
+                self._article_depth = 1
+                self._in_heading = False
+                self._in_title_link = False
+                self._in_content = False
+                self._content_depth = 0
+                self._title_parts = []
+                self._url = ""
+                self._content_parts = []
+            return
+        if t == "article":
+            self._article_depth += 1
+        elif t in ("h3", "h4"):
+            self._in_heading = True
+        elif self._in_heading and t == "a" and not self._url:
+            self._url = str(attr_map.get("href") or "").strip()
+            self._in_title_link = True
+        elif not self._in_content and t == "p" and "content" in cls_tokens:
+            self._in_content = True
+            self._content_depth = 1
+        elif self._in_content and t == "p":
+            self._content_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in ("script", "style"):
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if not self._in_article:
+            return
+        if t == "a" and self._in_title_link:
+            self._in_title_link = False
+        elif t in ("h3", "h4") and self._in_heading:
+            self._in_heading = False
+            self._in_title_link = False
+        elif self._in_content and t == "p":
+            self._content_depth -= 1
+            if self._content_depth <= 0:
+                self._in_content = False
+                self._content_depth = 0
+        elif t == "article":
+            self._article_depth -= 1
+            if self._article_depth <= 0:
+                self._in_article = False
+                self._article_depth = 0
+                if len(self.blocks) < self._limit:
+                    title = " ".join("".join(self._title_parts).split())
+                    content = " ".join("".join(self._content_parts).split())
+                    lines = [line for line in (title, self._url, content) if line]
+                    if lines:
+                        self.blocks.append("\n".join(lines))
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0 or not self._in_article:
+            return
+        if self._in_title_link:
+            self._title_parts.append(data)
+        elif self._in_content:
+            self._content_parts.append(data)
+
+
+def _format_searxng_html_results(raw_html: str, *, limit: int) -> str:
+    parser = _SearXNGHtmlParser(limit=limit)
+    parser.feed(raw_html)
+    parser.close()
+    return "\n\n".join(parser.blocks)
+
+
 class SearXNGProvider:
-    """Search provider backed by a user-configured SearXNG JSON endpoint (no API key)."""
+    """Search provider backed by a user-configured SearXNG endpoint (JSON with HTML fallback)."""
 
     name = "searxng"
     MAX_RESULTS = 8
@@ -168,37 +265,60 @@ class SearXNGProvider:
     def build_url(self, query: str) -> str:
         return f"{self.endpoint}/search?q={urllib.parse.quote_plus(query)}&format=json"
 
+    def build_html_url(self, query: str) -> str:
+        return f"{self.endpoint}/search?q={urllib.parse.quote_plus(query)}"
+
+    def _fetch(self, url: str, *, accept: str) -> str:
+        if self._fetcher is not None:
+            return self._fetcher(url)
+        return http_request(
+            url,
+            method="GET",
+            headers={"Accept": accept},
+            proxy=self._proxy,
+            timeout=self._timeout,
+            allow_loopback=True,
+            purpose="web search SearXNG",
+        )
+
     def search(self, query: str) -> str:
         if not isinstance(query, str) or not query.strip():
             raise ModuleError(MODULE, "bad_query", "search query must be a non-empty string")
-        url = self.build_url(query.strip())
+        cleaned = query.strip()
+        url = self.build_url(cleaned)
         try:
-            if self._fetcher is not None:
-                raw = self._fetcher(url)
-            else:
-                raw = http_request(
-                    url,
-                    method="GET",
-                    headers={"Accept": "application/json"},
-                    proxy=self._proxy,
-                    timeout=self._timeout,
-                    allow_loopback=True,
-                    purpose="web search SearXNG",
-                )
+            raw = self._fetch(url, accept="application/json")
+            return _format_json_results(raw, provider_label="SearXNG", limit=self.MAX_RESULTS)
         except ModuleError as exc:
             if exc.code == "http_error":
                 status = exc.details.get("status") if isinstance(exc.details, dict) else None
                 if status == 403:
+                    # Stock SearXNG disables format=json by default; fall back to HTML search.
+                    try:
+                        raw_html = self._fetch(self.build_html_url(cleaned), accept="text/html")
+                        return _format_searxng_html_results(raw_html, limit=self.MAX_RESULTS)
+                    except ModuleError as html_exc:
+                        html_status = (
+                            html_exc.details.get("status")
+                            if isinstance(html_exc.details, dict)
+                            else None
+                        )
+                        if html_exc.code == "http_error" and html_status == 403:
+                            raise ModuleError(
+                                MODULE,
+                                "search_unavailable",
+                                "SearXNG JSON output is disabled (enable formats: [html, json] in SearXNG settings.yml).",
+                            ) from html_exc
+                        exc = html_exc
+                        status = html_status
+                if status is not None:
                     raise ModuleError(
                         MODULE,
                         "search_unavailable",
-                        "SearXNG JSON output is disabled (enable formats: [html, json] in SearXNG settings.yml).",
+                        f"SearXNG returned HTTP {status}",
                     ) from exc
-                raise ModuleError(
-                    MODULE,
-                    "search_unavailable",
-                    f"SearXNG returned HTTP {status}" if status is not None else "SearXNG HTTP error",
-                ) from exc
+                if exc.code == "http_error":
+                    raise ModuleError(MODULE, "search_unavailable", "SearXNG HTTP error") from exc
             if exc.code == "timeout":
                 raise ModuleError(
                     MODULE,
@@ -212,7 +332,6 @@ class SearXNGProvider:
                     f"SearXNG is not running at {self.endpoint}",
                 ) from exc
             raise
-        return _format_json_results(raw, provider_label="SearXNG", limit=self.MAX_RESULTS)
 
 
 class TavilyProvider:

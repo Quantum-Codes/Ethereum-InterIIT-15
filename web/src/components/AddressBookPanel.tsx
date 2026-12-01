@@ -166,10 +166,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
   const isPending = (name: string) => draftBook !== null && savedBook[name] !== draftBook[name];
 
   return (
-    <section className="card setup-card" aria-labelledby="address-book-panel-title">
-      <h2 id="address-book-panel-title" className="sayit-static-card-title">
-        Address book{perNetwork && networkName ? ` (${networkName})` : ""}
-      </h2>
+    <section className="card setup-card" aria-label="Address book">
       <p className="setup-note">
         Saved contacts let you refer to people by name in your requests. Add, edit or remove contacts
         here, then press Save at the bottom of Settings to write them to your address book file.

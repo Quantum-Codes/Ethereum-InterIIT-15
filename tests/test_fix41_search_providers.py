@@ -385,6 +385,33 @@ def test_searxng_provider_403_and_connection_refused_map_to_search_unavailable()
     assert "not running" in excref.value.message.lower()
 
 
+def test_searxng_provider_falls_back_to_html_when_json_returns_403() -> None:
+    captured_urls: list[str] = []
+
+    def fake_fetcher(url: str) -> str:
+        captured_urls.append(url)
+        if "format=json" in url:
+            raise ModuleError("webfetch.fetch", "http_error", "HTTP 403", {"status": 403, "url": url})
+        articles = "".join(
+            f'<article class="result result-default">'
+            f'<h3><a href="https://example.org/{i}"><span class="highlight">Hit</span> {i}</a></h3>'
+            f'<p class="content">Snippet {i}</p>'
+            f"</article>"
+            for i in range(10)
+        )
+        return f"<html><body><div id='urls'>{articles}</div></body></html>"
+
+    provider = SearXNGProvider("http://127.0.0.1:8888", fetcher=fake_fetcher)
+    out = provider.search("ethereum")
+    assert captured_urls == [
+        "http://127.0.0.1:8888/search?q=ethereum&format=json",
+        "http://127.0.0.1:8888/search?q=ethereum",
+    ]
+    assert "Hit 0\nhttps://example.org/0\nSnippet 0" in out
+    assert "Hit 7" in out
+    assert "Hit 8" not in out
+
+
 # ---------------------------------------------------------------------------
 # 4. Bridge hello & prompt validation
 # ---------------------------------------------------------------------------

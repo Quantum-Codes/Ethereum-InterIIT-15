@@ -62,7 +62,6 @@ export function HeaderBar({
   accounts = [],
   chainId,
   connectError,
-  nextStep,
   onConnectWallet,
   onDisconnectWallet,
   onSelectAccount,
@@ -127,10 +126,6 @@ export function HeaderBar({
           detail={wrongChain ? "not supported" : undefined}
         />
       </div>
-
-      <p className={`wb-hint wb-hint-${nextStep.tone}`} role="status" aria-live="polite">
-        {nextStep.text}
-      </p>
 
       {(() => {
         const actions = (
