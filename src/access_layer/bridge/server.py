@@ -44,6 +44,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 import json
 import logging
+import re
 import secrets
 import threading
 from typing import Any, Callable, Literal, Optional, Sequence
@@ -81,7 +82,7 @@ _LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "
 _TOKEN_LOOKUP_KEYS = frozenset({"v", "type", "request_id", "chain_id", "address"})
 # Remembered composer choices (page -> app); ids are checked against the configured options.
 _DEFAULTS_KEYS = frozenset(
-    {"v", "type", "rpc", "model", "cloud_model", "exchange", "search", "rpc_verify", "preview", "reader"}
+    {"v", "type", "rpc", "model", "cloud_model", "exchange", "search", "rpc_verify", "preview", "reader", "wallet"}
 )
 _SETUP_KEYS = frozenset({
     "v",
@@ -713,7 +714,9 @@ class BridgeServer:
             runtime_setup["page_defaults"] = {
                 str(k): v
                 for k, v in page_defaults.items()
-                if isinstance(v, bool) or (k == "reader" and v in ("local", "cloud"))
+                if isinstance(v, bool)
+                or (k == "reader" and v in ("local", "cloud"))
+                or (k == "wallet" and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", v) is not None)
             }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()

@@ -8,6 +8,7 @@ import {
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 import { EthDiamond } from "./EthDiamond";
 import "./LoginGate.css";
+import { pickWallet } from "../walletChoice";
 
 export interface LoginGateProps {
   unlocked: boolean;
@@ -18,6 +19,10 @@ export interface LoginGateProps {
   chainId: number | null;
   connectError: string | null;
   onConnectWallet: (connectorId: string) => void;
+  /** The wallet chosen in Settings (saved in the settings file), if any. */
+  preferredWalletId?: string | null;
+  /** The app's settings (with the saved wallet choice) have arrived after the PIN. */
+  settingsReady?: boolean;
   onDisconnectWallet?: () => void;
   onRefreshWallets: () => void;
   bridgeStatus: BridgeConnectionState;
@@ -82,6 +87,8 @@ export function LoginGate({
   address,
   connectError,
   onConnectWallet,
+  preferredWalletId = null,
+  settingsReady = true,
   onRefreshWallets,
   bridgeStatus,
   onReconnectBridge,
@@ -110,8 +117,8 @@ export function LoginGate({
   const onConnectWalletRef = useRef(onConnectWallet);
   onConnectWalletRef.current = onConnectWallet;
 
-  const primaryConnector: DiscoveredWallet | null =
-    connectors.find((c) => c.id !== "injected") ?? connectors[0] ?? null;
+  // The wallet chosen in Settings -> Providers & Toolchain (if installed), else the first one found.
+  const primaryConnector: DiscoveredWallet | null = pickWallet(connectors, preferredWalletId);
 
   useEffect(() => {
     if (!unlocked) {
@@ -156,6 +163,8 @@ export function LoginGate({
   useEffect(() => {
     if (unlocked || step !== "connecting" || connectPhase !== "auto") return;
     if (!pinVerified || bridgeStatus === "disconnected" || address !== null) return;
+    // Wait for the settings (they carry the saved wallet choice) so the right wallet is used.
+    if (!settingsReady) return;
     if (autoAttemptedRef.current) return;
 
     autoAttemptedRef.current = true;
@@ -175,6 +184,7 @@ export function LoginGate({
     address,
     primaryConnector,
     connectError,
+    settingsReady,
   ]);
 
   // Switch to the manual fallback immediately if the automatic attempt errors or is rejected.

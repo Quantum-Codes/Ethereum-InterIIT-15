@@ -37,7 +37,7 @@ ABOUT = (
     "SAYit is a local Ethereum wallet assistant (the Access Layer). You type a request in plain words; "
     "a planner AI model turns it into a plan (a graph of tool calls); deterministic checks verify the plan "
     "against your request and your policy; you approve the plan, and every signing step is signed by you "
-    "in your own browser wallet (MetaMask). The app never holds your keys and never signs anything itself. "
+    "in your own browser wallet (MetaMask, Rabby, ...). The app never holds your keys and never signs anything itself. "
     "Names, amounts and addresses are replaced with placeholders before any AI model sees the request, "
     "so a cloud model never sees your contacts' addresses. Values from documents and web pages are treated "
     "as untrusted and are shown on the approval card. Token caps and auto-approve limits come from your "

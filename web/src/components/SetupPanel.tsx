@@ -823,9 +823,9 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
         <span>Ask before every signing action</span>
       </label>
       <p className="setup-note">
-        On: every transaction waits for your Approve click on our card before MetaMask. Off: small
+        On: every transaction waits for your Approve click on our card before your wallet. Off: small
         transactions under your auto-approve limit are approved automatically (the card still shows them,
-        and MetaMask still asks you to sign).
+        and your wallet still asks you to sign).
       </p>
 
       <h4 className="settings-subhead settings-subhead-divided">Permits</h4>

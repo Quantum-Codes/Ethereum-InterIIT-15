@@ -32,6 +32,7 @@ import { AddressBookPanel } from "./components/AddressBookPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
+import { WalletChooser } from "./components/WalletChooser";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
@@ -644,7 +645,7 @@ export function App() {
     }
     if (sd.receiptSource && sd.receiptSource !== (cloudSetup?.receiptSource ?? "wallet")) {
       extra.receiptSource = sd.receiptSource;
-      plain(`Transaction tracking: ${sd.receiptSource === "public" ? "public RPC" : "MetaMask"}`);
+      plain(`Transaction tracking: ${sd.receiptSource === "public" ? "public RPC" : "your wallet"}`);
     }
 
     // Pickers and switches remembered as composer defaults.
@@ -722,6 +723,18 @@ export function App() {
     } else {
       setWorkspaceMode("chat");
     }
+  };
+
+  // Wallet chooser (Settings -> Providers & Toolchain): switch to the chosen wallet now and remember it
+  // in this browser, so the page connects to it after the PIN next time.
+  // The choice is saved in the settings file (page_defaults.wallet) like the other remembered picks.
+  const [walletChoiceOverride, setWalletChoiceOverride] = useState<string | null>(null);
+  const preferredWallet = walletChoiceOverride ?? state.connection.cloudSetup?.pageDefaults?.wallet ?? null;
+  const chooseWallet = async (connectorId: string) => {
+    setWalletChoiceOverride(connectorId);
+    ctrl.sendDefaults({ wallet: connectorId });
+    // connectWallet switches over itself: the old wallet stays in use until the new one has said yes.
+    await ctrl.connectWallet(connectorId);
   };
 
   const handleCopyStaleHash = (hash: string) => {
@@ -1351,6 +1364,7 @@ export function App() {
       bridgeReady={bridgeReady}
       runActive={state.run.active}
       walletConnected={Boolean(state.wallet.address)}
+      walletName={state.wallet.walletName}
       chainId={state.wallet.chainId}
       setupNotice={state.connection.setupNotice}
       onLookupToken={lookupToken}
@@ -1382,6 +1396,7 @@ export function App() {
       bridgeStatus={state.connection.bridgeStatus}
       statusMessage={state.connection.statusMessage}
       connectors={state.wallet.connectors}
+      preferredWalletId={preferredWallet}
       walletName={state.wallet.walletName}
       address={state.wallet.address}
       accounts={state.wallet.accounts}
@@ -1431,6 +1446,8 @@ export function App() {
           }
         }}
         connectors={state.wallet.connectors}
+        preferredWalletId={preferredWallet}
+        settingsReady={state.connection.cloudSetup !== null}
         walletName={state.wallet.walletName}
         address={state.wallet.address}
         chainId={state.wallet.chainId}
@@ -2289,6 +2306,16 @@ export function App() {
                       }
                       providersSlot={
                         <>
+                        <WalletChooser
+                          connectors={state.wallet.connectors}
+                          activeConnectorId={state.wallet.activeConnectorId}
+                          connected={Boolean(state.wallet.address)}
+                          preferredId={preferredWallet}
+                          disabled={state.run.active}
+                          connectError={state.wallet.connectError}
+                          onChoose={chooseWallet}
+                          onRefresh={() => ctrl.refreshWallets()}
+                        />
                         <NetworkToggle
                           chainId={state.wallet.chainId}
                           walletConnected={Boolean(state.wallet.address)}
