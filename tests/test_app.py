@@ -847,7 +847,10 @@ def test_page_setup_keeps_cloud_key_out_of_settings(tmp_path: Path, monkeypatch:
     assert secret not in saved
     assert secret not in note
     assert secret not in repr(session)
-    assert secret in env_file.read_text(encoding="utf-8")
+    from access_layer.app import secrets_store
+
+    assert secrets_store.get("ACCESS_LAYER_LLM_API_KEY") == secret
+    assert not env_file.exists() or secret not in env_file.read_text(encoding="utf-8")
     assert os.environ["ACCESS_LAYER_LLM_API_KEY"] == secret
 
 
@@ -4756,15 +4759,15 @@ def test_pin_auth_first_time_setup_and_blocks_repeat_setup(tmp_path: Path, caplo
         ok, msg, configured = session.apply_pin_auth({"mode": "setup", "pin": "246810"})
     assert ok is True and msg == "Pincode set." and configured is True
     assert srv._pin_configured is True
+    from access_layer.app import secrets_store
+
     pin_key_file = tmp_path / ".pin.key"
-    assert pin_key_file.is_file()
-    pin_key_text = pin_key_file.read_text(encoding="utf-8")
-    assert pin_key_text.startswith("pbkdf2_sha256:200000:")
-    assert pin_key_text.endswith("\n")
-    if os.name == "posix":
-        assert (pin_key_file.stat().st_mode & 0o777) == 0o600
+    assert not pin_key_file.exists()
+    stored_pin_hash = secrets_store.get("SAYIT_PIN_HASH")
+    assert stored_pin_hash is not None
+    assert stored_pin_hash.startswith("pbkdf2_sha256:200000:")
     assert not env_file.exists() or "SAYIT_PIN_HASH" not in env_file.read_text(encoding="utf-8")
-    assert "246810" not in pin_key_text
+    assert "246810" not in stored_pin_hash
     assert "246810" not in caplog.text
 
     # Same session must reject repeat first-time setup.
@@ -4854,15 +4857,16 @@ def test_pin_hash_migrates_from_legacy_env(tmp_path: Path, monkeypatch: pytest.M
         env_path=str(env_file),
     )
 
+    from access_layer.app import secrets_store
+
     assert srv._pin_configured is True
     pin_key_file = tmp_path / ".pin.key"
-    assert pin_key_file.is_file()
-    assert pin_key_file.read_text(encoding="utf-8").strip() == legacy_hash
-    if os.name == "posix":
-        assert (pin_key_file.stat().st_mode & 0o777) == 0o600
+    assert not pin_key_file.exists()
+    assert secrets_store.get("SAYIT_PIN_HASH") == legacy_hash
 
     env_text = env_file.read_text(encoding="utf-8")
-    assert "SAYIT_PIN_HASH" not in env_text
+    assert "# SAYIT_PIN_HASH moved to the system keystore" in env_text
+    assert legacy_hash not in env_text
     assert "TAVILY_API_KEY" in env_text
     assert "SAYIT_PIN_HASH" not in os.environ
 

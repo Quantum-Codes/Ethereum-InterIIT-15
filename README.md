@@ -35,12 +35,12 @@ Signing tools (11) produce unsigned requests for the browser wallet: `send`, `sw
 - The whole-balance gas reserve applies to native ETH `send` (`LEG-023` for whole-ETH swaps remains a known limit; Sepolia EIP-1559 fee-reserve tuning is tracked under `FL-047`).
 - zk-API station calls (`zkapi_station`), `dns`, and `wallet_rpc` appear explicitly in `"What left this computer"` with their `route` (`"via Tor"` or `"from your own IP"`).
 - Token, router, Permit2, and Aave addresses stay in per-chain allowlists in code (`core/tokens.py`, `tools/base.py`), supplemented by custom ERC-20 tokens explicitly added and re-verified on chain in Settings.
+- Covers `163` evaluation test cases, enforcing exact swap verification (`C1, C2, C6`) and `OWN_IP_ASK_PURPOSES` (`C13`).
 
 ## What is stored on disk
 
 - The settings file passed with `--settings`, address book JSON(s), and `policy.json`.
-- `.env` (`0o600`): API keys and `ZKAPI_TICKETS_FILE` path (never sent back to the page).
-- `.pin.key` (`0o600`): salted PBKDF2-SHA256 hash (`200,000` iterations) of the 6-digit session PIN (never the plaintext PIN).
+- **OS Keystore (`FIX55`):** API keys, `SAYIT_PIN_HASH`, and `ZKAPI_TICKETS_FILE_KEY` live in the OS keystore (`access-layer` service via `keyring` in Windows Credential Manager / macOS Keychain / Secret Service) with automatic startup migration from `.env`/`.pin.key`/plain ticket files. `.zkapi_tickets.json` is encrypted on disk with AES-256-GCM. Headless systems without a usable keystore fall back to owner-only `0o600` `.env`/`.pin.key`/plain tickets with a warning. (OS keystore protects against copied folders/backups/accidental git leaks, not same-user malware).
 - Optional `run_record_dir`: scrubbed `<run_id>.json` (`run_record/1`), downloadable via **Save run record**.
 - Plaintext scrubbed stdout logs (`RedactingFormatter`). Protecting files from host OS compromise is out of scope.
 - **Hidden network leaks shown in `"What left this computer"`:** Direct/non-Tor DNS lookups and browser wallet RPC traffic (MetaMask's Infura connection for signing, broadcast, and receipts, plus **Know Your Wallet** EIP-1193 balance reads) bypass Tor and are explicitly disclosed.
@@ -56,9 +56,9 @@ Signing tools (11) produce unsigned requests for the browser wallet: `send`, `sw
 
 ## Components
 
-Existing components include Python (`pydantic`, `pycryptodome`, `pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `PySocks`, `pytest`, `pytest-asyncio`), `llama.cpp`, Foundry `anvil`, `@a16z/helios`, Tor, React, Vite, TypeScript, `@wagmi/core`, `viem`, and an EIP-6963 browser wallet (e.g. MetaMask). Team-built packages live under `src/access_layer/` (`app`, `bridge`, `core`, `dag`, `front`, `net`, `policy`, `runner`, `screening`, `tools`, `visibility`, `webfetch`) and `web/`.
+Existing components include Python (`pydantic`, `pycryptodome`, `pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `PySocks`, `pytest`, `pytest-asyncio`, `keyring`), `llama.cpp`, Foundry `anvil`, `@a16z/helios`, Tor, React, Vite, TypeScript, `@wagmi/core`, `viem`, and an EIP-6963 browser wallet (e.g. MetaMask). Team-built packages live under `src/access_layer/` (`app`, `bridge`, `core`, `dag`, `front`, `net`, `policy`, `runner`, `screening`, `tools`, `visibility`, `webfetch`) and `web/`.
 
-21 registered tools (10 read/compute/ask: `get_bal`, `get_exchange_Rate`, `check_registry`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `math`, `ask_user`, `websearch`, `doc_search` [plus `<doc_0>` live app-info manifest]; 11 signing: `send`, `swap`, `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance`, `permit2_transferfrom`, `revoke_allowance`). (`ens_resolve` was removed in `FIX42`; ENS resolves via Address Book.)
+22 registered tools (11 read/compute/ask: `get_bal`, `get_exchange_Rate`, `check_registry`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `list_approvals`, `math`, `ask_user`, `websearch`, `doc_search` [plus `<doc_0>` live app-info manifest]; 11 signing: `send`, `swap`, `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance`, `permit2_transferfrom`, `revoke_allowance`). (`ens_resolve` was removed in `FIX42`; ENS resolves via Address Book.) Standing permissions per chain/account are stored in `approvals_record.json` (`0o600`, gitignored, without raw signatures).
 
 ## If a provider goes away or turns bad
 
@@ -69,7 +69,7 @@ Existing components include Python (`pydantic`, `pycryptodome`, `pymupdf`, `beau
 | **Cloud model** | Masked prompt + manifests (plus screened reader text only on explicit Cloud reader run) | Fails closed (`cloud_declined` / `http_error`) | Same deterministic checks & cards stop bad plans; raw contacts/keys never sent | Another cloud model or Local mode |
 | **zk-API cloud model (Open Anonymity)** | Station: Tor exit + blind tickets; OpenRouter: Tor exit + 20-min ephemeral key + masked prompt | Fails closed (`zkapi_exhausted` / `zkapi_tickets_missing` / `zkapi_unreachable`) | Same deterministic checks; payment identity decoupled from prompts | Standard cloud key or Local mode |
 | **Search provider** (`DuckDuckGo` / `SearXNG` / `Tavily`) | Masked query (`0x` & contact names excluded) + Tor exit (Tavily key links account) | Fails closed (`search_blocked` / `search_unavailable` / `missing_api_key`) | `webfetch` SSRF/visibility/screening + verbatim checks + `[UNTRUSTED]` cards | Another `search_options` entry |
-| **Fetched web sites** | Direct HTTP(S) GET over Tor (or own IP after per-prompt consent), no cookies | Fails closed (`fetch_failed`) | Visibility filter, screening, `not_in_source`, `plan_request` | Avoid websearch / verify manually |
+| **Fetched web sites** | HTTP(S) GET over Tor only in Tor mode (never asks to use own IP and never goes direct in Tor mode; raises `tor_blocked`), generic browser User-Agent, cross-host own-IP redirects blocked (`FIX54`), no cookies | Fails closed (`fetch_failed`) | Visibility filter, screening, `not_in_source`, `plan_request` | Avoid websearch / verify manually |
 | **Browser wallet** | Unsigned `{to, value, data}` or EIP-712 typed data only (MetaMask talks to its own RPC directly) | Refuses (`not_connected` / `rejected` / `wallet_no_answer`) | `wallet_changed` check + `SyncedRpcClient` receipt verification | Another EIP-6963 wallet |
 | **Exchanges (Uniswap V2, SushiSwap V2)** | Quotes via RPC; swaps + exact approvals to selected router | Refuses (`no_liquidity` / `exchange_not_on_chain`) | `slippage_max_bps` (100), `caps`, router verification | Switch between **Uniswap V2** and **SushiSwap V2** in Exchange dropdown |
 

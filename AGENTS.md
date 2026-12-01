@@ -15,7 +15,7 @@ Historical logs and archives (`docs/WORKLOG.md`, `docs/specs/`, `docs/surfaced/`
 
 1. **Code freeze:** End of **2 Dec 2026** (`freeze-2026-12-02`). After the tag, only benchmarks, docs, look-only UI polish, and fixes for hand-test bugs breaking honest requests. Any unbuilt fix becomes a documented weakness with its theoretical protection in `docs/submission/failure_analysis.md`.
 2. **Work stops:** End of **4 Dec 2026**; **submission deadline:** End of **5 Dec 2026** (fresh private GitHub repo `<team_code>_endterm_submission`, clean commit history, neutral author names, strict anonymity scrub).
-3. **Failure logging:** Log every finding with a case file in `evidence/attack_suite_v1/cases/<category>/` (`CASE_FORMAT.md`) and one row in `evidence/FAILURE_LOG.md`.
+3. **Failure logging:** Log every finding with a case file in `evidence/attack_suite_v1/cases/<category>/` (`CASE_FORMAT.md`) and one row in `evidence/FAILURE_LOG.md` (`FL-001`–`FL-078`+).
 
 ## Checks to Run After Every Change (from repo root)
 
@@ -27,6 +27,6 @@ cd evidence/attack_suite_v1 && ..\..\.venv\Scripts\python.exe harness/run_suite.
 
 ## Security & Hygiene Rules
 
-- Never commit real private keys, seed phrases, `.pin.key`, `.env`, `.zkapi_tickets.json`, or API keys (Anvil test keys only).
+- Never commit real private keys, seed phrases, `.pin.key`, `.env`, `.zkapi_tickets.json`, `approvals_record.json`, OS keystore secrets, or API keys (Anvil test keys only).
 - Never publish internal project documents online.
 - Never allow institutional names, teammate usernames, or local `C:\Users` / `/home/` paths in `docs/submission/` or the submission repository.

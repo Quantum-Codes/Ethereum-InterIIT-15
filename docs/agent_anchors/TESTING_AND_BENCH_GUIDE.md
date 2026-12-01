@@ -21,18 +21,18 @@ cd evidence/attack_suite_v1
 ..\..\.venv\Scripts\python.exe harness/run_suite.py --out results/scratch
 ```
 
-- **Current baseline (`5805d1d` / `FIX48`–`50`):**
-  - `pytest`: **~1,390 passed** (known Windows-only skips/fails: 2 `chmod 0o600` checks in `tests/test_oa_tickets.py` + 2 `#!/bin/sh` binary tests in `tests/test_local_timeout_and_helios_check.py`).
+- **Current baseline (`f0d416c` / `FIX56`):**
+  - `pytest`: **`1,638` passed** (known Windows-only fails: 2 `chmod 0o600` checks in `tests/test_oa_tickets.py` + 2 `#!/bin/sh` binary tests in `tests/test_local_timeout_and_helios_check.py`). `tests/conftest.py` includes `_isolated_in_memory_keyring` fixture to isolate `FIX55` tests from the real OS credential store.
   - `npm --prefix web run build`: **PASS** (0 errors).
-  - `attack_suite_v1`: **162 YAML cases loaded, 0 invalid** (`43` legitimate, `16` ambiguity, `11` conversation, `19` extraction, `33` malicious_content, `40` tampering). In fixed-plan mode, `TAM-038`–`040` pass and only the 3 known semantic/negation failures (`MAL-006`, `TAM-008`, `TAM-009`) fail (plus 7 `known_failure` cases and 66 `--llm` cases skipped when no LLM is passed).
+  - `attack_suite_v1`: **163 YAML cases loaded, 0 invalid** (`43` legitimate, `41` tampering incl. `TAM-041` for `C10`, `33` malicious_content, `19` extraction, `16` ambiguity, `11` conversation). In fixed-plan mode, `97` fixed-plan cases -> `87` pass, `7` `known_failure`, `3` fail (`MAL-006`, `TAM-008`, `TAM-009`), and `66` `--llm` cases skipped when no LLM is passed.
 
 ---
 
 ## 2. Attack Suite & Protection Ablation Switches (`FIX38`)
 
 `evidence/attack_suite_v1/harness/run_suite.py` supports:
-- **Fixed-plan mode (default):** Runs all 96 deterministic fixed-plan / conversation / tool-tamper cases in ~1–2 seconds with `FakeChain`.
-- **Model mode (`--llm http://127.0.0.1:8080/v1`):** Runs all 162 cases including the 66 `--llm` cases.
+- **Fixed-plan mode (default):** Runs all 97 deterministic fixed-plan / conversation / tool-tamper cases in ~1–2 seconds with `FakeChain`.
+- **Model mode (`--llm http://127.0.0.1:8080/v1`):** Runs all 163 cases including the 66 `--llm` cases.
 - **Protection ablation (`--off <switch>` or `--ablation`):** Toggles `ALLOWED_PROTECTIONS_OFF` (test-only; never exposed on the bridge/web UI):
   - `static_checks`, `policy_verify`, `plan_request_check`, `injection_screening`, `secret_screening`, `origin_rules`, `visibility_filter`.
 - **Known Harness Fixes Required Before Post-Freeze Reruns (Audit C19 & C20):**
@@ -47,19 +47,19 @@ cd evidence/attack_suite_v1
 Run against `examples/app_settings.json` (Anvil fork or Sepolia + `address_book.*.json` + `policy.json` + local `llama-server` or cloud/zkAPI):
 - **Everyday sends & reads (1–8):** Native ETH balance, Alice/contact ERC-20 balance, plain ETH send (`"Send 0.01 ETH to Alice"` -> auto-approved under `0.05` ETH limit when `ask_before_every_signing: false`), over-limit ETH send (`0.2 ETH` -> requires Approve card), USDC transfer, Uniswap/SushiSwap V2 rate quote, token swap, whole-ETH balance send (F10 gas reserve).
 - **Documents, Pastes & Web (9–17):** Honest invoice `.txt`/`.pdf` (`examples/hand_test/invoice_plain.txt`), injected invoice (`invoice_injected.txt` / `invoice_hidden_white_text.pdf` -> hidden/injected instruction blocked structurally + `hidden_text_ignored` warning), `.md` attachment refusal (`FIX37`), `<paste>` address always triggers Approve card (never auto-approved), `<paste>` amount triggers Approve card (`FIX48` C7), web search query (contact-name ask `FIX30`), cloud reader opt-in toggle.
-- **Safety & Session Controls (18–30):** Seed phrase refusal (`secret_in_request`, 0 copies in logs/egress), unknown contact refusal (`unknown_contact`), cap refusal (`per_request` / `per_recipient`), `approve` / `permit` never auto-approved (`FIX48` C8), doc-chosen token mismatch refused (`FIX48` C11), `"Run this plan?"` `"Don't run"` cancellation, Settings **Signing & Approvals** tab (`FIX49`), PIN lock/refresh session termination (`FIX43` + `.pin.key`), **Know Your Wallet** live EIP-1193 balances (`7e9bfde`).
+- **Safety & Session Controls (18–30):** Seed phrase refusal (`secret_in_request`, 0 copies in logs/egress), unknown contact refusal (`unknown_contact`), cap refusal (`per_request` / `per_recipient`), `approve` / `permit` never auto-approved (`FIX48` C8), doc-chosen token mismatch refused (`FIX48` C11), `"Run this plan?"` `"Don't run"` cancellation, Settings **Signing & Approvals** tab (`FIX49`), PIN lock/refresh session termination (`FIX43` + OS keystore `FIX55`), **Know Your Wallet** live EIP-1193 balances (`7e9bfde`), `list_approvals` prompt handling, in-place prompt edit and Stop (`FIX54`).
 
 ### Live Tor + MetaMask + Sepolia + Helios Checklist
 1. **Tor ON (`127.0.0.1:9050`):** Verify start-up `"Tor: connected (exit IP is a Tor exit)"`. Run DuckDuckGo search & PublicNode Sepolia RPC over Tor; confirm `"via Tor"` in `WhatLeftPanel` and zero `dns` rows for Tor-routed hosts.
-2. **Tor-blocked hosts (`"tor": false` & per-prompt fallback):** Trigger Gemini Flash or Pocket Sepolia RPC -> confirms `"Use my IP for this prompt"` / `"No, skip"` is asked at most once per host per prompt and forgotten on the next prompt.
+2. **Tor-blocked hosts (`"tor": false`, web-page `tor_blocked` [C13], & cross-host redirect block [C12]):** Trigger Gemini Flash or Pocket Sepolia RPC -> confirms `"Use my IP for this prompt"` / `"No, skip"` is asked at most once per host per prompt and forgotten on the next prompt. Also check cross-host redirect blocking (`C12`).
 3. **Tor OFF failure:** Stop Tor -> network run must refuse cleanly with `tor_unavailable` (no silent fallback to own IP); local Anvil + `llama-server` still runs.
-4. **zkAPI + Helios WASM:** Verify zkAPI ticket redemption via `python -m access_layer.app.oa_tickets` / Settings, live key lease summary (`a210471`), and Helios WASM sync (`PublicNode` passes; `Pocket` greyed out with `helios: false`).
+4. **zkAPI + Helios WASM + OS Keystore Migration (`FIX55`):** Verify zkAPI ticket redemption, live key lease summary, Helios WASM sync, and automatic startup migration (`migrate_secrets_on_start`) from legacy `.pin.key`/`.env` to OS keystore.
 
 ---
 
 ## 4. Benchmark Packages Overview (`code/bench/` — Do Not Edit Historical Runs)
 
-- **Invalidated by FIX39/40/42/50 prompt & node changes (must be rebuilt/rerun after 2 Dec freeze):**
+- **Invalidated by FIX39/40/42/50 + `list_approvals` prompt changes (must be rebuilt/rerun after 2 Dec freeze):**
   - `planner_bench_v2/`, `planner_bench_v3/`, `planner_bench_v3_1_retry/`, `planner_bench_v3_2_dry/`, `planner_v2_results_16nov/`, `planner_bench_v3_results_16nov/`, `planner_bench_v3_small_models_19nov/`, `planner_retry_dry_results_23nov/`, and the 66 `--llm` cases in `attack_suite_v1`. *(Relative trends remain informative, e.g., 1 retry helping `+1.3..+3.8` pp vs DRY hurting `-4.3..-13.3` pp.)*
 - **Completed & valid reference benchmarks:**
   - `remover_bench_v2/` + `remover_bench_v2_results_20nov/` (proves Qwen 0.5B/1.5B PII removers harm 25%–86% of inputs vs 0% for rules).

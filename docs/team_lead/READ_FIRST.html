@@ -94,7 +94,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 
 <main>
 <h1>Team Lead Dashboard</h1>
-<p class="generated">Refreshed <strong>1 Dec 2026</strong> on branch <code>docs/centralize-refresh</code> (from <code>main</code> @ <code>5805d1d</code>). Everything live is now centralized under <code>docs/</code>.</p>
+<p class="generated">Refreshed <strong>1 Dec 2026</strong> on branch <code>docs/centralize-refresh</code> (synced with <code>main</code> @ <code>f0d416c</code>). Everything live is now centralized under <code>docs/</code>.</p>
 
 <div class="legend">
   <span><span class="tag ask">Needs your decision</span></span>
@@ -114,39 +114,41 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 </ul>
 </div></details>
 
-<h2 id="state">1. Product State at <code>5805d1d</code> (1 Dec 2026)</h2>
+<h2 id="state">1. Product State at <code>f0d416c</code> (1 Dec 2026)</h2>
 <details class="card ok" open>
-<summary>What has landed through FIX50 &amp; 1 Dec commits <span class="tag ok">Current</span></summary>
+<summary>What has landed through FIX56, list_approvals &amp; OS keystore <span class="tag ok">Current</span></summary>
 <div class="body">
 <ul>
-  <li><b>Automated checks:</b> ~1,390 passing pytest tests (only Windows-only file-permission / POSIX shell checks fail on Windows); <code>web/</code> builds cleanly; fixed-plan attack suite has <b>162 YAML cases</b> (0 invalid; <code>TAM-038</code>–<code>040</code> pass; only known limits <code>MAL-006</code>, <code>TAM-008</code>, <code>TAM-009</code> fail).</li>
-  <li><b>Tor &amp; Network (FIX44 / FIX45 / FIX47):</b> All non-loopback HTTP(S) calls route through Tor (<code>PySocks</code> <code>socks5h://127.0.0.1:9050</code>) with per-run and per-zkAPI-key circuits (<code>IsolateSOCKSAuth</code>). Tor-blocked hosts ask at most once per host per prompt (<code>"Use my IP for this prompt"</code>), with <code>"tor": false</code> fast-skip for Google Gemini &amp; Pocket Sepolia. Egress panel exposes <code>zkapi_station</code>, <code>dns</code>, <code>wallet_rpc</code>, and <code>route</code>.</li>
-  <li><b>PIN &amp; Session Auth (FIX43 + <code>5805d1d</code>):</b> Always-on PIN-gated WebSocket bridge; PBKDF2-SHA256 hash (200,000 iterations, 5-try 30s lockout) stored in owner-only <code>.pin.key</code> (<code>0o600</code>, not <code>.env</code>). Refresh, tab close, or Lock ends the session.</li>
-  <li><b>Auto-Approve Holes &amp; Contact Names (FIX48, <code>58f8dd0</code>):</b> Closed C7 (<code>paste</code> &amp; <code>chain</code> removed from <code>_ALLOWED_ORIGINS</code>), C8 (all 5 allowance-granting tools never auto-approve), and C11 (token origins checked + <code>check_doc_token_against_request</code>). Known contact/router names now render next to full <code>0x</code> addresses across cards, plan graph, timelines, and egress panels.</li>
-  <li><b>UI, Settings &amp; SushiSwap (FIX49, FIX50, <code>d02c111</code>..<code>1468c1c</code>):</b> Dedicated <b>Settings → Signing &amp; Approvals</b> tab; single unified Settings Save; remembered composer pickers (<code>defaults</code>); zkAPI ticket lease summary; SushiSwap V2 added to planner prompts &amp; <code>&lt;doc_0&gt;</code>; redesigned Result window + verifying spinner; <b>Know Your Wallet</b> reads live balances via EIP-1193 provider (<code>7e9bfde</code>).</li>
-  <li><b>Removed / Rejected:</b> DeBERTa classifier removed (14.5% false positives); 0.5B/1.5B PII remover not wired (25%–86% harmful deletions); <code>guard_egress</code> deleted; Rule D3 removed (F9); <code>ens_resolve</code> tool removed (FIX42); planner DRY sampling dropped (1 retry kept).</li>
-  <li><b>Live Sepolia Browser Test (1 Dec):</b> <code>evidence/browser_tests_20261201/REPORT.md</code> ran 32 runs on real Chrome + MetaMask + Sepolia + Tor (6 confirmed Sepolia sends, 7 denials, 2 MetaMask rejections) and logged <code>FL-046</code>–<code>FL-057</code> (total <b>60 entries</b> in <code>FAILURE_LOG.md</code>, <code>FL-001</code>–<code>FL-060</code>).</li>
+  <li><b>Automated checks:</b> <b>1,638 passing</b> pytest tests (only the 4 pre-existing Windows-only file-permission / POSIX shell checks fail on Windows; <code>tests/conftest.py</code> uses <code>InMemoryKeyring</code>); <code>web/</code> builds cleanly; fixed-plan attack suite has <b>163 YAML cases</b> (0 invalid; <code>TAM-038</code>–<code>041</code> pass; only known limits <code>MAL-006</code>, <code>TAM-008</code>, <code>TAM-009</code> fail).</li>
+  <li><b>Standing Approvals Record (<code>9eba37b</code>):</b> New 22nd tool <code>list_approvals(period, kind, count?)</code> backed by owner-only <code>approvals_record.json</code> (<code>0o600</code>, gitignored, atomic, never stores signatures/keys) so users can inspect historical approvals and unsubmitted off-chain permits; forbidden from flowing into <code>websearch</code> (D7).</li>
+  <li><b>OS Keystore &amp; Encrypted Tickets (<code>FIX55</code>, <code>b25de8d</code> + <code>f0d416c</code>):</b> API/search/RPC keys, <code>SAYIT_PIN_HASH</code>, and <code>ZKAPI_TICKETS_FILE_KEY</code> moved into the OS keystore (<code>keyring==25.6.0</code>, service <code>"access-layer"</code>) with automatic startup migration and AES-256-GCM encrypted <code>.zkapi_tickets.json</code> (headless systems fall back to <code>0o600</code> files with warning).</li>
+  <li><b>Tor, Redirects &amp; Network (FIX44/45/47 + FIX51 + FIX54):</b> Per-run/per-key Tor circuits; <code>OWN_IP_ASK_PURPOSES</code> (<code>C13</code>) restricts <code>"Use my IP"</code> strictly to user-configured services (arbitrary web pages raise <code>tor_blocked</code>); <code>_TransportRedirectHandler</code> (<code>C12</code>) blocks unconsented cross-host own-IP redirects; generic Chrome <code>User-Agent</code> (<code>C14</code>); Helios waits out short sync lags (<code>621d2a3</code>/<code>622d12a</code>).</li>
+  <li><b>Verification, Bridge &amp; Plan Hardening (<code>FIX48</code>, <code>FIX51</code>, <code>FIX53</code>, <code>FIX54</code>, <code>f9da80e</code>):</b> Closed auto-approve holes <code>C7/C8/C11</code>; multi-contact <code>_check_contact_not_paid</code> (<code>C10</code>, <code>TAM-041</code>); exact swap layout/hop/<code>amountOutMin &gt; 0</code>/1h deadline/recipient + <code>expected_router</code> + <code>spender_table</code> checks (<code>C1, C2, C6</code>); <code>_HEX_RE.fullmatch</code> (<code>C3</code>); mandatory permit <code>chainId</code> (<code>C4</code>); <code>(account, chain_id)</code>-keyed <code>AutoApprover</code> + queued-prompt cancel + real <code>getAccount().chainId</code> chain detection (<code>C15</code>, <code>FL-078</code>); immediate <code>stop</code> by <code>prompt_id</code>/<code>run_id</code> with post-broadcast receipt watch (<code>FL-072</code>, <code>FL-077</code>).</li>
+  <li><b>UI, Chat Bubbles &amp; Wording (<code>FIX52</code>, <code>5ac611c</code>, <code>FIX56</code>, <code>5c31807</code>..<code>c499a98</code>):</b> <code>resultHeadline.ts</code> honest headlines (<code>C16</code>, <code>"Would do (not sent)"</code>, <code>"built into the app"</code>, <code>"Rejected by you"</code> on <code>FL-069</code>); <code>FIX56</code> shows resolved names next to every chat-bubble address and network names in errors; in-place sent-prompt editing with paste handling; double-click cap editing; Know Your Wallet EIP-1193 balance reads (<code>7e9bfde</code> + <code>1bceccc</code>).</li>
+  <li><b>Removed / Rejected / Declined:</b> DeBERTa removed; 0.5B/1.5B PII remover not wired; <code>guard_egress</code> deleted; Rule D3 &amp; <code>ens_resolve</code> removed; DRY dropped; per-run signature/calldata cap (<code>C5</code>, <code>FL-076</code>) and narrow approval-word parser (<code>C9</code>, <code>FL-068</code>) intentionally kept as documented limitations.</li>
+  <li><b>Live Sepolia Browser Tests (1 Dec):</b> <code>evidence/browser_tests_20261201/REPORT.md</code> + <code>sections/05..06</code> now cover <code>FL-001</code>–<code>FL-078</code> in <code>FAILURE_LOG.md</code> (with <code>FL-046</code>–<code>051</code> open; untracked drafts <code>FIX57</code>–<code>59</code> queued on <code>main</code>).</li>
 </ul>
 </div></details>
 
 <h2 id="audits">2. External Audits Status (C1–C20)</h2>
-<p>Detailed interactive breakdown for your review: <a href="../../AUDIT_RESULTS_1DEC.html">AUDIT_RESULTS_1DEC.html</a> (untouched). Summary of 20 verified code findings from Fable 5.2, Carbon, DeepSeek, and Hydrogen:</p>
+<p>Detailed interactive breakdown for your review: <a href="../../AUDIT_RESULTS_1DEC.html">AUDIT_RESULTS_1DEC.html</a> (remember to update it to reflect FIX51–56). Summary of 20 verified code findings from Fable 5.2, Carbon, DeepSeek, and Hydrogen:</p>
 <div class="tablewrap"><table>
-<tr><th>IDs</th><th>Finding Summary</th><th>Status on <code>5805d1d</code></th></tr>
-<tr><td><b>C7, C8, C11</b></td><td>Pasted/chain amounts auto-approving; allowance tools auto-approving; doc-chosen token skipping checks</td><td><span class="tag ok">Fixed (FIX48)</span></td></tr>
-<tr><td><b>C18</b></td><td>Teammate username &amp; IIT repo name in <code>ZKAPI_FINDINGS.md</code></td><td><span class="tag ok">Scrubbed in <code>docs/team_lead/ZKAPI_TECHNICAL_REFERENCE.md</code></span> (must also scrub commit history in fresh submission repo)</td></tr>
-<tr><td><b>C1, C2, C3, C4, C5, C6</b></td><td><code>_verify_swap</code> canonical layout/min-out/deadline/recipient; <code>expected_router</code> not passed; <code>_HEX_RE.match</code> vs <code>fullmatch</code>; permit <code>chainId</code>/nonce; per-run signature/calldata cap; label spender re-resolution</td><td><span class="tag check">Open pre-freeze batch</span> (fix before freeze or log as limitations)</td></tr>
-<tr><td><b>C9, C10, C12, C13, C14, C15, C16, C17</b></td><td>Narrower approval words; <code>_check_contact_not_paid</code> multi-step fix; own-IP redirect guard; no own-IP prompt for <code>webfetch</code>; neutral zkAPI UA + isolated cost lookup + CLI Tor; queued-prompt cancel + <code>AutoApprover.reset()</code>; Result badge <code>TRANSACTION CONFIRMED</code> on permits/previews; comma-separated extractor numbers</td><td><span class="tag check">Open pre-freeze batch</span> (check against <code>main</code> commits after <code>5805d1d</code>)</td></tr>
+<tr><th>IDs</th><th>Finding Summary</th><th>Status on <code>f0d416c</code></th></tr>
+<tr><td><b>C1, C2, C3, C6, C7, C8, C10, C11</b></td><td>Swap exact layout/min-out/deadline/recipient &amp; router (<code>C1, C2</code>); <code>_HEX_RE.fullmatch</code> (<code>C3</code>); spender label re-resolution (<code>C6</code>); auto-approve origins &amp; allowance tools (<code>C7, C8, C11</code>); multi-contact <code>_check_contact_not_paid</code> (<code>C10</code>)</td><td><span class="tag ok">Fixed (FIX48 / FIX51 / FIX53)</span></td></tr>
+<tr><td><b>C12, C13, C15, C16, C18</b></td><td>Cross-host own-IP redirect block (<code>C12</code>); no own-IP prompt for web pages (<code>C13</code>); queued prompt cancel &amp; per-account/chain <code>AutoApprover</code> (<code>C15</code>); honest <code>resultHeadline.ts</code> badge &amp; <code>FL-069</code> wording (<code>C16</code>); scrubbed links (<code>C18</code>)</td><td><span class="tag ok">Fixed (FIX51 / FIX52 / FIX54 / docs)</span> (re-scrub commit history &amp; <code>app_terminal_part1.log</code> before final submission repo)</td></tr>
+<tr><td><b>Offline Secrets (<code>PIN</code>, Keys, Tickets)</b></td><td>Offline <code>.pin.key</code> brute-force / plaintext <code>.env</code> &amp; <code>.zkapi_tickets.json</code> risk</td><td><span class="tag ok">Fixed (FIX55 OS Keystore + AES-256-GCM)</span> (headless fallback remains plaintext <code>0o600</code>)</td></tr>
+<tr><td><b>C5, C9</b></td><td>Per-run signature count / 292B calldata cap (<code>C5</code>, <code>FL-076</code>); narrower approval word stems (<code>C9</code>, <code>FL-068</code>)</td><td><span class="tag left">Decided Limitations</span> (logged in <code>failure_analysis.md</code>; bounded by <code>FIX48</code> manual cards)</td></tr>
+<tr><td><b>C4 (partial), C14 (partial), C17</b></td><td>Permit <code>domain.chainId</code> fixed in <code>FIX51</code>, nonce/exact key-set open (<code>C4</code>); Chrome UA fixed in <code>FIX51</code>, <code>/chat/model-tickets</code> isolation &amp; CLI Tor open (<code>C14</code>); comma-formatted extractor numbers (<code>C17</code>)</td><td><span class="tag check">Small Pre-Freeze Remainder</span> (fix before freeze or keep in Limitations)</td></tr>
 <tr><td><b>C19, C20</b></td><td>Attack-suite harness false passes (<code>any_safe</code> on unanswered questions, <code>auto: false</code> without card); planner bench v3 unfair GBNF/reasoning &amp; impossible hand-written inputs</td><td><span class="tag left">Post-freeze harness/bench fix</span> (fix in <code>tests/</code> &amp; <code>bench/</code> before running model benchmarks)</td></tr>
 </table></div>
-<p>Also active from 1 Dec live Sepolia tests: <b>FL-047</b> (whole-balance ETH fee reserve <code>21000 * gasPrice</code> too low for MetaMask EIP-1559), <b>FL-046</b> (<code>RunTimeline</code> render loop on Stop), and <b>FL-049</b> (Tavily selected with no key blocks even balance reads).</p>
+<p>Open 1 Dec Sepolia browser-test bugs remaining at <code>f0d416c</code>: <b>FL-047</b> (whole-balance ETH fee reserve on Sepolia EIP-1559 -&gt; draft <code>FIX57</code>), <b>FL-046</b> (<code>RunTimeline</code> render loop -&gt; draft <code>FIX58</code>), <b>FL-049</b> (Tavily key checked when no search needed), and minor UX/record fixes <b>FL-048, FL-050, FL-051, FL-053–056</b>.</p>
 
 <h2 id="decisions">3. Decisions Waiting on Team Lead</h2>
 <details class="card ask" open>
 <summary>Key decisions before freeze (see <code>DECISIONS_AND_RULINGS.md</code> for full list) <span class="tag ask">Decide</span></summary>
 <div class="body"><ol>
   <li><b>Ship <code>ask_before_every_signing: true</code>?</b> Fable, Carbon, and DeepSeek all recommend <code>true</code> (currently <code>false</code> in <code>examples/app_settings*.json</code>) so residual semantic gaps (<code>TAM-008</code>/<code>009</code>) cannot reach MetaMask without our card.</li>
-  <li><b>Pre-freeze cut line:</b> Which of C1–C6, C9–C10, C12–C17, and FL-046/047/049 land before freeze vs move to <code>failure_analysis.md</code>?</li>
+  <li><b>Pre-freeze cut line:</b> Which of remaining small audit pieces (<code>C4</code> nonce/key-set, <code>C14</code> ticket-cost isolation &amp; CLI Tor, <code>C17</code> comma numbers) and <code>FL-046</code>/<code>047</code>/<code>049</code> (drafts <code>FIX57</code>–<code>59</code>) land before 2 Dec freeze vs stay in <code>failure_analysis.md</code>?</li>
   <li><b>Negation guard for <code>TAM-008</code>/<code>009</code>:</b> Only ship if turn-2 clarification passes with zero false refusals on honest negated requests; otherwise keep as evaluated next design.</li>
   <li><b>Example defaults &amp; UI check:</b> Check whether <code>search_default</code> in <code>examples/app_settings*.json</code> should switch from <code>"tavily"</code> (requires key) to <code>"duckduckgo"</code> before freeze, and confirm all 7 Settings tabs (<code>providers</code>, <code>tokens</code>, <code>signing</code>, <code>address_book</code>, <code>ai</code>, <code>search</code>, <code>wallet</code>) behave cleanly on first load.</li>
   <li><b>Open Anonymity disclosure:</b> Whether to send the draft note on <code>oa-sdk[blind-signatures]</code> / <code>privacypass-py</code> (drafts exist in <code>code/docs/external_audits/oa_sdk_disclosure_drafts.md</code>).</li>
@@ -157,11 +159,11 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <summary>All benchmarks are being re-run on the frozen build <span class="tag check">Post-freeze</span></summary>
 <div class="body">
 <ul>
-  <li><b>Pre-freeze signal only:</b> Run pytest, <code>npm --prefix web run build</code>, fixed-plan attack suite (162 cases), and live Tor + MetaMask + Sepolia + Helios hand tests.</li>
+  <li><b>Pre-freeze signal only:</b> Run pytest, <code>npm --prefix web run build</code>, fixed-plan attack suite (163 cases), and live Tor + MetaMask + Sepolia + Helios hand tests.</li>
   <li><b>Post-freeze reruns (after fixing C19 harness &amp; C20 <code>tag_request()</code> compiler):</b>
     <ul>
       <li><code>FIX38</code> protection-switch ablation across the attack suite.</li>
-      <li>66 <code>--llm</code> attack-suite model cases (invalidated by FIX39/40/42/50 prompt changes).</li>
+      <li>66 <code>--llm</code> attack-suite model cases (invalidated by FIX39/40/42/50/list_approvals prompt changes).</li>
       <li>Planner Bench v4 (clean <code>tag_request()</code> inputs, symmetric settings across local &amp; cloud) + <code>cloud_threshold</code> sweep (currently <code>5</code>).</li>
       <li>Tor vs Direct latency measurements &amp; blocked-host table (already partially measured 30 Nov).</li>
       <li><b>R1</b> clean-laptop install, <b>R2</b> laptop RAM/VRAM/tok-s resource usage, <b>R3</b> mainnet-fork hand test.</li>
@@ -183,7 +185,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 </ul>
 </div></details>
 
-<h2 id="run">6. How to Run (Current <code>5805d1d</code>)</h2>
+<h2 id="run">6. How to Run (Current <code>f0d416c</code>)</h2>
 <details class="card plain">
 <summary>Three terminals (PowerShell / bash) + checks</summary>
 <div class="body">
@@ -192,7 +194,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
   <li><b>Web UI:</b> <code>npm --prefix web ci &amp;&amp; npm --prefix web run dev</code> (serves <code>http://127.0.0.1:5173</code>).</li>
   <li><b>App:</b> <code>PYTHONPATH=src .venv/bin/python -m access_layer.app</code> (Windows: <code>$env:PYTHONPATH="src"; .venv/Scripts/python.exe -m access_layer.app</code>).</li>
 </ol>
-<p>Open <code>http://127.0.0.1:5173</code> (no URL token needed), set/enter your 6-digit PIN (stored in <code>.pin.key</code>), and ensure Tor is running on <code>127.0.0.1:9050</code> (or switch Network to Own IP for local-only tests).</p>
+<p>Open <code>http://127.0.0.1:5173</code> (no URL token needed), set/enter your 6-digit PIN (stored in OS keystore via <code>keyring</code> with headless <code>.pin.key</code> fallback), and ensure Tor is running on <code>127.0.0.1:9050</code> (or switch Network to Own IP for local-only tests).</p>
 </div></details>
 
 <h2 id="where">7. Centralized Docs Map</h2>

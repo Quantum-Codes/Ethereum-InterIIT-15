@@ -1,13 +1,11 @@
 .sayit-settings-center .sayit-cap-box {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 108px;
-  height: 28px;
-  padding: 3px 8px;
-  border: 1px solid #6b7280;
-  border-radius: 5px;
-  background: var(--code-bg, #181818);
+  padding: 0 0 1px;
+  border: 0;
+  border-bottom: 1px dashed rgba(156, 163, 175, 0.55);
+  border-radius: 0;
+  background: transparent;
   color: var(--text, #f8fafc);
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85rem;
@@ -15,25 +13,26 @@
   line-height: 1.2;
   white-space: nowrap;
   cursor: text;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-bottom-color 0.15s ease, color 0.15s ease;
 }
 
 .sayit-settings-center .sayit-cap-box-max {
-  min-width: 132px;
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   font-weight: 500;
+  color: #94a3b8;
+  border-bottom-color: rgba(148, 163, 184, 0.45);
 }
 
 .sayit-settings-center .sayit-cap-box:hover,
-.sayit-settings-center .sayit-cap-box:focus-visible,
-.sayit-settings-center .sayit-cap-box-editing:focus-within {
-  border-color: #9ca3af;
+.sayit-settings-center .sayit-cap-box:focus-visible {
+  border-bottom-color: #9ca3af;
+  color: #ffffff;
 }
 
-.sayit-settings-center .sayit-cap-box:focus-visible,
-.sayit-settings-center .sayit-cap-box-editing:focus-within {
+.sayit-settings-center .sayit-cap-box:focus-visible {
   outline: 2px solid var(--focus-ring, #00bf63);
   outline-offset: 2px;
+  border-radius: 2px;
 }
 
 .sayit-settings-center .sayit-cap-input-inner {
@@ -147,4 +146,13 @@
   color: var(--warn-text, #fde68a);
   font-size: 0.78rem;
   line-height: 1.35;
+}
+
+.sayit-settings-center .sayit-static-card-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text, #f8fafc);
+  cursor: default;
 }

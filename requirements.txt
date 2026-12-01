@@ -9,3 +9,4 @@ wordfreq
 pytest
 pytest-asyncio
 PySocks==1.7.1   # Tor: SOCKS5 with remote DNS (socks5h), FIX44
+keyring==25.6.0  # OS keystore for API keys, PIN hash, and ticket file key, FIX55

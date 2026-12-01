@@ -172,6 +172,14 @@ export function describeStep(
       return `Check the Permit2 allowance of ${a(0)} that ${a(1)} gave ${a(2)}`;
     case "get_permit2_expiry_time":
       return `Check when the Permit2 approval of ${a(0)} from ${a(1)} for ${a(2)} expires`;
+    case "list_approvals": {
+      const period = unquote(args[0] ?? "") ?? "all";
+      const kind = unquote(args[1] ?? "") ?? "all";
+      const what =
+        kind === "permit" ? "permits" : kind === "permit2" ? "Permit2 approvals and permits" : kind === "approve" ? "approvals" : "approvals and permits";
+      const span = period === "all" ? "so far" : args[2] ? `in the last ${describeArg(args[2])} ${period}s` : `in the last ${period}`;
+      return `List the ${what} you gave through this app ${span}`;
+    }
     case "ask_user": {
       const q = unquote(args[0] ?? "") ?? args[0] ?? "";
       return `Ask you: ${q.replace(/<[a-z_]+_\d+>/g, (m) => describeArg(m))}`;
@@ -253,14 +261,15 @@ export function describeResult(output: string, displayNames?: Record<string, str
   const looksLikeTx = /"?hash"?\s*:|"?receipt"?\s*:|"?signature"?\s*:/.test(text);
 
   if (looksLikeTx) {
-    if (status === "reverted" || /status"?\s*:\s*"?reverted/i.test(text)) {
-      return block ? `The transaction failed (reverted in block ${block}).` : "The transaction failed (reverted).";
+    if (status === "reverted" || status === "0x0" || /status"?\s*:\s*"?reverted/i.test(text)) {
+      return block ? `Reverted in block ${block}.` : "Reverted.";
     }
-    if (status === "pending") return "Transaction sent, waiting for it to be confirmed.";
-    if (block) return `Transaction confirmed in block ${block}.`;
-    if (hasSignature) return "Signed in your wallet.";
-    if (status === "rejected" || status === "denied") return "You rejected this in your wallet.";
-    return "Transaction sent.";
+    if (status === "rejected" || status === "denied") return "Rejected by you.";
+    if (status === "failed" || status === "error") return "Failed.";
+    if (hasSignature && !/"?hash"?\s*:/.test(text)) return "Signed (nothing sent on chain).";
+    if (status === "pending") return "Sent, waiting for confirmation.";
+    if (block) return `Confirmed in block ${block}.`;
+    return "Sent, waiting for confirmation.";
   }
   if (/^0x[0-9a-fA-F]{40}$/.test(text)) return `Address: ${formatAddressWithName(text, displayNames)}`;
   if (text === "true" || text === "True") return "Yes — the check passed.";

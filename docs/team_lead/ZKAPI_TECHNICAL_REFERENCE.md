@@ -1,6 +1,6 @@
 # zk-API & Open Anonymity Technical Reference
 
-> **Verified baseline:** `main` @ `5805d1d` (1 Dec 2026). Consolidates `ZKAPI_FINDINGS.md`, `ZKAPI_NOTES.md`, live `src/access_layer/app/oa_tickets.py`, `src/access_layer/app/session.py` (`ZkApiLlm`), and the 1 Dec zkAPI linkability audit (`ADVICE_LOG_30nov_1dec.md` §5). All personal paths, usernames, and institutional identifiers have been scrubbed.
+> **Verified baseline:** `main` @ `f0d416c` (1 Dec 2026). Consolidates `ZKAPI_FINDINGS.md`, `ZKAPI_NOTES.md`, live `src/access_layer/app/oa_tickets.py`, `src/access_layer/app/secrets_store.py`, `src/access_layer/app/session.py` (`ZkApiLlm`), and the 1 Dec zkAPI linkability audit (`ADVICE_LOG_30nov_1dec.md` §5). All personal paths, usernames, and institutional identifiers have been scrubbed.
 
 ---
 
@@ -19,8 +19,9 @@ Open Anonymity offers two mechanisms:
 - **Mode B (Blind Privacy Pass Inference Tickets — BUILT & VERIFIED LIVE 30 Nov – 1 Dec):**
   - *Pricing reference:* `$3.00` for 30 tickets (`$0.10/ticket`) or `$20.00/mo` for 250 tickets (`~$0.08/ticket`); `google/gemini-2.5-flash` costs `1` ticket per ~20-minute lease, higher-tier models up to `5` tickets.
   - *Endpoints:* Issuer `https://org.openanonymity.ai` (`org-live.openanonymity.ai`), TEE prompt-log verifier `https://verifier-production-20260917.openanonymity.ai`, inference relay `https://openrouter.ai/api/v1`.
-  1. **Stage 1 — Ticket Code Redemption (`ticket_code` -> `.zkapi_tickets.json`):**
-     - `oa_tickets.py` fetches `GET https://org.openanonymity.ai/api/ticket/issue/public-key` (ASN.1 DER SPKI 2048-bit RSA-PSS key, SHA-256 `key_id`), generates `N` blinded RFC 9578 (`TOKEN_TYPE = 0x0002`, RFC 9474 `RSABSSA-SHA384-PSS-Deterministic`, `SALT_LEN = 48`) token requests using `OA_CHALLENGE_ISSUER_NAME` (matching `oa-chat`'s browser anonymity set), posts to `/api/alpha-register` with `expected_key_id`, verifies `EMSA-PSS-VERIFY`, and saves unblinded `finalized_ticket` tokens to `.zkapi_tickets.json` (path stored in `.env` `ZKAPI_TICKETS_FILE`).
+  1. **Stage 1 — Ticket Code Redemption (`ticket_code` -> AES-256-GCM `.zkapi_tickets.json`):**
+     - `oa_tickets.py` fetches `GET https://org.openanonymity.ai/api/ticket/issue/public-key` (ASN.1 DER SPKI 2048-bit RSA-PSS key, SHA-256 `key_id`), generates `N` blinded RFC 9578 (`TOKEN_TYPE = 0x0002`, RFC 9474 `RSABSSA-SHA384-PSS-Deterministic`, `SALT_LEN = 48`) token requests using `OA_CHALLENGE_ISSUER_NAME` (matching `oa-chat`'s browser anonymity set), posts to `/api/alpha-register` with `expected_key_id`, verifies `EMSA-PSS-VERIFY`, and saves unblinded `finalized_ticket` tokens to `.zkapi_tickets.json` (path in `.env` `ZKAPI_TICKETS_FILE`).
+     - Since `FIX55`, `.zkapi_tickets.json` and `.pending.json` are encrypted on disk with **AES-256-GCM** using a random 256-bit `ZKAPI_TICKETS_FILE_KEY` stored in the OS keystore (`keyring`, service `"access-layer"`), migrating any legacy plaintext ticket files automatically on startup (headless systems without a keystore fall back to `0o600` plaintext with a warning).
      - Blinding secrets are checkpointed to `<out>.pending.json` before redemption so a crash after server signing recovers tickets without losing the single-use code.
      - Can be redeemed in **Settings → AI Model Engine** (Ticket code box) or via CLI:
        ```bash
@@ -47,7 +48,7 @@ Open Anonymity offers two mechanisms:
 
 | Channel | Who Can Link & How | Current Mitigation | Residual / Next Fix |
 |---|---|---|---|
-| **User-Agent fingerprint (C14)** | OA station sees `User-Agent: access-layer-oa-tickets/1` (`oa_tickets.py:94`), isolating our client from `oa-chat` browser users. | Matches `OA_CHALLENGE_ISSUER_NAME`. | Replace `_USER_AGENT` with neutral Tor Browser UA (pre-freeze 1-line candidate). |
+| **User-Agent fingerprint (`FIX51` FIXED)** | Previously sent `User-Agent: access-layer-oa-tickets/1`, isolating our client from `oa-chat` browser users. | **Fixed in `FIX51` (`41c4ffb`):** `oa_tickets.py` (and `webfetch/fetch.py`) now send a standard Chrome browser `User-Agent`, matching `OA_CHALLENGE_ISSUER_NAME`. | TLS (`JA3`/`JA4`) client parity (`curl_cffi`) remains a theoretical refinement. |
 | **Price lookup on prompt circuit (C14)** | `fetch_model_ticket_cost` (`oa_tickets.py:744`) uses prompt circuit (`isolation=None`) seconds before OpenRouter sees the same Tor exit IP. | `fresh_isolation()` on `/api/request_key`. | Pass `isolation=transport.fresh_isolation()` to `fetch_model_ticket_cost` and `redeem_ticket_code`. |
 | **CLI redemption IP (C14)** | `oa_tickets.main()` (`:845`) leaves `transport` in `"direct"` default, leaking home IP when redeeming via CLI. | In-app UI redemption uses app's Tor mode. | Configure Tor in `oa_tickets.main()` (unless `--direct`). |
 | **20-minute key reuse across prompts** | OpenRouter sees the same ephemeral `Bearer` key across prompts within 20 min, while `new_run_isolation()` rotates Tor exits per prompt. | Key expires after ~20 min; rotated on 401/402/403. | Per-prompt key burn ($1–5\times$ cost) or per-key Tor circuit / Mode A metered refunds. |

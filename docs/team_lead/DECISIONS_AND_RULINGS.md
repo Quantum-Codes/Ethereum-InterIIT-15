@@ -1,6 +1,6 @@
 # Decisions, Organiser Rulings & Requirements
 
-> **Verified baseline:** `main` @ `5805d1d` (1 Dec 2026). Consolidates `fable_delegate/context/00_requirements.md`, `06_problem_statement_verbatim.txt` (key rules), `09_endterm_guidelines_verbatim.txt` (key rules), `10_organiser_discord_rulings.md`, `QnA.txt`, `code/docs/DECISIONS_NEEDED.md`, and `PS_RECHECK_20261128.md`.
+> **Verified baseline:** `main` @ `f0d416c` (1 Dec 2026). Consolidates `fable_delegate/context/00_requirements.md`, `06_problem_statement_verbatim.txt` (key rules), `09_endterm_guidelines_verbatim.txt` (key rules), `10_organiser_discord_rulings.md`, `QnA.txt`, `code/docs/DECISIONS_NEEDED.md`, and `PS_RECHECK_20261128.md`.
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## 2. Settled Architectural & Product Decisions
 
-| Topic | Decision & Current Behaviour (`5805d1d`) | Source / Rationale |
+| Topic | Decision & Current Behaviour (`f0d416c`) | Source / Rationale |
 |---|---|---|
 | **Wallet Custody** | Existing EIP-6963 browser extensions (`MetaMask` via `wagmi`/`viem`) only; Python builds unsigned `SignRequest`s only. | Eligibility gate; rejected WalletConnect / server keys / custom wallet. |
 | **Planner Split** | Single-call **Option C** (`prompts/one_model.txt`) + deterministic `tag_request()`; 1 retry on invalid output; DRY dropped; cloud escalation at `complexity >= cloud_threshold` (`5` in shipped settings, `10` code fallback). | Planner v1/v2/v3 & v3.1/v3.2 proved 1-call + 1 retry beats 2-call and DRY. |
@@ -39,10 +39,12 @@
 | **Attachments & Pastes** | Strictly `.txt`, `.csv`, `.pdf` (`<= 2` files, `<= 2 MiB`, PDF `<= 30` pages, no OCR). **`.md` refused (`FIX37`)**. Pastes accepted as `<paste>` user text (not untrusted attachments), never auto-approved. | Markdown comments bypassed filters; users paste instructions/addresses. |
 | **Spending Caps vs Auto-Approve** | Hard `caps` (`per_request`, `per_recipient`) apply **per request** (**F3 cross-request caps dropped**). `auto_approve_limit` is cumulative per session; `FIX48` restricts auto-approve strictly to `{"user", "address_book"}` origins (`paste`/`chain` removed) and **never** auto-approves allowance-granting tools. | Prevents model overreach in one run while allowing bounded UX convenience when enabled. |
 | **DEXs & Chains** | Mainnet (`1`), Anvil fork (`31337`), Sepolia (`11155111`); **Uniswap V2 + SushiSwap V2**; custom ERC-20 `token_lookup`; `ens_resolve` tool removed (`FIX42`, ENS pre-resolved in Address Book); Helios WASM default (`FIX32`). | Verified on chain 17 & 30 Nov; avoids PancakeSwap thin liquidity. |
-| **Network & Tor** | **Tor-by-default** (`PySocks` `socks5h://127.0.0.1:9050`) with per-run & per-key circuits (`FIX44`); per-prompt `"Use my IP for this prompt"` ask (`FIX47`); `"tor": false` fast-skip for Gemini/Pocket; `dns`/`zkapi_station`/`wallet_rpc` shown in `WhatLeftPanel` (`FIX45`). | Protects IP privacy without silent fallback when Tor is down (`tor_unavailable`). |
-| **PIN & Secrets Storage** | Always-on PIN-gated bridge (`FIX43`); 6-digit PBKDF2 hash stored in **owner-only `.pin.key`** (`5805d1d`, not `.env`); API keys in `.env` (`0600`); logs & policy remain plaintext redacted JSON (`FL-037`/`038`). | Matches host threat model while preventing local unauthorized WS access. |
+| **Network & Tor** | **Tor-by-default** (`PySocks` `socks5h://127.0.0.1:9050`) with per-run & per-key circuits (`FIX44`); `OWN_IP_ASK_PURPOSES` restricts `"Use my IP for this prompt"` strictly to configured services (web pages fail with `tor_blocked`, `FIX51`); `_TransportRedirectHandler` blocks unconsented cross-host own-IP redirects (`FIX54`); `"tor": false` fast-skip for Gemini/Pocket; `dns`/`zkapi_station`/`wallet_rpc` shown in `WhatLeftPanel` (`FIX45`). | Protects IP privacy without silent fallback or web-page IP leaks. |
+| **PIN & Secrets Storage** | Always-on PIN-gated bridge (`FIX43`); **`FIX55` OS keystore (`keyring==25.6.0`, service `"access-layer"`)** holds API/search/RPC keys, `SAYIT_PIN_HASH` (200k PBKDF2), and `ZKAPI_TICKETS_FILE_KEY`; `.zkapi_tickets.json` is encrypted on disk with **AES-256-GCM**; automatic startup migration; `0o600` `.env`/`.pin.key`/plain tickets fallback only when headless/no keystore; logs & policy remain plaintext redacted JSON (`FL-037`/`038`). | Eliminates copied-folder leaks and offline `.pin.key` brute-force (`5805d1d`) while matching the non-compromised host threat model. |
+| **Standing Approvals Record (`9eba37b`)** | Confirmed `approve`, `approve_permit2`, `permit`, Permit2 permits/allowances, and `revoke_allowance` are recorded in `approvals_record.json` (`0o600`, gitignored, per-chain/per-account, stores no raw signatures/keys) and queryable via read-only `list_approvals(period, kind, count?)` (forbidden from `websearch`). | Lets users inspect standing permissions and unsubmitted off-chain permits; chain `allowance` mappings alone cannot list spenders. |
 | **Rule D3 & `<`/`>`** | Rule D3 removed (`F9`); `&`/`<`/`>` escaped in `tagger.py` (`FIX36`); trailing optional `null`s accepted (`dag/parser.py`). | Rescued `37/450` runs on `gemma-4-e4b` and stopped benign math/comparison refusals. |
-| **Plain-English UX** | Plain-English errors & status messages (`FIX46`); contact names shown next to full `0x` addresses (`FIX48`); dedicated **Signing & Approvals** tab (`FIX49`); Know Your Wallet EIP-1193 balance reads (`7e9bfde`). | Improves user clarity on what each transaction authorises. |
+| **Plain-English UX & Swap Checks** | Honest result headlines (`resultHeadline.ts`, `FIX52`/`FL-069`), contact/spender names on every chat-bubble address (`FIX56`), Know Your Wallet EIP-1193 reads, in-place prompt edit; exact swap ABI layout/WETH-hop/`amountOutMin > 0`/1h deadline + `expected_router` + `spender_table` checks (`FIX53`); per-(account, chain) `AutoApprover` + `walletChainId()` (`FIX54`/`FL-078`). | Closes swap/spender verification gaps (`C1`, `C2`, `C6`), account-switch bleed (`C15`), and UI wording mismatches (`C16`). |
+| **Per-Run Tx Count / Calldata Cap (`C5`) & Approval Words (`C9`)** | **Team lead decision: declined as intentional limitations (`FL-076`, `FL-068`).** No `8`-sig/run or `292`-byte calldata ceiling; natural-language approval stems kept broad. | Every signing step still gates through `ApprovalCard` (all allowance tools never auto-approve under `FIX48`) and MetaMask. |
 | **Licence** | **No licence file** in submission repository. | Team lead decision. |
 
 ---
@@ -51,8 +53,8 @@
 
 Items kept as intentional behaviour unless changed before freeze (otherwise document in `failure_analysis.md`):
 - **Swap + inserted approval double-counting & order:** Inserted exact `.approve` may mine before a swap fails on a cap/balance check, leaving a live exact-amount allowance (mitigated partly by exact-amount clamping; document or reorder).
-- **USDT zero-reset:** Mainnet/Sepolia `USDT` (`approve_zero_first=True`) always resets non-zero allowance to `0` before approving even when current allowance equals target (safe on real USDT).
+- **USDT zero-reset:** Mainnet/Sepolia `USDT` (`approve_zero_first=True`) always resets non-zero allowance to `0` before approving even when current allowance equals target (safe on real USDT; skipped from `approvals_record.json`).
 - **Two permits in one plan:** Share nonce read at build time, so the second permit fails on-chain (`G2`).
-- **Pending/stuck txs:** Do not consume `CapLedger` or `AutoApprover` until mined.
+- **Pending/stuck txs:** Do not consume `CapLedger`, `AutoApprover`, or `approvals_record.json` until mined/confirmed.
 - **Document/typed address checksums:** Format-checked (`0x` + 40 hex); mixed-case EIP-55 typo not enforced on typed addresses (`F21`).
-- **Remaining audit items (C1–C6, C9–C10, C12–C17, `ask_before_every_signing`, `FL-046/047/049`):** Tracked for pre-freeze cut-line decision in `SUBMISSION_STATUS_AND_PLAN.md` §4.A.
+- **Remaining audit/bug items (`C4` nonce/key-set, `C14` ticket-cost isolation & CLI Tor, `C17` comma numbers, `ask_before_every_signing`, `FL-046`–`056` / `FIX57`–`59`):** Tracked for pre-freeze cut-line decision in `SUBMISSION_STATUS_AND_PLAN.md` §4.A.

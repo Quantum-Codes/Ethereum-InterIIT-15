@@ -106,3 +106,38 @@ def test_another_node_restarts_helios() -> None:
     m.ensure_running("https://rpc-a.example", 11155111, _cfg())
     m.ensure_running("https://rpc-b.example", 11155111, _cfg())
     assert len(starts) == 2 and starts[0].killed is True
+
+
+def test_a_running_helios_that_fell_behind_is_waited_for_not_used() -> None:
+    """eth_syncing turns true again when Helios lags ("out of sync"): the next request waits for it."""
+    synced = threading.Event()
+    synced.set()
+    starts: list[Any] = []
+    m = _manager(synced, starts)
+    url = m.ensure_running("https://rpc.example", 11155111, _cfg())
+    assert m.is_ready_for("https://rpc.example", 11155111) is True
+
+    synced.clear()  # Helios now reports syncing (it fell behind the chain)
+    assert m.is_ready_for("https://rpc.example", 11155111) is False
+    with pytest.raises(h.HeliosWaitCancelled):  # a stopped run does not wait forever
+        m.ensure_running("https://rpc.example", 11155111, _cfg(), cancelled=lambda: True)
+
+    synced.set()  # caught up: reused, never restarted
+    assert m.ensure_running("https://rpc.example", 11155111, _cfg()) == url
+    assert len(starts) == 1 and starts[0].killed is False
+
+
+def test_out_of_sync_error_is_explained() -> None:
+    from access_layer.app.session import _HeliosProofErrors
+    from access_layer.core import ModuleError
+
+    class _Inner:
+        url = "http://127.0.0.1:8547"
+
+        def call(self, method: str, params: list[Any]) -> Any:
+            raise ModuleError("core.rpc", "rpc_error", "out of sync: 61 seconds behind")
+
+    with pytest.raises(ModuleError) as exc:
+        _HeliosProofErrors(_Inner(), "PublicNode (Sepolia)").call("eth_getBalance", [])
+    assert exc.value.code == "helios_out_of_sync"
+    assert "fell behind" in exc.value.message and "61 seconds" in exc.value.message

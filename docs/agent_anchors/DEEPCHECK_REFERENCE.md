@@ -23,8 +23,11 @@
 | `MAX_STORED_RUNS` | `20` | `bridge/server.py:72` | LRU cache for bridge `(run_id, node_id)` results |
 | `DEFAULT_BRIDGE_PORT` & `DEFAULT_ORIGINS` | `8765`, `127.0.0.1:5173`, `localhost:5173` | `bridge/server.py:73,75` | Strict loopback WS binding & Origin allowlist |
 | `DEFAULT_REQUEST_TIMEOUT_SECONDS` | `300.0` s | `bridge/server.py:74` | Server wait (> page `RECEIPT_WAIT_TIMEOUT_MS = 60_000`) |
-| `PIN` Auth & Lockout | `6` digits, `200,000` PBKDF2-SHA256 iters, `5` tries -> `30.0` s lockout | `app/session.py:420-423` | Stored in owner-only `.pin.key` (`0o600`, `5805d1d`) |
+| `PIN` Auth & Lockout | `6` digits, `200,000` PBKDF2-SHA256 iters, `5` tries -> `30.0` s lockout | `app/session.py:420-423` | Stored in OS keystore (`keyring==25.6.0`, service `"access-layer"`, `SAYIT_PIN_HASH`) with `.pin.key` fallback on headless systems only |
+| `_MAX_SWAP_DEADLINE_SECONDS` | `3,600` s (1 hr) | `policy/_verify.py` | Maximum acceptable swap deadline validation bound |
+| `OWN_IP_ASK_PURPOSES` | Configured purposes list | `net/transport.py` | Tracks per-prompt per-host user consent prompts |
 | `MAX_CUSTOM_TOKENS_PER_CHAIN` | `50` (`symbol` 1–11 chars, `decimals` 0–36, `name` <=64) | `core/tokens.py:30-35` | Custom ERC-20 settings cap |
+| `approvals_record.json` | `0o600`, gitignored | Root / storage | Standing permissions log (no raw signatures/keys) |
 
 ### Policy, Signing & Routing Defaults
 | Constant / Setting | Default / Range | Where | Notes |
@@ -64,6 +67,6 @@
 | **L-08** | F10 gas reserve silently skipped on failed `eth_estimateGas`; no EIP-1559 `maxFeePerGas` | **PARTLY FIXED / OPEN LIMIT** (retries with probe, but **FL-047** on 1 Dec showed Sepolia `21,000 * gasPrice` is far below MetaMask's fee estimate) |
 | **L-10** | `tests/test_zkapi.py` needed `oa-sdk` | **FIXED** (`oa-sdk` removed completely; stdlib `oa_tickets.py` used instead) |
 | **NEW-01..04** | `"add Gemini"` bug, `60s` local timeout, CSV `_NUM_RE`, bare numeric clarification `<number_1>` | **FIXED** (`3dda027`, `7216816`, `FIX46`) |
-| **NEW-06 / NEW-14** | CSP blocked remote receipts; `EXPECTED_CHAIN_ID=31337` warning; `"TRANSACTION CONFIRMED"` on reads/previews | **PARTLY FIXED** (receipts via wallet provider + `SyncedRpcClient`; chain warning fixed; `"TRANSACTION CONFIRMED"` badge **C16 / FL-029** still needs tightening) |
+| **NEW-06 / NEW-14** | CSP blocked remote receipts; `EXPECTED_CHAIN_ID=31337` warning; `"TRANSACTION CONFIRMED"` on reads/previews | **FIXED (`FIX52` + `5ac611c` `FL-069`)** (`resultHeadline.ts` + `"Would do (not sent)"`). Note `L-08` still open as `FL-047` (draft `FIX57`). |
 | **NEW-10** | `runner/run.py` `_SIGN_TOOLS` stale 5-item set | **FIXED** (`runner/run.py:42-56` now lists all 11 signing tools) |
 | **NEW-13** | `dag/static_checks.py` checked Mainnet spenders instead of per-chain | **RESOLVED FOR SEPOLIA** (Sepolia now deploys all 6 spenders in `_SEPOLIA_SPENDERS`, `tools/base.py:57-64`) |

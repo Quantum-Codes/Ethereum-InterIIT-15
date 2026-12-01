@@ -11,6 +11,7 @@ import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
 import { EthDiamond } from "./components/EthDiamond";
 import { HeaderBar } from "./components/HeaderBar";
+import { InlinePromptEditor } from "./components/InlinePromptEditor";
 import { LoginGate } from "./components/LoginGate";
 import { NoInternetOverlay } from "./components/NoInternetOverlay";
 import { PlanView } from "./components/PlanView";
@@ -39,6 +40,7 @@ import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
+  PASTE_OPEN_TAG,
   createInitialState,
   explainRunError,
   explainTokenError,
@@ -849,6 +851,8 @@ export function App() {
   const handleResetRun = () => {
     lastSubmittedRef.current = null;
     setMissingApiKeyPrompt(null);
+    setEditingPrompt(false);
+    setPromptEditDraft("");
     ctrl.resetRun();
   };
 
@@ -863,27 +867,45 @@ export function App() {
       window.setTimeout(() => setPromptCopied(false), 1600);
     });
   };
-  // Put the prompt back in the box to change it; sending it runs it as a new request.
+  // Edit the sent prompt in place (like chat apps): the bubble becomes a text box; sending runs the
+  // edited text as a new request with the same settings and attachments.
+  const [editingPrompt, setEditingPrompt] = useState(false);
+  const [promptEditDraft, setPromptEditDraft] = useState("");
+  useEffect(() => {
+    if (state.run.active || !state.run.requestText) {
+      setEditingPrompt(false);
+    }
+  }, [state.run.active, state.run.requestText]);
+  // Pasted text is marked as pasted (never trusted like typed text). Editing would turn it into typed
+  // text, so a prompt with pasted text cannot be edited in place.
+  const sentPromptHasPaste = (lastSubmittedRef.current?.wireText ?? "").includes(PASTE_OPEN_TAG);
   const handleEditPrompt = () => {
-    if (state.run.active) return;
+    if (state.run.active || sentPromptHasPaste) return;
     const text = sentPromptText();
     if (!text) return;
-    dispatch({ type: "SET_COMPOSER_TEXT", text });
-    window.requestAnimationFrame(() => {
-      const box = document.getElementById("prompt-input") as HTMLTextAreaElement | null;
-      if (!box) return;
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-    });
+    setPromptEditDraft(text);
+    setEditingPrompt(true);
+  };
+  const cancelPromptEdit = () => {
+    setEditingPrompt(false);
+    setPromptEditDraft("");
+  };
+  const sendPromptEdit = (wireText: string, displayText: string): boolean => {
+    const ok = handleRetryPrompt(wireText, displayText);
+    if (ok) {
+      setEditingPrompt(false);
+      setPromptEditDraft("");
+    }
+    return ok;
   };
 
-  const handleRetryPrompt = () => {
-    if (state.run.active || composerDisabledReason !== null) return;
+  const handleRetryPrompt = (editedWireText?: string, editedDisplayText?: string): boolean => {
+    if (state.run.active || composerDisabledReason !== null) return false;
     const fallbackText = state.run.requestText.trim();
     const saved = lastSubmittedRef.current;
-    const displayText = saved?.displayText || fallbackText;
-    const wireText = saved?.wireText || fallbackText;
-    if (!wireText) return;
+    const displayText = editedDisplayText ?? editedWireText ?? (saved?.displayText || fallbackText);
+    const wireText = editedWireText ?? (saved?.wireText || fallbackText);
+    if (!wireText) return false;
     const attachments = saved?.attachments ?? [];
     const selectedRpcOpt =
       state.connection.rpcOptions.find((o) => o.id === state.composer.rpc) ??
@@ -911,13 +933,14 @@ export function App() {
       displayText,
     };
     if (tavilyMissingKey) {
-      return;
+      return false;
     }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
-      return;
+      return true;
     }
     submitPromptNow(sub);
+    return true;
   };
 
   // "Switch to cloud model" after a local timeout: when the app confirms the planner switch, start the
@@ -1578,12 +1601,12 @@ export function App() {
                       {state.staleTxNotices.map((hash) => (
                         <WarnCard
                           key={hash}
-                          title="A late wallet transaction was sent"
+                          title="A wallet transaction was still sent"
                           onDismiss={() => dispatch({ type: "DISMISS_STALE_TX_NOTICE", hash })}
                         >
                           <p>
-                            A transaction you approved in the wallet after this run had ended was still sent:{" "}
-                            <code className="tx-hash" title={hash}>{shortenAddress(hash)}</code>. It is not part of any current run.
+                            A transaction you approved in your wallet was sent although the run was stopped or had already ended:{" "}
+                            <code className="tx-hash" title={hash}>{shortenAddress(hash)}</code>. Sending cannot be undone; it is not part of any current run.
                           </p>
                           <div className="warn-card-actions">
                             {explorerTxUrl(hash, state.wallet.chainId) ? (
@@ -1705,7 +1728,7 @@ export function App() {
                           data-tooltip="Start over"
                           aria-label="Start over"
                           disabled={composerDisabledReason !== null}
-                          onClick={handleRetryPrompt}
+                          onClick={() => handleRetryPrompt()}
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path
@@ -1726,10 +1749,21 @@ export function App() {
                         </button>
                       ) : null}
                       <div className="sayit-user-msg-stack">
-                        <div className="sayit-user-bubble">
-                          {state.run.requestText || "Current request"}
-                        </div>
-                        {state.run.requestText ? (
+                        {editingPrompt ? (
+                          <InlinePromptEditor
+                            initialText={promptEditDraft}
+                            attachmentsCount={lastSubmittedRef.current?.attachments.length ?? 0}
+                            disabledReason={composerDisabledReason}
+                            tavilyMissingKeyLabel={tavilyMissingKey?.label ?? null}
+                            onCancel={cancelPromptEdit}
+                            onSend={sendPromptEdit}
+                          />
+                        ) : (
+                          <div className="sayit-user-bubble">
+                            {state.run.requestText || "Current request"}
+                          </div>
+                        )}
+                        {state.run.requestText && !editingPrompt ? (
                           <div className="sayit-user-msg-actions">
                             <button
                               type="button"
@@ -1753,8 +1787,14 @@ export function App() {
                               type="button"
                               className="sayit-user-msg-action"
                               aria-label="Edit prompt"
-                              data-tooltip={state.run.active ? "Wait for this request to finish" : "Edit"}
-                              disabled={state.run.active}
+                              data-tooltip={
+                                state.run.active
+                                  ? "Wait for this request to finish"
+                                  : sentPromptHasPaste
+                                    ? "Has pasted text: paste it again in a new prompt instead"
+                                    : "Edit"
+                              }
+                              disabled={state.run.active || sentPromptHasPaste}
                               onClick={handleEditPrompt}
                             >
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1785,7 +1825,6 @@ export function App() {
                   ) : null}
 
                   <RunTimeline
-                    runId={state.run.runId}
                     phase={state.run.phase}
                     lastActivePhase={state.run.lastActivePhase}
                     manifest={state.run.manifest}
@@ -1930,6 +1969,7 @@ export function App() {
                     phase={state.run.phase}
                     doneRows={state.run.doneRows}
                     error={state.run.error}
+                    preview={state.run.preview}
                     chainId={state.wallet.chainId}
                     displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}

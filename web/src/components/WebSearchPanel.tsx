@@ -12,6 +12,9 @@ function formatSearchKeyStatus(opt: SearchOption): string {
   if (opt.keySource === "saved") {
     return "Key saved";
   }
+  if (opt.keySource === "keystore") {
+    return "Key saved in your system keystore";
+  }
   if (opt.hasKey) {
     return "Using TAVILY_API_KEY from the environment";
   }
@@ -59,8 +62,10 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
   );
 
   return (
-    <details className="card setup-card" open>
-      <summary>Web Search</summary>
+    <section className="card setup-card" aria-labelledby="web-search-panel-title">
+      <h2 id="web-search-panel-title" className="sayit-static-card-title">
+        Web Search
+      </h2>
       <p className="setup-note">
         Paste a Tavily API key to use Tavily web search. The key is kept on this computer only and is never
         shown again. Changes apply when you press Save.
@@ -128,6 +133,6 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
         })
       )}
 
-    </details>
+    </section>
   );
 });

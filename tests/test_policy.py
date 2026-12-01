@@ -86,7 +86,7 @@ def test_trust_from_dict_entry_mixed_and_dict_mapping():
 def test_trust_from_literal():
     v = from_literal("42")
     assert v == Value(value="42", origins=frozenset({"planner"}), trusted=True)
-    assert source_label(v) == "literal"
+    assert source_label(v) == "built into the app"
 
 
 def test_trust_from_tool_result_propagation():
@@ -218,7 +218,7 @@ def test_spend_of_all_five_tools_and_unknown(monkeypatch: pytest.MonkeyPatch):
                 + enc_uint(10**16)
                 + enc_uint(0xa0)
                 + enc_address(ACCOUNT)
-                + enc_uint(1900000000)
+                + enc_uint(1000)  # deadline within the swap window of the fixed clock (100)
                 + enc_address_array([USDC, WETH])
             ),
         },
@@ -242,7 +242,7 @@ def test_spend_of_all_five_tools_and_unknown(monkeypatch: pytest.MonkeyPatch):
                 + enc_uint(1000 * 10**18)
                 + enc_uint(0x80)
                 + enc_address(CAROL)
-                + enc_uint(1900000000)
+                + enc_uint(1000)  # deadline within the swap window of the fixed clock (100)
                 + enc_address_array([WETH, DAI])
             ),
         },
@@ -866,7 +866,10 @@ def test_f14_spend_of_and_summarize_reject_mismatches():
     assert e_sas.value.code == "request_mismatch"
 
 
-def test_f7_summarize_plain_decimal_amounts():
+def test_f7_summarize_plain_decimal_amounts(monkeypatch: pytest.MonkeyPatch):
+    import access_layer.policy._verify as _verify_mod
+
+    monkeypatch.setattr(_verify_mod, "_clock", lambda: 1_899_999_000.0)  # swap deadline window
     u = lambda v: Value(value=v, origins=frozenset({"user"}), trusted=True)
 
     s_dust = summarize(
@@ -1679,7 +1682,7 @@ def test_fix6_planner_origin_rules():
     assert from_literal("yes").trusted is True
     # planner alone has no label of its own; mixed values keep the label they had without it
     only = Value(value=5, origins=frozenset({"planner"}), trusted=True)
-    assert source_label(only) == "literal"
+    assert source_label(only) == "built into the app"
     mixed = Value(value=5, origins=frozenset({"user", "planner"}), trusted=True)
     assert source_label(mixed) == "typed by you"
     chain_mixed = Value(value=5, origins=frozenset({"chain", "planner"}), trusted=False)

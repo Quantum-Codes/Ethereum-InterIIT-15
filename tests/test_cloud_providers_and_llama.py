@@ -224,9 +224,11 @@ def test_add_anthropic_from_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyP
     opt = session._model_by_id["anthropic-claude"]
     assert opt.kind == "cloud" and opt.api_key_env == "ACCESS_LAYER_ANTHROPIC_API_KEY"
     assert opt.label == "Anthropic Claude: claude-opus-5-5 (cloud)"
-    # The key goes to its own variable in .env, never into the settings file.
-    env_text = (tmp_path / ".env").read_text(encoding="utf-8")
-    assert 'ACCESS_LAYER_ANTHROPIC_API_KEY="sk-ant-fake"' in env_text
+    # The key goes to its own entry in the OS keystore, never into the settings file or .env.
+    from access_layer.app import secrets_store
+
+    assert secrets_store.get("ACCESS_LAYER_ANTHROPIC_API_KEY") == "sk-ant-fake"
+    assert not (tmp_path / ".env").exists() or "sk-ant-fake" not in (tmp_path / ".env").read_text(encoding="utf-8")
     assert "sk-ant-fake" not in sp.read_text(encoding="utf-8")
     # The client leaves temperature out for Claude.
     session._llm_clients["anthropic-claude"](MSGS)

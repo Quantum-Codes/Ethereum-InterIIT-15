@@ -77,6 +77,20 @@ PYSOCKS_MISSING_MESSAGE = (
 
 NETWORK_MODES = ("tor", "direct")
 OWN_IP_FALLBACKS = ("ask", "never")
+# Only services configured by the user may offer the per-prompt "Use my IP" fallback (C13, FIX51).
+# Arbitrary web pages ("web page") and any unknown purpose never ask and never go direct in Tor mode.
+OWN_IP_ASK_PURPOSES: frozenset[str] = frozenset({
+    "RPC",
+    "cloud model",
+    "planning",
+    "model list",
+    "web search",
+    "web search DuckDuckGo",
+    "web search SearXNG",
+    "web search Tavily",
+    "zkAPI ticket station",
+    "watching transaction receipt",
+})
 DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
 TOR_CHECK_URL = "https://check.torproject.org/api/ip"
 INTERNET_CHECK_URLS = (
@@ -365,8 +379,179 @@ def _notify(host: str, route: str) -> None:
             log.warning("route listener failed for %s", host)
 
 
+class _RedirectParentProxy:
+    def __init__(self, handler: "_TransportRedirectHandler", orig_req: urllib.request.Request, real_parent: Any) -> None:
+        self._handler = handler
+        self._orig_req = orig_req
+        self._real_parent = real_parent
+
+    def open(self, new_req: urllib.request.Request, data: Any = None, timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT) -> Any:  # type: ignore[attr-defined]
+        if data is not None and isinstance(new_req, urllib.request.Request):
+            new_req.data = data
+        return self._handler._follow_redirect(self._orig_req, new_req, timeout, self._real_parent)
+
+
+class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Enforce per-host Tor / own-IP consent and route reporting across cross-host redirects (C12)."""
+
+    def __init__(
+        self,
+        *,
+        route: str,
+        purpose: str,
+        original_handlers: tuple[Any, ...],
+        caller_redirects: tuple[urllib.request.HTTPRedirectHandler, ...],
+        isolation: Optional[str],
+        settings: NetworkSettings,
+        notified_hosts: set[str],
+    ) -> None:
+        super().__init__()
+        self._route = route
+        self._purpose = purpose
+        self._original_handlers = original_handlers
+        self._caller_redirects = caller_redirects
+        self._isolation = isolation
+        self._settings = settings
+        self._notified_hosts = notified_hosts
+
+    def _follow_redirect(
+        self,
+        orig_req: urllib.request.Request,
+        new_req: urllib.request.Request,
+        timeout: Any,
+        real_parent: Any,
+    ) -> Any:
+        old_host = _host_of(orig_req)
+        new_host = _host_of(new_req)
+        if new_host == old_host:
+            return real_parent.open(new_req, timeout=timeout)
+
+        # Cross-host redirect: record that old_host was contacted before leaving it.
+        if self._route in ("tor", "own_ip") and old_host and not _is_loopback_host(old_host):
+            if old_host not in self._notified_hosts:
+                self._notified_hosts.add(old_host)
+                _notify(old_host, self._route)
+
+        # On an own-IP path in Tor mode, never silently follow a redirect to another non-loopback host
+        # unless that target host is itself already allowed for own IP in this prompt.
+        if (
+            self._route == "own_ip"
+            and self._settings.mode != "direct"
+            and new_host
+            and not _is_loopback_host(new_host)
+        ):
+            with _STATE.lock:
+                target_allowed = self._purpose in OWN_IP_ASK_PURPOSES and new_host in _STATE.run_allowed_hosts
+            if not target_allowed:
+                raise _err(
+                    "tor_blocked",
+                    (
+                        f"{old_host} redirected to {new_host} ({self._purpose}), "
+                        "which was not allowed to use your own IP for this prompt."
+                    ),
+                    host=new_host,
+                    from_host=old_host,
+                    purpose=self._purpose,
+                )
+
+        effective_timeout = timeout
+        if effective_timeout is socket._GLOBAL_DEFAULT_TIMEOUT:  # type: ignore[attr-defined]
+            effective_timeout = getattr(new_req, "timeout", socket._GLOBAL_DEFAULT_TIMEOUT)  # type: ignore[attr-defined]
+        return _open(
+            new_req,
+            effective_timeout,
+            self._purpose,
+            self._original_handlers,
+            self._isolation,
+        )
+
+    def _handle_redirect(
+        self,
+        code_method: str,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+    ) -> Any:
+        real_parent = self.parent
+        proxy = _RedirectParentProxy(self, req, real_parent)
+        if self._caller_redirects:
+            for h in self._caller_redirects:
+                fn = getattr(h, code_method, None)
+                if fn is None:
+                    continue
+                prev_parent = getattr(h, "parent", None)
+                h.parent = proxy
+                try:
+                    res = fn(req, fp, code, msg, headers)
+                finally:
+                    h.parent = prev_parent
+                if res is not None:
+                    return res
+            return None
+        self.parent = proxy
+        try:
+            return getattr(super(), code_method)(req, fp, code, msg, headers)
+        finally:
+            self.parent = real_parent
+
+    def http_error_301(self, req: Any, fp: Any, code: int, msg: str, headers: Any) -> Any:
+        return self._handle_redirect("http_error_301", req, fp, code, msg, headers)
+
+    def http_error_302(self, req: Any, fp: Any, code: int, msg: str, headers: Any) -> Any:
+        return self._handle_redirect("http_error_302", req, fp, code, msg, headers)
+
+    def http_error_303(self, req: Any, fp: Any, code: int, msg: str, headers: Any) -> Any:
+        return self._handle_redirect("http_error_303", req, fp, code, msg, headers)
+
+    def http_error_307(self, req: Any, fp: Any, code: int, msg: str, headers: Any) -> Any:
+        return self._handle_redirect("http_error_307", req, fp, code, msg, headers)
+
+    def http_error_308(self, req: Any, fp: Any, code: int, msg: str, headers: Any) -> Any:
+        return self._handle_redirect("http_error_308", req, fp, code, msg, headers)
+
+
+def _with_redirect_guard(
+    handlers: tuple[Any, ...],
+    *,
+    route: str,
+    purpose: str,
+    isolation: Optional[str],
+    settings: NetworkSettings,
+    notified_hosts: set[str],
+) -> tuple[Any, ...]:
+    if any(isinstance(h, _TransportRedirectHandler) for h in handlers):
+        return handlers
+    caller_redirects: list[urllib.request.HTTPRedirectHandler] = []
+    other: list[Any] = []
+    for h in handlers:
+        if isinstance(h, urllib.request.HTTPRedirectHandler):
+            caller_redirects.append(h)
+        else:
+            other.append(h)
+    guard = _TransportRedirectHandler(
+        route=route,
+        purpose=purpose,
+        original_handlers=handlers,
+        caller_redirects=tuple(caller_redirects),
+        isolation=isolation,
+        settings=settings,
+        notified_hosts=notified_hosts,
+    )
+    return (*other, guard)
+
+
 def _direct_opener(handlers: tuple[Any, ...]) -> urllib.request.OpenerDirector:
-    return urllib.request.build_opener(*handlers)
+    guarded = _with_redirect_guard(
+        handlers,
+        route="own_ip",
+        purpose="direct",
+        isolation=None,
+        settings=current_settings(),
+        notified_hosts=set(),
+    )
+    return urllib.request.build_opener(*guarded)
 
 
 def _tor_safe_handlers(handlers: tuple[Any, ...]) -> tuple[Any, ...]:
@@ -388,9 +573,17 @@ def _tor_safe_handlers(handlers: tuple[Any, ...]) -> tuple[Any, ...]:
 
 def _tor_opener(handlers: tuple[Any, ...], credential: str, settings: NetworkSettings) -> urllib.request.OpenerDirector:
     socks_kw = {"host": settings.socks_host, "port": settings.socks_port, "username": credential}
+    guarded = _with_redirect_guard(
+        _tor_safe_handlers(handlers),
+        route="tor",
+        purpose="tor",
+        isolation=credential,
+        settings=settings,
+        notified_hosts=set(),
+    )
     # ProxyHandler({}) stops HTTP(S)_PROXY environment variables from rerouting the request.
     return urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), *_tor_safe_handlers(handlers), _SocksHandler(socks_kw)
+        urllib.request.ProxyHandler({}), *guarded, _SocksHandler(socks_kw)
     )
 
 
@@ -442,13 +635,37 @@ def _open(
     host = _host_of(req)
     settings = current_settings()
     if not host or _is_loopback_host(host):
-        return _direct_opener(handlers).open(req, timeout=timeout)
+        guarded = _with_redirect_guard(
+            handlers,
+            route="loopback",
+            purpose=purpose,
+            isolation=isolation,
+            settings=settings,
+            notified_hosts=set(),
+        )
+        return _direct_opener(guarded).open(req, timeout=timeout)
     if settings.mode == "direct":
-        resp = _direct_opener(handlers).open(req, timeout=timeout)
-        _notify(host, "own_ip")
+        notified: set[str] = set()
+        guarded = _with_redirect_guard(
+            handlers,
+            route="own_ip",
+            purpose=purpose,
+            isolation=isolation,
+            settings=settings,
+            notified_hosts=notified,
+        )
+        resp = _direct_opener(guarded).open(req, timeout=timeout)
+        if host not in notified:
+            _notify(host, "own_ip")
         return resp
     if socks is None:
         raise _err("pysocks_missing", PYSOCKS_MISSING_MESSAGE)
+
+    can_ask_own_ip = purpose in OWN_IP_ASK_PURPOSES
+    page_blocked_msg = (
+        f"{host} doesn't allow Tor, so I skipped this page. "
+        "If you need it, turn Tor off in Settings > Providers & Toolchain > Network and ask again."
+    )
 
     with _STATE.lock:
         already_allowed = host in _STATE.run_allowed_hosts
@@ -461,14 +678,28 @@ def _open(
         asker = _STATE.asker
         credential = isolation or _STATE.run_credential
 
-    if already_allowed:
-        resp = _direct_opener(handlers).open(req, timeout=timeout)
-        _notify(host, "own_ip")
+    if can_ask_own_ip and already_allowed:
+        notified = set()
+        guarded = _with_redirect_guard(
+            handlers,
+            route="own_ip",
+            purpose=purpose,
+            isolation=isolation,
+            settings=settings,
+            notified_hosts=notified,
+        )
+        resp = _direct_opener(guarded).open(req, timeout=timeout)
+        if host not in notified:
+            _notify(host, "own_ip")
         return resp
     if already_denied:
         raise _err(
             "tor_blocked",
-            f"{host} ({purpose}) doesn't work over Tor and was not allowed to use your own IP for this prompt.",
+            (
+                f"{host} ({purpose}) doesn't work over Tor and was not allowed to use your own IP for this prompt."
+                if can_ask_own_ip
+                else page_blocked_msg
+            ),
             host=host,
             purpose=purpose,
         )
@@ -476,6 +707,13 @@ def _open(
     last: Optional[BaseException] = None
     if known_impossible:
         # Never try Tor for a host known not to work with Tor.
+        if not can_ask_own_ip:
+            raise _err(
+                "tor_blocked",
+                page_blocked_msg,
+                host=host,
+                purpose=purpose,
+            )
         if asker is None:
             raise _err(
                 "tor_impossible",
@@ -485,14 +723,25 @@ def _open(
             )
     else:
         for attempt in (1, 2):
+            notified = set()
+            guarded = _with_redirect_guard(
+                handlers,
+                route="tor",
+                purpose=purpose,
+                isolation=credential,
+                settings=settings,
+                notified_hosts=notified,
+            )
             try:
-                resp = _tor_opener(handlers, credential, settings).open(req, timeout=timeout)
-                _notify(host, "tor")
+                resp = _tor_opener(guarded, credential, settings).open(req, timeout=timeout)
+                if host not in notified:
+                    _notify(host, "tor")
                 return resp
             except urllib.error.HTTPError as exc:
                 fresh, body = _replayable_http_error(exc)
                 if not _looks_blocked(exc, body):
-                    _notify(host, "tor")
+                    if host not in notified:
+                        _notify(host, "tor")
                     raise fresh from None
                 last = fresh
             except (urllib.error.URLError, OSError) as exc:
@@ -518,7 +767,7 @@ def _open(
                 credential = fresh_isolation()  # one retry on a new circuit
                 log.info("%s (%s) failed through Tor; retrying once on a new circuit", host, purpose)
 
-    if settings.own_ip_fallback == "ask" and asker is not None:
+    if can_ask_own_ip and settings.own_ip_fallback == "ask" and asker is not None:
         host_lock = _host_lock(host)
         with host_lock:
             with _STATE.lock:
@@ -542,10 +791,22 @@ def _open(
                         _STATE.run_denied_hosts.add(host)
         if allowed:
             log.info("%s (%s): the user allowed your own IP for this prompt", host, purpose)
-            resp = _direct_opener(handlers).open(req, timeout=timeout)
-            _notify(host, "own_ip")
+            notified = set()
+            guarded = _with_redirect_guard(
+                handlers,
+                route="own_ip",
+                purpose=purpose,
+                isolation=isolation,
+                settings=settings,
+                notified_hosts=notified,
+            )
+            resp = _direct_opener(guarded).open(req, timeout=timeout)
+            if host not in notified:
+                _notify(host, "own_ip")
             return resp
-    if last is not None:
+    if not can_ask_own_ip:
+        msg = page_blocked_msg
+    elif last is not None:
         detail = f"HTTP {last.code}" if isinstance(last, urllib.error.HTTPError) else type(last).__name__
         msg = f"{host} ({purpose}) refused the request through Tor ({detail}); it was not sent from your own IP."
     else:

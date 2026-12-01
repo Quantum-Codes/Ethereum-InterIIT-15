@@ -116,6 +116,7 @@ TOOL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("Balances (reads the chain)", ("get_bal",)),
+    ("Your approvals record (this app's own list)", ("list_approvals",)),
     ("Helpers (no blockchain call)", ("math", "ask_user", "check_registry", "doc_search", "websearch", "ens_resolve")),
 )
 # Tools that call a smart contract or build a call/signature for one.

@@ -186,6 +186,17 @@ const config = createConfig({
   },
 });
 
+/**
+ * The chain the wallet is actually on. `getChainId(config)` only knows the chains configured above, so a wallet
+ * on any other network (e.g. Linea Sepolia) was reported as the last known one and a network switch mid-run was
+ * missed (FL-078). The connected account's chainId is the wallet's real one; fall back to the config only when
+ * no account is connected.
+ */
+function walletChainId(): number | undefined {
+  const acctChain = getAccount(config).chainId;
+  return typeof acctChain === "number" && acctChain > 0 ? acctChain : getChainId(config);
+}
+
 function readPort(): string {
   if (typeof window === "undefined") {
     return "8765";
@@ -600,7 +611,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   function sendHello(addressOverride?: string | null, chainIdOverride?: number | null) {
     const { address: activeAddr } = getActiveAccountInfo();
     const address = addressOverride !== undefined ? addressOverride : activeAddr;
-    const cid = chainIdOverride !== undefined ? chainIdOverride : getChainId(config);
+    const cid = chainIdOverride !== undefined ? chainIdOverride : walletChainId();
     if (!address) {
       walletName = "";
       send({ type: "hello", address: null });
@@ -904,12 +915,24 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     });
   }
 
+  function runIdOfWireId(wireId: string): string {
+    const idx = wireId.indexOf(":");
+    return idx > 0 ? wireId.slice(0, idx) : "";
+  }
+
   function handleQuestion(msg: Record<string, unknown>) {
     const qid = typeof msg.id === "string" ? msg.id : "";
     const text = typeof msg.text === "string" ? msg.text : "";
     const options = Array.isArray(msg.options) ? msg.options.map((o) => String(o)) : [];
     const input = msg.input === "text" ? "text" : undefined;
     if (!qid || !text || options.length === 0) return;
+
+    const qRunId = runIdOfWireId(qid);
+    if (qRunId && abandonedRunIds.has(qRunId)) {
+      send({ type: "stop", id: qRunId });
+      logLine(`ignored question ${qid} for stopped/cleared run ${qRunId}`);
+      return;
+    }
 
     activeQuestionId = qid;
     if (
@@ -983,6 +1006,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     const id = typeof msg.id === "string" ? msg.id : "";
     if (!id) return;
 
+    const reqRunId = runIdOfWireId(id);
+    if (reqRunId && abandonedRunIds.has(reqRunId)) {
+      send({ type: "stop", id: reqRunId });
+      logLine(`ignored signing request ${id} for stopped/cleared run ${reqRunId}`);
+      return;
+    }
+
     if (busy) {
       send({ type: "result", id, status: "error", error: "page busy" });
       return;
@@ -1032,13 +1062,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         }
       }
 
+      // Compare the wallet's REAL chain (FL-078), and also the chain wagmi will sign on: both must be the
+      // requested one, so a wallet on a network wagmi doesn't know can never pass as the last known chain.
+      const realChainId = walletChainId();
       const chainId = getChainId(config);
-      if (chainId !== msg.chain_id) {
+      if (realChainId !== msg.chain_id || chainId !== msg.chain_id) {
         send({
           type: "result",
           id,
           status: "error",
-          error: `wallet chain ${chainId} != requested ${String(msg.chain_id ?? "unknown")}`,
+          error: `wallet chain ${realChainId} != requested ${String(msg.chain_id ?? "unknown")}`,
         });
         return;
       }
@@ -1059,8 +1092,21 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           chainId,
         });
         if (!isCurrent()) {
-          logLine(`stale wallet transaction sent after request ${id} ended: ${sentHash}`);
+          logLine(`Transaction ${sentHash} was sent before you stopped the run; watching its receipt...`);
           dispatch({ type: "STALE_TX_NOTICE", hash: sentHash });
+          void waitForReceipt(sentHash, chainId).then(
+            (r) => {
+              const outcome = r.status === "success" ? "confirmed" : "reverted";
+              logLine(
+                `Transaction ${sentHash} (${outcome}, block ${r.blockNumber.toString()}) — sent before you stopped the run`
+              );
+            },
+            (err) => {
+              logLine(
+                `Transaction ${sentHash} (sent before you stopped the run): receipt check ended (${formatReceiptErrorSummary(err)})`
+              );
+            }
+          );
           return;
         }
         txHash = sentHash;
@@ -1069,7 +1115,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
         const r = await waitForReceipt(txHash as `0x${string}`, chainId);
         if (!isCurrent()) {
-          logLine(`ignored late receipt for abandoned request ${id} (${txHash})`);
+          const outcome = r.status === "success" ? "confirmed" : "reverted";
+          logLine(
+            `Transaction ${txHash} (${outcome}, block ${r.blockNumber.toString()}) — sent before you stopped the run`
+          );
+          dispatch({ type: "STALE_TX_NOTICE", hash: txHash });
           return;
         }
         if (r.status === "success") {
@@ -1128,9 +1178,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const err = e as { name?: string; message?: string; shortMessage?: string };
       const reason = String(err.shortMessage ?? err.message ?? e).trim() || String(e);
       if (!isCurrent()) {
-        logLine(
-          `ignored late wallet result for abandoned request ${id}: ${reason.slice(0, 200)}`
-        );
+        if (txHash) {
+          logLine(
+            `Transaction ${txHash} was sent before you stopped the run; receipt check ended: ${reason.slice(0, 200)}`
+          );
+          dispatch({ type: "STALE_TX_NOTICE", hash: txHash });
+        } else {
+          logLine(
+            `ignored late wallet result for abandoned request ${id}: ${reason.slice(0, 200)}`
+          );
+        }
         return;
       }
       if (txHash) {
@@ -1796,7 +1853,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       syncConnectors();
 
       const acct = getActiveAccountInfo();
-      const cid = getChainId(config);
+      const cid = walletChainId();
       if (acct.address) {
         walletName = acct.connector?.name ?? walletName;
         dispatch({
@@ -1814,7 +1871,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           if (disposed) return;
           syncConnectors();
           const rehydrated = getActiveAccountInfo();
-          const rehydratedCid = getChainId(config);
+          const rehydratedCid = walletChainId();
           if (rehydrated.address) {
             walletName = rehydrated.connector?.name ?? walletName;
             dispatch({
@@ -1852,7 +1909,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             nextAddresses.some((a, i) => a !== prevAddresses[i]);
 
           if (next.address !== prev.address || next.chainId !== prev.chainId || addressesChanged) {
-            const currentChain = getChainId(config);
+            const currentChain = walletChainId();
             if (next.address !== prev.address) {
               selectedAddress = next.address ?? null;
             }
@@ -2089,7 +2146,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (!getAccount(config).isConnected) {
         return "Connect a wallet first.";
       }
-      if (getChainId(config) === chainId) {
+      if (walletChainId() === chainId) {
         return null;
       }
       try {
@@ -2143,7 +2200,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       const matched = accounts.find((a) => a.toLowerCase() === address.toLowerCase());
       if (!matched) return;
       selectedAddress = matched;
-      const cid = getChainId(config);
+      const cid = walletChainId();
       const chainId = typeof cid === "number" ? cid : null;
       dispatch({
         type: "SET_WALLET",
@@ -2183,7 +2240,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       search?: string | null
     ) {
       const acct = getActiveAccountInfo();
-      const cid = getChainId(config);
+      const cid = walletChainId();
       if (
         busy ||
         !ws ||
@@ -2383,6 +2440,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       }
       if (awaitingRunStart && currentPromptId) {
         stopWhenRunStarts = currentPromptId;
+        send({ type: "stop", id: currentPromptId });
         logLine(`stop requested for prompt ${currentPromptId} before its run started`);
         dispatch({ type: "STOP_REQUESTED" });
       }
@@ -2394,9 +2452,11 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         send({ type: "stop", id: activeRunId });
         logLine(`start over; stopped run ${activeRunId}`);
       } else if (awaitingRunStart && currentPromptId) {
-        // Cleared before the run reported its id: stop it as soon as its first status arrives.
+        // Send stop immediately with the prompt id (backend matches queued/starting prompts),
+        // and keep abandonedPromptIds so any late status is also stopped and ignored.
         abandonedPromptIds.add(currentPromptId);
-        logLine(`start over; will stop the run for prompt ${currentPromptId} when it starts`);
+        send({ type: "stop", id: currentPromptId });
+        logLine(`start over; stopped prompt ${currentPromptId} before its run started`);
       }
       currentPromptId = null;
       clearDeferredPrompt();

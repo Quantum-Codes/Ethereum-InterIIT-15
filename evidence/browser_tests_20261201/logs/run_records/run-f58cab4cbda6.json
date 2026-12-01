@@ -1,0 +1,41 @@
+{
+  "schema": "run_record/1",
+  "id": "run-f58cab4cbda6",
+  "category": "interactive",
+  "mode": "app",
+  "started_at": "2026-12-01T06:44:49.883786+00:00",
+  "duration_ms": 1.8,
+  "python_peak_kb": 0.0,
+  "request": "How much ETH do I have right now?",
+  "model_inputs": [],
+  "proposed": {
+    "nodes": [],
+    "clarifications": []
+  },
+  "reader_inputs": [],
+  "authorised": [],
+  "signed": [],
+  "external": {
+    "egress": {
+      "records": [],
+      "local_model_calls": 0
+    },
+    "searches": [],
+    "pages_fetched": []
+  },
+  "logs": [],
+  "warnings": [],
+  "observed": {
+    "outcome": "error",
+    "error": {
+      "module": "app",
+      "code": "missing_api_key",
+      "message": "The Ankr (Sepolia) node needs an API key in ANKR_API_KEY, which is not set. Add ANKR_API_KEY=<your key> to the .env file and start the app again, or choose another RPC node.",
+      "friendly_message": "An API key is missing for your selected model, search, or network provider. Add it in Settings and try again."
+    },
+    "asked": 0
+  },
+  "previews": [],
+  "statuses": [],
+  "protections_off": []
+}

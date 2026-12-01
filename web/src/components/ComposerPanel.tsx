@@ -142,7 +142,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactNode[] {
+export function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactNode[] {
   const ordered = [...pastes].sort((a, b) => a.start - b.start);
   const parts: ReactNode[] = [];
   let cursor = 0;

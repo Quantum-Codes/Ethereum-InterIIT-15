@@ -202,9 +202,11 @@ async def test_every_setting_saves_over_the_bridge_and_survives_a_restart(settin
     try:
         ws, hello = await _unlock(srv1, "setup")
         before = hello["cloud_setup"]
-        assert before["planner_mode"] == "local" and before["network"]["mode"] == "tor"
+        assert before["network"]["mode"] == "tor"
+        # Switch the planner away from whatever the shipped default is, so the save really changes it.
+        target_planner = "local" if before["planner_mode"] == "cloud" else "cloud"
 
-        await ws.send(json.dumps(SAVE_SETUP))
+        await ws.send(json.dumps({**SAVE_SETUP, "planner_mode": target_planner}))
         saved = await _recv_until(ws, lambda m: m.get("type") == "setup_result", timeout=10)
         assert saved["ok"] is True, saved
 
@@ -222,7 +224,7 @@ async def test_every_setting_saves_over_the_bridge_and_survives_a_restart(settin
     assert data["cloud_threshold"] == 8
     assert data["cloud_planner_ask"] is False
     assert data["ask_before_every_signing"] is True
-    assert data["planner_mode"] == "cloud"
+    assert data["planner_mode"] == target_planner
     assert data["receipt_source"] == "public"
     assert data["network"]["mode"] == "direct" and data["network"]["own_ip_fallback"] == "never"
     gemma = next(o for o in data["model_options"] if o["id"] == "gemma-e4b")
@@ -238,13 +240,20 @@ async def test_every_setting_saves_over_the_bridge_and_survives_a_restart(settin
     assert data["search_default"] == "duckduckgo"
     assert data["page_defaults"] == {"preview": True, "reader": "cloud", "rpc_verify": False}
 
-    env_text = (cfg / ".env").read_text(encoding="utf-8")
-    assert FAKE_TAVILY_KEY in env_text and FAKE_GEMINI_KEY in env_text
-    assert "SAYIT_PIN_HASH" not in env_text
-    assert TEST_PIN not in env_text
-    pin_key_text = (cfg / ".pin.key").read_text(encoding="utf-8")
-    assert pin_key_text.startswith("pbkdf2_sha256:200000:")
-    assert TEST_PIN not in pin_key_text
+    # FIX55: with a system keystore (the tests' in-memory one), keys and the PIN hash live there, not in
+    # .env or a file; the restart below must load them back from it.
+    from access_layer.app import secrets_store
+
+    env_text = (cfg / ".env").read_text(encoding="utf-8") if (cfg / ".env").exists() else ""
+    assert FAKE_TAVILY_KEY not in env_text and FAKE_GEMINI_KEY not in env_text
+    assert secrets_store.get("TAVILY_API_KEY") == FAKE_TAVILY_KEY
+    assert secrets_store.get("ACCESS_LAYER_LLM_API_KEY") == FAKE_GEMINI_KEY
+    pin_file = cfg / ".pin.key"
+    pin_hash = secrets_store.get(secrets_store.PIN_SECRET_NAME) or (
+        pin_file.read_text(encoding="utf-8") if pin_file.exists() else ""
+    )
+    assert pin_hash.startswith("pbkdf2_sha256:200000:")
+    assert TEST_PIN not in pin_hash and TEST_PIN not in env_text
 
     book = json.loads((cfg / "send_eth" / "address_book.sepolia.json").read_text(encoding="utf-8"))
     assert book == {"Alice": "0x" + "11" * 20, "Carol": "0x" + "33" * 20}
@@ -267,7 +276,7 @@ async def test_every_setting_saves_over_the_bridge_and_survives_a_restart(settin
         assert cs["cloud_planner_ask"] is False
         assert cs["ask_before_every_signing"] is True
         assert cs["permit_expiry_seconds"] == 600
-        assert cs["planner_mode"] == "cloud"
+        assert cs["planner_mode"] == target_planner
         assert cs["receipt_source"] == "public"
         assert cs["network"]["mode"] == "direct" and cs["network"]["own_ip_fallback"] == "never"
         assert cs["policy_caps"]["ETH"] == {"per_request": "0.5", "per_recipient": "0.75"}

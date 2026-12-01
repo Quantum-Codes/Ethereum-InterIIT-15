@@ -246,8 +246,15 @@ class HeliosManager:
         tail = "\n".join(lines[-max_lines:])
         return _scrub(tail, secrets)
 
+    def _caught_up(self, local_url: str) -> bool:
+        """Ask the running Helios whether it is current (it reports syncing while it lags the chain)."""
+        try:
+            return self._rpc_factory(local_url).call("eth_syncing", []) is False
+        except Exception:  # noqa: BLE001 - treated as not ready; the wait loop decides
+            return False
+
     def is_ready_for(self, execution_rpc: str, chain_id: int) -> bool:
-        """True when Helios is already running (and synced) for this node and chain."""
+        """True when Helios is running for this node and chain and is caught up with the chain."""
         proc = self._proc
         return (
             proc is not None
@@ -255,6 +262,7 @@ class HeliosManager:
             and self._execution_rpc == execution_rpc
             and self._chain_id == chain_id
             and self._rpc_url is not None
+            and self._caught_up(self._rpc_url)
         )
 
     def ensure_running(
@@ -308,7 +316,10 @@ class HeliosManager:
             and self._consensus_rpc == consensus_rpc
             and self._port == cfg.port
         ):
-            return local_url
+            if self._caught_up(local_url):
+                return local_url
+            # Running for this node but behind the chain ("out of sync"): wait for it to catch up.
+            return self._wait_synced(cfg, chain_id, local_url, (execution_rpc, chain_id, consensus_rpc, cfg.port), secrets, cancelled)
 
         key = (execution_rpc, chain_id, consensus_rpc, cfg.port)
         if self._proc is not None and self._proc.poll() is None and self._starting == key:

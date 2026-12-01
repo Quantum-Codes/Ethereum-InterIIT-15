@@ -1492,9 +1492,9 @@ def test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract():
     assert "staleTxNotices: string[]" in types_ts
     assert 'type: "STALE_TX_NOTICE"' in types_ts and 'type: "DISMISS_STALE_TX_NOTICE"' in types_ts
     assert "staleTxNotices: []" in state_ts
-    assert 'title="A late wallet transaction was sent"' in app_tsx
-    assert "A transaction you approved in the wallet after this run had ended was still sent:" in app_tsx
-    assert "It is not part of any current run." in app_tsx
+    assert 'title="A wallet transaction was still sent"' in app_tsx
+    assert "A transaction you approved in your wallet was sent although the run was stopped or had already ended:" in app_tsx
+    assert "it is not part of any current run." in app_tsx
     assert "Copy hash" in app_tsx
     assert 'code === "wallet_no_answer"' in state_ts
     assert "The wallet did not answer in time. Check the wallet window before trying again." in state_ts

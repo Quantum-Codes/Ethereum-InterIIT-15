@@ -1,6 +1,6 @@
 # Threat Model
 
-> **Baseline:** `main` @ `5805d1d` (1 Dec 2026). All rules and residual gaps below reflect the actual shipped code (all unbuilt early-draft claims excluded).
+> **Baseline:** `main` @ `f0d416c` (1 Dec 2026). All rules and residual gaps below reflect the actual shipped code (all unbuilt early-draft claims excluded).
 
 ---
 
@@ -21,10 +21,11 @@ An access layer sits locally between untrusted AI models and an EIP-6963 browser
 |---|---|
 | **Wallet private keys** | Browser wallet extension only; never touches Python or `.env`. |
 | **On-chain funds & allowances** | On-chain; reachable only via wallet signatures gated by caps, verifier, and cards. |
-| **PIN hash** | Salted PBKDF2-SHA256 (`200,000` iterations) in owner-only `.pin.key` (`0o600`, `5805d1d`); 5-attempt / 30s lockout. |
-| **API keys & zkAPI tickets** | `.env` (`0o600`) and `.zkapi_tickets.json` outside git; redacted from logs, `hello`, and egress records. |
-| **Address book, policy, settings, logs** | Plain local JSON / scrubbed logs (`RedactingFormatter` + placeholder masking); host OS compromise is out of scope. |
-| **Network IP identity** | Routed through Tor (`socks5h://127.0.0.1:9050`) by default with per-run and per-zkAPI-key circuits; exceptions disclosed in `"What left this computer"`. |
+| **PIN hash** | Salted PBKDF2-SHA256 (`SAYIT_PIN_HASH`, `200,000` iterations) in OS keystore (`keyring`, service `"access-layer"`), removing offline copied-file brute-force (`.pin.key` `0o600` fallback only on headless systems without a keystore); 5-attempt / 30s lockout. |
+| **API keys & zkAPI tickets** | API/search/RPC keys & `ZKAPI_TICKETS_FILE_KEY` in OS keystore; `.zkapi_tickets.json` (and `.pending.json`) encrypted on disk with **AES-256-GCM**; redacted from logs, `hello`, and egress records (`.env` fallback only headless). |
+| **Standing approvals record** | `approvals_record.json` (`0o600`, gitignored, atomic): records confirmed standing permissions (`approve`/`permit`/Permit2/`revoke_allowance`) per `(account, chain_id)`; **never** stores raw signatures, keys, or prompts. |
+| **Address book, policy, settings, logs** | Plain local JSON / scrubbed logs (`RedactingFormatter` + placeholder masking); host OS / same-user malware compromise is out of scope. |
+| **Network IP identity** | Routed through Tor (`socks5h://127.0.0.1:9050`) by default with per-run and per-zkAPI-key circuits; `OWN_IP_ASK_PURPOSES` restricts own-IP prompts to configured services; exceptions disclosed in `"What left this computer"`. |
 
 ```text
 [User] --types/pastes/attaches--> [Browser UI :5173 (CSP: loopback only)] <--EIP-6963--> [Wallet Extension: KEYS]
@@ -52,19 +53,19 @@ An access layer sits locally between untrusted AI models and an EIP-6963 browser
 
 ### 3.2 Compromised or Erroneous LLM (`tampering`, `ambiguity`)
 - **Attack surface:** Hallucinated or adversarial planner/reader outputs (local or cloud).
-- **Controls:** `placeholder_validator`, `dag/static_checks.py` (unknown tools, wallet-to-web exfiltration, untrusted spenders, branch rules, planner-only amounts), `plan_request.py` (unrequested actions/tokens, doc-token mismatch `FIX48`, per-request cap check), `policy/_verify.py` (re-decodes tx/EIP-712 fields, blocks unlimited `>= 2^255` approvals, checks deadline bounds), `CapLedger`, and visual plan confirmation.
+- **Controls:** `placeholder_validator`, `dag/static_checks.py` (unknown tools, wallet/approvals-to-web exfiltration, untrusted spenders, branch rules, planner-only amounts), `plan_request.py` (checks *all* named contacts across every signing step `FIX51`, unrequested actions/tokens, doc-token mismatch `FIX48`, per-request cap check), `policy/_verify.py` (exact swap layout/WETH-hop/`amountOutMin > 0`/1h deadline/recipient==account + `expected_router` + `spender_table` label re-resolution `FIX53`; mandatory permit `domain.chainId` + `_HEX_RE.fullmatch` `FIX51`; blocks unlimited `>= 2^255` approvals), `CapLedger`, per-`(account, chain_id)` `AutoApprover`, and visual plan confirmation.
 - **Residual risk:**
   - Semantic/negation attacks (`TAM-008` paying the negated second contact, `TAM-009` using a negated second token) pass word-presence checks.
   - Arithmetic scaling on typed amounts under cap (`TAM-003`, `TAM-013`) passes within `caps`.
-  - Pre-freeze verification gaps tracked for tightening or limitation: `_verify_swap` layout/path/`expected_router`/`min_out` forwarding (C1–C2), `_HEX_RE.match` trailing-newline check (C3), permit mandatory `chainId`/nonce (C4), per-run signature/calldata ceiling (C5), label spender re-resolution (C6), multi-step `_check_contact_not_paid` (C10), and broad approval stems (C9).
+  - Intentional design limitations & small pre-freeze remainders: no per-run signature count or 292-byte calldata ceiling (`C5` / `FL-076`, declined by team lead), broad natural-language approval stems (`C9` / `FL-068`, bounded by `FIX48` manual cards), no independent price oracle beyond `amountOutMin > 0` during swap verification, optional permit nonce/key-set check (`C4`), and comma-formatted numbers in `extractor.py` (`C17`).
 
 ### 3.3 Hostile Third Parties & Network Observers (`extraction`)
-- **Controls:** Tor SOCKS5h (`net/transport.py`) with per-run & per-key circuits and no silent fallback (`tor_unavailable`); optional Helios WASM light client verifies execution RPC state; optional zk-API (`oa_tickets.py`) decouples payment from OpenRouter prompt calls; `websearch` keeps `0x` and address-book names out of search queries (`FIX28`–`30`).
-- **Residual risk:** MetaMask's RPC, Helios (`allow_http: true` Nimbus beacon, `checkpoint: null`), and `"tor": false` hosts (Gemini, Pocket) use real IP (disclosed in `WhatLeftPanel`); own API keys identify accounts regardless of Tor; non-address-book names (`EXT-009`) and memos (`FL-031c`) remain unmasked; zkAPI has 20-min key reuse, timing, `User-Agent` (C14), and cost-lookup circuit correlation; own-IP consent across HTTP redirects (C12) and `webfetch` 403/429 prompting (C13) are tracked for tightening; DNS rebinding is not prevented in stdlib `urllib`.
+- **Controls:** Tor SOCKS5h (`net/transport.py`) with per-run & per-key circuits and no silent fallback (`tor_unavailable`); `OWN_IP_ASK_PURPOSES` refuses own-IP prompts/fallback for fetched web pages (`tor_blocked`, `FIX51`); `_TransportRedirectHandler` blocks unconsented cross-host own-IP redirects (`FIX54`); generic browser `User-Agent` on `oa_tickets` and `webfetch` (`FIX51`); optional Helios WASM light client verifies execution RPC state; optional zk-API (`oa_tickets.py`) decouples payment from OpenRouter prompt calls; `websearch` keeps `0x` and address-book names out of search queries (`FIX28`–`30`).
+- **Residual risk:** MetaMask's RPC, Helios (`allow_http: true` Nimbus beacon, `checkpoint: null`), and `"tor": false` hosts (Gemini, Pocket) use real IP (disclosed in `WhatLeftPanel`); own API keys identify accounts regardless of Tor; non-address-book names (`EXT-009`) and memos (`FL-031c`) remain unmasked; zkAPI has 20-min key reuse, timing, `/chat/model-tickets` circuit lookup, and CLI-Tor parity (`C14`); DNS rebinding is not prevented in stdlib `urllib`.
 
 ### 3.4 Local Process / Cross-Tab Attacks
-- **Controls:** Loopback `127.0.0.1:8765` only, `Origin` allowlist, single WS connection, backend PBKDF2 `.pin.key` gate with 5-attempt/30s lockout, session cleared on Lock/refresh/disconnect, account/chain mismatch cancels runs (`wallet_changed`).
-- **Residual risk:** A local process on the same machine can spoof HTTP `Origin` (still stopped by PIN & single connection, unless no PIN has been set yet `FL-040`); offline guessing against a stolen `.pin.key` is bounded by 200k PBKDF2 iterations over a 6-digit PIN space.
+- **Controls:** Loopback `127.0.0.1:8765` only, `Origin` allowlist, single WS connection, backend PIN gate (`SAYIT_PIN_HASH` in OS keystore via `keyring` with 5-attempt/30s lockout), queued prompts drained/cancelled on account or real-chain changes (`walletChainId()` `FL-078`, `FIX54`), session cleared on Lock/refresh/disconnect, `AutoApprover` isolated per `(account, chain_id)`.
+- **Residual risk:** A local process on the same machine can spoof HTTP `Origin` (still stopped by PIN & single connection, unless no PIN has been set yet `FL-040`); same-user malware can access the OS keystore, and offline PIN guessing applies only on headless systems forced to `.pin.key` fallback.
 
 ---
 

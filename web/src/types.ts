@@ -54,7 +54,7 @@ export interface SearchOption {
   available: boolean;
   reason?: string | null;
   hasKey?: boolean;
-  keySource?: "saved" | "env" | "none" | string;
+  keySource?: "saved" | "keystore" | "env" | "none" | string;
 }
 
 export type RunPhase =

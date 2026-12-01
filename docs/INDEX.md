@@ -1,14 +1,14 @@
 # Centralized Documentation Index (`docs/`)
 
-> **Verified baseline:** `main` @ `5805d1d` (1 Dec 2026). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
+> **Verified baseline:** `main` @ `f0d416c` (1 Dec 2026). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
 
 ---
 
 ## 1. Submission Documentation (`docs/submission/`) — Clean, Publication-Ready
 *Zero institutional names, teammate usernames, or local user paths. Prepared to fold directly into the final private submission repository's `docs/` folder.*
-- **[submission/README.md](submission/README.md)** — Setup, dependencies (Tor, Helios WASM, zk-API, local/cloud models), 11-stage flow, supported chains/DEXs/tokens, disk storage, and resource/latency baseline.
-- **[submission/components.md](submission/components.md)** — Reused vs. team-built components, signing custody boundary, 21-tool authority table, "Who sees what" & "If a provider fails/turns bad" matrices.
-- **[submission/failure_analysis.md](submission/failure_analysis.md)** — Paired design/fix comparisons (Planner v1–v3, Retry vs. DRY, Remover v2, DeBERTa removal, Visibility Filter, Tor vs. Direct), reproduced failures (`FL-001`–`FL-060`, 162-case attack suite, 1 Dec live Sepolia tests), and remaining weaknesses / theoretical protections.
+- **[submission/README.md](submission/README.md)** — Setup, dependencies (Tor, Helios WASM, zk-API, OS keystore, local/cloud models), 11-stage flow, supported chains/DEXs/tokens, disk storage, and resource/latency baseline.
+- **[submission/components.md](submission/components.md)** — Reused vs. team-built components, signing custody boundary, 22-tool authority table (incl. `list_approvals`), "Who sees what" & "If a provider fails/turns bad" matrices.
+- **[submission/failure_analysis.md](submission/failure_analysis.md)** — Paired design/fix comparisons (Planner v1–v3, Retry vs. DRY, Remover v2, DeBERTa removal, Visibility Filter, Tor vs. Direct), reproduced failures (`FL-001`–`FL-078`, 163-case attack suite, 1 Dec live Sepolia tests), and remaining weaknesses / theoretical protections.
 - **[submission/THREAT_MODEL.md](submission/THREAT_MODEL.md)** — Current shipped rules, assets, trust boundaries, adversary classes, and residual risks.
 - **[submission/PDF_REPORT_MASTER.md](submission/PDF_REPORT_MASTER.md)** — Long-form narrative manuscript for generating the optional storytelling PDF inside `docs/`.
 
@@ -25,11 +25,11 @@
 
 ## 3. Engineering & Agent Anchors (`docs/agent_anchors/`)
 *Do not copy into the clean submission repository (internal reference).*
-- **[agent_anchors/CODEBASE_AND_MODULES.md](agent_anchors/CODEBASE_AND_MODULES.md)** — Live reference for all 12 `src/access_layer/` packages, 21 tools + `<doc_0>`, and `web/src/` React components.
-- **[agent_anchors/BRIDGE_AND_PROTOCOLS.md](agent_anchors/BRIDGE_AND_PROTOCOLS.md)** — Loopback WebSocket protocol (`v=1`), `.pin.key` session auth, `setup`/`defaults`/`token_lookup`/`hello` schemas, egress & `run_record/1` schemas.
+- **[agent_anchors/CODEBASE_AND_MODULES.md](agent_anchors/CODEBASE_AND_MODULES.md)** — Live reference for all 12 `src/access_layer/` packages, 22 tools + `<doc_0>`, `approvals_record.json`, OS keystore (`secrets_store.py`), and `web/src/` React components.
+- **[agent_anchors/BRIDGE_AND_PROTOCOLS.md](agent_anchors/BRIDGE_AND_PROTOCOLS.md)** — Loopback WebSocket protocol (`v=1`), OS keystore / `.pin.key` session auth, `setup`/`defaults`/`token_lookup`/`hello` schemas, egress, `approvals_record.json`, & `run_record/1` schemas.
 - **[agent_anchors/ARCHITECTURE_DRIFT.md](agent_anchors/ARCHITECTURE_DRIFT.md)** — Exact deltas between early November designs and the shipped architecture (plus checklist for `diagram/<team>_architecture.svg`).
 - **[agent_anchors/DEEPCHECK_REFERENCE.md](agent_anchors/DEEPCHECK_REFERENCE.md)** — Hardcoded constants/limits, network tiers (Anvil/Fork/Sepolia/Mainnet), and resolution of 24 Nov deep-check findings.
-- **[agent_anchors/TESTING_AND_BENCH_GUIDE.md](agent_anchors/TESTING_AND_BENCH_GUIDE.md)** — Automated checks, 162-case attack suite, `FIX38` ablation switches, hand-test stories, and post-freeze C19/C20 benchmark plan.
+- **[agent_anchors/TESTING_AND_BENCH_GUIDE.md](agent_anchors/TESTING_AND_BENCH_GUIDE.md)** — Automated checks, 163-case attack suite, `FIX38` ablation switches, hand-test stories, and post-freeze C19/C20 benchmark plan.
 
 ---
 

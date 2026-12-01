@@ -54,6 +54,7 @@ from ..policy import (
     verify_mined,
 )
 from ..policy.plan_request import check_doc_token_against_request
+from ..tools.base import default_spenders_for_chain
 from ..tools.websearch import check_no_names_in_source, raise_name_in_query
 from .models import Arg, DictEntry, Node, node_num
 from .parser import parse_call
@@ -849,6 +850,21 @@ def _run_signing_step(
         spend_kwargs["policy_verify"] = False
     if not origin_rules:
         spend_kwargs["origin_rules"] = False
+    # Second check against the app's own tables (FIX53): a swap must go to the exchange router the
+    # settings choose (C2), and a spender name must be the address it stands for (C6).
+    spender_table = {**default_spenders_for_chain(ctx.chain_id), **{k.lower(): v for k, v in (ctx.spenders or {}).items()}}
+    spend_kwargs["spender_table"] = spender_table
+    expected_router: Optional[str] = None
+    if step_tool_name in ("swap", "swap_and_send"):
+        expected_router = ctx.config.get("exchange_router") or spender_table.get("uniswap_v2_router")
+        if not expected_router:
+            raise ModuleError(
+                MOD,
+                "no_exchange_router",
+                "no exchange router is configured for this network, so the swap cannot be checked",
+                {"node_id": step_id, "tool": step_tool_name},
+            )
+        spend_kwargs["expected_router"] = expected_router
     sym, spend_amt, spend_rec = spend_of(
         step_tool_name,
         step_arg_values,
@@ -904,6 +920,9 @@ def _run_signing_step(
         sum_kwargs["policy_verify"] = False
     if not origin_rules:
         sum_kwargs["origin_rules"] = False
+    sum_kwargs["spender_table"] = spender_table
+    if expected_router is not None:
+        sum_kwargs["expected_router"] = expected_router
     summary = summarize(
         step_tool_name,
         step_arg_values,
@@ -971,6 +990,9 @@ def _run_signing_step(
         rep.status[step_id] = "preview"
         return stand_in
 
+    if callable(check_cancelled):
+        check_cancelled()
+
     if ask_before_every:
         is_auto = False
         reason = ""
@@ -982,6 +1004,8 @@ def _run_signing_step(
             spend_amt,
             branch_causes=branch_causes or None,
             origin_rules=origin_rules,
+            account=ctx.account,
+            chain_id=ctx.chain_id,
         )
         if not is_auto and reason:
             if reason.startswith(("Over your no-click limit:", "Approvals ", "This ")):
@@ -1015,6 +1039,8 @@ def _run_signing_step(
                 raise ModuleError(MOD, "approve_error", repr(exc), {"node_id": step_id}) from exc
         if not ok:
             raise _StepDenied(step_id)
+        if callable(check_cancelled):
+            check_cancelled()
 
     try:
         receipt = submit(step_id, step_sr_copy)
@@ -1040,11 +1066,12 @@ def _run_signing_step(
             receipt = {**receipt, "status": "success", "receipt": mined_receipt}
 
     if step_sr_copy.kind == "transaction" and verify_receipt and ctx.rpc is not None:
+        # Once broadcast, a transaction cannot be unsent: keep watching its receipt even if the user stopped the run.
         _verify_mined_when_seen(
             ctx,
             receipt.get("hash"),
             step_sr_copy,
-            check_cancelled,
+            None,
             min_block=wallet_block,
         )
 
@@ -1052,7 +1079,7 @@ def _run_signing_step(
     if step_tool_name in _CAP_CREDIT_TOOLS:
         cap_ledger.record_approval(sym, spend_amt, spend_rec)
     if is_auto:
-        auto_approver.commit(sym, spend_amt)
+        auto_approver.commit(sym, spend_amt, account=ctx.account, chain_id=ctx.chain_id)
     rep.outputs[step_id] = receipt
     rep.status[step_id] = "ok"
     return receipt

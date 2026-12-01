@@ -1,6 +1,6 @@
 # Bridge & Data Protocols (`v=1`)
 
-> **Verified baseline:** `main` @ `5805d1d` (1 Dec 2026). Consolidates `docs/bridge_protocol.md`, `deep_check_results_20261124/09_BRIDGE_CONTRACT.md`, and live `src/access_layer/bridge/server.py`, `src/access_layer/app/session.py`, `src/access_layer/app/egress.py`, `src/access_layer/app/run_record.py`, and `web/src/bridge.ts`.
+> **Verified baseline:** `main` @ `f0d416c` (1 Dec 2026). Consolidates `docs/bridge_protocol.md`, `deep_check_results_20261124/09_BRIDGE_CONTRACT.md`, and live `src/access_layer/bridge/server.py`, `src/access_layer/app/session.py`, `src/access_layer/app/egress.py`, `src/access_layer/app/run_record.py`, and `web/src/bridge.ts`.
 
 ---
 
@@ -8,10 +8,10 @@
 
 - **Loopback only:** `BridgeServer` binds strictly to `127.0.0.1` (default port `8765`, `ws://127.0.0.1:8765/`). Any non-loopback host raises `ModuleError("bridge", "non_loopback_host")`.
 - **Origin & single-client lock:** HTTP `Origin` must be in `DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")` (HTTP `403` otherwise); only one active WebSocket connection is allowed at a time.
-- **No URL token; PIN-gated session (`FIX43` + `5805d1d`):**
+- **No URL token; PIN-gated session (`FIX43` + `FIX55` OS Keystore):**
   - Terminal prints plain `http://127.0.0.1:5173` (stays open across reconnects).
   - With `pin_required=True` / `pin_configured=True`, unauthenticated connections may send **only** `hello` and `pin_auth`. Any other message receives `pin_required`.
-  - **PIN storage (`5805d1d`):** Stored as `pbkdf2_sha256:200000:<salt_hex>:<digest_hex>` in owner-only **`.pin.key`** (`0o600`, next to `.env`, gitignored) rather than `.env`. Legacy `SAYIT_PIN_HASH` in `.env` is migrated/supported on read, and `.pin.key` is never sent to the page.
+  - **PIN & Secrets Storage (`FIX55` OS Keystore):** `SAYIT_PIN_HASH` and API/search/RPC keys are stored in the OS keystore (`keyring==25.6.0`, service `"access-layer"`) with automatic startup migration (`migrate_secrets_on_start`) from legacy `.pin.key`/`.env` files (and `0o600` file fallback only on headless systems without a usable keystore). `.zkapi_tickets.json` and `.pending.json` are AES-256-GCM encrypted using `ZKAPI_TICKETS_FILE_KEY` in the OS keystore. Standing permissions are logged to `approvals_record.json` (`0o600`, gitignored, containing no raw signatures or private keys). Credentials are never sent to the page.
   - **Lockout & end-of-session:** 5 consecutive wrong 6-digit PINs trigger a 30s lockout. Refreshing, disconnecting, or sending `{"v":1,"type":"lock"}` destroys the in-memory `secrets.token_urlsafe(32)` session token, cancels any active run, and returns to the locked `hello` state.
 - **Frame limits:** WebSocket `max_size = MAX_PROMPT_MESSAGE_BYTES` (`5,657,944` B: `2 x 2 MiB` base64 docs + `64 KiB`). All non-`prompt` incoming messages are capped at `MAX_MESSAGE_BYTES = 64 KiB` (`65,536` UTF-8 bytes).
 
@@ -21,15 +21,15 @@
 
 | Type | Key Fields | Validation & Behaviour |
 |---|---|---|
-| `hello` | `address?`, `chainId?`, `wallet?` | Omitted/null/`""` `address` clears connected wallet (`not_connected` cancels active run). Changing `address` or `chainId` cancels active run (`wallet_changed`). |
-| `pin_auth` | `mode: "setup"\|"existing"`, `pin: "^[0-9]{6}$"` | Verifies or initializes `.pin.key`; on success emits `pin_result(ok: true)` + full unlocked `hello`. |
+| `hello` | `address?`, `chainId?`, `wallet?` | Reports real wallet chain (`getAccount(config).chainId` via `walletChainId()`). Omitted/null/`""` `address` clears connected wallet (`not_connected` cancels active run). Changing `address` or chain ID (`wallet_changed`) cancels queued/starting prompts and active runs. |
+| `pin_auth` | `mode: "setup"\|"existing"`, `pin: "^[0-9]{6}$"` | Verifies or initializes OS keystore PIN hash; on success emits `pin_result(ok: true)` + full unlocked `hello`. |
 | `lock` | — | Clears session verification, cancels active run, emits locked `hello`. |
 | `prompt` | `id`, `text` (`<=4000`), `attachments?` (`<=2`), `reader?` (`"local"\|"cloud"`), `preview?`, `ask_before_every?`, `rpc?`, `rpc_verify?`, `model?`, `cloud_model?`, `exchange?`, `search?` | Accepted only when unlocked, wallet connected, and idle (`not_connected` / `busy` otherwise). Attachments accept strictly `kind="doc"`, `mime` in `{"text/plain","text/csv","application/pdf"}`, optional `name` (ignored), decoded `<= 2 MiB`; `.md`/`.markdown` refused (`unsupported_attachment_type`). `<paste>...</paste>` blocks `<=10`, non-nesting. |
 | `answer` | `id`, `value`, `text?` (`1..500` chars) | Matches active question only. Button questions reject extra `"text"`; free-text clarification accepts `{"value":"__text__","text":...}` or `{"value":"Cancel request"}`. |
-| `stop` | `id` | Cancels active question/request (`cancel` sent to page) and aborts run. |
+| `stop` | `id` | Matches either `prompt_id` (queued/starting) or `run_id`. Cancels active question/request (`cancel` sent to page) and aborts run. |
 | `wallet_pending` | `id` | Sent right before calling `sendTransaction` / `signTypedData` so timeouts distinguish `approval_timeout` vs `wallet_no_answer`. |
 | `result` | `id`, `status` (`success\|reverted\|rejected\|pending\|error`), `hash?`, `block_number?` (int >=0), `block_hash?`, `receipt?`, `signature?`, `error?` | Final statuses (`success`, `reverted`, `rejected`) cached in LRU (`MAX_STORED_RUNS = 20`) keyed by `(run_id, node_id, SignRequest)`. `block_number` sets `SyncedRpcClient` minimum block barrier. |
-| `setup` | Strict `_SETUP_KEYS` (30 keys) | PIN-gated. Saves planner, cloud/local models, API keys (to `.env`), zkAPI ticket redemption, `network_mode`, `own_ip_fallback`, `receipt_source`, `ask_before_every_signing`, `permit_expiry_seconds`, `policy_caps`, `auto_approve_limit`, `address_book` (per `address_book_chain_id`), `add_token`/`remove_token`, `search`/`search_api_key`. Replies with `setup_result` + refreshed `hello`. |
+| `setup` | Strict `_SETUP_KEYS` (30 keys) | PIN-gated. Saves planner, cloud/local models, API keys (to OS keystore), zkAPI ticket redemption, `network_mode`, `own_ip_fallback`, `receipt_source`, `ask_before_every_signing`, `permit_expiry_seconds`, `policy_caps`, `auto_approve_limit`, `address_book` (per `address_book_chain_id`), `add_token`/`remove_token`, `search`/`search_api_key`. Replies with `setup_result` + refreshed `hello`. |
 | `defaults` | Subset of `rpc`, `model`, `cloud_model`, `exchange`, `search`, `rpc_verify`, `preview`, `reader` | PIN-gated. Persists composer dropdown/toggle choices (`*_default` + `page_defaults`) to settings JSON; replies with `defaults_result`. |
 | `list_models` | `request_id`, `target`, `api_key?`, `option_id?` | PIN-gated. Fetches live models from provider / llama-server / zkAPI price list (respecting Tor/`tor:false` rules). Replies `model_list`. |
 | `token_lookup` | `request_id`, `chain_id`, `address` | PIN-gated. Reads `eth_getCode`, `symbol()`, `name()`, `decimals()` via configured RPC. Replies `token_info`. |
@@ -67,3 +67,5 @@
 - **Run record (`app/run_record.py`, `evidence/attack_suite_v1/RUN_RECORD.md`):**
   - Written when `run_record_dir` is set or downloaded via `"Save run record"` (`WhatLeftPanel.tsx`).
   - Schema: `"run_record/1"`, recording `id`, `mode`, `outcome`, `request`, `plan`, `nodes`, `questions`, `signing_cards`, `signed`, `egress`, `warnings`, `errors`, `logs`. Structural metadata fields (`schema`, `id`, `started_at`, `mode`) are protected from placeholder scrub collision.
+- **AutoApprover session totals (`FIX54`):**
+  - `AutoApprover._session_totals` is keyed per `(account.lower(), chain_id)` to isolate spending limits across different wallets and networks.

@@ -357,18 +357,22 @@ def test_clear_search_key_removes_it(tmp_path: Path, monkeypatch: pytest.MonkeyP
     bridge = _RecordingBridge([])
     session = _make_session(settings, bridge=bridge, settings_path=sp, env_path=env_file)
 
+    from access_layer.app import secrets_store
+
     session.apply_page_setup({"search": "tavily", "search_api_key": "tvly-TEST-TEMP"})
     tav_set = next(o for o in bridge.provider_options["search_options"] if o["id"] == "tavily")
     assert tav_set["available"] is True
     assert tav_set["key_source"] == "saved"
-    assert "tvly-TEST-TEMP" in env_file.read_text(encoding="utf-8")
+    assert secrets_store.get("TAVILY_API_KEY") == "tvly-TEST-TEMP"
+    assert not env_file.exists() or "tvly-TEST-TEMP" not in env_file.read_text(encoding="utf-8")
 
     session.apply_page_setup({"search": "tavily", "clear_search_api_key": True})
     tav_cleared = next(o for o in bridge.provider_options["search_options"] if o["id"] == "tavily")
     assert tav_cleared["available"] is False
     assert tav_cleared["has_key"] is False
     assert tav_cleared["reason"] == "missing_api_key"
-    assert "TAVILY_API_KEY" not in env_file.read_text(encoding="utf-8")
+    assert secrets_store.get("TAVILY_API_KEY") is None
+    assert not env_file.exists() or "TAVILY_API_KEY" not in env_file.read_text(encoding="utf-8")
     assert "TAVILY_API_KEY" not in os.environ
 
 
@@ -387,23 +391,25 @@ def test_pasted_search_key_survives_restart(tmp_path: Path, monkeypatch: pytest.
     env_file.write_text('OTHER_KEY="keep-me"\n', encoding="utf-8")
     sp = _write_settings_files(tmp_path)
     session = _make_session(load_settings(sp), bridge=_RecordingBridge([]), settings_path=sp, env_path=env_file)
+    from access_layer.app import secrets_store
+
     session.apply_page_setup({"search": "tavily", "search_api_key": "tvly-TEST-PERSIST-1"})
 
     text = env_file.read_text(encoding="utf-8")
-    assert 'TAVILY_API_KEY="tvly-TEST-PERSIST-1"' in text
+    assert secrets_store.get("TAVILY_API_KEY") == "tvly-TEST-PERSIST-1"
+    assert "tvly-TEST-PERSIST-1" not in text
     assert 'OTHER_KEY="keep-me"' in text
     assert "tvly-TEST-PERSIST-1" not in sp.read_text(encoding="utf-8")
 
-    # "Restart": a fresh process has no TAVILY_API_KEY until .env is loaded.
+    # "Restart": a fresh process has no TAVILY_API_KEY in os.environ; load_settings reads the keystore.
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     load_env_file(env_file)
-    assert os.environ.get("TAVILY_API_KEY") == "tvly-TEST-PERSIST-1"
     bridge2 = _RecordingBridge([])
     _make_session(load_settings(sp), bridge=bridge2, settings_path=sp, env_path=env_file)
     tav = next(o for o in bridge2.provider_options["search_options"] if o["id"] == "tavily")
     assert tav["available"] is True
     assert tav["has_key"] is True
-    assert tav["key_source"] == "env"
+    assert tav["key_source"] == "keystore"  # FIX55: a saved key lives in the keystore
 
 
 # ---------------------------------------------------------------------------

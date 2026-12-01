@@ -187,6 +187,7 @@ def summarize(
     policy_verify: bool = True,
     origin_rules: bool = True,
     expected_router: Optional[str] = None,
+    spender_table: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     """Build a deterministic approval summary dict from fixed templates."""
     if tool_name not in _REQUIRED_ARGS:
@@ -223,6 +224,7 @@ def summarize(
         verify_request=policy_verify,
         origin_rules=origin_rules,
         expected_router=expected_router,
+        spender_table=spender_table,
     )
 
     display = sign_request.display if (sign_request is not None and sign_request.display) else {}

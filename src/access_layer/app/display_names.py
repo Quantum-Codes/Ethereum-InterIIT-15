@@ -24,7 +24,7 @@ import re
 from typing import Any, Mapping, Optional, Sequence
 
 from ..core.tokens import TokenList, default_token_list, format_amount
-from ..tools.base import DEFAULT_SPENDERS_BY_CHAIN, default_spenders_for_chain
+from ..tools.base import DEFAULT_SPENDERS_BY_CHAIN, PERMIT2, default_spenders_for_chain
 
 _ADDR_RE = re.compile(r"0x[0-9a-fA-F]{40}")
 _HASH_RE = re.compile(r"0x[0-9a-fA-F]{64}")
@@ -226,14 +226,15 @@ class DisplayNames:
 
         # 2. Built-in spenders (for active chain, or all default chains if chain_id is unknown)
         if chain_id is not None:
-            builtin_spenders = default_spenders_for_chain(chain_id)
+            spender_tables = [default_spenders_for_chain(chain_id)]
         else:
-            builtin_spenders = {}
-            for table in DEFAULT_SPENDERS_BY_CHAIN.values():
-                builtin_spenders.update(table)
-        for key, addr in builtin_spenders.items():
-            if isinstance(addr, str) and _ADDR_RE.fullmatch(addr.strip()):
-                contracts.setdefault(addr.strip().lower(), format_spender_key(key))
+            spender_tables = list(DEFAULT_SPENDERS_BY_CHAIN.values())
+        for table in spender_tables:
+            for key, addr in table.items():
+                if isinstance(addr, str) and _ADDR_RE.fullmatch(addr.strip()):
+                    contracts.setdefault(addr.strip().lower(), format_spender_key(key))
+        # Permit2 is canonical at the same address across EVM chains.
+        contracts.setdefault(PERMIT2.lower(), "Permit2")
 
         # 3. Extra spenders if supplied
         if spenders:
@@ -265,6 +266,31 @@ class DisplayNames:
             tokens_by_addr=tokens_by_addr,
             ens_by_addr=ens_map,
             chain_id=chain_id,
+        )
+
+    def with_ens(self, ens_by_address: Optional[Mapping[str, str]]) -> DisplayNames:
+        """Return a copy merged with additional exact-match ENS address mappings."""
+        if not ens_by_address:
+            return self
+        merged = dict(self.ens_by_addr)
+        changed = False
+        for addr, ens in ens_by_address.items():
+            if isinstance(addr, str) and isinstance(ens, str):
+                cleaned = addr.strip()
+                if _ADDR_RE.fullmatch(cleaned) and ens.strip():
+                    key = cleaned.lower()
+                    if key not in merged:
+                        merged[key] = ens.strip()
+                        changed = True
+        if not changed:
+            return self
+        return DisplayNames(
+            contacts=self.contacts,
+            wallet_address=self.wallet_address,
+            contracts=self.contracts,
+            tokens_by_addr=self.tokens_by_addr,
+            ens_by_addr=merged,
+            chain_id=self.chain_id,
         )
 
     def lookup_name(self, addr: str, *, ens_hint: Optional[str] = None) -> Optional[str]:
@@ -347,9 +373,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "denied": "I didn't send it because you said no.",
     "rejected": "I didn't send it because you said no.",
     "plan_declined": "I didn't run anything because you declined the plan.",
-    "stopped": "Nothing was sent because you cancelled the request.",
-    "cancelled": "Nothing was sent because the request was cancelled.",
-    "run_cancelled": "Nothing was sent because the request was cancelled.",
+    "stopped": "You stopped the run. Nothing more was sent after that; a transaction you had already approved in your wallet still goes through (see the activity log).",
+    "cancelled": "The run was cancelled. Nothing more was sent after that; a transaction you had already approved in your wallet still goes through (see the activity log).",
+    "run_cancelled": "The run was cancelled. Nothing more was sent after that; a transaction you had already approved in your wallet still goes through (see the activity log).",
     "no_submit_configured": "I couldn't send this because no wallet connection is set up to sign transactions.",
     "wallet_changed": "I stopped because your wallet account or network changed while this was running. Try again once it's settled.",
     "search_name_declined": "I didn't search or send anything because the search would have included your contact's name.",
@@ -458,6 +484,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "helios_not_synced": "Helios didn't finish syncing in time. Try again in a moment or untick Verify with Helios.",
     "helios_failed": "Helios stopped unexpectedly before the request could start. Try again or untick Verify with Helios.",
     "helios_rpc_no_proofs": "That node doesn't support Helios verification. Pick a node that does, or untick Verify with Helios.",
+    "helios_out_of_sync": "Helios fell behind the chain for a moment, so it couldn't vouch for the data. Try again shortly, or untick Verify with Helios.",
     "helios_unsupported_rpc": "Helios can't verify this node. Pick a supported node or untick Verify with Helios.",
     "helios_no_tor": "Helios can't run over Tor and wasn't allowed to use your own IP. Untick Verify with Helios or switch Network to your own IP in Settings.",
     "tor_unavailable": "Tor isn't running, so nothing left your computer. Start Tor, or switch Network to your own IP in Settings.",
@@ -482,6 +509,7 @@ _PASSTHROUGH_SPECIFIC_CODES = frozenset({
     "contact_not_paid",
     "no_liquidity",
     "helios_rpc_no_proofs",
+    "helios_out_of_sync",
     "helios_not_installed",
     "helios_not_synced",
     "helios_failed",
