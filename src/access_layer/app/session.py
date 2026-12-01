@@ -5676,6 +5676,9 @@ class AppSession:
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
+            for pw in prot_warnings:
+                if pw not in tracking.warnings:
+                    tracking.warnings.append(pw)
             if prot_warnings:
                 detail["warnings"] = prot_warnings
             tracking.error = detail
@@ -5722,6 +5725,9 @@ class AppSession:
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
+            for pw in prot_warnings:
+                if pw not in tracking.warnings:
+                    tracking.warnings.append(pw)
             if prot_warnings:
                 detail["warnings"] = prot_warnings
             tracking.error = detail
@@ -6097,6 +6103,13 @@ class AppSession:
                 log.warning("Run %s warning: %s", run_id, pw)
                 run_warnings.append(pw)
         emitted_warnings: set[str] = set(run_warnings)
+
+        def _record_warning(code: str) -> None:
+            if tracking is not None and code and code not in tracking.warnings:
+                tracking.warnings.append(code)
+
+        for w in run_warnings:
+            _record_warning(w)
         run_display_names = DisplayNames.build(
             address_book=self.address_book,
             wallet_address=account,
@@ -6129,6 +6142,7 @@ class AppSession:
                 w = str(raw_w)
                 if w and w not in emitted_warnings:
                     emitted_warnings.add(w)
+                    _record_warning(w)
                     new_tag_warnings.append(w)
                     log.warning("Run %s warning: %s", run_id, w)
             manifest = [str(item) for item in (getattr(tagged_res, "manifest", None) or ())]
@@ -6367,7 +6381,9 @@ class AppSession:
                     )
                     if inj_res.suspicious_removed and "suspicious_text_removed" not in emitted_warnings:
                         emitted_warnings.add("suspicious_text_removed")
+                        _record_warning("suspicious_text_removed")
                         log.warning("Run %s warning: suspicious_text_removed", run_id)
+                        self.bridge.send_status(run_id, "planning", {"warnings": ["suspicious_text_removed"]})
                     final_ans = inj_res.clean_text
                 else:
                     final_ans = ans_after_sec
@@ -6507,6 +6523,8 @@ class AppSession:
             and any(tool in _EXTRACTOR_TOOLS for tool in tool_by_id.values())
         ):
             warned_remote_extractor = True
+            emitted_warnings.add("extractor_not_local")
+            _record_warning("extractor_not_local")
             log.warning("Run %s warning: extractor_not_local", run_id)
             self.bridge.send_status(run_id, "checking", {"warnings": ["extractor_not_local"]})
         self._check_cancelled(run_id)
@@ -6639,8 +6657,7 @@ class AppSession:
             if code and code not in emitted_warnings:
                 emitted_warnings.add(code)
                 log.warning("Run %s warning: %s", run_id, code)
-                if tracking is not None:
-                    tracking.warnings.append(code)
+                _record_warning(code)
                 self.bridge.send_status(run_id, "running", {"warnings": [code]})
 
         pending_extract_purpose: list[Optional[str]] = [None]

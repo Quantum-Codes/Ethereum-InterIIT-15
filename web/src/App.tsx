@@ -409,14 +409,6 @@ export function App() {
   }, [state.connection.cloudSetup, state.wallet.chainId]);
 
   useEffect(() => {
-    if (state.run.warnings.length === 0) return;
-    const timer = window.setTimeout(() => {
-      dispatch({ type: "CLEAR_RUN_WARNINGS" });
-    }, 5000);
-    return () => window.clearTimeout(timer);
-  }, [state.run.warnings]);
-
-  useEffect(() => {
     if (!state.notice) return;
     const timer = window.setTimeout(() => {
       dispatch({ type: "DISMISS_NOTICE" });
@@ -1706,7 +1698,11 @@ export function App() {
                   ) : null}
 
                   {state.run.warnings.length > 0 ? (
-                    <WarnCard role="status" title={state.run.warnings.length === 1 ? "Heads up" : "A few things to check"}>
+                    <WarnCard
+                      role="status"
+                      title={state.run.warnings.length === 1 ? "Heads up" : "A few things to check"}
+                      onDismiss={() => dispatch({ type: "CLEAR_RUN_WARNINGS" })}
+                    >
                       {state.run.warnings.length === 1 ? (
                         <p>{formatRunWarning(state.run.warnings[0])}</p>
                       ) : (

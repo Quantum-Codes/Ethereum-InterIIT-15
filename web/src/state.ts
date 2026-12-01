@@ -1900,7 +1900,7 @@ export function formatRunWarning(code: string): string {
     return "Your model is not running on this computer. Text from your documents and from web pages will be sent to it.";
   }
   if (code === "hidden_text_ignored") {
-    return "This document contains text that is not visible when you read it. That hidden text was ignored.";
+    return "This document or image contains hidden or hard-to-see text. That hidden text was ignored.";
   }
   if (code === "unclear_text_ignored") {
     return "Some text in this document could not be confirmed as visible and was ignored. If a value is missing, type it yourself.";
