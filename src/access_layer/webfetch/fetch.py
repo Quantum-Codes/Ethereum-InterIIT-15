@@ -31,6 +31,7 @@ from typing import Any, Callable, Iterable, Optional
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 from .boilerplate import strip_boilerplate
 from ..core import ModuleError
@@ -39,11 +40,25 @@ from .. import visibility
 from .visible_text import _HtmlVisibleText, non_html_visible_text, plain_tag_strip
 
 MODULE = "webfetch.fetch"
-# A common browser User-Agent: naming our app would mark our requests and shrink the
-# anonymity set (C14, FIX51).
-DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-)
+# Headers of a common browser, and nothing else: naming our app would mark our requests and
+# shrink the anonymity set (C14, FIX51). FIX61: the whole set is Firefox 140 ESR's defaults (the
+# base of Tor Browser 15), so the headers agree with each other. A browser user agent sent with
+# no Accept-Language or Accept-Encoding is a bot signal: DuckDuckGo answered 11 of 12 such
+# searches with its bot check, and 0 of 12 once the full set was sent. No cookies, no Referer,
+# no language beyond en-US (Tor Browser's own default).
+DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+DEFAULT_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+DEFAULT_ACCEPT_LANGUAGE = "en-US,en;q=0.5"
+DEFAULT_ACCEPT_ENCODING = "gzip, deflate"
+
+
+def default_headers() -> dict[str, str]:
+    return {
+        "User-Agent": DEFAULT_USER_AGENT,
+        "Accept": DEFAULT_ACCEPT,
+        "Accept-Language": DEFAULT_ACCEPT_LANGUAGE,
+        "Accept-Encoding": DEFAULT_ACCEPT_ENCODING,
+    }
 _TEXT_APPLICATION_TYPES = frozenset({"application/xhtml+xml", "application/xml", "application/json"})
 _HTML_MIME_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _CHARSET_RE = re.compile(r"charset\s*=\s*['\"]?([A-Za-z0-9._-]+)['\"]?", re.I)
@@ -245,6 +260,7 @@ def _build_default_opener(
     proxy: Optional[str],
     resolver: Callable[[str], Iterable[str]],
     purpose: str = "web page",
+    isolation: Optional[str] = None,
 ) -> Any:
     proxy_handler = (
         urllib.request.ProxyHandler({"http": proxy, "https": proxy})
@@ -255,6 +271,7 @@ def _build_default_opener(
         _SafeRedirectHandler(resolver),
         proxy_handler,
         purpose=purpose,
+        isolation=isolation,
     )
 
 
@@ -299,6 +316,39 @@ def _set_response_timeout(resp: Any, remaining: float) -> None:
         if nxt is cur:
             return
         cur = nxt
+
+
+def _decompress_limited(data: bytes, content_encoding: str, max_bytes: int, url: str = "") -> bytes:
+    """Undo gzip/deflate Content-Encoding, never producing more than max_bytes (no decompression bomb)."""
+    enc = (content_encoding or "").strip().lower()
+    if enc in ("", "identity"):
+        return data
+    if enc in ("gzip", "x-gzip"):
+        candidates = (zlib.MAX_WBITS | 16,)
+    elif enc == "deflate":
+        candidates = (zlib.MAX_WBITS, -zlib.MAX_WBITS)  # zlib-wrapped, or raw deflate from some servers
+    else:
+        shown = enc[:20]  # the server's header, cut short so it cannot carry page text into logs
+        raise ModuleError(
+            MODULE, "bad_encoding", f"unsupported Content-Encoding {shown!r} from {url}", {"url": url, "encoding": shown}
+        )
+    last: Optional[Exception] = None
+    for wbits in candidates:
+        d = zlib.decompressobj(wbits)
+        try:
+            out = d.decompress(data, max_bytes + 1)
+        except zlib.error as exc:
+            last = exc
+            continue
+        if len(out) > max_bytes or d.unconsumed_tail:
+            raise ModuleError(
+                MODULE,
+                "too_large",
+                f"response from {url} unpacks to more than {max_bytes} bytes",
+                {"max_bytes": max_bytes, "url": url},
+            )
+        return out
+    raise ModuleError(MODULE, "fetch_failed", f"could not unpack {enc} response from {url}: {last}", {"url": url})
 
 
 def _read_limited(
@@ -346,8 +396,12 @@ def make_fetcher(
     opener: Any = None,
     visibility_filter: bool = True,
     purpose: str = "web page",
+    isolation: Optional[str] = None,
 ) -> Callable[[str], str]:
-    """Return a single-GET URL fetcher that blocks local/private hosts and extracts visible text."""
+    """Return a single-GET URL fetcher that blocks local/private hosts and extracts visible text.
+
+    isolation: in Tor mode, a credential from net.transport.fresh_isolation() for a circuit of its own.
+    """
     if timeout <= 0 or max_bytes <= 0:
         raise ModuleError(MODULE, "bad_config", "timeout and max_bytes must be positive")
     if proxy is not None and net_transport.tor_active():
@@ -358,7 +412,11 @@ def make_fetcher(
         )
     checked_proxy = _validate_proxy(proxy) if proxy is not None else None
     resolve = resolver if resolver is not None else _auto_resolver
-    transport = opener if opener is not None else _build_default_opener(checked_proxy, resolve, purpose=purpose)
+    transport = (
+        opener
+        if opener is not None
+        else _build_default_opener(checked_proxy, resolve, purpose=purpose, isolation=isolation)
+    )
 
     def fetch(url: str) -> str:
         deadline = time.monotonic() + timeout
@@ -366,14 +424,7 @@ def make_fetcher(
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
-        req = urllib.request.Request(
-            url,
-            method="GET",
-            headers={
-                "User-Agent": DEFAULT_USER_AGENT,
-                "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
-            },
-        )
+        req = urllib.request.Request(url, method="GET", headers=default_headers())
         setattr(req, "_webfetch_deadline", deadline)
         try:
             raw_open = (
@@ -403,6 +454,7 @@ def make_fetcher(
                         pass
                 mime, charset = _parse_content_type(_header_get(headers, "Content-Type"))
                 raw_bytes = _read_limited(resp, max_bytes, deadline=deadline, url=url)
+                raw_bytes = _decompress_limited(raw_bytes, _header_get(headers, "Content-Encoding"), max_bytes, url)
         except ModuleError:
             raise
         except urllib.error.HTTPError as e:
@@ -477,7 +529,7 @@ def http_request(
     if remaining <= 0:
         raise ModuleError(MODULE, "timeout", f"timed out fetching {url}", {"url": url})
 
-    req_headers: dict[str, str] = {"User-Agent": DEFAULT_USER_AGENT}
+    req_headers: dict[str, str] = default_headers()
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(url, data=body, method=method.upper(), headers=req_headers)
@@ -506,6 +558,7 @@ def http_request(
                 except ValueError:
                     pass
             raw_bytes = _read_limited(resp, max_bytes, deadline=deadline, url=url)
+            raw_bytes = _decompress_limited(raw_bytes, _header_get(resp_headers, "Content-Encoding"), max_bytes, url)
     except ModuleError:
         raise
     except urllib.error.HTTPError as e:

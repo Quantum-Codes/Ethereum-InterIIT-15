@@ -55,6 +55,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator, Optional
 
@@ -256,6 +257,12 @@ def new_run_isolation() -> None:
         _STATE.run_denied_hosts.clear()
         _STATE.run_block_counts.clear()
         _STATE.run_learned_impossible.clear()
+
+
+def own_ip_allowed(host: str) -> bool:
+    """Did the user allow their own IP for this host for the current prompt? (Then a new circuit changes nothing.)"""
+    with _STATE.lock:
+        return (host or "").strip().lower().rstrip(".") in _STATE.run_allowed_hosts
 
 
 def fresh_isolation() -> str:
@@ -600,8 +607,14 @@ def _looks_blocked(exc: BaseException, body: bytes = b"") -> bool:
         if exc.code in (403, 429):
             return True
         if exc.code == 503:
-            text = body[:20000].decode("utf-8", "replace").lower()
             headers = {k.lower(): str(v).lower() for k, v in (exc.headers or {}).items()}
+            if headers.get("content-encoding", "").strip() in ("gzip", "x-gzip", "deflate"):
+                # Requests ask for gzip (FIX61): unpack at most 20 kB so the markers below are seen.
+                try:
+                    body = zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(body, 20000)
+                except zlib.error:
+                    body = b""
+            text = body[:20000].decode("utf-8", "replace").lower()
             return (
                 any(m in text for m in _BLOCK_BODY_MARKERS)
                 or "cf-ray" in headers
@@ -836,17 +849,21 @@ def urlopen(
 
 
 class _Opener:
-    def __init__(self, handlers: tuple[Any, ...], purpose: str) -> None:
+    def __init__(self, handlers: tuple[Any, ...], purpose: str, isolation: Optional[str] = None) -> None:
         self._handlers = handlers
         self._purpose = purpose
+        self._isolation = isolation
 
     def open(self, url: Any, data: Optional[bytes] = None, timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT) -> Any:  # type: ignore[attr-defined]
-        return urlopen(url, data, timeout, purpose=self._purpose, handlers=self._handlers)
+        return urlopen(url, data, timeout, purpose=self._purpose, handlers=self._handlers, isolation=self._isolation)
 
 
-def build_opener(*handlers: Any, purpose: str) -> _Opener:
-    """urllib.request.build_opener through the network layer; keeps the caller's handlers."""
-    return _Opener(tuple(handlers), purpose)
+def build_opener(*handlers: Any, purpose: str, isolation: Optional[str] = None) -> _Opener:
+    """urllib.request.build_opener through the network layer; keeps the caller's handlers.
+
+    isolation: a credential from fresh_isolation() to use a Tor circuit of its own (default: this run's).
+    """
+    return _Opener(tuple(handlers), purpose, isolation)
 
 
 def probe_socks(timeout: float = 2.0) -> tuple[bool, str]:
