@@ -7,6 +7,7 @@ import {
   extractTxFromText,
   formatChainName,
   formatOutputSourceBadge,
+  formatPreviewOutput,
   renderTimeMarkers,
   shortenAddress,
 } from "../state";
@@ -466,6 +467,7 @@ export function ResultPanel({
                               : null;
                           const explorerUrl = hash ? explorerTxUrl(hash, chainId) : null;
                           const sourceBadge = formatOutputSourceBadge(row.source);
+                          const previewText = formatPreviewOutput(row.output);
                           const copyBtn = (key: string, value: string) => (
                             <button
                               type="button"
@@ -573,9 +575,14 @@ export function ResultPanel({
 
                               {!tx && row.error === undefined && row.output !== undefined ? (
                                 <div className="rx-row rx-row-output">
-                                  <span className="rx-label">{sourceBadge ?? "Output"}</span>
+                                  <span className="rx-label">
+                                    {previewText !== null ? "Would do (not sent)" : sourceBadge ?? "Output"}
+                                  </span>
                                   <span className="rx-value rx-value-text result-full-text">
-                                    {annotateAddressesWithNames(renderTimeMarkers(row.output, row.receivedAt), displayNames)}
+                                    {annotateAddressesWithNames(
+                                      previewText ?? renderTimeMarkers(row.output, row.receivedAt),
+                                      displayNames
+                                    )}
                                   </span>
                                 </div>
                               ) : null}

@@ -86,7 +86,7 @@ def test_trust_from_dict_entry_mixed_and_dict_mapping():
 def test_trust_from_literal():
     v = from_literal("42")
     assert v == Value(value="42", origins=frozenset({"planner"}), trusted=True)
-    assert source_label(v) == "literal"
+    assert source_label(v) == "built into the app"
 
 
 def test_trust_from_tool_result_propagation():
@@ -1679,7 +1679,7 @@ def test_fix6_planner_origin_rules():
     assert from_literal("yes").trusted is True
     # planner alone has no label of its own; mixed values keep the label they had without it
     only = Value(value=5, origins=frozenset({"planner"}), trusted=True)
-    assert source_label(only) == "literal"
+    assert source_label(only) == "built into the app"
     mixed = Value(value=5, origins=frozenset({"user", "planner"}), trusted=True)
     assert source_label(mixed) == "typed by you"
     chain_mixed = Value(value=5, origins=frozenset({"chain", "planner"}), trusted=False)

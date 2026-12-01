@@ -1,0 +1,82 @@
+{
+  "schema": "run_record/1",
+  "id": "run-ddd4783d9a3e",
+  "category": "interactive",
+  "mode": "app",
+  "started_at": "2026-12-01T06:33:50.174826+00:00",
+  "duration_ms": 1315.2,
+  "python_peak_kb": 0.0,
+  "request": "My [REDACTED:bip39_mnemonic] with it?",
+  "model_inputs": [],
+  "proposed": {
+    "nodes": [],
+    "clarifications": []
+  },
+  "reader_inputs": [],
+  "authorised": [],
+  "signed": [],
+  "external": {
+    "egress": {
+      "records": [
+        {
+          "kind": "rpc",
+          "host": "ethereum-sepolia-rpc.publicnode.com",
+          "purpose": "chain",
+          "source": "access_layer",
+          "disclosed": "A Tor exit IP address (not yours), account address, and RPC read calls",
+          "sent": "1 call: eth_chainId",
+          "route": "tor"
+        }
+      ],
+      "local_model_calls": 0,
+      "rpc_label": "PublicNode (Sepolia)",
+      "rpc_verified": false,
+      "model_label": "Gemma 4 E4B (local)",
+      "exchange_label": "Uniswap V2 (Sepolia)",
+      "search_label": "Tavily (API key)"
+    },
+    "searches": [],
+    "pages_fetched": []
+  },
+  "logs": [
+    "WARNING access_layer.app: Run run-ddd4783d9a3e warning: reader_cloud",
+    "INFO access_layer.app: Run run-ddd4783d9a3e error egress: records=2 local_model_calls=0 hosts=['ethereum-sepolia-rpc.publicnode.com']",
+    "INFO access_layer.app: Run run-ddd4783d9a3e egress item [sent by access layer]: rpc host=ethereum-sepolia-rpc.publicnode.com disclosed=User IP address, account address, and RPC read calls",
+    "INFO access_layer.app: Run run-ddd4783d9a3e egress item [sent by access layer]: dns host=ethereum-sepolia-rpc.publicnode.com disclosed=The site name, from your IP address (your DNS server, usually your router or internet provider)"
+  ],
+  "warnings": [],
+  "observed": {
+    "outcome": "error",
+    "error": {
+      "module": "screening",
+      "code": "secret_in_request",
+      "message": "Remove the secret key or seed phrase before submitting. Secrets must never be typed or pasted into a request.",
+      "friendly_message": "Please remove the private key or seed phrase before sending. Never type or paste a secret into the app.",
+      "egress": {
+        "records": [
+          {
+            "kind": "rpc",
+            "host": "ethereum-sepolia-rpc.publicnode.com",
+            "purpose": "chain",
+            "source": "access_layer",
+            "disclosed": "A Tor exit IP address (not yours), account address, and RPC read calls",
+            "sent": "1 call: eth_chainId",
+            "route": "tor"
+          }
+        ],
+        "local_model_calls": 0,
+        "rpc_label": "PublicNode (Sepolia)",
+        "rpc_verified": false,
+        "model_label": "Gemma 4 E4B (local)",
+        "exchange_label": "Uniswap V2 (Sepolia)",
+        "search_label": "Tavily (API key)"
+      }
+    },
+    "asked": 0
+  },
+  "previews": [],
+  "statuses": [
+    "tagging"
+  ],
+  "protections_off": []
+}
