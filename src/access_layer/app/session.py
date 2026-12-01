@@ -112,6 +112,7 @@ from ..runner import (
 from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
 from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
+from ..visibility import ocr
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
 from .display_names import (
     DisplayNames,
@@ -723,6 +724,11 @@ class _PdfVisibleText(str):
     hidden_count: int
     unresolved_count: int
     flags: tuple[str, ...]
+    # FIX64: what OCR read from the rendered pages (None: not read, e.g. OCR not installed), whether
+    # every page was read, and whether the text itself came from OCR (a scan or an image upload).
+    rendered_text: Optional[str]
+    rendered_complete: bool
+    from_image: bool
 
     def __new__(
         cls,
@@ -731,12 +737,50 @@ class _PdfVisibleText(str):
         hidden_count: int = 0,
         unresolved_count: int = 0,
         flags: tuple[str, ...] = (),
+        rendered_text: Optional[str] = None,
+        rendered_complete: bool = True,
+        from_image: bool = False,
     ) -> _PdfVisibleText:
         obj = super().__new__(cls, text)
         obj.hidden_count = hidden_count
         obj.unresolved_count = unresolved_count
         obj.flags = flags
+        obj.rendered_text = rendered_text
+        obj.rendered_complete = rendered_complete
+        obj.from_image = from_image
         return obj
+
+
+_IMAGE_DOC_MIMES = frozenset({"image/png", "image/jpeg"})
+# A PDF whose visible text is shorter than this but has images is treated as a scan (read by OCR).
+_SCAN_MAX_TEXT_CHARS = 20
+
+
+def _image_doc_text(data: bytes) -> _PdfVisibleText:
+    """FIX64: a PNG/JPEG upload, read by OCR (refused when OCR is not available)."""
+    ok, reason = ocr.available()
+    if not ok:
+        raise _err(
+            "image_needs_ocr",
+            "Reading an image needs the OCR package (pip install -r requirements.txt): " + reason,
+        )
+    try:
+        res = ocr.image_text(bytes(data))
+    except Exception as exc:  # noqa: BLE001 - bad or oversized image
+        raise _err("image_unreadable", "The image could not be read", exception=type(exc).__name__) from exc
+    cleaned = _strip_doc_chars(res.text)
+    if not cleaned.strip():
+        raise _err("image_no_text", "No readable text was found in the image")
+    if res.dropped:
+        log.warning("Image OCR dropped %d line(s) a person would not notice: %s", len(res.dropped), ",".join(sorted(set(res.dropped))))
+    return _PdfVisibleText(
+        cleaned,
+        hidden_count=len(res.dropped),
+        flags=tuple(sorted(set(res.dropped))),
+        rendered_text=cleaned,
+        rendered_complete=True,
+        from_image=True,
+    )
 
 
 def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) -> str:
@@ -792,6 +836,35 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                 ",".join(pdf_res.flags) if pdf_res.flags else "none",
             )
         cleaned = _strip_doc_chars(pdf_res.text)
+        # FIX64: read what the pages actually show. PyMuPDF's text stays the document text; the OCR
+        # text is the second witness for payment values (doc_search), or the text of a scan.
+        rendered = None
+        ocr_ok, ocr_reason = ocr.available()
+        if ocr_ok:
+            try:
+                rendered = ocr.pdf_rendered_text(bytes(data))
+            except Exception as exc:  # noqa: BLE001 - OCR failure must not hide the document
+                log.warning("PDF OCR failed (%s); payment values cannot be cross-checked", type(exc).__name__)
+        else:
+            log.info("PDF OCR skipped: %s", ocr_reason)
+        is_scan = (
+            len(cleaned.strip()) < _SCAN_MAX_TEXT_CHARS
+            and "image_only_page" in tuple(pdf_res.flags or ())
+            and rendered is not None
+            and rendered.text.strip()
+        )
+        if is_scan:
+            scan_text = _strip_doc_chars(rendered.text)
+            return _PdfVisibleText(
+                scan_text,
+                hidden_count=pdf_res.hidden_count + len(rendered.dropped),
+                # The image-only pages were read by OCR, so they no longer count as unclear text.
+                unresolved_count=0 if set(pdf_res.flags or ()) <= {"image_only_page"} else pdf_res.unresolved_count,
+                flags=tuple(f for f in pdf_res.flags if f != "image_only_page") + tuple(sorted(set(rendered.dropped))),
+                rendered_text=scan_text,
+                rendered_complete=rendered.complete,
+                from_image=True,
+            )
         if not cleaned.strip():
             raise _err("pdf_no_visible_text", "PDF document contains no visible text")
         return _PdfVisibleText(
@@ -799,7 +872,13 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
             hidden_count=pdf_res.hidden_count,
             unresolved_count=pdf_res.unresolved_count,
             flags=pdf_res.flags,
+            rendered_text=rendered.text if rendered is not None else None,
+            rendered_complete=rendered.complete if rendered is not None else True,
         )
+    if base_mime in _IMAGE_DOC_MIMES:
+        if not visibility_filter:
+            raise _err("image_needs_ocr", "images can only be read with the visibility filter on")
+        return _image_doc_text(bytes(data))
     raise _err("unsupported_attachment_type", f"unsupported attachment type: {base_mime or 'unknown'}")
 
 
@@ -5747,6 +5826,8 @@ class AppSession:
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
+        # FIX64: per "<doc_k>", what OCR read from the rendered pages (doc_search cross-checks with it).
+        doc_views: dict[str, dict[str, Any]] = {}
         doc_warnings: list[str] = []
         for att in raw_attachments:
             if isinstance(att, Attachment):
@@ -5775,6 +5856,13 @@ class AppSession:
                         doc_warnings.append("hidden_text_ignored")
                     if getattr(extracted, "unresolved_count", 0) > 0 and "unclear_text_ignored" not in doc_warnings:
                         doc_warnings.append("unclear_text_ignored")
+                    rendered_text = getattr(extracted, "rendered_text", None)
+                    doc_views[f"<doc_{len(front_attachments) + 1}>"] = {
+                        "rendered_text": _strip_doc_chars(rendered_text) if isinstance(rendered_text, str) else None,
+                        "rendered_complete": bool(getattr(extracted, "rendered_complete", True)),
+                        "from_image": bool(getattr(extracted, "from_image", False)),
+                        "is_pdf": mime.split(";", 1)[0].strip().lower() == "application/pdf",
+                    }
                     front_attachments.append(
                         Attachment(kind="doc", text=_strip_doc_chars(extracted), mime=mime)
                     )
@@ -6406,6 +6494,7 @@ class AppSession:
             policy=self.policy,
             attachments=tagged_attachments,
             attachment_names=tagged_attachment_names,
+            attachment_views=doc_views,
             extract=_recorded_extract,
             fetch_url=fetch_url_cb,
             search=search_cb,

@@ -66,7 +66,7 @@ MAX_ATTACHMENTS = 2
 MAX_DOC_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 _ALLOWED_DOC_MIMES = frozenset(
-    ("text/plain", "text/csv", "application/pdf")
+    ("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg")
 )
 MAX_STORED_RUNS = 20
 DEFAULT_BRIDGE_PORT = 8765

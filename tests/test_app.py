@@ -1155,7 +1155,7 @@ def test_default_doc_text_formats_and_errors():
         default_doc_text(_make_pdf(_image_only), "application/pdf")
     assert img_exc.value.module == "app" and img_exc.value.code == "pdf_no_visible_text"
 
-    for bad_mime in ("text/html", "image/png", "application/octet-stream"):
+    for bad_mime in ("text/html", "image/gif", "application/octet-stream"):
         with pytest.raises(ModuleError) as mime_exc:
             default_doc_text(b"<html>hi</html>", bad_mime)
         assert mime_exc.value.module == "app" and mime_exc.value.code == "unsupported_attachment_type"

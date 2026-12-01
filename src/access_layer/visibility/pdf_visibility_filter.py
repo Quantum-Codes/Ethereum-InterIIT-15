@@ -17,7 +17,7 @@ PDF paint order is deterministic, so "covered by a later opaque rectangle" is a
 confident HIDDEN, unlike the HTML sibling-overlay heuristic.
 
 Not covered (reported in the docstring, not silently ignored):
-  * no OCR: image-only pages are flagged `image_only_page`, text inside images is not read
+  * OCR of rendered pages and image-only scans is handled separately by `ocr.py` (this module flags image-only pages as `image_only_page`)
   * clipping paths, soft masks, blend modes, patterns/gradients as backgrounds
   * text covered by an IMAGE drawn later (images have no paint-order index here)
   * multi-column reading order is approximate (lines are rebuilt by position)

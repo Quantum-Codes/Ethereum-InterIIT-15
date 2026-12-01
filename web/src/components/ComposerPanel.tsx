@@ -112,6 +112,9 @@ const EXT_TO_MIME: Array<[string, string]> = [
   [".txt", "text/plain"],
   [".csv", "text/csv"],
   [".pdf", "application/pdf"],
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
 ];
 
 function inferDocMime(file: File): string | null {
@@ -421,7 +424,7 @@ export function ComposerPanel({
       const mime = inferDocMime(file);
       if (!mime) {
         onError(
-          "Unsupported or mismatched file type. Allowed types are .txt (text/plain), .csv (text/csv), and .pdf (application/pdf)."
+          "Unsupported or mismatched file type. Allowed types are .txt (text/plain), .csv (text/csv), .pdf (application/pdf), .png (image/png), and .jpg/.jpeg (image/jpeg)."
         );
         return;
       }
@@ -881,7 +884,7 @@ export function ComposerPanel({
           id="attach-file-input"
           name="attachFiles"
           type="file"
-          accept=".txt,.csv,.pdf"
+          accept=".txt,.csv,.pdf,.png,.jpg,.jpeg"
           multiple
           className="visually-hidden"
           disabled={composerDisabled}
@@ -962,7 +965,7 @@ export function ComposerPanel({
               type="button"
               className="sayit-circle-black-btn"
               aria-label="Attach file"
-              title="Attach .txt, .csv, or .pdf"
+              title="Attach .txt, .csv, .pdf, .png, or .jpg"
               disabled={composerDisabled || totalAttachments >= MAX_ATTACHMENTS}
               onClick={() => fileInputRef.current?.click()}
             >
