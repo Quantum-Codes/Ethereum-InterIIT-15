@@ -99,7 +99,9 @@ class ListApprovalsTool(Tool):
                 entries,
                 format_spender=lambda addr: dn.format_address(addr, with_address=True),
             )
-            text = f"{len(entries)} {what} given through this app {span} on {network}:\n" + "\n".join(
+            # "1 approval and permit", not "1 approvals and permits" (FL-086).
+            shown = what if len(entries) != 1 else what.replace("approvals", "approval").replace("permits", "permit")
+            text = f"{len(entries)} {shown} given through this app {span} on {network}:\n" + "\n".join(
                 f"- {line}" for line in lines
             )
         return ToolResult(

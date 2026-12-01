@@ -96,7 +96,7 @@ def test_list_approvals_tool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     rec = _record(tmp_path)
     tool = TOOLS.get("list_approvals")
     res = tool.run({"period": "day", "kind": "all", "count": "3"}, _ctx(rec))
-    assert res.value.startswith("1 approvals and permits given through this app in the last 3 days on Sepolia")
+    assert res.value.startswith("1 approval and permit given through this app in the last 3 days on Sepolia")
     week = tool.run({"period": "week", "kind": "all"}, _ctx(rec))
     assert "2 approvals and permits" in week.value and "in the last week" in week.value
     none = tool.run({"period": "day", "kind": "permit2"}, _ctx(rec))

@@ -46,7 +46,7 @@ MODULE = "webfetch.fetch"
 # no Accept-Language or Accept-Encoding is a bot signal: DuckDuckGo answered 11 of 12 such
 # searches with its bot check, and 0 of 12 once the full set was sent. No cookies, no Referer,
 # no language beyond en-US (Tor Browser's own default).
-DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+DEFAULT_USER_AGENT = net_transport.GENERIC_USER_AGENT
 DEFAULT_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 DEFAULT_ACCEPT_LANGUAGE = "en-US,en;q=0.5"
 DEFAULT_ACCEPT_ENCODING = "gzip, deflate"

@@ -245,7 +245,7 @@ def _sanitize_search_options(options: Optional[Sequence[dict[str, Any]]]) -> Opt
         }
         if kind == "tavily":
             entry["has_key"] = bool(o.get("has_key", available))
-            if isinstance(o.get("key_source"), str) and o["key_source"] in ("session", "env", "none"):
+            if isinstance(o.get("key_source"), str) and o["key_source"] in ("session", "saved", "keystore", "env", "none"):
                 entry["key_source"] = o["key_source"]
         if o.get("reason") is not None:
             entry["reason"] = str(o["reason"])

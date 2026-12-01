@@ -32,7 +32,6 @@ outgoing:
   using_tor_proxy: true
   request_timeout: 10.0       # Tor adds latency; SearXNG's default (3 s) drops most engines
   max_request_timeout: 15.0
-  extra_proxy_timeout: 10
 # --- tor end ---
 
 engines:

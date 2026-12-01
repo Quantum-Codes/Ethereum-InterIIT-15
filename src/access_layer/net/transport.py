@@ -93,6 +93,9 @@ OWN_IP_ASK_PURPOSES: frozenset[str] = frozenset({
     "watching transaction receipt",
 })
 DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
+# The one User-Agent every outbound request sends (FIX61/FIX62): Firefox 140 ESR on Windows, the
+# base of Tor Browser 15 and a common desktop browser. Never the app's name or Python's version.
+GENERIC_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 TOR_CHECK_URL = "https://check.torproject.org/api/ip"
 INTERNET_CHECK_URLS = (
     "https://connectivitycheck.gstatic.com/generate_204",
@@ -645,6 +648,10 @@ def _open(
     handlers: tuple[Any, ...],
     isolation: Optional[str],
 ) -> Any:
+    if not req.has_header("User-agent"):
+        # Without this, urllib sends "Python-urllib/3.x" (the Python version). Every request gets
+        # the same common browser User-Agent instead (FIX62).
+        req.add_header("User-Agent", GENERIC_USER_AGENT)
     host = _host_of(req)
     settings = current_settings()
     if not host or _is_loopback_host(host):
@@ -901,7 +908,8 @@ def check_tor(timeout: float = 20.0) -> tuple[bool, str]:
     where = f"{settings.socks_host}:{settings.socks_port}"
     try:
         opener = _tor_opener((), fresh_isolation(), settings)
-        with opener.open(TOR_CHECK_URL, timeout=timeout) as resp:
+        req = urllib.request.Request(TOR_CHECK_URL, headers={"User-Agent": GENERIC_USER_AGENT})
+        with opener.open(req, timeout=timeout) as resp:
             data = json.loads(resp.read(10000).decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001
         if _proxy_unreachable(exc):
@@ -925,7 +933,7 @@ def check_internet(timeout: float = 4.0) -> bool:
         return True  # cannot test without PySocks; the Network panel shows pysocks_missing
     effective_timeout = max(timeout, 6.0) if use_tor else timeout
     for url in INTERNET_CHECK_URLS:
-        req = urllib.request.Request(url, method="HEAD")
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": GENERIC_USER_AGENT})
         opener = _tor_opener((), fresh_isolation(), settings) if use_tor else _direct_opener(())
         try:
             with opener.open(req, timeout=effective_timeout):

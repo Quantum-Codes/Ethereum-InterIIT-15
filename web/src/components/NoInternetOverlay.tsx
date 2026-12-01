@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { BridgeConnectionState } from "../types";
 
 export interface NoInternetOverlayProps {
@@ -7,125 +7,31 @@ export interface NoInternetOverlayProps {
   onInternetStatus: (listener: (online: boolean) => void) => () => void;
 }
 
-const ONLINE_POLL_MS = 8_000;
-const OFFLINE_POLL_MS = 3_000;
-const RECHECK_CONFIRM_MS = 1_500;
-
-export function NoInternetOverlay({
-  bridgeStatus,
-  checkInternet,
-  onInternetStatus,
-}: NoInternetOverlayProps) {
+/**
+ * Full-screen notice while this computer has no network.
+ *
+ * Privacy and reliability (FIX62): it relies only on the browser's own offline/online events,
+ * and never asks an outside server. The old check sent a request to Google's connectivity check
+ * (then 1.1.1.1) every 8 seconds, which told Google every few seconds that the app was open, and
+ * showed "no internet" whenever both of those servers were down or blocked while the network
+ * was fine. A network that is connected but has no internet is not caught here: the request
+ * that needed the internet fails with its own error instead.
+ */
+export function NoInternetOverlay(_props: NoInternetOverlayProps) {
   const [offline, setOffline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? !navigator.onLine : false
   );
-  const [checking, setChecking] = useState(false);
-
-  const bridgeReady =
-    bridgeStatus === "connected" || bridgeStatus === "awaiting_wallet";
-  const bridgeReadyRef = useRef(bridgeReady);
-  bridgeReadyRef.current = bridgeReady;
-
-  const offlineRef = useRef(offline);
-  offlineRef.current = offline;
-
-  const consecutiveFailuresRef = useRef(0);
-  const confirmTimerRef = useRef<number | null>(null);
-
-  const clearConfirmTimer = useCallback(() => {
-    if (confirmTimerRef.current !== null) {
-      window.clearTimeout(confirmTimerRef.current);
-      confirmTimerRef.current = null;
-    }
-  }, []);
-
-  const runProbe = useCallback(() => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      consecutiveFailuresRef.current = 2;
-      setOffline(true);
-      setChecking(false);
-      return;
-    }
-    if (bridgeReadyRef.current) {
-      setChecking(true);
-      const sent = checkInternet();
-      if (!sent) {
-        setChecking(false);
-      }
-      return;
-    }
-    // Bridge is not connected; rely on browser navigator.onLine.
-    consecutiveFailuresRef.current = 0;
-    setOffline(false);
-    setChecking(false);
-  }, [checkInternet]);
 
   useEffect(() => {
-    const unsubscribe = onInternetStatus((online) => {
-      setChecking(false);
-      if (online) {
-        clearConfirmTimer();
-        consecutiveFailuresRef.current = 0;
-        if (typeof navigator === "undefined" || navigator.onLine) {
-          setOffline(false);
-        }
-        return;
-      }
-      if (offlineRef.current) {
-        consecutiveFailuresRef.current = 2;
-        return;
-      }
-      consecutiveFailuresRef.current += 1;
-      if (consecutiveFailuresRef.current >= 2) {
-        clearConfirmTimer();
-        setOffline(true);
-      } else {
-        clearConfirmTimer();
-        confirmTimerRef.current = window.setTimeout(() => {
-          confirmTimerRef.current = null;
-          runProbe();
-        }, RECHECK_CONFIRM_MS);
-      }
-    });
-    return () => {
-      clearConfirmTimer();
-      unsubscribe();
-    };
-  }, [onInternetStatus, clearConfirmTimer, runProbe]);
-
-  useEffect(() => {
-    const handleOffline = () => {
-      clearConfirmTimer();
-      consecutiveFailuresRef.current = 2;
-      setOffline(true);
-      setChecking(false);
-    };
-    const handleOnline = () => {
-      runProbe();
-    };
+    const handleOffline = () => setOffline(true);
+    const handleOnline = () => setOffline(false);
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
     return () => {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
     };
-  }, [clearConfirmTimer, runProbe]);
-
-  useEffect(() => {
-    if (bridgeReady) {
-      runProbe();
-    }
-  }, [bridgeReady, runProbe]);
-
-  useEffect(() => {
-    const intervalMs = offline ? OFFLINE_POLL_MS : ONLINE_POLL_MS;
-    const timer = window.setInterval(() => {
-      if (offline || bridgeReadyRef.current) {
-        runProbe();
-      }
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [offline, runProbe]);
+  }, []);
 
   if (!offline) return null;
 
@@ -195,7 +101,7 @@ export function NoInternetOverlay({
         </p>
 
         <div className="sayit-no-internet-status">
-          <span>{checking ? "Checking connection..." : "Checking for internet..."}</span>
+          <span>Waiting for the network to come back...</span>
         </div>
       </div>
     </div>

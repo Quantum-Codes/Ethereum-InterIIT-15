@@ -14,19 +14,23 @@ Privacy: SearXNG forwards the (already masked) search words to the public search
 queries (DuckDuckGo, Brave, Google's custom search, Wikipedia, ...), without cookies or an account.
 By default it sends them through Tor (127.0.0.1:9050; --tor-socks for another port) and refuses to
 start when Tor is not running. With --no-tor they go from this computer's own IP address.
-`install` itself downloads from GitHub and PyPI directly, not through Tor.
+`install` downloads from GitHub and PyPI through Tor too (pip still sends its usual
+User-Agent, which names the OS, CPU, Python and OpenSSL versions, as every pip install does).
 """
 from __future__ import annotations
 
 import argparse
+import http.client
 import io
 import os
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import types
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -37,6 +41,8 @@ ZIP_URL = f"https://codeload.github.com/searxng/searxng/zip/{SEARXNG_COMMIT}"
 SETTINGS = Path(__file__).resolve().with_name("settings.yml")
 URL = "http://127.0.0.1:8888"
 DEFAULT_TOR_SOCKS = "127.0.0.1:9050"
+# The same generic User-Agent the app sends (access_layer/net/transport.py GENERIC_USER_AGENT).
+GENERIC_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 SOCKS5_GREETING = bytes([5, 1, 0])  # version 5, one auth method, "no auth" (as the app's own Tor check)
 # Characters a Windows file name cannot hold. SearXNG's Linux server templates (utils/templates)
 # use them; SearXNG itself never reads those files.
@@ -65,15 +71,146 @@ def _safe_member(src: Path, rel: str) -> Path:
     return dest
 
 
-def install(target: Path) -> None:
+def _download(url: str, tor_socks: str | None) -> bytes:
+    """GET url with only a generic User-Agent; through Tor (socks5h: Tor resolves the name) unless tor_socks is None."""
+    headers = {"User-Agent": GENERIC_USER_AGENT, "Accept": "*/*"}
+    if tor_socks is None:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=180) as resp:
+            return resp.read()
+    import socks  # PySocks, one of the app's own requirements
+
+    proxy_host, _, proxy_port = tor_socks.rpartition(":")
+    for _ in range(5):  # follow a few redirects, each through Tor
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname:
+            raise SystemExit(f"refusing to download from {url}")
+        raw = socks.create_connection(
+            (parts.hostname, parts.port or 443), timeout=180, proxy_type=socks.SOCKS5,
+            proxy_addr=proxy_host, proxy_port=int(proxy_port), proxy_rdns=True,
+        )
+        ctx = ssl.create_default_context()
+        conn = http.client.HTTPSConnection(parts.hostname, parts.port or 443, timeout=180, context=ctx)
+        conn.sock = ctx.wrap_socket(raw, server_hostname=parts.hostname)
+        conn.request("GET", parts.path + (f"?{parts.query}" if parts.query else ""), headers=headers)
+        resp = conn.getresponse()
+        if resp.status in (301, 302, 303, 307, 308) and resp.getheader("Location"):
+            url = urllib.parse.urljoin(url, resp.getheader("Location"))
+            conn.close()
+            continue
+        if resp.status != 200:
+            raise SystemExit(f"download failed: HTTP {resp.status} from {parts.hostname}")
+        data = resp.read()
+        conn.close()
+        return data
+    raise SystemExit("download failed: too many redirects")
+
+
+class _TorConnectProxy:
+    """A local HTTP CONNECT proxy on 127.0.0.1 that tunnels each connection through Tor (socks5h).
+
+    pip's own SOCKS support fails with the urllib3 it bundles, so pip gets this as a plain HTTP proxy.
+    Only CONNECT to port 443 is allowed: pip's TLS runs end to end to PyPI through the tunnel, and
+    Tor (not this computer's DNS) resolves the host name.
+    """
+
+    def __init__(self, tor_socks: str) -> None:
+        import threading
+
+        self._proxy_host, _, port = tor_socks.rpartition(":")
+        self._proxy_port = int(port)
+        self._server = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self._server.getsockname()[1]}"
+        self._closed = False
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def close(self) -> None:
+        self._closed = True
+        self._server.close()
+
+    def _accept(self) -> None:
+        import threading
+
+        while not self._closed:
+            try:
+                client, _ = self._server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._handle, args=(client,), daemon=True).start()
+
+    def _handle(self, client: socket.socket) -> None:
+        import socks  # PySocks, one of the app's own requirements
+        import threading
+
+        upstream = None
+        try:
+            head = b""
+            while b"\r\n\r\n" not in head and len(head) < 8192:
+                chunk = client.recv(1024)
+                if not chunk:
+                    return
+                head += chunk
+            parts = head.split(b"\r\n", 1)[0].decode("latin-1").split()
+            if len(parts) < 2 or parts[0] != "CONNECT":
+                client.sendall(b"HTTP/1.1 405 Method Not Allowed\r\n\r\n")
+                return
+            host, _, port = parts[1].rpartition(":")
+            if port != "443" or not host:
+                client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                return
+            upstream = socks.create_connection(
+                (host.strip("[]"), 443), timeout=120, proxy_type=socks.SOCKS5,
+                proxy_addr=self._proxy_host, proxy_port=self._proxy_port, proxy_rdns=True,
+            )
+            client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+
+            def pipe(src: socket.socket, dst: socket.socket) -> None:
+                try:
+                    while True:
+                        data = src.recv(65536)
+                        if not data:
+                            break
+                        dst.sendall(data)
+                except OSError:
+                    pass
+                finally:
+                    for s in (src, dst):
+                        try:
+                            s.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+
+            t = threading.Thread(target=pipe, args=(upstream, client), daemon=True)
+            t.start()
+            pipe(client, upstream)
+            t.join(timeout=5)
+        except Exception:  # noqa: BLE001 - one failed tunnel; pip retries or reports it
+            try:
+                client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+            except OSError:
+                pass
+        finally:
+            for s in (client, upstream):
+                if s is not None:
+                    try:
+                        s.close()
+                    except OSError:
+                        pass
+
+
+def install(target: Path, use_tor: bool = True, tor_socks: str = DEFAULT_TOR_SOCKS) -> None:
+    if use_tor and not tor_listening(tor_socks):
+        raise SystemExit(
+            f"Tor is not running at {tor_socks}; the install downloads through Tor. Start Tor (or Tor Browser, "
+            "then add --tor-socks 127.0.0.1:9150), or add --no-tor to download from your own IP address."
+        )
+    via = tor_socks if use_tor else None
     src = target / "src"
     marker = target / "COMMIT"
     if marker.exists() and marker.read_text().strip() == SEARXNG_COMMIT and src.is_dir():
         print(f"SearXNG {SEARXNG_COMMIT[:9]} is already unpacked in {src}")
     else:
-        print(f"Downloading SearXNG {SEARXNG_COMMIT[:9]} ...")
-        with urllib.request.urlopen(ZIP_URL, timeout=120) as resp:
-            data = resp.read()
+        print(f"Downloading SearXNG {SEARXNG_COMMIT[:9]} {'through Tor' if via else 'from your own IP'} ...")
+        data = _download(ZIP_URL, via)
         if src.exists():
             shutil.rmtree(src)
         src.mkdir(parents=True)
@@ -100,9 +237,16 @@ def install(target: Path) -> None:
     if not py.exists():
         print("Creating SearXNG's own virtual environment ...")
         subprocess.run([sys.executable, "-m", "venv", str(target / ".venv")], check=True)
-    print("Installing SearXNG's packages (a minute or two the first time) ...")
-    subprocess.run([str(py), "-m", "pip", "install", "-q", "--upgrade", "pip"], check=True)
-    subprocess.run([str(py), "-m", "pip", "install", "-q", "-r", str(src / "requirements.txt")], check=True)
+    pip = [str(py), "-m", "pip", "--disable-pip-version-check", "--no-input"]
+    tunnel = _TorConnectProxy(via) if via else None
+    if tunnel is not None:
+        pip += ["--proxy", tunnel.url]
+    print(f"Installing SearXNG's packages {'through Tor ' if via else ''}(a few minutes the first time) ...")
+    try:
+        subprocess.run([*pip, "install", "-q", "-r", str(src / "requirements.txt")], check=True)
+    finally:
+        if tunnel is not None:
+            tunnel.close()
     print(f"Done. Start it with:  python {Path(__file__).as_posix()} run")
 
 
@@ -148,6 +292,11 @@ def run(target: Path, use_tor: bool = True, tor_socks: str = DEFAULT_TOR_SOCKS) 
     settings_file = target / "settings.in_use.yml"
     settings_file.write_text(settings_text(use_tor, tor_socks), encoding="utf-8")
     env = dict(os.environ)
+    # SearXNG's HTTP library still reads proxy variables: NO_PROXY naming a search engine would make
+    # those searches skip Tor. settings.yml alone decides the route.
+    for name in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy",
+                 "HTTPS_PROXY", "https_proxy"):
+        env.pop(name, None)
     env["SEARXNG_SETTINGS_PATH"] = str(settings_file)
     # Signs SearXNG's own cookies; a fresh one each start is fine for a one-person local server.
     env.setdefault("SEARXNG_SECRET", secrets.token_hex(32))
@@ -176,13 +325,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("command", choices=["install", "run", "_serve"])
     parser.add_argument("--dir", type=Path, default=default_dir(), help=f"where SearXNG lives (default {default_dir()})")
-    parser.add_argument("--no-tor", action="store_true", help="run: let SearXNG search from your own IP address")
+    parser.add_argument("--no-tor", action="store_true", help="install/run: download and search from your own IP address, not through Tor")
     parser.add_argument(
-        "--tor-socks", default=DEFAULT_TOR_SOCKS, help="run: Tor's SOCKS address (Tor Browser: 127.0.0.1:9150)"
+        "--tor-socks", default=DEFAULT_TOR_SOCKS, help="Tor's SOCKS address (Tor Browser: 127.0.0.1:9150)"
     )
     args = parser.parse_args()
     if args.command == "install":
-        install(args.dir)
+        install(args.dir, use_tor=not args.no_tor, tor_socks=args.tor_socks)
     elif args.command == "run":
         run(args.dir, use_tor=not args.no_tor, tor_socks=args.tor_socks)
     else:

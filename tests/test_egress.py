@@ -151,11 +151,18 @@ def test_recorder_all_kinds_loopback_and_host_formats() -> None:
         purpose="reading a document",
         messages=[{"role": "user", "content": "doc"}],
     )
-    rec.record_search(url="http://127.0.0.1:9999/search", query="local search")
     rec.record_web_page(url="http://localhost:8000/page")
     rec.record_rpc(url="http://127.0.0.1:8545", method="eth_chainId")
     assert rec.records == []
     assert rec.local_model_calls == 2
+
+    # FL-085: a local search server (SearXNG) still sends the query on, so it IS recorded, with no DNS line.
+    rec.record_search(url="http://127.0.0.1:9999/search", query="local search")
+    assert len(rec.records) == 1
+    local = rec.records[0]
+    assert local["kind"] == "search" and "public search engines" in local["host"]
+    assert "Search query" in local["disclosed"] and "User IP address" not in local["disclosed"]
+    rec.records.clear()
 
     # Non-loopback entries for each kind.
     rec.record_model(
