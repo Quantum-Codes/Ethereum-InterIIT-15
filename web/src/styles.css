@@ -6557,7 +6557,7 @@ pre {
   align-items: flex-start;
   gap: 14px;
   margin-top: 8px;
-  padding: 14px 48px 14px 16px;
+  padding: 12px 48px 12px 16px;
   border: 0;
   border-radius: 8px;
   background: #26211f;
@@ -6588,9 +6588,8 @@ pre {
 
 .warn-card-text {
   margin: 0;
-  max-width: 72ch;
   font-size: 0.88rem;
-  line-height: 1.6;
+  line-height: 1.55;
   color: #a8a29e;
 }
 
