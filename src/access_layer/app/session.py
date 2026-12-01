@@ -312,6 +312,16 @@ class _HeliosProofErrors:
             return self._inner.call(method, params)
         except ModuleError as exc:
             text = str(exc.message).lower()
+            if "out of sync" in text:
+                raise _err(
+                    "helios_out_of_sync",
+                    (
+                        "Helios fell behind the chain: the consensus server's updates came in late, so Helios "
+                        f"would not vouch for {self._label}'s data ({exc.message}). It usually catches up within a "
+                        "minute: try again shortly, or untick Verify with Helios."
+                    ),
+                    method=method,
+                ) from exc
             if any(m in text for m in _PROOF_ERROR_MARKERS):
                 raise _err(
                     "helios_rpc_no_proofs",
@@ -5316,8 +5326,8 @@ class AppSession:
                         "tagging",
                         {
                             "note": (
-                                "Starting Helios to verify the RPC node. The first sync can take a "
-                                "few minutes; later requests reuse it."
+                                "Waiting for Helios to sync so it can verify the RPC node. A first start "
+                                "takes a few minutes; catching up after a lag takes seconds."
                             )
                         },
                     )

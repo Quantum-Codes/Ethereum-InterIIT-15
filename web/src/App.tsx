@@ -39,6 +39,7 @@ import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
+  PASTE_OPEN_TAG,
   createInitialState,
   explainRunError,
   explainTokenError,
@@ -863,26 +864,38 @@ export function App() {
       window.setTimeout(() => setPromptCopied(false), 1600);
     });
   };
-  // Put the prompt back in the box to change it; sending it runs it as a new request.
+  // Edit the sent prompt in place (like chat apps): the bubble becomes a text box; sending runs the
+  // edited text as a new request with the same settings and attachments.
+  const [editingPrompt, setEditingPrompt] = useState(false);
+  const [promptEditDraft, setPromptEditDraft] = useState("");
+  // Pasted text is marked as pasted (never trusted like typed text). Editing would turn it into typed
+  // text, so a prompt with pasted text cannot be edited in place.
+  const sentPromptHasPaste = (lastSubmittedRef.current?.wireText ?? "").includes(PASTE_OPEN_TAG);
   const handleEditPrompt = () => {
-    if (state.run.active) return;
+    if (state.run.active || sentPromptHasPaste) return;
     const text = sentPromptText();
     if (!text) return;
-    dispatch({ type: "SET_COMPOSER_TEXT", text });
-    window.requestAnimationFrame(() => {
-      const box = document.getElementById("prompt-input") as HTMLTextAreaElement | null;
-      if (!box) return;
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-    });
+    setPromptEditDraft(text);
+    setEditingPrompt(true);
+  };
+  const cancelPromptEdit = () => {
+    setEditingPrompt(false);
+    setPromptEditDraft("");
+  };
+  const sendPromptEdit = () => {
+    const text = promptEditDraft.trim();
+    if (!text || state.run.active || composerDisabledReason !== null) return;
+    setEditingPrompt(false);
+    setPromptEditDraft("");
+    handleRetryPrompt(text);
   };
 
-  const handleRetryPrompt = () => {
+  const handleRetryPrompt = (editedText?: string) => {
     if (state.run.active || composerDisabledReason !== null) return;
     const fallbackText = state.run.requestText.trim();
     const saved = lastSubmittedRef.current;
-    const displayText = saved?.displayText || fallbackText;
-    const wireText = saved?.wireText || fallbackText;
+    const displayText = editedText ?? (saved?.displayText || fallbackText);
+    const wireText = editedText ?? (saved?.wireText || fallbackText);
     if (!wireText) return;
     const attachments = saved?.attachments ?? [];
     const selectedRpcOpt =
@@ -1705,7 +1718,7 @@ export function App() {
                           data-tooltip="Start over"
                           aria-label="Start over"
                           disabled={composerDisabledReason !== null}
-                          onClick={handleRetryPrompt}
+                          onClick={() => handleRetryPrompt()}
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path
@@ -1726,10 +1739,51 @@ export function App() {
                         </button>
                       ) : null}
                       <div className="sayit-user-msg-stack">
-                        <div className="sayit-user-bubble">
-                          {state.run.requestText || "Current request"}
-                        </div>
-                        {state.run.requestText ? (
+                        {editingPrompt ? (
+                          <div className="sayit-user-bubble sayit-user-bubble-editing">
+                            <textarea
+                              className="sayit-user-edit-input"
+                              aria-label="Edit your prompt"
+                              value={promptEditDraft}
+                              maxLength={4000}
+                              rows={Math.min(8, Math.max(2, promptEditDraft.split("\n").length))}
+                              autoFocus
+                              onFocus={(e) => {
+                                const end = e.currentTarget.value.length;
+                                e.currentTarget.setSelectionRange(end, end);
+                              }}
+                              onChange={(e) => setPromptEditDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  cancelPromptEdit();
+                                } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                  e.preventDefault();
+                                  sendPromptEdit();
+                                }
+                              }}
+                            />
+                            <div className="sayit-user-edit-actions">
+                              <button type="button" className="sayit-user-edit-btn" onClick={cancelPromptEdit}>
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="sayit-user-edit-btn sayit-user-edit-send"
+                                disabled={!promptEditDraft.trim() || composerDisabledReason !== null}
+                                title={composerDisabledReason ?? undefined}
+                                onClick={sendPromptEdit}
+                              >
+                                Send
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="sayit-user-bubble">
+                            {state.run.requestText || "Current request"}
+                          </div>
+                        )}
+                        {state.run.requestText && !editingPrompt ? (
                           <div className="sayit-user-msg-actions">
                             <button
                               type="button"
@@ -1753,8 +1807,14 @@ export function App() {
                               type="button"
                               className="sayit-user-msg-action"
                               aria-label="Edit prompt"
-                              data-tooltip={state.run.active ? "Wait for this request to finish" : "Edit"}
-                              disabled={state.run.active}
+                              data-tooltip={
+                                state.run.active
+                                  ? "Wait for this request to finish"
+                                  : sentPromptHasPaste
+                                    ? "Has pasted text: paste it again in a new prompt instead"
+                                    : "Edit"
+                              }
+                              disabled={state.run.active || sentPromptHasPaste}
                               onClick={handleEditPrompt}
                             >
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">

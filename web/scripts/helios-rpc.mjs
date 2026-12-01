@@ -109,6 +109,43 @@ function reply(res, body) {
   res.end(text);
 }
 
+// Helios refuses to answer ("out of sync: 61 seconds behind") when the newest block it has verified is
+// more than 60 s old. Its light-client updates normally arrive 25-35 s behind the chain, so a few late
+// updates from the consensus server cross that line; it usually catches up within seconds. So a request
+// waits for it (up to OUT_OF_SYNC_WAIT_MS) instead of failing, and eth_syncing reports true meanwhile.
+const OUT_OF_SYNC_RE = /out of sync/i;
+const OUT_OF_SYNC_WAIT_MS = 45_000;
+const OUT_OF_SYNC_POLL_MS = 2_000;
+let healthCache = { at: 0, behind: false };
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function requestWithCatchUp(method, params) {
+  const started = Date.now();
+  for (;;) {
+    try {
+      return await provider.request({ method, params });
+    } catch (err) {
+      const message = String((err && err.message) || err);
+      if (!OUT_OF_SYNC_RE.test(message) || Date.now() - started >= OUT_OF_SYNC_WAIT_MS) throw err;
+      await sleep(OUT_OF_SYNC_POLL_MS);
+    }
+  }
+}
+
+/** True while Helios is behind the chain (checked at most every 3 s). */
+async function isBehind() {
+  if (Date.now() - healthCache.at < 3_000) return healthCache.behind;
+  let behind = false;
+  try {
+    await provider.request({ method: "eth_blockNumber", params: [] });
+  } catch (err) {
+    behind = OUT_OF_SYNC_RE.test(String((err && err.message) || err));
+  }
+  healthCache = { at: Date.now(), behind };
+  return behind;
+}
+
 async function answer(call) {
   const id = call && Object.prototype.hasOwnProperty.call(call, "id") ? call.id : null;
   if (!call || call.jsonrpc !== "2.0" || typeof call.method !== "string") {
@@ -116,12 +153,16 @@ async function answer(call) {
   }
   const params = Array.isArray(call.params) ? call.params : [];
   if (call.method === "eth_chainId") return { jsonrpc: "2.0", id, result: chainId };
-  if (call.method === "eth_syncing") return { jsonrpc: "2.0", id, result: synced ? false : { syncing: true } };
+  if (call.method === "eth_syncing") {
+    // Not synced yet, or synced but fallen behind the chain: the app waits before using Helios.
+    const behind = synced && provider !== null ? await isBehind() : false;
+    return { jsonrpc: "2.0", id, result: synced && !behind ? false : { syncing: true } };
+  }
   if (!synced || provider === null) {
     return { jsonrpc: "2.0", id, error: { code: -32000, message: "Helios is still syncing" } };
   }
   try {
-    const result = await provider.request({ method: call.method, params });
+    const result = await requestWithCatchUp(call.method, params);
     return { jsonrpc: "2.0", id, result: result === undefined ? null : normaliseResult(call.method, result) };
   } catch (err) {
     const message = String((err && err.message) || err).slice(0, 500);
