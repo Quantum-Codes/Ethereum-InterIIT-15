@@ -1475,18 +1475,6 @@ export function App() {
 
       {isUnlocked ? (
         <div className="sayit-shell">
-          <header className="sayit-top-strip" aria-label="SAYit">
-            <div className="sayit-top-strip-brand">
-              <div className="sayit-brand-badge sayit-brand-badge-xs">
-                <EthDiamond className="sayit-eth-icon" color="#090A0F" />
-              </div>
-              <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
-                <span>SAY</span>
-                <span className="sayit-brand-accent">it.</span>
-              </span>
-            </div>
-          </header>
-
           <div className="sayit-workspace">
             <aside
               className={
@@ -1498,6 +1486,15 @@ export function App() {
             >
               <div className="sayit-sidebar-inner">
                 <div className="sayit-sidebar-header">
+                  <div className="sayit-sidebar-brand" aria-label="SAYit">
+                    <div className="sayit-brand-badge sayit-brand-badge-xs">
+                      <EthDiamond className="sayit-eth-icon" color="#090A0F" />
+                    </div>
+                    <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
+                      <span>SAY</span>
+                      <span className="sayit-brand-accent">it.</span>
+                    </span>
+                  </div>
                   <button
                     type="button"
                     className="sayit-sidebar-toggle"

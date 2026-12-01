@@ -406,18 +406,16 @@ export function PlanView({
         <h2 id="plan-heading" className="sayit-graph-title">
           The Graph Explorer
         </h2>
-        {minimized ? (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            aria-expanded={false}
-            aria-label="Maximize Graph Explorer"
-            title="Maximize Graph Explorer"
-            onClick={() => setMinimized(false)}
-          >
-            ↓
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className="btn btn-primary btn-sm sayit-graph-minimize-btn"
+          aria-expanded={!minimized}
+          aria-label={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
+          title={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
+          onClick={() => setMinimized((prev) => !prev)}
+        >
+          {minimized ? "↓" : "↑"}
+        </button>
       </div>
 
       {!minimized ? (
@@ -521,37 +519,38 @@ export function PlanView({
                   );
                 })}
               </div>
-            </div>
 
-            <div className="sayit-graph-side-controls" aria-label="Graph controls">
-              <div className="sayit-graph-zoom-row">
-                <button
-                  type="button"
-                  className="sayit-zoom-btn"
-                  aria-label="Zoom out"
-                  title="Zoom out"
-                  disabled={zoomPct <= 50}
-                  onClick={() => setZoomPct((prev) => Math.max(50, prev - 10))}
-                >
-                  -
-                </button>
-                <span className="scs-zoom-pct">{zoomPct}%</span>
-                <button
-                  type="button"
-                  className="sayit-zoom-btn"
-                  aria-label="Zoom in"
-                  title="Zoom in"
-                  disabled={zoomPct >= 150}
-                  onClick={() => setZoomPct((prev) => Math.min(150, prev + 10))}
-                >
-                  +
-                </button>
-              </div>
-              {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
-                <div className="sayit-graph-side-actions">
+              <div
+                className="sayit-graph-overlay-controls"
+                aria-label="Graph controls"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="sayit-graph-zoom-row">
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    className="sayit-zoom-btn"
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                    disabled={zoomPct >= 150}
+                    onClick={() => setZoomPct((prev) => Math.min(150, prev + 10))}
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    className="sayit-zoom-btn"
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                    disabled={zoomPct <= 50}
+                    onClick={() => setZoomPct((prev) => Math.max(50, prev - 10))}
+                  >
+                    -
+                  </button>
+                </div>
+                {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost sayit-graph-reset-btn"
                     aria-label="Reset view"
                     title="Reset view"
                     onClick={() => {
@@ -559,20 +558,25 @@ export function PlanView({
                       setZoomPct(100);
                     }}
                   >
-                    Reset
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M19.8 16.5A9 9 0 1 1 19.4 6.8" />
+                      <path d="M19.4 3.5v3.3h-3.3" />
+                      <path d="M6.5 12C8 9.5 10 8.5 12 8.5s4 1 5.5 3.5c-1.5 2.5-3.5 3.5-5.5 3.5S8 14.5 6.5 12Z" />
+                      <circle cx="12" cy="12" r="1.7" />
+                    </svg>
                   </button>
-                </div>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn-primary btn-sm sayit-graph-minimize-btn"
-                aria-expanded={true}
-                aria-label="Minimize Graph Explorer"
-                title="Minimize Graph Explorer"
-                onClick={() => setMinimized(true)}
-              >
-                ↑
-              </button>
+                ) : null}
+              </div>
             </div>
           </div>
 
