@@ -7201,58 +7201,189 @@ pre {
 }
 
 /* Editing a sent prompt in place (Edit under the prompt). */
-.sayit-user-bubble-editing {
+.sayit-user-edit-wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: min(560px, 70vw);
-  padding: 10px 12px;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.sayit-user-bubble-editing {
+  display: flex;
+  max-width: 100%;
+  border-color: #00bf63;
+  box-shadow: 0 0 0 1px #00bf63, 0 0 0 3px rgba(0, 191, 99, 0.22);
+  cursor: text;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.sayit-user-bubble-editing:focus-within {
+  border-color: #00bf63;
+  box-shadow: 0 0 0 1px #00bf63, 0 0 0 3px rgba(0, 191, 99, 0.32);
+}
+
+.sayit-user-bubble-editing.is-over-limit,
+.sayit-user-bubble-editing.is-over-limit:focus-within {
+  border-color: var(--danger-border);
+  box-shadow: 0 0 0 1px var(--danger-border), 0 0 0 3px rgba(239, 68, 68, 0.28);
+}
+
+.sayit-user-edit-grid {
+  display: inline-grid;
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(560px, 70vw);
+}
+
+.sayit-user-edit-sizer,
+.sayit-user-edit-backdrop,
+.sayit-user-edit-input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 3px 0 0;
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-height: 1.45em;
+  max-height: 220px;
+}
+
+.sayit-user-edit-sizer {
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.sayit-user-edit-backdrop,
+.sayit-user-edit-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sayit-user-edit-input::-webkit-scrollbar {
+  display: none;
+}
+
+.sayit-user-edit-backdrop {
+  color: #111827;
+}
+
+.sayit-user-bubble-editing .sayit-pasted-tag {
+  color: #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.sayit-user-bubble-editing .sayit-pasted-body {
+  background: rgba(37, 99, 235, 0.1);
 }
 
 .sayit-user-edit-input {
-  width: 100%;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
+  z-index: 1;
+  border-radius: 0;
   background: transparent;
   color: #111827;
-  font: inherit;
-  font-weight: 600;
-  line-height: 1.45;
-  resize: vertical;
+  caret-color: #111827;
+  resize: none;
   outline: none;
+}
+
+.sayit-user-edit-input:focus-visible {
+  outline: none;
+}
+
+.sayit-user-edit-input::placeholder {
+  color: #6b7280;
+}
+
+.sayit-user-edit-input:disabled {
+  color: #6b7280;
+  cursor: not-allowed;
+}
+
+.sayit-user-edit-input-overlay {
+  color: transparent;
+  caret-color: #111827;
+}
+
+.sayit-user-edit-input-overlay::selection {
+  background: rgba(37, 99, 235, 0.25);
+  color: transparent;
+}
+
+.sayit-user-edit-error,
+.sayit-user-edit-status {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  max-width: 100%;
+}
+
+.sayit-user-edit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sayit-user-edit-footer .inline-count-over {
+  font-size: inherit;
 }
 
 .sayit-user-edit-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
 
 .sayit-user-edit-btn {
   padding: 5px 12px;
-  border: 1px solid #d1d5db;
-  background: #ffffff;
+  border-radius: 10px;
+  border: 1px solid #3a3a3a;
+  background: #1e1e1e;
   box-shadow: none;
-  color: #111827;
+  color: #d1d5db;
   font: inherit;
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.25;
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.sayit-user-edit-btn:hover:not(:disabled) {
-  background: #f3f4f6;
+.sayit-user-edit-btn:hover:not(:disabled),
+.sayit-user-edit-btn:active:not(:disabled) {
+  background: #2a2a2a;
+  border-color: #525252;
+  color: #ffffff;
+  box-shadow: none;
 }
 
 .sayit-user-edit-send {
-  border-color: #111827;
-  background: #111827;
-  color: #ffffff;
+  border-color: #00bf63;
+  background: #00bf63;
+  color: #090a0f;
 }
 
-.sayit-user-edit-send:hover:not(:disabled) {
-  background: #000000;
+.sayit-user-edit-send:hover:not(:disabled),
+.sayit-user-edit-send:active:not(:disabled) {
+  background: #00a857;
+  border-color: #00a857;
+  color: #090a0f;
+  box-shadow: none;
 }
 
 .sayit-user-edit-btn:disabled {
