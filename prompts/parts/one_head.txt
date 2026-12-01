@@ -26,13 +26,17 @@ The request is a <user>...</user> block followed by zero or more attachment mani
                       holds, in brief:
                       - about the app: what it is and how it works
                       - wallet and network: connected address, network and chain id, RPC node, exchange,
-                        web search provider
-                      - AI models: local and cloud planner models, reasoning effort, document reader
+                        active exchange router address, web search provider, transaction tracking,
+                        outbound network mode (Tor or Direct)
+                      - AI models: planner mode, local and cloud planner models, reasoning effort,
+                        document reader
                       - settings: complexity threshold, ask switches, permit expiry, token caps,
                         auto-approve limits
                       - tools: how many, their names, which need a signature, smart contract tools,
                         groups, what each does
-                      - tokens supported on this network
+                      - tokens supported on this network and their contract addresses
+                      - built-in contract addresses: active swap router and named spender/router
+                        addresses on this network
                       - what the app can and cannot do (supported and unsupported actions)
                       - contacts: how many, and their names (no addresses)
                       Use it only for questions about the app or the session, always as

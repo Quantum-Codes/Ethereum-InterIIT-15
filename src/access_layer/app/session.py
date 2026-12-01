@@ -1226,6 +1226,24 @@ def _exchange_matches_chain(opt_chain_id: Optional[int], run_chain_id: int) -> b
     return opt_chain_id == 1 and run_chain_id == 31337
 
 
+def _resolve_exchange_router(
+    exchange_opt: Any,
+    chain_id: int,
+    spender_map: Optional[dict[str, str]] = None,
+) -> Optional[str]:
+    if exchange_opt is None:
+        return None
+    if (
+        getattr(exchange_opt, "chain_id", None) is None
+        and getattr(exchange_opt, "id", None) == "uniswap_v2"
+        and chain_id not in (1, 31337)
+    ):
+        spenders = spender_map if spender_map is not None else default_spenders_for_chain(chain_id)
+        return spenders.get("uniswap_v2_router")
+    router = getattr(exchange_opt, "router", None)
+    return router if isinstance(router, str) else None
+
+
 def _parse_exchange_options(
     raw_list: Any,
     raw_default: Any,
@@ -3161,10 +3179,13 @@ class AppSession:
             spec = TOOLS.get(name).spec
             tools.append((name, spec.exec_class, spec.description))
         all_tokens = default_token_list().all()
-        on_chain = [t.symbol for t in all_tokens if t.chain_id == chain_id]
-        if not on_chain and chain_id == 31337:
-            on_chain = [t.symbol for t in all_tokens if t.chain_id == 1]  # Anvil forks mainnet
-        on_chain = list(dict.fromkeys(["ETH", *on_chain]))
+        chain_tokens = [t for t in all_tokens if t.chain_id == chain_id]
+        if not chain_tokens and chain_id == 31337:
+            chain_tokens = [t for t in all_tokens if t.chain_id == 1]  # Anvil forks mainnet
+        on_chain = list(dict.fromkeys(["ETH", *[t.symbol for t in chain_tokens]]))
+        token_addresses = {t.symbol: t.address for t in chain_tokens if t.address}
+        spender_map = default_spenders_for_chain(chain_id)
+        effective_exchange_router = _resolve_exchange_router(exchange_opt, chain_id, spender_map)
 
         def _model(o: Any) -> Optional[str]:
             return f"{o.label} (model id {o.model})" if o is not None else None
@@ -3180,7 +3201,12 @@ class AppSession:
                 f"{o.label} (chain id {o.chain_id})" if o.chain_id is not None else o.label for o in self._rpc_options
             ],
             exchange_label=getattr(exchange_opt, "label", None),
+            exchange_router=effective_exchange_router,
             search_label=getattr(search_opt, "label", None),
+            planner_mode=self.planner_mode,
+            receipt_source=self.receipt_source,
+            network_mode=getattr(self.network, "mode", None),
+            own_ip_fallback=getattr(self.network, "own_ip_fallback", None),
             local_model=_model(local_opt),
             cloud_model=_model(cloud_opt),
             cloud_kind=(
@@ -3204,8 +3230,10 @@ class AppSession:
             auto_approve={str(k): format_amount(v) for k, v in (self.policy.auto_approve_limit or {}).items()},
             tools=tools,
             tokens=on_chain,
+            token_addresses=token_addresses,
             contacts=sorted(str(n) for n in (self.address_book or {})),
-            spenders=sorted(default_spenders_for_chain(chain_id).keys()),
+            spenders=sorted(spender_map.keys()),
+            spender_addresses=dict(sorted(spender_map.items())),
             exchanges=[
                 o.label for o in self._exchange_options if _exchange_matches_chain(o.chain_id, chain_id)
             ],
@@ -6355,16 +6383,7 @@ class AppSession:
                 return active_search_fn(query)
             search_cb = _recorded_search
 
-        effective_exchange_router: Optional[str] = None
-        if selected_exchange_opt is not None:
-            if (
-                selected_exchange_opt.chain_id is None
-                and selected_exchange_opt.id == "uniswap_v2"
-                and prompt.chain_id not in (1, 31337)
-            ):
-                effective_exchange_router = default_spenders_for_chain(prompt.chain_id).get("uniswap_v2_router")
-            else:
-                effective_exchange_router = selected_exchange_opt.router
+        effective_exchange_router = _resolve_exchange_router(selected_exchange_opt, prompt.chain_id)
 
         ctx = ToolContext(
             rpc=rpc,
