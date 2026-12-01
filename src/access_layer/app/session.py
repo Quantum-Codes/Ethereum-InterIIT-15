@@ -2694,7 +2694,7 @@ class AppSession:
                             {
                                 "has_key": bool(o.api_key),
                                 "key_source": (
-                                    "session"
+                                    "saved"
                                     if o.id in self._pasted_search_keys
                                     else ("env" if o.api_key else "none")
                                 ),
@@ -3646,21 +3646,34 @@ class AppSession:
 
         search_key_updated = False
         if search_target is not None and (new_search_secret is not None or clear_search_secret):
+            # Same path as a pasted model key: the process environment plus the gitignored .env
+            # file, so the key survives a restart. Never the settings file.
+            search_env = search_target.api_key_env
+            effective_search_key: Optional[str]
             if new_search_secret is not None:
                 self._register_secret(new_search_secret)
                 self._pasted_search_keys[search_target.id] = new_search_secret
-                effective_search_key: Optional[str] = new_search_secret
-                log.info("Updated in-memory search API key for %s (session only)", search_target.id)
+                effective_search_key = new_search_secret
+                if search_env:
+                    os.environ[search_env] = new_search_secret
             else:
                 self._pasted_search_keys.pop(search_target.id, None)
-                effective_search_key = (
-                    os.environ.get(search_target.api_key_env, "").strip() or None
-                    if search_target.api_key_env
-                    else None
-                )
-                if effective_search_key:
-                    self._register_secret(effective_search_key)
-                log.info("Cleared in-memory search API key for %s", search_target.id)
+                effective_search_key = None
+                if search_env:
+                    os.environ.pop(search_env, None)
+            if search_env:
+                try:
+                    self._write_env_secret(search_env, effective_search_key)
+                except OSError:
+                    env_failed = True
+                    log.warning("page setup could not update the env file for the search key")
+                else:
+                    log.info(
+                        "%s search API key in %s and %s (not written to settings file)",
+                        "Updated" if effective_search_key else "Cleared",
+                        search_env,
+                        self._env_path or ".env",
+                    )
             updated_search_opt = replace(search_target, api_key=effective_search_key)
             self._search_options = tuple(
                 updated_search_opt if opt.id == search_target.id else opt

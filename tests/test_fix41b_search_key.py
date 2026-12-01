@@ -1,4 +1,7 @@
-"""FIX41B tests: paste and clear the Tavily search API key from the page (in-memory only)."""
+"""FIX41B tests: paste and clear the Tavily search API key from the page.
+
+The pasted key is saved like a model key: process environment plus the gitignored .env file.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +24,14 @@ from access_layer.dag import Node
 from access_layer.front import PlanResult
 
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+
+
+@pytest.fixture(autouse=True)
+def _restore_tavily_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The session writes TAVILY_API_KEY into os.environ; setting it first makes monkeypatch
+    # restore the original state after each test.
+    monkeypatch.setenv("TAVILY_API_KEY", "placeholder")
+    monkeypatch.delenv("TAVILY_API_KEY")
 
 
 class _RecordingBridge:
@@ -152,6 +163,7 @@ def _make_session(
     bridge: Any,
     settings_path: Path | None = None,
     planner: Any = None,
+    env_path: Path | None = None,
 ) -> AppSession:
     return AppSession(
         bridge=bridge,
@@ -173,6 +185,7 @@ def _make_session(
         search_default=settings.search_default,
         run_record_dir=settings.run_record_dir,
         settings_path=settings_path,
+        env_path=env_path,
         extractor_factory=lambda *a, **kw: (lambda text, qt, q: "1"),
     )
 
@@ -331,52 +344,66 @@ def test_pasted_search_key_never_leaks(
 
 
 # ---------------------------------------------------------------------------
-# 3. Clear key: with no env -> missing_api_key; with env -> falls back to env
+# 3. Clear key removes it from the environment and .env -> missing_api_key
 # ---------------------------------------------------------------------------
 
-def test_clear_search_key_without_env_and_with_env_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+def test_clear_search_key_removes_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-TEST-ENV-START")
+    env_file = tmp_path / ".env"
     sp = _write_settings_files(tmp_path)
     settings = load_settings(sp)
     bridge = _RecordingBridge([])
-    session = _make_session(settings, bridge=bridge, settings_path=sp)
+    session = _make_session(settings, bridge=bridge, settings_path=sp, env_path=env_file)
 
     session.apply_page_setup({"search": "tavily", "search_api_key": "tvly-TEST-TEMP"})
-    assert next(o for o in bridge.provider_options["search_options"] if o["id"] == "tavily")["available"] is True
+    tav_set = next(o for o in bridge.provider_options["search_options"] if o["id"] == "tavily")
+    assert tav_set["available"] is True
+    assert tav_set["key_source"] == "saved"
+    assert "tvly-TEST-TEMP" in env_file.read_text(encoding="utf-8")
 
-    # Clear with no env var -> available: False, has_key: False, reason: missing_api_key
     session.apply_page_setup({"search": "tavily", "clear_search_api_key": True})
     tav_cleared = next(o for o in bridge.provider_options["search_options"] if o["id"] == "tavily")
     assert tav_cleared["available"] is False
     assert tav_cleared["has_key"] is False
     assert tav_cleared["reason"] == "missing_api_key"
+    assert "TAVILY_API_KEY" not in env_file.read_text(encoding="utf-8")
+    assert "TAVILY_API_KEY" not in os.environ
 
-    # Now set env var, paste a key, then clear -> falls back to env var
-    env_key = "tvly-TEST-ENV-FALLBACK"
-    monkeypatch.setenv("TAVILY_API_KEY", env_key)
-    captured_headers: list[dict[str, str]] = []
-    monkeypatch.setattr(
-        "access_layer.webfetch.search.http_request",
-        _fake_tavily_http_request(captured_headers),
-    )
 
-    bridge2 = _RecordingBridge(
-        [BridgePrompt(id="p1", text="what is ethereum mainnet chain id", account=ACCOUNT, chain_id=1, search="tavily")]
-    )
-    settings2 = load_settings(sp)
-    session2 = _make_session(settings2, bridge=bridge2, settings_path=sp)
+# ---------------------------------------------------------------------------
+# 3b. A pasted key survives a restart (written to .env, read back at start-up)
+# ---------------------------------------------------------------------------
 
-    session2.apply_page_setup({"search": "tavily", "search_api_key": "tvly-TEST-OVERRIDE"})
-    session2.apply_page_setup({"search": "tavily", "clear_search_api_key": True})
-    tav_fallback = next(o for o in bridge2.provider_options["search_options"] if o["id"] == "tavily")
-    assert tav_fallback["available"] is True
-    assert tav_fallback["has_key"] is True
+def test_pasted_search_key_survives_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
 
-    session2.run_once()
-    assert len(captured_headers) == 1
-    assert captured_headers[0].get("authorization") == f"Bearer {env_key}"
+    from access_layer.app.session import load_env_file
+
+    monkeypatch.setenv("OTHER_KEY", "placeholder")
+    monkeypatch.delenv("OTHER_KEY")
+    env_file = tmp_path / ".env"
+    env_file.write_text('OTHER_KEY="keep-me"\n', encoding="utf-8")
+    sp = _write_settings_files(tmp_path)
+    session = _make_session(load_settings(sp), bridge=_RecordingBridge([]), settings_path=sp, env_path=env_file)
+    session.apply_page_setup({"search": "tavily", "search_api_key": "tvly-TEST-PERSIST-1"})
+
+    text = env_file.read_text(encoding="utf-8")
+    assert 'TAVILY_API_KEY="tvly-TEST-PERSIST-1"' in text
+    assert 'OTHER_KEY="keep-me"' in text
+    assert "tvly-TEST-PERSIST-1" not in sp.read_text(encoding="utf-8")
+
+    # "Restart": a fresh process has no TAVILY_API_KEY until .env is loaded.
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    load_env_file(env_file)
+    assert os.environ.get("TAVILY_API_KEY") == "tvly-TEST-PERSIST-1"
+    bridge2 = _RecordingBridge([])
+    _make_session(load_settings(sp), bridge=bridge2, settings_path=sp, env_path=env_file)
+    tav = next(o for o in bridge2.provider_options["search_options"] if o["id"] == "tavily")
+    assert tav["available"] is True
+    assert tav["has_key"] is True
+    assert tav["key_source"] == "env"
 
 
 # ---------------------------------------------------------------------------

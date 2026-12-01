@@ -11,10 +11,10 @@ export interface WebSearchPanelProps {
 }
 
 function formatSearchKeyStatus(opt: SearchOption): string {
-  if (opt.keySource === "session") {
-    return "Key set (this session only)";
+  if (opt.keySource === "saved") {
+    return "Key saved";
   }
-  if (opt.keySource === "env" || (opt.hasKey && opt.keySource !== "session")) {
+  if (opt.hasKey) {
     return "Using TAVILY_API_KEY from the environment";
   }
   return "No key";
@@ -84,8 +84,9 @@ export function WebSearchPanel({
     <details className="card setup-card" open>
       <summary>Web Search</summary>
       <p className="setup-note">
-        Paste a Tavily API key for this running session only. It is kept in memory for this run of
-        the app, never written to the settings file or <code>.env</code>, and never displayed again.
+        Paste a Tavily API key. Like a model API key, it is saved as <code>TAVILY_API_KEY</code> in
+        the gitignored <code>.env</code> file so it is still set after a restart. It is never written
+        to the settings file and never displayed again. Delete removes it from <code>.env</code>.
       </p>
 
       {tavilyOptions.length === 0 ? (
@@ -96,7 +97,6 @@ export function WebSearchPanel({
         tavilyOptions.map((opt) => {
           const draft = drafts[opt.id] ?? "";
           const statusLine = formatSearchKeyStatus(opt);
-          const isSessionKey = opt.keySource === "session";
           const busy = savingId === opt.id;
           return (
             <div key={opt.id} className="sayit-subpanel">
@@ -116,12 +116,8 @@ export function WebSearchPanel({
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
-                      disabled={!bridgeReady || runActive || busy || !isSessionKey}
-                      title={
-                        isSessionKey
-                          ? "Delete session API key"
-                          : "Configured via TAVILY_API_KEY in the environment"
-                      }
+                      disabled={!bridgeReady || runActive || busy}
+                      title="Delete the saved Tavily API key"
                       onClick={() => handleClear(opt.id)}
                     >
                       {busy ? "Deleting…" : "Delete"}
