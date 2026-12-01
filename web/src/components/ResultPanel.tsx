@@ -7,7 +7,6 @@ import {
   extractTxFromText,
   formatChainName,
   formatOutputSourceBadge,
-  formatSigningOutputSummary,
   renderTimeMarkers,
   shortenAddress,
 } from "../state";
@@ -92,30 +91,11 @@ const REFUSAL_ERROR_CODES = new Set([
   "cancelled",
 ]);
 
-const SIGNING_TOOLS = new Set([
-  "send",
-  "swap",
-  "swap_and_send",
-  "approve",
-  "permit",
-  "approve_permit2",
-  "sign_permit2_permit",
-  "transferfrom",
-  "revoke_allowance",
-  "reset_allowance",
-  "set_permit2_allowance",
-  "permit2_transferfrom",
-]);
-
 /** The approval note on a step, short. */
 function approvalLabel(raw: string): string {
   if (raw === "sent without a click (under limit)") return "Auto-sent · under limit";
   if (raw === "approved by you") return "Approved by you";
   return raw.charAt(0).toUpperCase() + raw.slice(1);
-}
-
-function isSigningTool(tool: string): boolean {
-  return SIGNING_TOOLS.has(tool.trim().toLowerCase());
 }
 
 function ErrorCrossIcon() {
@@ -238,11 +218,6 @@ export function ResultPanel({
         displayNames
       )
     : "";
-  const hasSigningAction = executedRows.some(
-    (row) =>
-      isSigningTool(row.tool) ||
-      (row.output !== undefined && formatSigningOutputSummary(row.output)?.isSigning === true)
-  );
 
   const handleCopyHash = (key: string, hash: string) => {
     if (!navigator.clipboard) return;
@@ -440,9 +415,6 @@ export function ResultPanel({
                   <div className="result-overlay-modal rx-modal" onMouseDown={(event) => event.stopPropagation()}>
                     <div className="rx-head">
                       <span className="rx-head-title">
-                        <span className={error ? "rx-badge rx-badge-bad" : "rx-badge"}>
-                          {error ? "Failed" : hasSigningAction ? "Transaction confirmed" : "Completed"}
-                        </span>
                         <h2 id="result-overlay-title" className="rx-title">
                           Result
                         </h2>
