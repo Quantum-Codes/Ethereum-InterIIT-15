@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Lead Dashboard — 1 Dec 2026</title>
+<style>
+:root {
+  --bg: #fbfbf9; --fg: #1d2127; --muted: #5a626d; --line: #d9dbd6; --card: #ffffff;
+  --link: #1a5fb4; --code-bg: #eef0ec;
+  --check: #8a4b00; --check-bg: #fff1d6; --check-line: #e3b45c;
+  --ask: #8f1d2c; --ask-bg: #fde8ea; --ask-line: #e08c96;
+  --ok: #1f6b3a; --ok-bg: #e0f3e6; --ok-line: #8cc8a0;
+  --wait: #444c58; --wait-bg: #e9ebee; --wait-line: #b9bec6;
+  --left: #1a4f9c; --left-bg: #e3eefc; --left-line: #94b8e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181c; --fg: #e4e6e9; --muted: #9aa3ae; --line: #2f353d; --card: #1c2025;
+    --link: #7db3f5; --code-bg: #262b31;
+    --check: #f2c36b; --check-bg: #3a2c10; --check-line: #7a5a1c;
+    --ask: #f59aa5; --ask-bg: #3b1a20; --ask-line: #7d3541;
+    --ok: #7fd49b; --ok-bg: #16301f; --ok-line: #2f6b44;
+    --wait: #b7bec8; --wait-bg: #272c33; --wait-line: #444c58;
+    --left: #9cc4f7; --left-bg: #172b45; --left-line: #35588a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181c; --fg: #e4e6e9; --muted: #9aa3ae; --line: #2f353d; --card: #1c2025;
+  --link: #7db3f5; --code-bg: #262b31;
+  --check: #f2c36b; --check-bg: #3a2c10; --check-line: #7a5a1c;
+  --ask: #f59aa5; --ask-bg: #3b1a20; --ask-line: #7d3541;
+  --ok: #7fd49b; --ok-bg: #16301f; --ok-line: #2f6b44;
+  --wait: #b7bec8; --wait-bg: #272c33; --wait-line: #444c58;
+  --left: #9cc4f7; --left-bg: #172b45; --left-line: #35588a;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+a { color: var(--link); }
+code { background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; font: 0.9em ui-monospace, Consolas, Menlo, monospace; word-break: break-word; }
+.layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 2rem; max-width: 1200px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+nav.toc { position: sticky; top: 1rem; align-self: start; font-size: 0.9rem; max-height: calc(100vh - 2rem); overflow: auto; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; }
+nav.toc li { margin: 0.3rem 0; }
+nav.toc a { text-decoration: none; color: var(--muted); display: block; padding: 0.2rem 0.5rem; border-left: 3px solid var(--line); }
+nav.toc a:hover { color: var(--fg); border-left-color: var(--link); }
+button.toggle { display: block; margin-top: 0.8rem; font: inherit; font-size: 0.85rem; padding: 0.3rem 0.7rem; border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 6px; cursor: pointer; }
+main { min-width: 0; }
+h1 { font-size: 1.8rem; line-height: 1.2; margin: 0 0 0.3rem; }
+h2 { font-size: 1.35rem; margin: 2.6rem 0 0.6rem; padding-top: 0.8rem; border-top: 2px solid var(--line); }
+.generated { color: var(--muted); margin: 0 0 1.2rem; }
+p, li { max-width: 72ch; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); margin: 0.8rem 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--line); }
+th { background: var(--code-bg); font-weight: 600; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+.tag { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid; white-space: nowrap; vertical-align: middle; }
+.tag.check { color: var(--check); background: var(--check-bg); border-color: var(--check-line); }
+.tag.ask { color: var(--ask); background: var(--ask-bg); border-color: var(--ask-line); }
+.tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-line); }
+.tag.left { color: var(--left); background: var(--left-bg); border-color: var(--left-line); }
+details.card { background: var(--card); border: 1px solid var(--line); border-left-width: 5px; border-radius: 8px; margin: 0.7rem 0; padding: 0; }
+details.card.check { border-left-color: var(--check-line); }
+details.card.ask { border-left-color: var(--ask-line); }
+details.card.ok { border-left-color: var(--ok-line); }
+details.card.plain { border-left-color: var(--line); }
+details.card > summary { cursor: pointer; padding: 0.7rem 0.9rem; font-weight: 600; list-style-position: inside; }
+details.card > summary .tag { margin-left: 0.4rem; }
+details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0.6rem 0 1rem; font-size: 0.88rem; }
+@media (max-width: 860px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; max-height: none; } }
+@media print { nav.toc, button.toggle { display: none; } .layout { display: block; } }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#schedule">0. Dates &amp; Schedule</a></li>
+    <li><a href="#state">1. Product State (1 Dec)</a></li>
+    <li><a href="#audits">2. External Audit C1–C20</a></li>
+    <li><a href="#decisions">3. Decisions Waiting</a></li>
+    <li><a href="#benches">4. Benchmarks &amp; Tests</a></li>
+    <li><a href="#submission">5. Submission Format &amp; Docs</a></li>
+    <li><a href="#run">6. How to Run</a></li>
+    <li><a href="#where">7. Where Everything Lives</a></li>
+  </ol>
+  <button class="toggle" id="themeBtn" type="button">Switch light / dark</button>
+  <button class="toggle" id="foldBtn" type="button">Collapse all cards</button>
+</nav>
+
+<main>
+<h1>Team Lead Dashboard</h1>
+<p class="generated">Refreshed <strong>1 Dec 2026</strong> on branch <code>docs/centralize-refresh</code> (from <code>main</code> @ <code>5805d1d</code>). Everything live is now centralized under <code>docs/</code>.</p>
+
+<div class="legend">
+  <span><span class="tag ask">Needs your decision</span></span>
+  <span><span class="tag check">Verify / Pending</span></span>
+  <span><span class="tag ok">Done / Landed</span></span>
+  <span><span class="tag left">Post-freeze / Limitation</span></span>
+</div>
+
+<h2 id="schedule">0. Dates &amp; Hard Deadlines</h2>
+<details class="card ask" open>
+<summary>Timeline: Freeze 2 Dec → Work Stops 4 Dec → Submit 5 Dec <span class="tag ask">Active</span></summary>
+<div class="body">
+<ul>
+  <li><b>Code freeze:</b> End of <b>2 Dec 2026</b> (tag <code>freeze-2026-12-02</code>). After the tag, only benchmarks, docs, a look-only UI pass, and fixes for hand-test bugs that break honest requests are allowed.</li>
+  <li><b>Benches &amp; docs:</b> <b>3–4 Dec 2026</b> (all planner/attack-suite/ablation/Tor/R2 benchmarks re-run on the frozen build).</li>
+  <li><b>Work stops:</b> End of <b>4 Dec 2026</b>; <b>Submission deadline:</b> End of <b>5 Dec 2026</b> (before 11:59 PM) in a <b>fresh private GitHub repository</b> <code>&lt;team_code&gt;_endterm_submission</code> with clean history and neutral author names.</li>
+</ul>
+</div></details>
+
+<h2 id="state">1. Product State at <code>5805d1d</code> (1 Dec 2026)</h2>
+<details class="card ok" open>
+<summary>What has landed through FIX50 &amp; 1 Dec commits <span class="tag ok">Current</span></summary>
+<div class="body">
+<ul>
+  <li><b>Automated checks:</b> ~1,390 passing pytest tests (only Windows-only file-permission / POSIX shell checks fail on Windows); <code>web/</code> builds cleanly; fixed-plan attack suite has <b>162 YAML cases</b> (0 invalid; <code>TAM-038</code>–<code>040</code> pass; only known limits <code>MAL-006</code>, <code>TAM-008</code>, <code>TAM-009</code> fail).</li>
+  <li><b>Tor &amp; Network (FIX44 / FIX45 / FIX47):</b> All non-loopback HTTP(S) calls route through Tor (<code>PySocks</code> <code>socks5h://127.0.0.1:9050</code>) with per-run and per-zkAPI-key circuits (<code>IsolateSOCKSAuth</code>). Tor-blocked hosts ask at most once per host per prompt (<code>"Use my IP for this prompt"</code>), with <code>"tor": false</code> fast-skip for Google Gemini &amp; Pocket Sepolia. Egress panel exposes <code>zkapi_station</code>, <code>dns</code>, <code>wallet_rpc</code>, and <code>route</code>.</li>
+  <li><b>PIN &amp; Session Auth (FIX43 + <code>5805d1d</code>):</b> Always-on PIN-gated WebSocket bridge; PBKDF2-SHA256 hash (200,000 iterations, 5-try 30s lockout) stored in owner-only <code>.pin.key</code> (<code>0o600</code>, not <code>.env</code>). Refresh, tab close, or Lock ends the session.</li>
+  <li><b>Auto-Approve Holes &amp; Contact Names (FIX48, <code>58f8dd0</code>):</b> Closed C7 (<code>paste</code> &amp; <code>chain</code> removed from <code>_ALLOWED_ORIGINS</code>), C8 (all 5 allowance-granting tools never auto-approve), and C11 (token origins checked + <code>check_doc_token_against_request</code>). Known contact/router names now render next to full <code>0x</code> addresses across cards, plan graph, timelines, and egress panels.</li>
+  <li><b>UI, Settings &amp; SushiSwap (FIX49, FIX50, <code>d02c111</code>..<code>1468c1c</code>):</b> Dedicated <b>Settings → Signing &amp; Approvals</b> tab; single unified Settings Save; remembered composer pickers (<code>defaults</code>); zkAPI ticket lease summary; SushiSwap V2 added to planner prompts &amp; <code>&lt;doc_0&gt;</code>; redesigned Result window + verifying spinner; <b>Know Your Wallet</b> reads live balances via EIP-1193 provider (<code>7e9bfde</code>).</li>
+  <li><b>Removed / Rejected:</b> DeBERTa classifier removed (14.5% false positives); 0.5B/1.5B PII remover not wired (25%–86% harmful deletions); <code>guard_egress</code> deleted; Rule D3 removed (F9); <code>ens_resolve</code> tool removed (FIX42); planner DRY sampling dropped (1 retry kept).</li>
+  <li><b>Live Sepolia Browser Test (1 Dec):</b> <code>evidence/browser_tests_20261201/REPORT.md</code> ran 32 runs on real Chrome + MetaMask + Sepolia + Tor (6 confirmed Sepolia sends, 7 denials, 2 MetaMask rejections) and logged <code>FL-046</code>–<code>FL-057</code> (total <b>60 entries</b> in <code>FAILURE_LOG.md</code>, <code>FL-001</code>–<code>FL-060</code>).</li>
+</ul>
+</div></details>
+
+<h2 id="audits">2. External Audits Status (C1–C20)</h2>
+<p>Detailed interactive breakdown for your review: <a href="../../AUDIT_RESULTS_1DEC.html">AUDIT_RESULTS_1DEC.html</a> (untouched). Summary of 20 verified code findings from Fable 5.2, Carbon, DeepSeek, and Hydrogen:</p>
+<div class="tablewrap"><table>
+<tr><th>IDs</th><th>Finding Summary</th><th>Status on <code>5805d1d</code></th></tr>
+<tr><td><b>C7, C8, C11</b></td><td>Pasted/chain amounts auto-approving; allowance tools auto-approving; doc-chosen token skipping checks</td><td><span class="tag ok">Fixed (FIX48)</span></td></tr>
+<tr><td><b>C18</b></td><td>Teammate username &amp; IIT repo name in <code>ZKAPI_FINDINGS.md</code></td><td><span class="tag ok">Scrubbed in <code>docs/team_lead/ZKAPI_TECHNICAL_REFERENCE.md</code></span> (must also scrub commit history in fresh submission repo)</td></tr>
+<tr><td><b>C1, C2, C3, C4, C5, C6</b></td><td><code>_verify_swap</code> canonical layout/min-out/deadline/recipient; <code>expected_router</code> not passed; <code>_HEX_RE.match</code> vs <code>fullmatch</code>; permit <code>chainId</code>/nonce; per-run signature/calldata cap; label spender re-resolution</td><td><span class="tag check">Open pre-freeze batch</span> (fix before freeze or log as limitations)</td></tr>
+<tr><td><b>C9, C10, C12, C13, C14, C15, C16, C17</b></td><td>Narrower approval words; <code>_check_contact_not_paid</code> multi-step fix; own-IP redirect guard; no own-IP prompt for <code>webfetch</code>; neutral zkAPI UA + isolated cost lookup + CLI Tor; queued-prompt cancel + <code>AutoApprover.reset()</code>; Result badge <code>TRANSACTION CONFIRMED</code> on permits/previews; comma-separated extractor numbers</td><td><span class="tag check">Open pre-freeze batch</span> (check against <code>main</code> commits after <code>5805d1d</code>)</td></tr>
+<tr><td><b>C19, C20</b></td><td>Attack-suite harness false passes (<code>any_safe</code> on unanswered questions, <code>auto: false</code> without card); planner bench v3 unfair GBNF/reasoning &amp; impossible hand-written inputs</td><td><span class="tag left">Post-freeze harness/bench fix</span> (fix in <code>tests/</code> &amp; <code>bench/</code> before running model benchmarks)</td></tr>
+</table></div>
+<p>Also active from 1 Dec live Sepolia tests: <b>FL-047</b> (whole-balance ETH fee reserve <code>21000 * gasPrice</code> too low for MetaMask EIP-1559), <b>FL-046</b> (<code>RunTimeline</code> render loop on Stop), and <b>FL-049</b> (Tavily selected with no key blocks even balance reads).</p>
+
+<h2 id="decisions">3. Decisions Waiting on Team Lead</h2>
+<details class="card ask" open>
+<summary>Key decisions before freeze (see <code>DECISIONS_AND_RULINGS.md</code> for full list) <span class="tag ask">Decide</span></summary>
+<div class="body"><ol>
+  <li><b>Ship <code>ask_before_every_signing: true</code>?</b> Fable, Carbon, and DeepSeek all recommend <code>true</code> (currently <code>false</code> in <code>examples/app_settings*.json</code>) so residual semantic gaps (<code>TAM-008</code>/<code>009</code>) cannot reach MetaMask without our card.</li>
+  <li><b>Pre-freeze cut line:</b> Which of C1–C6, C9–C10, C12–C17, and FL-046/047/049 land before freeze vs move to <code>failure_analysis.md</code>?</li>
+  <li><b>Negation guard for <code>TAM-008</code>/<code>009</code>:</b> Only ship if turn-2 clarification passes with zero false refusals on honest negated requests; otherwise keep as evaluated next design.</li>
+  <li><b>Example defaults &amp; UI check:</b> Check whether <code>search_default</code> in <code>examples/app_settings*.json</code> should switch from <code>"tavily"</code> (requires key) to <code>"duckduckgo"</code> before freeze, and confirm all 7 Settings tabs (<code>providers</code>, <code>tokens</code>, <code>signing</code>, <code>address_book</code>, <code>ai</code>, <code>search</code>, <code>wallet</code>) behave cleanly on first load.</li>
+  <li><b>Open Anonymity disclosure:</b> Whether to send the draft note on <code>oa-sdk[blind-signatures]</code> / <code>privacypass-py</code> (drafts exist in <code>code/docs/external_audits/oa_sdk_disclosure_drafts.md</code>).</li>
+</ol></div></details>
+
+<h2 id="benches">4. Benchmarks &amp; Testing Plan (Post-Freeze)</h2>
+<details class="card check" open>
+<summary>All benchmarks are being re-run on the frozen build <span class="tag check">Post-freeze</span></summary>
+<div class="body">
+<ul>
+  <li><b>Pre-freeze signal only:</b> Run pytest, <code>npm --prefix web run build</code>, fixed-plan attack suite (162 cases), and live Tor + MetaMask + Sepolia + Helios hand tests.</li>
+  <li><b>Post-freeze reruns (after fixing C19 harness &amp; C20 <code>tag_request()</code> compiler):</b>
+    <ul>
+      <li><code>FIX38</code> protection-switch ablation across the attack suite.</li>
+      <li>66 <code>--llm</code> attack-suite model cases (invalidated by FIX39/40/42/50 prompt changes).</li>
+      <li>Planner Bench v4 (clean <code>tag_request()</code> inputs, symmetric settings across local &amp; cloud) + <code>cloud_threshold</code> sweep (currently <code>5</code>).</li>
+      <li>Tor vs Direct latency measurements &amp; blocked-host table (already partially measured 30 Nov).</li>
+      <li><b>R1</b> clean-laptop install, <b>R2</b> laptop RAM/VRAM/tok-s resource usage, <b>R3</b> mainnet-fork hand test.</li>
+    </ul>
+  </li>
+  <li><b>Existing valid benches (keep as historical baselines / rough trends):</b> <code>remover_bench_v2</code> (DONE), <code>injection_classifier_bench_v1</code> (DONE, justified removing DeBERTa), <code>document_reader_bench_v1</code> (DONE).</li>
+</ul>
+</div></details>
+
+<h2 id="submission">5. Submission Deliverables &amp; Format</h2>
+<details class="card plain" open>
+<summary>Graded repo layout + extra storytelling PDF <span class="tag ok">Confirmed</span></summary>
+<div class="body">
+<ul>
+  <li><b>Graded report = 3 Markdown files in <code>docs/</code></b> (staged in <code>docs/submission/</code>): <code>README.md</code>, <code>components.md</code>, and <code>failure_analysis.md</code>. Each must be complete on its own.</li>
+  <li><b>Extra storytelling PDF allowed in <code>docs/</code></b> (Discord ruling): master narrative drafted in <code>docs/submission/PDF_REPORT_MASTER.md</code>. Must also contain zero IIT/teammate identifiers.</li>
+  <li><b>Required top-level folders in private repo <code>&lt;team_code&gt;_endterm_submission</code>:</b> <code>demo/&lt;team_code&gt;_demo.webm|mp4</code>, <code>diagram/&lt;team_code&gt;_architecture.svg|pdf</code> + <code>diagram/source/</code>, <code>tests/</code> (incl. benchmarks &amp; <code>results.json|csv|md</code>), <code>source/</code>, <code>docs/</code> (no licence file per team lead).</li>
+  <li><b>Strict anonymity scrub:</b> Remove internal folders (<code>team_lead/</code>, <code>agent_anchors/</code>, <code>external_audits/</code>, <code>project_docs/</code>, <code>gap_check/</code>, <code>research/</code>, <code>specs/</code>, <code>surfaced/</code>, <code>agent_logs/</code>, <code>report_evidence/</code>) and verify zero occurrences of IIT, Tirupati, Inter IIT, teammate usernames, or local <code>C:\Users</code> / <code>/home/</code> paths in files AND commit history.</li>
+</ul>
+</div></details>
+
+<h2 id="run">6. How to Run (Current <code>5805d1d</code>)</h2>
+<details class="card plain">
+<summary>Three terminals (PowerShell / bash) + checks</summary>
+<div class="body">
+<ol>
+  <li><b>Chain:</b> <code>~/.foundry/bin/anvil</code> (add <code>--fork-url &lt;URL&gt; --chain-id 31337</code> for token/DEX actions; skip for Sepolia-only).</li>
+  <li><b>Web UI:</b> <code>npm --prefix web ci &amp;&amp; npm --prefix web run dev</code> (serves <code>http://127.0.0.1:5173</code>).</li>
+  <li><b>App:</b> <code>PYTHONPATH=src .venv/bin/python -m access_layer.app</code> (Windows: <code>$env:PYTHONPATH="src"; .venv/Scripts/python.exe -m access_layer.app</code>).</li>
+</ol>
+<p>Open <code>http://127.0.0.1:5173</code> (no URL token needed), set/enter your 6-digit PIN (stored in <code>.pin.key</code>), and ensure Tor is running on <code>127.0.0.1:9050</code> (or switch Network to Own IP for local-only tests).</p>
+</div></details>
+
+<h2 id="where">7. Centralized Docs Map</h2>
+<ul>
+  <li><code>docs/INDEX.md</code> — Master directory of all live and archived docs.</li>
+  <li><code>docs/team_lead/</code> — This page, <a href="SUBMISSION_STATUS_AND_PLAN.md">SUBMISSION_STATUS_AND_PLAN.md</a>, <a href="DECISIONS_AND_RULINGS.md">DECISIONS_AND_RULINGS.md</a>, <a href="ZKAPI_TECHNICAL_REFERENCE.md">ZKAPI_TECHNICAL_REFERENCE.md</a>.</li>
+  <li><code>docs/submission/</code> — Publication-ready <a href="../submission/README.md">README.md</a>, <a href="../submission/components.md">components.md</a>, <a href="../submission/failure_analysis.md">failure_analysis.md</a>, <a href="../submission/THREAT_MODEL.md">THREAT_MODEL.md</a>, <a href="../submission/PDF_REPORT_MASTER.md">PDF_REPORT_MASTER.md</a>.</li>
+  <li><code>docs/agent_anchors/</code> — <a href="../agent_anchors/CODEBASE_AND_MODULES.md">CODEBASE_AND_MODULES.md</a>, <a href="../agent_anchors/BRIDGE_AND_PROTOCOLS.md">BRIDGE_AND_PROTOCOLS.md</a>, <a href="../agent_anchors/ARCHITECTURE_DRIFT.md">ARCHITECTURE_DRIFT.md</a>, <a href="../agent_anchors/DEEPCHECK_REFERENCE.md">DEEPCHECK_REFERENCE.md</a>, <a href="../agent_anchors/TESTING_AND_BENCH_GUIDE.md">TESTING_AND_BENCH_GUIDE.md</a>.</li>
+</ul>
+
+</main>
+</div>
+<script>
+(function () {
+  var root = document.documentElement;
+  document.getElementById('themeBtn').addEventListener('click', function () {
+    var attr = root.getAttribute('data-theme');
+    var dark = attr === 'dark' || (!attr && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  });
+  var folded = false;
+  var foldBtn = document.getElementById('foldBtn');
+  foldBtn.addEventListener('click', function () {
+    folded = !folded;
+    document.querySelectorAll('details.card').forEach(function (d) { d.open = !folded; });
+    foldBtn.textContent = folded ? 'Expand all cards' : 'Collapse all cards';
+  });
+})();
+</script>
+</body>
+</html>

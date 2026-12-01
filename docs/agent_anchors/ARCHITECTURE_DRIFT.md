@@ -1,0 +1,35 @@
+# Architecture Drift: Original Baseline vs. Shipped Build (`5805d1d`)
+
+> **Purpose:** Documents every major architectural divergence between the early November design docs (`Solution breakdown.md` 16 Nov, `Interface spec addendum.md` 12 Nov, `Planning split decision (option C).md` 14 Nov, `Architecture_diagram.png` 11 Nov) and the current repository (`main` @ `5805d1d`, 1 Dec 2026). Use this when updating `diagram/<team>_architecture.svg` and grading narratives so docs never describe removed or unbuilt components.
+
+---
+
+## 1. Summary of Major Architectural Shifts
+
+| Subsystem | Original Baseline (11–16 Nov Docs) | Current Shipped Architecture (`5805d1d`, 1 Dec) | Why It Changed |
+|---|---|---|---|
+| **Planner Split** | Two-call planner (Table -> DAG) + GBNF grammar + optional 0.5B PII remover | **Single-call Option C planner** (`prompts/one_model.txt`) with **1 retry**; **no DRY sampling**; **no 0.5B PII remover**; deterministic `tag_request()` masking | Planner v1/v2/v3 & `remover_bench_v2` proved 1-call beats 2-call below complexity threshold (`42–65%` time), 1 retry gives `+1.3..+3.8` pp (DRY hurt `-4.3..-13.3` pp), and 0.5B/1.5B removers deleted needed text in `25.4%–86.2%` of runs vs `0/240` for rules. |
+| **Cloud & Privacy AI Path** | Single `cloud_llm` (Gemini API key) | Multi-provider `model_options` (Gemini, OpenAI, xAI, Anthropic, custom) **plus built `zk-API` (`kind: "zkapi"`)** redeeming blind Privacy Pass tickets (`oa_tickets.py`) for ephemeral OpenRouter keys on fresh Tor circuits | Eliminates payment/account linkage and key-based request correlation across cloud calls without `oa-sdk` / `privacypass-py` dependencies. |
+| **Untrusted Input Defence** | DeBERTa ML injection classifier + `guard_egress` + Docling | **DeBERTa & `guard_egress` removed**; static **PDF/HTML visibility filter** + deterministic `secret_scanner` / `prompt_injection` + **`.md`/`.markdown` blocked** + Option C reader isolation + **`<doc_0>` live app-info isolation** (`text`-only) | DeBERTa added ~2s latency and triggered `14.5%` false alarms (`13/60` honest invoices); Markdown comments bypassed filters; `<doc_0>` keeps app/session facts out of raw prompts without adding a custom tool. |
+| **Plan & Signing Checks** | Rule D3 enforced; auto-approve `"address_book"`/`"paste"`/`"chain"`; terse error codes | **Rule D3 removed (`F9`)**; **`"Run this plan?"` graph approval gate**; **`plan_request.py`** (`check_plan_against_request`, `check_doc_token_against_request`); **FIX48** restricts auto-approve strictly to `{"user","address_book"}` and **never** auto-approves allowance-granting tools; **FIX46** plain-English messages + contact names next to all `0x` addresses | Closed auto-approve holes C7/C8/C11 (`TAM-038`..`040`), eliminated benign D3 false refusals, and lets users inspect & cancel the DAG visually before execution. |
+| **Tools & Chain Support** | 16–19 tools incl. `ens_resolve`; Mainnet/Anvil Uniswap V2 | **21 tools** (`ens_resolve` removed in `FIX42` -> Address Book ENS; added `set_permit2_allowance` & `permit2_transferfrom`); **Sepolia + SushiSwap V2 (`FIX34`/`35`/`50`)**; **custom ERC-20 `token_lookup`**; **F10 whole-ETH gas reserve**; **`SyncedRpcClient`** block barrier | Removed dead-end ENS tool in favor of deterministic pre-resolution; fixed `rpc_behind_wallet` race when MetaMask & app RPC lag; added multi-DEX & testnet support. |
+| **Light Client (Helios)** | Native `helios` binary only | **WASM Helios (`@a16z/helios` via `web/scripts/helios-rpc.mjs`) as default** (`sync_timeout_seconds: 300`), native binary optional; `helios: false` flag per RPC (e.g., Pocket) | Works cross-platform on Windows, macOS, and older Linux (`glibc < 2.38`) without compiling Rust binaries. |
+| **Network & IP Privacy** | Direct outbound HTTP(S); hidden DNS/station leaks | **Tor-by-default (`net/transport.py` via `PySocks` `socks5h://127.0.0.1:9050`)** with `IsolateSOCKSAuth` per run & per zkAPI key, `"tor": false` fast-skip, **per-prompt `"Use my IP for this prompt"`** consent, plus explicit **`dns` / `zkapi_station` / `wallet_rpc` egress rows (`FIX45`)** | Protects user IP against cloud models, RPCs, search engines, and zkAPI station; refuses silently falling back to own IP. |
+| **Auth, Storage & Frontend** | URL auth token; UI-only PIN mock; Argon2id encrypted logs & HMAC policy claimed in early breakdown; static text run view | **Always-on PIN-gated WebSocket (`FIX43`)**; PBKDF2-SHA256 hash stored in **owner-only `.pin.key`** (`5805d1d`, not `.env`); plaintext placeholder-scrubbed logs & JSON policy (per organiser threat model); **React DAG graph UI (`PlanView`)**, unified Settings Save (`d02c111`), **Signing & Approvals tab (`FIX49`)**, **Know Your Wallet EIP-1193 reader (`7e9bfde`)** | Matches actual threat model (host compromise out of scope), eliminates URL token friction, and moves `ask_before_every_signing` / permit expiry out of AI settings. |
+
+---
+
+## 2. Diagram Drift Checklist (`Architecture_diagram.png` 11 Nov -> New `diagram/<team>_architecture.svg`)
+
+The old `Architecture_diagram.png` (11 Nov) must **not** be reused directly. The new submission architecture diagram (plus editable source in `diagram/source/`) must show:
+1. **Browser Boundary (`127.0.0.1:5173`):** React UI (LoginGate `.pin.key` session, Plan Graph `PlanView`, `ApprovalCard` with `[UNTRUSTED]`/`[CALCULATED]` + `displayNames`, `WhatLeftPanel` egress table, `WalletOverlay` EIP-1193 reads) -> EIP-6963 Extension Wallet (MetaMask) holding keys & talking directly to its own RPC (`wallet_rpc` disclosure).
+2. **Local Bridge (`127.0.0.1:8765`):** `Origin`-checked WebSocket (`v=1`), PIN-gated before unlocking settings/prompts, zero private keys on Python side.
+3. **Screening & Option C Split (`front/`, `visibility/`, `screening/`):**
+   - Request -> PDF/HTML Visibility Filter -> Secret Scanner + Injection Rules -> Tagger (`<name_1>`, `<paste>`, `<doc_0>` live manifest) -> **Planner** (Local `llama-server` vs Cloud / **zk-API**) -> Static Checks + `plan_request` Check -> **Human `"Run this plan?"` Graph Gate**.
+   - **No** DeBERTa classifier box and **no** 0.5B PII remover box!
+4. **DAG Executor & Policy Boundary (`dag/`, `policy/`, `tools/`):**
+   - Untrusted `doc_search`/`websearch` -> Isolated Reader (`local` default or per-run `cloud`) -> Typed Verifier (`not_in_source`).
+   - Signing Tools (11) -> `_verify.py` + `CapLedger` + `AutoApprover` (strict `user`/`address_book`, never allowance-granting tools) + F10 gas reserve -> Unsigned `SignRequest` -> Bridge -> Wallet -> `SyncedRpcClient` receipt verification.
+5. **Network & Tor Boundary (`net/transport.py`):**
+   - Loopback bypass (`llama-server`, `Anvil`, local `Helios WASM` `:8547`).
+   - All remote HTTP(S) (`Cloud LLM`, `zk-API station` + `OpenRouter`, `DuckDuckGo`/`SearXNG`/`Tavily`, `Web pages`, `Sepolia/Mainnet RPC`) routed via **`socks5h://127.0.0.1:9050` (Tor)** with per-run / per-key circuit isolation and per-prompt own-IP confirmation (`"tor": false` fast-skip for Gemini & Pocket).

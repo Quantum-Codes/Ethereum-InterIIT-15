@@ -1,421 +1,84 @@
 # Access layer: LLM to Ethereum extension wallet
 
+> **Centralized docs:** See [`docs/INDEX.md`](docs/INDEX.md) and [`docs/submission/README.md`](docs/submission/README.md) for the full submission documentation (`README.md`, `components.md`, `failure_analysis.md`, `THREAT_MODEL.md`).
+
 ## Current limits and data flow
 
-Each request is limited to 4,000 characters, two attachments (`.txt`, `.csv`, `.pdf`), PDFs of at
-most 30 pages, and at most two clarification rounds. Clarification answers are typed, screened, appended
-to the original request, and planned from scratch; no earlier plan or tool result is carried forward.
+Each request is limited to 4,000 characters, two attachments (`.txt`, `.csv`, `.pdf`; `.md`/`.markdown` refused), PDFs of at most 30 pages, `<= 10` `<paste>` blocks, and at most two clarification rounds. Clarification answers are typed, screened, appended to the original request, and planned from scratch; no earlier plan or tool result is carried forward.
 
-The request path is: page paste confirmation and attachment selection; authenticated local bridge;
-PDF visibility filtering to visible text; secret scan; injection screening; provenance tagging and
-placeholder masking; optional clarification;
-local planner (or cloud planner after per-run approval); placeholder validation; DAG/static plan checks;
-plan-against-request check (after planning, before any card);
-DAG execution, with document and web nodes reading through visibility filters and the selected reader
-(keeping contact names out of web searches);
-policy and request verification for each signing node; approval card (or, on a preview run, each signing
-card without an Approve button, a running assumed-state table, a first-step network-fee estimate, and a
-closing totals card without contacting the wallet); browser wallet signing; result and
-receipt; then the per-run “What left this computer” record.
+The request path is: page paste confirmation and attachment selection; PIN-gated authenticated local bridge (`127.0.0.1:8765`, PBKDF2-SHA256 hash stored in owner-only `.pin.key`); PDF visibility filtering to visible text; secret scan; deterministic injection screening; provenance tagging and placeholder masking; optional clarification; local planner (or cloud / zk-API planner after per-run approval); placeholder validation; DAG/static plan checks; plan-against-request check (after planning, before any card); visual graph approval (`"Run this plan?"`); DAG execution, with document and web nodes reading through visibility filters and the selected reader (keeping contact names out of web searches); policy and request verification for each signing node; approval card (or, on a preview run, each signing card without an Approve button, a running assumed-state table, a first-step network-fee estimate, and a closing totals card without contacting the wallet); browser wallet signing; `SyncedRpcClient` receipt verification; then the per-run `"What left this computer"` record.
 
-- **Plan-against-request check:** After planning and before any card, refuses a plan that pays a document
-  or web address when a named contact is never paid, exceeds the spending cap in total, uses a token the
-  user never typed, adds an unrequested approval/permit/revoke, or repeats the same action.
-- **Preview runs:** Turning on *"Preview only"* on the page (or `preview: true` from the planner) runs the
-  whole plan and every check, shows each signing card with no Approve button, never contacts the wallet,
-  carries assumed balances and allowances across steps, estimates network fees on the first transaction
-  step, and ends with a totals card.
-- **Chat messages and answers:** Every completed run builds deterministic plain-text chat messages from
-  the run report (never from a model): one action sentence per signing step (folding any `.reset`/`.approve`
-  sub-steps into the parent message) and one answer sentence per unused leaf read or calculation, plus any
-  intermediate read or calculation marked `show: true` on the node. Contact
-  questions resolve through `check_registry(<name_i>)` as a single leaf, and general explanations go
-  through `websearch` rather than being answered by the planner model itself.
+- **Plan-against-request check:** After planning and before any card, refuses a plan that pays a document or web address when a named contact is never paid, exceeds the spending cap in total, uses a token the user never typed (and refuses doc-chosen tokens disagreeing with user-typed currency), adds an unrequested approval/permit/revoke, or repeats the same action on one path.
+- **Preview runs:** Turning on *"Preview only"* on the page (or `preview: true` from the planner) runs the whole plan and every check, shows each signing card with no Approve button, never contacts the wallet, carries assumed balances and allowances across steps, estimates network fees on the first transaction step, and ends with a totals card.
+- **Chat messages and answers:** Every completed run builds deterministic plain-text chat messages from the run report (never from a model): one action sentence per signing step (folding any `.reset`/`.approve` sub-steps into the parent message) and one answer sentence per unused leaf read or calculation, plus any intermediate read or calculation marked `show: true` on the node. Contact questions resolve through `check_registry(<name_i>)` as a single leaf, and general explanations go through `websearch` rather than being answered by the planner model itself.
 
-Signing tools produce unsigned requests for the browser wallet. `send` authorizes one native or ERC-20
-transfer; `swap` authorizes a token exchange and any required allowance transaction; `swap_and_send`
-authorizes the exchange and transfer of its output to the named recipient; `approve` authorizes an ERC-20
-allowance; `permit` authorizes an EIP-2612 typed-data allowance; `approve_permit2` authorizes an ERC-20
-allowance to Permit2; `sign_permit2_permit` authorizes a Permit2 typed-data allowance; `transferfrom`
-authorizes a transfer using an existing allowance; `set_permit2_allowance` authorizes an on-chain Permit2
-allowance for a spender (expiry from the permit expiry setting, 30 minutes by default); `permit2_transferfrom` authorizes the connected account, as
-spender, to pull tokens through Permit2; `revoke_allowance` authorizes setting an allowance to
-zero. The wallet still presents and signs each request.
+Signing tools (11) produce unsigned requests for the browser wallet: `send`, `swap` (on selected exchange: **Uniswap V2** or **SushiSwap V2**), `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance` (expiry from `permit_expiry_seconds`, 30 minutes by default), `permit2_transferfrom`, and `revoke_allowance`. Allowance-granting tools (`approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `set_permit2_allowance`) **never** auto-approve. The wallet still presents and signs each request.
 
 ## Resource usage
 
 | Model | Memory | Seconds per plan |
 |---|---|---|
-| Local Gemma 4 E4B on the user's laptop | To be measured | 33–42 seconds for an ordinary plan |
-| Other supported models | To be measured | To be measured |
+| Local Gemma 4 E4B on the reference laptop | Full `R2` sweep scheduled on frozen build | 33–42 seconds for an ordinary plan (`1.6–3.49 s` on cloud L4 GPU) |
+| Other supported models | Full `R2` sweep scheduled on frozen build | Scheduled on frozen build |
 
 ## Known limits
 
 - DNS rebinding is not prevented because the fetcher checks DNS and the connection resolves the host again.
 - The standard-library fetch timeout cannot interrupt DNS lookup or an in-progress body read.
-- The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service. DuckDuckGo may answer automated searches with a bot check instead of results (seen on 27 Nov 2026); the app then stops with `search_blocked` and asks for a page URL instead. It never tries to solve or bypass the check.
+- DuckDuckGo may answer automated searches with a bot check instead of results when not routed over Tor; the app stops with `search_blocked` and asks for a page URL instead without bypassing bot checks.
 - PDF image text is not OCR'd, and multi-column reading order is approximate.
-- Deterministic injection screening missed a planted instruction in the 16 Nov invoice test; the split design
-  still prevented the extra payment because the planner never reads document text.
-- The small text-removal model and cross-request memory are not built; the remover model is waiting for a
-  real benchmark. When `ask_before_every_signing` is `false` (the default in the example settings, overridable per run via the page's *"Ask me before every signing action"* toggle), any signing step whose recipient/spender address comes from `user`, `address_book`, `chain`, or calculations on those (and not a pasted raw address or a document/web/ENS origin or a document/web-driven branch) goes straight to the wallet without an Approve/Deny click as long as the token's cumulative session total stays within `auto_approve_limit`; pasted raw addresses (`to`, `to_address`, `spender`, `from`) are never auto-approved and always show today's Approve card with `Needs your click: <reason>.`, steps over `auto_approve_limit` show `Over your no-click limit:` (without refusing), and steps with document/web/ENS/planner-only origins or document/web-driven branches show `Needs your click: <reason>.`.
-- Past transaction recipients are intentionally **not** tracked or cross-checked (neither in RAM nor on disk): the app never retains or inspects your past transaction history, so unknown raw addresses rely on explicit approval-card confirmation (and pasted raw addresses are never auto-approved).
-- Free-text payment memos or notes (for example, `"for lunch yesterday"`) are not replaced by the entity tagger and are sent as plain text if the cloud planner is used, while addresses, names, amounts, currencies, and pasted blocks are replaced with placeholders.
-- The whole-balance gas reserve applies to native ETH sends. A swap (or swap-and-send) of the whole ETH
-  balance is not reduced by the fee, so the wallet can reject it (LEG-023).
-- The zk-API station call that redeems a ticket for an ephemeral key is listed in "What left this
-  computer" alongside the later model call; the station sees the ticket redemption and this computer's IP,
-  not the prompt (EXT-012).
-- Token, router, Permit2 and Aave addresses stay in the per-chain tables in code. That allowlist is what
-  stops a document, a settings file or the model from substituting a contract (TAM-030, TAM-033). Spending
-  limits, the cloud threshold, RPC endpoints and models are settings.
+- Deterministic injection screening misses plain-prose instructions (`MAL-006`, `MAL-008`); the DeBERTa classifier was removed on 23 Nov due to 14.5% false alarms on honest invoices, while Option C reader isolation still prevents untrusted text from creating new signing steps.
+- Small PII-remover SLMs were **not wired** after `remover_bench_v2` showed 25.4%–86.2% harmful deletions on 0.5B and 45.0% on 1.5B vs `0/240` for deterministic placeholder rules.
+- When `ask_before_every_signing` is `false` (default in example settings, toggleable in **Settings -> Signing & Approvals** or per run), only `send`, `swap`, `swap_and_send`, `revoke_allowance`, `reset_allowance`, `transferfrom`, and `permit2_transferfrom` with origins strictly in `{"user", "address_book"}` (never `"paste"`, `"chain"`, `"ens"`, `"doc"`, `"web"`, or `"planner"`-only) and within session `auto_approve_limit` go straight to the wallet without our Approve click; allowance-granting tools always require our card, and known contact/router names appear next to full `0x` addresses.
+- Past transaction recipients are intentionally **not** tracked or cross-checked.
+- Free-text payment memos and person names absent from the address book (`EXT-009`) remain unmasked when cloud planning is used.
+- The whole-balance gas reserve applies to native ETH `send` (`LEG-023` for whole-ETH swaps remains a known limit; Sepolia EIP-1559 fee-reserve tuning is tracked under `FL-047`).
+- zk-API station calls (`zkapi_station`), `dns`, and `wallet_rpc` appear explicitly in `"What left this computer"` with their `route` (`"via Tor"` or `"from your own IP"`).
+- Token, router, Permit2, and Aave addresses stay in per-chain allowlists in code (`core/tokens.py`, `tools/base.py`), supplemented by custom ERC-20 tokens explicitly added and re-verified on chain in Settings.
 
 ## What is stored on disk
 
-- The settings file you pass with `--settings` (RPC URLs, model ids, address book, policy). Secrets are never stored in settings JSON: API keys come from environment variables or a local `.env` file (the page can set a cloud key and saves it to `.env`), and zk-API tickets come from a local tickets file named by settings.
-- Optional `run_record_dir`: one JSON file per run (`<run_id>.json`) in the schema used by the attack suite (`evidence/attack_suite_v1/RUN_RECORD.md`). Names, addresses and amounts appear only as placeholders; secrets are redacted. The "What left this computer" panel also has a **Save run record** link that downloads the same JSON.
-- Python logs (stdout), with the same redaction. Nothing else is written, and no log or run record holds keys, seed phrases or raw contact values.
-- A local `.env` file (next to the settings file, or the repository root when the settings file is in `examples/`) can be written by the app when you save settings on the page: the API keys you paste there and the PIN hash (`SAYIT_PIN_HASH`, PBKDF2-SHA256 with a random salt; the PIN itself is never stored). Keys are never sent back to the page.
-- Saving settings on the page rewrites the settings file you passed with `--settings`, and saving the Address book tab rewrites the address-book file it points to.
-- Logs and run records are plain text by design: they hold placeholders, not keys, seed phrases or raw contact values. Protecting files from someone who already controls this computer is out of scope (organisers' threat model).
-- **Hidden network leaks shown in "What left this computer":** Every request to a remote host also asks this computer's DNS server (usually your router or internet provider) to resolve the site name from your IP address. When a run asks the browser wallet to sign, MetaMask contacts its own RPC node (Infura by default) directly from the browser with your IP address, account address, and the transaction (and again while watching receipts when `receipt_source` is `"wallet"`), which this app cannot route or hide.
+- The settings file passed with `--settings`, address book JSON(s), and `policy.json`.
+- `.env` (`0o600`): API keys and `ZKAPI_TICKETS_FILE` path (never sent back to the page).
+- `.pin.key` (`0o600`): salted PBKDF2-SHA256 hash (`200,000` iterations) of the 6-digit session PIN (never the plaintext PIN).
+- Optional `run_record_dir`: scrubbed `<run_id>.json` (`run_record/1`), downloadable via **Save run record**.
+- Plaintext scrubbed stdout logs (`RedactingFormatter`). Protecting files from host OS compromise is out of scope.
+- **Hidden network leaks shown in `"What left this computer"`:** Direct/non-Tor DNS lookups and browser wallet RPC traffic (MetaMask's Infura connection for signing, broadcast, and receipts, plus **Know Your Wallet** EIP-1193 balance reads) bypass Tor and are explicitly disclosed.
 
 ## Settings defaults and dependencies
 
-`app_settings.json` requires `rpc` (or `rpc_options`), `address_book`, `policy`, and `llm` (or `model_options`). Each `rpc_options` entry has `id`, `label`, `url`, `kind` (`"local"` for loopback URLs, or `"remote"` for `https://` endpoints), `chain_id` (int, required for remote entries), optional `api_key_env` (for remote entries; Ankr Sepolia uses `ANKR_API_KEY`, dRPC uses `DRPC_API_KEY`; never placed in JSON, never sent to the page, and redacted from logs and egress records), and optional `helios` (default `true`; `false` marks a node that does not serve `eth_getProof` for recent blocks, so Helios cannot verify it: the page greys out **Verify with Helios** for it and the app refuses Helios on it with `helios_unsupported_rpc`). Keys are read from the environment; at start-up the app loads the `.env` file next to `examples/` itself (names not already set in the shell), so `ANKR_API_KEY=...` in `.env` is enough without `source .env`. Sepolia nodes checked 30 Nov 2026: **PublicNode** (no key) serves proofs near the head and works with Helios; **Pocket** answers but its `eth_getProof` fails (witness root mismatch, then "exceeds maximum proof window"), so it is marked `helios: false`; Ankr and dRPC need their keys and their proof window was not checked. A Helios failure caused by missing proofs is reported as `helios_rpc_no_proofs` with this explanation. An optional `"helios"` block (`engine`: `"wasm"` (default) runs the official WebAssembly build of Helios (`@a16z/helios`, pinned in `web/package.json`, installed by `npm --prefix web install`) with Node through `web/scripts/helios-rpc.mjs` on `127.0.0.1`, so it works on Windows, macOS and any Linux; `"native"` runs the `helios` program instead, which has no Windows build and needs glibc 2.38+ (Ubuntu 24.04+) on Linux; `node` (default `"node"`), `binary` (native only), `consensus_rpc` per `chain_id`, optional `allow_http` boolean for `http://` beacon endpoints like Nimbus Sepolia `http://unstable.sepolia.beacon-api.nimbus.team` marked unencrypted in egress, `checkpoint` per `chain_id`, `port` default `8547`, `sync_timeout_seconds` default `300` for `wasm` (a first Sepolia sync took about 2.5 minutes in testing; Helios then stays running, so later runs do not wait) and `120` for `native`). At start-up the app checks once that Helios can run here; if not, **Verify with Helios** is greyed out with the reason on hover configures the local Helios light client used to verify remote RPC responses by default. Sepolia support covers ETH, WETH, USDC, test USDT and DAI, Uniswap V2, SushiSwap V2, Aave V3, the Uniswap Universal Router and Permit2 (checked on chain 17 and 30 Nov 2026); see the per-chain table below. Address-book and policy values are file paths. Optional `address_books` maps a chain id to its own address book file (`{"31337": "send_eth/address_book.anvil.json", "11155111": "send_eth/address_book.sepolia.json"}`); each run uses the book of the wallet's network, the Address book tab shows and saves that network's book, a listed file that does not exist yet starts empty, and other networks use `address_book`. Caps count an approve or permit once when a swap of the same token then goes through that same spender (the router): the automatic approve before a swap and the swap together cost the cap once, while an approval for another spender, or a swap above the approved amount, still counts. `llm` is required and requires `base_url` and `model`; `api_key_env` is optional, and `timeout_seconds` defaults to 180 (allowed range 5–900). Optional `cloud_llm` has the same fields and defaults its timeout to 60 seconds. When using `model_options`, each entry has `id`, `label`, `kind` (`"local"`, `"cloud"`, or `"zkapi"`), `base_url`, `model`, optional `timeout_seconds`, and either `api_key_env` (for `"local"` or `"cloud"`) or `tickets_env` (for `"zkapi"`, defaulting to `ZKAPI_TICKETS_FILE`). For `"zkapi"` entries, the app spends blind tickets from the tickets file for an unlinkable ephemeral key with `src/access_layer/app/oa_tickets.py` (standard library only; `oa-sdk` is not used); ticket tokens and derived keys are redacted from logs and egress, and failures refuse cleanly without falling back to Gemini. `cloud_threshold` defaults to 10 (minimum 1); `cloud_planner_ask` defaults to `true`; `planner_mode` is `"local"` (default: the local model plans, and the cloud model only when the complexity score reaches `cloud_threshold`; a failing or stopped local model gives an error, with no switch to the cloud) or `"cloud"` (every request is planned by the cloud model straight away, without the ask-before-cloud question); `receipt_source` is `"wallet"` (default: the page watches a sent transaction through the wallet's own provider, so the result shows when MetaMask shows it confirmed; it falls back to the public RPC if the wallet provider errors) or `"public"` (the network's public RPC), checked every second. Both are also set in Settings (Providers & Toolchain: Planner; Wallet & Bridge: Transaction tracking). `allow_remote_extractor` defaults to `false`; `ask_before_every_signing` defaults to `false`; and `run_record_dir` defaults to `null` and, when set, names a directory where one scrubbed JSON file per run is written for every run outcome (`done`, `error`, `denied`, `cancelled`, `preview`). Unknown settings keys are rejected. Secrets belong in the named environment variable, never in the JSON file.
-
-Optional `search_options` (and `search_default`) configure the web search provider dropdown (`duckduckgo`, `searxng`, or `tavily`). When omitted, DuckDuckGo is used with no dropdown. Each `searxng` entry requires `url` (`http://` is allowed only for loopback hosts `127.0.0.1`, `localhost`, `::1`; otherwise `https://`), takes no key, and requires `formats: [html, json]` in SearXNG's `settings.yml`. Each `tavily` entry uses `api_key_env` (default `TAVILY_API_KEY`); the key can be pasted in Settings -> Web Search (kept in memory for this run of the app only) or set as `TAVILY_API_KEY`. If neither is set, the option is marked unavailable on the page and any run selecting it refuses with `missing_api_key` rather than failing at start-up.
-
-Cloud providers. `examples/app_settings.json` lists Gemini, OpenAI, Grok (xAI) and Anthropic Claude as `kind: "cloud"`
-entries. All four are called through the same OpenAI chat-completions client; Anthropic is reached through its
-OpenAI-compatibility endpoint (`https://api.anthropic.com/v1`), which Anthropic describes as meant for testing and
-comparison. Each provider reads its key from its own variable, so adding one never overwrites another:
-`ACCESS_LAYER_LLM_API_KEY` (Gemini), `ACCESS_LAYER_OPENAI_API_KEY`, `ACCESS_LAYER_XAI_API_KEY`,
-`ACCESS_LAYER_ANTHROPIC_API_KEY`. The page's cloud setup can also add any of them by pasting a key (saved to `.env`,
-never to the settings file). The default model ids (`gpt-5.4-mini`, `grok-4.3`, `claude-opus-5-5`) can be changed on
-the page or in the settings file.
-
-Sampling. A model option may set `temperature` (0 to 2), `top_p` (0 to 1), `max_tokens` (whole number) and
-`repeat_penalty` (0 to 2). Without `temperature`, the app sends 0 for determinism, except to OpenAI, xAI and
-Anthropic (directly or as `openai/`, `x-ai/`, `anthropic/` models through zk-API), whose newer models reject 0;
-there it is left out. The llama.cpp panel in Settings -> AI Model Engine edits these fields and the endpoint for a
-`kind: "local"` model; the endpoint must stay on this computer (loopback). The context size it shows is read from
-llama-server's `/props` and is set by llama-server's `-c` flag at startup.
-
-zk-API models. Any model Open Anonymity offers (its public list at `https://org.openanonymity.ai/chat/model-tickets`)
-can be added on the page by typing its OpenRouter id, for example `anthropic/claude-opus-5.5`, `openai/gpt-5.4-mini`
-or `x-ai/grok-4.3`, and redeeming a ticket code. A model the list does not offer is refused with
-`zkapi_model_unavailable`.
-
-Example `model_options` entry for zk-API (Open Anonymity):
-```json
-{
-  "id": "zkapi-gemini",
-  "label": "Gemini 2.5 Flash via zkAPI (Open Anonymity)",
-  "kind": "zkapi",
-  "base_url": "https://openrouter.ai/api/v1",
-  "model": "google/gemini-2.5-flash",
-  "tickets_env": "ZKAPI_TICKETS_FILE",
-  "timeout_seconds": 180
-}
-```
-
-`model` must be on Open Anonymity's price list (`https://org.openanonymity.ai/chat/model-tickets`);
-`google/gemini-2.5-flash` costs 1 ticket per key lease. No extra package is needed: tickets are redeemed
-and spent by `src/access_layer/app/oa_tickets.py` (standard library only). Do not install `oa-sdk`'s
-`[blind-signatures]` extra or `privacypass-py` (a malicious PyPI package, GHSA-45w4-c62g-5g5v).
-To turn a ticket code or a `https://chat.openanonymity.ai/?tickets=<code>` link into a tickets file,
-without opening the link in a browser (opening it redeems the code into that browser):
-
-```
-PYTHONPATH=src .venv/bin/python -m access_layer.app.oa_tickets '<code-or-link>' --out .zkapi_tickets.json
-```
-
-Then set `ZKAPI_TICKETS_FILE` to the file's absolute path in `.env`.
-
-The policy loader accepts `caps` (default `{}`, each token has required positive finite `per_request` and
-`per_recipient` limits), `auto_approve_limit` (default `{}`, with positive finite token limits), `slippage_default_bps` (50),
-`slippage_max_bps` (100), `enabled_tools` (default `null`, meaning no allow-list restriction), and
-`max_permit_deadline_seconds` (86,400; valid range 60–31,536,000), and `permit_expiry_seconds` (1,800 = 30
-minutes; valid range 60–31,536,000): how long a permit, a signed Permit2 permit, or a `set_permit2_allowance`
-allowance the app builds stays valid. Swaps keep their own 10-minute deadline. The app refuses to start
-(`bad_settings`) if `permit_expiry_seconds` is above `max_permit_deadline_seconds`. The page's setup panel
-(Settings -> AI Model Engine) edits `permit_expiry_seconds` and saves it to the policy file. Policy input rejects
-unknown keys.
-
-The caps (`per_request`, `per_recipient`) apply to one request at a time, by design: they answer "can the
-model turn one request into more than the user meant?". Every request is typed by the user, so a total
-over several requests is the user's own choice, not a model overreach. The no-click budget
-(`auto_approve_limit`) is different: it keeps a running total per token for the whole session
-(`policy/auto_approve.py`), and once a step would take the total over the limit, that step needs an
-Approve click again. A daily or cross-request spending budget, if ever wanted, belongs there, not in the caps.
+- `rpc_options` (`id`, `label`, `url`, `kind`, `chain_id`, optional `api_key_env`, optional `helios: false`, optional `tor: false`).
+- `network`: `{"mode": "tor", "socks": "socks5h://127.0.0.1:9050", "own_ip_fallback": "ask"}`.
+- `helios`: `engine` (`"wasm"` default via `@a16z/helios` and `web/scripts/helios-rpc.mjs`, `"native"` optional), `consensus_rpc`, `allow_http`, `checkpoint`, `port` (`8547`), `sync_timeout_seconds` (`300` wasm / `120` native). Start-up checks Helios availability and greys out **Verify with Helios** if unavailable.
+- `model_options`: `kind` (`"local"`, `"cloud"`, or `"zkapi"` via pure-stdlib `src/access_layer/app/oa_tickets.py` — `oa-sdk` is **not** used; never install `privacypass-py` GHSA-45w4-c62g-5g5v), `timeout_seconds` (`5 to 900`, default `180` local / `60` cloud), optional sampling (`temperature`, `top_p`, `max_tokens`, `repeat_penalty`).
+- `cloud_threshold`: `5` in shipped settings (`10` code default); `cloud_planner_ask: true`; `planner_mode`: `"local"` or `"cloud"`; `receipt_source`: `"wallet"` or `"public"`; `allow_remote_extractor: false`; `ask_before_every_signing: false` (edited in **Settings -> Signing & Approvals** alongside `permit_expiry_seconds`, default `1,800` s <= `max_permit_deadline_seconds` `86,400` s).
+- `search_options` (`duckduckgo`, `searxng`, `tavily`).
 
 ## Components
 
-Existing components include Python and the `requirements.txt` libraries (`pydantic`, `pycryptodome`,
-`pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `pytest`, and
-`pytest-asyncio`), llama.cpp and the selected model, Foundry Anvil, React, Vite, TypeScript, `@wagmi/core`, viem, and a browser
-EIP-6963 wallet such as MetaMask. `web/package.json` also lists `@types/react`, `@types/react-dom`, and
-`@vitejs/plugin-react` as development dependencies.
-The team built the packages under `src/access_layer/`: `app`, `bridge`, `core`, `dag`, `front`,
-`policy`, `runner`, `screening`, `tools`, `visibility`, and `webfetch`, plus the React page under `web/`.
+Existing components include Python (`pydantic`, `pycryptodome`, `pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `PySocks`, `pytest`, `pytest-asyncio`), `llama.cpp`, Foundry `anvil`, `@a16z/helios`, Tor, React, Vite, TypeScript, `@wagmi/core`, `viem`, and an EIP-6963 browser wallet (e.g. MetaMask). Team-built packages live under `src/access_layer/` (`app`, `bridge`, `core`, `dag`, `front`, `net`, `policy`, `runner`, `screening`, `tools`, `visibility`, `webfetch`) and `web/`.
 
-The wallet receives only the unsigned transaction fields (`to`, `value`, `data`) or the EIP-712 typed data for the current signing step; the approval summary stays on the page and it does not receive attachment contents from Python. If the wallet or browser is disconnected or rejects the request,
-signing cannot proceed. If the configured RPC is unavailable, startup or a chain-dependent tool fails; if
-the search provider or site is unavailable, the web node fails closed; if the selected model is unavailable,
-planning or reading fails before a signature is sent. The cloud reader is unavailable unless `cloud_llm` is
-configured.
-
-Tool inventory (one entry per registered tool):
-
-- `get_bal`: reads a native or ERC-20 balance.
-- `get_exchange_Rate`: reads a Uniswap V2 quote.
-- `check_registry`: resolves an exact address-book contact.
-- `ens_resolve`: resolves an ENS name.
-- `allowance`: reads an ERC-20 allowance.
-- `get_permit2_allowance`: reads a Permit2 allowance.
-- `get_permit2_expiry_time`: reads a Permit2 expiry or remaining time.
-- `math`: computes one safe arithmetic or comparison operation.
-- `ask_user`: asks a bounded question through the page.
-- `websearch`: searches or fetches a page and validates one typed answer.
-- `doc_search`: extracts and validates one typed answer from an attached document.
-- Questions about the app or the session ("tell me about this app", "what is my address", "which network am I
-  connected to", "how many tools are there and what are they", "which model is planning", "what are my caps")
-  have no tool of their own. Every run carries the app's own live information document as the reserved
-  attachment `<doc_0>` (`src/access_layer/app/app_info.py`): about the app, the connected wallet address,
-  network and chain id, RPC node, exchange, search provider, AI models and reasoning effort, settings, the
-  enabled tools and their count, token caps, supported tokens and contact names (never contact addresses or
-  any key). It is rebuilt from the live session for each run. The planner answers with
-  `doc_search(<doc_0>, 'text', "...")`; `<doc_0>` is readable only as type `'text'` (enforced in `doc_search`
-  and the static checks), so its answers are only shown and can never feed an action. Like any document it
-  is read by the local model unless you choose the cloud reader for that request.
-- `send`: asks the wallet to authorize one native or ERC-20 transfer.
-- `swap`: asks the wallet to authorize a Uniswap V2 exchange and any required allowance transaction.
-- `swap_and_send`: asks the wallet to authorize an exchange and transfer of its output to the named recipient.
-- `approve`: asks the wallet to authorize an ERC-20 allowance to the selected spender.
-- `permit`: asks the wallet to sign an EIP-2612 typed-data allowance.
-- `approve_permit2`: asks the wallet to authorize an ERC-20 allowance to Permit2.
-- `sign_permit2_permit`: asks the wallet to sign a Permit2 typed-data allowance.
-- `transferfrom`: asks the wallet to authorize a transfer using an existing allowance.
-- `set_permit2_allowance`: asks the wallet to authorize `Permit2.approve`, an on-chain Permit2 allowance for one spender that expires after `permit_expiry_seconds` (30 minutes by default).
-- `permit2_transferfrom`: asks the wallet to authorize `Permit2.transferFrom`, pulling tokens from an owner who gave the connected account a Permit2 allowance.
-- `revoke_allowance`: asks the wallet to authorize setting an ERC-20 allowance to zero.
-
-Natural-language request -> validated, user-approved signing. Design: `../Solution breakdown.md`;
-interfaces: `../Interface spec addendum.md` (wins on conflicts).
-
-**Eligibility rule enforced by the code layout:** Python never signs and never holds a key. Sign tools
-only build an unsigned `SignRequest` (transaction or EIP-712 typed data). It travels over a
-127.0.0.1-only WebSocket to a local page, and the user's extension wallet (EIP-6963 + wagmi) signs.
-
-## Layout
-
-```
-src/access_layer/
-  core/        shared contracts only: ModuleError, Registry, ToolSpec/ToolResult/SignRequest/ToolContext,
-               token list, JSON-RPC client (Anvil by default), minimal ABI encoding
-  tools/       one file per tool, common interface in base.py, self-registering in TOOLS
-  bridge/      local WebSocket server (session token + Origin check)
-  dag/         DAG parser, static checks (6.7), modified Kahn scheduler (7.1), executor (7.2)
-  visibility/  static visibility filter for PDF and HTML untrusted text
-  screening/   secret scanner, prompt-injection screener, and placeholder validator adapters
-web/           Vite page: wagmi + EIP-6963, shows each request, calls the wallet, returns hash + receipt
-tests/         one test file per module
-docs/          bridge message format
-reference_experiments/   the team's earlier prototypes (read-only reference)
-```
-
-## Module rules
-
-- Every module has a typed contract (pydantic models in `core/contracts.py` or its own `models.py`).
-- Implementations are looked up by name in a `Registry`; swap one with
-  `TOOLS.register("get_bal", replace=True)(MyTool())`. Nothing imports another module's internals.
-- Every failure is a `ModuleError(module, code, message, details)`; `module` names who raised it
-  (`tool.swap`, `dag.static_checks`, `bridge`, `core.tokens`, ...).
-- Tools get everything through `ToolContext` (rpc, account, token list, address book, callbacks), so
-  each can be tested and benchmarked alone with `FakeRpc`.
-
-## Tools
-
-| Tool | Class | Notes |
-|---|---|---|
-| `get_bal(token)` | read | Native balance via `eth_getBalance`; ERC-20 via `balanceOf` |
-| `get_exchange_Rate(base, quote)` | read | Uniswap V2 `getAmountsOut` quote |
-| `check_registry(name)` | read | Exact address-book lookup |
-| `ens_resolve(ens)` | read | ENS resolution |
-| `allowance(token, owner, spender)` | read | ERC-20 allowance |
-| `get_permit2_allowance(token, owner, spender)` | read | Permit2 allowance state |
-| `get_permit2_expiry_time(token, owner, spender, display)` | read | Permit2 expiry and remaining time |
-| `math(expression)` | compute | Safe arithmetic or comparison |
-| `ask_user(question)` | read | Bounded page question |
-| `websearch(source, type, description?)` | read | Search, fetch and validate one typed answer |
-| `doc_search(source, type, description)` | read | Extract and validate one typed attachment answer |
-| `send(to, amount, token)` | sign | Unsigned native or ERC-20 transfer request |
-| `swap(from, to, amount, slippage?)` | sign | Unsigned Uniswap V2 swap; may include required approval |
-| `swap_and_send(from, to, amount, to_address, slippage?)` | sign | Unsigned swap and output transfer to the recipient |
-| `approve(token, spender, amount)` | sign | Unsigned ERC-20 allowance request |
-| `permit(token, spender, amount)` | sign | EIP-2612 typed-data allowance request |
-| `approve_permit2(token, amount)` | sign | Unsigned ERC-20 allowance to Permit2 |
-| `sign_permit2_permit(token, spender, amount)` | sign | Permit2 typed-data allowance request |
-| `transferfrom(token, from, to, amount)` | sign | Unsigned transfer using an existing allowance |
-| `set_permit2_allowance(token, spender, amount)` | sign | Unsigned `Permit2.approve` (on-chain Permit2 allowance, expires after `permit_expiry_seconds`) |
-| `permit2_transferfrom(token, from, to, amount)` | sign | Unsigned `Permit2.transferFrom` using a Permit2 allowance the owner gave you |
-| `revoke_allowance(token, spender)` | sign | Unsigned request to set allowance to zero |
-
-Accepted argument kinds per position (addendum 7.3) are in each tool's `spec.args[i].accepted`.
-
-## Who sees what, and what happens if it fails
-
-| Component | What it sees | What happens if it fails |
-|---|---|---|
-| **Configured `llm` model (local by default)** | Masked user prompt (`<name_1>`, `<doc_1>`) and manifest summaries for planning; when selected as reader, visible attachment or fetched web text after visibility filtering, secret masking and injection screening. | A planning failure may route to configured `cloud_llm`; extraction failures raise a `ModuleError` and abort the run before signing. |
-| **Cloud model (`cloud_llm`, optional — planning)** | Masked user prompt and placeholder manifest types/counts only — never address-book values, wallet addresses, document text, or web page text. Used at or above `cloud_threshold` or on local planner failure; by default the page asks for approval for each run first (`cloud_planner_ask: true`). | If the cloud call fails or the user denies its approval prompt, planning fails and no signing request is sent. |
-| **Cloud model (`cloud_llm`, optional — per-request reader opt-in)** | Default off; only when you switch *"Read documents and web pages with"* to *"Cloud model"* for a single request (resets to local after the run and on page reload), `cloud_llm` also receives the visible text of attached documents and fetched web pages for that request **after** visibility filtering, secret masking, and injection screening, plus the masked user prompt if planning uses `cloud_llm`. | If `cloud_llm` is not configured, the run refuses to start (`cloud_reader_unavailable`); if extraction fails mid-run, `doc_search`/`websearch` fails closed before any signing. |
-| **zk-API cloud model (`kind: "zkapi"`, optional)** | Same masked prompt text or screened reader text as standard cloud model, but accessed unlinkably via Open Anonymity using short-lived ephemeral OpenRouter keys minted from blind Privacy Pass tickets (`tickets.json`). The station that redeems tickets never sees prompts. OpenRouter and the model host see this computer's IP address and the masked prompt text, but not who paid, and each short-lived key is not linked to the user's other requests (each run and each key use their own Tor circuit by default; see Network and Tor below). | If tickets are exhausted, tickets file is missing/unreadable, station server is down, or `oa-sdk` is missing, the run fails closed with a clear refusal (`zkapi_exhausted`, `zkapi_tickets_missing`, `zkapi_unreachable`, `zkapi_library_missing`). No silent fallback to standard key. |
-| **Search provider (`webfetch`)** | The `websearch` query or URL; `0x` addresses and contact names (address-book names and names the request mentions) are kept out of it; other words of the query can reach it. | `websearch` fails closed with `ModuleError` (`fetch_failed` / `no_results` / etc.); the DAG aborts safely. |
-| **Fetched site (`webfetch`)** | Direct HTTP/HTTPS `GET` for the URL chosen by search (no cookies, no custom secrets, SSRF loopback/private IP blocking). | Blocked or unreachable sites fail closed in `webfetch`/`websearch`; the DAG aborts safely. |
-| **RPC node** | The configured loopback RPC receives the app's read-only chain calls (chain id, balances, allowances, token metadata, simulation/gas); the wallet's selected chain endpoint receives signed transaction broadcasts and receipt queries. Neither receives attachment contents. | If the configured RPC is unavailable, startup or a chain-dependent tool fails. If the wallet's chain endpoint is unavailable, submission or receipt confirmation fails or remains pending. |
-| **Browser wallet (EIP-6963, such as MetaMask)** | Only the unsigned transaction fields (`to`, `value`, `data`) or the EIP-712 typed data for the current signing step; the approval summary stays on the page and no attachment contents are sent. MetaMask also contacts its own RPC node (Infura by default) directly from the browser with your IP address, account address, and the transaction (even if you reject, and while watching receipts when `receipt_source` is `"wallet"`), which this app cannot route or hide. | If no wallet is connected, the user rejects, or the wallet call fails, that signing step fails and no successful signature is returned. |
-| **DNS server (router / internet provider)** | Every remote host contacted during a run (cloud model, search, web page, remote RPC, Helios beacon node, zk-API station) first sends a DNS lookup for the site name from your IP address. | If DNS resolution fails, the remote request fails closed before signing. |
-
-After any run finishes, expand the **"What left this computer"** panel below the result or error card on the browser page to inspect recorded destinations and sent-text summaries (including truncation flags), or confirm that only your computer's local model ran.
+21 registered tools (10 read/compute/ask: `get_bal`, `get_exchange_Rate`, `check_registry`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `math`, `ask_user`, `websearch`, `doc_search` [plus `<doc_0>` live app-info manifest]; 11 signing: `send`, `swap`, `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance`, `permit2_transferfrom`, `revoke_allowance`). (`ens_resolve` was removed in `FIX42`; ENS resolves via Address Book.)
 
 ## If a provider goes away or turns bad
 
-The available RPC nodes, models, exchanges, and search providers are fixed in `app_settings.json` (`rpc_options` / `rpc_default`, `model_options` / `model_default`, `exchange_options` / `exchange_default`, and `search_options` / `search_default`; legacy single `rpc`, `llm`, `cloud_llm`, and omitted `exchange_options` / `search_options` still load as defaults). The user picks from the dropdowns next to the composer **before** typing and clicking Run; nothing in the request text, attachments, web pages, or planner output can switch providers mid-run.
-
-| Outside service | What it can see | What happens if it goes away | What happens if it turns bad (lies or is compromised) and what limits the damage | What the user switches to |
+| Outside service | What it sees | If it goes away | If it turns bad / what limits damage | What user switches to |
 |---|---|---|---|---|
-| **RPC node** | Read-only JSON-RPC calls (`eth_chainId`, balances, allowances, token metadata, simulation/gas); signed transactions and receipts go through the wallet's network endpoint. Never sees attachment contents. Remote providers (PublicNode, Pocket, Ankr, dRPC on Sepolia) see your account address, balances, and read calls (plus the consensus RPC host when Helios is active). | Before a run, `eth_chainId` (and Helios sync when enabled) is checked and the run refuses with `rpc_unreachable`, `helios_not_installed`, `helios_not_synced`, or `helios_failed`; mid-run, chain tools fail closed before any signing. | A remote RPC can return wrong balances, quotes, or chain state. Limits: **Verify with Helios** (on by default for remote entries) checks execution RPC answers against the Ethereum beacon chain so a lying provider is caught; `rpc_chain_mismatch` refuses mismatched chains; policy enforces caps and registries; and the browser wallet independently simulates/signs. Not covered: Helios trusts its checkpoint and consensus endpoint, and a provider can still refuse to answer or censor requests. | Pick another RPC entry in the **RPC node** dropdown, or untick **Verify with Helios** (marks every approval card as not verified, at your own risk). |
-| **Local model server** | Masked user prompt (`<name_1>`, `<doc_1>`) and attachment manifests for planning; when used as reader, visible attachment or fetched web text after visibility filtering, secret masking, and injection screening. | If a cloud model is configured and approved, planning may fall back to `cloud_llm`; otherwise planning or extraction fails with a `ModuleError` before any signing. | It can propose a bad DAG or extract a wrong value. Limits: planner never sees raw addresses, contact names, or document text; `placeholder_validator`, `check_dag`, `check_plan_against_request`, policy caps/registries, and wallet approval cards all run deterministically before signing. | Another local model entry in the **Model** dropdown. |
-| **Cloud model** | Masked user prompt and attachment manifest counts/types only for planning (requires per-run approval while `cloud_planner_ask` is `true`); receives visible, screened, masked document/web text **only** on runs where the user flips the reader switch to *Cloud model*. | Planning or cloud reading fails with a `ModuleError` (`cloud_declined` / `cloud_reader_unavailable` / `front.llm` error) and no signing request is sent. | It can propose a bad DAG or extract a wrong value, or log the masked prompt/screened text it saw. Limits: never sees raw address-book values, wallet addresses, or unscreened secrets; deterministic DAG, plan-against-request, policy, and wallet checks gate every signing step. | Another cloud model entry in the **Cloud model** dropdown (or keep local-only). |
-| **zk-API cloud model (Open Anonymity)** | Same masked prompt text or screened reader text as standard cloud model, but transmitted using short-lived unlinkable ephemeral keys minted via Privacy Pass tickets. The provider does not see who paid (card or account) and cannot link requests by key; it still sees this computer's IP address. Open Anonymity says its hardware-enclave verifier checks that its OpenRouter accounts have prompt logging off; we have not checked this. | Fails closed with a clear refusal (`zkapi_exhausted`, `zkapi_tickets_missing`, `zkapi_unreachable`, `zkapi_library_missing`); no silent fallback to standard Gemini key. | An adversarial or compromised cloud provider still only sees masked placeholders (`<name_1>`, `<amount_1>`), not raw names or addresses. Deterministic DAG, plan-against-request, policy caps, and wallet signature cards gate every signing step. | Another cloud model entry in the **Cloud model** dropdown, or keep local-only. |
-| **Search: DuckDuckGo** | Sees the masked query (never `0x` addresses or contact names) and the user's IP address. | May answer with a bot check (`search_blocked`), or `websearch` fails closed (`fetch_failed` / `no_results`); the DAG aborts safely. | Can return misleading or adversarial search results/URLs. Limits: `webfetch` blocks loopback/private IPs and runs visibility filtering, secret scanning, and injection screening on fetched text; policy and plan-against-request checks still gate signing. | Pick **SearXNG (local)** or **Tavily (API key)** in the **Web search** dropdown, or give a page URL directly. |
-| **Search: SearXNG (local)** | A metasearch proxy on the user's machine; it still forwards the masked query to the upstream engines it is configured for (they see the query and the user's IP, no cookies/profile). No key, no account. | Fails closed with `search_unavailable` (not running, or HTTP 403 if `formats: [html, json]` is not enabled in SearXNG `settings.yml`). | Upstream engines or a remote SearXNG instance can return misleading results. Limits: `webfetch` visibility filter, secret scanner, injection screening, and policy/plan checks still gate signing. | Pick **DuckDuckGo** or **Tavily** in the **Web search** dropdown. |
-| **Search: Tavily** | Sees the masked query and the API key (`TAVILY_API_KEY`), so every query is linkable to the user's Tavily account. Basic search costs one credit per query. | If the key is missing (`missing_api_key`) or rejected / rate-limited (`401`/`403`/`429` -> `search_unavailable`), the search refuses; it never falls back to another provider silently. | Can return misleading results or log queries against the API key. Limits: key is never sent to the page and is scrubbed from logs/egress/run records; `websearch` screening and policy/plan checks still gate signing. | Pick **DuckDuckGo** or **SearXNG (local)** in the **Web search** dropdown. |
-| **Fetched web sites** | Direct HTTP/HTTPS `GET` for the chosen URL (no cookies or custom secrets; loopback/private IPs blocked). | Blocked or unreachable sites fail closed in `webfetch`/`websearch` and the DAG aborts safely. | A site can serve prompt-injection or false numbers. Limits: visibility filter, secret scanner, injection screening, `not_in_source`/`no_evidence` checks, and `check_plan_against_request` (e.g. refuses paying a web address when a named contact is unpaid). | No alternate site switcher is built; user can avoid web-driven flows or verify values manually. |
-| **Browser wallet** | Only the unsigned transaction fields (`to`, `value`, `data`) or EIP-712 typed data for the current signing step; never sees attachment contents or approval summaries. MetaMask also contacts its own RPC node (Infura by default) directly from the browser with your IP address, account address, and transaction (including while watching receipts when `receipt_source` is `"wallet"`), which this app cannot route or hide. | Signing cannot proceed (`not_connected` / `wallet_no_answer` / `rejected`). | A compromised wallet could sign something else or broadcast to the wrong node. Limits: the app sends only bounded unsigned requests, checks account and `chain_id` on every `hello` (`wallet_changed` cancels active runs), and verifies transaction receipts. | Another EIP-6963 browser wallet discovered by the page (user reconnects in the header). |
-| **Exchanges (Uniswap V2, SushiSwap V2)** | Both use the same Uniswap V2 Router02 interface (`getAmountsOut` read quotes via the selected RPC, and unsigned `swapExact*` transactions + exact-amount ERC-20 approvals sent via the wallet to the chosen router). Neither sees attachment contents or other prompt text. | `get_exchange_Rate`, `swap`, and `swap_and_send` fail closed (`rpc_unreachable` / `tx_reverted` / pool error) before or at signing. | A manipulated pool/quote on the selected DEX can offer a worse rate. Limits: policy enforces `slippage_default_bps` (50) and `slippage_max_bps` (100), token caps, `min_out` slippage bounds, and exact-router verification; the wallet simulates/signs the transaction. | Pick the other exchange (e.g. **SushiSwap V2** or **Uniswap V2**) in the **Exchange** dropdown before the next run (entries for other chains are greyed out). |
+| **RPC node** | Read-only JSON-RPC calls via Tor (or real IP if `"tor": false`) | Refuses `rpc_unreachable` / `helios_not_synced` before signing | **Verify with Helios** checks beacon proofs; `caps`, slippage limits, and wallet simulation bound risk | Another `rpc_options` entry or local Anvil / own node |
+| **Local model server** | Masked prompt + manifests (or visible screened doc/web text when reader) | Fails closed or escalates to cloud if configured | `placeholder_validator`, `check_dag`, `plan_request`, `_verify`, `caps`, cards stop bad plans | Another local model option |
+| **Cloud model** | Masked prompt + manifests (plus screened reader text only on explicit Cloud reader run) | Fails closed (`cloud_declined` / `http_error`) | Same deterministic checks & cards stop bad plans; raw contacts/keys never sent | Another cloud model or Local mode |
+| **zk-API cloud model (Open Anonymity)** | Station: Tor exit + blind tickets; OpenRouter: Tor exit + 20-min ephemeral key + masked prompt | Fails closed (`zkapi_exhausted` / `zkapi_tickets_missing` / `zkapi_unreachable`) | Same deterministic checks; payment identity decoupled from prompts | Standard cloud key or Local mode |
+| **Search provider** (`DuckDuckGo` / `SearXNG` / `Tavily`) | Masked query (`0x` & contact names excluded) + Tor exit (Tavily key links account) | Fails closed (`search_blocked` / `search_unavailable` / `missing_api_key`) | `webfetch` SSRF/visibility/screening + verbatim checks + `[UNTRUSTED]` cards | Another `search_options` entry |
+| **Fetched web sites** | Direct HTTP(S) GET over Tor (or own IP after per-prompt consent), no cookies | Fails closed (`fetch_failed`) | Visibility filter, screening, `not_in_source`, `plan_request` | Avoid websearch / verify manually |
+| **Browser wallet** | Unsigned `{to, value, data}` or EIP-712 typed data only (MetaMask talks to its own RPC directly) | Refuses (`not_connected` / `rejected` / `wallet_no_answer`) | `wallet_changed` check + `SyncedRpcClient` receipt verification | Another EIP-6963 wallet |
+| **Exchanges (Uniswap V2, SushiSwap V2)** | Quotes via RPC; swaps + exact approvals to selected router | Refuses (`no_liquidity` / `exchange_not_on_chain`) | `slippage_max_bps` (100), `caps`, router verification | Switch between **Uniswap V2** and **SushiSwap V2** in Exchange dropdown |
 
 ### Supported chains, exchanges, and tokens
 
-Every contract address below that the product added for SushiSwap or Sepolia was **checked on chain** (17 Nov 2026, Sepolia additions 30 Nov 2026) through public RPC nodes: contract code present (`eth_getCode`), routers return the expected `factory()` and `WETH()`, tokens return the expected `decimals()`. Tokens, spenders, or exchanges not deployed on the active chain are refused (`token_not_on_chain`, `spender_not_on_chain`, `exchange_not_on_chain`), and failed or zero quotes are refused as `no_liquidity`.
-
-| Chain | Chain ID | Exchanges / Spenders | Tokens | Status |
-|---|---|---|---|---|
-| **Mainnet / Anvil (fork)** | `1` / `31337` | Uniswap V2 (`0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`), SushiSwap V2 (`0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`, checked on chain), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`), Aave V3 (`0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2`), Uniswap Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`) | ETH (native, 18), WETH (`0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`, 18), USDC (`0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`, 6), USDT (`0xdAC17F958D2ee523a2206206994597C13D831ec7`, 6), DAI (`0x6B175474E89094C44Da98b954EedeAC495271d0F`, 18) | Mainnet / Anvil entries |
-| **Sepolia** | `11155111` | Uniswap V2 Router02 (`0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`; factory `0xF62c03E08ada871A0bEb309762E260a7a6a880E6`), SushiSwap V2 Router02 (`0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791`; factory `0x734583f62bb6ace3c9ba9bd5a53143ca2ce8c55a`; its WETH/USDC pool is small, about 974 USDC and 0.018 WETH on 30 Nov, so only small swaps quote), Aave V3 Pool (`0x6Ae43d3271ff6888e7Fc43Fd7321a503ff738951`), Uniswap Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`, same address as mainnet), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`) | ETH (native, 18), WETH (`0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`, 18), USDC (Circle, `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`, 6), USDT (`0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0`, 6) and DAI (`0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357`, 18): these two are Aave V3 faucet test tokens from app.aave.com in testnet mode, not real Tether or Maker DAI. The test USDT most likely lacks real USDT's "reset the allowance to zero first" rule; the product still resets first, so the flow matches mainnet. Aave's Sepolia market lends its own test USDC, not Circle USDC. | **All Sepolia addresses checked on chain** (Uniswap V2 and Permit2 on 17 Nov; SushiSwap, Aave, Universal Router, USDT and DAI on 30 Nov 2026, from the official Sushi, Aave and Uniswap deployment lists) |
-
-approve and swap need an Anvil fork or Sepolia; plain Anvil refuses them.
-
-**`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when a remote `llm` endpoint is used as the reader; the endpoint receives visible, screened and masked document or fetched web text outside the machine.
-
-**Screening pipeline:** Requests, `<paste>` blocks, clarification answers (`[clarification N]` on `ambiguous_prompt`, up to 2 rounds per run), attached documents, and fetched web pages flow through `visibility -> secret_scanner -> prompt_injection` (`secret_in_request`, `secret_removed`, `injection_blocked`, `suspicious_text_removed`), log formatting installs `RedactingFormatter`, and planner DAG outputs pass `placeholder_validator` (`placeholder_malformed`) before `check_dag`.
-
-## Document attachments & PDF visibility filtering
-
-Prompts may attach plain-text formats (`text/plain`, `text/csv`, strictly UTF-8 decoded; `.md` and `.markdown` attachments are refused) and `application/pdf` files (2 MB bridge payload limit; up to 30 pages in the app and 50 MB in the filter). PDF attachments are capped at 30 pages and refused (never truncated) if longer. In the team's measurement across 60 documents, extraction accuracy was about 80–90% under 50 pages and fell to about 70% above 50 pages, so the cap is set at 30 pages. PDFs are filtered statically through `access_layer.visibility.pdf_visible_text`, which keeps only **VISIBLE** text (text a human reading the rendered page would see) and drops both **HIDDEN** text (invisible render mode `Tr 3`, transparent text, tiny font `<= 2 pt`, off-page text, text `>= 90%` covered by a later opaque axis-aligned rectangle, foreground ~ background colour contrast `< 1.25`, hidden OCG layers, Unicode tag smuggling / invisible chars) and **UNRESOLVED** text (partially covered `30-90%`, covered by a later non-rectangular shape `covered_by_non_rect_shape`, overlapping any raster image or earlier non-rectangular fill `unknown_background`, annotations, form-field values, embedded files, image-only pages). Hidden and unresolved text is never sent to the LLM; non-blocking `hidden_text_ignored` / `unclear_text_ignored` warnings are emitted on the `tagging` status instead, and an encrypted, oversized, >30-page, unreadable, or visible-text-free PDF fails closed (`pdf_too_many_pages` / `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`).
-
-**What the PDF filter does not cover** (from [pdf_visibility_filter.py](src/access_layer/visibility/pdf_visibility_filter.py); see also [docs/modules/visibility.md](docs/modules/visibility.md)):
-- No OCR: image-only pages are flagged `image_only_page` (`pdf_no_visible_text` if nothing else is visible) and text inside images is not read.
-- Clipping paths, soft masks, blend modes, and patterns/gradients as backgrounds.
-- Text covered by an image drawn later (images have no paint-order index in this pass).
-- Multi-column reading order is approximate (lines are rebuilt by position).
-- OCR-layer text (invisible render mode `Tr 3` over a scan) is treated as hidden by default (`trust_ocr_layer=False`).
-- Text/CSV hidden-text filtering is out of scope here (Markdown is blocked).
-
-## Network and Tor
-
-Every outbound HTTP(S) request (cloud models, live model lists, zkAPI ticket station, RPC/ENS reads, web search, page fetches) goes through `src/access_layer/net/transport.py` using `PySocks` (in `requirements.txt`). By default, outbound requests go through Tor, with a new Tor circuit per run (a new random SOCKS username via Tor's `IsolateSOCKSAuth`) and a separate circuit for each minted zkAPI key.
-
-- **What does not go through Tor:**
-  - **Loopback hosts** (`llama-server`, Anvil, Helios's local RPC) always go direct, never through Tor.
-  - **MetaMask** is not routed by this app: it talks to its own node (Infura by default) from the browser for signing, broadcasting, and receipts when transaction tracking is set to MetaMask. For full IP privacy, point MetaMask at a custom RPC through Tor or use a Tor-routed browser profile. (A note on the Settings page states this too.)
-- **No local DNS in Tor mode:** The page fetcher makes no local DNS lookup in Tor mode; local-only names (no dot, `.local`, `.internal`, `.lan`, `.home.arpa`, `.localhost`, `.intranet`, `.corp`) and literal private/loopback IPs are refused by name, while private addresses behind public names are left to the Tor exit policy (`ExitPolicyRejectPrivate`, Tor's default).
-- **Installing and starting Tor:**
-  - **Linux:** `sudo apt install tor` then `sudo systemctl start tor` (port `9050`).
-  - **macOS:** `brew install tor` then `brew services start tor` (port `9050`).
-  - **Windows:** Run `tor.exe` from the Tor Expert Bundle on port `9050`, or keep Tor Browser open and set `socks` to `socks5h://127.0.0.1:9150`.
-- **Settings block (`examples/app_settings*.json`):**
-  ```json
-  "network": {
-    "mode": "tor",
-    "socks": "socks5h://127.0.0.1:9050",
-    "own_ip_fallback": "ask"
-  }
-  ```
-  `mode` `"tor"` is the default; `"direct"` sends from the user's own IP (for Anvil-only work and tests). `socks` must use `socks5h://` so Tor resolves hostnames with no local DNS. On the page, **Settings > Providers & Toolchain > Network** lets you choose `"Send everything through Tor"` / `"Use my own IP"`, `"When a site blocks Tor"` (`"Ask me ..."` default or `"Never use my IP"`), and shows the Tor status line.
-- **Start-up check and Tor down:** At start-up the terminal prints `"Tor: connected (exit IP is a Tor exit)"` or `"Tor: NOT reachable at 127.0.0.1:9050"` (checked with `https://check.torproject.org/api/ip`). If Tor is down, any request that needs the network refuses with `tor_unavailable` (`"Start Tor, or switch Settings > Providers & Toolchain > Network to your own IP"`); loopback-only runs (local model + Anvil) still work. The app never falls back silently to the user's IP.
-- **Ask-before-own-IP rule (per prompt):** If a site refuses Tor (HTTP 403 or 429, a 503 with a Cloudflare/captcha page, or a TLS/connection reset), the app retries once on a new circuit. If it still fails and `own_ip_fallback` is `"ask"`, the run pauses and asks at most once per host for that prompt: `"<Service> (<purpose>) doesn't work over Tor. Use your own IP address for it for the rest of this prompt? It will see your IP address."` with `"Use my IP for this prompt"` and `"No, skip"`. Answering `"Use my IP for this prompt"` sends all requests to that host direct for the rest of that prompt (recording `"from your own IP"`); the next prompt asks again and nothing is stored on disk or across prompts. Answering `"No, skip"` is also remembered for that prompt (later requests to that host fail with `tor_blocked` without asking again). Hosts known not to work over Tor are marked `"tor": false` in settings (Pocket Network and Google Gemini in `examples/app_settings*.json`, and any host blocked twice in the same prompt is learned for the rest of that prompt): Tor is never attempted for them; inside a prompt they go straight to the per-prompt question, and outside a prompt (start-up checks, Settings model lists) they fail cleanly with `tor_impossible` (`"<Service> doesn't work over Tor; you'll be asked when a prompt needs it"`) without trying Tor or going direct. Setting `own_ip_fallback` to `"never"` never asks and never goes direct (`tor_blocked`). The model never sees or decides this.
-- **Helios:** Helios (light client) makes its own connections and is not routed through Tor. With Tor on and **Verify with Helios** ticked, the run asks once: `"Helios cannot use Tor; it will contact <rpc host> and <beacon host> from your own IP address. Continue with Helios?"`. Answering No or setting `own_ip_fallback` to `"never"` refuses with `helios_no_tor`.
-- **Egress record:** The **"What left this computer"** panel and the run record show each request `"via Tor"` or `"from your own IP"` (field `"route"`), and the disclosure text says `"A Tor exit IP address (not yours)"` for Tor requests.
-- **Extra latency and blocked services:** In measurements on 30 Nov 2026, Tor added 2 to 13 seconds per request compared to direct connections. Services found to block Tor exits are **Google Gemini API** (`generativelanguage.googleapis.com`, HTTP 403 on model list and chat) and **Pocket Network Sepolia RPC** (`eth-sepolia-testnet.api.pocket.network`, HTTP 403).
+Contract addresses added for **Uniswap V2**, **SushiSwap V2**, and **Sepolia** were **checked on chain** (17 Nov and 30 Nov 2026):
+- **Mainnet (`1`) / Anvil (`31337`):** Uniswap V2 (`0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`), SushiSwap V2 (`0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`), Aave V3 (`0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2`), Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`); `ETH`, `WETH`, `USDC`, `USDT`, `DAI`.
+- **Sepolia (`11155111`):** Uniswap V2 (`0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`), SushiSwap V2 (`0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791`), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`), Aave V3 (`0x6Ae43d3271ff6888e7Fc43Fd7321a503ff738951`), Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`); `ETH`, `WETH` (`0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`), `USDC` (`0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`), `USDT` (`0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0`), `DAI` (`0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357`).
 
 ## Run
 
-```powershell
-# Windows (PowerShell)
-uv venv .venv --python 3.13
-uv pip install -p .venv -r requirements.txt
-.venv/Scripts/python.exe -m pytest -q
-```
-
-```bash
-# Linux / macOS (bash / zsh)
-uv venv .venv --python 3.13
-uv pip install -p .venv -r requirements.txt
-PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
-```
-
-App, bridge, and page (needs a browser wallet, plus Anvil for the local network; see `docs/bridge_protocol.md`).
-One command and one settings file (`examples/app_settings.json`) cover both Anvil and Sepolia:
-
-Start these in order, each in its own terminal, from this folder:
-
-```powershell
-# Windows (PowerShell)
-~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545 (skip for Sepolia only)
-npm --prefix web ci; npm --prefix web run dev              # 2. page dev server on 127.0.0.1:5173
-$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app   # 3. app
-```
-
-```bash
-# Linux / macOS (bash / zsh)
-~/.foundry/bin/anvil                                       # 1. local chain on 127.0.0.1:8545 (skip for Sepolia only)
-npm --prefix web ci && npm --prefix web run dev            # 2. page dev server on 127.0.0.1:5173
-PYTHONPATH=src .venv/bin/python -m access_layer.app   # 3. app
-```
-
-- The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get
-  this from `pytest.ini`). Without it the app fails with "No module named 'access_layer'".
-- The app stays on until you stop it (there is no connect timeout; `--connect-timeout` is deprecated and
-  ignored) and prints `Open the page: http://127.0.0.1:5173`. Open that plain address whenever you like—no
-  terminal token is required.
-- The 6-digit PIN starts your session. Until the PIN is verified, the bridge refuses every action except
-  `hello` and `pin_auth` and withholds all settings from the page. Refreshing, closing the tab, or pressing
-  **Lock** ends the session (and cancels any active run); re-entering the PIN starts a new session.
-- **Known limitation (first-time PIN):** Until a PIN is set, the first person to open the page sets it; set
-  your PIN right after installing.
-- `--settings` defaults to `examples/app_settings.json`; pass another file only for a different setup.
-- Switch networks with the **Anvil / Sepolia** buttons under the wallet card in the sidebar. They ask
-  MetaMask to switch (and to add Anvil the first time); the RPC node and exchange then follow the
-  wallet's chain. Anvil does not need to be running for Sepolia: at start-up a node that does not answer
-  is only a note, and runs on that network fail with `rpc_unreachable` until it is up.
-  After every Anvil restart, clear MetaMask's activity data for the test account (Settings → Advanced →
-  Clear activity tab data) to remove stale nonces.
-- `examples/app_settings.json` runs only a local model at `http://127.0.0.1:8080/v1` with no cloud calls.
-  Start that llama.cpp-compatible model server before sending a request; the app does not start the model.
-  To add a cloud model, add a `cloud_llm` block (and optional `cloud_threshold`, `cloud_planner_ask`, default `true`) to your settings or pass
-  `--settings examples/app_settings.cloud.json`, and set `ACCESS_LAYER_LLM_API_KEY` in the environment
-  (otherwise the app refuses to start with `missing_api_key`). When a cloud model is configured, it
-  receives only placeholder-masked requests and attachment manifests if a plan passes `cloud_threshold`
-  (or the local planner fails — asking once per run via an in-page `"Approve"`/`"Deny"` confirmation while
-  `cloud_planner_ask` is `true`), and receives filtered document/web text only on requests where you turn on
-  the per-request Cloud reader option in the page. Both `llm` and `cloud_llm` settings accept an optional
-  `timeout_seconds` (number from 5 to 900; default 180 for `llm`, 60 for `cloud_llm`) limiting each model HTTP call.
-- Policy files (`examples/send_eth/policy.json`) support `max_permit_deadline_seconds` (integer in
-  `60..31536000`, default `86400` = 24 hours). Policy rejects EIP-2612 `permit` deadlines and
-  Permit2 `expiration`/`sigDeadline` values in the past or more than `max_permit_deadline_seconds`
-  ahead (`bad_deadline`). The tools themselves build permits with `permit_expiry_seconds` (default `1800`
-  seconds = 30 minutes), so the app refuses to start (`bad_settings`) if `max_permit_deadline_seconds`
-  is below `permit_expiry_seconds`.
+See [`docs/submission/README.md`](docs/submission/README.md) for complete setup, Tor, Helios, zk-API, and test commands.
