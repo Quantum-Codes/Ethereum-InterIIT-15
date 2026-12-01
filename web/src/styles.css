@@ -5663,7 +5663,7 @@ pre {
 }
 
 .sayit-sidebar-egress-box .what-left-details {
-  max-height: 62vh;
+  max-height: none;
   overflow-x: hidden;
   overflow-y: auto;
   min-width: 0;

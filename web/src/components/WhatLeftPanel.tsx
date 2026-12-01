@@ -1,9 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  annotateAddressesWithNames,
-  formatEgressKindLabel,
-  formatEgressSummaryLine,
-} from "../state";
+import { annotateAddressesWithNames, formatEgressKindLabel } from "../state";
 import type { EgressRecord, EgressSummary, RunPhase } from "../types";
 
 export interface WhatLeftPanelProps {
@@ -63,10 +59,6 @@ export function WhatLeftPanel({
 
   const records = egress?.records ?? [];
   const hasCloudReader = records.some(isCloudReaderRecord);
-  const summaryLine =
-    phase === "idle" && !egress
-      ? "No outbound requests yet. Run a request to inspect what leaves this computer."
-      : formatEgressSummaryLine(phase, egress);
 
   return (
     <section className="card what-left-card" aria-labelledby="what-left-heading">
@@ -104,72 +96,12 @@ export function WhatLeftPanel({
         </div>
       </div>
 
-      <p className="what-left-summary">
-        {annotateAddressesWithNames(summaryLine, displayNames)}
-      </p>
-      {finished ? (
-        <p className="what-left-timing">As of the end of the run</p>
-      ) : phase !== "idle" ? (
-        <p className="what-left-timing">Updates when the run finishes</p>
-      ) : null}
-
       {open ? (
         <div id="what-left-details" className="what-left-details">
           {!finished ? (
             <p className="muted">Outbound records will appear here when the run finishes.</p>
           ) : (
             <>
-              <p className="what-left-note">
-                This is exactly what was sent. Addresses, amounts and names appear as placeholders
-                because that is how they were sent.
-              </p>
-
-              {egress?.rpc_label ||
-              egress?.model_label ||
-              egress?.cloud_model_label ||
-              egress?.exchange_label ||
-              egress?.search_label ? (
-                <dl className="kv-grid egress-record-meta">
-                  {egress.rpc_label ? (
-                    <div className="kv-row">
-                      <dt>RPC node</dt>
-                      <dd>
-                        {egress.rpc_label}
-                        {egress.rpc_verified === true
-                          ? " (verified by Helios)"
-                          : egress.rpc_verified === false
-                            ? " (not verified)"
-                            : ""}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {egress.model_label ? (
-                    <div className="kv-row">
-                      <dt>Model</dt>
-                      <dd>{egress.model_label}</dd>
-                    </div>
-                  ) : null}
-                  {egress.cloud_model_label ? (
-                    <div className="kv-row">
-                      <dt>Cloud model</dt>
-                      <dd>{egress.cloud_model_label}</dd>
-                    </div>
-                  ) : null}
-                  {egress.exchange_label ? (
-                    <div className="kv-row">
-                      <dt>Exchange</dt>
-                      <dd>{egress.exchange_label}</dd>
-                    </div>
-                  ) : null}
-                  {egress.search_label ? (
-                    <div className="kv-row">
-                      <dt>Web search</dt>
-                      <dd>{egress.search_label}</dd>
-                    </div>
-                  ) : null}
-                </dl>
-              ) : null}
-
               {hasCloudReader ? (
                 <p className="what-left-reader-note">
                   This includes the text of your document or the web page.
