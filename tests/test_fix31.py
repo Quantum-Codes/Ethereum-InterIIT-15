@@ -443,7 +443,11 @@ def test_fix31_cloud_consent_and_egress_labels() -> None:
     assert done
     egress = done[0]["egress"]
     assert egress["rpc_label"] == "Local Anvil (test chain)"
-    assert egress["model_label"] == "Gemma 4 E4B (local)"
+    # FIX63: the local model is named only when this run called it (here the cloud model planned).
+    if egress["local_model_calls"] > 0:
+        assert egress["model_label"] == "Gemma 4 E4B (local)"
+    else:
+        assert "model_label" not in egress
     assert egress["cloud_model_label"] == "Gemini Flash (cloud)"
     cloud_recs = [r for r in egress["records"] if r["kind"] == "cloud_model"]
     assert cloud_recs and cloud_recs[0]["label"] == "Gemini Flash (cloud)"

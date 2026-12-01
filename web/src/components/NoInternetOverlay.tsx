@@ -1,11 +1,4 @@
 import { useEffect, useState } from "react";
-import type { BridgeConnectionState } from "../types";
-
-export interface NoInternetOverlayProps {
-  bridgeStatus: BridgeConnectionState;
-  checkInternet: () => boolean;
-  onInternetStatus: (listener: (online: boolean) => void) => () => void;
-}
 
 /**
  * Full-screen notice while this computer has no network.
@@ -17,7 +10,7 @@ export interface NoInternetOverlayProps {
  * was fine. A network that is connected but has no internet is not caught here: the request
  * that needed the internet fails with its own error instead.
  */
-export function NoInternetOverlay(_props: NoInternetOverlayProps) {
+export function NoInternetOverlay() {
   const [offline, setOffline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? !navigator.onLine : false
   );

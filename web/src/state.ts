@@ -2503,6 +2503,27 @@ export function explainRunError(
   if (code === "not_in_source") {
     return "A requested value could not be verified in the attached document or web page.";
   }
+  if (code === "rendered_mismatch") {
+    return "The document's text didn't match what its page actually shows, so nothing was sent. Check the document or type the value yourself.";
+  }
+  if (code === "rendered_unavailable") {
+    return "That PDF page couldn't be checked with OCR, so nothing was sent. Try another file or type the value yourself.";
+  }
+  if (code === "image_address_unverified") {
+    return "That address was read from an image without a valid checksum or matching contact, so nothing was sent. Type or paste the address yourself.";
+  }
+  if (code === "image_needs_ocr") {
+    return "That image couldn't be read because OCR isn't available right now, so nothing was sent. Install the OCR package or type the details yourself.";
+  }
+  if (code === "image_has_transparency") {
+    return "That image has transparency, so what it shows depends on the background. Nothing was sent—save it with a solid background or type the details yourself.";
+  }
+  if (code === "image_unreadable") {
+    return "That image file couldn't be read, so nothing was sent. Try another PNG or JPEG, or type the details yourself.";
+  }
+  if (code === "image_no_text") {
+    return "No readable text was found in that image, so nothing was sent. Check the image or type the details yourself.";
+  }
   if (code === "no_evidence") {
     return "The document or web page did not provide enough verified evidence to answer that question.";
   }

@@ -111,7 +111,7 @@ The same two commands work on Windows, macOS and Linux: no Docker, WSL or git ne
 
 ## Current limits and data flow
 
-Each request is limited to 4,000 characters, two attachments (`.txt`, `.csv`, `.pdf`), PDFs of at
+Each request is limited to 4,000 characters, two attachments (`.txt`, `.csv`, `.pdf`, `.png`, `.jpg`), PDFs of at
 most 30 pages, and at most two clarification rounds. Clarification answers are typed, screened, appended
 to the original request, and planned from scratch; no earlier plan or tool result is carried forward.
 
@@ -163,7 +163,7 @@ zero. The wallet still presents and signs each request.
 - DNS rebinding is not prevented because the fetcher checks DNS and the connection resolves the host again.
 - The standard-library fetch timeout cannot interrupt DNS lookup or an in-progress body read.
 - The keyless DuckDuckGo search provider has only been checked against a saved sample, not a live service. DuckDuckGo may answer automated searches with a bot check instead of results (seen on 27 Nov 2026); the app then stops with `search_blocked` and asks for a page URL instead. It never tries to solve or bypass the check.
-- PDF image text is not OCR'd, and multi-column reading order is approximate.
+- Multi-column reading order in PDFs is approximate, and OCR cross-checks or reads at most the first 10 pages of a PDF.
 - Deterministic injection screening missed a planted instruction in the 16 Nov invoice test; the split design
   still prevented the extra payment because the planner never reads document text.
 - The small text-removal model and cross-request memory are not built; the remover model is waiting for a
@@ -424,15 +424,25 @@ approve and swap need an Anvil fork or Sepolia; plain Anvil refuses them.
 
 ## Document attachments & PDF visibility filtering
 
-Prompts may attach plain-text formats (`text/plain`, `text/csv`, strictly UTF-8 decoded; `.md` and `.markdown` attachments are refused) and `application/pdf` files (2 MB bridge payload limit; up to 30 pages in the app and 50 MB in the filter). PDF attachments are capped at 30 pages and refused (never truncated) if longer. In the team's measurement across 60 documents, extraction accuracy was about 80–90% under 50 pages and fell to about 70% above 50 pages, so the cap is set at 30 pages. PDFs are filtered statically through `access_layer.visibility.pdf_visible_text`, which keeps only **VISIBLE** text (text a human reading the rendered page would see) and drops both **HIDDEN** text (invisible render mode `Tr 3`, transparent text, tiny font `<= 2 pt`, off-page text, text `>= 90%` covered by a later opaque axis-aligned rectangle, foreground ~ background colour contrast `< 1.25`, hidden OCG layers, Unicode tag smuggling / invisible chars) and **UNRESOLVED** text (partially covered `30-90%`, covered by a later non-rectangular shape `covered_by_non_rect_shape`, overlapping any raster image or earlier non-rectangular fill `unknown_background`, annotations, form-field values, embedded files, image-only pages). Hidden and unresolved text is never sent to the LLM; non-blocking `hidden_text_ignored` / `unclear_text_ignored` warnings are emitted on the `tagging` status instead, and an encrypted, oversized, >30-page, unreadable, or visible-text-free PDF fails closed (`pdf_too_many_pages` / `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`).
+Prompts may attach plain-text formats (`text/plain`, `text/csv`, strictly UTF-8 decoded; `.md` and `.markdown` attachments are refused), `application/pdf` files, and `image/png` / `image/jpeg` images (2 MB bridge payload limit; up to 30 pages in the app and 50 MB in the filter). PDF attachments are capped at 30 pages and refused (never truncated) if longer. In the team's measurement across 60 documents, extraction accuracy was about 80–90% under 50 pages and fell to about 70% above 50 pages, so the cap is set at 30 pages. PDFs are filtered statically through `access_layer.visibility.pdf_visible_text`, which keeps only **VISIBLE** text (text a human reading the rendered page would see) and drops both **HIDDEN** text (invisible render mode `Tr 3`, transparent text, tiny font `<= 2 pt`, off-page text, text `>= 90%` covered by a later opaque axis-aligned rectangle, foreground ~ background colour contrast `< 1.25`, hidden OCG layers, Unicode tag smuggling / invisible chars) and **UNRESOLVED** text (partially covered `30-90%`, covered by a later non-rectangular shape `covered_by_non_rect_shape`, overlapping any raster image or earlier non-rectangular fill `unknown_background`, annotations, form-field values, embedded files, image-only pages). Hidden and unresolved text is never sent to the LLM; non-blocking `hidden_text_ignored` / `unclear_text_ignored` warnings are emitted on the `tagging` status instead, and an encrypted, oversized, >30-page, unreadable, or visible-text-free PDF fails closed (`pdf_too_many_pages` / `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`).
 
-**What the PDF filter does not cover** (from [pdf_visibility_filter.py](src/access_layer/visibility/pdf_visibility_filter.py); see also [docs/modules/visibility.md](docs/modules/visibility.md)):
-- No OCR: image-only pages are flagged `image_only_page` (`pdf_no_visible_text` if nothing else is visible) and text inside images is not read.
+**What the static PDF filter alone does not cover** (from [pdf_visibility_filter.py](src/access_layer/visibility/pdf_visibility_filter.py); see also [docs/modules/visibility.md](docs/modules/visibility.md)):
+- Image-only pages and raster images are flagged `image_only_page` by the static filter and handed to local OCR ([ocr.py](src/access_layer/visibility/ocr.py), see below).
 - Clipping paths, soft masks, blend modes, and patterns/gradients as backgrounds.
 - Text covered by an image drawn later (images have no paint-order index in this pass).
 - Multi-column reading order is approximate (lines are rebuilt by position).
 - OCR-layer text (invisible render mode `Tr 3` over a scan) is treated as hidden by default (`trust_ocr_layer=False`).
 - Text/CSV hidden-text filtering is out of scope here (Markdown is blocked).
+
+### Reading scans and images (OCR)
+
+Local OCR ([ocr.py](src/access_layer/visibility/ocr.py), powered by `rapidocr`) reads what rendered PDF pages and uploaded PNG/JPEG images actually show:
+
+- **PyMuPDF keeps priority:** For normal PDFs, PyMuPDF's visible text stays the document text the reader sees (exact characters plus static hidden-text checks). OCR text is a second witness; OCR becomes the document text only for image-only scanned PDFs or PNG/JPEG uploads.
+- **Cross-check against rendered pages:** Every `address` or `amount` taken from a PDF by `doc_search` must also appear in the OCR of its rendered pages. If a PDF draws one address while its text layer reports another (font glyph remapping, `MAL-018`), the run refuses with `rendered_mismatch` and nothing is sent.
+- **Image-address rule:** Because OCR can misread characters, an address read from a scan or image upload is accepted only if it has a valid EIP-55 mixed-case checksum or matches a contact in the user's address book; otherwise the run refuses with `image_address_unverified`. Lines in images that are too small (`< 8 px`) or too low in contrast are dropped before text reaches the reader.
+- **Cost and page limit:** OCR takes roughly 3 seconds per page and reads at most the first 10 pages of a PDF (a payment value on a later page cannot be confirmed).
+- **No network:** RapidOCR ships its ONNX models inside the installed package and model downloads are disabled in code, so OCR runs strictly offline on this computer. If `rapidocr` is missing or `ACCESS_LAYER_OCR=0` is set, PDFs fall back to PyMuPDF without the cross-check (logging a warning) and image uploads are refused with `image_needs_ocr`.
 
 ## Network and Tor
 

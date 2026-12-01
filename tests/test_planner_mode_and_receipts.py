@@ -165,10 +165,12 @@ def test_each_setting_lives_in_one_settings_tab() -> None:
     assert 'renderSettingsPickers(["rpc", "exchange"])' in app
     assert "onPreviewChange={pickPreview}" in app
     # AI Model Engine: which local and cloud model runs use, and who reads documents.
-    assert 'renderSettingsPickers(["models", "reader"])' in app
+    # (8fe04f3 put them in two cards of that tab.)
+    assert 'renderSettingsPickers(["reader"])' in app
+    assert 'renderSettingsPickers(["models"])' in app
     # Web Search: the search provider.
     assert 'renderSettingsPickers(["search"])' in app
-    assert app.count("renderSettingsPickers([") == 3
+    assert app.count("renderSettingsPickers([") == 4
     composer = (REPO / "web" / "src" / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     # Settings pickers do not need a wallet; only a running request locks them.
     assert 'const composerDisabled = mode === "settings" ? runActive : disabledReason !== null;' in composer

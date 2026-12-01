@@ -97,10 +97,6 @@ DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
 # base of Tor Browser 15 and a common desktop browser. Never the app's name or Python's version.
 GENERIC_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 TOR_CHECK_URL = "https://check.torproject.org/api/ip"
-INTERNET_CHECK_URLS = (
-    "https://connectivitycheck.gstatic.com/generate_204",
-    "https://1.1.1.1/cdn-cgi/trace",
-)
 # Tor's default IsolateSOCKSAuth isolates by the username/password pair; the password is constant.
 _SOCKS_PASSWORD = "access-layer"
 _BLOCK_BODY_MARKERS = (
@@ -919,30 +915,3 @@ def check_tor(timeout: float = 20.0) -> tuple[bool, str]:
         return True, "connected (exit IP is a Tor exit)"
     return False, f"reached {where}, but the exit is not a Tor exit"
 
-
-def check_internet(timeout: float = 4.0) -> bool:
-    """Return True if the internet is reachable through the active network layer.
-
-    In Tor mode every probe goes through Tor (never from the user's own IP). If the local
-    Tor SOCKS port itself is not running (_proxy_unreachable), return True so the page is not
-    locked behind a "no internet" screen before the user can start Tor or switch network mode.
-    """
-    settings = current_settings()
-    use_tor = settings.mode == "tor"
-    if use_tor and socks is None:
-        return True  # cannot test without PySocks; the Network panel shows pysocks_missing
-    effective_timeout = max(timeout, 6.0) if use_tor else timeout
-    for url in INTERNET_CHECK_URLS:
-        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": GENERIC_USER_AGENT})
-        opener = _tor_opener((), fresh_isolation(), settings) if use_tor else _direct_opener(())
-        try:
-            with opener.open(req, timeout=effective_timeout):
-                return True
-        except urllib.error.HTTPError:
-            # Any HTTP status from the remote server proves the internet is reachable.
-            return True
-        except Exception as exc:  # noqa: BLE001
-            if use_tor and _proxy_unreachable(exc):
-                return True
-            continue
-    return False

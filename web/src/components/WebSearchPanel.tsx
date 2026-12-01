@@ -78,6 +78,10 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
           const pendingClear = clearIds[opt.id] === true;
           return (
             <div key={opt.id} className="sayit-subpanel">
+              {/* FL-088: where the key comes from (keystore, saved, environment), in the flat layout of 8fe04f3. */}
+              <p className="setup-note" data-testid={`search-key-status-${opt.id}`}>
+                {formatSearchKeyStatus(opt)}
+              </p>
               {opt.hasKey ? (
                 <div className="setup-field">
                   <span>Tavily API key</span>

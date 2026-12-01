@@ -585,7 +585,9 @@ def test_fix34_web_dropdown_and_readme_contracts() -> None:
     assert 'id="exchange-select"' in composer
     assert "isExchangeOptionAvailable" in composer
     what_left = (ROOT / "web" / "src" / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")
-    assert "egress.exchange_label" in what_left
+    # The panel became an outbound-log table (5a851a5); the run's exchange label stays in the egress record.
+    assert "Exact text sent to" in what_left
+    assert "exchange_label" in (ROOT / "src" / "access_layer" / "app" / "egress.py").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "SushiSwap V2" in readme and "Uniswap V2" in readme
 

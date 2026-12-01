@@ -78,21 +78,6 @@ def test_helios_node_script_sets_the_same_user_agent():
     assert 'headers.set("user-agent", GENERIC_USER_AGENT)' in text
 
 
-def test_internet_check_sends_the_generic_user_agent(captured, monkeypatch):
-    monkeypatch.setattr(transport, "current_settings", lambda: transport.NetworkSettings(mode="direct"))
-
-    class _Ok:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    captured.open = lambda req, timeout=None: (captured.reqs.append(req), _Ok())[1]
-    assert transport.check_internet() is True
-    assert _ua(captured.reqs[0]) == transport.GENERIC_USER_AGENT
-
-
 def test_page_no_longer_polls_the_internet_check_while_online():
     from pathlib import Path
 
@@ -100,8 +85,20 @@ def test_page_no_longer_polls_the_internet_check_while_online():
         encoding="utf-8"
     )
     # No outside server is ever asked: only the browser's own offline/online events (FL-087).
-    assert "checkInternet(" not in text and "setInterval" not in text
+    assert "checkInternet" not in text and "setInterval" not in text
     assert 'addEventListener("offline"' in text and 'addEventListener("online"' in text
+
+
+def test_internet_check_plumbing_is_gone():
+    """FL-087: nothing in the app can ask an outside server whether the internet works."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    assert not hasattr(transport, "check_internet") and not hasattr(transport, "INTERNET_CHECK_URLS")
+    for rel in ("src/access_layer/bridge/server.py", "web/src/bridge.ts", "web/src/App.tsx"):
+        text = (root / rel).read_text(encoding="utf-8")
+        for gone in ("internet_check", "internet_status", "checkInternet", "connectivitycheck.gstatic.com"):
+            assert gone not in text, (rel, gone)
 
 
 def test_searxng_never_inherits_proxy_variables(tmp_path, monkeypatch):

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .hidden_text_filter import filter_html
+from .hidden_text_filter import PageLine, filter_html
 from .pdf_visibility_filter import (
     MAX_PAGES as MAX_PDF_PAGES,
     PdfRejected,
@@ -33,6 +33,11 @@ class PdfText:
     hidden_count: int
     unresolved_count: int
     flags: tuple[str, ...]
+    page_texts: tuple[str, ...] = ()
+    page_lines: tuple[tuple[str, ...], ...] = ()
+    scan_pages: tuple[int, ...] = ()
+    page_line_info: tuple[tuple[PageLine, ...], ...] = ()
+    large_images: tuple[tuple[tuple[float, float, float, float], ...], ...] = ()
 
 
 def pdf_visible_text(data: bytes) -> PdfText:
@@ -43,11 +48,19 @@ def pdf_visible_text(data: bytes) -> PdfText:
     flags = tuple(
         sorted({f.reason for f in page.findings if f.severity in ("suspicious", "unresolved")})
     )
+    page_lines = tuple(
+        tuple(ln for ln in pt.splitlines() if ln.strip()) for pt in page.page_texts
+    )
     return PdfText(
         text=page.visible_text,
         hidden_count=hidden_count,
         unresolved_count=unresolved_count,
         flags=flags,
+        page_texts=page.page_texts,
+        page_lines=page_lines,
+        scan_pages=page.scan_pages,
+        page_line_info=page.page_line_info,
+        large_images=page.large_images,
     )
 
 
@@ -82,6 +95,7 @@ def html_visible_text(html: str) -> HtmlText:
 __all__ = [
     "HtmlText",
     "MAX_PDF_PAGES",
+    "PageLine",
     "PdfRejected",
     "PdfText",
     "PdfTooManyPages",

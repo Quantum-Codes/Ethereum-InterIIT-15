@@ -11,6 +11,12 @@ MAX_SENT_CHARS = 40_000
 MAX_RECORDS = 50
 
 
+_FIXED_INSTRUCTIONS_NOTE = (
+    "[The app's fixed instructions for this model ({n:,} characters). They are the same for every "
+    "request and contain nothing about you, your wallet or this request.]"
+)
+
+
 def extract_host(url: str) -> str:
     """Return the hostname (no scheme, port, path, or query) for *url*."""
     text = url.strip()
@@ -67,6 +73,7 @@ class EgressRecorder:
         self.cloud_model_label = cloud_model_label
         self.exchange_label = exchange_label
         self.search_label = search_label
+        self.exchange_used = False  # set by the session when the plan quotes or swaps
         self.cloud_model_used: bool = False
         self.records: list[dict[str, Any]] = []
         self.local_model_calls: int = 0
@@ -190,7 +197,15 @@ class EgressRecorder:
             host = "cloud"
 
         self.cloud_model_used = True
-        payload = json.dumps(messages, ensure_ascii=False, indent=2)
+        # The system message is the app's fixed instructions (a prompt file, the same for every
+        # request, nothing about the user): shown as a one-line note, not 30-40 kB of prompt text.
+        shown = [
+            {**m, "content": _FIXED_INSTRUCTIONS_NOTE.format(n=len(str(m.get("content", ""))))}
+            if isinstance(m, dict) and m.get("role") == "system"
+            else m
+            for m in messages
+        ]
+        payload = json.dumps(shown, ensure_ascii=False, indent=2)
         resolved_label = label or self.cloud_model_label
         record: dict[str, Any] = {
             "kind": "cloud_model",
@@ -356,7 +371,10 @@ class EgressRecorder:
             "source": "wallet",
             "disclosed": "Public on-chain transaction: sender, recipient/contract, value, calldata",
         }
-        hash_msg = f" (tx hash: {tx_hash})" if tx_hash else ""
+        # Shortened: the full hash is in the activity log, and a bare 64-hex string trips the
+        # run record's secret scanner, which then shows it as a "private key".
+        short = f"{tx_hash[:6]}...{tx_hash[-4:]}" if tx_hash and len(tx_hash) > 12 else tx_hash
+        hash_msg = f" (tx hash: {short})" if short else ""
         record.update(self._sent_fields(f"signed transaction broadcast to Ethereum network{hash_msg}"))
         self._append_record(record)
 
@@ -391,13 +409,14 @@ class EgressRecorder:
             out["rpc_label"] = self.rpc_label
         if self.rpc_verified is not None:
             out["rpc_verified"] = self.rpc_verified
-        if self.model_label:
+        # Show only what this run actually used (not every option that was selected).
+        if self.model_label and self.local_model_calls > 0:
             out["model_label"] = self.model_label
         if self.cloud_model_used and self.cloud_model_label:
             out["cloud_model_label"] = self.cloud_model_label
-        if self.exchange_label:
+        if self.exchange_label and self.exchange_used:
             out["exchange_label"] = self.exchange_label
-        if self.search_label:
+        if self.search_label and any(r.get("kind") == "search" for r in self.records):
             out["search_label"] = self.search_label
         if self.signing_steps:
             out["signing_steps"] = [dict(s) for s in self.signing_steps]

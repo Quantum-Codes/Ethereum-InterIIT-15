@@ -1506,7 +1506,7 @@ async def test_fix16_bridge_attachment_limit_2_and_mime_allowlist(server):
 
     assert MAX_ATTACHMENTS == 2
     assert MAX_PROMPT_MESSAGE_BYTES > 0
-    assert _ALLOWED_DOC_MIMES == frozenset(("text/plain", "text/csv", "application/pdf"))
+    assert _ALLOWED_DOC_MIMES == frozenset(("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg"))
 
     ws = await page(server)
 
@@ -1978,31 +1978,6 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
             assert queued.id == "p-ok"
     finally:
         bridge.stop()
-
-
-@pytest.mark.asyncio
-async def test_internet_check_works_before_and_after_pin():
-    status = {"online": False}
-    srv = BridgeServer(
-        port=0,
-        pin_required=True,
-        internet_checker=lambda: status["online"],
-    )
-    await srv.start()
-    try:
-        async with connect(url(srv), origin=ORIGIN) as ws:
-            # Works even before PIN verification (on LoginGate).
-            await ws.send(json.dumps({"v": 1, "type": "internet_check"}))
-            reply1 = json.loads(await asyncio.wait_for(ws.recv(), 2))
-            assert reply1 == {"v": 1, "type": "internet_status", "online": False}
-
-            # Flips back to online once internet returns.
-            status["online"] = True
-            await ws.send(json.dumps({"v": 1, "type": "internet_check"}))
-            reply2 = json.loads(await asyncio.wait_for(ws.recv(), 2))
-            assert reply2 == {"v": 1, "type": "internet_status", "online": True}
-    finally:
-        await srv.stop()
 
 
 

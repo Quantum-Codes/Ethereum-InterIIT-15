@@ -121,7 +121,8 @@ from ..runner import (
 )
 from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
-from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
+from ..visibility import PageLine, PdfRejected, PdfTooManyPages, pdf_visible_text
+from ..visibility import ocr
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
 from .display_names import (
     DisplayNames,
@@ -240,6 +241,7 @@ _PROOF_ERROR_MARKERS = (
 
 _SUMMARY_ADDR_RE = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
 _SUMMARY_BRACKET_RE = re.compile(r"\s*\[([^\]]+)\]")
+_SUMMARY_TRUST_BADGES = frozenset({"UNTRUSTED", "CALCULATED"})  # policy/summaries.py badges
 _SUMMARY_UNIX_RE = re.compile(r"^(Expiration|Deadline):\s*(\d{9,12})(.*)$")
 _SUMMARY_CHAIN_RE = re.compile(r"^Chain ID:\s*(\d+)\s*$")
 _SUMMARY_PARTY_PREFIXES = ("Recipient:", "From:", "To:", "Spender:", "Router:")
@@ -297,9 +299,13 @@ def _enrich_summary_lines(lines: list[Any], dn: DisplayNames) -> list[Any]:
                 name = dn.lookup_name(addr)
                 if name is None:
                     bm = _SUMMARY_BRACKET_RE.search(val_s)
-                    if bm:
+                    if bm and bm.group(1).strip().upper() not in _SUMMARY_TRUST_BADGES:
                         name = format_spender_key(bm.group(1).strip())
-                cleaned_val = _SUMMARY_BRACKET_RE.sub("", val_s).strip()
+                # Drop a spender-key bracket (now shown as the name) but keep trust badges such as
+                # [UNTRUSTED]: they are never a name and must stay on the line.
+                cleaned_val = _SUMMARY_BRACKET_RE.sub(
+                    lambda m: m.group(0) if m.group(1).strip().upper() in _SUMMARY_TRUST_BADGES else "", val_s
+                ).strip()
                 if name and cleaned_val.startswith(addr):
                     # Preserve full address and any trailing provenance/notes, just add friendly name next to it.
                     rest = cleaned_val[len(addr):]
@@ -730,6 +736,17 @@ class _PdfVisibleText(str):
     hidden_count: int
     unresolved_count: int
     flags: tuple[str, ...]
+    # FIX64/FIX65/FIX66: rendered OCR metadata. Standard-font PDF lines are checked by glyph
+    # cmap without OCR; unverifiable lines use lazy line-crop OCR at doc_search time; scanned
+    # pages, large images inside text pages (>=10% area), and image uploads are OCR'd at upload.
+    rendered_text: Optional[str]
+    rendered_complete: bool
+    from_image: bool
+    pdf_bytes: Optional[bytes]
+    page_lines: tuple[tuple[str, ...], ...]
+    page_line_info: tuple[tuple[PageLine, ...], ...]
+    from_image_pages: frozenset[int]
+    page_ocr: dict[int, ocr.RenderedPage]
 
     def __new__(
         cls,
@@ -738,12 +755,102 @@ class _PdfVisibleText(str):
         hidden_count: int = 0,
         unresolved_count: int = 0,
         flags: tuple[str, ...] = (),
+        rendered_text: Optional[str] = None,
+        rendered_complete: bool = True,
+        from_image: bool = False,
+        pdf_bytes: Optional[bytes] = None,
+        page_lines: tuple[tuple[str, ...], ...] = (),
+        page_line_info: tuple[tuple[PageLine, ...], ...] = (),
+        from_image_pages: frozenset[int] = frozenset(),
+        page_ocr: Optional[dict[int, ocr.RenderedPage]] = None,
     ) -> _PdfVisibleText:
         obj = super().__new__(cls, text)
         obj.hidden_count = hidden_count
         obj.unresolved_count = unresolved_count
         obj.flags = flags
+        obj.rendered_text = rendered_text
+        obj.rendered_complete = rendered_complete
+        obj.from_image = from_image
+        obj.pdf_bytes = pdf_bytes
+        obj.page_lines = page_lines
+        obj.page_line_info = page_line_info
+        obj.from_image_pages = frozenset(from_image_pages)
+        obj.page_ocr = dict(page_ocr) if page_ocr else {}
         return obj
+
+
+def doc_view_for(extracted: Any, *, is_pdf: bool = False) -> dict[str, Any]:
+    """Build the in-memory attachment_views entry for doc_search (never logged or sent)."""
+    rendered_text = getattr(extracted, "rendered_text", None)
+    return {
+        "rendered_text": _strip_doc_chars(rendered_text) if isinstance(rendered_text, str) else None,
+        "rendered_complete": bool(getattr(extracted, "rendered_complete", True)),
+        "from_image": bool(getattr(extracted, "from_image", False)),
+        "is_pdf": is_pdf,
+        "pdf_bytes": getattr(extracted, "pdf_bytes", None),
+        "page_lines": tuple(getattr(extracted, "page_lines", ()) or ()),
+        "page_line_info": tuple(getattr(extracted, "page_line_info", ()) or ()),
+        "from_image_pages": set(getattr(extracted, "from_image_pages", ()) or ()),
+        "page_ocr": dict(getattr(extracted, "page_ocr", None) or {}),
+        "crop_ocr": {},
+    }
+
+
+_IMAGE_DOC_MIMES = frozenset({"image/png", "image/jpeg"})
+
+
+def _image_doc_text(data: bytes) -> _PdfVisibleText:
+    """FIX64/FIX65: a PNG/JPEG upload, read by OCR (refused when OCR is not available)."""
+    ok, reason = ocr.available()
+    if not ok:
+        raise _err(
+            "image_needs_ocr",
+            "Reading an image needs the OCR package (pip install -r requirements.txt): " + reason,
+        )
+    try:
+        res = ocr.image_text(bytes(data))
+    except ocr.ImageHasTransparency as exc:
+        raise _err(
+            "image_has_transparency",
+            "The image has transparency, so what it shows depends on the background. "
+            "Save it with a solid background or type the details yourself.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - bad or oversized image
+        raise _err("image_unreadable", "The image could not be read", exception=type(exc).__name__) from exc
+    cleaned = _strip_doc_chars(res.text)
+    if not cleaned.strip():
+        raise _err("image_no_text", "No readable text was found in the image")
+    if res.dropped:
+        log.warning("Image OCR dropped %d line(s) a person would not notice: %s", len(res.dropped), ",".join(sorted(set(res.dropped))))
+    cleaned_lines = tuple(_strip_doc_chars(ln) for ln in res.lines)
+    page_lines = (tuple(ln for ln in cleaned.splitlines() if ln.strip()),)
+    page_line_info = (
+        tuple(
+            PageLine(text=ln, font_class="image", from_image=True, ocr_score=sc)
+            for ln, sc in zip(cleaned_lines, res.line_scores)
+            if ln.strip()
+        ),
+    )
+    page_ocr = {
+        0: ocr.RenderedPage(
+            text=cleaned,
+            lines=cleaned_lines,
+            line_scores=res.line_scores,
+            dropped=res.dropped,
+        )
+    }
+    return _PdfVisibleText(
+        cleaned,
+        hidden_count=len(res.dropped),
+        flags=tuple(sorted(set(res.dropped))),
+        rendered_text=cleaned,
+        rendered_complete=True,
+        from_image=True,
+        page_lines=page_lines,
+        page_line_info=page_line_info,
+        from_image_pages=frozenset({0}),
+        page_ocr=page_ocr,
+    )
 
 
 def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) -> str:
@@ -798,15 +905,131 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                 pdf_res.unresolved_count,
                 ",".join(pdf_res.flags) if pdf_res.flags else "none",
             )
-        cleaned = _strip_doc_chars(pdf_res.text)
+        # FIX65/FIX66: at upload, OCR only scanned pages and large images (>= 10% of page area)
+        # inside text pages. Text-layer lines are verified lazily at doc_search time via glyph
+        # check (standard fonts: no OCR) or line-crop OCR (embedded/unverifiable fonts).
+        raw_pdf_bytes = bytes(data)
+        page_texts = list(pdf_res.page_texts) if pdf_res.page_texts else [pdf_res.text]
+        page_line_infos: list[list[PageLine]] = []
+        for idx in range(len(page_texts)):
+            raw_pls = pdf_res.page_line_info[idx] if idx < len(pdf_res.page_line_info) else ()
+            page_line_infos.append([
+                PageLine(
+                    text=_strip_doc_chars(pl.text),
+                    bbox=pl.bbox,
+                    font_class=pl.font_class,
+                    from_image=pl.from_image,
+                    ocr_score=pl.ocr_score,
+                )
+                for pl in raw_pls
+                if _strip_doc_chars(pl.text).strip()
+            ])
+        scan_pages = set(pdf_res.scan_pages)
+        large_images = pdf_res.large_images
+        page_ocr: dict[int, ocr.RenderedPage] = {}
+        from_image_pages: set[int] = set()
+        ocr_dropped: list[str] = []
+        has_large_images = any(
+            bool(rects) for pno, rects in enumerate(large_images) if pno not in scan_pages
+        )
+        if scan_pages or has_large_images:
+            ocr_ok, ocr_reason = ocr.available()
+            if ocr_ok:
+                for pno in sorted(scan_pages):
+                    try:
+                        rp = ocr.pdf_page_ocr(raw_pdf_bytes, pno)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("PDF scan page %d OCR failed (%s)", pno + 1, type(exc).__name__)
+                        continue
+                    if rp.text.strip():
+                        cleaned_scan = _strip_doc_chars(rp.text)
+                        cleaned_lines = tuple(_strip_doc_chars(ln) for ln in rp.lines)
+                        if pno < len(page_texts):
+                            page_texts[pno] = cleaned_scan
+                            page_line_infos[pno] = [
+                                PageLine(text=ln, font_class="image", from_image=True, ocr_score=sc)
+                                for ln, sc in zip(cleaned_lines, rp.line_scores)
+                                if ln.strip()
+                            ]
+                        from_image_pages.add(pno)
+                        page_ocr[pno] = ocr.RenderedPage(
+                            text=cleaned_scan,
+                            lines=cleaned_lines,
+                            line_scores=rp.line_scores,
+                            dropped=rp.dropped,
+                        )
+                        ocr_dropped.extend(rp.dropped)
+                for pno, img_rects in enumerate(large_images):
+                    if pno in scan_pages or not img_rects or pno >= len(page_texts):
+                        continue
+                    for img_bbox in img_rects:
+                        try:
+                            rp = ocr.pdf_region_ocr(raw_pdf_bytes, pno, img_bbox, pad_ratio=0.0)
+                        except Exception as exc:  # noqa: BLE001
+                            log.warning("PDF page %d image region OCR failed (%s)", pno + 1, type(exc).__name__)
+                            continue
+                        ocr_dropped.extend(rp.dropped)
+                        if not rp.text.strip():
+                            continue
+                        img_lines = [
+                            (_strip_doc_chars(ln), sc)
+                            for ln, sc in zip(rp.lines, rp.line_scores)
+                            if _strip_doc_chars(ln).strip()
+                        ]
+                        if not img_lines:
+                            continue
+                        added_text = "\n".join(ln for ln, _sc in img_lines)
+                        page_texts[pno] = (
+                            f"{page_texts[pno]}\n{added_text}" if page_texts[pno].strip() else added_text
+                        )
+                        for ln, sc in img_lines:
+                            page_line_infos[pno].append(
+                                PageLine(
+                                    text=ln,
+                                    bbox=img_bbox,
+                                    font_class="image",
+                                    from_image=True,
+                                    ocr_score=sc,
+                                )
+                            )
+            else:
+                log.info("PDF image/scan OCR skipped: %s", ocr_reason)
+
+        cleaned_pages = [_strip_doc_chars(pt) for pt in page_texts]
+        cleaned = "\n\n".join(pt for pt in cleaned_pages if pt.strip())
         if not cleaned.strip():
             raise _err("pdf_no_visible_text", "PDF document contains no visible text")
+
+        page_lines = tuple(tuple(ln for ln in pt.splitlines() if ln.strip()) for pt in cleaned_pages)
+        non_empty_pages = {i for i, pt in enumerate(cleaned_pages) if pt.strip()}
+        all_from_image = bool(from_image_pages) and non_empty_pages.issubset(from_image_pages)
+        all_scans_read = bool(scan_pages) and scan_pages.issubset(from_image_pages)
+        flags = (
+            tuple(f for f in pdf_res.flags if f != "image_only_page")
+            if all_scans_read
+            else tuple(pdf_res.flags)
+        ) + tuple(sorted(set(ocr_dropped)))
+        unresolved_count = (
+            0 if (all_scans_read and set(pdf_res.flags or ()) <= {"image_only_page"}) else pdf_res.unresolved_count
+        )
         return _PdfVisibleText(
             cleaned,
-            hidden_count=pdf_res.hidden_count,
-            unresolved_count=pdf_res.unresolved_count,
-            flags=pdf_res.flags,
+            hidden_count=pdf_res.hidden_count + len(ocr_dropped),
+            unresolved_count=unresolved_count,
+            flags=flags,
+            rendered_text=cleaned if all_from_image else None,
+            rendered_complete=True,
+            from_image=all_from_image,
+            pdf_bytes=raw_pdf_bytes,
+            page_lines=page_lines,
+            page_line_info=tuple(tuple(pls) for pls in page_line_infos),
+            from_image_pages=frozenset(from_image_pages),
+            page_ocr=page_ocr,
         )
+    if base_mime in _IMAGE_DOC_MIMES:
+        if not visibility_filter:
+            raise _err("image_needs_ocr", "images can only be read with the visibility filter on")
+        return _image_doc_text(bytes(data))
     raise _err("unsupported_attachment_type", f"unsupported attachment type: {base_mime or 'unknown'}")
 
 
@@ -5801,6 +6024,8 @@ class AppSession:
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
+        # FIX64: per "<doc_k>", what OCR read from the rendered pages (doc_search cross-checks with it).
+        doc_views: dict[str, dict[str, Any]] = {}
         doc_warnings: list[str] = []
         for att in raw_attachments:
             if isinstance(att, Attachment):
@@ -5829,6 +6054,10 @@ class AppSession:
                         doc_warnings.append("hidden_text_ignored")
                     if getattr(extracted, "unresolved_count", 0) > 0 and "unclear_text_ignored" not in doc_warnings:
                         doc_warnings.append("unclear_text_ignored")
+                    doc_views[f"<doc_{len(front_attachments) + 1}>"] = doc_view_for(
+                        extracted,
+                        is_pdf=mime.split(";", 1)[0].strip().lower() == "application/pdf",
+                    )
                     front_attachments.append(
                         Attachment(kind="doc", text=_strip_doc_chars(extracted), mime=mime)
                     )
@@ -6183,6 +6412,12 @@ class AppSession:
         tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
         if tracking is not None:
             tracking.statuses.append("checking")
+        # The "What left" panel names the exchange only when this plan quotes or swaps.
+        recorder.exchange_used = any(
+            str(getattr(n, "call", "") or "").split("(", 1)[0].strip()
+            in ("swap", "swap_and_send", "get_exchange_rate")
+            for n in plan_res.nodes
+        )
         self.bridge.send_status(run_id, "checking", {})
         if "static_checks" not in self._protections_off:
             check_dag(
@@ -6465,6 +6700,7 @@ class AppSession:
             policy=self.policy,
             attachments=tagged_attachments,
             attachment_names=tagged_attachment_names,
+            attachment_views=doc_views,
             extract=_recorded_extract,
             fetch_url=fetch_url_cb,
             search=search_cb,

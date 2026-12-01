@@ -56,7 +56,6 @@ from websockets.http11 import Request
 from access_layer.core.abi import check_address
 from access_layer.core.contracts import SignRequest
 from access_layer.core.errors import ModuleError
-from access_layer.net import transport as net_transport
 
 log = logging.getLogger("access_layer.bridge")
 
@@ -68,7 +67,7 @@ MAX_ATTACHMENTS = 2
 MAX_DOC_BYTES = 2 * 1024 * 1024
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 _ALLOWED_DOC_MIMES = frozenset(
-    ("text/plain", "text/csv", "application/pdf")
+    ("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg")
 )
 MAX_STORED_RUNS = 20
 DEFAULT_BRIDGE_PORT = 8765
@@ -120,7 +119,6 @@ _SETUP_KEYS = frozenset({
 _TICKET_INFO_KEYS = frozenset({"active", "spent_recent", "spent_total", "window_seconds", "key_expires_at", "key_cost"})
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
-_INTERNET_CHECK_KEYS = frozenset({"v", "type"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 _DOC_OPTIONAL_KEYS = frozenset({"name"})
 
@@ -273,7 +271,6 @@ class BridgeServer:
         search_default: Optional[str] = None,
         ask_before_every_signing: Optional[bool] = None,
         pin_required: bool = False,
-        internet_checker: Optional[Callable[[], bool]] = None,
     ):
         if host != "127.0.0.1":
             raise _err("non_loopback_host", "bridge only binds to 127.0.0.1", host=host)
@@ -339,9 +336,6 @@ class BridgeServer:
         self._pin_verified: bool = False
         self._session_id: Optional[str] = None
         self._in_pin_auth: bool = False
-        self._internet_checker: Callable[[], bool] = internet_checker or net_transport.check_internet
-        self._internet_check_lock = threading.Lock()
-        self._internet_check_inflight: bool = False
         self._pin_handler: Optional[Callable[[dict[str, Any]], tuple[bool, str, bool]]] = None
 
     # ---------- lifecycle ----------
@@ -812,30 +806,6 @@ class BridgeServer:
             return
         self._send_token_info(request_id, True, token=token)
 
-    def _send_internet_status(self, online: bool) -> None:
-        payload: dict[str, Any] = {
-            "v": PROTOCOL_VERSION,
-            "type": "internet_status",
-            "online": bool(online),
-        }
-        loop = self._loop
-        if loop is None or loop.is_closed():
-            return
-        try:
-            loop.call_soon_threadsafe(self._schedule_send, payload)
-        except RuntimeError:
-            pass
-
-    def _run_internet_check(self) -> None:
-        try:
-            online = bool(self._internet_checker())
-        except Exception:  # noqa: BLE001
-            online = False
-        finally:
-            with self._internet_check_lock:
-                self._internet_check_inflight = False
-        self._send_internet_status(online)
-
     def _send_setup_result(self, ok: bool, message: str, *, code: Optional[str] = None) -> None:
         payload: dict[str, Any] = {
             "v": PROTOCOL_VERSION,
@@ -1137,19 +1107,6 @@ class BridgeServer:
                 )
                 if ok:
                     self._send_hello_reply()
-            elif t == "internet_check":
-                if not set(msg.keys()).issubset(_INTERNET_CHECK_KEYS):
-                    log.warning("bridge: internet_check with unexpected fields dropped")
-                    return
-                with self._internet_check_lock:
-                    if self._internet_check_inflight:
-                        return
-                    self._internet_check_inflight = True
-                threading.Thread(
-                    target=self._run_internet_check,
-                    name="bridge-internet-check",
-                    daemon=True,
-                ).start()
             elif self._needs_pin_verification():
                 if t == "setup":
                     self._send_setup_result(

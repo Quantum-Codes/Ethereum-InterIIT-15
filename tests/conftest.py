@@ -68,3 +68,9 @@ def _short_receipt_polling(monkeypatch):
 
     monkeypatch.setattr(executor, "RECEIPT_POLL_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(executor, "RECEIPT_POLL_INTERVAL_SECONDS", 0.01)
+
+
+@pytest.fixture(autouse=True)
+def _disable_ocr_by_default(monkeypatch):
+    """Keep the default test suite fast; OCR tests opt in by removing this env var."""
+    monkeypatch.setenv("ACCESS_LAYER_OCR", "0")

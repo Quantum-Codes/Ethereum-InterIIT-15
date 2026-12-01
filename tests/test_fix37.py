@@ -463,6 +463,6 @@ def test_web_composer_and_state_refuse_md_attachments():
     assert ".txt, .csv, and .pdf" in state_ts
     assert ".md" not in state_ts or "unsupported attachment type" not in state_ts.lower()
 
-    assert 'accept=".txt,.csv,.pdf"' in composer_tsx
+    assert 'accept=".txt,.csv,.pdf,.png,.jpg,.jpeg"' in composer_tsx
     assert '[".md"' not in composer_tsx
-    assert "Allowed types are .txt (text/plain), .csv (text/csv), and .pdf (application/pdf)." in composer_tsx
+    assert "Allowed types are .txt (text/plain), .csv (text/csv), .pdf (application/pdf), .png (image/png), and .jpg/.jpeg (image/jpeg)." in composer_tsx

@@ -137,6 +137,8 @@ _MIME_TO_EXT: dict[str, str] = {
     "text/plain": ".txt",
     "text/markdown": ".md",
     "text/csv": ".csv",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
 }
 
 
