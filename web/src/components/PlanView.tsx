@@ -33,13 +33,13 @@ const FRIENDLY_TOOL_LABELS: Record<string, string> = {
   math: "Compute",
   send: "Send",
   swap: "Swap",
-  swap_and_send: "Swap & Send",
+  swap_and_send: "Swap and send",
   approve: "Approve",
   approve_permit2: "Approve Permit2",
-  sign_permit2_permit: "Sign Permit2",
+  sign_permit2_permit: "Sign Permit2 permit",
   set_permit2_allowance: "Permit2 allowance",
   permit2_transferfrom: "Permit2 transfer",
-  permit: "Permit",
+  permit: "Sign permit",
   transferfrom: "TransferFrom",
   revoke_allowance: "Revoke allowance",
   allowance: "Check allowance",
@@ -50,7 +50,7 @@ const FRIENDLY_TOOL_LABELS: Record<string, string> = {
   get_exchange_rate: "Exchange rate",
   doc_search: "Search docs",
   websearch: "Web search",
-  ask_user: "Ask user",
+  ask_user: "Ask you",
 };
 
 function friendlyToolLabel(toolName: string, nodeType: string, fallbackId: string): string {

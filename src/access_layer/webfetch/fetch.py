@@ -39,7 +39,11 @@ from .. import visibility
 from .visible_text import _HtmlVisibleText, non_html_visible_text, plain_tag_strip
 
 MODULE = "webfetch.fetch"
-DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; AccessLayer/1.0)"
+# A common browser User-Agent: naming our app would mark our requests and shrink the
+# anonymity set (C14, FIX51).
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 _TEXT_APPLICATION_TYPES = frozenset({"application/xhtml+xml", "application/xml", "application/json"})
 _HTML_MIME_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _CHARSET_RE = re.compile(r"charset\s*=\s*['\"]?([A-Za-z0-9._-]+)['\"]?", re.I)

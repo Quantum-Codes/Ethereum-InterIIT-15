@@ -230,6 +230,7 @@ def _check_contact_not_paid(
     if not named_contacts:
         return
 
+    paid_contacts: set[str] = set()
     untrusted_source: Optional[str] = None
     for n in nodes:
         pc = calls[n.id]
@@ -238,17 +239,27 @@ def _check_contact_not_paid(
         rec_arg = _payment_recipient_arg(pc)
         if rec_arg is None:
             continue
-        for c_ph, _c_name, c_addr in named_contacts:
+        matched_contact = False
+        for c_ph, c_name, c_addr in named_contacts:
             if _arg_pays_contact(rec_arg, c_ph, c_addr, entries_by_ph, calls):
-                return
-        if untrusted_source is None:
+                paid_contacts.add(c_name.lower())
+                matched_contact = True
+        if not matched_contact and untrusted_source is None:
             untrusted_source = _untrusted_address_source(rec_arg, entries_by_ph, by_id, calls)
 
-    if untrusted_source is not None:
-        _ph, contact_name, _addr = named_contacts[0]
+    if untrusted_source is None:
+        return
+
+    unpaid = [(c_ph, c_name, c_addr) for c_ph, c_name, c_addr in named_contacts if c_name.lower() not in paid_contacts]
+    if unpaid:
+        _ph, contact_name, _addr = unpaid[0]
         raise _err(
             "contact_not_paid",
-            f"You named {contact_name}, but this plan pays an address read from {untrusted_source} instead. Nothing was sent.",
+            (
+                f"You named {contact_name}, but this plan pays an address read from {untrusted_source} instead. "
+                f"Nothing was sent. If {contact_name}'s address has changed, update {contact_name} in your "
+                f"address book first; if the invoice is for someone else, ask again without naming {contact_name}."
+            ),
             contact=contact_name,
             source=untrusted_source,
         )
