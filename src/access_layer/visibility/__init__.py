@@ -33,6 +33,9 @@ class PdfText:
     hidden_count: int
     unresolved_count: int
     flags: tuple[str, ...]
+    page_texts: tuple[str, ...] = ()
+    page_lines: tuple[tuple[str, ...], ...] = ()
+    scan_pages: tuple[int, ...] = ()
 
 
 def pdf_visible_text(data: bytes) -> PdfText:
@@ -43,11 +46,17 @@ def pdf_visible_text(data: bytes) -> PdfText:
     flags = tuple(
         sorted({f.reason for f in page.findings if f.severity in ("suspicious", "unresolved")})
     )
+    page_lines = tuple(
+        tuple(ln for ln in pt.splitlines() if ln.strip()) for pt in page.page_texts
+    )
     return PdfText(
         text=page.visible_text,
         hidden_count=hidden_count,
         unresolved_count=unresolved_count,
         flags=flags,
+        page_texts=page.page_texts,
+        page_lines=page_lines,
+        scan_pages=page.scan_pages,
     )
 
 

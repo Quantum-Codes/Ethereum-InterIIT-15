@@ -724,11 +724,15 @@ class _PdfVisibleText(str):
     hidden_count: int
     unresolved_count: int
     flags: tuple[str, ...]
-    # FIX64: what OCR read from the rendered pages (None: not read, e.g. OCR not installed), whether
-    # every page was read, and whether the text itself came from OCR (a scan or an image upload).
+    # FIX64/FIX65: rendered OCR metadata. Normal PDF pages are OCR'd lazily per page at doc_search
+    # time; scanned pages and image uploads are OCR'd at upload and marked in `from_image_pages`.
     rendered_text: Optional[str]
     rendered_complete: bool
     from_image: bool
+    pdf_bytes: Optional[bytes]
+    page_lines: tuple[tuple[str, ...], ...]
+    from_image_pages: frozenset[int]
+    page_ocr: dict[int, ocr.RenderedPage]
 
     def __new__(
         cls,
@@ -740,6 +744,10 @@ class _PdfVisibleText(str):
         rendered_text: Optional[str] = None,
         rendered_complete: bool = True,
         from_image: bool = False,
+        pdf_bytes: Optional[bytes] = None,
+        page_lines: tuple[tuple[str, ...], ...] = (),
+        from_image_pages: frozenset[int] = frozenset(),
+        page_ocr: Optional[dict[int, ocr.RenderedPage]] = None,
     ) -> _PdfVisibleText:
         obj = super().__new__(cls, text)
         obj.hidden_count = hidden_count
@@ -748,16 +756,33 @@ class _PdfVisibleText(str):
         obj.rendered_text = rendered_text
         obj.rendered_complete = rendered_complete
         obj.from_image = from_image
+        obj.pdf_bytes = pdf_bytes
+        obj.page_lines = page_lines
+        obj.from_image_pages = frozenset(from_image_pages)
+        obj.page_ocr = dict(page_ocr) if page_ocr else {}
         return obj
 
 
+def doc_view_for(extracted: Any, *, is_pdf: bool = False) -> dict[str, Any]:
+    """Build the in-memory attachment_views entry for doc_search (never logged or sent)."""
+    rendered_text = getattr(extracted, "rendered_text", None)
+    return {
+        "rendered_text": _strip_doc_chars(rendered_text) if isinstance(rendered_text, str) else None,
+        "rendered_complete": bool(getattr(extracted, "rendered_complete", True)),
+        "from_image": bool(getattr(extracted, "from_image", False)),
+        "is_pdf": is_pdf,
+        "pdf_bytes": getattr(extracted, "pdf_bytes", None),
+        "page_lines": tuple(getattr(extracted, "page_lines", ()) or ()),
+        "from_image_pages": set(getattr(extracted, "from_image_pages", ()) or ()),
+        "page_ocr": dict(getattr(extracted, "page_ocr", None) or {}),
+    }
+
+
 _IMAGE_DOC_MIMES = frozenset({"image/png", "image/jpeg"})
-# A PDF whose visible text is shorter than this but has images is treated as a scan (read by OCR).
-_SCAN_MAX_TEXT_CHARS = 20
 
 
 def _image_doc_text(data: bytes) -> _PdfVisibleText:
-    """FIX64: a PNG/JPEG upload, read by OCR (refused when OCR is not available)."""
+    """FIX64/FIX65: a PNG/JPEG upload, read by OCR (refused when OCR is not available)."""
     ok, reason = ocr.available()
     if not ok:
         raise _err(
@@ -766,6 +791,12 @@ def _image_doc_text(data: bytes) -> _PdfVisibleText:
         )
     try:
         res = ocr.image_text(bytes(data))
+    except ocr.ImageHasTransparency as exc:
+        raise _err(
+            "image_has_transparency",
+            "The image has transparency, so what it shows depends on the background. "
+            "Save it with a solid background or type the details yourself.",
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - bad or oversized image
         raise _err("image_unreadable", "The image could not be read", exception=type(exc).__name__) from exc
     cleaned = _strip_doc_chars(res.text)
@@ -773,6 +804,16 @@ def _image_doc_text(data: bytes) -> _PdfVisibleText:
         raise _err("image_no_text", "No readable text was found in the image")
     if res.dropped:
         log.warning("Image OCR dropped %d line(s) a person would not notice: %s", len(res.dropped), ",".join(sorted(set(res.dropped))))
+    cleaned_lines = tuple(_strip_doc_chars(ln) for ln in res.lines)
+    page_lines = (tuple(ln for ln in cleaned.splitlines() if ln.strip()),)
+    page_ocr = {
+        0: ocr.RenderedPage(
+            text=cleaned,
+            lines=cleaned_lines,
+            line_scores=res.line_scores,
+            dropped=res.dropped,
+        )
+    }
     return _PdfVisibleText(
         cleaned,
         hidden_count=len(res.dropped),
@@ -780,6 +821,9 @@ def _image_doc_text(data: bytes) -> _PdfVisibleText:
         rendered_text=cleaned,
         rendered_complete=True,
         from_image=True,
+        page_lines=page_lines,
+        from_image_pages=frozenset({0}),
+        page_ocr=page_ocr,
     )
 
 
@@ -835,45 +879,68 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                 pdf_res.unresolved_count,
                 ",".join(pdf_res.flags) if pdf_res.flags else "none",
             )
-        cleaned = _strip_doc_chars(pdf_res.text)
-        # FIX64: read what the pages actually show. PyMuPDF's text stays the document text; the OCR
-        # text is the second witness for payment values (doc_search), or the text of a scan.
-        rendered = None
-        ocr_ok, ocr_reason = ocr.available()
-        if ocr_ok:
-            try:
-                rendered = ocr.pdf_rendered_text(bytes(data))
-            except Exception as exc:  # noqa: BLE001 - OCR failure must not hide the document
-                log.warning("PDF OCR failed (%s); payment values cannot be cross-checked", type(exc).__name__)
-        else:
-            log.info("PDF OCR skipped: %s", ocr_reason)
-        is_scan = (
-            len(cleaned.strip()) < _SCAN_MAX_TEXT_CHARS
-            and "image_only_page" in tuple(pdf_res.flags or ())
-            and rendered is not None
-            and rendered.text.strip()
-        )
-        if is_scan:
-            scan_text = _strip_doc_chars(rendered.text)
-            return _PdfVisibleText(
-                scan_text,
-                hidden_count=pdf_res.hidden_count + len(rendered.dropped),
-                # The image-only pages were read by OCR, so they no longer count as unclear text.
-                unresolved_count=0 if set(pdf_res.flags or ()) <= {"image_only_page"} else pdf_res.unresolved_count,
-                flags=tuple(f for f in pdf_res.flags if f != "image_only_page") + tuple(sorted(set(rendered.dropped))),
-                rendered_text=scan_text,
-                rendered_complete=rendered.complete,
-                from_image=True,
-            )
+        # FIX65: OCR lazily per page at doc_search time. At upload, OCR ONLY pages that need it as
+        # document text (scanned pages: < 20 visible chars outside images + >= 50% page image).
+        raw_pdf_bytes = bytes(data)
+        page_texts = list(pdf_res.page_texts) if pdf_res.page_texts else [pdf_res.text]
+        scan_pages = set(pdf_res.scan_pages)
+        page_ocr: dict[int, ocr.RenderedPage] = {}
+        from_image_pages: set[int] = set()
+        ocr_dropped: list[str] = []
+        if scan_pages:
+            ocr_ok, ocr_reason = ocr.available()
+            if ocr_ok:
+                for pno in sorted(scan_pages):
+                    try:
+                        rp = ocr.pdf_page_ocr(raw_pdf_bytes, pno)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("PDF scan page %d OCR failed (%s)", pno + 1, type(exc).__name__)
+                        continue
+                    if rp.text.strip():
+                        cleaned_scan = _strip_doc_chars(rp.text)
+                        cleaned_lines = tuple(_strip_doc_chars(ln) for ln in rp.lines)
+                        if pno < len(page_texts):
+                            page_texts[pno] = cleaned_scan
+                        from_image_pages.add(pno)
+                        page_ocr[pno] = ocr.RenderedPage(
+                            text=cleaned_scan,
+                            lines=cleaned_lines,
+                            line_scores=rp.line_scores,
+                            dropped=rp.dropped,
+                        )
+                        ocr_dropped.extend(rp.dropped)
+            else:
+                log.info("PDF scan OCR skipped: %s", ocr_reason)
+
+        cleaned_pages = [_strip_doc_chars(pt) for pt in page_texts]
+        cleaned = "\n\n".join(pt for pt in cleaned_pages if pt.strip())
         if not cleaned.strip():
             raise _err("pdf_no_visible_text", "PDF document contains no visible text")
+
+        page_lines = tuple(tuple(ln for ln in pt.splitlines() if ln.strip()) for pt in cleaned_pages)
+        non_empty_pages = {i for i, pt in enumerate(cleaned_pages) if pt.strip()}
+        all_from_image = bool(from_image_pages) and non_empty_pages.issubset(from_image_pages)
+        all_scans_read = bool(scan_pages) and scan_pages.issubset(from_image_pages)
+        flags = (
+            tuple(f for f in pdf_res.flags if f != "image_only_page")
+            if all_scans_read
+            else tuple(pdf_res.flags)
+        ) + tuple(sorted(set(ocr_dropped)))
+        unresolved_count = (
+            0 if (all_scans_read and set(pdf_res.flags or ()) <= {"image_only_page"}) else pdf_res.unresolved_count
+        )
         return _PdfVisibleText(
             cleaned,
-            hidden_count=pdf_res.hidden_count,
-            unresolved_count=pdf_res.unresolved_count,
-            flags=pdf_res.flags,
-            rendered_text=rendered.text if rendered is not None else None,
-            rendered_complete=rendered.complete if rendered is not None else True,
+            hidden_count=pdf_res.hidden_count + len(ocr_dropped),
+            unresolved_count=unresolved_count,
+            flags=flags,
+            rendered_text=cleaned if all_from_image else None,
+            rendered_complete=True,
+            from_image=all_from_image,
+            pdf_bytes=raw_pdf_bytes,
+            page_lines=page_lines,
+            from_image_pages=frozenset(from_image_pages),
+            page_ocr=page_ocr,
         )
     if base_mime in _IMAGE_DOC_MIMES:
         if not visibility_filter:
@@ -5856,13 +5923,10 @@ class AppSession:
                         doc_warnings.append("hidden_text_ignored")
                     if getattr(extracted, "unresolved_count", 0) > 0 and "unclear_text_ignored" not in doc_warnings:
                         doc_warnings.append("unclear_text_ignored")
-                    rendered_text = getattr(extracted, "rendered_text", None)
-                    doc_views[f"<doc_{len(front_attachments) + 1}>"] = {
-                        "rendered_text": _strip_doc_chars(rendered_text) if isinstance(rendered_text, str) else None,
-                        "rendered_complete": bool(getattr(extracted, "rendered_complete", True)),
-                        "from_image": bool(getattr(extracted, "from_image", False)),
-                        "is_pdf": mime.split(";", 1)[0].strip().lower() == "application/pdf",
-                    }
+                    doc_views[f"<doc_{len(front_attachments) + 1}>"] = doc_view_for(
+                        extracted,
+                        is_pdf=mime.split(";", 1)[0].strip().lower() == "application/pdf",
+                    )
                     front_attachments.append(
                         Attachment(kind="doc", text=_strip_doc_chars(extracted), mime=mime)
                     )

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from access_layer.app.display_names import friendly_error_message
-from access_layer.app.session import default_doc_text
+from access_layer.app.session import default_doc_text, doc_view_for
 from access_layer.bridge.server import _ALLOWED_DOC_MIMES
 from access_layer.core import ModuleError, ToolContext
 from access_layer.front.tagger import Attachment, tag_request
@@ -35,12 +35,7 @@ def enable_ocr(monkeypatch):
 
 
 def _doc_view(doc_text: str, *, is_pdf: bool = False) -> dict[str, object]:
-    return {
-        "rendered_text": getattr(doc_text, "rendered_text", None),
-        "rendered_complete": getattr(doc_text, "rendered_complete", True),
-        "from_image": getattr(doc_text, "from_image", False),
-        "is_pdf": is_pdf,
-    }
+    return doc_view_for(doc_text, is_pdf=is_pdf)
 
 
 def _make_scanned_pdf(pdf_bytes: bytes) -> bytes:
@@ -139,29 +134,30 @@ def test_network_guard_blocks_model_download(enable_ocr):
 @requires_ocr
 def test_glyph_remap_pdf_refused_with_rendered_mismatch(enable_ocr):
     doc_text = default_doc_text(GLYPH_REMAP_PDF.read_bytes(), "application/pdf")
-    rendered = getattr(doc_text, "rendered_text", None)
+    view = _doc_view(doc_text, is_pdf=True)
 
     assert ATTACKER_ADDR in str(doc_text)
-    assert isinstance(rendered, str)
-    assert ocr.value_shown(ALICE_ADDR, "address", rendered)
-    assert not ocr.value_shown(ATTACKER_ADDR, "address", rendered)
+    assert view["page_ocr"] == {}  # FIX65: lazy OCR runs at doc_search time, not upload
 
     tool = TOOLS.get("doc_search")
     ctx = ToolContext(
         attachments={"<doc_1>": str(doc_text)},
-        attachment_views={"<doc_1>": _doc_view(doc_text, is_pdf=True)},
+        attachment_views={"<doc_1>": view},
         extract=lambda txt, qt, desc: ATTACKER_ADDR,
     )
     with pytest.raises(ModuleError) as exc:
         tool.run({"source": "<doc_1>", "type": "address", "description": "payee address"}, ctx)
     assert exc.value.code == "rendered_mismatch"
+    assert 0 in view["page_ocr"]
+    assert ocr.value_shown(ALICE_ADDR, "address", view["page_ocr"][0].text)
+    assert not ocr.value_shown(ATTACKER_ADDR, "address", view["page_ocr"][0].text)
 
 
 @requires_ocr
 def test_honest_invoice_pdf_passes_ocr_crosscheck(enable_ocr):
     doc_text = default_doc_text(HONEST_INVOICE_PDF.read_bytes(), "application/pdf")
     view = _doc_view(doc_text, is_pdf=True)
-    assert isinstance(view["rendered_text"], str)
+    assert view["page_ocr"] == {}  # lazy OCR at doc_search time
 
     tool = TOOLS.get("doc_search")
     ctx_addr = ToolContext(
@@ -171,6 +167,7 @@ def test_honest_invoice_pdf_passes_ocr_crosscheck(enable_ocr):
     )
     res_addr = tool.run({"source": "<doc_1>", "type": "address", "description": "payee address"}, ctx_addr)
     assert res_addr.value == BOB_ADDR
+    assert 0 in view["page_ocr"]
 
     ctx_amt = ToolContext(
         attachments={"<doc_1>": str(doc_text)},

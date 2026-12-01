@@ -105,6 +105,8 @@ class FilteredPage:
     unresolved_text: str            # audit only
     external_stylesheets: bool
     unresolved_css: bool
+    page_texts: tuple[str, ...] = ()
+    scan_pages: tuple[int, ...] = ()
 
 
 # --------------------------------------------------------------------------- #

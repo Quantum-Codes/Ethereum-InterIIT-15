@@ -47,9 +47,11 @@ from .hidden_text_filter import (
     _strip_invisible,
 )
 
-TINY_PT = 2.0            # effective font size at or below this is unreadable
+TINY_PT = 4.5            # effective font size at or below this is unreadable (~12 px at 200 dpi)
 FULL_COVER = 0.90        # later opaque fill covering >= 90 % of the text box -> hidden
 PARTIAL_COVER = 0.30     # 30-90 % -> unresolved
+SCAN_MAX_VISIBLE_CHARS = 20
+SCAN_MIN_IMAGE_COVERAGE = 0.50
 MAX_PAGES = 30
 MAX_BYTES = 50 * 1024 * 1024
 _SEVERITY_FOR = {"hidden": "suspicious", "unresolved": "unresolved", "info": "info"}
@@ -292,6 +294,7 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
             preview=text[:80].replace("\n", " "), severity=_SEVERITY_FOR[bucket]))
 
     page_texts: list[str] = []
+    scan_pages: list[int] = []
     try:
         if doc.needs_pass or doc.is_encrypted:
             raise PdfRejected("encrypted_pdf")
@@ -321,16 +324,22 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
             spans = _page_spans(page)
             fills = _page_fills(page)
             page_rect = (page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)
+            page_area = _area(page_rect) or 1e-9
             try:
                 images = [tuple(i["bbox"]) for i in page.get_image_info()]
             except Exception:
                 images = []
+            has_scan_image = any(_inter(im, page_rect) / page_area >= SCAN_MIN_IMAGE_COVERAGE for im in images)
 
             visible: list[_Span] = []
+            deferred_tr3: list[str] = []
             for sp in spans:
                 span_wide = _classify_span(sp, trust_ocr_layer)
                 if span_wide:
-                    record(sp.text, span_wide[1], where, span_wide[0])
+                    if span_wide[1] == "invisible_render_mode" and has_scan_image:
+                        deferred_tr3.append(sp.text)
+                    else:
+                        record(sp.text, span_wide[1], where, span_wide[0])
                     continue
                 local_fills = [f for f in fills if _inter(sp.bbox, f.rect) > 0]
                 local_images = [im for im in images if _inter(sp.bbox, im) > 0]
@@ -351,7 +360,15 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
                     record("".join(run), run_key[1] or run_key[0], where, run_key[0])
                 if keep:
                     visible.append(_Span(sp.seqno, sp.bbox, sp.color, sp.alpha, sp.size, sp.kind, keep))
-            page_texts.append(_assemble_page(visible))
+            assembled = _assemble_page(visible)
+            page_texts.append(assembled)
+
+            is_scan_page = has_scan_image and len(assembled.strip()) < SCAN_MAX_VISIBLE_CHARS
+            if is_scan_page:
+                scan_pages.append(pno)
+            else:
+                for tr3_txt in deferred_tr3:
+                    record(tr3_txt, "invisible_render_mode", where, "hidden")
 
             if not spans and images:
                 findings.append(HiddenFinding("image_only_page", where, len(images), "",
@@ -364,6 +381,12 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
         doc.close()
 
     # --- same text hygiene as the HTML filter ---------------------------------------
+    cleaned_pages: list[str] = []
+    for pt in page_texts:
+        p_raw = unicodedata.normalize("NFKC", pt)
+        p_raw, _ = _strip_invisible(p_raw)
+        cleaned_pages.append(_normalise_ws(p_raw))
+
     raw = unicodedata.normalize("NFKC", "\n\n".join(t for t in page_texts if t))
     smuggled = _decode_tag_smuggling(raw)
     if smuggled:
@@ -382,4 +405,5 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
     return FilteredPage(
         visible_text=visible_text, findings=tuple(findings),
         hidden_text="\n".join(hidden_chunks), unresolved_text="\n".join(unresolved_chunks),
-        external_stylesheets=False, unresolved_css=False)
+        external_stylesheets=False, unresolved_css=False,
+        page_texts=tuple(cleaned_pages), scan_pages=tuple(scan_pages))

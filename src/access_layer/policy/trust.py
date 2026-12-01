@@ -111,6 +111,8 @@ def from_tool_result(result: Any, spec: ToolSpec, inputs: list[Value]) -> Value:
     trusted = bool(spec.output_trusted) and all(inp.trusted for inp in inputs)
     raw_meta = getattr(result, "meta", None)
     meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    if any(inp.meta.get("read_from_image") for inp in inputs):
+        meta["read_from_image"] = True
     val = result.value
     if getattr(spec, "name", None) == "math" and not isinstance(val, bool) and isinstance(val, Decimal):
         if not is_calculated_amount(val):
@@ -129,4 +131,7 @@ def source_label(v: Value) -> str:
             # Written by the app itself, e.g. a known contract name like 'uniswap' (FL-069).
             return "built into the app"
         raise ModuleError(MODULE, "bad_origin", "untrusted value has no origin")
-    return ", ".join(_ORIGIN_LABELS[o] for o in _ORIGIN_ORDER if o in origins)
+    parts = [_ORIGIN_LABELS[o] for o in _ORIGIN_ORDER if o in origins]
+    if v.meta.get("read_from_image"):
+        parts.append("read from an image by OCR: check it against the document")
+    return ", ".join(parts)
