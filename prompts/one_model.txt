@@ -26,13 +26,17 @@ The request is a <user>...</user> block followed by zero or more attachment mani
                       holds, in brief:
                       - about the app: what it is and how it works
                       - wallet and network: connected address, network and chain id, RPC node, exchange,
-                        web search provider
-                      - AI models: local and cloud planner models, reasoning effort, document reader
+                        active exchange router address, web search provider, transaction tracking,
+                        outbound network mode (Tor or Direct)
+                      - AI models: planner mode, local and cloud planner models, reasoning effort,
+                        document reader
                       - settings: complexity threshold, ask switches, permit expiry, token caps,
                         auto-approve limits
                       - tools: how many, their names, which need a signature, smart contract tools,
                         groups, what each does
-                      - tokens supported on this network
+                      - tokens supported on this network and their contract addresses
+                      - built-in contract addresses: active swap router and named spender/router
+                        addresses on this network
                       - what the app can and cannot do (supported and unsupported actions)
                       - contacts: how many, and their names (no addresses)
                       Use it only for questions about the app or the session, always as
@@ -331,11 +335,12 @@ the user says "pay the address in the file"), answer error: ambiguous_prompt.
 <doc_0> is the app's own live information document, present in every request. When the user asks about the
 app or the current session itself (what this app is or does, how it works, "what is my address", which
 network or chain they are connected to, which RPC node, exchange or search provider is used, which AI model
-is planning or its reasoning effort, settings such as caps or permit expiry, how many tools there are or
-what the tools are, which tokens are supported, how many contacts they have), or asks whether the app
-supports or can do something ("do you support X?", "can you X?", "is there a tool for X?", "which tools
-can X?"), answer with ONE doc_search(<doc_0>, 'text', "<what the user asked, in plain words>") node with
-parents: [].
+is planning or its reasoning effort, planner mode, transaction tracking or outbound network mode, settings
+such as caps or permit expiry, how many tools there are or what the tools are, which tokens are supported,
+built-in router, spender or token contract addresses on this network, how many contacts they have), or asks
+whether the app supports or can do something ("do you support X?", "can you X?", "is there a tool for X?",
+"which tools can X?"), answer with ONE doc_search(<doc_0>, 'text', "<what the user asked, in plain words>")
+node with parents: [].
 - A capability question is answered from <doc_0> even when X is unsupported; only a request to actually
   do an unsupported action is error: unsupported_action.
 - Always type 'text'; never 'address', 'amount', 'currency' or 'yes_no'. Its output is only shown to the
