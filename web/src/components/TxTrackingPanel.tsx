@@ -27,7 +27,7 @@ export function TxTrackingPanel({ setup, disabled, onChange }: TxTrackingPanelPr
         </select>
       </label>
       <p className="setup-note">
-        After you confirm in MetaMask, the app waits for the transaction to be mined. Watching through your
+        After you approve in MetaMask, the app waits for the transaction to be mined. Watching through your
         wallet&apos;s own node shows the result as soon as MetaMask shows it confirmed; a public RPC may see it
         later. If the wallet&apos;s node fails, the public RPC is used. Checked every second.
       </p>

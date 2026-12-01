@@ -77,6 +77,20 @@ PYSOCKS_MISSING_MESSAGE = (
 
 NETWORK_MODES = ("tor", "direct")
 OWN_IP_FALLBACKS = ("ask", "never")
+# Only services configured by the user may offer the per-prompt "Use my IP" fallback (C13, FIX51).
+# Arbitrary web pages ("web page") and any unknown purpose never ask and never go direct in Tor mode.
+OWN_IP_ASK_PURPOSES: frozenset[str] = frozenset({
+    "RPC",
+    "cloud model",
+    "planning",
+    "model list",
+    "web search",
+    "web search DuckDuckGo",
+    "web search SearXNG",
+    "web search Tavily",
+    "zkAPI ticket station",
+    "watching transaction receipt",
+})
 DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
 TOR_CHECK_URL = "https://check.torproject.org/api/ip"
 INTERNET_CHECK_URLS = (
@@ -450,6 +464,12 @@ def _open(
     if socks is None:
         raise _err("pysocks_missing", PYSOCKS_MISSING_MESSAGE)
 
+    can_ask_own_ip = purpose in OWN_IP_ASK_PURPOSES
+    page_blocked_msg = (
+        f"{host} doesn't allow Tor, so I skipped this page. "
+        "If you need it, turn Tor off in Settings > Providers & Toolchain > Network and ask again."
+    )
+
     with _STATE.lock:
         already_allowed = host in _STATE.run_allowed_hosts
         already_denied = host in _STATE.run_denied_hosts
@@ -461,14 +481,18 @@ def _open(
         asker = _STATE.asker
         credential = isolation or _STATE.run_credential
 
-    if already_allowed:
+    if can_ask_own_ip and already_allowed:
         resp = _direct_opener(handlers).open(req, timeout=timeout)
         _notify(host, "own_ip")
         return resp
     if already_denied:
         raise _err(
             "tor_blocked",
-            f"{host} ({purpose}) doesn't work over Tor and was not allowed to use your own IP for this prompt.",
+            (
+                f"{host} ({purpose}) doesn't work over Tor and was not allowed to use your own IP for this prompt."
+                if can_ask_own_ip
+                else page_blocked_msg
+            ),
             host=host,
             purpose=purpose,
         )
@@ -476,6 +500,13 @@ def _open(
     last: Optional[BaseException] = None
     if known_impossible:
         # Never try Tor for a host known not to work with Tor.
+        if not can_ask_own_ip:
+            raise _err(
+                "tor_blocked",
+                page_blocked_msg,
+                host=host,
+                purpose=purpose,
+            )
         if asker is None:
             raise _err(
                 "tor_impossible",
@@ -518,7 +549,7 @@ def _open(
                 credential = fresh_isolation()  # one retry on a new circuit
                 log.info("%s (%s) failed through Tor; retrying once on a new circuit", host, purpose)
 
-    if settings.own_ip_fallback == "ask" and asker is not None:
+    if can_ask_own_ip and settings.own_ip_fallback == "ask" and asker is not None:
         host_lock = _host_lock(host)
         with host_lock:
             with _STATE.lock:
@@ -545,7 +576,9 @@ def _open(
             resp = _direct_opener(handlers).open(req, timeout=timeout)
             _notify(host, "own_ip")
             return resp
-    if last is not None:
+    if not can_ask_own_ip:
+        msg = page_blocked_msg
+    elif last is not None:
         detail = f"HTTP {last.code}" if isinstance(last, urllib.error.HTTPError) else type(last).__name__
         msg = f"{host} ({purpose}) refused the request through Tor ({detail}); it was not sent from your own IP."
     else:

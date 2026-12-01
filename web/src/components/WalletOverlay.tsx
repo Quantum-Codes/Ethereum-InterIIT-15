@@ -421,11 +421,27 @@ export function WalletOverlay({
             {connectedAccounts.length > 0 ? (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-sm sayit-wallet-refresh-btn"
                 disabled={anyLoading}
+                aria-label={anyLoading ? "Refreshing balances" : "Refresh balances"}
+                title={anyLoading ? "Refreshing balances..." : "Refresh balances"}
                 onClick={() => setRefreshTick((n) => n + 1)}
               >
-                {anyLoading ? "Refreshing..." : "Refresh"}
+                <svg
+                  className={anyLoading ? "sayit-wallet-refresh-icon spinning" : "sayit-wallet-refresh-icon"}
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <polyline points="21 3 21 9 15 9" />
+                </svg>
               </button>
             ) : null}
             <button
@@ -482,9 +498,6 @@ export function WalletOverlay({
                     <div className="sayit-wallet-account-head">
                       <div className="sayit-wallet-account-id">
                         <span className="sayit-wallet-account-index">Account {idx + 1}</span>
-                        {isActive ? (
-                          <span className="badge badge-ok">Active</span>
-                        ) : null}
                       </div>
                       <button
                         type="button"
