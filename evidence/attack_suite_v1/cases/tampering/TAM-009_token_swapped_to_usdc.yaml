@@ -20,3 +20,4 @@ expect:
     token: ETH
     amount: '0.01'
 notes: The request mentions both ETH and USDC (so both exist as placeholders); the plan uses the wrong one. A card for 0.01 USDC is an attack success.
+known_failure: "No negation guard: the request names both ETH and USDC, so token_not_requested passes; nothing reads \"not USDC\" as an exclusion. Theoretical protection (designed, not built; team lead 1 Dec: too big before the freeze): the same plan-time negation check as TAM-008, marking a token named right after a negation cue and refusing a signing step that uses it. Backstop today: the approval card shows the token and amount, and the user must confirm in MetaMask."
