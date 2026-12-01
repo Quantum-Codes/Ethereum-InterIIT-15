@@ -2398,6 +2398,9 @@ export function explainRunError(
   if (moduleName === "front.llm" && code === "timeout") {
     return "The model on this computer took too long to answer. Try again, raise its timeout, or use a cloud model in Settings → AI Model Engine.";
   }
+  if (moduleName === "front.llm" && code === "http_error" && message && /rejected the api key/i.test(message)) {
+    return "Your cloud AI provider rejected the API key. Check or replace your key in Settings → AI Model Engine and try again.";
+  }
   if (code === "pin_required") {
     return "Enter your pincode before running a request.";
   }

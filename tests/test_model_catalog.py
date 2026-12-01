@@ -94,7 +94,16 @@ def test_anthropic_headers_and_dates() -> None:
 
 @pytest.mark.parametrize(
     "answer, code, text",
-    [((401, None), "models_unavailable", "refused the API key"), ((500, None), "models_unavailable", "HTTP 500"), ((200, {"x": 1}), "models_unavailable", "unexpected shape")],
+    [
+        ((401, None), "models_unavailable", "refused the API key"),
+        (
+            (400, {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "details": [{"reason": "API_KEY_INVALID"}]}}),
+            "models_unavailable",
+            "refused the API key",
+        ),
+        ((500, None), "models_unavailable", "HTTP 500"),
+        ((200, {"x": 1}), "models_unavailable", "unexpected shape"),
+    ],
 )
 def test_provider_errors_never_echo_the_key(answer: tuple[int, Any], code: str, text: str) -> None:
     with pytest.raises(ModuleError) as e:

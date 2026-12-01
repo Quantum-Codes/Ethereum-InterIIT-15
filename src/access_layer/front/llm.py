@@ -31,6 +31,7 @@ import http.client
 import ipaddress
 import json
 import math
+import re
 import socket
 import urllib.error
 import urllib.parse
@@ -117,6 +118,57 @@ def _redact(text: str, secret: str | None) -> str:
     if secret:
         return text.replace(secret, "[REDACTED]")
     return text
+
+
+_API_KEY_REASON_CODES = frozenset({
+    "api_key_invalid",
+    "api_key_expired",
+    "api_key_service_blocked",
+    "invalid_api_key",
+    "authentication_error",
+})
+
+_API_KEY_ERROR_RE = re.compile(
+    r"(?:api[\s_-]*key\s+(?:not\s+valid|invalid|expired|revoked|disabled|was\s+reported)"
+    r"|(?:invalid|incorrect|bad|expired|revoked|missing)\s+(?:x-)?api[\s_-]*key"
+    r"|pass\s+a\s+valid\s+api[\s_-]*key"
+    r"|api_key_invalid|api_key_expired)",
+    re.IGNORECASE,
+)
+
+
+def _iter_error_fields(obj: Any, *, depth: int = 0) -> Iterator[tuple[str, str]]:
+    if depth > 6:
+        return
+    if isinstance(obj, dict):
+        for key, val in obj.items():
+            if isinstance(val, str):
+                yield (str(key).lower(), val)
+            elif isinstance(val, (dict, list)):
+                yield from _iter_error_fields(val, depth=depth + 1)
+    elif isinstance(obj, list):
+        for item in obj[:16]:
+            yield from _iter_error_fields(item, depth=depth + 1)
+
+
+def _is_api_key_error(status: int, raw_body: bytes) -> bool:
+    """Return True when an HTTP 400/401/403 response indicates a rejected API key."""
+    if status == 401:
+        return True
+    if status not in (400, 403) or not raw_body:
+        return False
+    text = raw_body[:16_384].decode("utf-8", errors="replace")
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if parsed is not None:
+        for key, val in _iter_error_fields(parsed):
+            if key in ("reason", "code", "type", "status") and val.strip().lower() in _API_KEY_REASON_CODES:
+                return True
+            if key in ("message", "error", "detail", "reason", "code", "type") and _API_KEY_ERROR_RE.search(val):
+                return True
+    return bool(_API_KEY_ERROR_RE.search(text))
 
 
 def _validate_messages(messages: list[dict[str, str]]) -> None:
@@ -283,9 +335,20 @@ def make_llm(
         except urllib.error.HTTPError as exc:
             status = exc.code
             try:
+                raw_err = exc.read(16_384) or b""
+            except Exception:
+                raw_err = b""
+            try:
                 exc.close()
             except Exception:
                 pass
+            if _is_api_key_error(status, raw_err):
+                raise ModuleError(
+                    MOD,
+                    "http_error",
+                    f"The AI provider rejected the API key (HTTP {status}). Check or replace your key in Settings -> AI Model Engine.",
+                    {"status": status, "key_rejected": True},
+                ) from None
             raise ModuleError(
                 MOD,
                 "http_error",

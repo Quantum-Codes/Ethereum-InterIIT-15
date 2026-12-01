@@ -341,7 +341,10 @@ export function ResultPanel({
                         error.code === "missing_api_key" ||
                         error.code.startsWith("zkapi_") ||
                         (error.module === "front.llm" &&
-                          (error.code === "request_failed" || error.code === "timeout"))) &&
+                          (error.code === "request_failed" ||
+                            error.code === "timeout" ||
+                            (error.code === "http_error" &&
+                              /api key/i.test(error.message || error.friendlyMessage || ""))))) &&
                       onOpenAiSettings ? (
                         <button
                           type="button"

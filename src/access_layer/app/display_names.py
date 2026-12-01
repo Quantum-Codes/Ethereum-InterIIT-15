@@ -543,6 +543,8 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
         return "The AI model took too long to answer. Try again, raise its timeout, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "request_failed":
         return "The local AI model isn't running right now. Start it, or switch to a cloud model in Settings."
+    if module == "front.llm" and cleaned_code == "http_error" and "rejected the api key" in cleaned_raw.lower():
+        return "Your cloud AI provider rejected the API key. Check or replace your key in Settings -> AI Model Engine and try again."
 
     mapped = ERROR_MESSAGES.get(cleaned_code)
     if mapped is not None:
