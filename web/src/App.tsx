@@ -267,7 +267,6 @@ export function App() {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [workspaceMode, setWorkspaceMode] = useState<"chat" | "settings">("chat");
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
-  const [leftRailOpen, setLeftRailOpen] = useState(false);
   const [showWalletOverlay, setShowWalletOverlay] = useState(false);
   const [showUnsavedSettingsDialog, setShowUnsavedSettingsDialog] = useState(false);
 
@@ -1169,37 +1168,7 @@ export function App() {
                 </div>
 
               <div className="sayit-sidebar-scroll">
-                <button
-                  type="button"
-                  className={
-                    leftRailOpen && sidebarExpanded
-                      ? "sayit-nav-btn sayit-nav-btn-active"
-                      : "sayit-nav-btn"
-                  }
-                  aria-expanded={leftRailOpen && sidebarExpanded}
-                  data-tooltip="What's left the system?"
-                  aria-label="What's left the system?"
-                  onClick={() => {
-                    if (!sidebarExpanded) {
-                      setSidebarExpanded(true);
-                      setLeftRailOpen(true);
-                    } else {
-                      setLeftRailOpen((prev) => !prev);
-                    }
-                  }}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M12 3l7 4v5c0 4.5-3 8.4-7 9.5-4-1.1-7-5-7-9.5V7l7-4z"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <span className="sayit-nav-label">What&apos;s left the system?</span>
-                </button>
-
-                {sidebarExpanded && leftRailOpen ? (
+                {sidebarExpanded ? (
                   <div className="sayit-sidebar-egress-box">
                     <WhatLeftPanel
                       heading="What's left the system?"
