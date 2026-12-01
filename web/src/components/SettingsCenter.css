@@ -147,3 +147,12 @@
   font-size: 0.78rem;
   line-height: 1.35;
 }
+
+.sayit-settings-center .sayit-static-card-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text, #f8fafc);
+  cursor: default;
+}

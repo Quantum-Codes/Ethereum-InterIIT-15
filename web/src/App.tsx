@@ -11,6 +11,7 @@ import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
 import { EthDiamond } from "./components/EthDiamond";
 import { HeaderBar } from "./components/HeaderBar";
+import { InlinePromptEditor } from "./components/InlinePromptEditor";
 import { LoginGate } from "./components/LoginGate";
 import { NoInternetOverlay } from "./components/NoInternetOverlay";
 import { PlanView } from "./components/PlanView";
@@ -850,6 +851,8 @@ export function App() {
   const handleResetRun = () => {
     lastSubmittedRef.current = null;
     setMissingApiKeyPrompt(null);
+    setEditingPrompt(false);
+    setPromptEditDraft("");
     ctrl.resetRun();
   };
 
@@ -868,6 +871,11 @@ export function App() {
   // edited text as a new request with the same settings and attachments.
   const [editingPrompt, setEditingPrompt] = useState(false);
   const [promptEditDraft, setPromptEditDraft] = useState("");
+  useEffect(() => {
+    if (state.run.active || !state.run.requestText) {
+      setEditingPrompt(false);
+    }
+  }, [state.run.active, state.run.requestText]);
   // Pasted text is marked as pasted (never trusted like typed text). Editing would turn it into typed
   // text, so a prompt with pasted text cannot be edited in place.
   const sentPromptHasPaste = (lastSubmittedRef.current?.wireText ?? "").includes(PASTE_OPEN_TAG);
@@ -882,21 +890,22 @@ export function App() {
     setEditingPrompt(false);
     setPromptEditDraft("");
   };
-  const sendPromptEdit = () => {
-    const text = promptEditDraft.trim();
-    if (!text || state.run.active || composerDisabledReason !== null) return;
-    setEditingPrompt(false);
-    setPromptEditDraft("");
-    handleRetryPrompt(text);
+  const sendPromptEdit = (wireText: string, displayText: string): boolean => {
+    const ok = handleRetryPrompt(wireText, displayText);
+    if (ok) {
+      setEditingPrompt(false);
+      setPromptEditDraft("");
+    }
+    return ok;
   };
 
-  const handleRetryPrompt = (editedText?: string) => {
-    if (state.run.active || composerDisabledReason !== null) return;
+  const handleRetryPrompt = (editedWireText?: string, editedDisplayText?: string): boolean => {
+    if (state.run.active || composerDisabledReason !== null) return false;
     const fallbackText = state.run.requestText.trim();
     const saved = lastSubmittedRef.current;
-    const displayText = editedText ?? (saved?.displayText || fallbackText);
-    const wireText = editedText ?? (saved?.wireText || fallbackText);
-    if (!wireText) return;
+    const displayText = editedDisplayText ?? editedWireText ?? (saved?.displayText || fallbackText);
+    const wireText = editedWireText ?? (saved?.wireText || fallbackText);
+    if (!wireText) return false;
     const attachments = saved?.attachments ?? [];
     const selectedRpcOpt =
       state.connection.rpcOptions.find((o) => o.id === state.composer.rpc) ??
@@ -924,13 +933,14 @@ export function App() {
       displayText,
     };
     if (tavilyMissingKey) {
-      return;
+      return false;
     }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
-      return;
+      return true;
     }
     submitPromptNow(sub);
+    return true;
   };
 
   // "Switch to cloud model" after a local timeout: when the app confirms the planner switch, start the
@@ -1740,44 +1750,14 @@ export function App() {
                       ) : null}
                       <div className="sayit-user-msg-stack">
                         {editingPrompt ? (
-                          <div className="sayit-user-bubble sayit-user-bubble-editing">
-                            <textarea
-                              className="sayit-user-edit-input"
-                              aria-label="Edit your prompt"
-                              value={promptEditDraft}
-                              maxLength={4000}
-                              rows={Math.min(8, Math.max(2, promptEditDraft.split("\n").length))}
-                              autoFocus
-                              onFocus={(e) => {
-                                const end = e.currentTarget.value.length;
-                                e.currentTarget.setSelectionRange(end, end);
-                              }}
-                              onChange={(e) => setPromptEditDraft(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Escape") {
-                                  e.preventDefault();
-                                  cancelPromptEdit();
-                                } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                                  e.preventDefault();
-                                  sendPromptEdit();
-                                }
-                              }}
-                            />
-                            <div className="sayit-user-edit-actions">
-                              <button type="button" className="sayit-user-edit-btn" onClick={cancelPromptEdit}>
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                className="sayit-user-edit-btn sayit-user-edit-send"
-                                disabled={!promptEditDraft.trim() || composerDisabledReason !== null}
-                                title={composerDisabledReason ?? undefined}
-                                onClick={sendPromptEdit}
-                              >
-                                Send
-                              </button>
-                            </div>
-                          </div>
+                          <InlinePromptEditor
+                            initialText={promptEditDraft}
+                            attachmentsCount={lastSubmittedRef.current?.attachments.length ?? 0}
+                            disabledReason={composerDisabledReason}
+                            tavilyMissingKeyLabel={tavilyMissingKey?.label ?? null}
+                            onCancel={cancelPromptEdit}
+                            onSend={sendPromptEdit}
+                          />
                         ) : (
                           <div className="sayit-user-bubble">
                             {state.run.requestText || "Current request"}
