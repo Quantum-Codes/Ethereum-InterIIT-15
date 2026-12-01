@@ -144,20 +144,24 @@ def test_page_watches_receipts_through_the_wallet_every_second() -> None:
     assert "pollingInterval: RECEIPT_POLL_MS" in bridge
     assert 'let receiptSource: ReceiptSource = "wallet";' in bridge
     assert "localStorage" not in bridge
-    # The Planner switch lives in Settings -> Providers & Toolchain, once (not in AI Model Engine).
+    # The Planner switch lives in Settings -> AI Model Engine; Providers & Toolchain keeps Execution.
     switch = (REPO / "web" / "src" / "components" / "PlannerModeSwitch.tsx").read_text(encoding="utf-8")
     assert 'role="radiogroup"' in switch and '"Local"' in switch and '"Cloud"' in switch
     app = (REPO / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
-    assert app.index("providersSlot={") < app.index("<PlannerModeSwitch")
+    assert app.count('sections={["planner"]}') == 1 and app.count('sections={["execution"]}') == 1
+    ai_slot = app[app.index("llamaSlot={") : app.index("webSearchSlot={")]
+    assert 'sections={["planner"]}' in ai_slot
+    providers_slot = app[app.index("providersSlot={") :]
+    assert 'sections={["execution"]}' in providers_slot
     setup_panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert "setup-planner-mode-select" not in setup_panel
     state = (REPO / "web" / "src" / "state.ts").read_text(encoding="utf-8")
-    assert "switch the Planner to Cloud in Settings → Providers & Toolchain" in state
+    assert "switch the Planner to Cloud in Settings → AI Model Engine" in state
 
 
 def test_each_setting_lives_in_one_settings_tab() -> None:
     app = (REPO / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
-    # Providers & Toolchain: planner + execution (Live/Simulation) switch, Tor network panel, RPC node, exchange.
+    # Providers & Toolchain: execution (Live/Simulation) switch, Tor network panel, RPC node, exchange.
     assert 'renderSettingsPickers(["rpc", "exchange"])' in app
     assert "onPreviewChange={pickPreview}" in app
     # AI Model Engine: which local and cloud model runs use, and who reads documents.

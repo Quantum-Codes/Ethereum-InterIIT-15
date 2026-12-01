@@ -681,10 +681,22 @@ export function ComposerPanel({
                 >
                   {cloudModelOptions.map((opt) => (
                     <option key={opt.id} value={opt.id}>
-                      {opt.tor === false ? `${opt.label} — doesn't work with Tor` : opt.label}
+                      {opt.label}
                     </option>
                   ))}
                 </select>
+                {(() => {
+                  const chosen =
+                    cloudModelOptions.find((o) => o.id === selectedCloudModel) ?? cloudModelOptions[0];
+                  if (chosen?.tor !== false) return null;
+                  return (
+                    <span className={torOn ? "settings-warn-note" : "settings-soft-note"} role="note">
+                      {torOn
+                        ? "This provider blocks Tor. While Network is set to Tor, each request asks before using your own IP."
+                        : "This provider blocks Tor. That's fine now: Network is set to your own IP."}
+                    </span>
+                  );
+                })()}
               </label>
             ) : null}
 
@@ -758,7 +770,31 @@ export function ComposerPanel({
 
         {shows("reader") || shows("preview") ? (
         <div className="composer-controls-row">
-          {shows("reader") && cloudReaderAvailable ? (
+          {shows("reader") && cloudReaderAvailable && isSettingsMode ? (
+            // In Settings the reader is a segmented switch like the Planner's.
+            <div className="settings-switch-block">
+              <h3 id="reader-switch-title" className="planner-mode-title">
+                Read documents and web pages with
+              </h3>
+              <div className="planner-mode-switch" role="radiogroup" aria-labelledby="reader-switch-title">
+                {(["local", "cloud"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={reader === value}
+                    className={reader === value ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                    disabled={composerDisabled}
+                    onClick={() => {
+                      if (reader !== value) onReaderChange(value);
+                    }}
+                  >
+                    {value === "local" ? "This computer" : "Cloud"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : shows("reader") && cloudReaderAvailable ? (
             <div
               className="reader-switch-group"
               role="group"

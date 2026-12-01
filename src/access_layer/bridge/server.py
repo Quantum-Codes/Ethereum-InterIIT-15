@@ -80,7 +80,9 @@ _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "p
 _LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "option_id"})
 _TOKEN_LOOKUP_KEYS = frozenset({"v", "type", "request_id", "chain_id", "address"})
 # Remembered composer choices (page -> app); ids are checked against the configured options.
-_DEFAULTS_KEYS = frozenset({"v", "type", "rpc", "model", "cloud_model", "exchange", "search", "rpc_verify", "preview"})
+_DEFAULTS_KEYS = frozenset(
+    {"v", "type", "rpc", "model", "cloud_model", "exchange", "search", "rpc_verify", "preview", "reader"}
+)
 _SETUP_KEYS = frozenset({
     "v",
     "type",
@@ -577,7 +579,7 @@ class BridgeServer:
         network: Optional[dict[str, Any]] = None,
         tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
         helios: Optional[dict[str, Any]] = None,
-        page_defaults: Optional[dict[str, bool]] = None,
+        page_defaults: Optional[dict[str, Any]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -704,7 +706,9 @@ class BridgeServer:
         if page_defaults:
             # Remembered composer switches (Helios verify, preview).
             runtime_setup["page_defaults"] = {
-                str(k): bool(v) for k, v in page_defaults.items() if isinstance(v, bool)
+                str(k): v
+                for k, v in page_defaults.items()
+                if isinstance(v, bool) or (k == "reader" and v in ("local", "cloud"))
             }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()

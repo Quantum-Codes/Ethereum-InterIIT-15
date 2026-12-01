@@ -113,7 +113,8 @@ page -> server (PIN required), sent when the user picks an RPC node, model, exch
 {"v":1,"type":"defaults","rpc":"sepolia","cloud_model":"zk-gemini","rpc_verify":false}
 ```
 server -> page: `{"v":1,"type":"defaults_result","ok":true,"message":"Saved."}`
-- Allowed keys: `rpc`, `model`, `cloud_model`, `exchange`, `search` (ids checked against the configured options) and `rpc_verify`, `preview` (booleans); any other field is refused. The ids are written to the settings file as `rpc_default`, `model_default`, `cloud_model_default`, `exchange_default`, `search_default`, the switches as `"page_defaults": {"rpc_verify": false, "preview": true}`. The `hello` reply carries the new defaults and `cloud_setup.page_defaults`.
+- Allowed keys: `rpc`, `model`, `cloud_model`, `exchange`, `search` (ids checked against the configured options), `rpc_verify`, `preview` (booleans) and `reader` (`"local"` or `"cloud"`); any other field is refused. The ids are written to the settings file as `rpc_default`, `model_default`, `cloud_model_default`, `exchange_default`, `search_default`, the rest as `"page_defaults": {"rpc_verify": false, "preview": true, "reader": "local"}`.
+- Settings has one Save: it sends every Settings edit in one `setup` message (planner, network, transaction tracking, cloud model and keys, llama.cpp, web search key, address book, token caps, permit expiry), then, once that is saved, one `defaults` message for the pickers. The `hello` reply carries the new defaults and `cloud_setup.page_defaults`.
 - It has its own result message, so it never answers a pending `setup`.
 
 ### zk-API tickets in `cloud_setup.models`

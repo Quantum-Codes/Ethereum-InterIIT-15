@@ -7,17 +7,23 @@ const NETWORKS: ReadonlyArray<{ chainId: number; label: string; hint: string }> 
 
 export interface NetworkToggleProps {
   chainId: number | null;
+  /** No wallet connected: the switch is shown but cannot be used. */
+  walletConnected: boolean;
   disabled: boolean;
   onSwitch: (chainId: number) => Promise<string | null>;
 }
 
-/** Anvil / Sepolia switch. Switches the wallet; the RPC node and exchange follow the wallet's chain. */
-export function NetworkToggle({ chainId, disabled, onSwitch }: NetworkToggleProps) {
+/**
+ * Anvil / Sepolia switch (Settings -> Providers & Toolchain). It switches the wallet's network at once
+ * (MetaMask keeps it), so it is not part of Save; the RPC node and exchange follow the wallet's chain.
+ */
+export function NetworkToggle({ chainId, walletConnected, disabled, onSwitch }: NetworkToggleProps) {
   const [pending, setPending] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const locked = disabled || !walletConnected || pending !== null;
 
   const pick = (target: number) => {
-    if (disabled || pending !== null || target === chainId) return;
+    if (locked || target === chainId) return;
     setPending(target);
     setError(null);
     void onSwitch(target).then((msg) => {
@@ -27,34 +33,45 @@ export function NetworkToggle({ chainId, disabled, onSwitch }: NetworkToggleProp
   };
 
   return (
-    <div className="sayit-network-toggle">
-      <div className="sayit-network-toggle-row" role="group" aria-label="Network">
-        {NETWORKS.map((n) => {
-          const active = chainId === n.chainId;
-          return (
-            <button
-              key={n.chainId}
-              type="button"
-              className={active ? "sayit-network-btn is-active" : "sayit-network-btn"}
-              aria-pressed={active}
-              disabled={disabled || pending !== null}
-              data-tooltip={disabled ? "Wait for the current run to finish." : n.hint}
-              title={disabled ? "Wait for the current run to finish." : n.hint}
-              onClick={() => pick(n.chainId)}
-            >
-              <span className="sayit-nav-label">{pending === n.chainId ? "Switching..." : n.label}</span>
-              <span className="sayit-network-short" aria-hidden="true">
-                {n.label[0]}
-              </span>
-            </button>
-          );
-        })}
+    <section className="card setup-card planner-mode-card" aria-labelledby="chain-toggle-title">
+      <div className="planner-mode-group">
+        <h3 id="chain-toggle-title" className="planner-mode-title">
+          Chain
+        </h3>
+        <div className="planner-mode-row">
+          <div className="planner-mode-switch" role="radiogroup" aria-labelledby="chain-toggle-title">
+            {NETWORKS.map((n) => {
+              const active = chainId === n.chainId;
+              return (
+                <button
+                  key={n.chainId}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={active ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                  disabled={locked && !active}
+                  title={n.hint}
+                  onClick={() => pick(n.chainId)}
+                >
+                  {pending === n.chainId ? "Switching..." : n.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="setup-note planner-mode-note">
+            {!walletConnected
+              ? "Connect your wallet to switch chains."
+              : disabled
+                ? "Wait for the current request to finish."
+                : "Switches your wallet's network right away (not part of Save). The RPC node and exchange below follow it."}
+          </p>
+        </div>
+        {error ? (
+          <p className="settings-warn-note" role="status">
+            {error}
+          </p>
+        ) : null}
       </div>
-      {error ? (
-        <p className="sayit-network-error sayit-nav-label" role="status">
-          {error}
-        </p>
-      ) : null}
-    </div>
+    </section>
   );
 }

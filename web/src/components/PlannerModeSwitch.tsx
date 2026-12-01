@@ -7,6 +7,8 @@ export interface PlannerModeSwitchProps {
   preview: boolean;
   previewDisabled?: boolean;
   onPreviewChange: (preview: boolean) => void;
+  /** Which switches to show (default both): the Planner lives in AI Model Engine, Execution in Providers. */
+  sections?: Array<"planner" | "execution">;
 }
 
 /** Local | Cloud planner switch + Live | Simulation execution switch in one card. */
@@ -17,6 +19,7 @@ export function PlannerModeSwitch({
   preview,
   previewDisabled = false,
   onPreviewChange,
+  sections = ["planner", "execution"],
 }: PlannerModeSwitchProps) {
   const mode = setup?.plannerMode === "cloud" ? "cloud" : "local";
   const hasCloud = (setup?.models ?? []).some((m) => m.kind === "cloud" || m.kind === "zkapi");
@@ -30,7 +33,11 @@ export function PlannerModeSwitch({
     { value: "simulation", label: "Simulation" },
   ];
   return (
-    <section className="card setup-card planner-mode-card" aria-label="Planner and execution mode">
+    <section
+      className="card setup-card planner-mode-card"
+      aria-label={sections.length === 1 ? (sections[0] === "planner" ? "Planner" : "Execution mode") : "Planner and execution mode"}
+    >
+      {sections.includes("planner") ? (
       <div className="planner-mode-group">
         <h3 id="planner-mode-title" className="planner-mode-title">
           Planner
@@ -56,15 +63,17 @@ export function PlannerModeSwitch({
           <p className="setup-note planner-mode-note">
             {mode === "cloud"
               ? "Every request is planned by the cloud model chosen below, straight away (no question asked)."
-              : "The model on this computer plans. A request goes to the cloud model only when its complexity score reaches the threshold in AI Model Engine."}
+              : "The model on this computer plans. A request goes to the cloud model only when its complexity score reaches the threshold set below."}
             {mode === "cloud" && !hasCloud
-              ? " No cloud model is set up yet: add one and its key in Settings → AI Model Engine."
+              ? " No cloud model is set up yet: add one and its key in Cloud model setup below."
               : ""}
             {!setup ? " Waiting for the app to report its settings." : ""}
           </p>
         </div>
       </div>
+      ) : null}
 
+      {sections.includes("execution") ? (
       <div className="planner-mode-group">
         <h3 id="execution-mode-title" className="planner-mode-title">
           Execution
@@ -94,6 +103,7 @@ export function PlannerModeSwitch({
           </p>
         </div>
       </div>
+      ) : null}
     </section>
   );
 }

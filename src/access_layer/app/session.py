@@ -163,6 +163,8 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 # Composer switches remembered between sessions (settings "page_defaults"); the pickers' choices are
 # remembered in rpc_default / model_default / cloud_model_default / exchange_default / search_default.
 PAGE_DEFAULT_SWITCHES = ("rpc_verify", "preview")
+# Who reads documents and web pages (the composer's reader), also kept in "page_defaults".
+PAGE_DEFAULT_READERS = ("local", "cloud")
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _CUSTOM_TOKEN_ENTRY_KEYS = frozenset({"address", "symbol", "decimals", "name"})
 _ERC20_SEL_SYMBOL = "0x95d89b41"
@@ -864,7 +866,7 @@ class AppSettings:
     # chain id -> built-in symbols the user added back (beyond ETH and USDC), settings "listed_tokens".
     listed_tokens: dict[int, frozenset[str]] = field(default_factory=dict)
     # Remembered composer switches (rpc_verify, preview), settings "page_defaults".
-    page_defaults: dict[str, bool] = field(default_factory=dict)
+    page_defaults: dict[str, Any] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         key_state = "<set>" if self.api_key else "<unset>"
@@ -1516,14 +1518,19 @@ def _parse_model_options(
     return tuple(options), local_default, cloud_default
 
 
-def _parse_page_defaults(raw: Any) -> dict[str, bool]:
+def _parse_page_defaults(raw: Any) -> dict[str, Any]:
     """Validate the optional 'page_defaults' map: remembered composer switches (true/false each)."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
         raise _err("bad_settings", "page_defaults must be a JSON object")
-    out: dict[str, bool] = {}
+    out: dict[str, Any] = {}
     for key, val in raw.items():
+        if key == "reader":
+            if val not in PAGE_DEFAULT_READERS:
+                raise _err("bad_settings", "page_defaults.reader must be 'local' or 'cloud'")
+            out[key] = val
+            continue
         if key not in PAGE_DEFAULT_SWITCHES:
             raise _err("bad_settings", f"page_defaults has an unknown key {key!r}")
         if not isinstance(val, bool):
@@ -2488,7 +2495,7 @@ class AppSession:
         env_path: Optional[str] = None,
         pin_hash: Optional[str] = None,
         custom_tokens: Optional[Sequence[Token]] = None,
-        page_defaults: Optional[dict[str, bool]] = None,
+        page_defaults: Optional[dict[str, Any]] = None,
     ) -> None:
         if isinstance(protections_off, (str, bytes)) or not isinstance(protections_off, (set, frozenset)):
             raise _err("bad_protections_off", "protections_off must be a frozenset of switch names")
@@ -2664,8 +2671,10 @@ class AppSession:
             set_custom_tokens(self._custom_tokens)
         else:
             self._custom_tokens = list(get_custom_tokens())
-        self._page_defaults: dict[str, bool] = {
-            k: v for k, v in (page_defaults or {}).items() if k in PAGE_DEFAULT_SWITCHES and isinstance(v, bool)
+        self._page_defaults: dict[str, Any] = {
+            k: v
+            for k, v in (page_defaults or {}).items()
+            if (k in PAGE_DEFAULT_SWITCHES and isinstance(v, bool)) or (k == "reader" and v in PAGE_DEFAULT_READERS)
         }
 
         if hasattr(self.bridge, "set_setup_handler"):
@@ -4406,16 +4415,28 @@ class AppSession:
             return raw.strip()
 
         rpc = _pick("rpc", {o.id for o in self._rpc_options})
+        if rpc is not None:
+            rpc_opt = next(o for o in self._rpc_options if o.id == rpc)
+            if rpc_opt.api_key_env and not rpc_opt.api_key:
+                # Saved as the default, a node whose key is missing would stop the app at its next start.
+                raise _err(
+                    "bad_defaults",
+                    f"{rpc_opt.label} needs the API key {rpc_opt.api_key_env}; add it to .env first, then choose it.",
+                )
         model = _pick("model", {o.id for o in self._model_options if o.kind == "local"})
         cloud_model = _pick("cloud_model", {o.id for o in self._model_options if o.kind in ("cloud", "zkapi")})
         exchange = _pick("exchange", {o.id for o in self._exchange_options})
         search = _pick("search", {o.id for o in self._search_options}) if self._has_explicit_search_options else None
-        switches: dict[str, bool] = {}
+        switches: dict[str, Any] = {}
         for key in PAGE_DEFAULT_SWITCHES:
             if key in msg and msg[key] is not None:
                 if not isinstance(msg[key], bool):
                     raise _err("bad_defaults", f"{key} must be true or false")
                 switches[key] = msg[key]
+        if msg.get("reader") is not None:
+            if msg["reader"] not in PAGE_DEFAULT_READERS:
+                raise _err("bad_defaults", "reader must be 'local' or 'cloud'")
+            switches["reader"] = msg["reader"]
 
         with self._setup_lock:
             if rpc is not None:

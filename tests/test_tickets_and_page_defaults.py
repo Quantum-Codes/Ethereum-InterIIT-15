@@ -86,3 +86,46 @@ def test_bad_page_defaults_in_settings_file_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ModuleError) as exc:
         load_settings(sp)
     assert exc.value.code == "bad_settings"
+
+
+def test_one_save_applies_and_persists_every_kind_of_setting(tmp_path: Path) -> None:
+    """Settings' single Save sends one setup message with many changes; all apply and reach the files."""
+    session, sp, bridge = _make_session(tmp_path, _make_erc20_rpc({}))
+    note = session.apply_page_setup(
+        {
+            "cloud_threshold": 7,
+            "cloud_planner_ask": False,
+            "allow_remote_extractor": False,
+            "ask_before_every_signing": True,
+            "planner_mode": "local",
+            "receipt_source": "public",
+            "network_mode": "direct",
+            "own_ip_fallback": "never",
+            "address_book": {"Alice": "0x" + "1" * 40, "Bob": "0x" + "2" * 40},
+            "policy_caps": {"ETH": {"per_request": "2", "per_recipient": "3"}},
+            "auto_approve_limit": {"ETH": "0.1"},
+            "permit_expiry_seconds": 600,
+        }
+    )
+    assert isinstance(note, str)
+    saved = json.loads(sp.read_text(encoding="utf-8"))
+    assert saved["cloud_threshold"] == 7
+    assert saved["cloud_planner_ask"] is False
+    assert saved["ask_before_every_signing"] is True
+    assert saved["receipt_source"] == "public"
+    assert saved["network"]["mode"] == "direct" and saved["network"]["own_ip_fallback"] == "never"
+    book = json.loads((tmp_path / "ab.json").read_text(encoding="utf-8"))
+    assert set(book) == {"Alice", "Bob"}
+    policy = json.loads((tmp_path / "policy.json").read_text(encoding="utf-8"))
+    assert policy["caps"]["ETH"] == {"per_request": "2", "per_recipient": "3"}
+    assert policy["auto_approve_limit"] == {"ETH": "0.1"}
+    assert policy["permit_expiry_seconds"] == 600
+    # The page gets the new values back.
+    assert bridge.runtime["cloud_threshold"] == 7
+    assert bridge.runtime["receipt_source"] == "public"
+
+    # Remembered reader choice (page_defaults) round-trips too.
+    session.apply_page_defaults({"reader": "cloud"})
+    assert load_settings(sp).page_defaults["reader"] == "cloud"
+    with pytest.raises(ModuleError):
+        session.apply_page_defaults({"reader": "somewhere"})

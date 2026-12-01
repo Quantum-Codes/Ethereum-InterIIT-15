@@ -81,6 +81,7 @@ export function createInitialState(): AppState {
       askBeforeEverySigning: false,
       cloudSetup: null,
       setupNotice: null,
+      defaultsNotice: null,
       pinConfigured: null,
       pinVerified: false,
       pinPending: false,
@@ -359,6 +360,12 @@ export function reducer(state: AppState, action: AppAction): AppState {
           : state.composer,
       };
     }
+
+    case "DEFAULTS_RESULT":
+      return {
+        ...state,
+        connection: { ...state.connection, defaultsNotice: { ok: action.ok, message: action.message } },
+      };
 
     case "SETUP_RESULT":
       return {
@@ -2180,16 +2187,16 @@ export function explainRunError(
     return "No zkAPI tickets are configured. Open Settings → AI Model Engine to paste a ticket code, configure a cloud API key, or switch to the local model.";
   }
   if (moduleName === "front.llm" && code === "request_failed") {
-    return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or switch the Planner to Cloud in Settings → Providers & Toolchain (with a cloud model set up in Settings → AI Model Engine).";
+    return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or switch the Planner to Cloud in Settings → AI Model Engine (with a cloud model set up there).";
   }
   if (moduleName === "tool.websearch" && code === "not_in_page") {
-    return "The web search ran, but the results did not answer the question. Nothing was signed or sent. Try rewording it, or pick another search engine in Settings → Providers & Toolchain.";
+    return "The web search ran, but the results did not answer the question. Nothing was signed or sent. Try rewording it, or pick another search engine in Settings → Web Search.";
   }
   if (moduleName === "tool.doc_search" && code === "not_in_source") {
     return "The document was read, but it does not contain what was asked for. Nothing was signed or sent.";
   }
   if (moduleName === "webfetch.search" && code === "search_unavailable") {
-    return message?.trim() || "The selected search engine could not be reached. Pick another one in Settings → Providers & Toolchain.";
+    return message?.trim() || "The selected search engine could not be reached. Pick another one in Settings → Web Search.";
   }
   if (moduleName === "front.llm" && code === "timeout") {
     return "The model on this computer took too long to answer. Try again, raise its timeout, or use a cloud model in Settings → AI Model Engine.";

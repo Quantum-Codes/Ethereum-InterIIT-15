@@ -205,6 +205,8 @@ export interface AppState {
     askBeforeEverySigning: boolean;
     cloudSetup: CloudSetupState | null;
     setupNotice: { ok: boolean; message: string; code?: string } | null;
+    /** The app's answer to the last remembered-choices (defaults) message. */
+    defaultsNotice: { ok: boolean; message: string } | null;
     pinConfigured: boolean | null;
     pinVerified: boolean;
     pinPending: boolean;
@@ -398,7 +400,7 @@ export interface CloudSetupState {
   /** Whether the Helios binary can run on this computer (checked by the app at start-up). */
   helios?: { ok: boolean; detail: string };
   /** Remembered composer switches from the settings file (page_defaults). */
-  pageDefaults?: { rpcVerify?: boolean; preview?: boolean };
+  pageDefaults?: { rpcVerify?: boolean; preview?: boolean; reader?: "local" | "cloud" };
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];
@@ -470,6 +472,7 @@ export type AppAction =
   | { type: "SET_ASK_BEFORE_EVERY_SIGNING"; value: boolean }
   | { type: "SET_CLOUD_SETUP"; setup: CloudSetupState }
   | { type: "SETUP_RESULT"; ok: boolean; message: string; code?: string }
+  | { type: "DEFAULTS_RESULT"; ok: boolean; message: string }
   | { type: "SET_PIN_CONFIGURED"; configured: boolean }
   | { type: "PIN_SUBMITTED" }
   | { type: "PIN_RESULT"; ok: boolean; message: string; configured?: boolean }

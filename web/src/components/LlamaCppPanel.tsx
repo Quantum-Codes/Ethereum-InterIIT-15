@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import type { CloudSetupState, LocalModelSetupPayload } from "../types";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
+import type { SettingsSectionHandle } from "../bridge";
+import type { CloudSetupState } from "../types";
 
 export interface LlamaCppPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
-  notice: { ok: boolean; message: string } | null;
-  onSave: (localModel: LocalModelSetupPayload) => boolean;
 }
 
 type Field = "temperature" | "topP" | "maxTokens" | "repeatPenalty";
@@ -33,8 +32,11 @@ function isLoopbackUrl(raw: string): boolean {
   }
 }
 
-/** llama.cpp endpoint and sampling for the local model. Saved to the backend and the settings file. */
-export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }: LlamaCppPanelProps) {
+/** llama.cpp endpoint and sampling for the local model. A draft until the Save at the bottom of Settings. */
+export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProps>(function LlamaCppPanel(
+  { bridgeReady, runActive, setup },
+  ref
+) {
   const locals = setup?.localModels ?? [];
   const [modelId, setModelId] = useState("");
   const [endpoint, setEndpoint] = useState("");
@@ -45,10 +47,9 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
     repeatPenalty: "",
   });
   const [seededFor, setSeededFor] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const pending = useRef(false);
 
   const selected = locals.find((m) => m.id === modelId) ?? locals[0] ?? null;
+  const locked = !bridgeReady || runActive;
 
   useEffect(() => {
     if (!selected || seededFor === selected.id) return;
@@ -63,45 +64,45 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
     setSeededFor(selected.id);
   }, [selected, seededFor]);
 
-  useEffect(() => {
-    if (!notice || !pending.current) return;
-    pending.current = false;
-    setMessage({ ok: notice.ok, text: notice.message });
-  }, [notice]);
-
-  const save = () => {
-    if (!selected) return;
-    const trimmed = endpoint.trim();
-    if (!isLoopbackUrl(trimmed)) {
-      setMessage({
-        ok: false,
-        text: "The endpoint must be on this computer: http://127.0.0.1:<port>/v1, localhost or [::1].",
-      });
-      return;
-    }
-    const parsed: Record<Field, number | null> = { temperature: null, topP: null, maxTokens: null, repeatPenalty: null };
-    for (const field of Object.keys(LIMITS) as Field[]) {
-      const raw = values[field].trim();
-      if (!raw) continue;
-      const num = Number(raw);
-      const { min, max, integer, label } = LIMITS[field];
-      if (!Number.isFinite(num) || num < min || num > max || (integer && !Number.isInteger(num))) {
-        setMessage({
-          ok: false,
-          text: `${label} must be ${integer ? "a whole number" : "a number"} from ${min} to ${max}, or blank for the default.`,
-        });
-        return;
-      }
-      parsed[field] = num;
-    }
-    const sent = onSave({ id: selected.id, baseUrl: trimmed, ...parsed });
-    if (!sent) {
-      setMessage({ ok: false, text: "The bridge is not connected, so nothing was saved." });
-      return;
-    }
-    pending.current = true;
-    setMessage({ ok: true, text: "Saving..." });
-  };
+  useImperativeHandle(
+    ref,
+    () => ({
+      collect: () => {
+        if (!selected || seededFor !== selected.id) return { changes: [] };
+        const trimmed = endpoint.trim();
+        const changed: string[] = [];
+        if (trimmed !== selected.baseUrl) changed.push("endpoint");
+        for (const f of Object.keys(LIMITS) as Field[]) {
+          if (values[f].trim() !== asText(selected[f])) changed.push(LIMITS[f].label.toLowerCase());
+        }
+        if (changed.length === 0) return { changes: [] };
+        const label = `llama.cpp (${selected.label}): ${changed.join(", ")}`;
+        if (!isLoopbackUrl(trimmed)) {
+          return {
+            changes: [label],
+            error: "The llama.cpp endpoint must be on this computer: http://127.0.0.1:<port>/v1, localhost or [::1].",
+          };
+        }
+        const parsed: Record<Field, number | null> = { temperature: null, topP: null, maxTokens: null, repeatPenalty: null };
+        for (const f of Object.keys(LIMITS) as Field[]) {
+          const raw = values[f].trim();
+          if (!raw) continue;
+          const num = Number(raw);
+          const { min, max, integer, label: name } = LIMITS[f];
+          if (!Number.isFinite(num) || num < min || num > max || (integer && !Number.isInteger(num))) {
+            return {
+              changes: [label],
+              error: `llama.cpp ${name} must be ${integer ? "a whole number" : "a number"} from ${min} to ${max}, or blank for the default.`,
+            };
+          }
+          parsed[f] = num;
+        }
+        return { setup: { localModel: { id: selected.id, baseUrl: trimmed, ...parsed } }, changes: [label] };
+      },
+      reset: () => setSeededFor(null),
+    }),
+    [selected, seededFor, endpoint, values]
+  );
 
   const field = (name: Field, step: string, placeholder: string) => (
     <label className="sayit-inference-field" htmlFor={`llama-${name}`}>
@@ -115,25 +116,24 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
         step={step}
         placeholder={placeholder}
         value={values[name]}
+        disabled={locked}
         onChange={(e) => setValues((prev) => ({ ...prev, [name]: e.target.value }))}
       />
     </label>
   );
 
   return (
-    <div className="sayit-subpanel">
-      <div className="sayit-subpanel-head">
-        <h3>llama.cpp Server Endpoint &amp; Inference Parameters</h3>
-      </div>
+    <details className="card setup-card llama-card">
+      <summary>Local model server (llama.cpp)</summary>
       {!selected ? (
-        <p className="sayit-subpanel-note">
+        <p className="setup-note">
           {setup ? "No local model is configured in the settings file." : "Waiting for the bridge to report the local model."}
         </p>
       ) : (
         <>
-          <p className="sayit-subpanel-note">
-            Sent with every call to the local model and saved to the settings file. Leave a number blank to use the
-            default (temperature 0; the server&apos;s own value for the rest).
+          <p className="setup-note">
+            Where the local model runs and how it samples. Leave a number blank for the default (temperature 0;
+            the server&apos;s own value for the rest).
           </p>
           {locals.length > 1 ? (
             <label className="sayit-inference-field" htmlFor="llama-model-select">
@@ -145,7 +145,6 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
                 onChange={(e) => {
                   setModelId(e.target.value);
                   setSeededFor(null);
-                  setMessage(null);
                 }}
               >
                 {locals.map((m) => (
@@ -163,6 +162,7 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
               name="llamaLocalEndpoint"
               type="text"
               value={endpoint}
+              disabled={locked}
               onChange={(e) => setEndpoint(e.target.value)}
               placeholder="http://127.0.0.1:8080/v1"
             />
@@ -184,27 +184,12 @@ export function LlamaCppPanel({ bridgeReady, runActive, setup, notice, onSave }:
             </label>
             {field("repeatPenalty", "0.05", "server default")}
           </div>
-          <p className="sayit-subpanel-note">
-            Context size is fixed when llama-server starts (its <code>-c</code> flag) and is read from the
-            server, so it cannot be changed here.
-            {selected.nCtx === null ? " It shows unknown when the server is not running." : ""}
+          <p className="setup-note">
+            Context size is set when llama-server starts (its <code>-c</code> flag)
+            {selected.nCtx === null ? "; it shows unknown while the server is not running" : ""}.
           </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={save}
-            disabled={!bridgeReady || runActive}
-            title={runActive ? "Wait for the current run to finish." : undefined}
-          >
-            Save llama.cpp settings
-          </button>
-          {message ? (
-            <p className="sayit-subpanel-note" role="status">
-              {message.ok ? "" : "Not saved: "}{message.text}
-            </p>
-          ) : null}
         </>
       )}
-    </div>
+    </details>
   );
-}
+});

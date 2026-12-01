@@ -478,7 +478,8 @@ def test_page_has_the_network_switch_and_route_badges() -> None:
     assert "Send everything through Tor" in panel and "Use my own IP" in panel
     assert "When a site blocks Tor" in panel and "MetaMask is not routed by this app" in panel
     app = (web / "App.tsx").read_text(encoding="utf-8")
-    assert app.index("<PlannerModeSwitch") < app.index("<NetworkPanel")  # Providers & Toolchain
+    providers = app[app.index("providersSlot={") :]
+    assert providers.index("<PlannerModeSwitch") < providers.index("<NetworkPanel")  # Execution, then Network
     bridge = (web / "bridge.ts").read_text(encoding="utf-8")
     assert "body.network_mode = payload.networkMode" in bridge and "body.own_ip_fallback = payload.ownIpFallback" in bridge
     assert '"via Tor"' in (web / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8") or "via Tor" in (web / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")

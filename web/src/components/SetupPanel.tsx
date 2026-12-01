@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import type { SettingsSectionHandle, SetupPayload } from "../bridge";
 import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ZkTicketInfo } from "../types";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
@@ -79,42 +80,20 @@ export interface SetupPanelProps {
   runActive: boolean;
   setup: CloudSetupState | null;
   selectedCloudModel?: string | null;
-  notice: { ok: boolean; message: string } | null;
-  onSave: (payload: {
-    cloudThreshold: number;
-    cloudPlannerAsk: boolean;
-    allowRemoteExtractor: boolean;
-    askBeforeEverySigning: boolean;
-    cloudModel?: string;
-    model?: string;
-    baseUrl?: string;
-    timeoutSeconds?: number;
-    apiKey?: string;
-    clearApiKey?: boolean;
-    ticketCode?: string;
-    clearTicketCode?: boolean;
-    provider?: string;
-    permitExpirySeconds?: number;
-    reasoningEffort?: string;
-    plannerMode?: "local" | "cloud";
-  }) => boolean;
   /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
   onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
 }
 
-export function SetupPanel({
-  bridgeReady,
-  runActive,
-  setup,
-  selectedCloudModel,
-  notice,
-  onSave,
-  onListModels,
-}: SetupPanelProps) {
+/** Cloud model, keys, complexity threshold and signing switches. A draft until the Save at the bottom of Settings. */
+export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(function SetupPanel(
+  { bridgeReady, runActive, setup, selectedCloudModel, onListModels },
+  ref
+) {
   const [providerKey, setProviderKey] = useState<ProviderKey>("");
   const [apiKey, setApiKey] = useState("");
   const [ticketCode, setTicketCode] = useState("");
   const [clearKey, setClearKey] = useState(false);
+  const [clearTickets, setClearTickets] = useState(false);
   const [modelName, setModelName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState("60");
@@ -127,14 +106,9 @@ export function SetupPanel({
   const [expiryMinutes, setExpiryMinutes] = useState("30");
   const [effort, setEffort] = useState("");
   const [seeded, setSeeded] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [localNotice, setLocalNotice] = useState<{ ok: boolean; message: string } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [redeemingTickets, setRedeemingTickets] = useState(false);
-  const okButtonRef = useRef<HTMLButtonElement | null>(null);
-  const saveTicket = useRef(0);
-  const pendingSaveRef = useRef(false);
   const prevSelectedModelRef = useRef<string | null | undefined>(selectedCloudModel);
+  // The saved model the panel opened on: choosing another one is an unsaved change.
+  const baselineModelIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!setup || seeded) return;
@@ -151,6 +125,7 @@ export function SetupPanel({
         : undefined) ??
       setup.models.find((m) => m.keySet === true && providerKeyFor(m) !== null) ??
       setup.models.find((m) => providerKeyFor(m) !== null);
+    baselineModelIdRef.current = first?.id ?? null;
     if (first) {
       setProviderKey(providerKeyFor(first) as string);
       setModelName(first.model);
@@ -179,40 +154,13 @@ export function SetupPanel({
       (m) => m.id === selectedCloudModel && providerKeyFor(m) !== null
     );
     if (!match) return;
+    baselineModelIdRef.current = match.id;
     setProviderKey(providerKeyFor(match) as string);
     setModelName(match.model);
     setEffort(match.reasoningEffort ?? "");
     setBaseUrl(match.baseUrl);
     setTimeoutSeconds(String(match.timeoutSeconds));
   }, [setup, seeded, selectedCloudModel]);
-
-  useEffect(() => {
-    if (!notice || !pendingSaveRef.current) return;
-    pendingSaveRef.current = false;
-    saveTicket.current += 1;
-    setSaving(false);
-    setRedeemingTickets(false);
-    setLocalNotice(notice);
-    setDialogOpen(true);
-    if (notice.ok) {
-      setApiKey("");
-      setTicketCode("");
-      setClearKey(false);
-    }
-  }, [notice]);
-
-  useEffect(() => {
-    if (!dialogOpen) return;
-    okButtonRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setDialogOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [dialogOpen]);
 
   const [zkList, setZkList] = useState<ListedModel[] | null>(null);
   const [zkError, setZkError] = useState<string | null>(null);
@@ -235,7 +183,6 @@ export function SetupPanel({
     : undefined;
   const keySet = existing?.keySet === true;
   const activeTickets = typeof existing?.activeTickets === "number" ? existing.activeTickets : null;
-  const shown = localNotice;
 
   const zkVendors = useMemo(() => {
     const counts = new Map<string, number>();
@@ -339,6 +286,7 @@ export function SetupPanel({
     setApiKey("");
     setTicketCode("");
     setClearKey(false);
+    setClearTickets(false);
     setListNote(null);
     if (key.startsWith("zkapi:")) {
       const vendor = key.slice("zkapi:".length);
@@ -359,195 +307,149 @@ export function SetupPanel({
     setTimeoutSeconds(String(saved?.timeoutSeconds ?? p.timeout));
   };
 
-  const showNotice = (ok: boolean, message: string) => {
-    pendingSaveRef.current = false;
-    setSaving(false);
-    setRedeemingTickets(false);
-    setLocalNotice({ ok, message });
-    setDialogOpen(true);
-  };
-
-  const clearSavedApiKey = () => {
-    if (!direct || !existing || saving || runActive) return;
-    const parsedThreshold = Number(threshold);
-    const safeThreshold =
-      Number.isInteger(parsedThreshold) && parsedThreshold >= 1 && parsedThreshold <= 10000
-        ? parsedThreshold
-        : setup?.cloudThreshold ?? 5;
-    const sent = onSave({
-      cloudThreshold: safeThreshold,
-      cloudPlannerAsk: askCloud,
-      allowRemoteExtractor: allowRemote,
-      askBeforeEverySigning: askEvery,
-      cloudModel: existing.id,
-      clearApiKey: true,
-    });
-    if (!sent) {
-      showNotice(
-        false,
-        "The bridge is not connected, so the API key could not be deleted. Start the access layer and try again."
-      );
-      return;
-    }
-    pendingSaveRef.current = true;
-    setSaving(true);
-    setRedeemingTickets(false);
-    const ticket = saveTicket.current + 1;
-    saveTicket.current = ticket;
-    window.setTimeout(() => {
-      if (saveTicket.current !== ticket) return;
-      showNotice(
-        false,
-        "The app did not answer. Restart the access layer so this build is running, open the URL it prints, and try again."
-      );
-    }, 10000);
-  };
-
-  const clearSavedTickets = () => {
-    if (!isZkapi || !existing || saving || runActive) return;
-    const parsedThreshold = Number(threshold);
-    const safeThreshold =
-      Number.isInteger(parsedThreshold) && parsedThreshold >= 1 && parsedThreshold <= 10000
-        ? parsedThreshold
-        : setup?.cloudThreshold ?? 5;
-    const sent = onSave({
-      cloudThreshold: safeThreshold,
-      cloudPlannerAsk: askCloud,
-      allowRemoteExtractor: allowRemote,
-      askBeforeEverySigning: askEvery,
-      cloudModel: existing.id,
-      clearTicketCode: true,
-    });
-    if (!sent) {
-      showNotice(
-        false,
-        "The bridge is not connected, so the tickets could not be deleted. Start the access layer and try again."
-      );
-      return;
-    }
-    pendingSaveRef.current = true;
-    setSaving(true);
-    setRedeemingTickets(false);
-    const ticket = saveTicket.current + 1;
-    saveTicket.current = ticket;
-    window.setTimeout(() => {
-      if (saveTicket.current !== ticket) return;
-      showNotice(
-        false,
-        "The app did not answer. Restart the access layer so this build is running, open the URL it prints, and try again."
-      );
-    }, 10000);
-  };
-
-  const save = () => {
+  /** The panel's unsaved edits as one setup payload (validated), with a label for each change. */
+  const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; error?: string } => {
+    if (!setup || !seeded) return { changes: [] };
+    const changes: string[] = [];
     const parsedThreshold = Number(threshold);
     const parsedTimeout = Number(timeoutSeconds);
-    if (!Number.isInteger(parsedThreshold) || parsedThreshold < 1 || parsedThreshold > 10000) {
-      showNotice(false, "Complexity score must be a whole number from 1 to 10000.");
-      return;
-    }
     const model = modelName.trim();
-    const addingDirect = Boolean(direct && !existing && apiKey.trim());
-    const addingZkapi = Boolean(isZkapi && !existing && ticketCode.trim());
-    const changingModel = Boolean(existing || addingDirect || addingZkapi);
-    if (changingModel && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
-      showNotice(false, "Timeout must be a number from 5 to 900 seconds.");
-      return;
-    }
-    if (changingModel && !model) {
-      showNotice(
-        false,
-        isZkapi ? "Choose a zkAPI model." : "Choose a model from the list."
-      );
-      return;
-    }
-    const maxExpiry = setup?.maxPermitDeadlineSeconds ?? 86400;
+    const maxExpiry = setup.maxPermitDeadlineSeconds ?? 86400;
     const parsedExpiryMinutes = Number(expiryMinutes);
     const expirySeconds = Math.round(parsedExpiryMinutes * 60);
-    if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
-      showNotice(
-        false,
-        `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`
-      );
-      return;
+
+    if (threshold.trim() !== String(setup.cloudThreshold)) changes.push(`Complexity score threshold: ${setup.cloudThreshold} -> ${threshold.trim()}`);
+    if (askCloud !== setup.cloudPlannerAsk) changes.push(`Ask before using the cloud model: ${askCloud ? "on" : "off"}`);
+    if (askEvery !== setup.askBeforeEverySigning) changes.push(`Ask before every signing action: ${askEvery ? "on" : "off"}`);
+    const expiryChanged = typeof setup.permitExpirySeconds === "number" && expirySeconds !== setup.permitExpirySeconds;
+    if (expiryChanged) changes.push(`Permit expiry: ${expiryMinutes.trim()} min`);
+
+    const addingDirect = Boolean(direct && !existing && apiKey.trim());
+    const addingZkapi = Boolean(isZkapi && !existing && ticketCode.trim());
+    const modelEdited = Boolean(
+      existing &&
+        (model !== existing.model ||
+          (!isZkapi && baseUrl.trim() !== existing.baseUrl) ||
+          parsedTimeout !== existing.timeoutSeconds ||
+          (direct && effort !== (existing.reasoningEffort ?? "")))
+    );
+    const switchedModel = Boolean(existing && existing.id !== baselineModelIdRef.current);
+    const newKey = Boolean(direct && existing && apiKey.trim());
+    const newTickets = Boolean(isZkapi && existing && ticketCode.trim());
+    const dropKey = Boolean(direct && existing && clearKey);
+    const dropTickets = Boolean(isZkapi && existing && clearTickets);
+    const providerName = isZkapi ? "zkAPI" : direct?.label ?? "Cloud";
+    if (addingDirect || addingZkapi) changes.push(`Cloud model: add ${providerName} ${model}`.trim());
+    else if (switchedModel) changes.push(`Cloud model: ${providerName} ${model}`.trim());
+    if (modelEdited) changes.push(`${providerName} model settings: ${model}`);
+    if (newKey) changes.push(`${providerName} API key: new key`);
+    if (dropKey) changes.push(`${providerName} API key: delete`);
+    if (newTickets) changes.push("zkAPI: redeem a ticket code");
+    if (dropTickets) changes.push("zkAPI: delete the bound tickets");
+    if (changes.length === 0) return { changes };
+
+    if (!Number.isInteger(parsedThreshold) || parsedThreshold < 1 || parsedThreshold > 10000) {
+      return { changes, error: "Complexity score must be a whole number from 1 to 10000." };
     }
-    const sent = onSave({
+    if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
+      return {
+        changes,
+        error: `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`,
+      };
+    }
+    const touchesModel = addingDirect || addingZkapi || modelEdited || switchedModel || newKey || newTickets;
+    if (touchesModel && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
+      return { changes, error: "Cloud model timeout must be a number from 5 to 900 seconds." };
+    }
+    if (touchesModel && !model) {
+      return { changes, error: isZkapi ? "Choose a zkAPI model." : "Choose a cloud model from the list." };
+    }
+
+    const payload: Partial<SetupPayload> = {
       cloudThreshold: parsedThreshold,
       cloudPlannerAsk: askCloud,
       allowRemoteExtractor: allowRemote,
       askBeforeEverySigning: askEvery,
-      ...(setup && expirySeconds !== setup.permitExpirySeconds ? { permitExpirySeconds: expirySeconds } : {}),
-      ...(existing
-        ? {
-            cloudModel: existing.id,
-            model,
-            baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
-            timeoutSeconds: parsedTimeout,
-          }
-        : {}),
-      // A provider that is not set up yet is added only when a key (or ticket code) is pasted;
-      // otherwise only the switches below are saved.
-      ...(addingDirect && direct
-        ? {
-            cloudModel: direct.id,
-            provider: direct.provider,
-            model,
-            baseUrl: direct.baseUrl,
-            timeoutSeconds: parsedTimeout,
-          }
-        : {}),
-      ...(addingZkapi
-        ? { cloudModel: zkapiIdFor(model), model, baseUrl: ZKAPI_BASE_URL, timeoutSeconds: parsedTimeout }
-        : {}),
-      ...(direct && (existing || addingDirect) ? { reasoningEffort: effort } : {}),
-      ...(direct && apiKey.trim() ? { apiKey } : {}),
-      ...(direct && existing && clearKey ? { clearApiKey: true } : {}),
-      ...(isZkapi && ticketCode.trim() ? { ticketCode: ticketCode.trim() } : {}),
-    });
-    if (!sent) {
-      showNotice(
-        false,
-        "The bridge is not connected, so nothing was saved. Start the access layer and open the URL it prints, then try again."
-      );
-      return;
+      ...(expiryChanged ? { permitExpirySeconds: expirySeconds } : {}),
+    };
+    if (existing && (touchesModel || dropKey || dropTickets)) {
+      Object.assign(payload, {
+        cloudModel: existing.id,
+        ...(touchesModel
+          ? {
+              model,
+              baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
+              timeoutSeconds: parsedTimeout,
+            }
+          : {}),
+      });
     }
-    const isRedeemingTicket = Boolean(isZkapi && ticketCode.trim());
-    pendingSaveRef.current = true;
-    setSaving(true);
-    setRedeemingTickets(isRedeemingTicket);
-    const ticket = saveTicket.current + 1;
-    saveTicket.current = ticket;
-    window.setTimeout(() => {
-      if (saveTicket.current !== ticket) return;
-      showNotice(
-        false,
-        "The app did not answer. Restart the access layer so this build is running, open the URL it prints, and save again."
-      );
-    }, isRedeemingTicket ? 150000 : 10000);
+    if (addingDirect && direct) {
+      Object.assign(payload, {
+        cloudModel: direct.id,
+        provider: direct.provider,
+        model,
+        baseUrl: direct.baseUrl,
+        timeoutSeconds: parsedTimeout,
+      });
+    }
+    if (addingZkapi) {
+      Object.assign(payload, { cloudModel: zkapiIdFor(model), model, baseUrl: ZKAPI_BASE_URL, timeoutSeconds: parsedTimeout });
+    }
+    if (direct && (modelEdited || addingDirect || newKey) ) payload.reasoningEffort = effort;
+    if (direct && apiKey.trim()) payload.apiKey = apiKey;
+    if (dropKey) payload.clearApiKey = true;
+    if (isZkapi && ticketCode.trim()) payload.ticketCode = ticketCode.trim();
+    if (dropTickets) payload.clearTicketCode = true;
+    return { setup: payload, changes };
   };
 
+  useImperativeHandle(ref, () => ({
+    collect: buildDraft,
+    reset: () => {
+      setApiKey("");
+      setTicketCode("");
+      setClearKey(false);
+      setClearTickets(false);
+      setSeeded(false);
+    },
+  }));
+
   return (
-    <details className="card setup-card" open>
-      <summary>Temporary setup</summary>
+    <details className="card setup-card">
+      <summary>Cloud model setup</summary>
       <p className="setup-note">
-        Set the cloud model API key and the complexity score for this running app. The key is kept in
-        memory and in <code>.env</code>. It is not written into the settings file. Load{" "}
-        <code>.env</code> again the next time you start the app.
+        Add or change a cloud model and its key. Keys and tickets are kept on this computer only.
       </p>
 
       {setup ? (
-        <label className="setup-field" htmlFor="setup-api-type-select">
-          <span>API type</span>
-          <select
-            id="setup-api-type-select"
-            name="setupApiType"
-            value={isZkapi ? "zkapi" : "normal"}
-            onChange={(event) => chooseApiType(event.target.value === "zkapi" ? "zkapi" : "normal")}
-          >
-            <option value="normal">Normal API (provider&apos;s own endpoint, your API key)</option>
-            <option value="zkapi">zkAPI (OpenRouter via Open Anonymity tickets, unlinkable)</option>
-          </select>
-        </label>
+        <div className="settings-switch-block">
+          <h4 id="setup-api-type-title" className="settings-subhead">API type</h4>
+          <div className="planner-mode-row">
+            <div id="setup-api-type-select" className="planner-mode-switch" role="radiogroup" aria-labelledby="setup-api-type-title">
+              {(["normal", "zkapi"] as const).map((type) => {
+                const active = (type === "zkapi") === isZkapi;
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={active ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                    onClick={() => chooseApiType(type)}
+                  >
+                    {type === "zkapi" ? "zkAPI" : "Normal API"}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="setup-note planner-mode-note">
+              {isZkapi
+                ? "OpenRouter through Open Anonymity tickets: requests cannot be linked to you."
+                : "The provider's own endpoint with your API key."}
+            </p>
+          </div>
+        </div>
       ) : null}
 
       {setup ? (
@@ -580,7 +482,7 @@ export function SetupPanel({
                     <option key={p.provider} value={`cloud:${p.provider}`}>
                       {p.label}
                       {saved ? (saved.keySet ? "" : " (key not set)") : " (add with API key)"}
-                      {saved?.tor === false ? " — doesn't work with Tor" : ""}
+
                     </option>
                   );
                 })
@@ -624,6 +526,12 @@ export function SetupPanel({
         <p className="setup-note">Waiting for the bridge to report the configured cloud model.</p>
       )}
 
+      {existing?.tor === false ? (
+        <p className="settings-soft-note" role="note">
+          This provider blocks Tor: while Network is set to Tor, each request asks before using your own IP.
+        </p>
+      ) : null}
+
       {setup && direct ? (
         allowedEfforts.length > 0 ? (
           <label className="setup-field" htmlFor="setup-effort-select">
@@ -666,11 +574,11 @@ export function SetupPanel({
                 </span>
                 <button
                   type="button"
-                  className="btn btn-danger btn-sm"
-                  disabled={!bridgeReady || runActive || saving}
-                  onClick={clearSavedApiKey}
+                  className={clearKey ? "btn btn-ghost btn-sm" : "btn btn-danger btn-sm"}
+                  disabled={!bridgeReady || runActive}
+                  onClick={() => setClearKey((v) => !v)}
                 >
-                  {saving ? "Deleting..." : "Delete"}
+                  {clearKey ? "Undo delete" : "Delete"}
                 </button>
               </div>
             ) : (
@@ -718,10 +626,10 @@ export function SetupPanel({
               <button
                 type="button"
                 className="btn btn-danger btn-sm"
-                disabled={!bridgeReady || runActive || saving}
-                onClick={clearSavedTickets}
+                disabled={!bridgeReady || runActive}
+                onClick={() => setClearTickets((v) => !v)}
               >
-                {saving ? "Deleting..." : "Delete"}
+                {clearTickets ? "Undo delete" : "Delete"}
               </button>
             </div>
           ) : (
@@ -776,6 +684,7 @@ export function SetupPanel({
         </div>
       ) : null}
 
+      <h4 className="settings-subhead settings-subhead-divided">When to use the cloud model</h4>
       <label className="setup-field" htmlFor="setup-threshold-input">
         <span>Complexity score threshold</span>
         <input
@@ -791,11 +700,8 @@ export function SetupPanel({
         />
       </label>
       <p className="setup-note">
-        Used when the Planner (Settings → Providers &amp; Toolchain) is Local: a request is planned by the
-        cloud model when its score is at least this number, otherwise by the model on this computer.
-        “Send 1 ETH to Alice” scores 3, so a threshold of 1 sends it to the cloud model; a score of 0,
-        such as “hello”, always stays local. When the Planner is Cloud, every request goes to the cloud
-        model and this number does not apply. The usual threshold is 5.
+        With the Planner on Local, a request whose score reaches this number goes to the cloud model
+        (&ldquo;Send 1 ETH to Alice&rdquo; scores 3; &ldquo;hello&rdquo; scores 0). Usual value: 5. Not used when the Planner is Cloud.
       </p>
 
       <label className="check" htmlFor="setup-ask-cloud-checkbox">
@@ -808,6 +714,7 @@ export function SetupPanel({
         />
         <span>Ask before sending a request to the cloud model</span>
       </label>
+      <h4 className="settings-subhead settings-subhead-divided">Signing</h4>
       <label className="check" htmlFor="setup-ask-every-checkbox">
         <input
           id="setup-ask-every-checkbox"
@@ -839,39 +746,16 @@ export function SetupPanel({
         policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
       </p>
 
-      <button type="button" className="btn btn-primary" disabled={saving || runActive} onClick={save}>
-        {saving ? (redeemingTickets ? "Redeeming tickets..." : "Saving...") : "Save setup"}
-      </button>
+      {clearKey || clearTickets ? (
+        <p className="setup-note">
+          {clearKey ? "The API key" : "The bound tickets"} will be deleted when you press Save.
+        </p>
+      ) : null}
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
       {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}
-
-      {dialogOpen && shown ? (
-        <div className="modal-backdrop" onMouseDown={() => setDialogOpen(false)}>
-          <div
-            className="card modal-dialog setup-saved-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="setup-saved-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <h2 id="setup-saved-title">{shown.ok ? "Setup saved" : "Setup not saved"}</h2>
-            <p className="paste-dialog-desc">{shown.message}</p>
-            <div className="modal-actions">
-              <button
-                ref={okButtonRef}
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setDialogOpen(false)}
-              >
-                OK
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </details>
   );
-}
+});
 
 /** zk-API tickets at a glance: what is left, the live 20-minute key, and what the last 20 minutes spent. */
 function ZkTicketSummary({ info }: { info: ZkTicketInfo }) {

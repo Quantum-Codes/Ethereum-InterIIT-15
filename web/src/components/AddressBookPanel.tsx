@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState, type FormEvent } from "react";
+import type { SettingsSectionHandle } from "../bridge";
 import { chainDisplayName } from "../state";
 import type { CloudSetupState } from "../types";
 
@@ -6,10 +7,8 @@ export interface AddressBookPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
-  notice: { ok: boolean; message: string } | null;
-  /** The wallet's network: the panel shows and saves that network's own address book. */
+  /** The wallet's network: the panel shows and edits that network's own address book. */
   chainId: number | null;
-  onSaveAddressBook: (addressBook: Record<string, string>, chainId: number | null) => boolean;
 }
 
 const ETH_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -46,18 +45,26 @@ function validateEntry(
   return { name, address };
 }
 
-export function AddressBookPanel({
-  bridgeReady,
-  runActive,
-  setup,
-  notice,
-  chainId,
-  onSaveAddressBook,
-}: AddressBookPanelProps) {
+function sameBook(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => b[k] === a[k]);
+}
+
+/** Contacts for the wallet's network. Edits are a draft until the Save at the bottom of Settings. */
+export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPanelProps>(function AddressBookPanel(
+  { bridgeReady, runActive, setup, chainId },
+  ref
+) {
   // Each network (Anvil, Sepolia) has its own book when the settings list one for it.
   const perNetwork = chainId !== null ? setup?.addressBooks?.[String(chainId)] : undefined;
-  const serverBook = perNetwork ?? setup?.addressBook ?? {};
+  const savedBook = perNetwork ?? setup?.addressBook ?? {};
   const networkName = chainId !== null ? chainDisplayName(chainId) : null;
+  // The draft book (null: no edits). Dropped when the network changes.
+  const [draftBook, setDraftBook] = useState<Record<string, string> | null>(null);
+  useEffect(() => {
+    setDraftBook(null);
+  }, [chainId]);
+  const serverBook = draftBook ?? savedBook;
   const entries = Object.entries(serverBook);
 
   const [newName, setNewName] = useState("");
@@ -65,41 +72,46 @@ export function AddressBookPanel({
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editAddr, setEditAddr] = useState("");
-  const [saving, setSaving] = useState(false);
   const [localNotice, setLocalNotice] = useState<{ ok: boolean; message: string } | null>(null);
-  const pendingActionRef = useRef<"add" | "edit" | "remove" | null>(null);
 
-  useEffect(() => {
-    if (!notice || !pendingActionRef.current) return;
-    const action = pendingActionRef.current;
-    pendingActionRef.current = null;
-    setSaving(false);
-    setLocalNotice(notice);
-    if (notice.ok) {
-      if (action === "add") {
-        setNewName("");
-        setNewAddr("");
-      } else if (action === "edit") {
+  useImperativeHandle(
+    ref,
+    () => ({
+      collect: () => {
+        if (draftBook === null || sameBook(draftBook, savedBook)) return { changes: [] };
+        const added = Object.keys(draftBook).filter((k) => !(k in savedBook));
+        const removed = Object.keys(savedBook).filter((k) => !(k in draftBook));
+        const edited = Object.keys(draftBook).filter((k) => k in savedBook && savedBook[k] !== draftBook[k]);
+        const parts = [
+          added.length ? `added ${added.join(", ")}` : "",
+          edited.length ? `changed ${edited.join(", ")}` : "",
+          removed.length ? `removed ${removed.join(", ")}` : "",
+        ].filter(Boolean);
+        return {
+          setup: { addressBook: draftBook, ...(chainId !== null ? { addressBookChainId: chainId } : {}) },
+          changes: [`Address book${networkName ? ` (${networkName})` : ""}: ${parts.join("; ") || "edited"}`],
+        };
+      },
+      reset: () => {
+        setDraftBook(null);
         setEditingKey(null);
-        setEditName("");
-        setEditAddr("");
-      }
-    }
-  }, [notice]);
+        setLocalNotice(null);
+      },
+    }),
+    [draftBook, savedBook, chainId, networkName]
+  );
 
   const submitBook = (nextBook: Record<string, string>, action: "add" | "edit" | "remove") => {
-    const sent = onSaveAddressBook(nextBook, chainId);
-    if (!sent) {
-      setLocalNotice({
-        ok: false,
-        message:
-          "The bridge is not connected, so nothing was saved. Start the access layer and open the URL it prints, then try again.",
-      });
-      return;
-    }
-    pendingActionRef.current = action;
-    setSaving(true);
+    setDraftBook(nextBook);
     setLocalNotice(null);
+    if (action === "add") {
+      setNewName("");
+      setNewAddr("");
+    } else if (action === "edit") {
+      setEditingKey(null);
+      setEditName("");
+      setEditAddr("");
+    }
   };
 
   const handleAdd = (event: FormEvent) => {
@@ -150,14 +162,15 @@ export function AddressBookPanel({
     submitBook(nextBook, "remove");
   };
 
-  const disabled = !bridgeReady || runActive || saving;
+  const disabled = !bridgeReady || runActive;
+  const isPending = (name: string) => draftBook !== null && savedBook[name] !== draftBook[name];
 
   return (
     <details className="card setup-card" open>
       <summary>Address book{perNetwork && networkName ? ` (${networkName})` : ""}</summary>
       <p className="setup-note">
-        Saved contacts let you refer to people by name in your requests. Changes are saved to your
-        settings address book file and take effect on the next request.
+        Saved contacts let you refer to people by name in your requests. Add, edit or remove contacts
+        here, then press Save at the bottom of Settings to write them to your address book file.
         {perNetwork && networkName
           ? ` These are your ${networkName} contacts; switch networks to see the other network's book.`
           : networkName
@@ -236,7 +249,7 @@ export function AddressBookPanel({
                       />
                     </label>
                     <button type="submit" className="btn btn-primary btn-sm sayit-inline-submit" disabled={disabled}>
-                      Save
+                      Done
                     </button>
                     <button
                       type="button"
@@ -259,6 +272,7 @@ export function AddressBookPanel({
                   >
                     <div>
                       <strong>{name}</strong>
+                      {isPending(name) ? <span className="badge badge-warn sayit-unsaved-badge">Unsaved</span> : null}
                       <div className="mono" style={{ fontSize: "0.85rem", opacity: 0.85 }}>
                         {address}
                       </div>
@@ -289,6 +303,9 @@ export function AddressBookPanel({
         </div>
       )}
 
+      {draftBook !== null && !sameBook(draftBook, savedBook) ? (
+        <p className="setup-note">Contact changes are not saved yet: press Save at the bottom of Settings.</p>
+      ) : null}
       {runActive ? (
         <p className="setup-note">Address book cannot be changed while a run is active.</p>
       ) : null}
@@ -304,4 +321,4 @@ export function AddressBookPanel({
       ) : null}
     </details>
   );
-}
+});

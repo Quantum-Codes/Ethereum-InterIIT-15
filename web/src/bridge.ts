@@ -298,6 +298,17 @@ function buildPendingRequest(msg: Record<string, unknown>): PendingRequestState 
   };
 }
 
+/** One setup message (page -> app). */
+export type SetupPayload = Parameters<BridgeController["sendSetup"]>[0];
+
+/** A Settings panel whose edits are a draft until the single Save at the bottom of Settings. */
+export interface SettingsSectionHandle {
+  /** The panel's unsaved edits as setup fields, the change labels, or why they cannot be saved. */
+  collect: () => { setup?: Partial<SetupPayload>; changes: string[]; error?: string };
+  /** Forget the draft (after a save or "Don't save"). */
+  reset: () => void;
+}
+
 export interface PageDefaultsPayload {
   rpc?: string;
   model?: string;
@@ -306,6 +317,8 @@ export interface PageDefaultsPayload {
   search?: string;
   rpcVerify?: boolean;
   preview?: boolean;
+  /** Who reads documents and web pages: the local or the cloud model. */
+  reader?: "local" | "cloud";
 }
 
 export interface BridgeController {
@@ -1305,6 +1318,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           type: "LOG",
           entry: `${new Date().toISOString()} choices ${ok ? "remembered" : "not remembered"}${message ? `: ${message}` : ""}`,
         });
+        dispatch({ type: "DEFAULTS_RESULT", ok, message });
         return;
       }
 
@@ -1568,6 +1582,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                           : {}),
                         ...(typeof setup.page_defaults.preview === "boolean"
                           ? { preview: setup.page_defaults.preview }
+                          : {}),
+                        ...(setup.page_defaults.reader === "local" || setup.page_defaults.reader === "cloud"
+                          ? { reader: setup.page_defaults.reader as "local" | "cloud" }
                           : {}),
                       },
                     }
@@ -2264,6 +2281,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (defaults.search) body.search = defaults.search;
       if (typeof defaults.rpcVerify === "boolean") body.rpc_verify = defaults.rpcVerify;
       if (typeof defaults.preview === "boolean") body.preview = defaults.preview;
+      if (defaults.reader === "local" || defaults.reader === "cloud") body.reader = defaults.reader;
       if (Object.keys(body).length === 1) return true;
       send(body);
       return true;

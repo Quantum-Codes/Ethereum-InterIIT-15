@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { createBridgeController, type BridgeController, type PageDefaultsPayload } from "./bridge";
+import {
+  createBridgeController,
+  type BridgeController,
+  type PageDefaultsPayload,
+  type ReceiptSource,
+  type SettingsSectionHandle,
+  type SetupPayload,
+} from "./bridge";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
 import { EthDiamond } from "./components/EthDiamond";
@@ -77,6 +84,33 @@ const KNOWN_TOKEN_NAMES: Record<string, string> = {
   DAI: "Dai",
   WBTC: "Wrapped Bitcoin",
   ARB: "Arbitrum",
+};
+
+/** Settings edits made with switches and pickers, unsaved until the one Save at the bottom of Settings. */
+type SimpleDraft = {
+  plannerMode?: "local" | "cloud";
+  receiptSource?: ReceiptSource;
+  networkMode?: "tor" | "direct";
+  ownIpFallback?: "ask" | "never";
+  preview?: boolean;
+  rpc?: string;
+  rpcVerify?: boolean;
+  exchange?: string;
+  model?: string;
+  cloudModel?: string;
+  search?: string;
+  reader?: ReaderChoice;
+};
+
+/** Everything one Save sends: one setup message, then the remembered composer choices. */
+type SettingsBundle = {
+  setup: SetupPayload | null;
+  defaults: PageDefaultsPayload | null;
+  composer: SimpleDraft;
+  changes: Array<{ label: string; loosened: boolean }>;
+  hasLoosening: boolean;
+  cloudModelAfter: string | null;
+  redeeming: boolean;
 };
 
 type PendingPromptSubmission = {
@@ -275,16 +309,12 @@ export function App() {
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
-  const [pendingPolicySave, setPendingPolicySave] = useState<{
-    policyCaps: Record<string, { per_request: string; per_recipient: string }>;
-    autoApproveLimit: Record<string, string>;
-    changes: Array<{ label: string; loosened: boolean }>;
-    hasLoosening: boolean;
-  } | null>(null);
+  // A Save that raises a spending or auto-approve limit waits for this confirmation.
+  const [pendingPolicySave, setPendingPolicySave] = useState<SettingsBundle | null>(null);
 
   const controllerRef = useRef<BridgeController | null>(null);
   const lastPolicySigRef = useRef<string | null>(null);
-  const pendingCloudModelRef = useRef<string | null>(null);
+  const savingBundleRef = useRef<SettingsBundle | null>(null);
   const pendingPolicySaveRef = useRef(false);
   const pendingRemoveTokenRef = useRef<string | null>(null);
   const closeAfterPolicySaveRef = useRef(false);
@@ -473,6 +503,9 @@ export function App() {
     if (typeof pageDefaults?.preview === "boolean") {
       dispatch({ type: "SET_COMPOSER_PREVIEW", preview: pageDefaults.preview });
     }
+    if (pageDefaults?.reader === "cloud" && state.connection.cloudReaderAvailable) {
+      dispatch({ type: "SET_COMPOSER_READER", reader: "cloud" });
+    }
   }, [pinVerified, cloudSetup, pageDefaults]);
 
   const setPlannerMode = (plannerMode: "local" | "cloud") =>
@@ -500,35 +533,168 @@ export function App() {
     [tokens]
   );
 
-  const unsavedSettingsChanges = useMemo((): Array<{ label: string; loosened: boolean }> => {
-    const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(tokens, cloudSetup);
-    const incomplete = incompleteCapTokens.map((sym) => ({
-      label: `${sym}: set both the per-request and the per-recipient cap (or neither)`,
-      loosened: false,
-    }));
-    if (cloudSetup) {
-      return [...buildPolicyDiff(cloudSetup, policyCaps, autoApproveLimit).changes, ...incomplete];
-    }
-    const initialPayload = buildPolicyPayloadFromTokens(INITIAL_TOKENS);
-    const changed = JSON.stringify({ policyCaps, autoApproveLimit }) !== JSON.stringify(initialPayload);
-    return [...(changed ? [{ label: "Token caps", loosened: false }] : []), ...incomplete];
-  }, [tokens, cloudSetup, incompleteCapTokens]);
-  const unsavedLoosens = unsavedSettingsChanges.some((c) => c.loosened);
-  // The token-cap save in flight (or the reason the last one failed), shown in the save dialogs.
+  // One Save for all of Settings: every panel keeps its edits as a draft until then.
+  const setupSectionRef = useRef<SettingsSectionHandle>(null);
+  const llamaSectionRef = useRef<SettingsSectionHandle>(null);
+  const webSearchSectionRef = useRef<SettingsSectionHandle>(null);
+  const addressBookSectionRef = useRef<SettingsSectionHandle>(null);
+  const [simpleDraft, setSimpleDraft] = useState<SimpleDraft>({});
+  const editDraft = (patch: SimpleDraft) => setSimpleDraft((prev) => ({ ...prev, ...patch }));
+  // The changes listed in the "Unsaved changes" dialog (taken when it opens).
+  const [unsavedList, setUnsavedList] = useState<Array<{ label: string; loosened: boolean }>>([]);
+  const unsavedLoosens = unsavedList.some((c) => c.loosened);
+  // The Settings save in flight (or the reason the last one failed), shown in the save dialogs.
   const [policySaveStatus, setPolicySaveStatus] = useState<
     { phase: "saving" | "error"; message: string } | null
   >(null);
   const policySaveTimerRef = useRef<number | null>(null);
-  const isSettingsDirty = unsavedSettingsChanges.length > 0;
 
-  const requestCloseSettings = useCallback(() => {
-    if (isSettingsDirty) {
-      setPolicySaveStatus((prev) => (prev?.phase === "saving" ? prev : null));
+  // Settings panels show the saved values with the unsaved switches on top.
+  const settingsView = useMemo((): CloudSetupState | null => {
+    if (!cloudSetup) return null;
+    return {
+      ...cloudSetup,
+      ...(simpleDraft.plannerMode ? { plannerMode: simpleDraft.plannerMode } : {}),
+      ...(simpleDraft.receiptSource ? { receiptSource: simpleDraft.receiptSource } : {}),
+      ...(cloudSetup.network && (simpleDraft.networkMode || simpleDraft.ownIpFallback)
+        ? {
+            network: {
+              ...cloudSetup.network,
+              ...(simpleDraft.networkMode ? { mode: simpleDraft.networkMode } : {}),
+              ...(simpleDraft.ownIpFallback ? { ownIpFallback: simpleDraft.ownIpFallback } : {}),
+            },
+          }
+        : {}),
+    };
+  }, [cloudSetup, simpleDraft]);
+
+  /** Collect every unsaved edit in Settings into one bundle, or the first reason it cannot be saved. */
+  const gatherSettings = (): { bundle: SettingsBundle; error: string | null } => {
+    const changes: Array<{ label: string; loosened: boolean }> = [];
+    const errors: string[] = [];
+    const plain = (label: string) => changes.push({ label, loosened: false });
+
+    // Token caps.
+    const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(tokens, cloudSetup);
+    let policyChanged = false;
+    let hasLoosening = false;
+    if (cloudSetup) {
+      const diff = buildPolicyDiff(cloudSetup, policyCaps, autoApproveLimit);
+      changes.push(...diff.changes);
+      policyChanged = diff.changes.length > 0;
+      hasLoosening = diff.hasLoosening;
+    }
+    if (incompleteCapTokens.length > 0) {
+      for (const sym of incompleteCapTokens) plain(`${sym}: set both the per-request and the per-recipient cap (or neither)`);
+      errors.push(`Set both caps for ${incompleteCapTokens.join(", ")}, or leave both empty.`);
+    }
+
+    // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
+    const sectionSetup: Partial<SetupPayload> = {};
+    for (const section of [setupSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+      const res = section.current?.collect();
+      if (!res) continue;
+      res.changes.forEach(plain);
+      if (res.error) errors.push(res.error);
+      if (res.setup) Object.assign(sectionSetup, res.setup);
+    }
+
+    // Switches saved in the app's settings (planner, network, transaction tracking).
+    const sd = simpleDraft;
+    const extra: Partial<SetupPayload> = {};
+    if (sd.plannerMode && sd.plannerMode !== (cloudSetup?.plannerMode ?? "local")) {
+      extra.plannerMode = sd.plannerMode;
+      plain(`Planner: ${sd.plannerMode === "cloud" ? "Cloud" : "Local"}`);
+    }
+    if (sd.networkMode && sd.networkMode !== (cloudSetup?.network?.mode ?? "tor")) {
+      extra.networkMode = sd.networkMode;
+      plain(`Network: ${sd.networkMode === "tor" ? "send everything through Tor" : "use my own IP"}`);
+    }
+    if (sd.ownIpFallback && sd.ownIpFallback !== (cloudSetup?.network?.ownIpFallback ?? "ask")) {
+      extra.ownIpFallback = sd.ownIpFallback;
+      plain(`When a site blocks Tor: ${sd.ownIpFallback === "never" ? "never use my IP" : "ask me"}`);
+    }
+    if (sd.receiptSource && sd.receiptSource !== (cloudSetup?.receiptSource ?? "wallet")) {
+      extra.receiptSource = sd.receiptSource;
+      plain(`Transaction tracking: ${sd.receiptSource === "public" ? "public RPC" : "MetaMask"}`);
+    }
+
+    // Pickers and switches remembered as composer defaults.
+    const defaults: PageDefaultsPayload = {};
+    const composer: SimpleDraft = {};
+    const labelOf = (opts: Array<{ id: string; label: string }>, id: string) =>
+      opts.find((o) => o.id === id)?.label ?? id;
+    if (sd.preview !== undefined && sd.preview !== state.composer.preview) {
+      defaults.preview = composer.preview = sd.preview;
+      plain(`Execution: ${sd.preview ? "Simulation" : "Live"}`);
+    }
+    if (sd.rpc && sd.rpc !== state.composer.rpc) {
+      defaults.rpc = composer.rpc = sd.rpc;
+      plain(`RPC node: ${labelOf(state.connection.rpcOptions, sd.rpc)}`);
+    }
+    if (sd.rpcVerify !== undefined && sd.rpcVerify !== state.composer.rpcVerify) {
+      defaults.rpcVerify = composer.rpcVerify = sd.rpcVerify;
+      plain(`Verify with Helios: ${sd.rpcVerify ? "on" : "off"}`);
+    }
+    if (sd.exchange && sd.exchange !== state.composer.exchange) {
+      defaults.exchange = composer.exchange = sd.exchange;
+      plain(`Exchange: ${labelOf(state.connection.exchangeOptions, sd.exchange)}`);
+    }
+    if (sd.model && sd.model !== state.composer.model) {
+      defaults.model = composer.model = sd.model;
+      plain(`Local model: ${labelOf(state.connection.modelOptions, sd.model)}`);
+    }
+    if (sd.cloudModel && sd.cloudModel !== state.composer.cloudModel) {
+      defaults.cloudModel = composer.cloudModel = sd.cloudModel;
+      plain(`Cloud model for requests: ${labelOf(state.connection.modelOptions, sd.cloudModel)}`);
+    }
+    if (sd.search && sd.search !== state.composer.search) {
+      defaults.search = composer.search = sd.search;
+      plain(`Web search: ${labelOf(state.connection.searchOptions, sd.search)}`);
+    }
+    if (sd.reader && sd.reader !== state.composer.reader) {
+      defaults.reader = composer.reader = sd.reader;
+      plain(`Read documents with: ${sd.reader === "cloud" ? "the cloud model" : "the model on this computer"}`);
+    }
+
+    const hasSetup = policyChanged || Object.keys(sectionSetup).length > 0 || Object.keys(extra).length > 0;
+    const setup: SetupPayload | null = hasSetup
+      ? {
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+          ...sectionSetup,
+          ...extra,
+          ...(policyChanged ? { policyCaps, autoApproveLimit } : {}),
+        }
+      : null;
+    return {
+      bundle: {
+        setup,
+        defaults: Object.keys(defaults).length > 0 ? defaults : null,
+        composer,
+        changes,
+        hasLoosening,
+        cloudModelAfter: typeof sectionSetup.cloudModel === "string" ? sectionSetup.cloudModel : null,
+        redeeming: typeof sectionSetup.ticketCode === "string" && sectionSetup.ticketCode.length > 0,
+      },
+      error: errors[0] ?? null,
+    };
+  };
+
+  const requestCloseSettings = () => {
+    const { bundle, error } = gatherSettings();
+    if (bundle.changes.length > 0) {
+      setUnsavedList(bundle.changes);
+      setPolicySaveStatus((prev) =>
+        prev?.phase === "saving" ? prev : error ? { phase: "error", message: error } : null
+      );
       setShowUnsavedSettingsDialog(true);
     } else {
       setWorkspaceMode("chat");
     }
-  }, [isSettingsDirty]);
+  };
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -748,34 +914,18 @@ export function App() {
     );
   };
 
-  const handleSavePolicy = () => {
-    if (incompleteCapTokens.length > 0) {
-      closeAfterPolicySaveRef.current = false;
-      showSaveBanner(
-        `Not saved: set both caps for ${incompleteCapTokens.join(", ")}, or leave both empty.`,
-        6000
-      );
-      return;
+  /** Forget every unsaved edit in Settings (tokens back to the saved caps, panels back to saved values). */
+  const discardSettingsDrafts = () => {
+    const liveTokens = tokensFromCloudSetup(state.connection.cloudSetup, state.wallet.chainId);
+    setTokens(liveTokens ?? INITIAL_TOKENS);
+    for (const section of [setupSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+      section.current?.reset();
     }
-    const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(
-      tokens,
-      state.connection.cloudSetup
-    );
-    const diff = buildPolicyDiff(state.connection.cloudSetup, policyCaps, autoApproveLimit);
-    setPendingPolicySave({
-      policyCaps,
-      autoApproveLimit,
-      changes: diff.changes,
-      hasLoosening: diff.hasLoosening,
-    });
+    setSimpleDraft({});
   };
 
   const handleDiscardAndCloseSettings = () => {
-    const liveTokens = tokensFromCloudSetup(
-      state.connection.cloudSetup,
-      state.wallet.chainId
-    );
-    setTokens(liveTokens ?? INITIAL_TOKENS);
+    discardSettingsDrafts();
     setPendingPolicySave(null);
     closeAfterPolicySaveRef.current = false;
     setPolicySaveStatus(null);
@@ -783,29 +933,33 @@ export function App() {
     setWorkspaceMode("chat");
   };
 
-  // "Save and close" is the confirmation: it sends the save at once (no second dialog), keeps
-  // this dialog open while saving, closes Settings when the app confirms, and shows any failure here.
-  const handleSaveAndCloseSettings = () => {
+  /** The one Save in Settings. With closeAfter (the "Save and close" button) Settings closes once saved. */
+  const handleSaveSettings = (closeAfter: boolean) => {
     if (policySaveStatus?.phase === "saving") return;
-    if (!isSettingsDirty) {
+    const { bundle, error } = gatherSettings();
+    if (bundle.changes.length === 0) {
       setShowUnsavedSettingsDialog(false);
       setPolicySaveStatus(null);
-      setWorkspaceMode("chat");
+      if (closeAfter) setWorkspaceMode("chat");
+      else showSaveBanner("Nothing to save: no settings were changed.", 2000);
       return;
     }
-    if (incompleteCapTokens.length > 0) {
-      setPolicySaveStatus({
-        phase: "error",
-        message: `Set both caps for ${incompleteCapTokens.join(", ")}, or leave both empty.`,
-      });
+    if (error) {
+      setPolicySaveStatus({ phase: "error", message: error });
+      showSaveBanner(`Not saved: ${error}`, 8000);
       return;
     }
-    const { policyCaps, autoApproveLimit } = buildPolicyPayloadFromTokens(
-      tokens,
-      state.connection.cloudSetup
-    );
-    sendPolicySave({ policyCaps, autoApproveLimit }, true);
+    // A Save that raises a limit is confirmed first, unless it came from "Save and close" (that
+    // dialog already listed the changes, with the raised limits marked).
+    if (bundle.hasLoosening && !closeAfter) {
+      closeAfterPolicySaveRef.current = false;
+      setPendingPolicySave(bundle);
+      return;
+    }
+    sendSettingsBundle(bundle, closeAfter);
   };
+
+  const handleSaveAndCloseSettings = () => handleSaveSettings(true);
 
   const showSaveBanner = useCallback((text: string, durationMs = 2600) => {
     if (saveBannerTimerRef.current !== null) {
@@ -829,6 +983,13 @@ export function App() {
     };
   }, []);
 
+  // A picker choice the app refused (for example an RPC node whose API key is missing): say why.
+  useEffect(() => {
+    const notice = state.connection.defaultsNotice;
+    if (!notice || notice.ok) return;
+    showSaveBanner(`Not remembered: ${notice.message}`, 8000);
+  }, [state.connection.defaultsNotice, showSaveBanner]);
+
   const clearPolicySaveTimer = () => {
     if (policySaveTimerRef.current !== null) {
       window.clearTimeout(policySaveTimerRef.current);
@@ -848,41 +1009,65 @@ export function App() {
     [showSaveBanner]
   );
 
-  /** Send the token caps to the app. The result arrives as setup_result (handled below). */
-  const sendPolicySave = (
-    payload: {
-      policyCaps: Record<string, { per_request: string; per_recipient: string }>;
-      autoApproveLimit: Record<string, string>;
-    },
-    closeAfter: boolean
-  ): boolean => {
+  /** After the app saved the setup (or when there was none): remember the pickers, clear the drafts. */
+  const finishSettingsSave = (bundle: SettingsBundle, closeAfter: boolean) => {
+    if (bundle.defaults) ctrl.sendDefaults(bundle.defaults);
+    const c = bundle.composer;
+    if (c.preview !== undefined) dispatch({ type: "SET_COMPOSER_PREVIEW", preview: c.preview });
+    if (c.rpc) dispatch({ type: "SET_COMPOSER_RPC", rpc: c.rpc });
+    if (c.rpcVerify !== undefined) dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify: c.rpcVerify });
+    if (c.exchange) dispatch({ type: "SET_COMPOSER_EXCHANGE", exchange: c.exchange });
+    if (c.model) dispatch({ type: "SET_COMPOSER_MODEL", model: c.model });
+    if (c.search) dispatch({ type: "SET_COMPOSER_SEARCH", search: c.search });
+    if (c.reader) dispatch({ type: "SET_COMPOSER_READER", reader: c.reader });
+    const cloudModel = c.cloudModel ?? bundle.cloudModelAfter;
+    if (cloudModel) {
+      dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel });
+      if (!c.cloudModel) rememberChoice({ cloudModel });
+    }
+    for (const section of [setupSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+      section.current?.reset();
+    }
+    setSimpleDraft({});
+    setPolicySaveStatus(null);
+    showSaveBanner("Settings saved.", 2600);
+    if (closeAfter) {
+      setShowUnsavedSettingsDialog(false);
+      setWorkspaceMode("chat");
+    }
+  };
+
+  /** Send one Save: the setup message (if any edit needs it) and, once it is saved, the composer choices. */
+  const sendSettingsBundle = (bundle: SettingsBundle, closeAfter: boolean): boolean => {
     if (state.run.active) {
       failPolicySave("a request is still running. Wait for it to finish (or stop it), then save.");
       return false;
     }
-    const setup = state.connection.cloudSetup;
-    const sent = ctrl.sendSetup({
-      cloudThreshold: setup?.cloudThreshold ?? 10,
-      cloudPlannerAsk: setup?.cloudPlannerAsk ?? true,
-      allowRemoteExtractor: setup?.allowRemoteExtractor ?? false,
-      askBeforeEverySigning: setup?.askBeforeEverySigning ?? false,
-      policyCaps: payload.policyCaps,
-      autoApproveLimit: payload.autoApproveLimit,
-    });
+    if (!bundle.setup) {
+      if (!pinVerified || state.connection.bridgeStatus === "disconnected") {
+        failPolicySave("the access layer is not connected. Start it (or reconnect), then save again.");
+        return false;
+      }
+      finishSettingsSave(bundle, closeAfter);
+      return true;
+    }
+    const sent = ctrl.sendSetup(bundle.setup);
     if (!sent) {
       failPolicySave("the access layer is not connected. Start it (or reconnect), then save again.");
       return false;
     }
+    savingBundleRef.current = bundle;
     pendingPolicySaveRef.current = true;
     closeAfterPolicySaveRef.current = closeAfter;
-    setPolicySaveStatus({ phase: "saving", message: "Saving token caps..." });
-    showSaveBanner("Saving token caps...", 0);
+    const savingText = bundle.redeeming ? "Redeeming tickets and saving settings..." : "Saving settings...";
+    setPolicySaveStatus({ phase: "saving", message: savingText });
+    showSaveBanner(savingText, 0);
     clearPolicySaveTimer();
     policySaveTimerRef.current = window.setTimeout(() => {
       policySaveTimerRef.current = null;
       if (!pendingPolicySaveRef.current) return;
       failPolicySave("no answer from the access layer. Check that it is still running, then save again.");
-    }, 15000);
+    }, bundle.redeeming ? 150000 : 15000);
     return true;
   };
 
@@ -904,12 +1089,10 @@ export function App() {
     pendingPolicySaveRef.current = false;
     const shouldClose = closeAfterPolicySaveRef.current;
     closeAfterPolicySaveRef.current = false;
-    setPolicySaveStatus(null);
-    showSaveBanner("Token caps saved.", 2600);
-    if (shouldClose) {
-      setShowUnsavedSettingsDialog(false);
-      setWorkspaceMode("chat");
-    }
+    const bundle = savingBundleRef.current;
+    savingBundleRef.current = null;
+    if (bundle) finishSettingsSave(bundle, shouldClose);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.connection.setupNotice, showSaveBanner, failPolicySave]);
 
   useEffect(() => {
@@ -942,17 +1125,6 @@ export function App() {
       showSaveBanner(explainTokenError("disconnected"), 3200);
     }
   };
-
-  useEffect(() => {
-    const notice = state.connection.setupNotice;
-    if (!notice || !pendingCloudModelRef.current) return;
-    const nextCloudModel = pendingCloudModelRef.current;
-    pendingCloudModelRef.current = null;
-    if (notice.ok) {
-      dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel: nextCloudModel });
-      rememberChoice({ cloudModel: nextCloudModel });
-    }
-  }, [state.connection.setupNotice]);
 
   useEffect(() => {
     if (workspaceMode !== "settings") return;
@@ -988,9 +1160,9 @@ export function App() {
 
   const confirmSavePolicy = () => {
     if (!pendingPolicySave) return;
-    const payload = pendingPolicySave;
+    const bundle = pendingPolicySave;
     setPendingPolicySave(null);
-    sendPolicySave(payload, closeAfterPolicySaveRef.current);
+    sendSettingsBundle(bundle, closeAfterPolicySaveRef.current);
   };
 
   const handleResetPolicy = () => {
@@ -1010,80 +1182,31 @@ export function App() {
     );
   };
 
+  const bridgeReady =
+    state.connection.bridgeStatus === "connected" ||
+    state.connection.bridgeStatus === "awaiting_wallet";
+
   const setupElement = (
     <SetupPanel
-      bridgeReady={
-        state.connection.bridgeStatus === "connected" ||
-        state.connection.bridgeStatus === "awaiting_wallet"
-      }
+      ref={setupSectionRef}
+      bridgeReady={bridgeReady}
       runActive={state.run.active}
-      setup={state.connection.cloudSetup}
+      setup={settingsView}
       selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
-      notice={state.connection.setupNotice}
       onListModels={listModels}
-      onSave={(payload) => {
-        const sent = ctrl.sendSetup(payload);
-        if (sent) {
-          pendingCloudModelRef.current = payload.cloudModel ?? null;
-        }
-        return sent;
-      }}
     />
   );
-
   const llamaElement = (
-    <LlamaCppPanel
-      bridgeReady={
-        state.connection.bridgeStatus === "connected" ||
-        state.connection.bridgeStatus === "awaiting_wallet"
-      }
-      runActive={state.run.active}
-      setup={state.connection.cloudSetup}
-      notice={state.connection.setupNotice}
-      onSave={(localModel) =>
-        ctrl.sendSetup({
-          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
-          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
-          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
-          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
-          localModel,
-        })
-      }
-    />
+    <LlamaCppPanel ref={llamaSectionRef} bridgeReady={bridgeReady} runActive={state.run.active} setup={settingsView} />
   );
-
   const webSearchElement = (
     <WebSearchPanel
-      bridgeReady={
-        state.connection.bridgeStatus === "connected" ||
-        state.connection.bridgeStatus === "awaiting_wallet"
-      }
+      ref={webSearchSectionRef}
+      bridgeReady={bridgeReady}
       runActive={state.run.active}
       searchOptions={state.connection.searchOptions}
-      notice={state.connection.setupNotice}
-      onSaveSearchKey={(searchId, searchApiKey) =>
-        ctrl.sendSetup({
-          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
-          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
-          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
-          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
-          search: searchId,
-          searchApiKey,
-        })
-      }
-      onClearSearchKey={(searchId) =>
-        ctrl.sendSetup({
-          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
-          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
-          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
-          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
-          search: searchId,
-          clearSearchApiKey: true,
-        })
-      }
     />
   );
-
   const renderSettingsPickers = (sections: ComposerSection[]) => (
     <ComposerPanel
       mode="settings"
@@ -1091,23 +1214,23 @@ export function App() {
       text={state.composer.text}
       pastes={state.composer.pastes}
       docs={state.composer.docs}
-      reader={state.composer.reader}
-      preview={state.composer.preview}
+      reader={simpleDraft.reader ?? state.composer.reader}
+      preview={simpleDraft.preview ?? state.composer.preview}
       askBeforeEvery={state.composer.askBeforeEvery}
       cloudReaderAvailable={state.connection.cloudReaderAvailable}
       rpcOptions={state.connection.rpcOptions}
-      selectedRpc={state.composer.rpc}
-      rpcVerify={state.composer.rpcVerify}
+      selectedRpc={simpleDraft.rpc ?? state.composer.rpc}
+      rpcVerify={simpleDraft.rpcVerify ?? state.composer.rpcVerify}
       torOn={torOn}
       heliosProblem={cloudSetup?.helios?.ok === false ? cloudSetup.helios.detail : undefined}
       walletChainId={state.wallet.chainId}
       modelOptions={state.connection.modelOptions}
-      selectedModel={state.composer.model}
-      selectedCloudModel={state.composer.cloudModel}
+      selectedModel={simpleDraft.model ?? state.composer.model}
+      selectedCloudModel={simpleDraft.cloudModel ?? state.composer.cloudModel}
       exchangeOptions={state.connection.exchangeOptions}
-      selectedExchange={state.composer.exchange}
+      selectedExchange={simpleDraft.exchange ?? state.composer.exchange}
       searchOptions={state.connection.searchOptions}
-      selectedSearch={state.composer.search}
+      selectedSearch={simpleDraft.search ?? state.composer.search}
       error={state.composer.error}
       disabledReason={composerDisabledReason}
       runActive={state.run.active}
@@ -1122,16 +1245,14 @@ export function App() {
       onRemovePaste={(id) =>
         dispatch({ type: "REMOVE_PASTE", id })
       }
-      onReaderChange={(reader) =>
-        dispatch({ type: "SET_COMPOSER_READER", reader })
-      }
-      onPreviewChange={pickPreview}
-      onRpcChange={pickRpc}
-      onRpcVerifyChange={pickRpcVerify}
-      onModelChange={pickModel}
-      onCloudModelChange={pickCloudModel}
-      onExchangeChange={pickExchange}
-      onSearchChange={pickSearch}
+      onReaderChange={(reader) => editDraft({ reader })}
+      onPreviewChange={(preview) => editDraft({ preview })}
+      onRpcChange={(rpc) => editDraft({ rpc })}
+      onRpcVerifyChange={(rpcVerify) => editDraft({ rpcVerify })}
+      onModelChange={(model) => editDraft({ model })}
+      onCloudModelChange={(cloudModel) => editDraft({ cloudModel })}
+      onExchangeChange={(exchange) => editDraft({ exchange })}
+      onSearchChange={(search) => editDraft({ search })}
       onAddDoc={(doc) => dispatch({ type: "ADD_DOC", doc })}
       onRemoveDoc={(id) => dispatch({ type: "REMOVE_DOC", id })}
       onError={(error) =>
@@ -1142,9 +1263,6 @@ export function App() {
     />
   );
 
-  const bridgeReady =
-    state.connection.bridgeStatus === "connected" ||
-    state.connection.bridgeStatus === "awaiting_wallet";
 
   const addTokenElement = (
     <AddTokenPanel
@@ -1169,27 +1287,13 @@ export function App() {
 
   const addressBookElement = (
     <AddressBookPanel
-      bridgeReady={
-        state.connection.bridgeStatus === "connected" ||
-        state.connection.bridgeStatus === "awaiting_wallet"
-      }
+      ref={addressBookSectionRef}
+      bridgeReady={bridgeReady}
       runActive={state.run.active}
-      setup={state.connection.cloudSetup}
-      notice={state.connection.setupNotice}
+      setup={settingsView}
       chainId={state.wallet.chainId}
-      onSaveAddressBook={(addressBook, chainId) =>
-        ctrl.sendSetup({
-          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
-          cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
-          allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
-          askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
-          addressBook,
-          ...(chainId !== null ? { addressBookChainId: chainId } : {}),
-        })
-      }
     />
   );
-
   const headerElement = (
     <HeaderBar
       port={state.connection.port}
@@ -1354,13 +1458,6 @@ export function App() {
                   </svg>
                   <span className="sayit-nav-label">SETTINGS</span>
                 </button>
-                {state.wallet.address ? (
-                  <NetworkToggle
-                    chainId={state.wallet.chainId}
-                    disabled={state.run.active}
-                    onSwitch={(chainId) => ctrl.switchNetwork(chainId)}
-                  />
-                ) : null}
                 {state.wallet.address ? (
                   <button
                     type="button"
@@ -2033,11 +2130,31 @@ export function App() {
                       onShowLogsModalChange={setShowLogsModal}
                       logs={state.logs}
                       saveBanner={saveBanner}
-                      setupSlot={setupElement}
+                      setupSlot={
+                        <>
+                          {setupElement}
+                          {llamaElement}
+                        </>
+                      }
                       llamaSlot={
                         <>
-                          {renderSettingsPickers(["models", "reader"])}
-                          {llamaElement}
+                          <PlannerModeSwitch
+                            sections={["planner"]}
+                            setup={settingsView}
+                            disabled={state.run.active}
+                            onChange={(plannerMode) => {
+                              editDraft({ plannerMode });
+                              return true;
+                            }}
+                            preview={simpleDraft.preview ?? state.composer.preview}
+                            onPreviewChange={(preview) => editDraft({ preview })}
+                          />
+                          <section className="card setup-card settings-models-card" aria-labelledby="settings-models-title">
+                            <h3 id="settings-models-title" className="planner-mode-title">
+                              Models
+                            </h3>
+                            {renderSettingsPickers(["models", "reader"])}
+                          </section>
                         </>
                       }
                       webSearchSlot={
@@ -2051,42 +2168,42 @@ export function App() {
                         <>
                           {headerElement}
                           <TxTrackingPanel
-                            setup={state.connection.cloudSetup}
+                            setup={settingsView}
                             disabled={state.run.active}
-                            onChange={(source) =>
-                              ctrl.sendSetup({
-                                cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
-                                cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
-                                allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
-                                askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
-                                receiptSource: source,
-                              })
-                            }
+                            onChange={(source) => {
+                              editDraft({ receiptSource: source });
+                              return true;
+                            }}
                           />
                         </>
                       }
                       providersSlot={
                         <>
-                        <PlannerModeSwitch
-                          setup={state.connection.cloudSetup}
+                        <NetworkToggle
+                          chainId={state.wallet.chainId}
+                          walletConnected={Boolean(state.wallet.address)}
                           disabled={state.run.active}
-                          onChange={(plannerMode) => setPlannerMode(plannerMode)}
-                          preview={state.composer.preview}
-                          previewDisabled={composerDisabledReason !== null}
-                          onPreviewChange={pickPreview}
+                          onSwitch={(chainId) => ctrl.switchNetwork(chainId)}
+                        />
+                        <PlannerModeSwitch
+                          sections={["execution"]}
+                          setup={settingsView}
+                          disabled={state.run.active}
+                          onChange={(plannerMode) => {
+                            editDraft({ plannerMode });
+                            return true;
+                          }}
+                          preview={simpleDraft.preview ?? state.composer.preview}
+                          previewDisabled={state.run.active}
+                          onPreviewChange={(preview) => editDraft({ preview })}
                         />
                         <NetworkPanel
-                          setup={state.connection.cloudSetup}
+                          setup={settingsView}
                           disabled={state.run.active}
-                          onChange={(change) =>
-                            ctrl.sendSetup({
-                              cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
-                              cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
-                              allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
-                              askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
-                              ...change,
-                            })
-                          }
+                          onChange={(change) => {
+                            editDraft(change);
+                            return true;
+                          }}
                         />
                         {renderSettingsPickers(["rpc", "exchange"])}
                         </>
@@ -2102,12 +2219,10 @@ export function App() {
                     <button
                       type="button"
                       className="btn btn-primary sayit-settings-save-btn"
-                      onClick={() => {
-                        closeAfterPolicySaveRef.current = false;
-                        handleSavePolicy();
-                      }}
+                      disabled={policySaveStatus?.phase === "saving"}
+                      onClick={() => handleSaveSettings(false)}
                     >
-                      Save
+                      {policySaveStatus?.phase === "saving" ? "Saving..." : "Save"}
                     </button>
                   </div>
                 </div>
@@ -2140,7 +2255,7 @@ export function App() {
                     </div>
                     <p className="sayit-policy-confirm-note">These changes are not saved yet:</p>
                     <ul className="sayit-policy-confirm-list">
-                      {unsavedSettingsChanges.map((c) => (
+                      {unsavedList.map((c) => (
                         <li key={c.label} className={c.loosened ? "sayit-policy-change-loosened" : ""}>
                           {c.label}
                         </li>
@@ -2211,7 +2326,7 @@ export function App() {
                     onMouseDown={(event) => event.stopPropagation()}
                   >
                     <div className="sayit-policy-confirm-head">
-                      <strong>Confirm Policy Update</strong>
+                      <strong>Confirm settings</strong>
                       {pendingPolicySave.hasLoosening ? (
                         <span className="badge badge-warn">Loosens Limits</span>
                       ) : null}
@@ -2243,7 +2358,7 @@ export function App() {
                         className="btn btn-primary btn-sm"
                         onClick={confirmSavePolicy}
                       >
-                        Confirm &amp; Save Policy
+                        Confirm &amp; Save
                       </button>
                       <button
                         type="button"

@@ -1,13 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useState } from "react";
+import type { SettingsSectionHandle } from "../bridge";
 import type { SearchOption } from "../types";
 
 export interface WebSearchPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   searchOptions: SearchOption[];
-  notice: { ok: boolean; message: string } | null;
-  onSaveSearchKey: (searchId: string, apiKey: string) => boolean;
-  onClearSearchKey: (searchId: string) => boolean;
 }
 
 function formatSearchKeyStatus(opt: SearchOption): string {
@@ -20,73 +18,52 @@ function formatSearchKeyStatus(opt: SearchOption): string {
   return "No key";
 }
 
-export function WebSearchPanel({
-  bridgeReady,
-  runActive,
-  searchOptions,
-  notice,
-  onSaveSearchKey,
-  onClearSearchKey,
-}: WebSearchPanelProps) {
+/** Tavily API keys. A pasted key or a Delete is a draft until the Save at the bottom of Settings. */
+export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelProps>(function WebSearchPanel(
+  { bridgeReady, runActive, searchOptions },
+  ref
+) {
   const tavilyOptions = searchOptions.filter((opt) => opt.kind === "tavily");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [localNotice, setLocalNotice] = useState<{ ok: boolean; message: string } | null>(null);
-  const pendingActionRef = useRef<{ id: string; kind: "save" | "clear" } | null>(null);
+  const [clearIds, setClearIds] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    if (!notice || !pendingActionRef.current) return;
-    const pending = pendingActionRef.current;
-    pendingActionRef.current = null;
-    setSavingId(null);
-    setLocalNotice(notice);
-    if (notice.ok && pending.kind === "save") {
-      setDrafts((prev) => ({ ...prev, [pending.id]: "" }));
-    }
-  }, [notice]);
-
-  const handleSave = (searchId: string) => {
-    const trimmed = (drafts[searchId] ?? "").trim();
-    if (!trimmed) {
-      setLocalNotice({ ok: false, message: "Paste a Tavily API key before saving." });
-      return;
-    }
-    const sent = onSaveSearchKey(searchId, trimmed);
-    if (!sent) {
-      setLocalNotice({
-        ok: false,
-        message:
-          "The bridge is not connected, so nothing was saved. Start the access layer and open the URL it prints, then try again.",
-      });
-      return;
-    }
-    pendingActionRef.current = { id: searchId, kind: "save" };
-    setSavingId(searchId);
-    setLocalNotice(null);
-  };
-
-  const handleClear = (searchId: string) => {
-    const sent = onClearSearchKey(searchId);
-    if (!sent) {
-      setLocalNotice({
-        ok: false,
-        message:
-          "The bridge is not connected, so nothing was cleared. Start the access layer and open the URL it prints, then try again.",
-      });
-      return;
-    }
-    pendingActionRef.current = { id: searchId, kind: "clear" };
-    setSavingId(searchId);
-    setLocalNotice(null);
-  };
+  useImperativeHandle(
+    ref,
+    () => ({
+      collect: () => {
+        const edits: Array<{ id: string; label: string; key?: string; clear?: boolean }> = [];
+        for (const opt of tavilyOptions) {
+          const key = (drafts[opt.id] ?? "").trim();
+          if (clearIds[opt.id] && opt.hasKey) edits.push({ id: opt.id, label: opt.label, clear: true });
+          else if (key && !opt.hasKey) edits.push({ id: opt.id, label: opt.label, key });
+        }
+        if (edits.length === 0) return { changes: [] };
+        if (edits.length > 1) {
+          return {
+            changes: edits.map((e) => `${e.label} key`),
+            error: "Change one web search key at a time: save, then change the next one.",
+          };
+        }
+        const e = edits[0];
+        return {
+          setup: e.clear ? { search: e.id, clearSearchApiKey: true } : { search: e.id, searchApiKey: e.key },
+          changes: [e.clear ? `${e.label}: delete the API key` : `${e.label}: new API key`],
+        };
+      },
+      reset: () => {
+        setDrafts({});
+        setClearIds({});
+      },
+    }),
+    [tavilyOptions, drafts, clearIds]
+  );
 
   return (
     <details className="card setup-card" open>
       <summary>Web Search</summary>
       <p className="setup-note">
-        Paste a Tavily API key. Like a model API key, it is saved as <code>TAVILY_API_KEY</code> in
-        the gitignored <code>.env</code> file so it is still set after a restart. It is never written
-        to the settings file and never displayed again. Delete removes it from <code>.env</code>.
+        Paste a Tavily API key to use Tavily web search. The key is kept on this computer only and is never
+        shown again. Changes apply when you press Save.
       </p>
 
       {tavilyOptions.length === 0 ? (
@@ -97,7 +74,7 @@ export function WebSearchPanel({
         tavilyOptions.map((opt) => {
           const draft = drafts[opt.id] ?? "";
           const statusLine = formatSearchKeyStatus(opt);
-          const busy = savingId === opt.id;
+          const pendingClear = clearIds[opt.id] === true;
           return (
             <div key={opt.id} className="sayit-subpanel">
               <div className="sayit-subpanel-head">
@@ -115,14 +92,17 @@ export function WebSearchPanel({
                     </span>
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
-                      disabled={!bridgeReady || runActive || busy}
-                      title="Delete the saved Tavily API key"
-                      onClick={() => handleClear(opt.id)}
+                      className={pendingClear ? "btn btn-ghost btn-sm" : "btn btn-danger btn-sm"}
+                      disabled={!bridgeReady || runActive}
+                      title={pendingClear ? "Keep the saved key" : "Delete the saved Tavily API key on Save"}
+                      onClick={() => setClearIds((prev) => ({ ...prev, [opt.id]: !pendingClear }))}
                     >
-                      {busy ? "Deleting…" : "Delete"}
+                      {pendingClear ? "Undo delete" : "Delete"}
                     </button>
                   </div>
+                  {pendingClear ? (
+                    <p className="setup-note">The key will be deleted when you press Save.</p>
+                  ) : null}
                 </div>
               ) : (
                 <>
@@ -135,22 +115,12 @@ export function WebSearchPanel({
                       autoComplete="off"
                       value={draft}
                       placeholder="tvly-..."
-                      disabled={!bridgeReady || runActive || busy}
+                      disabled={!bridgeReady || runActive}
                       onChange={(e) =>
                         setDrafts((prev) => ({ ...prev, [opt.id]: e.target.value }))
                       }
                     />
                   </label>
-                  <div className="setup-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={!bridgeReady || runActive || busy || !draft.trim()}
-                      onClick={() => handleSave(opt.id)}
-                    >
-                      {busy ? "Saving…" : "Save"}
-                    </button>
-                  </div>
                 </>
               )}
             </div>
@@ -158,15 +128,6 @@ export function WebSearchPanel({
         })
       )}
 
-      {localNotice ? (
-        <p
-          className={localNotice.ok ? "setup-note" : "setup-note setup-note-error"}
-          role="status"
-          aria-live="polite"
-        >
-          {localNotice.message}
-        </p>
-      ) : null}
     </details>
   );
-}
+});

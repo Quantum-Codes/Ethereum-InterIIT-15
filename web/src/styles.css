@@ -6456,3 +6456,94 @@ pre {
   color: #9ca3af;
   white-space: nowrap;
 }
+
+/* ==========================================================================
+   Settings -> AI Model Engine: Planner, Models, Cloud model setup, llama.cpp
+   ========================================================================== */
+
+/* A small heading inside a settings card (API type, When to use the cloud model, Signing). */
+.settings-subhead {
+  margin: 4px 0 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9ca3af;
+}
+
+.settings-subhead-divided {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #2a2a2a;
+}
+
+.settings-switch-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 4px;
+}
+
+/* Models card: the pickers sit directly in the card (no second black box inside). */
+.settings-models-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-models-card .scs-options-panel,
+.settings-models-card .sayit-options-panel {
+  padding: 0;
+  background: transparent;
+}
+
+.settings-models-card .composer-controls-row {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #2a2a2a;
+}
+
+.settings-models-card .composer-note {
+  margin: 10px 0 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.settings-models-card .reader-cloud-warning {
+  margin-top: 12px;
+}
+
+/* The llama.cpp card opens on click; its fields keep the same spacing as the other cards. */
+.llama-card[open] > summary {
+  margin-bottom: 8px;
+}
+
+.llama-card .sayit-inference-grid {
+  margin-top: 8px;
+}
+
+/* Models card: the pickers line up with the card's own padding (no inner box or border). */
+.settings-models-card .scs-options-panel,
+.settings-models-card .sayit-options-panel {
+  border: 0;
+}
+
+/* A warning under a setting: readable, not alarming. */
+.settings-warn-note,
+.settings-soft-note {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-left: 3px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+  color: #fcd34d;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.settings-soft-note {
+  border-left-color: #4b5563;
+  background: rgba(255, 255, 255, 0.03);
+  color: #9ca3af;
+}
