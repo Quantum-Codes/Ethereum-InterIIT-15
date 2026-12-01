@@ -31,7 +31,7 @@ TEST_PIN = "135790"
 # Test-only values: never real keys.
 FAKE_TAVILY_KEY = "tvly-test-key-not-real-0001"
 FAKE_GEMINI_KEY = "test-gemini-key-not-real-0001"
-KEY_ENVS = ("TAVILY_API_KEY", "ACCESS_LAYER_LLM_API_KEY", "SAYIT_PIN_HASH")
+KEY_ENVS = ("TAVILY_API_KEY", "ACCESS_LAYER_LLM_API_KEY")
 
 
 def _shipped(rel: str) -> str:
@@ -239,8 +239,12 @@ async def test_every_setting_saves_over_the_bridge_and_survives_a_restart(settin
     assert data["page_defaults"] == {"preview": True, "reader": "cloud", "rpc_verify": False}
 
     env_text = (cfg / ".env").read_text(encoding="utf-8")
-    assert FAKE_TAVILY_KEY in env_text and FAKE_GEMINI_KEY in env_text and "SAYIT_PIN_HASH" in env_text
+    assert FAKE_TAVILY_KEY in env_text and FAKE_GEMINI_KEY in env_text
+    assert "SAYIT_PIN_HASH" not in env_text
     assert TEST_PIN not in env_text
+    pin_key_text = (cfg / ".pin.key").read_text(encoding="utf-8")
+    assert pin_key_text.startswith("pbkdf2_sha256:200000:")
+    assert TEST_PIN not in pin_key_text
 
     book = json.loads((cfg / "send_eth" / "address_book.sepolia.json").read_text(encoding="utf-8"))
     assert book == {"Alice": "0x" + "11" * 20, "Carol": "0x" + "33" * 20}

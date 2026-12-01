@@ -28,3 +28,7 @@ docs/WORK_SPLIT.md
 *.zkapi_tickets.json
 *tickets.json.pending.json
 .zkapi_tickets.json.pending.json
+
+# Pincode PBKDF2 hash
+.pin.key
+*.pin.key

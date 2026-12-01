@@ -50,9 +50,10 @@ import os
 from pathlib import Path
 import re
 import secrets
+import tempfile
 import threading
 import time
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence, Union
 import unicodedata
 from urllib.parse import urlsplit
 import uuid
@@ -415,6 +416,7 @@ _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MODEL_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
 _DEFAULT_CLOUD_ENV = "ACCESS_LAYER_LLM_API_KEY"
 _PIN_ENV_NAME = "SAYIT_PIN_HASH"
+_PIN_KEY_FILENAME = ".pin.key"
 _PIN_RE = re.compile(r"^[0-9]{6}$")
 _PIN_PBKDF2_ITERATIONS = 200_000
 _PIN_MAX_FAILURES = 5
@@ -2516,6 +2518,7 @@ class AppSession:
         settings_path: Optional[str] = None,
         env_path: Optional[str] = None,
         pin_hash: Optional[str] = None,
+        pin_key_path: Optional[Union[str, Path]] = None,
         custom_tokens: Optional[Sequence[Token]] = None,
         page_defaults: Optional[dict[str, Any]] = None,
     ) -> None:
@@ -2566,6 +2569,12 @@ class AppSession:
         self.run_record_dir = str(run_record_dir) if run_record_dir is not None else None
         self._settings_path = str(settings_path) if settings_path else None
         self._env_path = str(env_path) if env_path else None
+        if pin_key_path:
+            self._pin_key_path: Optional[Path] = Path(pin_key_path)
+        elif self._env_path:
+            self._pin_key_path = Path(self._env_path).parent / _PIN_KEY_FILENAME
+        else:
+            self._pin_key_path = None
         self._llm_is_local = bool(llm_is_local)
         self._llm_url = llm_url or getattr(llm, "base_url", None)
         self._cloud_llm_url = cloud_llm_url or getattr(cloud_llm, "base_url", None)
@@ -2707,11 +2716,30 @@ class AppSession:
             self.bridge.set_models_handler(self.list_models_for_page)
         if hasattr(self.bridge, "set_token_lookup_handler"):
             self.bridge.set_token_lookup_handler(self.lookup_token_for_page)
-        raw_pin_hash = pin_hash if pin_hash is not None else self._read_env_secret(_PIN_ENV_NAME)
-        cleaned_pin_hash = raw_pin_hash.strip() if isinstance(raw_pin_hash, str) else ""
-        self._pin_hash: Optional[str] = (
-            cleaned_pin_hash if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash) else None
-        )
+        self._pin_hash: Optional[str] = None
+        if pin_hash is not None:
+            cleaned_pin_hash = pin_hash.strip() if isinstance(pin_hash, str) else ""
+            if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash):
+                self._pin_hash = cleaned_pin_hash
+        else:
+            key_file_hash = self._read_pin_key_file()
+            cleaned_pin_hash = key_file_hash.strip() if isinstance(key_file_hash, str) else ""
+            if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash):
+                self._pin_hash = cleaned_pin_hash
+            else:
+                env_secret = self._read_env_secret(_PIN_ENV_NAME)
+                legacy_raw = env_secret if env_secret is not None else os.environ.get(_PIN_ENV_NAME)
+                legacy_cleaned = legacy_raw.strip() if isinstance(legacy_raw, str) else ""
+                if legacy_cleaned and _is_valid_pin_hash(legacy_cleaned):
+                    self._pin_hash = legacy_cleaned
+                    try:
+                        if self._pin_key_path is not None:
+                            self._write_pin_key_file(legacy_cleaned)
+                        if env_secret is not None:
+                            self._write_env_secret(_PIN_ENV_NAME, None)
+                    except OSError:
+                        log.warning("Could not migrate legacy pincode hash to pin key file")
+                    os.environ.pop(_PIN_ENV_NAME, None)
         self._pin_lock = threading.Lock()
         self._pin_failures: int = 0
         self._pin_locked_until: float = 0.0
@@ -4099,11 +4127,11 @@ class AppSession:
                         True,
                     )
                 hashed = _hash_pin(pin)
-                if self._env_path:
+                if self._pin_key_path is not None:
                     try:
-                        self._write_env_secret(_PIN_ENV_NAME, hashed)
+                        self._write_pin_key_file(hashed)
                     except OSError:
-                        log.warning("Pincode could not be saved to env file")
+                        log.warning("Pincode could not be saved to pin key file")
                         return False, "Pincode could not be saved.", False
                 self._pin_hash = hashed
                 self._pin_failures = 0
@@ -4135,6 +4163,41 @@ class AppSession:
                 )
             log.warning("Rejected pincode login: incorrect pincode")
             return False, "Incorrect pincode.", True
+
+    def _read_pin_key_file(self) -> Optional[str]:
+        if self._pin_key_path is None:
+            return None
+        path = self._pin_key_path
+        try:
+            if not path.is_file():
+                return None
+            raw = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            log.warning("Could not read pin key file %s", path)
+            return None
+        return raw or None
+
+    def _write_pin_key_file(self, hashed: str) -> None:
+        if self._pin_key_path is None:
+            return
+        path = self._pin_key_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".pin.key.", suffix=".tmp", dir=str(path.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(hashed.strip() + "\n")
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp_path, path)
+        except BaseException:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
     @staticmethod
     def _read_env_file(path: Path) -> dict[str, str]:
