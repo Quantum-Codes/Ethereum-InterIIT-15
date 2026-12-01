@@ -6449,3 +6449,10 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+
+/* Complexity score next to "Planned by ..." in the run feed */
+.planner-complexity {
+  font-weight: 500;
+  color: #9ca3af;
+  white-space: nowrap;
+}

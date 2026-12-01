@@ -239,6 +239,9 @@ export function RunTimeline({
                 : plannerModel === "local"
                   ? "Planned by the model on this computer"
                   : "Planner"}
+              {complexity !== null ? (
+                <span className="planner-complexity">{` · Complexity score ${complexity}`}</span>
+              ) : null}
             </p>
           </div>
         </div>
