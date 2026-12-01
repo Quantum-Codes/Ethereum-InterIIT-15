@@ -2010,6 +2010,17 @@ export function App() {
                                 {bubbleOpen ? "Show less ▲" : "Show full answer ▼"}
                               </button>
                             ) : null}
+                            {msg.action?.type === "open_settings" && !msg.untrusted ? (
+                              <div className="sayit-bubble-actions">
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => openSettingsCategory(msg.action!.category)}
+                                >
+                                  {msg.action.label}
+                                </button>
+                              </div>
+                            ) : null}
                           </div>
                         );
                       })}

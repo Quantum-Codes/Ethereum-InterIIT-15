@@ -6,31 +6,37 @@ Purpose:
     without a dedicated tool: every run carries this document as the reserved attachment <doc_0>,
     and the planner reads it with doc_search(<doc_0>, 'text', "...").
 
-    The text is rebuilt for every run from the live session, so it always shows the current
-    wallet, network, node, models, settings, tools, token caps and contacts. It is plain
-    "Key: value" lines grouped under headings so the document reader can quote answers.
+    In local-reader mode, the document is rebuilt for every run from the live session, so it
+    shows the current wallet, network, node, models, settings, tools and token caps. In
+    cloud-reader mode, a zero-fingerprint static template with ``{{slot}}`` placeholders is sent
+    to the cloud reader and expanded locally after reading, so no user/session data leaves the
+    computer. Saved contacts and address book entries are never included in <doc_0>.
 
 Safety:
     - Read only through doc_search of type 'text' (enforced in doc_search and dag.static_checks),
       whose answer is only shown to the user; no action can take a value from it.
     - No secrets: API keys, ticket codes and the pincode are never included (only whether set).
-    - Contact names are listed, their addresses are not (check_registry answers address questions).
+    - No contacts: contact names, counts, and addresses are never included (check_registry answers
+      contact lookups; Settings -> Help guides users to their Address Book and missing details).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from typing import Any, Iterable, Optional
 
 from ..core.tokens import chain_name, format_amount
 
 APP_INFO_ID = "<doc_0>"
 APP_INFO_NAME = "app info"
+HELP_SECTION_GUIDANCE = "You can check Help in Settings (Settings -> Help) for this."
+HELP_LINK_MARKER = "[[OPEN_HELP]]"
 MANIFEST_LINE = (
     f"[app info: {APP_INFO_ID} is this app's own live information document: about the app, "
     "the connected wallet address, network, RPC node, exchange, web search provider, AI models, "
     "settings, planner mode, transaction tracking, outbound network mode, the tools and their count, "
     "token caps, supported tokens and their contract addresses, built-in router and spender addresses, "
-    "and contact names]"
+    "and guidance to Settings -> Help for the address book or any info not available in this document]"
 )
 
 ABOUT = (
@@ -43,6 +49,19 @@ ABOUT = (
     "as untrusted and are shown on the approval card. Token caps and auto-approve limits come from your "
     "policy file. It works on the local Anvil test chain and on the Sepolia testnet."
 )
+
+STATIC_PLACEHOLDER_NOTE = (
+    "Placeholder tokens written as {{slot}} represent live local session values substituted by the app "
+    "locally after reading; copy the exact {{slot}} token verbatim when answering about that field."
+)
+
+ADDRESS_BOOK_AND_HELP_LINES: tuple[str, ...] = (
+    "# Address book and Help section",
+    f"Address book and saved contacts: {HELP_SECTION_GUIDANCE} {HELP_LINK_MARKER}",
+    f"Anything else not listed above: {HELP_SECTION_GUIDANCE} {HELP_LINK_MARKER}",
+)
+
+_SLOT_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
 
 
 @dataclass
@@ -138,8 +157,237 @@ SMART_CONTRACT_TOOLS = frozenset(
 )
 
 
+def _receipt_source_text(receipt_source: Optional[str]) -> str:
+    if receipt_source == "public":
+        return "public RPC"
+    if receipt_source == "wallet":
+        return "browser wallet (with public RPC fallback)"
+    return "unknown"
+
+
+def _network_mode_text(network_mode: Optional[str]) -> str:
+    if network_mode == "tor":
+        return "Tor"
+    if network_mode == "direct":
+        return "Direct (own IP)"
+    return "unknown"
+
+
+def _planner_mode_text(planner_mode: Optional[str]) -> str:
+    if planner_mode == "cloud":
+        return "cloud (always use cloud planner)"
+    if planner_mode == "local":
+        return "local (cloud only above complexity threshold)"
+    return "unknown"
+
+
+def _network_type_text(chain_id: int) -> str:
+    if chain_id == 31337:
+        return "local test chain"
+    if chain_id == 11155111:
+        return "testnet"
+    return "network"
+
+
+def _cloud_model_text(info: AppInfoInputs) -> str:
+    base = info.cloud_model or "none configured"
+    if info.cloud_model and info.cloud_kind:
+        return f"{base} ({info.cloud_kind})"
+    return base
+
+
+def _tools_section_lines(
+    tools: list[tuple[str, str, str]],
+    *,
+    enabled_tools_line: Optional[str] = None,
+) -> list[str]:
+    names = [name for name, _kind, _desc in tools]
+    out: list[str] = [
+        "# Tools",
+        f"Number of tools available: {len(tools)}",
+        f"Tool names: {', '.join(names)}",
+    ]
+    if enabled_tools_line is not None:
+        out.append(enabled_tools_line)
+    signing = [n for n, kind, _d in tools if kind == "sign"]
+    reading = [n for n, kind, _d in tools if kind != "sign"]
+    out.append(f"Tools that need your signature ({len(signing)}): {', '.join(signing) or 'none'}")
+    out.append(f"Tools that only read or compute, no signature ({len(reading)}): {', '.join(reading) or 'none'}")
+    contract = [n for n in names if n in SMART_CONTRACT_TOOLS]
+    out.append(
+        f"Smart contract tools, which call a token, Permit2 or exchange router contract "
+        f"(Uniswap V2 or SushiSwap V2) ({len(contract)}): "
+        f"{', '.join(contract) or 'none'}"
+    )
+    out.append("send moves ETH directly, or calls the token contract when the token is an ERC-20.")
+    grouped: set[str] = set()
+    out.append("Tools by group:")
+    for title, members in TOOL_GROUPS:
+        present = [n for n in members if n in names]
+        if present:
+            grouped.update(present)
+            out.append(f"- {title}: {', '.join(present)}")
+    other = [n for n in names if n not in grouped]
+    if other:
+        out.append(f"- Other tools: {', '.join(other)}")
+    out.append("What each tool does:")
+    out += _lines(f"{name} ({_KIND_WORDS.get(kind, kind)}): {desc}" for name, kind, desc in tools)
+    out.append("")
+    return out
+
+
+def build_app_info_slots(info: AppInfoInputs) -> dict[str, str]:
+    """Return the local-only substitution map for {{slot}} tokens in build_static_app_info().
+
+    Never includes contacts (names or counts), secrets, raw URLs, or local file paths.
+    """
+    net = chain_name(info.chain_id)
+    own_ip_fallback = (
+        info.own_ip_fallback
+        if info.network_mode == "tor" and info.own_ip_fallback
+        else "not applicable (Direct mode)"
+        if info.network_mode == "direct"
+        else info.own_ip_fallback or "unknown"
+    )
+    enabled_names = [name for name, _kind, _desc in info.tools]
+    return {
+        "account": info.account,
+        "wallet_name": info.wallet_name or "browser wallet",
+        "network": net,
+        "chain_id": str(info.chain_id),
+        "network_type": _network_type_text(info.chain_id),
+        "rpc_in_use": f"{info.rpc_label or 'unknown'} ({info.rpc_kind or 'unknown'})",
+        "rpc_verified": _yes_no(info.rpc_verified),
+        "rpc_options": ", ".join(info.rpc_options) if info.rpc_options else "none",
+        "exchange": info.exchange_label or "none on this network",
+        "exchange_router": info.exchange_router or "none on this network",
+        "exchanges": ", ".join(info.exchanges) if info.exchanges else "none",
+        "search": info.search_label or "default",
+        "receipt_source": _receipt_source_text(info.receipt_source),
+        "network_mode": _network_mode_text(info.network_mode),
+        "own_ip_fallback": own_ip_fallback,
+        "planner_mode": _planner_mode_text(info.planner_mode),
+        "local_model": info.local_model or "none",
+        "cloud_model": _cloud_model_text(info),
+        "cloud_effort": info.cloud_effort or "provider default",
+        "reader": "cloud model" if info.reader == "cloud" else "local model",
+        "cloud_threshold": str(info.cloud_threshold) if info.cloud_threshold is not None else "unknown",
+        "cloud_planner_ask": _yes_no(info.cloud_planner_ask),
+        "allow_remote_extractor": _yes_no(info.allow_remote_extractor),
+        "model_options": ", ".join(info.model_options) if info.model_options else "none",
+        "ask_before_every_signing": _yes_no(info.ask_before_every_signing),
+        "permit_expiry": _minutes(info.permit_expiry_seconds),
+        "max_permit_deadline": _minutes(info.max_permit_deadline_seconds),
+        "caps": (
+            ", ".join(f"{sym}: {req} / {rec}" for sym, (req, rec) in sorted(info.caps.items()))
+            if info.caps
+            else "none set"
+        ),
+        "auto_approve": (
+            ", ".join(f"{sym}: {lim}" for sym, lim in sorted(info.auto_approve.items()))
+            if info.auto_approve
+            else "none (every signing step asks you)"
+        ),
+        "tokens": ", ".join(info.tokens) if info.tokens else "none",
+        "token_addresses": (
+            ", ".join(f"{sym}: {addr}" for sym, addr in sorted(info.token_addresses.items()))
+            if info.token_addresses
+            else "none"
+        ),
+        "spenders": ", ".join(info.spenders) if info.spenders else "none",
+        "spender_addresses": (
+            ", ".join(f"{name}: {addr}" for name, addr in sorted(info.spender_addresses.items()))
+            if info.spender_addresses
+            else "none"
+        ),
+        "enabled_tools": ", ".join(enabled_names) if enabled_names else "none",
+    }
+
+
+def expand_app_info_slots(text: str, slots: dict[str, str]) -> str:
+    """Substitute {{slot}} placeholders in text using local session slot values."""
+    if not text or not slots:
+        return text
+    return _SLOT_RE.sub(lambda m: slots.get(m.group(1), m.group(0)), text)
+
+
+def build_static_app_info() -> str:
+    """Render the zero-fingerprint static <doc_0> template for cloud-reader mode.
+
+    Takes zero per-user arguments so the resulting document is byte-for-byte identical
+    for every user and session (0 bits of user/config/wallet/contact fingerprint).
+    """
+    from ..tools import TOOLS
+
+    static_tools: list[tuple[str, str, str]] = []
+    static_names: list[str] = []
+    for name in TOOLS.names():
+        spec = TOOLS.get(name).spec
+        static_tools.append((name, spec.exec_class, spec.description))
+        static_names.append(name)
+
+    out: list[str] = [
+        "# About this app",
+        ABOUT,
+        STATIC_PLACEHOLDER_NOTE,
+        "",
+        "# Wallet and network",
+        "Connected wallet address: {{account}}",
+        "Wallet app: {{wallet_name}}",
+        "Network: {{network}}",
+        "Network chain id: {{chain_id}}",
+        "Network type: {{network_type}}",
+        "RPC node in use: {{rpc_in_use}}",
+        "Chain data verified by Helios light client: {{rpc_verified}}",
+        "Exchange used for swaps: {{exchange}}",
+        "Active exchange router address: {{exchange_router}}",
+        "Web search provider: {{search}}",
+        "Transaction tracking (receipts): {{receipt_source}}",
+        "Outbound network mode: {{network_mode}}",
+        "When a site blocks Tor (own-IP fallback): {{own_ip_fallback}}",
+        "Networks you can switch to (Anvil / Sepolia buttons under the wallet card): Anvil (31337), Sepolia (11155111)",
+        "RPC nodes configured: {{rpc_options}}",
+        "",
+        "# AI models",
+        "Planner mode: {{planner_mode}}",
+        "Local planner model: {{local_model}}",
+        "Cloud planner model: {{cloud_model}}",
+        "Cloud model reasoning effort: {{cloud_effort}}",
+        "Document and web page reader for this request: {{reader}}",
+        "Complexity score threshold for the cloud planner: {{cloud_threshold}}",
+        "Ask before sending a request to the cloud model: {{cloud_planner_ask}}",
+        "Cloud model may read documents and web pages: {{allow_remote_extractor}}",
+        "Models configured: {{model_options}}",
+        "",
+        "# Settings",
+        "Ask before every signing action: {{ask_before_every_signing}}",
+        "Permit and Permit2 allowance expiry: {{permit_expiry}}",
+        "Longest permit expiry allowed by policy: {{max_permit_deadline}}",
+        "Token caps (per request / per recipient): {{caps}}",
+        "Auto-approve limits (signing below this needs no extra approval): {{auto_approve}}",
+        "",
+    ]
+
+    out += _tools_section_lines(static_tools, enabled_tools_line="Active enabled tools: {{enabled_tools}}")
+
+    out += [
+        "# Tokens",
+        "Tokens supported on {{network}}: {{tokens}}",
+        "Token contract addresses on {{network}} (ETH is native, no contract address): {{token_addresses}}",
+        "",
+        "# Built-in contract addresses",
+        "Active swap router ({{exchange}}): {{exchange_router}}",
+        "Named spender and router addresses on {{network}}: {{spender_addresses}}",
+        "",
+    ]
+
+    out += _capabilities_lines(static_names, "{{network}}", "{{exchanges}}", "{{spenders}}")
+    out += list(ADDRESS_BOOK_AND_HELP_LINES)
+    return "\n".join(out) + "\n"
+
+
 def build_app_info(info: AppInfoInputs) -> str:
-    """Render the live app information document."""
+    """Render the live app information document (for local-reader mode)."""
     net = chain_name(info.chain_id)
     out: list[str] = ["# About this app", ABOUT, ""]
 
@@ -149,31 +397,17 @@ def build_app_info(info: AppInfoInputs) -> str:
         f"Wallet app: {info.wallet_name or 'browser wallet'}",
         f"Network: {net}",
         f"Network chain id: {info.chain_id}",
-        f"Network type: {'local test chain' if info.chain_id == 31337 else 'testnet' if info.chain_id == 11155111 else 'network'}",
+        f"Network type: {_network_type_text(info.chain_id)}",
         f"RPC node in use: {info.rpc_label or 'unknown'} ({info.rpc_kind or 'unknown'})",
         f"Chain data verified by Helios light client: {_yes_no(info.rpc_verified)}",
         f"Exchange used for swaps: {info.exchange_label or 'none on this network'}",
     ]
     if info.exchange_router:
         out.append(f"Active exchange router address: {info.exchange_router}")
-    receipt_text = (
-        "public RPC"
-        if info.receipt_source == "public"
-        else "browser wallet (with public RPC fallback)"
-        if info.receipt_source == "wallet"
-        else "unknown"
-    )
-    net_mode_text = (
-        "Tor"
-        if info.network_mode == "tor"
-        else "Direct (own IP)"
-        if info.network_mode == "direct"
-        else "unknown"
-    )
     out += [
         f"Web search provider: {info.search_label or 'default'}",
-        f"Transaction tracking (receipts): {receipt_text}",
-        f"Outbound network mode: {net_mode_text}",
+        f"Transaction tracking (receipts): {_receipt_source_text(info.receipt_source)}",
+        f"Outbound network mode: {_network_mode_text(info.network_mode)}",
     ]
     if info.network_mode == "tor" and info.own_ip_fallback:
         out.append(f"When a site blocks Tor (own-IP fallback): {info.own_ip_fallback}")
@@ -185,19 +419,11 @@ def build_app_info(info: AppInfoInputs) -> str:
         out += _lines(info.rpc_options)
     out.append("")
 
-    planner_mode_text = (
-        "cloud (always use cloud planner)"
-        if info.planner_mode == "cloud"
-        else "local (cloud only above complexity threshold)"
-        if info.planner_mode == "local"
-        else "unknown"
-    )
     out += [
         "# AI models",
-        f"Planner mode: {planner_mode_text}",
+        f"Planner mode: {_planner_mode_text(info.planner_mode)}",
         f"Local planner model: {info.local_model or 'none'}",
-        f"Cloud planner model: {info.cloud_model or 'none configured'}"
-        + (f" ({info.cloud_kind})" if info.cloud_model and info.cloud_kind else ""),
+        f"Cloud planner model: {_cloud_model_text(info)}",
         f"Cloud model reasoning effort: {info.cloud_effort or 'provider default'}",
         f"Document and web page reader for this request: {'cloud model' if info.reader == 'cloud' else 'local model'}",
         f"Complexity score threshold for the cloud planner: {info.cloud_threshold if info.cloud_threshold is not None else 'unknown'}",
@@ -228,31 +454,7 @@ def build_app_info(info: AppInfoInputs) -> str:
     out.append("")
 
     names = [name for name, _kind, _desc in info.tools]
-    out += ["# Tools", f"Number of tools available: {len(info.tools)}", f"Tool names: {', '.join(names)}"]
-    signing = [n for n, kind, _d in info.tools if kind == "sign"]
-    reading = [n for n, kind, _d in info.tools if kind != "sign"]
-    out.append(f"Tools that need your signature ({len(signing)}): {', '.join(signing) or 'none'}")
-    out.append(f"Tools that only read or compute, no signature ({len(reading)}): {', '.join(reading) or 'none'}")
-    contract = [n for n in names if n in SMART_CONTRACT_TOOLS]
-    out.append(
-        f"Smart contract tools, which call a token, Permit2 or exchange router contract "
-        f"(Uniswap V2 or SushiSwap V2) ({len(contract)}): "
-        f"{', '.join(contract) or 'none'}"
-    )
-    out.append("send moves ETH directly, or calls the token contract when the token is an ERC-20.")
-    grouped: set[str] = set()
-    out.append("Tools by group:")
-    for title, members in TOOL_GROUPS:
-        present = [n for n in members if n in names]
-        if present:
-            grouped.update(present)
-            out.append(f"- {title}: {', '.join(present)}")
-    other = [n for n in names if n not in grouped]
-    if other:
-        out.append(f"- Other tools: {', '.join(other)}")
-    out.append("What each tool does:")
-    out += _lines(f"{name} ({_KIND_WORDS.get(kind, kind)}): {desc}" for name, kind, desc in info.tools)
-    out.append("")
+    out += _tools_section_lines(info.tools)
 
     out += ["# Tokens", f"Tokens supported on {net}: {', '.join(info.tokens) if info.tokens else 'none'}"]
     if info.token_addresses:
@@ -272,16 +474,16 @@ def build_app_info(info: AppInfoInputs) -> str:
     out.append("")
 
     out += capabilities(info, net, names)
-
-    out += [
-        "# Contacts",
-        f"Number of contacts in the address book: {len(info.contacts)}",
-        f"Contact names: {', '.join(info.contacts) if info.contacts else 'none'}",
-    ]
+    out += list(ADDRESS_BOOK_AND_HELP_LINES)
     return "\n".join(out) + "\n"
 
 
-def capabilities(info: AppInfoInputs, net: str, tool_names: list[str]) -> list[str]:
+def _capabilities_lines(
+    tool_names: list[str],
+    net: str,
+    exchanges_text: str,
+    spenders_text: str,
+) -> list[str]:
     """What the app can and cannot do, so "do you support X?" has a written answer."""
     has = set(tool_names).__contains__
     can: list[str] = []
@@ -289,7 +491,7 @@ def capabilities(info: AppInfoInputs, net: str, tool_names: list[str]) -> list[s
         can.append("Send ETH or an ERC-20 token to an address, an ENS name or a contact")
     if has("swap"):
         can.append(
-            f"Swap one token for another (exchanges on {net}: {', '.join(info.exchanges) or 'none'}) "
+            f"Swap one token for another (exchanges on {net}: {exchanges_text}) "
             "using the exchange chosen in the page (Uniswap V2 or SushiSwap V2, whichever the settings offer)"
         )
     if has("swap_and_send"):
@@ -301,7 +503,7 @@ def capabilities(info: AppInfoInputs, net: str, tool_names: list[str]) -> list[s
     if has("approve") or has("permit"):
         can.append(
             "Approve or sign a permit so a spender can use an exact amount of your tokens (never unlimited); "
-            f"named spenders on {net}: {', '.join(info.spenders) or 'none'}, or any address "
+            f"named spenders on {net}: {spenders_text}, or any address "
             "(SushiSwap can be approved, revoked or checked as a spender)"
         )
     if has("revoke_allowance"):
@@ -343,6 +545,16 @@ def capabilities(info: AppInfoInputs, net: str, tool_names: list[str]) -> list[s
         *_lines(cannot),
         "",
     ]
+
+
+def capabilities(info: AppInfoInputs, net: str, tool_names: list[str]) -> list[str]:
+    """What the app can and cannot do, so "do you support X?" has a written answer."""
+    return _capabilities_lines(
+        tool_names,
+        net,
+        ", ".join(info.exchanges) or "none",
+        ", ".join(info.spenders) or "none",
+    )
 
 
 def caps_view(policy: Any) -> dict[str, tuple[str, str]]:

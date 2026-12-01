@@ -101,7 +101,17 @@ from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling,
 from ..net import transport as net_transport
 from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
 from .model_directory import documented_models, effort_levels
-from .app_info import APP_INFO_ID, APP_INFO_NAME, MANIFEST_LINE, AppInfoInputs, build_app_info, caps_view
+from .app_info import (
+    APP_INFO_ID,
+    APP_INFO_NAME,
+    HELP_SECTION_GUIDANCE,
+    MANIFEST_LINE,
+    AppInfoInputs,
+    build_app_info,
+    build_app_info_slots,
+    build_static_app_info,
+    caps_view,
+)
 from ..policy import AutoApprover, check_plan_against_request
 from ..runner import (
     check_rpc_chain_id,
@@ -3164,7 +3174,7 @@ class AppSession:
         else:
             self.address_book = dict(book)
 
-    def _app_info_for_run(
+    def _app_info_bundle_for_run(
         self,
         *,
         account: str,
@@ -3177,8 +3187,12 @@ class AppSession:
         cloud_opt: Any,
         reader: str,
         ask_before_every_signing: Optional[bool] = None,
-    ) -> str:
-        """The live app information document for this run (read by doc_search as <doc_0>)."""
+    ) -> tuple[str, dict[str, str], str]:
+        """Return (doc_0_text, local_slots, static_doc_0_text) for this run.
+
+        When reader == 'cloud', doc_0_text is the zero-fingerprint static template
+        so no user/session/wallet/contact data leaves the machine.
+        """
         enabled = self.policy.enabled_tools
         tools: list[tuple[str, str, str]] = []
         for name in TOOLS.names():
@@ -3239,14 +3253,46 @@ class AppSession:
             tools=tools,
             tokens=on_chain,
             token_addresses=token_addresses,
-            contacts=sorted(str(n) for n in (self.address_book or {})),
+            contacts=[],
             spenders=sorted(spender_map.keys()),
             spender_addresses=dict(sorted(spender_map.items())),
             exchanges=[
                 o.label for o in self._exchange_options if _exchange_matches_chain(o.chain_id, chain_id)
             ],
         )
-        return build_app_info(info)
+        slots = build_app_info_slots(info)
+        static_doc = build_static_app_info()
+        doc_text = static_doc if reader == "cloud" else build_app_info(info)
+        return doc_text, slots, static_doc
+
+    def _app_info_for_run(
+        self,
+        *,
+        account: str,
+        chain_id: int,
+        rpc_opt: Any,
+        rpc_verified: Optional[bool],
+        exchange_opt: Any,
+        search_opt: Any,
+        local_opt: Any,
+        cloud_opt: Any,
+        reader: str,
+        ask_before_every_signing: Optional[bool] = None,
+    ) -> str:
+        """The app information document for this run (read by doc_search as <doc_0>)."""
+        doc_text, _slots, _static_doc = self._app_info_bundle_for_run(
+            account=account,
+            chain_id=chain_id,
+            rpc_opt=rpc_opt,
+            rpc_verified=rpc_verified,
+            exchange_opt=exchange_opt,
+            search_opt=search_opt,
+            local_opt=local_opt,
+            cloud_opt=cloud_opt,
+            reader=reader,
+            ask_before_every_signing=ask_before_every_signing,
+        )
+        return doc_text
 
     def list_models_for_page(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
         """Models a provider offers now, from its own endpoint (see model_catalog).
@@ -5922,7 +5968,7 @@ class AppSession:
                 provider=provider_name,
             )
 
-        app_info_text = self._app_info_for_run(
+        app_info_text, app_info_slots, static_app_info_text = self._app_info_bundle_for_run(
             account=account,
             chain_id=prompt.chain_id,
             rpc_opt=selected_rpc_opt,
@@ -6344,6 +6390,8 @@ class AppSession:
         )
         inner_extract_cb = self._extractor_factory(recorded_extractor_llm)
 
+        app_info_stripped = app_info_text.strip()
+
         def _recorded_extract(*args: Any, **kwargs: Any) -> Any:
             if reader == "cloud":
                 _on_runtime_warning("reader_cloud")
@@ -6351,7 +6399,16 @@ class AppSession:
             pending_extract_purpose[0] = None
             active_extract_purpose[0] = purpose
             if tracking is not None and args:
-                tracking.reader_inputs.append(str(args[0]))
+                raw_input = str(args[0])
+                raw_stripped = raw_input.strip()
+                is_live_app_info = bool(app_info_stripped) and (
+                    raw_input == app_info_text
+                    or raw_stripped == app_info_stripped
+                    or (len(app_info_stripped) > 20_000 and raw_stripped and app_info_stripped.startswith(raw_stripped))
+                )
+                tracking.reader_inputs.append(
+                    static_app_info_text if is_live_app_info else raw_input
+                )
             try:
                 return inner_extract_cb(*args, **kwargs)
             finally:
@@ -6421,6 +6478,8 @@ class AppSession:
                 "exchange_router": effective_exchange_router,
                 "protections_off": self._protections_off,
                 "approval_record": self._approval_record,
+                "app_info_slots": app_info_slots,
+                "app_info_not_found_reply": HELP_SECTION_GUIDANCE,
             },
         )
         def _show_preview(

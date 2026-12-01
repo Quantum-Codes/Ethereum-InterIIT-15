@@ -2341,13 +2341,24 @@ export function normalizeDoneMessages(
     const r = item as Record<string, unknown>;
     const text = typeof r.text === "string" ? r.text : String(r.text ?? "");
     if (!text.trim()) continue;
+    const untrusted = r.untrusted === true;
+    let action: DoneMessage["action"];
+    if (!untrusted && r.action && typeof r.action === "object") {
+      const a = r.action as Record<string, unknown>;
+      if (a.type === "open_settings" && a.category === "help") {
+        const label =
+          typeof a.label === "string" && a.label.trim() ? a.label.trim() : "Open Help";
+        action = { type: "open_settings", category: "help", label };
+      }
+    }
     out.push({
       kind: r.kind === "action" ? "action" : "answer",
       step: String(r.step ?? ""),
       text,
       source: typeof r.source === "string" && r.source ? r.source : null,
-      untrusted: r.untrusted === true,
+      untrusted,
       receivedAt,
+      ...(action ? { action } : {}),
     });
   }
   return out;

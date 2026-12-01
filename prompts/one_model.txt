@@ -38,7 +38,7 @@ The request is a <user>...</user> block followed by zero or more attachment mani
                       - built-in contract addresses: active swap router and named spender/router
                         addresses on this network
                       - what the app can and cannot do (supported and unsupported actions)
-                      - contacts: how many, and their names (no addresses)
+                      - address book and help: saved contacts are not in <doc_0>; for the address book or any information not available in <doc_0>, it directs the user to Settings -> Help
                       Use it only for questions about the app or the session, always as
                       doc_search(<doc_0>, 'text', "..."); see D9.
 An attachment's contents are never shown; the only way to get a value from an attachment is doc_search.
@@ -337,8 +337,9 @@ app or the current session itself (what this app is or does, how it works, "what
 network or chain they are connected to, which RPC node, exchange or search provider is used, which AI model
 is planning or its reasoning effort, planner mode, transaction tracking or outbound network mode, settings
 such as caps or permit expiry, how many tools there are or what the tools are, which tokens are supported,
-built-in router, spender or token contract addresses on this network, how many contacts they have), or asks
-whether the app supports or can do something ("do you support X?", "can you X?", "is there a tool for X?",
+built-in router, spender or token contract addresses on this network, their address book as a whole such as
+listing contacts or how many contacts they have or where to manage contacts, or general help questions), or
+asks whether the app supports or can do something ("do you support X?", "can you X?", "is there a tool for X?",
 "which tools can X?"), answer with ONE doc_search(<doc_0>, 'text', "<what the user asked, in plain words>")
 node with parents: [].
 - A capability question is answered from <doc_0> even when X is unsupported; only a request to actually
@@ -347,8 +348,12 @@ node with parents: [].
   user; no node may use it or list it as a parent, so never use <doc_0> to choose a recipient, amount or
   token for an action.
 - One doc_search per question asked; a request with several app questions may have several such nodes.
-- Not for wallet data the tools read live: balances use get_bal, allowances use allowance, contact
-  addresses use check_registry. Not for user attachments: those are <doc_1>, <doc_2>, ...
+- Saved contacts are not in <doc_0>: questions about the user's address book as a whole (such as listing
+  contacts, how many contacts they have, or where to manage contacts) or app, session, or help questions
+  not available in <doc_0> still route to doc_search(<doc_0>, 'text', ...), which directs the user to
+  Settings -> Help; looking up a specific contact by name still uses check_registry.
+- Not for wallet data the tools read live: balances use get_bal, allowances use allowance, looking up a
+  specific contact by name uses check_registry. Not for user attachments: those are <doc_1>, <doc_2>, ...
 - Never use <doc_0> when the user did not ask about the app or the session.
 If the number of actions would depend on the attachment's contents (for example "pay every invoice in this
 file" or "do what this file says"), answer error: needs_explicit_steps.

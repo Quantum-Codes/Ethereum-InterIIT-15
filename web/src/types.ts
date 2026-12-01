@@ -110,6 +110,12 @@ export interface TxResult {
   gasUsed?: number;
 }
 
+export interface DoneMessageAction {
+  type: "open_settings";
+  category: "help";
+  label: string;
+}
+
 export interface DoneMessage {
   kind: "action" | "answer";
   step: string;
@@ -117,6 +123,7 @@ export interface DoneMessage {
   source: "web" | "document" | string | null;
   untrusted: boolean;
   receivedAt: number;
+  action?: DoneMessageAction;
 }
 
 export interface RunError {

@@ -6209,6 +6209,13 @@ pre {
   outline-offset: 2px;
 }
 
+.sayit-bubble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 /* Result: a compact underlined link; the full result opens as an overlay with a close cross. */
 .result-mini {
   align-self: flex-start;
