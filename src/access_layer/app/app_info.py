@@ -96,7 +96,10 @@ _KIND_WORDS = {"read": "reads data", "sign": "needs your signature", "compute": 
 # "Other tools", so a new tool still appears in the document.
 TOOL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Sending tokens (ETH transfer, or the token contract for ERC-20)", ("send",)),
-    ("Swaps (Uniswap V2 router contract)", ("swap", "swap_and_send", "get_exchange_Rate")),
+    (
+        "Swaps (exchange router chosen in the page: Uniswap V2 or SushiSwap V2, whichever the settings offer)",
+        ("swap", "swap_and_send", "get_exchange_Rate"),
+    ),
     (
         "Approvals and permits (ERC-20 token contracts, EIP-2612)",
         ("approve", "permit", "revoke_allowance", "allowance", "transferfrom"),
@@ -190,7 +193,8 @@ def build_app_info(info: AppInfoInputs) -> str:
     out.append(f"Tools that only read or compute, no signature ({len(reading)}): {', '.join(reading) or 'none'}")
     contract = [n for n in names if n in SMART_CONTRACT_TOOLS]
     out.append(
-        f"Smart contract tools, which call a token, Permit2 or Uniswap contract ({len(contract)}): "
+        f"Smart contract tools, which call a token, Permit2 or exchange router contract "
+        f"(Uniswap V2 or SushiSwap V2) ({len(contract)}): "
         f"{', '.join(contract) or 'none'}"
     )
     out.append("send moves ETH directly, or calls the token contract when the token is an ERC-20.")
@@ -227,7 +231,10 @@ def capabilities(info: AppInfoInputs, net: str, tool_names: list[str]) -> list[s
     if has("send"):
         can.append("Send ETH or an ERC-20 token to an address, an ENS name or a contact")
     if has("swap"):
-        can.append(f"Swap one token for another (exchanges on {net}: {', '.join(info.exchanges) or 'none'})")
+        can.append(
+            f"Swap one token for another (exchanges on {net}: {', '.join(info.exchanges) or 'none'}) "
+            "using the exchange chosen in the page (Uniswap V2 or SushiSwap V2, whichever the settings offer)"
+        )
     if has("swap_and_send"):
         can.append("Swap and send the result to someone in one step")
     if has("get_bal"):
@@ -237,7 +244,8 @@ def capabilities(info: AppInfoInputs, net: str, tool_names: list[str]) -> list[s
     if has("approve") or has("permit"):
         can.append(
             "Approve or sign a permit so a spender can use an exact amount of your tokens (never unlimited); "
-            f"named spenders on {net}: {', '.join(info.spenders) or 'none'}, or any address"
+            f"named spenders on {net}: {', '.join(info.spenders) or 'none'}, or any address "
+            "(SushiSwap can be approved, revoked or checked as a spender)"
         )
     if has("revoke_allowance"):
         can.append("Revoke an approval")

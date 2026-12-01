@@ -239,7 +239,7 @@ WEB3_TERMS = {
     "evm", "abi", "dapp", "dapps", "airdrop", "airdrops", "staking", "stake", "staked", "unstake",
     "slippage", "calldata", "mempool", "paymaster", "bundler", "multisig", "timelock", "relayer",
     "keystore", "nonce", "keccak", "ecdsa", "amm", "tvl", "apr", "apy", "mev", "lp", "lps",
-    "uniswap", "aave", "metamask", "rabby", "wagmi", "viem", "anvil", "hardhat",
+    "uniswap", "sushiswap", "aave", "metamask", "rabby", "wagmi", "viem", "anvil", "hardhat",
     "foundry", "helios", "sepolia", "holesky", "goerli", "arbitrum", "optimism",
     "polygon", "ethereum", "bitcoin", "solana", "vitalik", "blockchain",
     "stablecoin", "testnet", "mainnet", "l1", "l2", "zk", "zkapi",

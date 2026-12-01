@@ -982,7 +982,7 @@ def test_planner_test_cases_1_through_8():
 
     book2 = {"Alice": ALICE, "Bob": BOB}
     res2 = plan(
-        tag_request("Send 15 USDC to Alice and 35 USDC to Bob.", book2),
+        tag_request("Send 15.5 USDC to Alice and 35 USDC to Bob.", book2),
         book2,
         _fake_llm([
             'action: lookup\ncalls:\n  - "check_registry(<name_1>)"\n  - "check_registry(<name_2>)"\n',
@@ -1223,7 +1223,7 @@ def test_one_model_prompt_examples_parse_and_check_dag():
         re.DOTALL,
     )
     matches = pattern.findall(prompt_text)
-    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 15)]
+    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 16)]
 
     base_entries = [
         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),

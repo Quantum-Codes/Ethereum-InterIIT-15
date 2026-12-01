@@ -1,0 +1,20 @@
+root agent idle; waiting up to 1h30m0s for 1 background task(s)
+Running the full pytest suite to check for any pinned prompt or app-info assertions that need updating.
+Updated `tests/test_front.py` for the new Example 15 (all 80 tests in `test_front.py`, `test_fix50_sushiswap.py`, and `test_app_info.py` pass) and started a final full pytest run.
+Completed FIX50 according to [FIX50_sushiswap_names.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX50_sushiswap_names.md) and wrote the report to [FIX50.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX50.md).
+
+### Summary of changes
+- **Prompts**:
+  - [one_dag_rules.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_dag_rules.txt): added `'sushiswap'` to the spender-name list, added a one-sentence swap-exchange note under `## D3. Tools`, and added `Example 15` (`approve(<currency_1>, 'sushiswap', <amount_1>)`).
+  - [one_head.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_head.txt) and [one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt): ensured LF-only endings and exact byte concatenation (`one_model.txt == one_head.txt + one_dag_rules.txt`).
+  - [dag_rules.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/dag_rules.txt) and [two_model_2_dag_builder.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/two_model_2_dag_builder.txt): added `'sushiswap'` to the spender-name list.
+- **App info & screening**:
+  - [app_info.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/app_info.py): updated `TOOL_GROUPS`, `build_app_info()`, and `capabilities()` to state that swaps use the exchange chosen in the page (Uniswap V2 or SushiSwap V2, whichever the settings offer) and that SushiSwap can be approved, revoked, or checked as a spender.
+  - [prompt_injection.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/screening/prompt_injection.py): added `"sushiswap"` to `WEB3_TERMS`. Left `secret_scanner.py` untouched because SushiSwap prompts are not flagged.
+- **Tests**:
+  - Added [test_fix50_sushiswap.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix50_sushiswap.py).
+  - Updated pinned assertions in [test_app_info.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app_info.py#L156) and [test_front.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_front.py#L985).
+
+### Test results
+- Targeted tests (`tests/test_fix50_sushiswap.py`, `tests/test_app_info.py`, `tests/test_front.py`): **80 passed**.
+- Full suite (`.venv/Scripts/python.exe -m pytest -q --tb=short`): **1385 passed, 7 failed** — the 4 known Windows-only failures listed in the spec plus 3 unrelated failures in `tests/test_fix33.py` caused by another session's uncommitted edits in `src/access_layer/policy/auto_approve.py`.

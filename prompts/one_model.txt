@@ -239,7 +239,7 @@ Literal values are allowed only in these places:
   get_permit2_expiry_time), to (send, transferfrom, permit2_transferfrom), or spender (allowance);
 - when passing a quoted protocol-name string to spender of approve, permit, sign_permit2_permit, set_permit2_allowance,
   revoke_allowance, allowance, get_permit2_allowance or get_permit2_expiry_time: it must be one of 'aave', 'uniswap',
-  'uniswap_v2_router', 'permit2', 'uniswap_universal_router' (or 'me' as spender of allowance);
+  'uniswap_v2_router', 'sushiswap', 'permit2', 'uniswap_universal_router' (or 'me' as spender of allowance);
 - the question of ask_user, a websearch source or optional description, and a doc_search description
   (double-quoted phrase, at most 80 characters for descriptions).
 A literal is never an amount, a recipient or a token. Placeholders inside quoted strings are allowed only in
@@ -276,6 +276,7 @@ Argument sources and constraints:
 - token: get_bal, get_exchange_Rate, send, swap, and swap_and_send accept <currency_i> or output:doc_search:currency. All eleven allowance/permit/transferfrom tools (allowance, get_permit2_allowance, get_permit2_expiry_time, approve, permit, revoke_allowance, approve_permit2, sign_permit2_permit, set_permit2_allowance, transferfrom, permit2_transferfrom) require <currency_i> only.
 - amount: send, swap, swap_and_send, approve, and permit accept <amount_i>, output:math, output:websearch:amount, or output:doc_search:amount. approve_permit2, sign_permit2_permit, and set_permit2_allowance accept only <amount_i> or output:math. transferfrom accepts <amount_i>, output:math, or output:allowance. permit2_transferfrom accepts <amount_i>, output:math, or output:get_permit2_allowance. A math node cannot launder a leaf of kind output:doc_search:*, output:websearch:*, output:allowance, output:get_permit2_allowance, or output:get_permit2_expiry_time into a tool parameter that does not accept that leaf kind.
 - Choosing an allowance tool. "Approve X to spend" / "let X spend" -> approve (an ordinary token allowance). "Set up Permit2" -> approve_permit2 (lets the Permit2 contract itself move the token; no spender). "Sign a Permit2 permit for X" -> sign_permit2_permit (an off-chain signature only). "Give X a Permit2 allowance" / "let X spend through Permit2" -> set_permit2_allowance (an on-chain Permit2 allowance that expires after the policy permit expiry). "Transfer/pull ... from <address> through Permit2" -> permit2_transferfrom (the user is the spender); without the word Permit2 -> transferfrom. Never add approve_permit2 or set_permit2_allowance unless the user asks for it.
+- Swap exchange: a named exchange (Uniswap or SushiSwap) is not an argument; plan an ordinary swap, and the swap runs on the exchange chosen in the page, which the signing card shows.
 - get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
 - "My whole balance": get_bal -> math(<output_k>) -> the signing tool. Never pass get_bal straight into a signing tool.
 - A websearch or doc_search node of type 'text' is only shown to the user. No node may use its output or list it as a parent.
@@ -464,3 +465,8 @@ nodes:
   - {id: n1, type: tool, call: "doc_search(<doc_0>, 'text', \"connected network and chain id\")", parents: []}
   - {id: n2, type: tool, call: "doc_search(<doc_0>, 'text', \"connected wallet address\")", parents: []}
   - {id: n3, type: tool, call: "doc_search(<doc_0>, 'text', \"whether staking is supported\")", parents: []}
+
+Example 15. Approving a named protocol spender (SushiSwap).
+<user>Let SushiSwap spend <amount_1> <currency_1> for me.</user>
+nodes:
+  - {id: n1, type: tool, call: "approve(<currency_1>, 'sushiswap', <amount_1>)", parents: []}
