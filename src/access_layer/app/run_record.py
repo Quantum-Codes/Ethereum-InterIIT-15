@@ -243,6 +243,7 @@ class RunTracking:
     asked_count: int = 0
     outcome: Optional[str] = None
     error: Optional[dict[str, Any]] = None
+    page_error_messages: list[dict[str, Any]] = field(default_factory=list)
     log_capture: Optional[RunLogCapture] = None
 
 

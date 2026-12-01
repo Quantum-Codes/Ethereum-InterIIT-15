@@ -12,6 +12,7 @@ export interface RunTimelineProps {
   /** What the current stage is waiting for (for example Helios syncing), shown under it. */
   stageNote?: string | null;
   waitingForAnswer?: boolean;
+  neutralError?: boolean;
   requestText?: string;
   clarifications?: ClarificationTurn[];
   displayNames?: Record<string, string>;
@@ -42,12 +43,16 @@ export function isSameStage(a: StageDisplay | null, b: StageDisplay | null): boo
 function resolveTargetStage(
   phase: RunPhase,
   lastActivePhase: RunPhase | null,
-  waitingForAnswer: boolean
+  waitingForAnswer: boolean,
+  neutralError = false
 ): StageDisplay | null {
   if (phase === "idle" || phase === "done") {
     return null;
   }
   if (phase === "error") {
+    if (neutralError) {
+      return null;
+    }
     const failedPhase =
       lastActivePhase && STAGE_LABELS[lastActivePhase] ? lastActivePhase : "tagging";
     return {
@@ -127,10 +132,11 @@ export function RunTimeline({
   complexity,
   stageNote = null,
   waitingForAnswer = false,
+  neutralError = false,
   clarifications = [],
   displayNames,
 }: RunTimelineProps) {
-  const targetStage = resolveTargetStage(phase, lastActivePhase, waitingForAnswer);
+  const targetStage = resolveTargetStage(phase, lastActivePhase, waitingForAnswer, neutralError);
   const [displayedStage, setDisplayedStage] = useState<StageDisplay | null>(targetStage);
   const [fadingOut, setFadingOut] = useState(false);
 

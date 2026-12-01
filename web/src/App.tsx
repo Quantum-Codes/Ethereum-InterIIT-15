@@ -1871,6 +1871,7 @@ export function App() {
                     waitingForAnswer={Boolean(
                       state.pending.question && state.pending.question.input === "text"
                     )}
+                    neutralError={state.run.error?.code === "unknown_contact"}
                     clarifications={state.run.clarifications}
                     displayNames={state.displayNames}
                   />
@@ -1998,7 +1999,8 @@ export function App() {
                           </div>
                         );
                       })}
-                      {state.run.error?.code === "unknown_contact" ? (
+                      {state.run.error?.code === "unknown_contact" &&
+                      state.run.doneMessages.length === 0 ? (
                         <div className="sayit-assistant-bubble">
                           <div className="sayit-assistant-bubble-text">
                             {explainRunError(

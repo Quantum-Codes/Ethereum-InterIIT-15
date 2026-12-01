@@ -531,3 +531,93 @@ def test_live_findings_29nov_prompt_and_retry_hints():
     src = (Path(__file__).resolve().parents[1] / "src" / "access_layer" / "front" / "planner.py").read_text(encoding="utf-8")
     assert "first: reply with action: lookup" in src
     assert "exists only after a lookup" in src
+
+
+def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(caplog: pytest.LogCaptureFixture):
+    """FL-052: 'Is Bob in my contacts? And is Omkar?' answers both in order without leaking Omkar's address."""
+    omkar = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+    txs: dict[str, dict[str, Any]] = {}
+    rpc = _make_rpc(txs)
+    policy = PolicyConfig(
+        caps={"ETH": TokenCap(per_request="1.0", per_recipient="1.0")},
+        auto_approve_limit={"ETH": "0.05"},
+    )
+
+    # 1. Unknown first ("Bob"), known second ("Omkar")
+    bridge1 = _FakeBridge(
+        [BridgePrompt(id="p-bob-omkar", text="Is Bob in my contacts? And is Omkar?", account=ACCOUNT, chain_id=1)]
+    )
+    turns1 = iter(['action: error\nerror: unknown_contact\nmissing: "Bob"'])
+    sess1 = AppSession(
+        bridge=bridge1,
+        tagger=tag_request,
+        planner=plan,
+        llm=lambda _m: next(turns1),
+        rpc=rpc,
+        address_book={"Omkar": omkar},
+        policy=policy,
+    )
+    with caplog.at_level(logging.DEBUG):
+        sess1.run_once()
+
+    err1 = next(d for _rid, ph, d in bridge1.statuses if ph == "error")
+    assert err1["code"] == "unknown_contact"
+    msgs1 = err1.get("messages") or []
+    assert [m["text"] for m in msgs1] == [
+        'No contact named "Bob" in your address book.',
+        f"Omkar is in your address book ({omkar}).",
+    ]
+    assert all(m["kind"] == "answer" and m["untrusted"] is False for m in msgs1)
+    assert len(bridge1.run_records) == 1
+    assert omkar.lower() not in str(bridge1.run_records[0][1]).lower()
+    assert omkar.lower() not in caplog.text.lower()
+
+    # 2. Known first ("Omkar"), unknown second ("Bob") -> preserves prompt order
+    bridge2 = _FakeBridge(
+        [BridgePrompt(id="p-omkar-bob", text="Is Omkar in my contacts? And is Bob?", account=ACCOUNT, chain_id=1)]
+    )
+    turns2 = iter([
+        'action: lookup\ncalls:\n  - "check_registry(<name_1>)"',
+        'action: error\nerror: unknown_contact\nmissing: "Bob"',
+    ])
+    sess2 = AppSession(
+        bridge=bridge2,
+        tagger=tag_request,
+        planner=plan,
+        llm=lambda _m: next(turns2),
+        rpc=rpc,
+        address_book={"Omkar": omkar},
+        policy=policy,
+    )
+    sess2.run_once()
+    err2 = next(d for _rid, ph, d in bridge2.statuses if ph == "error")
+    assert [m["text"] for m in (err2.get("messages") or [])] == [
+        f"Omkar is in your address book ({omkar}).",
+        'No contact named "Bob" in your address book.',
+    ]
+
+    # 3. Action request with unknown + known contact ("Send 1 ETH to Bob and Omkar") -> no contact-answer messages
+    bridge3 = _FakeBridge(
+        [BridgePrompt(id="p-send-mixed", text="Send 1 ETH to Bob and Omkar", account=ACCOUNT, chain_id=1)]
+    )
+    turns3 = iter(['action: error\nerror: unknown_contact\nmissing: "Bob"'])
+    sess3 = AppSession(
+        bridge=bridge3,
+        tagger=tag_request,
+        planner=plan,
+        llm=lambda _m: next(turns3),
+        rpc=rpc,
+        address_book={"Omkar": omkar},
+        policy=policy,
+    )
+    sess3.run_once()
+    assert bridge3.submitted == []
+    err3 = next(d for _rid, ph, d in bridge3.statuses if ph == "error")
+    assert err3["code"] == "unknown_contact"
+    assert "messages" not in err3
+
+    # 4. Page source renders unknown_contact neutrally without a red X stage
+    timeline_src = (REPO_ROOT / "web" / "src" / "components" / "RunTimeline.tsx").read_text(encoding="utf-8")
+    app_src = (REPO_ROOT / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
+    assert "neutralError" in timeline_src
+    assert 'neutralError={state.run.error?.code === "unknown_contact"}' in app_src

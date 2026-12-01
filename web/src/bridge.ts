@@ -726,6 +726,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         typeof detail.hash === "string" && detail.hash.trim()
           ? detail.hash.trim()
           : undefined;
+      const doneMessages = Array.isArray(detail.messages)
+        ? normalizeDoneMessages(detail.messages, Date.now())
+        : undefined;
       const runError = {
         module: mod,
         code,
@@ -764,6 +767,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             warnings,
             error: runError,
             egress,
+            ...(doneMessages ? { doneMessages } : {}),
             ...(runRecord ? { runRecord } : {}),
           });
           return;
@@ -794,6 +798,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         warnings,
         error: runError,
         egress,
+        ...(doneMessages ? { doneMessages } : {}),
         ...(runRecord ? { runRecord } : {}),
       });
       return;

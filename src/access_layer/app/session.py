@@ -5448,6 +5448,91 @@ class AppSession:
     def _protection_off_warnings(self) -> list[str]:
         return [f"protection_off:{name}" for name in sorted(self._protections_off)]
 
+    def _known_contact_answers_for_unknown(
+        self,
+        prompt_text: str,
+        tagged: Any,
+        exc: ModuleError,
+    ) -> list[dict[str, Any]]:
+        """Build ordered contact-book answers when a pure contact question mixes known and unknown names."""
+        if exc.code != "unknown_contact" or not isinstance(prompt_text, str):
+            return []
+        typed = re.sub(r"<paste>.*?</paste>", " ", prompt_text, flags=re.IGNORECASE | re.DOTALL)
+        if re.search(
+            r"\b(send|sending|pay|paying|transfer|transferring|swap|swapping|trade|trading|"
+            r"exchange|convert|approve|approving|permit|revoke|revoking|allowance|balance|"
+            r"buy|buying|sell|selling|stake|staking|bridge|bridging|mint|minting|deposit|withdraw)\b",
+            typed,
+            re.IGNORECASE,
+        ):
+            return []
+        if not re.search(
+            r"\b(contacts?|address\s+book|address(?:es)?|saved|registry)\b|"
+            r"^\s*(?:is|are|do\s+i\s+have|check\s+(?:if|whether))\b",
+            typed,
+            re.IGNORECASE,
+        ):
+            return []
+
+        exact_book = {
+            k.strip().lower(): (k, v)
+            for k, v in self.address_book.items()
+            if isinstance(k, str) and k.strip()
+        }
+        if not exact_book:
+            return []
+
+        def _find_pos(needle: str) -> int:
+            cleaned = needle.strip()
+            if not cleaned:
+                return len(typed)
+            m = re.search(rf"(?<![A-Za-z0-9_]){re.escape(cleaned)}(?![A-Za-z0-9_])", typed, re.IGNORECASE)
+            if m is not None:
+                return m.start()
+            idx = typed.lower().find(cleaned.lower())
+            return idx if idx >= 0 else len(typed)
+
+        known_items: list[tuple[int, int, str]] = []
+        seen_names: set[str] = set()
+        for entry in getattr(tagged, "entries", None) or ():
+            ph = str(getattr(entry, "placeholder", "") or "")
+            origins = getattr(entry, "origins", ()) or ()
+            raw_val = str(getattr(entry, "value", "") or "").strip()
+            if not ph.startswith("<name_") or "user" not in origins or not raw_val:
+                continue
+            hit = exact_book.get(raw_val.lower())
+            if hit is None:
+                continue
+            canonical_name, addr = hit
+            canon_key = canonical_name.lower()
+            if canon_key in seen_names:
+                continue
+            seen_names.add(canon_key)
+            pos = min(_find_pos(raw_val), _find_pos(canonical_name))
+            known_items.append((pos, len(known_items) + 1, f"{canonical_name} is in your address book ({addr})."))
+
+        if not known_items:
+            return []
+
+        details = exc.details if isinstance(exc.details, dict) else {}
+        unknown_name = str(details.get("name") or "").strip()
+        unknown_text = _scrub(exc.message, self._secret_values).strip()
+        unknown_pos = _find_pos(unknown_name) if unknown_name else len(typed)
+
+        ordered = [(unknown_pos, 0, unknown_text), *known_items]
+        ordered.sort(key=lambda item: (item[0], item[1]))
+        return [
+            {
+                "kind": "answer",
+                "step": "contact",
+                "text": text,
+                "source": None,
+                "untrusted": False,
+            }
+            for _pos, _tie, text in ordered
+            if text
+        ]
+
     def _build_done_detail(
         self,
         run_id: str,
@@ -5693,7 +5778,10 @@ class AppSession:
             send_rec = getattr(self.bridge, "send_run_record", None)
             if callable(send_rec):
                 send_rec(run_id, run_rec)
-            self.bridge.send_status(run_id, "error", detail)
+            wire_detail = dict(detail)
+            if tracking.page_error_messages:
+                wire_detail["messages"] = list(tracking.page_error_messages)
+            self.bridge.send_status(run_id, "error", wire_detail)
         except Exception as exc:  # noqa: BLE001
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None:
@@ -5742,7 +5830,10 @@ class AppSession:
             send_rec = getattr(self.bridge, "send_run_record", None)
             if callable(send_rec):
                 send_rec(run_id, run_rec)
-            self.bridge.send_status(run_id, "error", detail)
+            wire_detail = dict(detail)
+            if tracking.page_error_messages:
+                wire_detail["messages"] = list(tracking.page_error_messages)
+            self.bridge.send_status(run_id, "error", wire_detail)
         finally:
             try:
                 log_logger.removeHandler(capture)
@@ -6305,6 +6396,10 @@ class AppSession:
                     and exc.details.get("error") == "ambiguous_prompt"
                 )
                 if not is_ambiguous:
+                    if exc.code == "unknown_contact" and tracking is not None:
+                        tracking.page_error_messages = self._known_contact_answers_for_unknown(
+                            prompt.text, tagged, exc
+                        )
                     raise
                 missing_raw = exc.details.get("missing", "")
                 current_entries = list(getattr(tagged, "entries", None) or ())
