@@ -132,61 +132,78 @@ export function HeaderBar({
         {nextStep.text}
       </p>
 
-      {address && accounts.length > 0 && onSelectAccount ? (
-        <label className="wb-field" htmlFor="wallet-account-select">
-          <span className="wb-field-label">Active account</span>
-          <select
-            id="wallet-account-select"
-            className="wb-select"
-            value={address}
-            disabled={accounts.length <= 1}
-            onChange={(e) => onSelectAccount(e.target.value)}
-          >
-            {accounts.map((acct, idx) => (
-              <option key={acct} value={acct} title={acct}>
-                Account {idx + 1} · {shortenAddress(acct)}
-              </option>
-            ))}
-          </select>
-          {accounts.length <= 1 ? (
-            <span className="wb-field-note">
-              Only one account is shared with this app. Allow more accounts in MetaMask to switch here.
-            </span>
-          ) : null}
-        </label>
-      ) : null}
+      {(() => {
+        const actions = (
+          <div className="wb-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onRefreshWallets}>
+              Refresh wallets
+            </button>
+            {bridgeStatus === "disconnected" ? (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onReconnectBridge}>
+                Reconnect bridge
+              </button>
+            ) : null}
+            {address && onDisconnectWallet ? (
+              <button type="button" className="btn btn-danger btn-sm" onClick={onDisconnectWallet}>
+                Disconnect wallet
+              </button>
+            ) : primary ? (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => onConnectWallet(primary.id)}>
+                Connect wallet
+              </button>
+            ) : null}
+          </div>
+        );
 
-      {connectors.length === 0 ? (
-        <p className="wb-field-note">No browser wallet found yet. Open MetaMask, then click Refresh wallets.</p>
-      ) : null}
+        const hasAccountSelect = Boolean(address && accounts.length > 0 && onSelectAccount);
 
-      {connectError ? (
-        <p className="inline-error" role="alert">
-          {connectError}
-        </p>
-      ) : null}
+        return (
+          <>
+            {hasAccountSelect ? (
+              <div className="wb-field">
+                <label className="wb-field-label" htmlFor="wallet-account-select">
+                  Active account
+                </label>
+                <div className="wb-account-row">
+                  <select
+                    id="wallet-account-select"
+                    className="wb-select"
+                    value={address ?? ""}
+                    disabled={accounts.length <= 1}
+                    onChange={(e) => onSelectAccount?.(e.target.value)}
+                  >
+                    {accounts.map((acct, idx) => (
+                      <option key={acct} value={acct} title={acct}>
+                        Account {idx + 1} · {shortenAddress(acct)}
+                      </option>
+                    ))}
+                  </select>
+                  {actions}
+                </div>
+                {accounts.length <= 1 ? (
+                  <span className="wb-field-note">
+                    Only one account is shared with this app. Allow more accounts in MetaMask to switch here.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
 
-      {statusMessage && bridgeStatus !== "connected" ? <p className="wb-field-note">{statusMessage}</p> : null}
+            {connectors.length === 0 ? (
+              <p className="wb-field-note">No browser wallet found yet. Open MetaMask, then click Refresh wallets.</p>
+            ) : null}
 
-      <div className="wb-actions">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onRefreshWallets}>
-          Refresh wallets
-        </button>
-        {bridgeStatus === "disconnected" ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onReconnectBridge}>
-            Reconnect bridge
-          </button>
-        ) : null}
-        {address && onDisconnectWallet ? (
-          <button type="button" className="btn btn-danger btn-sm" onClick={onDisconnectWallet}>
-            Disconnect wallet
-          </button>
-        ) : primary ? (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => onConnectWallet(primary.id)}>
-            Connect wallet
-          </button>
-        ) : null}
-      </div>
+            {connectError ? (
+              <p className="inline-error" role="alert">
+                {connectError}
+              </p>
+            ) : null}
+
+            {statusMessage && bridgeStatus !== "connected" ? <p className="wb-field-note">{statusMessage}</p> : null}
+
+            {!hasAccountSelect ? actions : null}
+          </>
+        );
+      })()}
     </section>
   );
 }

@@ -274,7 +274,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
                   >
                     <div>
                       <strong>{name}</strong>
-                      {isPending(name) ? <span className="badge badge-warn sayit-unsaved-badge">Unsaved</span> : null}
+                      {isPending(name) ? <span className="sayit-unsaved-badge">Unsaved</span> : null}
                       <div className="mono" style={{ fontSize: "0.85rem", opacity: 0.85 }}>
                         {address}
                       </div>
