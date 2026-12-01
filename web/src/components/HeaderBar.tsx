@@ -128,9 +128,11 @@ export function HeaderBar({
         />
       </div>
 
-      <p className={`wb-hint wb-hint-${nextStep.tone}`} role="status" aria-live="polite">
-        {nextStep.text}
-      </p>
+      {nextStep.tone !== "ready" ? (
+        <p className={`wb-hint wb-hint-${nextStep.tone}`} role="status" aria-live="polite">
+          {nextStep.text}
+        </p>
+      ) : null}
 
       {(() => {
         const actions = (
