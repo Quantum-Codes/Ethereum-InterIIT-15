@@ -1484,61 +1484,63 @@ export function App() {
                   </svg>
                   <span className="sayit-nav-label">SETTINGS</span>
                 </button>
-                {state.wallet.address ? (
+                <div className="sayit-sidebar-footer-actions">
+                  {state.wallet.address ? (
+                    <button
+                      type="button"
+                      className="sayit-nav-btn sayit-disconnect-btn"
+                      data-tooltip="Disconnect wallet"
+                      aria-label="Disconnect wallet"
+                      onClick={() => {
+                        void ctrl.disconnectWallet();
+                      }}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span className="sayit-nav-label">Disconnect wallet</span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    className="sayit-nav-btn sayit-disconnect-btn"
-                    data-tooltip="Disconnect wallet"
-                    aria-label="Disconnect wallet"
+                    className="sayit-nav-btn sayit-lock-btn"
+                    data-tooltip="Lock wallet"
+                    aria-label="Lock wallet"
                     onClick={() => {
-                      void ctrl.disconnectWallet();
+                      ctrl.sendLock();
+                      setShowUnsavedSettingsDialog(false);
+                      setShowWalletOverlay(false);
+                      closeAfterPolicySaveRef.current = false;
+                      setWorkspaceMode("chat");
+                      setIsUnlocked(false);
                     }}
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <rect
+                        x="5"
+                        y="11"
+                        width="14"
+                        height="10"
+                        rx="2"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      />
                       <path
-                        d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"
+                        d="M8 11V7a4 4 0 1 1 8 0v4"
                         stroke="currentColor"
                         strokeWidth="2"
                         strokeLinecap="round"
-                        strokeLinejoin="round"
                       />
                     </svg>
-                    <span className="sayit-nav-label">Disconnect wallet</span>
+                    <span className="sayit-nav-label">Lock</span>
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="sayit-nav-btn sayit-lock-btn"
-                  data-tooltip="Lock"
-                  aria-label="Lock"
-                  onClick={() => {
-                    ctrl.sendLock();
-                    setShowUnsavedSettingsDialog(false);
-                    setShowWalletOverlay(false);
-                    closeAfterPolicySaveRef.current = false;
-                    setWorkspaceMode("chat");
-                    setIsUnlocked(false);
-                  }}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <rect
-                      x="5"
-                      y="11"
-                      width="14"
-                      height="10"
-                      rx="2"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    />
-                    <path
-                      d="M8 11V7a4 4 0 1 1 8 0v4"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <span className="sayit-nav-label">Lock</span>
-                </button>
+                </div>
               </div>
             </div>
           </aside>
