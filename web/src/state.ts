@@ -1914,7 +1914,7 @@ export function formatRunWarning(code: string): string {
   return `Warning: ${code}`;
 }
 
-const TIME_MARKER_RE = /<:(days_until|date_from_now):(-?[0-9]{1,15})>/g;
+const TIME_MARKER_RE = /<:(days_until|date_from_now|ago):(-?[0-9]{1,15})>/g;
 const NEVER_SET_DAYS = 3650;
 const DOES_NOT_EXPIRE_DAYS = 36500;
 
@@ -1943,12 +1943,41 @@ function formatMarkerUnits(magnitudeSeconds: number): string | null {
 }
 
 /**
- * Replace well-formed `<:days_until:SECONDS>` / `<:date_from_now:SECONDS>` markers with plain text.
- * `baseMs` is the time the page received the message that carried `text`. Pure; returns text only.
+ * Format an elapsed duration in seconds (now minus event time) as a readable relative label.
+ * Positive values are in the past ("just now", "2 minutes ago", "3 hours ago", "5 days ago");
+ * negative values are in the future ("in less than a minute", "in 5 minutes", ...). Pure.
  */
-export function renderTimeMarkers(text: string, baseMs: number): string {
+export function formatRelativeTime(elapsedSeconds: number): string {
+  if (!Number.isFinite(elapsedSeconds)) return "just now";
+  const sec = Math.trunc(elapsedSeconds);
+  if (sec < 0) {
+    const ahead = Math.abs(sec);
+    if (ahead < 60) return "in less than a minute";
+    const units = formatMarkerUnits(ahead);
+    return units ? `in ${units}` : "in less than a minute";
+  }
+  if (sec < 60) return "just now";
+  const units = formatMarkerUnits(sec);
+  return units ? `${units} ago` : "just now";
+}
+
+/**
+ * Replace well-formed `<:days_until:SECONDS>` / `<:date_from_now:SECONDS>` / `<:ago:SECONDS>`
+ * markers with plain text. `baseMs` is the time the page received the message that carried `text`;
+ * `nowMs` (optional, defaults to `baseMs`) is the current time for refreshing relative labels.
+ * Pure; returns text only.
+ */
+export function renderTimeMarkers(text: string, baseMs: number, nowMs?: number): string {
   return text.replace(TIME_MARKER_RE, (whole: string, kind: string, secs: string) => {
     const seconds = Number(secs) || 0;
+    if (kind === "ago") {
+      const eventMs = baseMs - seconds * 1000;
+      const date = formatMarkerDate(eventMs);
+      if (date === null) return whole;
+      const effectiveNowMs = nowMs !== undefined && Number.isFinite(nowMs) ? nowMs : baseMs;
+      const elapsedSeconds = Math.floor((effectiveNowMs - eventMs) / 1000);
+      return `${formatRelativeTime(elapsedSeconds)} (${date})`;
+    }
     if (seconds > DOES_NOT_EXPIRE_DAYS * 86400) return "does not expire";
     const date = formatMarkerDate(baseMs + seconds * 1000);
     if (date === null) return whole;
@@ -2559,6 +2588,9 @@ export function explainRunError(
   }
   if (code === "approval_timeout") {
     return "You did not approve or deny this request in time. Nothing was sent.";
+  }
+  if (code === "clarification_cancelled") {
+    return "Cancelled. Nothing was done.";
   }
   if (code === "clarification_timeout") {
     return "You did not answer the question in time. Nothing was done.";

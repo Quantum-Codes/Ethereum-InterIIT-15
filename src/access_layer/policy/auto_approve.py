@@ -143,7 +143,7 @@ class AutoApprover:
         if origin_rules and branch_causes:
             return (
                 False,
-                "rule 6 failed: step runs inside a branch conditioned on document or web output",
+                "This step depends on an answer from a document or web page, so I'm asking you to confirm.",
             )
         if tool_name in _APPROVAL_TOOLS:
             return False, "Approvals let someone spend your tokens later, so I always ask."

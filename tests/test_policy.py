@@ -1995,7 +1995,7 @@ def test_fix16_auto_approve_blocked_by_branch_causes():
         Decimal("5"),
         branch_causes=[{"source_name": "document1.pdf", "answer": "yes", "description": "approved?", "quote": "Approved by CFO."}],
     )
-    assert ok_caused is False and "rule 6 failed" in reason.lower() and "branch" in reason.lower()
+    assert ok_caused is False and "rule 6" not in reason.lower() and "document or web" in reason.lower()
 
 
 def test_fix16_summarize_three_level_provenance_and_branch_causes():

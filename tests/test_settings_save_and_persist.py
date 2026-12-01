@@ -346,3 +346,45 @@ def test_settings_page_has_one_save_and_the_chain_switch_in_providers() -> None:
         assert "useImperativeHandle" in src, name
     assert app.count('className="btn btn-primary sayit-settings-save-btn"') == 1
     assert "handleSaveSettings(false)" in app
+
+
+@pytest.mark.asyncio
+async def test_reader_choice_persists_across_relogin_and_restart(settings_dir: Path) -> None:
+    """FL-054: saving 'Read documents and web pages with: Cloud model' survives refresh/re-login and restart."""
+    cfg = settings_dir
+    _session1, srv1, bridge1 = _boot(cfg)
+    bridge1.start()
+    try:
+        ws, _hello = await _unlock(srv1, "setup")
+        await ws.send(json.dumps({"v": 1, "type": "defaults", "reader": "cloud"}))
+        res = await _recv_until(ws, lambda m: m.get("type") == "defaults_result")
+        assert res["ok"] is True, res
+        await ws.close()
+
+        # Simulate page refresh + PIN login against the same running app.
+        ws_relogin, hello_relogin = await _unlock(srv1, "existing")
+        assert hello_relogin["cloud_reader_available"] is True
+        assert hello_relogin["cloud_setup"]["page_defaults"]["reader"] == "cloud"
+        await ws_relogin.close()
+    finally:
+        bridge1.stop()
+
+    # Simulate app restart from the saved settings file.
+    _session2, srv2, bridge2 = _boot(cfg)
+    bridge2.start()
+    try:
+        ws2, hello2 = await _unlock(srv2, "existing")
+        assert hello2["cloud_reader_available"] is True
+        assert hello2["cloud_setup"]["page_defaults"]["reader"] == "cloud"
+
+        # Switching back to local also persists.
+        await ws2.send(json.dumps({"v": 1, "type": "defaults", "reader": "local"}))
+        res2 = await _recv_until(ws2, lambda m: m.get("type") == "defaults_result")
+        assert res2["ok"] is True, res2
+        await ws2.close()
+
+        ws3, hello3 = await _unlock(srv2, "existing")
+        assert hello3["cloud_setup"]["page_defaults"]["reader"] == "local"
+        await ws3.close()
+    finally:
+        bridge2.stop()

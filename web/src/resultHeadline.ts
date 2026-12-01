@@ -40,6 +40,7 @@ const USER_CANCELLED_CODES = new Set([
   "run_cancelled",
   "cancelled",
   "plan_declined",
+  "clarification_cancelled",
   "cloud_declined",
   "search_name_declined",
 ]);

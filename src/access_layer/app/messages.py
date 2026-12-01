@@ -51,6 +51,7 @@ SIGNING_TOOLS = frozenset({
 _OUTPUT_REF_RE = re.compile(r"<output_(\d+)>")
 _ADDR_RE = re.compile(r"0x[0-9a-fA-F]{40}")
 _STANDALONE_ADDR_RE = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
+_APPROVAL_TO_LABELED_ADDR_RE = re.compile(r"(\bto\s+)([^,\n(]+?)\s+\((0x[0-9a-fA-F]{40})\)")
 _APPROVAL_LABELED_ADDR_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s+\((0x[0-9a-fA-F]{40})\)")
 _BRACKET_LABEL_RE = re.compile(r"\[([^\]]+)\]")
 _CHAIN_ID_IN_TEXT_RE = re.compile(r"\b(?:chain\s+id\s*[:=]\s*|chain_id\s*[:=]?\s*|chain\s+)(\d+)\b", re.IGNORECASE)
@@ -572,18 +573,21 @@ def _build_signing_message(
 
 
 def _format_list_approvals_text(text: str, dn: DisplayNames) -> str:
-    """Format spender keys and bare 40-hex addresses in list_approvals output using DisplayNames."""
+    """Format spender labels and bare 40-hex addresses in list_approvals output using DisplayNames."""
     if not text or "0x" not in text:
         return text
 
-    def _repl_labeled(m: re.Match[str]) -> str:
-        raw_key, addr = m.group(1), m.group(2)
-        named = dn.lookup_name(addr)
-        if named is not None:
-            return f"{named} ({short_address(addr)})"
-        return f"{_format_spender_label(raw_key)} ({short_address(addr)})"
+    def _repl_to_labeled(m: re.Match[str]) -> str:
+        prefix, _raw_label, addr = m.group(1), m.group(2), m.group(3)
+        return f"{prefix}{dn.format_address(addr, with_address=True)}"
 
-    out = _APPROVAL_LABELED_ADDR_RE.sub(_repl_labeled, text)
+    out = _APPROVAL_TO_LABELED_ADDR_RE.sub(_repl_to_labeled, text)
+
+    def _repl_labeled(m: re.Match[str]) -> str:
+        _raw_key, addr = m.group(1), m.group(2)
+        return dn.format_address(addr, with_address=True)
+
+    out = _APPROVAL_LABELED_ADDR_RE.sub(_repl_labeled, out)
 
     def _repl_bare(m: re.Match[str]) -> str:
         addr = m.group(0)

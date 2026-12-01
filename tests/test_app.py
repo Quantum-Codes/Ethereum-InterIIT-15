@@ -3058,8 +3058,8 @@ def test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip():
     assert received[0]["cloud_reader_available"] is True
     assert seen_extractor_llms == [cloud_llm]
     assert received[-1]["phase"] == "done"
-    tagging_msgs = [m for m in received if m.get("type") == "status" and m.get("phase") == "tagging"]
-    assert any("reader_cloud" in m.get("detail", {}).get("warnings", []) for m in tagging_msgs)
+    running_msgs = [m for m in received if m.get("type") == "status" and m.get("phase") == "running"]
+    assert any("reader_cloud" in m.get("detail", {}).get("warnings", []) for m in running_msgs)
 
 
 def test_fix13_web_explain_run_error_has_cloud_reader_unavailable():
@@ -3737,7 +3737,7 @@ def test_fix21_answer_screening_cancel_timeout_and_limits():
         ("send <amount_1>", "still_unclear", "Still unclear after two questions"),
         ("x" * 501, "bad_clarification", "between 1 and 500 characters"),
         ("   ", "bad_clarification", "between 1 and 500 characters"),
-        ("", "planner_error", "how much to send to <name_1>"),
+        ("", "clarification_cancelled", "cancelled"),
         (None, "clarification_timeout", "You did not answer the question in time. Nothing was done."),
     ]
     for idx, (ans, expected_code, expected_sub) in enumerate(cases):

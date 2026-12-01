@@ -189,6 +189,7 @@ export function ResultPanel({
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   // The result is a small block; opening it shows every value in full in an overlay.
   const [resultOpen, setResultOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [showErrorDetails, setShowErrorDetails] = useState(false);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
 
@@ -217,6 +218,8 @@ export function ResultPanel({
 
   useEffect(() => {
     if (!resultOpen) return;
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => setNowMs(Date.now()), 30_000);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -224,7 +227,10 @@ export function ResultPanel({
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [resultOpen]);
 
   if (phase !== "done" && phase !== "error" && executedRows.length === 0 && error === null) {
@@ -580,7 +586,7 @@ export function ResultPanel({
                                   </span>
                                   <span className="rx-value rx-value-text result-full-text">
                                     {annotateAddressesWithNames(
-                                      previewText ?? renderTimeMarkers(row.output, row.receivedAt),
+                                      previewText ?? renderTimeMarkers(row.output, row.receivedAt, nowMs),
                                       displayNames
                                     )}
                                   </span>
