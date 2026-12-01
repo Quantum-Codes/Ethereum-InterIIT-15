@@ -169,10 +169,10 @@ def test_amb004_end_to_end_preview_with_fakes():
     assert len(bridge.preview_cards) == 1
     rid, nid, sr, step = bridge.preview_cards[0]
     assert (rid, nid, step) == ("run-amb004", "n1", 1)
-    assert any("Network fee: about 0.00021 ETH (estimate)" in line for line in sr.display["summary"]["lines"])
+    assert any("Network fee: up to about 0.00042 ETH" in line for line in sr.display["summary"]["lines"])
     assert len(bridge.preview_totals) == 1
     assert bridge.preview_totals[0][1] == [
-        "You: -0.01 ETH, about -0.00021 ETH network fee",
+        "You: -0.01 ETH, up to about -0.00042 ETH network fee",
         "Alice: +0.01 ETH",
     ]
     done = [d for _r, p, d in bridge.statuses if p == "done"][0]
@@ -369,12 +369,12 @@ def test_swap_example_approve_then_swap_and_send_no_duplicate_approval():
     assert rep.status == {"n1": "preview", "n2": "preview"}
     assert len(cards) == 2
     assert cards[0][0] == "n1" and cards[0][1] == 1
-    assert any("Network fee: about 0.0005 ETH (estimate)" in line for line in cards[0][2]["lines"])
+    assert any("Network fee: up to about 0.001 ETH" in line for line in cards[0][2]["lines"])
     assert cards[1][0] == "n2" and cards[1][1] == 2
     assert any("Assumes step 1 (Approve 10 USDC) went through" in line for line in cards[1][2]["lines"])
     assert any("Network fee: not estimated (depends on an earlier step)" in line for line in cards[1][2]["lines"])
     assert rep.preview_totals == [
-        "You: -10 USDC, about -0.0005 ETH network fee",
+        "You: -10 USDC, up to about -0.001 ETH network fee",
         "Alice: about +0.0031 ETH",
     ]
 

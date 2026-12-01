@@ -33,6 +33,12 @@ interface StageDisplay {
   isError: boolean;
 }
 
+export function isSameStage(a: StageDisplay | null, b: StageDisplay | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.key === b.key && a.label === b.label && a.isError === b.isError;
+}
+
 function resolveTargetStage(
   phase: RunPhase,
   lastActivePhase: RunPhase | null,
@@ -121,7 +127,6 @@ export function RunTimeline({
   complexity,
   stageNote = null,
   waitingForAnswer = false,
-  requestText = "",
   clarifications = [],
   displayNames,
 }: RunTimelineProps) {
@@ -138,6 +143,11 @@ export function RunTimeline({
     const next: StageDisplay | null =
       targetKey && targetLabel ? { key: targetKey, label: targetLabel, isError: targetIsError } : null;
 
+    if (isSameStage(displayedStage, next)) {
+      setFadingOut(false);
+      return;
+    }
+
     if (next?.isError) {
       setFadingOut(false);
       setDisplayedStage(next);
@@ -149,16 +159,6 @@ export function RunTimeline({
       if (next) {
         setDisplayedStage(next);
       }
-      return;
-    }
-
-    if (
-      next &&
-      next.key === displayedStage.key &&
-      next.label === displayedStage.label &&
-      !displayedStage.isError
-    ) {
-      setFadingOut(false);
       return;
     }
 
@@ -212,11 +212,6 @@ export function RunTimeline({
             <ComputerIcon />
           </div>
           <div id="run-clarifications" className="sayit-feed-pill sayit-feed-pill-block">
-            {requestText ? (
-              <p className="clarification-request-line">
-                {annotateAddressesWithNames(unescapeAngleBrackets(requestText), displayNames)}
-              </p>
-            ) : null}
             <ul className="clarification-list">
               {clarifications.map((item, idx) => (
                 <li key={`${idx}-${item.answer.slice(0, 16)}`} className="clarification-line">

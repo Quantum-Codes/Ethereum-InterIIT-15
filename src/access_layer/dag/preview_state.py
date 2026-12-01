@@ -16,13 +16,15 @@ Failure codes:
 """
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Optional
 
 from ..core import ModuleError, SignRequest, ToolContext
 from ..core.tokens import format_amount
 
 MOD = "dag.executor"
+_MIN_DISPLAY_FEE_ETH = Decimal("0.000001")
+_FEE_SIG_FIGS = 2
 
 
 def _parse_rpc_int(val: Any) -> Optional[int]:
@@ -41,12 +43,92 @@ def _parse_rpc_int(val: Any) -> Optional[int]:
     return None
 
 
+def _parse_nonneg_rpc_int(val: Any) -> Optional[int]:
+    parsed = _parse_rpc_int(val)
+    if parsed is None or parsed < 0:
+        return None
+    return parsed
+
+
+def _safe_rpc_call(rpc: Any, method: str, params: list[Any]) -> Any:
+    try:
+        return rpc.call(method, params)
+    except ModuleError as exc:
+        if exc.code == "rpc_behind_wallet":
+            raise
+        return None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _read_eip1559_base_fee(rpc: Any) -> Optional[int]:
+    history = _safe_rpc_call(rpc, "eth_feeHistory", ["0x1", "latest", []])
+    if isinstance(history, dict):
+        base_fees = history.get("baseFeePerGas")
+        if isinstance(base_fees, list):
+            for raw in reversed(base_fees):
+                parsed = _parse_nonneg_rpc_int(raw)
+                if parsed is not None:
+                    return parsed
+    block = _safe_rpc_call(rpc, "eth_getBlockByNumber", ["latest", False])
+    if isinstance(block, dict):
+        return _parse_nonneg_rpc_int(block.get("baseFeePerGas"))
+    return None
+
+
+# Wallets do not use a node's raw suggestion when it is tiny: Sepolia's node reports a base fee of ~8 wei and a
+# tip of ~2 wei, while MetaMask asks about 1 gwei per gas (FL-047 hand test: ~$0.05 for a plain send). A reserve
+# below what the wallet asks makes a whole-balance send fail, so never estimate under this floor.
+MIN_MAX_FEE_PER_GAS_WEI = 3 * 10**9
+
+
+def estimate_max_fee_per_gas(rpc: Any) -> Optional[int]:
+    """Return an EIP-1559 upper fee-per-gas estimate in wei (MetaMask headroom).
+
+    Uses ``2 * baseFee + priorityFee`` from ``eth_feeHistory`` (or latest block's
+    ``baseFeePerGas``) and ``eth_maxPriorityFeePerGas``. Falls back to
+    ``2 * eth_gasPrice`` when EIP-1559 fee calls are unsupported. Never returns
+    less than ``eth_gasPrice``.
+    """
+    if rpc is None:
+        return None
+    gas_price = _parse_nonneg_rpc_int(_safe_rpc_call(rpc, "eth_gasPrice", []))
+    base_fee = _read_eip1559_base_fee(rpc)
+    priority_fee = _parse_nonneg_rpc_int(_safe_rpc_call(rpc, "eth_maxPriorityFeePerGas", []))
+    if base_fee is not None and priority_fee is not None:
+        max_fee = 2 * base_fee + priority_fee
+        if gas_price is not None:
+            max_fee = max(max_fee, gas_price)
+        return max(max_fee, MIN_MAX_FEE_PER_GAS_WEI)
+    if gas_price is not None:
+        return max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI)
+    return None
+
+
+def format_fee_eth(fee_eth: Decimal) -> str:
+    """Format a non-negative ETH fee estimate to a few significant digits."""
+    if fee_eth <= 0:
+        return "0"
+    exp = fee_eth.adjusted() - (_FEE_SIG_FIGS - 1)
+    rounded = fee_eth.quantize(Decimal(1).scaleb(exp), rounding=ROUND_HALF_UP)
+    return format_amount(rounded)
+
+
+def format_fee_line(fee_eth: Decimal) -> str:
+    """Format the preview/card network fee line as an upper estimate."""
+    if fee_eth <= 0:
+        return "Network fee: up to about 0 ETH"
+    if fee_eth < _MIN_DISPLAY_FEE_ETH:
+        return "Network fee: under 0.000001 ETH"
+    return f"Network fee: up to about {format_fee_eth(fee_eth)} ETH"
+
+
 def estimate_first_tx_gas(
     rpc: Any,
     account: Optional[str],
     sign_request: SignRequest,
 ) -> tuple[str, Optional[Decimal]]:
-    """Estimate gas once for the first previewed transaction step."""
+    """Estimate gas once for the first previewed transaction step (and ETH gas reserve)."""
     if rpc is None or not account or not sign_request.tx:
         return "Network fee: could not be estimated", None
     tx = sign_request.tx
@@ -58,17 +140,19 @@ def estimate_first_tx_gas(
     }
     try:
         gas_used = _parse_rpc_int(rpc.call("eth_estimateGas", [tx_obj]))
-        gas_price = _parse_rpc_int(rpc.call("eth_gasPrice", []))
     except ModuleError as exc:
         if exc.code == "rpc_behind_wallet":
             raise
         return "Network fee: could not be estimated", None
     except Exception:  # noqa: BLE001
         return "Network fee: could not be estimated", None
-    if gas_used is None or gas_price is None or gas_used <= 0 or gas_price < 0:
+    if gas_used is None or gas_used <= 0:
         return "Network fee: could not be estimated", None
-    fee_eth = Decimal(gas_used * gas_price) / Decimal(10**18)
-    return f"Network fee: about {format_amount(fee_eth)} ETH (estimate)", fee_eth
+    max_fee_per_gas = estimate_max_fee_per_gas(rpc)
+    if max_fee_per_gas is None or max_fee_per_gas < 0:
+        return "Network fee: could not be estimated", None
+    fee_eth = Decimal(gas_used * max_fee_per_gas) / Decimal(10**18)
+    return format_fee_line(fee_eth), fee_eth
 
 
 class PreviewState:
@@ -261,7 +345,10 @@ class PreviewState:
             prefix = "about " if sym in self.user_approx else ""
             you_parts.append(f"{prefix}{sign}{format_amount(abs(delta))} {sym}")
         if self.gas_fee_eth is not None and self.gas_fee_eth > 0:
-            you_parts.append(f"about -{format_amount(self.gas_fee_eth)} ETH network fee")
+            if self.gas_fee_eth < _MIN_DISPLAY_FEE_ETH:
+                you_parts.append("under -0.000001 ETH network fee")
+            else:
+                you_parts.append(f"up to about -{format_fee_eth(self.gas_fee_eth)} ETH network fee")
         if you_parts:
             lines.append(f"You: {', '.join(you_parts)}")
         else:

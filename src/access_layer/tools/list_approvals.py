@@ -10,6 +10,7 @@ allowance, and a signed permit that was never used is not on the chain at all. R
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from types import SimpleNamespace
 from typing import Any
 
 from ..core.approval_record import KIND_FILTERS, PERIOD_SECONDS, describe_entries
@@ -75,7 +76,29 @@ class ListApprovalsTool(Tool):
         if not entries:
             text = f"No {what} given through this app {span} on {network}."
         else:
-            lines = describe_entries(entries)
+            dn = ctx.config.get("display_names")
+            if dn is None:
+                from ..app.display_names import DisplayNames  # noqa: PLC0415
+
+                exchange_options = []
+                ex_router = ctx.config.get("exchange_router")
+                ex_label = ctx.config.get("exchange_label")
+                if isinstance(ex_router, str) and isinstance(ex_label, str) and ex_router.strip() and ex_label.strip():
+                    exchange_options.append(
+                        SimpleNamespace(router=ex_router.strip(), label=ex_label.strip(), chain_id=ctx.chain_id)
+                    )
+                dn = DisplayNames.build(
+                    address_book=ctx.address_book,
+                    wallet_address=ctx.account,
+                    chain_id=ctx.chain_id,
+                    exchange_options=exchange_options,
+                    spenders=ctx.spenders,
+                    tokens=ctx.tokens,
+                )
+            lines = describe_entries(
+                entries,
+                format_spender=lambda addr: dn.format_address(addr, with_address=True),
+            )
             text = f"{len(entries)} {what} given through this app {span} on {network}:\n" + "\n".join(
                 f"- {line}" for line in lines
             )

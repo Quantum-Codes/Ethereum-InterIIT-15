@@ -425,6 +425,13 @@ export function App() {
 
   const ctrl = controllerRef.current;
   const [openBubbles, setOpenBubbles] = useState<Record<string, boolean>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (state.run.doneMessages.length === 0) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [state.run.doneMessages]);
   const nextStep = getNextStepHint(state);
   const listModels = useCallback(
     (target: string, apiKey?: string) => controllerRef.current!.listModels(target, apiKey),
@@ -489,27 +496,44 @@ export function App() {
     dispatch({ type: "SET_COMPOSER_SEARCH", search });
     rememberChoice({ search });
   };
+  const pickReader = (reader: ReaderChoice) => {
+    dispatch({ type: "SET_COMPOSER_READER", reader });
+    rememberChoice({ reader });
+  };
 
   // Restore the remembered switches once per unlock (the pickers come back through the defaults).
   const pageDefaultsAppliedRef = useRef(false);
+  const readerDefaultAppliedRef = useRef(false);
   const pageDefaults = cloudSetup?.pageDefaults;
+  const cloudReaderAvailable = state.connection.cloudReaderAvailable;
   useEffect(() => {
     if (!pinVerified) {
       pageDefaultsAppliedRef.current = false;
+      readerDefaultAppliedRef.current = false;
       return;
     }
-    if (pageDefaultsAppliedRef.current || !cloudSetup) return;
-    pageDefaultsAppliedRef.current = true;
-    if (typeof pageDefaults?.rpcVerify === "boolean") {
-      dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify: pageDefaults.rpcVerify });
+    if (!cloudSetup) return;
+    if (!pageDefaultsAppliedRef.current) {
+      pageDefaultsAppliedRef.current = true;
+      if (typeof pageDefaults?.rpcVerify === "boolean") {
+        dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify: pageDefaults.rpcVerify });
+      }
+      if (typeof pageDefaults?.preview === "boolean") {
+        dispatch({ type: "SET_COMPOSER_PREVIEW", preview: pageDefaults.preview });
+      }
     }
-    if (typeof pageDefaults?.preview === "boolean") {
-      dispatch({ type: "SET_COMPOSER_PREVIEW", preview: pageDefaults.preview });
+    if (!readerDefaultAppliedRef.current && pageDefaults?.reader) {
+      if (pageDefaults.reader === "cloud") {
+        if (cloudReaderAvailable) {
+          readerDefaultAppliedRef.current = true;
+          dispatch({ type: "SET_COMPOSER_READER", reader: "cloud" });
+        }
+      } else {
+        readerDefaultAppliedRef.current = true;
+        dispatch({ type: "SET_COMPOSER_READER", reader: "local" });
+      }
     }
-    if (pageDefaults?.reader === "cloud" && state.connection.cloudReaderAvailable) {
-      dispatch({ type: "SET_COMPOSER_READER", reader: "cloud" });
-    }
-  }, [pinVerified, cloudSetup, pageDefaults]);
+  }, [pinVerified, cloudSetup, pageDefaults, cloudReaderAvailable]);
 
   const setPlannerMode = (plannerMode: "local" | "cloud") =>
     controllerRef.current?.sendSetup({
@@ -1836,7 +1860,6 @@ export function App() {
                     waitingForAnswer={Boolean(
                       state.pending.question && state.pending.question.input === "text"
                     )}
-                    requestText={state.run.requestText}
                     clarifications={state.run.clarifications}
                     displayNames={state.displayNames}
                   />
@@ -1906,7 +1929,7 @@ export function App() {
                         const sourceLabel = msg.untrusted
                           ? formatAssistantSourceLabel(msg)
                           : null;
-                        const bubbleText = renderTimeMarkers(msg.text, msg.receivedAt);
+                        const bubbleText = renderTimeMarkers(msg.text, msg.receivedAt, nowMs);
                         const bubbleKey = `${msg.step || "msg"}-${idx}-${msg.receivedAt}`;
                         const foldable = isLongAnswer(bubbleText);
                         const bubbleOpen = Boolean(openBubbles[bubbleKey]);
@@ -2111,9 +2134,7 @@ export function App() {
                     onRemovePaste={(id) =>
                       dispatch({ type: "REMOVE_PASTE", id })
                     }
-                    onReaderChange={(reader) =>
-                      dispatch({ type: "SET_COMPOSER_READER", reader })
-                    }
+                    onReaderChange={pickReader}
                     onPreviewChange={pickPreview}
                     onRpcChange={pickRpc}
                     onRpcVerifyChange={pickRpcVerify}

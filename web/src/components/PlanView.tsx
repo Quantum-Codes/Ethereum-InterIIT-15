@@ -142,7 +142,7 @@ function hoverResult(
   const signing = formatSigningOutputSummary(output);
   const text = signing
     ? annotateAddressesWithNames(signing.headline, displayNames)
-    : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0), displayNames);
+    : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0, Date.now()), displayNames);
   const source = formatOutputSourceBadge(step.progress?.source);
   return { text, source: source || null, isError: false };
 }

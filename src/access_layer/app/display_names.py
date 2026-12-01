@@ -219,7 +219,8 @@ class DisplayNames:
             if not isinstance(router, str) or not isinstance(label, str):
                 continue
             if chain_id is not None and opt_chain is not None and opt_chain != chain_id:
-                continue
+                if not (opt_chain == 1 and chain_id == 31337):
+                    continue
             cleaned = router.strip()
             if _ADDR_RE.fullmatch(cleaned) and label.strip():
                 contracts.setdefault(cleaned.lower(), label.strip())
@@ -381,6 +382,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "search_name_declined": "I didn't search or send anything because the search would have included your contact's name.",
     "cloud_declined": "I didn't send this to the cloud model. You can raise the cloud threshold in Settings or turn off the cloud model to keep it local.",
     "approval_timeout": "You didn't approve or decline in time, so nothing was sent. Try again when you're ready.",
+    "clarification_cancelled": "Cancelled. Nothing was done.",
     "clarification_timeout": "You didn't answer the question in time, so I stopped. Send your request again when you're ready.",
     "timeout": "That took too long and timed out before finishing. Try again in a moment.",
 

@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import json
 import time
+from access_layer.dag.preview_state import MIN_MAX_FEE_PER_GAS_WEI  # FL-047 fee floor
 import pytest
 
 from access_layer.core import (
@@ -4022,10 +4023,10 @@ def test_f10_whole_eth_send_reserves_gas_so_amount_plus_fee_fits() -> None:
     )
     assert not rep.cancelled
     assert len(submitted) == 1
-    fee = Decimal(gas * gas_price) / Decimal(10**18)
+    fee = Decimal(gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI)) / Decimal(10**18)
     expected = Decimal("0.5") - fee
     value = int(submitted[0].tx["value"], 16)
-    assert value + gas * gas_price <= bal_wei
+    assert value + gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI) <= bal_wei
     assert submitted[0].display["amount"] == format_amount(expected)
     lines = " ".join(submitted[0].display["summary"]["lines"])
     assert "network fee" in lines.lower()
@@ -4082,9 +4083,9 @@ def test_f10_whole_eth_send_reserves_gas_when_full_value_estimate_fails() -> Non
     )
     assert not rep.cancelled
     assert len(submitted) == 1
-    fee = Decimal(gas * gas_price) / Decimal(10**18)
+    fee = Decimal(gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI)) / Decimal(10**18)
     value = int(submitted[0].tx["value"], 16)
-    assert value + gas * gas_price <= bal_wei
+    assert value + gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI) <= bal_wei
     assert submitted[0].display["amount"] == format_amount(Decimal("0.5") - fee)
 
 

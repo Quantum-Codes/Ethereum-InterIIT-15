@@ -23,7 +23,10 @@ from pathlib import Path
 import tempfile
 import threading
 import time
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
+
+from .errors import ModuleError
+from .markers import build_marker
 
 log = logging.getLogger("access_layer.app")
 
@@ -196,15 +199,27 @@ class ApprovalRecord:
         return out
 
 
-def describe_entries(entries: Iterable[dict[str, Any]], *, now: Optional[float] = None) -> list[str]:
+def describe_entries(
+    entries: Iterable[dict[str, Any]],
+    *,
+    now: Optional[float] = None,
+    format_spender: Optional[Callable[[str], str]] = None,
+) -> list[str]:
     """One plain line per entry, for the tool's output."""
     t_now = now if now is not None else _now()
     lines = []
     for e in entries:
-        when = _dt.datetime.fromtimestamp(int(e.get("time", 0)), _dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        ts = int(e.get("time", 0))
+        try:
+            when = build_marker("ago", int(t_now - ts))
+        except ModuleError:
+            when = _dt.datetime.fromtimestamp(ts, _dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         spender = e.get("spender") or "?"
-        label = e.get("spender_label")
-        who = f"{label} ({spender})" if label and str(label).lower() != str(spender).lower() else str(spender)
+        if format_spender is not None and isinstance(spender, str) and spender != "?":
+            who = format_spender(spender)
+        else:
+            label = e.get("spender_label")
+            who = f"{label} ({spender})" if label and str(label).lower() != str(spender).lower() else str(spender)
         kind = KIND_LABELS.get(str(e.get("kind")), str(e.get("kind")))
         amount = e.get("amount")
         token = e.get("token") or ""

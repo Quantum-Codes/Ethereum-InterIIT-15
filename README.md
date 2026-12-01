@@ -1,5 +1,94 @@
 # Access layer: LLM to Ethereum extension wallet
 
+## Getting started
+
+### 1. Prerequisites
+
+- **Python 3.13** (checked with CPython 3.13).
+- **Node.js and npm** (for the local web page and the default WebAssembly Helios light client).
+- **MetaMask** (or another EIP-6963 browser wallet extension).
+- **Optional — Foundry (`anvil`)**: needed only for local test-chain runs (`127.0.0.1:8545`). Skip if you only use Sepolia.
+- **Optional — Tor**: outbound network requests route through Tor by default (`socks5h://127.0.0.1:9050`, or `9150` with Tor Browser). On Linux: `sudo apt install tor && sudo systemctl start tor`; on macOS: `brew install tor && brew services start tor`; on Windows: run `tor.exe` from the Tor Expert Bundle or keep Tor Browser open. You can also switch to direct connections in **Settings > Providers & Toolchain > Network**.
+- **Optional — Local model server**: `examples/app_settings.json` expects an OpenAI-compatible local server (such as `llama-server` from `llama.cpp`) at `http://127.0.0.1:8080/v1` for local planning/reading. If you only want to use a cloud model, you can configure a cloud key and switch the planner in Settings.
+
+### 2. Install
+
+From the repository root:
+
+**Windows (PowerShell):**
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm --prefix web ci
+```
+
+**macOS / Linux (bash / zsh):**
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm --prefix web ci
+```
+
+*(Alternative with `uv`: `uv venv .venv --python 3.13` and `uv pip install -p .venv -r requirements.txt`.)*
+
+To verify the install with the test suite:
+- Windows: `.venv\Scripts\python.exe -m pytest -q`
+- macOS / Linux: `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider`
+
+### 3. API keys and secrets
+
+API keys are never stored in `app_settings.json`. They are kept in your operating system's keystore (`access-layer` service in **Windows Credential Manager**, **macOS Keychain**, or **Linux Secret Service / KWallet**):
+
+- **Recommended:** Start the app first and paste your keys in **Settings** on the web page.
+- **First-start `.env` or shell:** You can also place keys (for example `ACCESS_LAYER_LLM_API_KEY=...`, `TAVILY_API_KEY=...`, `ANKR_API_KEY=...`) in a `.env` file at the repository root (when using `examples/app_settings.json`; otherwise next to your `--settings` file) or export them in your shell.
+  - On start-up, the app moves recognized keys from `.env` into the OS keystore and comments those lines out in `.env`.
+  - A variable already set in your shell always wins over the keystore and `.env`.
+- **Headless Linux (no keystore):** If no usable keystore is available, the app logs `"No system keystore found; your keys are kept in files on this computer."` and keeps keys in `.env`.
+- **macOS:** Click **Allow** if macOS prompts for Keychain access.
+- **Never commit `.env`** (it is listed in `.gitignore`).
+
+### 4. Start the app and connect your wallet
+
+Open separate terminals in the repository root and run in order:
+
+**Windows (PowerShell):**
+```powershell
+# 1. Local test chain on 127.0.0.1:8545 (skip if using Sepolia only)
+~/.foundry/bin/anvil.exe
+
+# 2. Local web page dev server on 127.0.0.1:5173
+npm --prefix web run dev
+
+# 3. Access-layer app
+$env:PYTHONPATH = "src"; .venv\Scripts\python.exe -m access_layer.app --settings examples/app_settings.json
+```
+
+**macOS / Linux (bash / zsh):**
+```bash
+# 1. Local test chain on 127.0.0.1:8545 (skip if using Sepolia only)
+~/.foundry/bin/anvil
+
+# 2. Local web page dev server on 127.0.0.1:5173
+npm --prefix web run dev
+
+# 3. Access-layer app
+PYTHONPATH=src .venv/bin/python -m access_layer.app --settings examples/app_settings.json
+```
+
+Then in your browser:
+1. Open **`http://127.0.0.1:5173`** (no terminal token is needed).
+2. **Set your 6-digit PIN** when prompted on first start (until a PIN is set, the first person to open the page sets it, so do this right away).
+3. **Connect MetaMask** in the sidebar and select **Anvil** or **Sepolia** under the wallet card.
+
+### 5. Try a first request & troubleshooting
+
+- **First request on a test network:** Try `"What is my ETH balance?"` or `"Send 0.01 ETH to Alice"` (Alice is pre-configured in `examples/send_eth/address_book.anvil.json` and `examples/send_eth/address_book.sepolia.json`). You can also turn on **Preview only** to inspect the plan and approval card without contacting MetaMask.
+- **If something fails:**
+  - Check the **error card** on the page and expand **"What left this computer"** below it to see what ran and which step failed.
+  - Check the **terminal** running `access_layer.app` for `ERROR [module] code: message` lines, Tor connectivity status, or keystore notices.
+  - If you get `No module named 'access_layer'`, make sure `PYTHONPATH` is set to `src`.
+  - After restarting Anvil, clear MetaMask's activity data for your test account (**Settings → Advanced → Clear activity tab data**) so stale nonces do not block transactions.
+
 ## Current limits and data flow
 
 Each request is limited to 4,000 characters, two attachments (`.txt`, `.csv`, `.pdf`), PDFs of at
@@ -352,40 +441,9 @@ Every outbound HTTP(S) request (cloud models, live model lists, zkAPI ticket sta
 - **Egress record:** The **"What left this computer"** panel and the run record show each request `"via Tor"` or `"from your own IP"` (field `"route"`), and the disclosure text says `"A Tor exit IP address (not yours)"` for Tor requests.
 - **Extra latency and blocked services:** In measurements on 30 Nov 2026, Tor added 2 to 13 seconds per request compared to direct connections. Services found to block Tor exits are **Google Gemini API** (`generativelanguage.googleapis.com`, HTTP 403 on model list and chat) and **Pocket Network Sepolia RPC** (`eth-sepolia-testnet.api.pocket.network`, HTTP 403).
 
-## Run
+## Run notes
 
-```powershell
-# Windows (PowerShell)
-uv venv .venv --python 3.13
-uv pip install -p .venv -r requirements.txt
-.venv/Scripts/python.exe -m pytest -q
-```
-
-```bash
-# Linux / macOS (bash / zsh)
-uv venv .venv --python 3.13
-uv pip install -p .venv -r requirements.txt
-PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
-```
-
-App, bridge, and page (needs a browser wallet, plus Anvil for the local network; see `docs/bridge_protocol.md`).
-One command and one settings file (`examples/app_settings.json`) cover both Anvil and Sepolia:
-
-Start these in order, each in its own terminal, from this folder:
-
-```powershell
-# Windows (PowerShell)
-~/.foundry/bin/anvil.exe                                   # 1. local chain on 127.0.0.1:8545 (skip for Sepolia only)
-npm --prefix web ci; npm --prefix web run dev              # 2. page dev server on 127.0.0.1:5173
-$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app   # 3. app
-```
-
-```bash
-# Linux / macOS (bash / zsh)
-~/.foundry/bin/anvil                                       # 1. local chain on 127.0.0.1:8545 (skip for Sepolia only)
-npm --prefix web ci && npm --prefix web run dev            # 2. page dev server on 127.0.0.1:5173
-PYTHONPATH=src .venv/bin/python -m access_layer.app   # 3. app
-```
+See **Getting started** above for installation, API keys, and startup commands, and `docs/bridge_protocol.md` for the WebSocket protocol.
 
 - The package is not installed into the environment, so `PYTHONPATH` must point at `src` (the tests get
   this from `pytest.ini`). Without it the app fails with "No module named 'access_layer'".
@@ -404,16 +462,14 @@ PYTHONPATH=src .venv/bin/python -m access_layer.app   # 3. app
   is only a note, and runs on that network fail with `rpc_unreachable` until it is up.
   After every Anvil restart, clear MetaMask's activity data for the test account (Settings → Advanced →
   Clear activity tab data) to remove stale nonces.
-- `examples/app_settings.json` runs only a local model at `http://127.0.0.1:8080/v1` with no cloud calls.
-  Start that llama.cpp-compatible model server before sending a request; the app does not start the model.
-  To add a cloud model, add a `cloud_llm` block (and optional `cloud_threshold`, `cloud_planner_ask`, default `true`) to your settings or pass
-  `--settings examples/app_settings.cloud.json`, and set `ACCESS_LAYER_LLM_API_KEY` in the environment
-  (otherwise the app refuses to start with `missing_api_key`). When a cloud model is configured, it
-  receives only placeholder-masked requests and attachment manifests if a plan passes `cloud_threshold`
-  (or the local planner fails — asking once per run via an in-page `"Approve"`/`"Deny"` confirmation while
-  `cloud_planner_ask` is `true`), and receives filtered document/web text only on requests where you turn on
-  the per-request Cloud reader option in the page. Both `llm` and `cloud_llm` settings accept an optional
-  `timeout_seconds` (number from 5 to 900; default 180 for `llm`, 60 for `cloud_llm`) limiting each model HTTP call.
+- `examples/app_settings.json` includes a local model option (`http://127.0.0.1:8080/v1`) and cloud model
+  options (Gemini, OpenAI, xAI Grok, Anthropic Claude). If using the local model, start a
+  llama.cpp-compatible server before sending a request; the app does not start the model.
+  When a cloud model is used, it receives only placeholder-masked requests and attachment manifests
+  (asking once per run via an in-page `"Approve"`/`"Deny"` confirmation while `cloud_planner_ask` is `true`),
+  and receives filtered document/web text only on requests where you turn on the per-request Cloud reader
+  option in the page. Both `llm` and `cloud_llm` settings accept an optional `timeout_seconds` (number from
+  5 to 900; default 180 for `llm`, 60 for `cloud_llm`) limiting each model HTTP call.
 - Policy files (`examples/send_eth/policy.json`) support `max_permit_deadline_seconds` (integer in
   `60..31536000`, default `86400` = 24 hours). Policy rejects EIP-2612 `permit` deadlines and
   Permit2 `expiration`/`sigDeadline` values in the past or more than `max_permit_deadline_seconds`

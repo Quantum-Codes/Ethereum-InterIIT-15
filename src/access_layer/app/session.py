@@ -3859,6 +3859,7 @@ class AppSession:
             )
 
         env_failed = False
+        api_key_cleared = False
         zkapi_redeem_note = ""
         if new_opt is not None and target is not None:
             if clear_tickets and target.kind == "zkapi":
@@ -3909,6 +3910,7 @@ class AppSession:
             env_name = new_opt.api_key_env
             if env_name and (new_secret is not None or clear_secret):
                 if clear_secret:
+                    api_key_cleared = bool(target.api_key)
                     os.environ.pop(env_name, None)
                 elif new_secret is not None:
                     os.environ[env_name] = new_secret
@@ -3948,6 +3950,7 @@ class AppSession:
             local_persist_ok, local_persist_note = self._persist_public_setup(local_opt_new)
 
         search_key_updated = False
+        search_key_cleared = False
         if search_target is not None and (new_search_secret is not None or clear_search_secret):
             # Same path as a pasted model key: the process environment plus the gitignored .env
             # file, so the key survives a restart. Never the settings file.
@@ -3960,6 +3963,7 @@ class AppSession:
                 if search_env:
                     os.environ[search_env] = new_search_secret
             else:
+                search_key_cleared = bool(search_target.api_key)
                 self._pasted_search_keys.pop(search_target.id, None)
                 effective_search_key = None
                 if search_env:
@@ -4133,9 +4137,9 @@ class AppSession:
             return persist_note or local_persist_note or "Settings could not be saved."
         if token_change_note:
             return token_change_note
-        if clear_secret:
+        if api_key_cleared:
             return "Settings saved. Saved API key cleared."
-        if clear_search_secret:
+        if search_key_cleared:
             return "Settings saved. Search API key cleared."
         if zkapi_redeem_note:
             return zkapi_redeem_note
@@ -5328,7 +5332,7 @@ class AppSession:
                     tracking.outcome = "denied" if "denied" in code else "cancelled"
                 elif exc.code == "denied":
                     tracking.outcome = "denied"
-                elif exc.code in ("run_cancelled", "cancelled", "stopped", "run_stopped"):
+                elif exc.code in ("run_cancelled", "cancelled", "stopped", "run_stopped", "clarification_cancelled"):
                     tracking.outcome = "cancelled"
                 else:
                     tracking.outcome = "error"
@@ -5750,11 +5754,7 @@ class AppSession:
         warned_remote_extractor = False
         tagging_detail: dict[str, Any] = {}
         run_warnings = list(doc_warnings)
-        if reader == "cloud":
-            if "reader_cloud" not in run_warnings:
-                log.warning("Run %s warning: reader_cloud", run_id)
-                run_warnings.append("reader_cloud")
-        elif raw_attachments and not selected_local_is_local and not self.allow_remote_extractor:
+        if reader != "cloud" and raw_attachments and not selected_local_is_local and not self.allow_remote_extractor:
             warned_remote_extractor = True
             log.warning("Run %s warning: extractor_not_local", run_id)
             run_warnings.append("extractor_not_local")
@@ -5991,7 +5991,10 @@ class AppSession:
                         "You did not answer the question in time. Nothing was done.",
                     ) from None
                 if raw_ans == "" or raw_ans == "Cancel request":
-                    raise
+                    raise _err(
+                        "clarification_cancelled",
+                        "Cancelled. Nothing was done.",
+                    ) from None
                 if not isinstance(raw_ans, str):
                     raise _err(
                         "bad_clarification",
@@ -6302,6 +6305,8 @@ class AppSession:
         inner_extract_cb = self._extractor_factory(recorded_extractor_llm)
 
         def _recorded_extract(*args: Any, **kwargs: Any) -> Any:
+            if reader == "cloud":
+                _on_runtime_warning("reader_cloud")
             purpose = pending_extract_purpose[0] or "reading a document"
             pending_extract_purpose[0] = None
             active_extract_purpose[0] = purpose
