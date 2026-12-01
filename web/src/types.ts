@@ -415,7 +415,7 @@ export interface CloudSetupState {
   /** Whether the Helios binary can run on this computer (checked by the app at start-up). */
   helios?: { ok: boolean; detail: string };
   /** Remembered composer switches from the settings file (page_defaults). */
-  pageDefaults?: { rpcVerify?: boolean; preview?: boolean; reader?: "local" | "cloud" };
+  pageDefaults?: { rpcVerify?: boolean; preview?: boolean; reader?: "local" | "cloud"; wallet?: string };
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];

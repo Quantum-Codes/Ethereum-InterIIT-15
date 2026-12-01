@@ -230,7 +230,8 @@ def _raise_if_nonce_gap(
             (
                 f"The wallet sent this transaction with nonce {tx_nonce} but the chain expects "
                 f"{acct_nonce}, so it will wait for ever. This usually means the local chain was "
-                "restarted. In MetaMask: Settings, Advanced, Clear activity tab data, then try again."
+                "restarted. Clear your wallet's pending or activity data for this account (MetaMask: Settings, Advanced, "
+                "Clear activity tab data; Rabby and others: clear pending transactions), then try again."
             ),
             {
                 "node_id": step_id,

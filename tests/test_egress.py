@@ -524,12 +524,8 @@ def test_web_what_left_panel_contract_and_plain_text_rendering() -> None:
     assert "Available when the run finishes." in state_src
     assert "Nothing left this computer. Planning ran on this computer's model" in state_src
     assert "Sent to:" in state_src
-    assert (
-        "This is exactly what was sent. Addresses, amounts and names appear as placeholders\n                because that is how they were sent."
-        in panel_src
-        or "This is exactly what was sent. Addresses, amounts and names appear as placeholders"
-        in panel_src
-    )
+    # 051fe1f/5a851a5 (teammate): the panel is an outbound-log table; each row shows the exact text sent.
+    assert "<th>Payload / Sent</th>" in panel_src and "Exact text sent to" in panel_src
     assert "This includes the text of your document or the web page." in panel_src
     assert "useState(false)" in panel_src
 

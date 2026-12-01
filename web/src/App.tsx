@@ -32,6 +32,7 @@ import { AddressBookPanel } from "./components/AddressBookPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
+import { WalletChooser } from "./components/WalletChooser";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
@@ -636,7 +637,7 @@ export function App() {
     }
     if (sd.receiptSource && sd.receiptSource !== (cloudSetup?.receiptSource ?? "wallet")) {
       extra.receiptSource = sd.receiptSource;
-      plain(`Transaction tracking: ${sd.receiptSource === "public" ? "public RPC" : "MetaMask"}`);
+      plain(`Transaction tracking: ${sd.receiptSource === "public" ? "public RPC" : "your wallet"}`);
     }
 
     // Pickers and switches remembered as composer defaults.
@@ -715,6 +716,34 @@ export function App() {
       setWorkspaceMode("chat");
     }
   };
+
+  // Wallet chooser (Settings -> Providers & Toolchain): switch to the chosen wallet now and remember it
+  // in this browser, so the page connects to it after the PIN next time.
+  // The choice is saved in the settings file (page_defaults.wallet) like the other remembered picks.
+  const [walletChoiceOverride, setWalletChoiceOverride] = useState<string | null>(null);
+  const preferredWallet = walletChoiceOverride ?? state.connection.cloudSetup?.pageDefaults?.wallet ?? null;
+  // Any wallet you connect yourself (chooser, header, login) becomes the remembered one, but only once
+  // it has actually connected: a locked, rejected or timed-out wallet never replaces a working choice.
+  const connectAndRemember = async (connectorId: string) => {
+    const ok = await ctrl.connectWallet(connectorId);
+    if (ok && connectorId !== preferredWallet) {
+      setWalletChoiceOverride(connectorId);
+      ctrl.sendDefaults({ wallet: connectorId });
+    }
+    return ok;
+  };
+  const chooseWallet = async (connectorId: string) => {
+    // connectWallet switches over itself: the old wallet stays in use until the new one has said yes.
+    await connectAndRemember(connectorId);
+  };
+
+  // A page reload restores every wallet that has approved this site; once the saved choice is known,
+  // use that wallet (no popup, it is already approved) and keep only one wallet connected.
+  const savedWalletForRestore = state.connection.cloudSetup ? preferredWallet : undefined;
+  useEffect(() => {
+    if (savedWalletForRestore === undefined || !state.wallet.address) return;
+    void ctrl.settleRestoredWallets(savedWalletForRestore);
+  }, [ctrl, savedWalletForRestore, state.wallet.address, state.wallet.activeConnectorId]);
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -1343,6 +1372,7 @@ export function App() {
       bridgeReady={bridgeReady}
       runActive={state.run.active}
       walletConnected={Boolean(state.wallet.address)}
+      walletName={state.wallet.walletName}
       chainId={state.wallet.chainId}
       setupNotice={state.connection.setupNotice}
       onLookupToken={lookupToken}
@@ -1374,6 +1404,7 @@ export function App() {
       bridgeStatus={state.connection.bridgeStatus}
       statusMessage={state.connection.statusMessage}
       connectors={state.wallet.connectors}
+      preferredWalletId={preferredWallet}
       walletName={state.wallet.walletName}
       address={state.wallet.address}
       accounts={state.wallet.accounts}
@@ -1381,7 +1412,7 @@ export function App() {
       connectError={state.wallet.connectError}
       nextStep={nextStep}
       onConnectWallet={(id) => {
-        void ctrl.connectWallet(id);
+        void connectAndRemember(id);
       }}
       onDisconnectWallet={() => {
         void ctrl.disconnectWallet();
@@ -1419,12 +1450,14 @@ export function App() {
           }
         }}
         connectors={state.wallet.connectors}
+        preferredWalletId={preferredWallet}
+        settingsReady={state.connection.cloudSetup !== null}
         walletName={state.wallet.walletName}
         address={state.wallet.address}
         chainId={state.wallet.chainId}
         connectError={state.wallet.connectError}
         onConnectWallet={(id) => {
-          void ctrl.connectWallet(id);
+          void connectAndRemember(id);
         }}
         onDisconnectWallet={() => {
           void ctrl.disconnectWallet();
@@ -1549,49 +1582,51 @@ export function App() {
                     <span className="sayit-nav-label">Lock</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  className={
-                    workspaceMode === "settings"
-                      ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
-                      : "sayit-nav-btn sayit-settings-footer-btn"
-                  }
-                  data-tooltip="Settings"
-                  aria-label="Settings"
-                  onClick={() => openSettingsCategory("providers")}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
-                  </svg>
-                  <span className="sayit-nav-label">SETTINGS</span>
-                </button>
-                <button
-                  type="button"
-                  className={
-                    showWalletOverlay
-                      ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
-                      : "sayit-nav-btn sayit-settings-footer-btn"
-                  }
-                  data-tooltip="Your Wallet"
-                  aria-label="Your Wallet"
-                  onClick={() => setShowWalletOverlay(true)}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <span className="sayit-nav-label">Your Wallet</span>
-                </button>
+                <div className="sayit-sidebar-footer-actions">
+                  <button
+                    type="button"
+                    className={
+                      workspaceMode === "settings"
+                        ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
+                        : "sayit-nav-btn sayit-settings-footer-btn"
+                    }
+                    data-tooltip="Settings"
+                    aria-label="Settings"
+                    onClick={() => openSettingsCategory("providers")}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
+                    </svg>
+                    <span className="sayit-nav-label">SETTINGS</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      showWalletOverlay
+                        ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
+                        : "sayit-nav-btn sayit-settings-footer-btn"
+                    }
+                    data-tooltip="Your Wallet"
+                    aria-label="Your Wallet"
+                    onClick={() => setShowWalletOverlay(true)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <span className="sayit-nav-label">Your Wallet</span>
+                  </button>
+                </div>
               </div>
             </div>
           </aside>
@@ -2280,6 +2315,16 @@ export function App() {
                       }
                       providersSlot={
                         <>
+                        <WalletChooser
+                          connectors={state.wallet.connectors}
+                          activeConnectorId={state.wallet.activeConnectorId}
+                          connected={Boolean(state.wallet.address)}
+                          preferredId={preferredWallet}
+                          disabled={state.run.active}
+                          connectError={state.wallet.connectError}
+                          onChoose={chooseWallet}
+                          onRefresh={() => ctrl.refreshWallets()}
+                        />
                         <NetworkToggle
                           chainId={state.wallet.chainId}
                           walletConnected={Boolean(state.wallet.address)}

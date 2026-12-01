@@ -5,12 +5,15 @@ import {
   getAccount,
   getChainId,
   getConnectorClient,
+  getConnections,
   getConnectors,
+  watchConnectors,
   http,
   injected,
   reconnect,
   sendTransaction,
   signTypedData,
+  switchAccount,
   switchChain,
   waitForTransactionReceipt,
   watchAccount,
@@ -165,6 +168,9 @@ export type ReceiptSource = "wallet" | "public";
 
 type Dispatch = (action: AppAction) => void;
 type PromptOutcome = "approved" | "denied" | "cancelled";
+
+/** How long the page waits for a wallet to answer a connect request before giving up. */
+const WALLET_CONNECT_TIMEOUT_MS = 60_000;
 
 const VALID_PHASES = new Set<RunPhase>([
   "tagging",
@@ -331,13 +337,18 @@ export interface PageDefaultsPayload {
   preview?: boolean;
   /** Who reads documents and web pages: the local or the cloud model. */
   reader?: "local" | "cloud";
+  /** The browser wallet chosen in Settings (its announced id, e.g. io.rabby). */
+  wallet?: string;
 }
 
 export interface BridgeController {
   init: () => () => void;
   refreshWallets: () => void;
-  connectWallet: (connectorId: string) => Promise<void>;
+  /** Connects (or switches to) a wallet; true once it is the active wallet. */
+  connectWallet: (connectorId: string) => Promise<boolean>;
   disconnectWallet: () => Promise<void>;
+  /** After a restore: make the saved wallet active if it came back, and keep only one wallet connected. */
+  settleRestoredWallets: (preferredId: string | null) => Promise<void>;
   /** Return the connected wallet's EIP-1193 provider (for in-page balance reads via the wallet). */
   getWalletProvider: () => Promise<EIP1193Provider | null>;
   /** Ask the wallet to switch to Anvil or Sepolia (adds the network if missing). Returns an error message or null. */
@@ -577,6 +588,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   function send(obj: Record<string, unknown>) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ v: 1, ...obj }));
+    }
+  }
+
+  /** One wallet at a time: drop every connection the wallet library holds except `keepUid`. */
+  async function dropOtherWallets(keepUid: string) {
+    for (const other of getConnections(config)) {
+      if (other.connector.uid === keepUid) continue;
+      try {
+        await disconnect(config, { connector: other.connector });
+      } catch {
+        // Already gone.
+      }
     }
   }
 
@@ -1671,6 +1694,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                         ...(setup.page_defaults.reader === "local" || setup.page_defaults.reader === "cloud"
                           ? { reader: setup.page_defaults.reader as "local" | "cloud" }
                           : {}),
+                        ...(typeof setup.page_defaults.wallet === "string" &&
+                        /^[A-Za-z0-9._-]{1,80}$/.test(setup.page_defaults.wallet)
+                          ? { wallet: setup.page_defaults.wallet }
+                          : {}),
                       },
                     }
                   : {}),
@@ -1946,8 +1973,33 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         },
       });
 
+      // Wallets announce themselves one by one (EIP-6963), some after the page has started: keep the
+      // list in step instead of only reading it at start-up (a late MetaMask was missing otherwise).
+      const unwatchConnectors = watchConnectors(config, {
+        onChange() {
+          if (!disposed) syncConnectors();
+        },
+      });
+
+      // Coming back to this tab (for example after turning a wallet extension on or off) asks every
+      // wallet to announce itself again, so the list is current without pressing Refresh.
+      const recheckWallets = () => {
+        if (disposed || document.visibilityState === "hidden") return;
+        try {
+          window.dispatchEvent(new Event("eip6963:requestProvider"));
+        } catch {
+          // The current list is still read below.
+        }
+        syncConnectors();
+      };
+      window.addEventListener("focus", recheckWallets);
+      document.addEventListener("visibilitychange", recheckWallets);
+
       return () => {
         disposed = true;
+        unwatchConnectors();
+        window.removeEventListener("focus", recheckWallets);
+        document.removeEventListener("visibilitychange", recheckWallets);
         if (retryTimer !== null) {
           window.clearTimeout(retryTimer);
           retryTimer = null;
@@ -1965,38 +2017,118 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     },
 
     refreshWallets() {
+      // Ask every installed wallet to announce itself again, then read the list once they have.
+      try {
+        window.dispatchEvent(new Event("eip6963:requestProvider"));
+      } catch {
+        // Older browsers: the current list is still read below.
+      }
       syncConnectors();
+      window.setTimeout(syncConnectors, 400);
     },
 
     async connectWallet(connectorId: string) {
       const list = getConnectors(config);
       const connector = list.find((c) => c.id === connectorId);
       if (!connector) {
-        dispatch({ type: "SET_WALLET_ERROR", error: "Selected wallet is no longer available." });
-        return;
+        dispatch({
+          type: "SET_WALLET_ERROR",
+          error: "That wallet is no longer available. Turn its extension on, then reload this page.",
+        });
+        return false;
       }
       dispatch({ type: "SET_WALLET_ERROR", error: null });
       try {
-        const result = await connect(config, { connector });
+        let accounts: string[];
+        let chainId: number;
+        const existing = getConnections(config).find((c) => c.connector.id === connectorId);
+        if (existing) {
+          // Already connected (for example restored after a reload, or used earlier): make it the
+          // active wallet instead of asking it again, which the wallet library refuses.
+          if (getAccount(config).connector?.uid !== existing.connector.uid) {
+            await switchAccount(config, { connector: existing.connector });
+          }
+          accounts = [...existing.accounts];
+          chainId = existing.chainId;
+        } else {
+          // Some wallets never answer when locked or when an earlier request is still open in them;
+          // stop waiting after a while so another wallet can be chosen.
+          let timer = 0;
+          const timeout = new Promise<never>((_, reject) => {
+            timer = window.setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `${connector.name} did not answer. Open it from the browser toolbar (it may be locked or have a request waiting), then choose it again.`,
+                  ),
+                ),
+              WALLET_CONNECT_TIMEOUT_MS,
+            );
+          });
+          try {
+            const result = await Promise.race([connect(config, { connector }), timeout]);
+            accounts = [...result.accounts];
+            chainId = result.chainId;
+          } finally {
+            window.clearTimeout(timer);
+          }
+        }
+        await dropOtherWallets(connector.uid);
         walletName = connector.name;
-        const accounts = [...result.accounts];
         const addr = accounts[0] ?? null;
         selectedAddress = addr;
         dispatch({
           type: "SET_WALLET",
           address: addr,
           accounts,
-          chainId: result.chainId,
+          chainId,
           walletName,
           activeConnectorId: connector.id,
         });
-        logLine(`connected ${connector.name} ${addr ?? ""} chain ${result.chainId}`);
+        logLine(`connected ${connector.name} ${addr ?? ""} chain ${chainId}`);
         openSocket();
+        return true;
       } catch (e) {
-        const msg = (e as Error).message || "Wallet connection failed.";
+        const raw = (e as Error).message || "Wallet connection failed.";
+        // Show the wallet's own reason without the wallet library's version footer.
+        const msg = raw.split(/\n|Version: /)[0].trim() || "Wallet connection failed.";
         dispatch({ type: "SET_WALLET_ERROR", error: msg });
         logLine(`connect failed: ${msg}`);
+        return false;
       }
+    },
+
+    async settleRestoredWallets(preferredId: string | null) {
+      const connections = getConnections(config);
+      if (connections.length === 0) return;
+      const currentUid = getAccount(config).connector?.uid ?? null;
+      const preferred = preferredId ? connections.find((c) => c.connector.id === preferredId) : undefined;
+      if (connections.length === 1 && (!preferred || preferred.connector.uid === currentUid)) return;
+      try {
+        // The saved wallet came back on its own (already approved): use it, without a popup.
+        if (preferred && preferred.connector.uid !== currentUid) {
+          await switchAccount(config, { connector: preferred.connector });
+        }
+        const keepUid = preferred?.connector.uid ?? currentUid;
+        if (keepUid) await dropOtherWallets(keepUid);
+      } catch (e) {
+        logLine(`wallet restore notice: ${(e as Error).message || "could not settle wallets"}`);
+      }
+      const info = getActiveAccountInfo();
+      const cid = walletChainId();
+      walletName = info.connector?.name ?? walletName;
+      dispatch({
+        type: "SET_WALLET",
+        address: info.address,
+        accounts: info.accounts,
+        chainId: typeof cid === "number" ? cid : null,
+        walletName: info.address ? walletName : "",
+        activeConnectorId: info.address ? (info.connector?.id ?? null) : null,
+      });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendHello(info.address, typeof cid === "number" ? cid : null);
+      }
+      logLine(`using ${info.address ? walletName : "no wallet"} after restore`);
     },
 
     listModels(target: string, apiKey?: string) {
@@ -2157,10 +2289,21 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     },
 
     async disconnectWallet() {
-      try {
-        await disconnect(config);
-      } catch (e) {
-        logLine(`disconnect notice: ${(e as Error).message || "disconnected locally"}`);
+      // Every connection, not only the active one: the wallet library otherwise makes the next
+      // connected wallet active while the page shows no wallet.
+      for (const c of getConnections(config)) {
+        try {
+          await disconnect(config, { connector: c.connector });
+        } catch (e) {
+          logLine(`disconnect notice: ${(e as Error).message || "disconnected locally"}`);
+        }
+      }
+      if (getAccount(config).connector) {
+        try {
+          await disconnect(config);
+        } catch {
+          // Disconnected locally.
+        }
       }
       walletName = "";
       selectedAddress = null;
@@ -2396,6 +2539,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (typeof defaults.rpcVerify === "boolean") body.rpc_verify = defaults.rpcVerify;
       if (typeof defaults.preview === "boolean") body.preview = defaults.preview;
       if (defaults.reader === "local" || defaults.reader === "cloud") body.reader = defaults.reader;
+      if (typeof defaults.wallet === "string" && /^[A-Za-z0-9._-]{1,80}$/.test(defaults.wallet)) body.wallet = defaults.wallet;
       if (Object.keys(body).length === 1) return true;
       send(body);
       return true;

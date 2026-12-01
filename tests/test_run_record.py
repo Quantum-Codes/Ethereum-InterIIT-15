@@ -532,7 +532,8 @@ def test_web_save_run_record_link_and_disclosed_copy() -> None:
     assert "Save run record" in panel
     assert "downloadRunRecord" in panel
     assert "not controlled by this app" in panel
-    assert "sent by access layer" in panel
+    # 5a851a5 (teammate) labels only wallet traffic; app-sent rows need no pill.
+    assert "sourceLabel(rec.source)" in panel
     assert "rec.disclosed" in panel
     assert "runRecord={state.run.runRecord}" in app
     assert 'parsed.type === "run_record"' in bridge

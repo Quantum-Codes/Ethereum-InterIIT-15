@@ -520,7 +520,7 @@ export function WalletOverlay({
                     ) : (
                       <div className="sayit-wallet-balance-grid">
                         {balState.native ? (
-                          <div className="sayit-wallet-balance-item sayit-wallet-balance-native">
+                          <div className="sayit-wallet-balance-item">
                             <span className="sayit-wallet-balance-symbol">
                               {balState.native.symbol}
                             </span>
