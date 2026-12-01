@@ -24,6 +24,11 @@
   overflow: hidden;
 }
 
+.sayit-wallet-overlay-modal,
+.sayit-wallet-overlay-modal * {
+  border-radius: 0 !important;
+}
+
 .sayit-wallet-overlay-head {
   display: flex;
   align-items: center;
@@ -47,6 +52,29 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.sayit-wallet-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  min-width: 30px;
+  min-height: 30px;
+}
+
+.sayit-wallet-refresh-icon {
+  display: block;
+}
+
+.sayit-wallet-refresh-icon.spinning {
+  animation: sayit-wallet-spin 0.8s linear infinite;
+}
+
+@keyframes sayit-wallet-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .sayit-wallet-overlay-empty {
