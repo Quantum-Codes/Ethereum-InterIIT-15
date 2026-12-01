@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { createConfig, getBalance, http, readContracts } from "@wagmi/core";
-import { erc20Abi, formatUnits, isAddress, type Address } from "viem";
+import {
+  createPublicClient,
+  custom,
+  erc20Abi,
+  formatUnits,
+  http,
+  isAddress,
+  type Address,
+  type Chain,
+  type EIP1193Provider,
+} from "viem";
 import { foundry, mainnet, sepolia } from "viem/chains";
 import { formatChainName } from "../state";
 import type { ChainTokenInfo } from "../types";
@@ -14,6 +23,7 @@ export interface WalletOverlayProps {
   walletName: string;
   chainId: number | null;
   tokensByChain?: Record<string, ChainTokenInfo[]>;
+  getWalletProvider?: () => Promise<EIP1193Provider | null>;
 }
 
 interface KnownErc20Token {
@@ -83,16 +93,13 @@ const KNOWN_TOKENS_BY_CHAIN: Record<number, readonly KnownErc20Token[]> = {
   [sepolia.id]: SEPOLIA_ERC20_TOKENS,
 };
 
-const walletReadConfig = createConfig({
-  chains: [foundry, mainnet, sepolia],
-  transports: {
-    [foundry.id]: http(),
-    [mainnet.id]: http(),
-    [sepolia.id]: http(),
-  },
-});
+type ReadChainId = typeof foundry.id | typeof mainnet.id | typeof sepolia.id;
 
-type ReadChainId = (typeof walletReadConfig.chains)[number]["id"];
+const CHAIN_BY_ID: Record<ReadChainId, Chain> = {
+  [foundry.id]: foundry,
+  [mainnet.id]: mainnet,
+  [sepolia.id]: sepolia,
+};
 
 function toReadChainId(chainId: number | null): ReadChainId | null {
   if (chainId === foundry.id || chainId === mainnet.id || chainId === sepolia.id) {
@@ -148,6 +155,7 @@ export function WalletOverlay({
   walletName,
   chainId,
   tokensByChain,
+  getWalletProvider,
 }: WalletOverlayProps) {
   const [balancesByAccount, setBalancesByAccount] = useState<Record<string, AccountBalanceState>>(
     {}
@@ -245,35 +253,50 @@ export function WalletOverlay({
               }))
           : (KNOWN_TOKENS_BY_CHAIN[readChainId] ?? []);
 
-      try {
-        const balanceCalls = chainTokens.map((tok) => ({
-          address: tok.address,
-          abi: erc20Abi,
-          functionName: "balanceOf" as const,
-          args: [rawAddr] as const,
-          chainId: readChainId,
-        }));
-        const decimalCalls = chainTokens.map((tok) => ({
-          address: tok.address,
-          abi: erc20Abi,
-          functionName: "decimals" as const,
-          chainId: readChainId,
-        }));
+      const chain = CHAIN_BY_ID[readChainId];
+      const provider = getWalletProvider ? await getWalletProvider() : null;
+      if (isCancelled()) return;
 
-        const [nativeResult, balanceResults, decimalResults] = await Promise.all([
-          getBalance(walletReadConfig, { address: rawAddr, chainId: readChainId }),
-          chainTokens.length > 0
-            ? readContracts(walletReadConfig, {
-                contracts: balanceCalls,
-                allowFailure: true,
+      if (!provider && readChainId !== foundry.id) {
+        setBalancesByAccount((prev) => ({
+          ...prev,
+          [key]: {
+            loading: false,
+            error: "Connect a wallet to load balances on this network.",
+            native: null,
+            tokens: [],
+          },
+        }));
+        return;
+      }
+
+      const client = createPublicClient({
+        chain,
+        transport: provider ? custom(provider) : http(),
+      });
+
+      try {
+        const [nativeBalanceWei, balanceResults, decimalResults] = await Promise.all([
+          client.getBalance({ address: rawAddr }),
+          Promise.allSettled(
+            chainTokens.map((tok) =>
+              client.readContract({
+                address: tok.address,
+                abi: erc20Abi,
+                functionName: "balanceOf",
+                args: [rawAddr],
               })
-            : Promise.resolve([]),
-          chainTokens.length > 0
-            ? readContracts(walletReadConfig, {
-                contracts: decimalCalls,
-                allowFailure: true,
+            )
+          ),
+          Promise.allSettled(
+            chainTokens.map((tok) =>
+              client.readContract({
+                address: tok.address,
+                abi: erc20Abi,
+                functionName: "decimals",
               })
-            : Promise.resolve([]),
+            )
+          ),
         ]);
 
         if (isCancelled()) return;
@@ -281,15 +304,15 @@ export function WalletOverlay({
         const tokenRows: TokenBalanceRow[] = chainTokens.map((tok, idx) => {
           const balEntry = balanceResults[idx];
           const decEntry = decimalResults[idx];
-          if (balEntry && balEntry.status === "success" && typeof balEntry.result === "bigint") {
+          if (balEntry && balEntry.status === "fulfilled" && typeof balEntry.value === "bigint") {
             const decimals =
-              decEntry && decEntry.status === "success" && typeof decEntry.result === "number"
-                ? decEntry.result
+              decEntry && decEntry.status === "fulfilled" && typeof decEntry.value === "number"
+                ? decEntry.value
                 : tok.decimals;
             return {
               symbol: tok.symbol,
               name: tok.name,
-              formatted: formatTokenAmount(balEntry.result, decimals),
+              formatted: formatTokenAmount(balEntry.value, decimals),
               error: null,
             };
           }
@@ -307,8 +330,11 @@ export function WalletOverlay({
             loading: false,
             error: null,
             native: {
-              symbol: nativeResult.symbol || "ETH",
-              formatted: formatTokenAmount(nativeResult.value, nativeResult.decimals),
+              symbol: chain.nativeCurrency.symbol || "ETH",
+              formatted: formatTokenAmount(
+                nativeBalanceWei,
+                chain.nativeCurrency.decimals ?? 18
+              ),
             },
             tokens: tokenRows,
           },
@@ -326,7 +352,7 @@ export function WalletOverlay({
         }));
       }
     },
-    [tokensByChain]
+    [tokensByChain, getWalletProvider]
   );
 
   useEffect(() => {
