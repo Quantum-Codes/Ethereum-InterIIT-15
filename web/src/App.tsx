@@ -1789,7 +1789,6 @@ export function App() {
                   ) : null}
 
                   <RunTimeline
-                    runId={state.run.runId}
                     phase={state.run.phase}
                     lastActivePhase={state.run.lastActivePhase}
                     manifest={state.run.manifest}

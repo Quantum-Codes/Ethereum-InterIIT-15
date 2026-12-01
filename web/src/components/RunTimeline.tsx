@@ -4,7 +4,6 @@ import type { ClarificationTurn, RunPhase } from "../types";
 import "./RunTimeline.css";
 
 export interface RunTimelineProps {
-  runId: string | null;
   phase: RunPhase;
   lastActivePhase: RunPhase | null;
   manifest: string[];
@@ -115,7 +114,6 @@ function ThreeDots() {
 }
 
 export function RunTimeline({
-  runId,
   phase,
   lastActivePhase,
   manifest,
@@ -179,14 +177,6 @@ export function RunTimeline({
 
   return (
     <section id="run-panel" className="sayit-timeline-feed scs-timeline-feed" aria-label="Run progress">
-      {runId ? (
-        <div className="sayit-run-id-line">
-          <span id="run-id" className="run-id-tag">
-            {runId}
-          </span>
-        </div>
-      ) : null}
-
       {displayedStage ? (
         <div
           key={displayedStage.key}
