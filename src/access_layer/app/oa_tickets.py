@@ -91,7 +91,11 @@ OA_CHALLENGE_ISSUER_NAME = (
 _OID_RSA_ENCRYPTION = "1.2.840.113549.1.1.1"
 _OID_RSASSA_PSS = "1.2.840.113549.1.1.10"
 
-_USER_AGENT = "access-layer-oa-tickets/1"
+# A common browser User-Agent: naming our app would mark our requests and shrink the
+# anonymity set (C14, FIX51).
+_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 
 class TicketRedeemError(Exception):

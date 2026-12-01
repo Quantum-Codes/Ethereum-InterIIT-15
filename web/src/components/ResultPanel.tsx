@@ -7,15 +7,18 @@ import {
   extractTxFromText,
   formatChainName,
   formatOutputSourceBadge,
+  formatPreviewOutput,
   renderTimeMarkers,
   shortenAddress,
 } from "../state";
+import { deriveResultHeadline } from "../resultHeadline";
 import type { DoneRow, RunError, RunPhase } from "../types";
 
 export interface ResultPanelProps {
   phase: RunPhase;
   doneRows: DoneRow[];
   error: RunError | null;
+  preview?: boolean;
   chainId?: number | null;
   displayNames?: Record<string, string>;
   onOpenCapSettings?: () => void;
@@ -28,6 +31,7 @@ const FRIENDLY_ROW_TOOLS: Record<string, string> = {
   allowance: "Check allowance",
   get_permit2_allowance: "Check Permit2 allowance",
   get_permit2_expiry_time: "Check Permit2 expiry",
+  list_approvals: "List your approvals",
   check_registry: "Check address book",
   ens_resolve: "Look up ENS name",
   get_exchange_Rate: "Check exchange rate",
@@ -93,7 +97,7 @@ const REFUSAL_ERROR_CODES = new Set([
 
 /** The approval note on a step, short. */
 function approvalLabel(raw: string): string {
-  if (raw === "sent without a click (under limit)") return "Auto-sent · under limit";
+  if (raw === "sent without a click (under limit)") return "Auto-approved · under limit";
   if (raw === "approved by you") return "Approved by you";
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
@@ -141,17 +145,32 @@ function classifyRunError(error: RunError): {
   // A web search or document read that found nothing is not a transaction failure.
   const isLookup =
     mod === "tool.websearch" || mod === "tool.doc_search" || mod.startsWith("webfetch");
-  const bannerTitle = isUserCancelled
-    ? "STOPPED BY YOU"
-    : isCapError
-      ? "BLOCKED BY YOUR LIMITS"
-      : isLookup
-        ? error.code === "not_in_page" || error.code === "not_in_source"
-          ? "NO ANSWER FOUND"
-          : "LOOKUP FAILED"
-        : isRefusal
-          ? "REQUEST REFUSED"
-          : "TRANSACTION FAILED";
+  const isTxError =
+    error.code === "tx_failed" ||
+    error.code === "tx_not_found" ||
+    error.code === "tx_stuck_nonce_gap";
+  const bannerTitle =
+    error.code === "denied" || error.code === "rejected"
+      ? "Rejected by you"
+      : isUserCancelled
+        ? "Stopped by you"
+        : isCapError
+          ? "Blocked by your limits"
+          : error.code === "tx_reverted"
+            ? "Transaction reverted"
+            : error.code === "tx_pending"
+              ? "Sent, waiting for confirmation"
+              : isTxError
+                ? "Transaction failed"
+                : isLookup
+                  ? error.code === "not_in_page" || error.code === "not_in_source"
+                    ? "No answer found"
+                    : "Lookup failed"
+                  : isRefusal
+                    ? mod.startsWith("policy")
+                      ? "Refused by policy"
+                      : "Request refused"
+                    : "Request failed";
   return { isCapError, isRefusal, isUserCancelled, bannerTitle };
 }
 
@@ -159,6 +178,7 @@ export function ResultPanel({
   phase,
   doneRows,
   error: rawError,
+  preview = false,
   chainId = null,
   displayNames,
   onOpenCapSettings,
@@ -218,6 +238,7 @@ export function ResultPanel({
         displayNames
       )
     : "";
+  const headline = deriveResultHeadline({ executedRows, preview, error });
 
   const handleCopyHash = (key: string, hash: string) => {
     if (!navigator.clipboard) return;
@@ -415,6 +436,9 @@ export function ResultPanel({
                   <div className="result-overlay-modal rx-modal" onMouseDown={(event) => event.stopPropagation()}>
                     <div className="rx-head">
                       <span className="rx-head-title">
+                        <span className={error || headline.isProblem ? "rx-badge rx-badge-bad" : "rx-badge"}>
+                          {headline.text}
+                        </span>
                         <h2 id="result-overlay-title" className="rx-title">
                           Result
                         </h2>
@@ -443,6 +467,7 @@ export function ResultPanel({
                               : null;
                           const explorerUrl = hash ? explorerTxUrl(hash, chainId) : null;
                           const sourceBadge = formatOutputSourceBadge(row.source);
+                          const previewText = formatPreviewOutput(row.output);
                           const copyBtn = (key: string, value: string) => (
                             <button
                               type="button"
@@ -485,6 +510,20 @@ export function ResultPanel({
                                 <div className="rx-row">
                                   <span className="rx-label">Status</span>
                                   <span className="rx-value rx-value-text rx-error">Reverted. Nothing was transferred.</span>
+                                </div>
+                              ) : null}
+
+                              {tx?.state === "pending" ? (
+                                <div className="rx-row">
+                                  <span className="rx-label">Status</span>
+                                  <span className="rx-value rx-value-text">Sent, waiting for confirmation.</span>
+                                </div>
+                              ) : null}
+
+                              {tx?.state === "signed" ? (
+                                <div className="rx-row">
+                                  <span className="rx-label">Status</span>
+                                  <span className="rx-value rx-value-text">Signed. Nothing sent on chain.</span>
                                 </div>
                               ) : null}
 
@@ -536,9 +575,14 @@ export function ResultPanel({
 
                               {!tx && row.error === undefined && row.output !== undefined ? (
                                 <div className="rx-row rx-row-output">
-                                  <span className="rx-label">{sourceBadge ?? "Output"}</span>
+                                  <span className="rx-label">
+                                    {previewText !== null ? "Would do (not sent)" : sourceBadge ?? "Output"}
+                                  </span>
                                   <span className="rx-value rx-value-text result-full-text">
-                                    {annotateAddressesWithNames(renderTimeMarkers(row.output, row.receivedAt), displayNames)}
+                                    {annotateAddressesWithNames(
+                                      previewText ?? renderTimeMarkers(row.output, row.receivedAt),
+                                      displayNames
+                                    )}
                                   </span>
                                 </div>
                               ) : null}
@@ -569,7 +613,7 @@ export function ResultPanel({
                         })}
                       </div>
                     ) : (
-                      <p className="rx-empty">All done. There were no step details to show.</p>
+                      <p className="rx-empty">No step details to show.</p>
                     )}
                   </div>
                 </div>,

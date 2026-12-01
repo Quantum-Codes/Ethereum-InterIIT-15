@@ -528,6 +528,16 @@ def _build_answer_message(
     raw_out = report.outputs.get(sid)
     meta = report.output_meta.get(sid, {})
 
+    if tool == "list_approvals":
+        # Built by the tool from the app's own record: already one readable block of text.
+        return {
+            "kind": "answer",
+            "step": sid,
+            "text": str(raw_out),
+            "source": None,
+            "untrusted": False,
+        }
+
     if tool == "get_bal":
         tok = dn.format_token(_resolve_arg_text(args[0], entry_by_ph, report) if args else "")
         return {

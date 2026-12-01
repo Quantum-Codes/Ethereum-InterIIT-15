@@ -39,6 +39,7 @@ import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
+  PASTE_OPEN_TAG,
   createInitialState,
   explainRunError,
   explainTokenError,
@@ -863,26 +864,38 @@ export function App() {
       window.setTimeout(() => setPromptCopied(false), 1600);
     });
   };
-  // Put the prompt back in the box to change it; sending it runs it as a new request.
+  // Edit the sent prompt in place (like chat apps): the bubble becomes a text box; sending runs the
+  // edited text as a new request with the same settings and attachments.
+  const [editingPrompt, setEditingPrompt] = useState(false);
+  const [promptEditDraft, setPromptEditDraft] = useState("");
+  // Pasted text is marked as pasted (never trusted like typed text). Editing would turn it into typed
+  // text, so a prompt with pasted text cannot be edited in place.
+  const sentPromptHasPaste = (lastSubmittedRef.current?.wireText ?? "").includes(PASTE_OPEN_TAG);
   const handleEditPrompt = () => {
-    if (state.run.active) return;
+    if (state.run.active || sentPromptHasPaste) return;
     const text = sentPromptText();
     if (!text) return;
-    dispatch({ type: "SET_COMPOSER_TEXT", text });
-    window.requestAnimationFrame(() => {
-      const box = document.getElementById("prompt-input") as HTMLTextAreaElement | null;
-      if (!box) return;
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-    });
+    setPromptEditDraft(text);
+    setEditingPrompt(true);
+  };
+  const cancelPromptEdit = () => {
+    setEditingPrompt(false);
+    setPromptEditDraft("");
+  };
+  const sendPromptEdit = () => {
+    const text = promptEditDraft.trim();
+    if (!text || state.run.active || composerDisabledReason !== null) return;
+    setEditingPrompt(false);
+    setPromptEditDraft("");
+    handleRetryPrompt(text);
   };
 
-  const handleRetryPrompt = () => {
+  const handleRetryPrompt = (editedText?: string) => {
     if (state.run.active || composerDisabledReason !== null) return;
     const fallbackText = state.run.requestText.trim();
     const saved = lastSubmittedRef.current;
-    const displayText = saved?.displayText || fallbackText;
-    const wireText = saved?.wireText || fallbackText;
+    const displayText = editedText ?? (saved?.displayText || fallbackText);
+    const wireText = editedText ?? (saved?.wireText || fallbackText);
     if (!wireText) return;
     const attachments = saved?.attachments ?? [];
     const selectedRpcOpt =
@@ -1433,24 +1446,17 @@ export function App() {
                 <div className="sayit-sidebar-header">
                   <button
                     type="button"
-                    className="sayit-sidebar-wallet-btn"
-                    aria-label="Know your wallet"
-                    data-tooltip="Know your wallet"
-                    onClick={() => setShowWalletOverlay(true)}
+                    className={
+                      workspaceMode === "settings"
+                        ? "sayit-sidebar-wallet-btn sayit-nav-btn-active"
+                        : "sayit-sidebar-wallet-btn"
+                    }
+                    aria-label="Settings"
+                    data-tooltip="Settings"
+                    onClick={() => openSettingsCategory("providers")}
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path
-                        d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinejoin="round"
-                      />
-                      <path
-                        d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinejoin="round"
-                      />
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
                     </svg>
                   </button>
                   <button
@@ -1480,22 +1486,6 @@ export function App() {
               </div>
 
               <div className="sayit-sidebar-footer">
-                <button
-                  type="button"
-                  className={
-                    workspaceMode === "settings"
-                      ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
-                      : "sayit-nav-btn sayit-settings-footer-btn"
-                  }
-                  data-tooltip="Settings"
-                  aria-label="Settings"
-                  onClick={() => openSettingsCategory("providers")}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
-                  </svg>
-                  <span className="sayit-nav-label">SETTINGS</span>
-                </button>
                 <div className="sayit-sidebar-footer-actions">
                   {state.wallet.address ? (
                     <button
@@ -1553,6 +1543,33 @@ export function App() {
                     <span className="sayit-nav-label">Lock</span>
                   </button>
                 </div>
+                <button
+                  type="button"
+                  className={
+                    showWalletOverlay
+                      ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
+                      : "sayit-nav-btn sayit-settings-footer-btn"
+                  }
+                  data-tooltip="Your Wallet"
+                  aria-label="Your Wallet"
+                  onClick={() => setShowWalletOverlay(true)}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span className="sayit-nav-label">Your Wallet</span>
+                </button>
               </div>
             </div>
           </aside>
@@ -1705,7 +1722,7 @@ export function App() {
                           data-tooltip="Start over"
                           aria-label="Start over"
                           disabled={composerDisabledReason !== null}
-                          onClick={handleRetryPrompt}
+                          onClick={() => handleRetryPrompt()}
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path
@@ -1726,10 +1743,51 @@ export function App() {
                         </button>
                       ) : null}
                       <div className="sayit-user-msg-stack">
-                        <div className="sayit-user-bubble">
-                          {state.run.requestText || "Current request"}
-                        </div>
-                        {state.run.requestText ? (
+                        {editingPrompt ? (
+                          <div className="sayit-user-bubble sayit-user-bubble-editing">
+                            <textarea
+                              className="sayit-user-edit-input"
+                              aria-label="Edit your prompt"
+                              value={promptEditDraft}
+                              maxLength={4000}
+                              rows={Math.min(8, Math.max(2, promptEditDraft.split("\n").length))}
+                              autoFocus
+                              onFocus={(e) => {
+                                const end = e.currentTarget.value.length;
+                                e.currentTarget.setSelectionRange(end, end);
+                              }}
+                              onChange={(e) => setPromptEditDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  cancelPromptEdit();
+                                } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                  e.preventDefault();
+                                  sendPromptEdit();
+                                }
+                              }}
+                            />
+                            <div className="sayit-user-edit-actions">
+                              <button type="button" className="sayit-user-edit-btn" onClick={cancelPromptEdit}>
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="sayit-user-edit-btn sayit-user-edit-send"
+                                disabled={!promptEditDraft.trim() || composerDisabledReason !== null}
+                                title={composerDisabledReason ?? undefined}
+                                onClick={sendPromptEdit}
+                              >
+                                Send
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="sayit-user-bubble">
+                            {state.run.requestText || "Current request"}
+                          </div>
+                        )}
+                        {state.run.requestText && !editingPrompt ? (
                           <div className="sayit-user-msg-actions">
                             <button
                               type="button"
@@ -1753,8 +1811,14 @@ export function App() {
                               type="button"
                               className="sayit-user-msg-action"
                               aria-label="Edit prompt"
-                              data-tooltip={state.run.active ? "Wait for this request to finish" : "Edit"}
-                              disabled={state.run.active}
+                              data-tooltip={
+                                state.run.active
+                                  ? "Wait for this request to finish"
+                                  : sentPromptHasPaste
+                                    ? "Has pasted text: paste it again in a new prompt instead"
+                                    : "Edit"
+                              }
+                              disabled={state.run.active || sentPromptHasPaste}
                               onClick={handleEditPrompt}
                             >
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1785,7 +1849,6 @@ export function App() {
                   ) : null}
 
                   <RunTimeline
-                    runId={state.run.runId}
                     phase={state.run.phase}
                     lastActivePhase={state.run.lastActivePhase}
                     manifest={state.run.manifest}
@@ -1930,6 +1993,7 @@ export function App() {
                     phase={state.run.phase}
                     doneRows={state.run.doneRows}
                     error={state.run.error}
+                    preview={state.run.preview}
                     chainId={state.wallet.chainId}
                     displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}

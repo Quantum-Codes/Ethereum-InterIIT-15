@@ -197,13 +197,13 @@ def _check_addr(module: str, addr: Any, what: str, *, code: str = "request_misma
 
 
 def _parse_hex_uint(module: str, val: Any, what: str) -> int:
-    if not isinstance(val, str) or not _HEX_RE.match(val) or len(val) < 3:
+    if not isinstance(val, str) or not _HEX_RE.fullmatch(val) or len(val) < 3:
         raise _mismatch(module, f"invalid hex {what}: {val!r}")
     return int(val, 16)
 
 
 def _parse_hex_data(module: str, data: Any) -> str:
-    if not isinstance(data, str) or not _HEX_RE.match(data) or len(data) % 2 != 0:
+    if not isinstance(data, str) or not _HEX_RE.fullmatch(data) or len(data) % 2 != 0:
         raise _mismatch(module, f"invalid hex calldata: {data!r}")
     return data
 
@@ -581,10 +581,11 @@ def _verify_approve_or_permit(
         verifying = _check_addr(module, domain.get("verifyingContract"), "domain.verifyingContract")
         if verifying.lower() != token.address.lower():
             raise _mismatch(module, f"domain.verifyingContract ({verifying}) != {token.address}")
-        if "chainId" in domain:
-            cid = domain["chainId"]
-            if isinstance(cid, bool) or not isinstance(cid, int) or cid != sign_request.chain_id:
-                raise _mismatch(module, f"domain.chainId ({cid!r}) != {sign_request.chain_id}")
+        # Our permit builder always includes chainId; a missing one means the request was altered,
+        # and a chain-less signature is not bound to this chain (C4, FIX51).
+        cid = domain.get("chainId")
+        if isinstance(cid, bool) or not isinstance(cid, int) or cid != sign_request.chain_id:
+            raise _mismatch(module, f"domain.chainId ({cid!r}) != {sign_request.chain_id}")
         msg = td.get("message")
         if not isinstance(msg, dict):
             raise _mismatch(module, "typed_data.message must be a dict")

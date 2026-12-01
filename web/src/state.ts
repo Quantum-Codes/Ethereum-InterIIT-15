@@ -36,6 +36,7 @@ const READ_TOOLS = new Set([
   "allowance",
   "get_permit2_allowance",
   "get_permit2_expiry_time",
+  "list_approvals",
   "get_bal",
   "get_exchange_Rate",
   "get_exchange_rate",
@@ -1791,36 +1792,48 @@ export function normalizeNodeStatus(rawStatus: string | undefined): {
   label: string;
 } {
   if (!rawStatus || rawStatus === "waiting") {
-    return { category: "waiting", label: "waiting" };
+    return { category: "waiting", label: "Waiting" };
   }
   if (rawStatus === "running") {
-    return { category: "running", label: "running" };
+    return { category: "running", label: "Running" };
   }
   if (rawStatus === "submitted") {
-    return { category: "running", label: "sent" };
+    return { category: "running", label: "Sent" };
+  }
+  if (rawStatus === "pending") {
+    return { category: "running", label: "Sent, waiting" };
+  }
+  if (rawStatus === "confirmed") {
+    return { category: "done", label: "Confirmed" };
+  }
+  if (rawStatus === "signed") {
+    return { category: "done", label: "Signed" };
   }
   if (rawStatus === "ok" || rawStatus === "done" || rawStatus === "preview") {
     return {
       category: "done",
-      label: rawStatus === "preview" ? "previewed" : "done",
+      label: rawStatus === "preview" ? "Previewed" : "Done",
     };
   }
   if (rawStatus === "true" || rawStatus === "false") {
-    return { category: "done", label: rawStatus === "true" ? "yes" : "no" };
+    return { category: "done", label: rawStatus === "true" ? "Yes" : "No" };
   }
   if (rawStatus === "skipped" || rawStatus === "stray") {
     return {
       category: "skipped",
-      label: "skipped",
+      label: "Skipped",
     };
   }
   if (rawStatus === "denied" || rawStatus === "rejected") {
-    return { category: "failed", label: "declined" };
+    return { category: "failed", label: "Rejected by you" };
+  }
+  if (rawStatus === "refused") {
+    return { category: "failed", label: "Refused by policy" };
   }
   if (rawStatus === "reverted" || rawStatus === "failed" || rawStatus === "error") {
     return {
       category: "failed",
-      label: rawStatus === "reverted" ? "reverted" : "failed",
+      label: rawStatus === "reverted" ? "Reverted" : "Failed",
     };
   }
   return { category: "running", label: rawStatus };
@@ -1862,6 +1875,15 @@ export function stripLineProvenanceBrackets(text: string): string {
     out = out.replace(re, "");
   }
   return out.trimEnd();
+}
+
+/** A preview step's stand-in output ("status: preview, step: n1, would: ...") as plain text, else null. */
+export function formatPreviewOutput(output: string | undefined): string | null {
+  if (typeof output !== "string") return null;
+  const m = /^\s*status:\s*preview\b[\s\S]*?\bwould:\s*([\s\S]+)$/.exec(output);
+  if (!m) return null;
+  const text = m[1].trim();
+  return text ? text : null;
 }
 
 export function formatOutputSourceBadge(source: string | undefined): string | null {
@@ -2128,8 +2150,8 @@ export function formatSigningOutputSummary(rawOutput: string): SigningOutputSumm
   if (receipt) {
     const blockNum = receipt.blockNumber;
     const gasUsed = receipt.gasUsed;
-    const status = typeof receipt.status === "string" ? receipt.status : obj.status;
-    if (status === "reverted") {
+    const status = String((receipt && receipt.status) ?? obj.status ?? "").toLowerCase();
+    if (status === "reverted" || status === "0x0") {
       headline = blockNum !== undefined && blockNum !== null
         ? `Reverted in block ${String(blockNum)}.`
         : "Reverted.";
@@ -2143,9 +2165,9 @@ export function formatSigningOutputSummary(rawOutput: string): SigningOutputSumm
       headline = "Confirmed.";
     }
   } else if (hasSignature) {
-    headline = "Signed.";
+    headline = "Signed (nothing sent on chain).";
   } else {
-    headline = obj.status === "pending" ? "Submitted (pending confirmation)." : "Submitted.";
+    headline = "Sent, waiting for confirmation.";
   }
 
   return {
@@ -2203,10 +2225,10 @@ export function extractTxResult(output: unknown): TxResult | null {
   const state: TxResult["state"] =
     status === "reverted" || status === "0x0"
       ? "reverted"
-      : receipt || status === "success"
-        ? "confirmed"
-        : hasSignature && !hash
-          ? "signed"
+      : hasSignature && !hash
+        ? "signed"
+        : hash && (receipt || status === "success")
+          ? "confirmed"
           : "pending";
   const from = addr(receipt?.from) ?? addr(obj.from) ?? addr(obj.account);
   const to = addr(receipt?.to) ?? addr(obj.to);
@@ -2226,7 +2248,12 @@ export function extractTxResult(output: unknown): TxResult | null {
 export function extractTxFromText(text: unknown): TxResult | null {
   if (typeof text !== "string") return null;
   const hash = /(?:^|[\s,])hash:\s*(0x[0-9a-fA-F]{64})/.exec(text)?.[1];
-  if (!hash) return null;
+  if (!hash) {
+    if (/(?:^|[\s,])signature:\s*0x[0-9a-fA-F]+/.test(text)) {
+      return { state: "signed" };
+    }
+    return null;
+  }
   const pick = (re: RegExp) => re.exec(text)?.[1];
   const status = (pick(/receipt:\s*status:\s*(\w+)/) ?? pick(/(?:^|[\s,])status:\s*(\w+)/) ?? "").toLowerCase();
   const from = pick(/(?:^|[\s,])from:\s*(0x[0-9a-fA-F]{40})\b/);
@@ -2234,7 +2261,7 @@ export function extractTxFromText(text: unknown): TxResult | null {
   const block = toInt(pick(/blockNumber:\s*(0x[0-9a-fA-F]+|\d+)/) ?? pick(/block_number:\s*(\d+)/));
   const gasUsed = toInt(pick(/gasUsed:\s*(0x[0-9a-fA-F]+|\d+)/));
   return {
-    state: status === "reverted" ? "reverted" : status === "success" || block !== undefined ? "confirmed" : "pending",
+    state: status === "reverted" || status === "0x0" ? "reverted" : status === "success" || block !== undefined ? "confirmed" : "pending",
     hash,
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
@@ -2368,10 +2395,10 @@ export function explainRunError(
     return "The run was cancelled because your wallet account or network changed mid-run.";
   }
   if (code === "denied" || code === "rejected") {
-    return "You stopped the transaction, so it cannot proceed. No further transactions were submitted.";
+    return "You rejected this request. Nothing further was sent.";
   }
   if (code === "plan_declined") {
-    return "You declined the plan, so the transaction cannot proceed.";
+    return "You declined the plan. Nothing was sent.";
   }
   if (code === "angle_bracket_in_input") {
     return "Typed instructions cannot contain < or > characters.";

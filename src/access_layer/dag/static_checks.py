@@ -42,7 +42,10 @@ _NAME_IN_SEARCH_MSG = (
 )
 MAX_DESCRIPTION = 80
 YES_NO_OUTPUT_KINDS = frozenset({"output:ask_user", "output:websearch:yes_no", "output:doc_search:yes_no"})
-WALLET_READ_TOOLS = frozenset({"get_bal", "allowance", "get_permit2_allowance", "get_permit2_expiry_time"})
+# Reads of the user's own wallet data (and the app's record of their approvals): never fed to a web search.
+WALLET_READ_TOOLS = frozenset(
+    {"get_bal", "allowance", "get_permit2_allowance", "get_permit2_expiry_time", "list_approvals"}
+)
 SPENDER_STRING_TOOLS = frozenset({
     "approve",
     "permit",

@@ -237,9 +237,11 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
           </span>
           <h2 id="approval-heading">
             {request.phase === "mined"
-              ? "Mined"
+              ? request.kind === "typed_data"
+                ? "Signed"
+                : "Mined"
               : request.phase === "rejected"
-                ? "Rejected in wallet"
+                ? "Rejected by you"
                 : request.phase === "awaiting_receipt"
                   ? "Sent"
                   : request.autoApproved || request.phase === "awaiting_wallet"
@@ -554,18 +556,20 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
           </div>
         </div>
       ) : request.phase === "mined" ? (
-        // Mined; the app now checks the receipt and the result before reporting it.
+        // Mined (or signed for typed_data); the app now checks the receipt/result before reporting it.
         <p className="approval-verifying" role="status" aria-live="polite">
           <span className="approval-spinner" aria-hidden="true" />
-          Mined. Verifying the transaction…
+          {request.kind === "typed_data"
+            ? "Signed. Finishing up…"
+            : "Mined. Verifying the transaction…"}
         </p>
       ) : request.phase === "rejected" ? (
         <p className="muted-text" role="status">
-          Rejected in wallet
+          Rejected by you in your wallet. Nothing was sent.
         </p>
       ) : (
         <p className="muted-text" role="status">
-          Sent; waiting to be mined...
+          Sent, waiting for confirmation…
         </p>
       )}
     </section>

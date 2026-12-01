@@ -29,6 +29,9 @@ docs/WORK_SPLIT.md
 *tickets.json.pending.json
 .zkapi_tickets.json.pending.json
 
+# Local record of approvals and permits given through the app (docs/approvals_record.md)
+approvals_record.json
+.approvals_record.*
 # Pincode PBKDF2 hash
 .pin.key
 *.pin.key
