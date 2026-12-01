@@ -262,16 +262,23 @@ export function ResultPanel({
             <div className="sayit-status-circle scs-status-error" aria-hidden="true">
               <ErrorCrossIcon />
             </div>
-            <div
-              id="run-error"
-              className="sayit-chat-error-rect"
-              role="alert"
-              onClick={() => setErrorOverlayOpen(true)}
-              title="Click to open error warning"
-            >
+            <div id="run-error" className="sayit-chat-error-rect" role="alert">
               <p className="sayit-chat-error-rect-text">{errorExplanation}</p>
             </div>
           </div>
+          <a
+            href="#error-details"
+            className="result-mini"
+            aria-haspopup="dialog"
+            aria-expanded={errorOverlayOpen}
+            onClick={(event) => {
+              event.preventDefault();
+              setErrorOverlayOpen(true);
+            }}
+            title="Show error details"
+          >
+            Show more details
+          </a>
 
           {errorOverlayOpen && typeof document !== "undefined"
             ? createPortal(
@@ -412,7 +419,7 @@ export function ResultPanel({
         </>
       ) : null}
 
-      {executedRows.length > 0 || (phase === "done" && !error) ? (
+      {!error && (executedRows.length > 0 || phase === "done") ? (
         <>
           {/* Folded: a small block. Clicking it opens the full result as an overlay; the cross,
               Esc or a click outside closes it again. */}

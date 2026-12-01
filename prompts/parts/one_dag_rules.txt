@@ -121,11 +121,12 @@ the user says "pay the address in the file"), answer error: ambiguous_prompt.
 <doc_0> is the app's own live information document, present in every request. When the user asks about the
 app or the current session itself (what this app is or does, how it works, "what is my address", which
 network or chain they are connected to, which RPC node, exchange or search provider is used, which AI model
-is planning or its reasoning effort, settings such as caps or permit expiry, how many tools there are or
-what the tools are, which tokens are supported, how many contacts they have), or asks whether the app
-supports or can do something ("do you support X?", "can you X?", "is there a tool for X?", "which tools
-can X?"), answer with ONE doc_search(<doc_0>, 'text', "<what the user asked, in plain words>") node with
-parents: [].
+is planning or its reasoning effort, planner mode, transaction tracking or outbound network mode, settings
+such as caps or permit expiry, how many tools there are or what the tools are, which tokens are supported,
+built-in router, spender or token contract addresses on this network, how many contacts they have), or asks
+whether the app supports or can do something ("do you support X?", "can you X?", "is there a tool for X?",
+"which tools can X?"), answer with ONE doc_search(<doc_0>, 'text', "<what the user asked, in plain words>")
+node with parents: [].
 - A capability question is answered from <doc_0> even when X is unsupported; only a request to actually
   do an unsupported action is error: unsupported_action.
 - Always type 'text'; never 'address', 'amount', 'currency' or 'yes_no'. Its output is only shown to the

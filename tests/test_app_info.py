@@ -11,13 +11,23 @@ from typing import Any
 import pytest
 
 from access_layer.app.app_info import APP_INFO_ID, MANIFEST_LINE, AppInfoInputs, build_app_info
-from access_layer.app.session import AppSession, _with_app_info
+from access_layer.app.session import AppSession, RpcOption, _with_app_info
 from access_layer.bridge import BridgePrompt
-from access_layer.core import ModuleError
+from access_layer.core import ModuleError, default_token_list
 from access_layer.dag import Node, check_dag
 from access_layer.front.tagger import TaggedRequest, tag_request
+from access_layer.net.transport import NetworkSettings
 from access_layer.policy import check_plan_against_request
 from access_layer.tools import TOOLS
+from access_layer.tools.base import (
+    PERMIT2,
+    SEPOLIA_AAVE_V3_POOL,
+    SEPOLIA_SUSHISWAP_V2_ROUTER,
+    SEPOLIA_UNISWAP_V2_ROUTER,
+    UNISWAP_UNIVERSAL_ROUTER,
+    UNISWAP_V2_ROUTER,
+    default_spenders_for_chain,
+)
 
 from test_app import ACCOUNT, ALICE, _FakeAppBridge, _FakePlan, _make_rpc, _send_policy
 
@@ -163,3 +173,152 @@ def test_prompt_routes_capability_questions_and_lists_doc_contents() -> None:
     assert "\"do you support X?\", \"can you X?\", \"is there a tool for X?\"" in prompt
     assert "- what the app can and cannot do (supported and unsupported actions)" in prompt
     assert "whether staking is supported" in prompt
+
+
+def test_document_includes_curated_addresses_and_safe_settings() -> None:
+    sepolia_spenders = default_spenders_for_chain(11155111)
+    text_tor = build_app_info(
+        _info(
+            exchange_label="Uniswap V2 (Sepolia)",
+            exchange_router=SEPOLIA_UNISWAP_V2_ROUTER,
+            planner_mode="cloud",
+            receipt_source="public",
+            network_mode="tor",
+            own_ip_fallback="ask",
+            spender_addresses=dict(sorted(sepolia_spenders.items())),
+            token_addresses={"USDC": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"},
+        )
+    )
+    for expected in (
+        f"Active exchange router address: {SEPOLIA_UNISWAP_V2_ROUTER}",
+        "Transaction tracking (receipts): public RPC",
+        "Outbound network mode: Tor",
+        "When a site blocks Tor (own-IP fallback): ask",
+        "Planner mode: cloud (always use cloud planner)",
+        "Token contract addresses on Sepolia (ETH is native, no contract address):",
+        "- USDC: 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "# Built-in contract addresses",
+        f"Active swap router (Uniswap V2 (Sepolia)): {SEPOLIA_UNISWAP_V2_ROUTER}",
+        "Named spender and router addresses on Sepolia:",
+        f"- aave: {SEPOLIA_AAVE_V3_POOL}",
+        f"- permit2: {PERMIT2}",
+        f"- sushiswap: {SEPOLIA_SUSHISWAP_V2_ROUTER}",
+        f"- uniswap: {SEPOLIA_UNISWAP_V2_ROUTER}",
+        f"- uniswap_universal_router: {UNISWAP_UNIVERSAL_ROUTER}",
+        f"- uniswap_v2_router: {SEPOLIA_UNISWAP_V2_ROUTER}",
+    ):
+        assert expected in text_tor, expected
+
+    # Ensure capabilities section stays cleanly positioned before Contacts.
+    section = text_tor.split("# What this app can and cannot do", 1)[1].split("# Contacts", 1)[0]
+    assert "Supported:" in section and "Not supported:" in section
+
+    text_direct = build_app_info(
+        _info(
+            planner_mode="local",
+            receipt_source="wallet",
+            network_mode="direct",
+            own_ip_fallback="ask",
+        )
+    )
+    assert "Planner mode: local (cloud only above complexity threshold)" in text_direct
+    assert "Transaction tracking (receipts): browser wallet (with public RPC fallback)" in text_direct
+    assert "Outbound network mode: Direct (own IP)" in text_direct
+    assert "When a site blocks Tor" not in text_direct
+
+
+def test_session_doc_0_includes_sepolia_addresses_and_blocks_secrets() -> None:
+    seen_docs: list[str] = []
+
+    def planner(tagged, book, llm, choose):
+        return _FakePlan(
+            nodes=[
+                Node(
+                    id="n1",
+                    type="tool",
+                    call="doc_search(<doc_0>, 'text', \"uniswap router address on this network\")",
+                    parents=[],
+                )
+            ],
+            entries=list(tagged.entries),
+            dag_text="",
+            transcript=[],
+        )
+
+    def llm(messages: list[dict[str, str]]) -> str:
+        seen_docs.append(messages[-1]["content"])
+        return f"The Uniswap V2 router on Sepolia is {SEPOLIA_UNISWAP_V2_ROUTER}."
+
+    secret_rpc_url = "https://rpc.example.com/v2/super-secret-rpc-token"
+    bridge = _FakeAppBridge(
+        [
+            BridgePrompt(
+                id="p-sepolia-info",
+                text="what is the uniswap router address?",
+                account=ACCOUNT,
+                chain_id=11155111,
+                rpc_verify=False,
+            )
+        ]
+    )
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=planner,
+        llm=llm,
+        rpc=_make_rpc({}, chain_id_hex="0xaa36a7"),
+        address_book={"Alice": ALICE},
+        policy=_send_policy(),
+        llm_is_local=True,
+        planner_mode="local",
+        receipt_source="public",
+        network=NetworkSettings(mode="tor", socks="socks5h://127.0.0.1:9050", own_ip_fallback="block"),
+        rpc_options=[
+            RpcOption(
+                id="sepolia-secret",
+                label="Example Sepolia",
+                url=secret_rpc_url,
+                chain_id=11155111,
+                kind="remote",
+            )
+        ],
+        rpc_default="sepolia-secret",
+        run_id_factory=lambda: "run-sepolia-info",
+    )
+    session.run_forever()
+
+    assert bridge.statuses[-1][1] == "done", bridge.statuses[-1]
+    doc = next(d for d in seen_docs if "# About this app" in d)
+
+    # Generic uniswap_v2 default on Sepolia must resolve to SEPOLIA_UNISWAP_V2_ROUTER, not mainnet UNISWAP_V2_ROUTER.
+    assert f"Active exchange router address: {SEPOLIA_UNISWAP_V2_ROUTER}" in doc
+    assert UNISWAP_V2_ROUTER not in doc
+    for line in (
+        f"- uniswap_v2_router: {SEPOLIA_UNISWAP_V2_ROUTER}",
+        f"- uniswap: {SEPOLIA_UNISWAP_V2_ROUTER}",
+        f"- permit2: {PERMIT2}",
+        f"- aave: {SEPOLIA_AAVE_V3_POOL}",
+        f"- sushiswap: {SEPOLIA_SUSHISWAP_V2_ROUTER}",
+        f"- uniswap_universal_router: {UNISWAP_UNIVERSAL_ROUTER}",
+        "Planner mode: local (cloud only above complexity threshold)",
+        "Transaction tracking (receipts): public RPC",
+        "Outbound network mode: Tor",
+        "When a site blocks Tor (own-IP fallback): block",
+    ):
+        assert line in doc, line
+
+    # Active-chain ERC-20 contract addresses are included.
+    sepolia_usdc = default_token_list().get("USDC", 11155111)
+    assert f"- USDC: {sepolia_usdc.address}" in doc
+
+    # Secrets, raw URLs, proxy details, file paths, and contact addresses never leak into <doc_0>.
+    for forbidden in (
+        "super-secret-rpc-token",
+        "https://",
+        "http://",
+        "socks5h://",
+        "address_book.json",
+        "policy.json",
+        ALICE,
+    ):
+        assert forbidden not in doc, forbidden

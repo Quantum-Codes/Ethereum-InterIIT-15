@@ -28,7 +28,9 @@ APP_INFO_NAME = "app info"
 MANIFEST_LINE = (
     f"[app info: {APP_INFO_ID} is this app's own live information document: about the app, "
     "the connected wallet address, network, RPC node, exchange, web search provider, AI models, "
-    "settings, the tools and their count, token caps, supported tokens and contact names]"
+    "settings, planner mode, transaction tracking, outbound network mode, the tools and their count, "
+    "token caps, supported tokens and their contract addresses, built-in router and spender addresses, "
+    "and contact names]"
 )
 
 ABOUT = (
@@ -73,6 +75,13 @@ class AppInfoInputs:
     contacts: list[str] = field(default_factory=list)
     spenders: list[str] = field(default_factory=list)  # protocol names usable as spender on this network
     exchanges: list[str] = field(default_factory=list)  # exchanges available on this network
+    exchange_router: Optional[str] = None
+    planner_mode: Optional[str] = None  # "local" or "cloud"
+    receipt_source: Optional[str] = None  # "wallet" or "public"
+    network_mode: Optional[str] = None  # "tor" or "direct"
+    own_ip_fallback: Optional[str] = None  # "ask", "allow", or "block"
+    spender_addresses: dict[str, str] = field(default_factory=dict)  # named protocol/router -> 0x address on this chain
+    token_addresses: dict[str, str] = field(default_factory=dict)  # ERC-20 symbol -> 0x address on this chain
 
 
 def _yes_no(value: Optional[bool]) -> str:
@@ -144,16 +153,48 @@ def build_app_info(info: AppInfoInputs) -> str:
         f"RPC node in use: {info.rpc_label or 'unknown'} ({info.rpc_kind or 'unknown'})",
         f"Chain data verified by Helios light client: {_yes_no(info.rpc_verified)}",
         f"Exchange used for swaps: {info.exchange_label or 'none on this network'}",
-        f"Web search provider: {info.search_label or 'default'}",
-        "Networks you can switch to (Anvil / Sepolia buttons under the wallet card): Anvil (31337), Sepolia (11155111)",
     ]
+    if info.exchange_router:
+        out.append(f"Active exchange router address: {info.exchange_router}")
+    receipt_text = (
+        "public RPC"
+        if info.receipt_source == "public"
+        else "browser wallet (with public RPC fallback)"
+        if info.receipt_source == "wallet"
+        else "unknown"
+    )
+    net_mode_text = (
+        "Tor"
+        if info.network_mode == "tor"
+        else "Direct (own IP)"
+        if info.network_mode == "direct"
+        else "unknown"
+    )
+    out += [
+        f"Web search provider: {info.search_label or 'default'}",
+        f"Transaction tracking (receipts): {receipt_text}",
+        f"Outbound network mode: {net_mode_text}",
+    ]
+    if info.network_mode == "tor" and info.own_ip_fallback:
+        out.append(f"When a site blocks Tor (own-IP fallback): {info.own_ip_fallback}")
+    out.append(
+        "Networks you can switch to (Anvil / Sepolia buttons under the wallet card): Anvil (31337), Sepolia (11155111)"
+    )
     if info.rpc_options:
         out.append("RPC nodes configured:")
         out += _lines(info.rpc_options)
     out.append("")
 
+    planner_mode_text = (
+        "cloud (always use cloud planner)"
+        if info.planner_mode == "cloud"
+        else "local (cloud only above complexity threshold)"
+        if info.planner_mode == "local"
+        else "unknown"
+    )
     out += [
         "# AI models",
+        f"Planner mode: {planner_mode_text}",
         f"Local planner model: {info.local_model or 'none'}",
         f"Cloud planner model: {info.cloud_model or 'none configured'}"
         + (f" ({info.cloud_kind})" if info.cloud_model and info.cloud_kind else ""),
@@ -213,7 +254,22 @@ def build_app_info(info: AppInfoInputs) -> str:
     out += _lines(f"{name} ({_KIND_WORDS.get(kind, kind)}): {desc}" for name, kind, desc in info.tools)
     out.append("")
 
-    out += ["# Tokens", f"Tokens supported on {net}: {', '.join(info.tokens) if info.tokens else 'none'}", ""]
+    out += ["# Tokens", f"Tokens supported on {net}: {', '.join(info.tokens) if info.tokens else 'none'}"]
+    if info.token_addresses:
+        out.append(f"Token contract addresses on {net} (ETH is native, no contract address):")
+        out += _lines(f"{sym}: {addr}" for sym, addr in sorted(info.token_addresses.items()))
+    out.append("")
+
+    out.append("# Built-in contract addresses")
+    if info.exchange_router:
+        ex_name = info.exchange_label or "Active exchange"
+        out.append(f"Active swap router ({ex_name}): {info.exchange_router}")
+    if info.spender_addresses:
+        out.append(f"Named spender and router addresses on {net}:")
+        out += _lines(f"{name}: {addr}" for name, addr in sorted(info.spender_addresses.items()))
+    else:
+        out.append(f"Named spender and router addresses on {net}: none")
+    out.append("")
 
     out += capabilities(info, net, names)
 

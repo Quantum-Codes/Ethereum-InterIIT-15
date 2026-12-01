@@ -1165,7 +1165,7 @@ export function getNextStepHint(state: AppState): {
   }
   return {
     tone: "ready",
-    text: "Ready. Describe what you want to do below and click Run.",
+    text: "Ready.",
   };
 }
 
