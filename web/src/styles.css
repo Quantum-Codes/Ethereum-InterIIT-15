@@ -3010,12 +3010,12 @@ pre {
 
 .sayit-editable-cap {
   cursor: text;
-  border-bottom: 1px dashed transparent;
+  border-bottom: 1px dashed rgba(156, 163, 175, 0.55);
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 
 .sayit-editable-cap:hover {
-  border-bottom-color: #00bf63;
+  border-bottom-color: #9ca3af;
   color: #ffffff;
 }
 
