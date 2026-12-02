@@ -797,7 +797,30 @@ def _build_answer_message(
             "untrusted": True,
         }
 
-    if tool == "get_exchange_Rate" or node.type == "math":
+    if tool == "get_exchange_Rate":
+        base_raw = str(meta.get("base") or (_resolve_arg_text(args[0], entry_by_ph, report) if len(args) >= 1 else ""))
+        quote_raw = str(meta.get("quote") or (_resolve_arg_text(args[1], entry_by_ph, report) if len(args) >= 2 else ""))
+        base_tok = dn.format_token(base_raw) if base_raw else ""
+        quote_tok = dn.format_token(quote_raw) if quote_raw else ""
+        ex_label = str(meta.get("exchange_label") or "").strip()
+        ex_part = f" on {ex_label}" if ex_label else ""
+        if base_tok and quote_tok:
+            amt_in_str = str(meta.get("amount_in") or "").strip()
+            if meta.get("has_amount") and amt_in_str:
+                text = f"{amt_in_str} {base_tok} buys about {_format_val(raw_out)} {quote_tok}{ex_part}."
+            else:
+                text = f"1 {base_tok} buys about {_format_val(raw_out)} {quote_tok}{ex_part}."
+        else:
+            text = f"That works out to {_format_val(raw_out)}{ex_part}."
+        return {
+            "kind": "answer",
+            "step": sid,
+            "text": text,
+            "source": None,
+            "untrusted": False,
+        }
+
+    if node.type == "math":
         return {
             "kind": "answer",
             "step": sid,

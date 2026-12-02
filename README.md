@@ -304,7 +304,7 @@ configured.
 Tool inventory (one entry per registered tool):
 
 - `get_bal`: reads a native or ERC-20 balance.
-- `get_exchange_Rate`: reads a Uniswap V2 quote.
+- `get_exchange_Rate`: reads an on-chain exchange quote (for 1 unit or a given amount, on the page's default exchange or a named exchange offered in settings).
 - `check_registry`: resolves an exact address-book contact.
 - `ens_resolve`: resolves an ENS name.
 - `allowance`: reads an ERC-20 allowance.
@@ -325,7 +325,7 @@ Tool inventory (one entry per registered tool):
   and the static checks), so its answers are only shown and can never feed an action. Like any document it
   is read by the local model unless you choose the cloud reader for that request.
 - `send`: asks the wallet to authorize one native or ERC-20 transfer.
-- `swap`: asks the wallet to authorize a Uniswap V2 exchange and any required allowance transaction.
+- `swap`: asks the wallet to authorize a token swap (on the page's default exchange or a named exchange offered in settings) and any required allowance transaction.
 - `swap_and_send`: asks the wallet to authorize an exchange and transfer of its output to the named recipient.
 - `approve`: asks the wallet to authorize an ERC-20 allowance to the selected spender.
 - `permit`: asks the wallet to sign an EIP-2612 typed-data allowance.
@@ -375,7 +375,7 @@ reference_experiments/   the team's earlier prototypes (read-only reference)
 | Tool | Class | Notes |
 |---|---|---|
 | `get_bal(token)` | read | Native balance via `eth_getBalance`; ERC-20 via `balanceOf` |
-| `get_exchange_Rate(base, quote)` | read | Uniswap V2 `getAmountsOut` quote |
+| `get_exchange_Rate(base, quote, amount?, exchange?)` | read | On-chain `getAmountsOut` quote (1 unit or given amount, active or named exchange) |
 | `check_registry(name)` | read | Exact address-book lookup |
 | `ens_resolve(ens)` | read | ENS resolution |
 | `allowance(token, owner, spender)` | read | ERC-20 allowance |
@@ -386,8 +386,8 @@ reference_experiments/   the team's earlier prototypes (read-only reference)
 | `websearch(source, type, description?)` | read | Search, fetch and validate one typed answer |
 | `doc_search(source, type, description)` | read | Extract and validate one typed attachment answer |
 | `send(to, amount, token)` | sign | Unsigned native or ERC-20 transfer request |
-| `swap(from, to, amount, slippage?)` | sign | Unsigned Uniswap V2 swap; may include required approval |
-| `swap_and_send(from, to, amount, to_address, slippage?)` | sign | Unsigned swap and output transfer to the recipient |
+| `swap(from, to, amount, slippage?, exchange?)` | sign | Unsigned swap on active or named exchange; may include required approval |
+| `swap_and_send(from, to, amount, to_address, slippage?, exchange?)` | sign | Unsigned swap and output transfer to the recipient |
 | `approve(token, spender, amount)` | sign | Unsigned ERC-20 allowance request |
 | `permit(token, spender, amount)` | sign | EIP-2612 typed-data allowance request |
 | `approve_permit2(token, amount)` | sign | Unsigned ERC-20 allowance to Permit2 |

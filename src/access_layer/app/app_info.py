@@ -125,7 +125,7 @@ _KIND_WORDS = {"read": "reads data", "sign": "needs your signature", "compute": 
 TOOL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Sending tokens (ETH transfer, or the token contract for ERC-20)", ("send",)),
     (
-        "Swaps (exchange router chosen in the page: Uniswap V2 or SushiSwap V2, whichever the settings offer)",
+        "Swaps (page's exchange by default, or another exchange named in the request that settings offer: Uniswap V2 or SushiSwap V2)",
         ("swap", "swap_and_send", "get_exchange_Rate"),
     ),
     (
@@ -491,8 +491,9 @@ def _capabilities_lines(
         can.append("Send ETH or an ERC-20 token to an address, an ENS name or a contact")
     if has("swap"):
         can.append(
-            f"Swap one token for another (exchanges on {net}: {exchanges_text}) "
-            "using the exchange chosen in the page (Uniswap V2 or SushiSwap V2, whichever the settings offer)"
+            f"Swap one token for another (exchanges on {net}: {exchanges_text}); "
+            "the page's choice is the default, and a request may name another exchange the settings offer for this network "
+            "(Uniswap V2 or SushiSwap V2)"
         )
     if has("swap_and_send"):
         can.append("Swap and send the result to someone in one step")

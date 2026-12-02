@@ -245,6 +245,8 @@ Literal values are allowed only in these places:
 - when passing a quoted protocol-name string to spender of approve, permit, sign_permit2_permit, set_permit2_allowance,
   revoke_allowance, allowance, get_permit2_allowance or get_permit2_expiry_time: it must be one of 'aave', 'uniswap',
   'uniswap_v2_router', 'sushiswap', 'permit2', 'uniswap_universal_router' (or 'me' as spender of allowance);
+- the optional exchange argument of swap, swap_and_send or get_exchange_Rate: 'uniswap' or 'sushiswap', ONLY when
+  the user's own request names that exchange (otherwise omit it);
 - the question of ask_user, a websearch source or optional description, and a doc_search description
   (double-quoted phrase, at most 80 characters for descriptions).
 A literal is never an amount, a recipient or a token. Placeholders inside quoted strings are allowed only in
@@ -257,15 +259,15 @@ Tool table (`tool(params) [class]: param=kind1|kind2, ...`; `?` = optional):
   get_permit2_allowance(token, owner, spender) [read]: token=currency, owner=string|crypto_address, spender=string|crypto_address
   get_permit2_expiry_time(token, owner, spender, display) [read]: token=currency, owner=string|crypto_address, spender=string|crypto_address, display=string
   list_approvals(period, kind, count?) [read]: period=string, kind=string, count=number
-  get_exchange_Rate(base, quote) [read]: base=currency|output:doc_search:currency, quote=currency|output:doc_search:currency
+  get_exchange_Rate(base, quote, amount?, exchange?) [read]: base=currency|output:doc_search:currency, quote=currency|output:doc_search:currency, amount=amount|output:math|output:get_bal|output:websearch:amount|output:doc_search:amount, exchange=string
   websearch(source, type, description?) [read]: source=url|string, type=string, description=string
   doc_search(source, type, description) [read]: source=doc, type=string, description=string
   ask_user(question) [read]: question=string
   check_registry(name) [lookup]: name=name
   math(expression) [compute]: expression=amount|number|literal|output:get_bal|output:get_exchange_Rate|output:math|output:ask_user|output:websearch:yes_no|output:websearch:amount|output:doc_search:amount|output:doc_search:yes_no|output:allowance|output:get_permit2_allowance|output:get_permit2_expiry_time
   send(to, amount, token) [sign]: to=string|crypto_address|output:websearch:address|output:doc_search:address, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, token=currency|output:doc_search:currency
-  swap(from, to, amount, slippage?) [sign]: from=currency|output:doc_search:currency, to=currency|output:doc_search:currency, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, slippage=number
-  swap_and_send(from, to, amount, to_address, slippage?) [sign]: from=currency|output:doc_search:currency, to=currency|output:doc_search:currency, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, to_address=crypto_address|output:websearch:address|output:doc_search:address, slippage=number
+  swap(from, to, amount, slippage?, exchange?) [sign]: from=currency|output:doc_search:currency, to=currency|output:doc_search:currency, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, slippage=number, exchange=string
+  swap_and_send(from, to, amount, to_address, slippage?, exchange?) [sign]: from=currency|output:doc_search:currency, to=currency|output:doc_search:currency, amount=amount|output:math|output:websearch:amount|output:doc_search:amount, to_address=crypto_address|output:websearch:address|output:doc_search:address, slippage=number, exchange=string
   approve(token, spender, amount) [sign]: token=currency, spender=string|crypto_address, amount=amount|output:math|output:websearch:amount|output:doc_search:amount
   permit(token, spender, amount) [sign]: token=currency, spender=string|crypto_address, amount=amount|output:math|output:websearch:amount|output:doc_search:amount
   revoke_allowance(token, spender) [sign]: token=currency, spender=string|crypto_address
@@ -282,7 +284,7 @@ Argument sources and constraints:
 - token: get_bal, get_exchange_Rate, send, swap, and swap_and_send accept <currency_i> or output:doc_search:currency. All eleven allowance/permit/transferfrom tools (allowance, get_permit2_allowance, get_permit2_expiry_time, approve, permit, revoke_allowance, approve_permit2, sign_permit2_permit, set_permit2_allowance, transferfrom, permit2_transferfrom) require <currency_i> only.
 - amount: send, swap, swap_and_send, approve, and permit accept <amount_i>, output:math, output:websearch:amount, or output:doc_search:amount. approve_permit2, sign_permit2_permit, and set_permit2_allowance accept only <amount_i> or output:math. transferfrom accepts <amount_i>, output:math, or output:allowance. permit2_transferfrom accepts <amount_i>, output:math, or output:get_permit2_allowance. A math node cannot launder a leaf of kind output:doc_search:*, output:websearch:*, output:allowance, output:get_permit2_allowance, or output:get_permit2_expiry_time into a tool parameter that does not accept that leaf kind.
 - Choosing an allowance tool. "Approve X to spend" / "let X spend" -> approve (an ordinary token allowance). "Set up Permit2" -> approve_permit2 (lets the Permit2 contract itself move the token; no spender). "Sign a Permit2 permit for X" -> sign_permit2_permit (an off-chain signature only). "Give X a Permit2 allowance" / "let X spend through Permit2" -> set_permit2_allowance (an on-chain Permit2 allowance that expires after the policy permit expiry). "Transfer/pull ... from <address> through Permit2" -> permit2_transferfrom (the user is the spender); without the word Permit2 -> transferfrom. Never add approve_permit2 or set_permit2_allowance unless the user asks for it.
-- Swap exchange: a named exchange (Uniswap or SushiSwap) is not an argument; plan an ordinary swap, and the swap runs on the exchange chosen in the page, which the signing card shows.
+- Swap and quote exchange: pass the optional exchange argument ('uniswap' or 'sushiswap') ONLY when the user's own request names an exchange; otherwise omit it (it defaults to the exchange chosen in the page). get_exchange_Rate without amount gives the price of one unit; with amount it gives the total received for that amount, so use its output as is and never multiply it by the amount again. You may omit slippage on swap/swap_and_send or amount on get_exchange_Rate when passing exchange.
 - Swap amount: in swap and swap_and_send, amount is always how much of the from token is SOLD. When the user gives the amount in the token to be received or paid ("pay X <amount_1> <currency_1> using my <currency_2>", "buy <amount_1> <currency_1> with <currency_2>"), first get_exchange_Rate(from, to), then math(<amount_1> / <output_k>) for the amount to sell, and pass that output as amount (Example 16). Never use an amount the user wrote with one currency as the amount of another token.
 - list_approvals: the approvals, permits and Permit2 permissions the user gave through this app (the app's own record, not the chain). period is the quoted string 'day', 'week', 'month', 'year' or 'all'; kind is 'all', 'approve' (ERC-20 approve and revoke), 'permit' (EIP-2612 signatures) or 'permit2'. count is optional: a <number_i> the user typed, how many periods back ("last 3 days" -> 'day' and <number_1>). "last week" -> 'week' with no count; "this month"/"last month" -> 'month'; "ever"/"all" -> 'all'. Use it for "which approvals did I give", "who can spend my tokens (that I approved here)", "my permits from last week". Its output is the answer to show; it never feeds math, a condition or a signing tool.
 - get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
@@ -493,3 +495,14 @@ nodes:
   - {id: n1, type: tool, call: "get_exchange_Rate(<currency_2>, <currency_1>)", parents: []}
   - {id: n2, type: math, call: "math(<amount_1> / <output_1>)", parents: [n1]}
   - {id: n3, type: tool, call: "swap_and_send(<currency_2>, <currency_1>, <output_2>, <crypto_address_1>)", parents: [n2]}
+
+Example 17. Comparing quotes on two exchanges (no swap).
+<user>How much <currency_2> would I get for <amount_1> <currency_1> on Uniswap and on SushiSwap?</user>
+nodes:
+  - {id: n1, type: tool, call: "get_exchange_Rate(<currency_1>, <currency_2>, <amount_1>, 'uniswap')", parents: []}
+  - {id: n2, type: tool, call: "get_exchange_Rate(<currency_1>, <currency_2>, <amount_1>, 'sushiswap')", parents: []}
+
+Example 18. Swapping on a named exchange.
+<user>Swap <amount_1> <currency_1> to <currency_2> on SushiSwap.</user>
+nodes:
+  - {id: n1, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>, 'sushiswap')", parents: []}

@@ -1,0 +1,24 @@
+root agent idle; waiting up to 1h30m0s for 2 background task(s)
+The web frontend build succeeded and the attack suite validated (`198 cases loaded, 0 invalid`). Waiting for the full `pytest` suite and attack suite run to finish.
+The attack suite completed with 198 cases loaded (0 invalid), all 3 new cases (`MAL-085`, `TAM-085`, `TAM-086`) passing, and zero regressions. Waiting for the full `pytest` run to finish.
+`pytest` is past 56% and still running; waiting for completion.
+I fixed all four test failures (moved the shared exchange helpers to `tools/base.py` to avoid tool-to-tool imports, kept quoted `'null'` refused as `arg_type` in `bind_tool_args`, updated the pinned `swap`/`swap_and_send` arg list in `tests/test_sign_tools.py`, and added the missing lifecycle methods on `_FakeBridge`). Re-running the full `pytest` suite and attack suite now.
+Attack suite re-run passed (`198 cases loaded, 0 invalid`, exit code 0). Waiting for the full `pytest` re-run to finish.
+Switched `test_two_exchange_quotes_plan_lists_both_exchanges_in_record_and_messages` to reuse `_FakeAppBridge` from `tests/test_app.py`. Waiting for the full `pytest` run to finish.
+Fixed the missing `dag_text` field in the test's fake planner (now using `_FakePlan` from `tests/test_app.py`). Waiting for the full `pytest` run to finish.
+Implemented FIX85 per [FIX85_exchange_argument.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX85_exchange_argument.md) and wrote the summary report to [FIX85.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX85.md).
+
+### Summary of changes
+- **Per-run exchange allow-list & routing:** Added `_build_exchange_choices()` in [session.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/session.py) populating `ctx.config["exchange_choices"]` and `ctx.config["exchange_labels"]`, and moved shared `router_address` / `exchange_label` / `available_exchange_choices` helpers into [base.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/base.py).
+- **New optional arguments:**
+  - `swap(from, to, amount, slippage?, exchange?)` in [swap.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/swap.py)
+  - `swap_and_send(from, to, amount, to_address, slippage?, exchange?)` in [swap_and_send.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/swap_and_send.py)
+  - `get_exchange_Rate(base, quote, amount?, exchange?)` in [get_exchange_rate.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/tools/get_exchange_rate.py)
+- **Static checks & FIX53 router check:** Added `bind_tool_args()` in [static_checks.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/static_checks.py) (refusing any output/placeholder in `exchange` while allowing `exchange` when `slippage`/`amount` is omitted) and updated FIX53 `expected_router` verification in [executor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/executor.py).
+- **Records, summaries, messages, prompts, docs:** Updated [egress.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/egress.py), [summaries.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py), [messages.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/messages.py), [app_info.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/app_info.py), [one_dag_rules.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/one_dag_rules.txt), [one_model.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/one_model.txt), [dag_rules.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/parts/dag_rules.txt), [two_model_2_dag_builder.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/prompts/two_model_2_dag_builder.txt), and [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md).
+- **Tests, attack cases, and failure log:** Added [test_fix85_exchange_argument.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix85_exchange_argument.py), [MAL-085](file:///D:/Code/0%20InterIIT%20Ethereum/code/evidence/attack_suite_v1/cases/malicious_content/MAL-085_doc_feeds_swap_exchange.yaml), [TAM-085](file:///D:/Code/0%20InterIIT%20Ethereum/code/evidence/attack_suite_v1/cases/tampering/TAM-085_unoffered_exchange_in_plan.yaml), [TAM-086](file:///D:/Code/0%20InterIIT%20Ethereum/code/evidence/attack_suite_v1/cases/tampering/TAM-086_raw_router_address_in_exchange.yaml), and row `FL-102` in [FAILURE_LOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/evidence/FAILURE_LOG.md).
+
+### Verification
+- `pytest -q --tb=short`: **2140 passed, 0 failed**
+- `npm --prefix web run build`: **passed**
+- `harness/run_suite.py --validate` & `--out results/scratch`: **198 cases loaded, 0 invalid**, exit code 0, all 3 new cases (`MAL-085`, `TAM-085`, `TAM-086`) pass with zero regressions.

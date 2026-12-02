@@ -61,7 +61,7 @@ def test_prompts_include_sushiswap_spender_and_example() -> None:
     assert "Example 15." in one_dag
     assert "Let SushiSwap spend <amount_1> <currency_1> for me." in one_dag
     assert "approve(<currency_1>, 'sushiswap', <amount_1>)" in one_dag
-    assert "a named exchange (Uniswap or SushiSwap) is not an argument" in one_dag
+    assert "pass the optional exchange argument ('uniswap' or 'sushiswap') ONLY when the user's own request names an exchange" in one_dag
 
 
 def test_one_model_matches_parts_bytes() -> None:
