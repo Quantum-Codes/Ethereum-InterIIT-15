@@ -410,6 +410,8 @@ export interface BridgeController {
     removeToken?: RemoveTokenSetupPayload;
   }) => boolean;
   sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
+  sendVerifyPin: (pin: string) => boolean;
+  sendChangePin: (oldPin: string, newPin: string) => boolean;
   /** Remember composer choices in the app's settings file (RPC node, models, exchange, search, switches). */
   sendDefaults: (defaults: PageDefaultsPayload) => boolean;
   sendLock: () => void;
@@ -2619,6 +2621,18 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       dispatch({ type: "PIN_SUBMITTED" });
       send({ type: "pin_auth", mode, pin });
+      return true;
+    },
+
+    sendVerifyPin(pin: string): boolean {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      send({ type: "pin_auth", mode: "existing", pin });
+      return true;
+    },
+
+    sendChangePin(oldPin: string, newPin: string): boolean {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      send({ type: "pin_auth", mode: "change", old_pin: oldPin, new_pin: newPin });
       return true;
     },
 

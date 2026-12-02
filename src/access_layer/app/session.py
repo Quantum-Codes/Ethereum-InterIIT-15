@@ -4630,6 +4630,44 @@ class AppSession:
                     self._pin_hash is not None,
                 )
             mode = msg.get("mode")
+            if mode == "change":
+                old_pin = msg.get("old_pin")
+                new_pin = msg.get("new_pin")
+                if self._pin_hash is None:
+                    return False, "No password is set yet.", False
+                if (
+                    not isinstance(old_pin, str)
+                    or _PIN_RE.fullmatch(old_pin) is None
+                    or not isinstance(new_pin, str)
+                    or _PIN_RE.fullmatch(new_pin) is None
+                ):
+                    return False, "Passwords must be 6 digits.", True
+                if not _verify_pin_hash(old_pin, self._pin_hash):
+                    self._pin_failures += 1
+                    if self._pin_failures >= _PIN_MAX_FAILURES:
+                        self._pin_locked_until = now + _PIN_LOCKOUT_SECONDS
+                        self._pin_failures = 0
+                        log.warning("Pincode locked out for %ds after repeated failures", int(_PIN_LOCKOUT_SECONDS))
+                        return (
+                            False,
+                            f"Incorrect current password. Too many attempts — try again in {int(_PIN_LOCKOUT_SECONDS)}s.",
+                            True,
+                        )
+                    return False, "Incorrect current password.", True
+                hashed = _hash_pin(new_pin)
+                if self._pin_key_path is not None:
+                    try:
+                        self._save_pin_hash(hashed)
+                    except OSError:
+                        log.warning("Password could not be saved")
+                        return False, "Password could not be saved.", True
+                self._pin_hash = hashed
+                self._pin_failures = 0
+                self._pin_locked_until = 0.0
+                if hasattr(self.bridge, "set_pin_configured"):
+                    self.bridge.set_pin_configured(True)
+                log.info("Pincode changed")
+                return True, "Password updated.", True
             pin = msg.get("pin")
             if mode not in ("existing", "setup") or not isinstance(pin, str) or _PIN_RE.fullmatch(pin) is None:
                 return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
