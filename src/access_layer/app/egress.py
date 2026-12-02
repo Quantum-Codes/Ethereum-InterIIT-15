@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -11,6 +12,13 @@ from ..screening import secret_scanner
 
 MAX_SENT_CHARS = 40_000
 MAX_RECORDS = 50
+
+_HEX64_RE = re.compile(r"^(?:0[xX])?([0-9a-fA-F]{64})$")
+_URL_SAFE_HEX64_PREFIX_RE = re.compile(
+    r"https?://[^\s\"'<>]*/(?:tx|block|address)/$",
+    re.IGNORECASE,
+)
+_URL_SEGMENT_BOUNDARIES = frozenset("/?#\"'<> \t\r\n,);]}")
 
 
 _FIXED_INSTRUCTIONS_NOTE = (
@@ -88,6 +96,14 @@ class EgressRecorder:
         self.signing_steps: list[dict[str, str]] = []
         # host -> "tor" | "own_ip" | "not_sent": how the network layer actually handled requests to it (FIX44/FIX74).
         self.route_by_host: dict[str, str] = {}
+        # Known 64-hex tx hashes observed during this run (lowercase, no 0x prefix).
+        self._known_tx_hashes: set[str] = set()
+
+    def note_tx_hash(self, tx_hash: str) -> None:
+        """Remember a known transaction hash from this run so _scrub does not mislabel it as a private key."""
+        m = _HEX64_RE.fullmatch((tx_hash or "").strip())
+        if m:
+            self._known_tx_hashes.add(m.group(1).lower())
 
     def note_route(self, host: str, route: str) -> None:
         """Called by net.transport for each request: remember the route used for this host.
@@ -105,14 +121,44 @@ class EgressRecorder:
         if current != "own_ip":
             self.route_by_host[key] = route
 
+    def _is_exempt_hex64(self, text: str, start: int, end: int) -> bool:
+        m = _HEX64_RE.fullmatch(text[start:end])
+        if not m:
+            return False
+        if m.group(1).lower() in self._known_tx_hashes:
+            return True
+        if _URL_SAFE_HEX64_PREFIX_RE.search(text[:start]):
+            if end == len(text) or text[end] in _URL_SEGMENT_BOUNDARIES:
+                return True
+        return False
+
     def _scrub(self, text: str) -> str:
         out = text
         for secret in self._secrets:
             if secret in out:
                 out = out.replace(secret, "[REDACTED]")
-        if out:
-            out = secret_scanner.scan_and_redact(out, "[REDACTED:{kind}]").clean_text
-        return out
+        if not out:
+            return out
+        cleaned = secret_scanner.ZERO_WIDTH_STRIP_RE.sub("", out)
+        findings = secret_scanner.find_secrets(cleaned)
+        if not findings:
+            return cleaned
+        kept = [
+            f
+            for f in findings
+            if not (f.kind == "hex_private_key" and self._is_exempt_hex64(cleaned, f.start, f.end))
+        ]
+        if not kept:
+            return cleaned
+        parts: list[str] = []
+        cursor = 0
+        for f in kept:
+            parts.append(cleaned[cursor : f.start])
+            parts.append(f"[REDACTED:{f.kind}]")
+            parts.extend(m.group() for m in secret_scanner.TAG_RE.finditer(cleaned, f.start, f.end))
+            cursor = f.end
+        parts.append(cleaned[cursor:])
+        return re.sub(r"[ \t]{2,}", " ", "".join(parts))
 
     def _sent_fields(self, raw_sent: str) -> dict[str, Any]:
         cleaned = self._scrub(raw_sent)
@@ -391,6 +437,8 @@ class EgressRecorder:
 
     def record_wallet_broadcast(self, *, tx_hash: str | None = None) -> None:
         """Record public on-chain transaction broadcast by wallet (outside access-layer control)."""
+        if tx_hash:
+            self.note_tx_hash(tx_hash)
         record: dict[str, Any] = {
             "kind": "wallet_broadcast",
             "host": "Ethereum peer-to-peer network / public mempool",

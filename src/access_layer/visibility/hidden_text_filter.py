@@ -78,13 +78,13 @@ _NAMED_COLORS = {
 }
 _PAGE_LEVEL_HIDE_PROPS = ("display", "visibility", "opacity", "content-visibility",
                           "clip", "clip-path", "transform", "filter")
-_DYNAMIC_HIDE_OR_COLOR_PROPS = frozenset({
+_DYNAMIC_HIDE_PROPS = frozenset({
     "display", "visibility", "opacity", "content-visibility",
     "clip", "clip-path", "transform", "filter",
-    "scale", "translate", "font-size", "text-indent",
-    "color", "-webkit-text-fill-color", "background", "background-color",
+    "scale", "translate", "text-indent",
     "unicode-bidi",
 })
+_CSS_VAR_RE = re.compile(r"var\(\s*(--[a-z0-9_-]+)\s*(?:,\s*([^)]+?)\s*)?\)")
 _NOOP_VALUES = {"block", "visible", "1", "1.0", "inherit", "initial", "unset", "none", "auto", ""}
 MIN_CONTRAST = 1.25
 OFFSCREEN_PX = -500.0
@@ -457,6 +457,7 @@ class _Filter:
             [l for l in soup.find_all("link") if "stylesheet" in " ".join(l.get("rel", [])).lower()]
         )
         self.unresolved_css = False
+        self.root_vars: dict[str, str] = {}
         self.sheet_styles = self._collect_sheet_styles()
 
     # ---- stylesheet ------------------------------------------------------- #
@@ -486,6 +487,13 @@ class _Filter:
                     sel = sel.strip()
                     if not sel:
                         continue
+                    if sel.lower() in (":root", "html"):
+                        for k, v in decls.items():
+                            if k.startswith("--"):
+                                if "var(" not in v and "calc(" not in v:
+                                    self.root_vars[k] = v
+                                else:
+                                    self.root_vars.pop(k, None)
                     pm = _PSEUDO_RE.search(sel)
                     try:
                         if pm:                                   # ::before / ::after
@@ -641,8 +649,28 @@ class _Filter:
 
         return None
 
-    def _has_dynamic_hiding_or_color_css(self, st: dict[str, str]) -> bool:
-        for prop in _DYNAMIC_HIDE_OR_COLOR_PROPS:
+    def _resolve_css_vars(self, val: str) -> tuple[str, bool]:
+        """Resolve static :root/html CSS custom properties in *val*."""
+        resolved_all = True
+
+        def _sub(m: re.Match[str]) -> str:
+            nonlocal resolved_all
+            name = m.group(1).lower()
+            fallback = m.group(2)
+            if name in self.root_vars:
+                return self.root_vars[name]
+            if fallback is not None and "var(" not in fallback and "calc(" not in fallback:
+                return fallback.strip()
+            resolved_all = False
+            return m.group(0)
+
+        out = _CSS_VAR_RE.sub(_sub, val)
+        if not resolved_all or "var(" in out or "calc(" in out:
+            return out, False
+        return out, True
+
+    def _has_dynamic_hiding_css(self, st: dict[str, str]) -> bool:
+        for prop in _DYNAMIC_HIDE_PROPS:
             val = st.get(prop, "")
             if "var(" in val or "calc(" in val:
                 return True
@@ -668,7 +696,7 @@ class _Filter:
         ub = st.get("unicode-bidi", "")
         if "bidi-override" in ub or "isolate-override" in ub:
             return "bidi_override"
-        if self._has_dynamic_hiding_or_color_css(st):
+        if self._has_dynamic_hiding_css(st):
             self.unresolved_css = True
             return "unresolved_css_value"
         return None
@@ -679,20 +707,41 @@ class _Filter:
         if vis:
             s = replace(s, visible=(vis == "visible"))
         if "font-size" in st:
-            s = replace(s, tiny=_font_is_tiny(st["font-size"]))
+            fs_val = st["font-size"]
+            if "var(" in fs_val or "calc(" in fs_val:
+                fs_val, ok = self._resolve_css_vars(fs_val)
+                if ok:
+                    s = replace(s, tiny=_font_is_tiny(fs_val))
+                else:
+                    self.unresolved_css = True
+            else:
+                s = replace(s, tiny=_font_is_tiny(fs_val))
         for key in ("color", "-webkit-text-fill-color"):
             if key in st:
-                c = _parse_color(st[key]) or _first_color_in(st[key])
+                col_val = st[key]
+                if "var(" in col_val or "calc(" in col_val:
+                    col_val, ok = self._resolve_css_vars(col_val)
+                    if not ok:
+                        self.unresolved_css = True
+                        continue
+                c = _parse_color(col_val) or _first_color_in(col_val)
                 if c is not None:
                     s = replace(s, color=c)
         if "background-color" in st or "background" in st:
             val = st.get("background-color") or st.get("background", "")
-            if "url(" in val or "gradient" in val:
-                s = replace(s, bg=None)
-            else:
-                c = _first_color_in(val)
-                if c is not None:
-                    s = replace(s, bg=c if c[3] >= 1 else (_blend(c, parent.bg) if parent.bg else None))
+            bg_ok = True
+            if "var(" in val or "calc(" in val:
+                val, bg_ok = self._resolve_css_vars(val)
+                if not bg_ok:
+                    self.unresolved_css = True
+                    s = replace(s, bg=None)
+            if bg_ok:
+                if "url(" in val or "gradient" in val:
+                    s = replace(s, bg=None)
+                else:
+                    c = _first_color_in(val)
+                    if c is not None:
+                        s = replace(s, bg=c if c[3] >= 1 else (_blend(c, parent.bg) if parent.bg else None))
         return s
 
     # ---- traversal -------------------------------------------------------- #
@@ -898,7 +947,7 @@ def filter_html(html: str, *, drop_aria_hidden: bool = True) -> FilteredPage:
             f._record(root.get_text(" "), "bidi_override", "body", "unresolved")
             root = None
         else:
-            if f._has_dynamic_hiding_or_color_css(body_style):
+            if f._has_dynamic_hiding_css(body_style):
                 f.unresolved_css = True
             state = f._child_state(root, body_style, state)
     if root is not None:
