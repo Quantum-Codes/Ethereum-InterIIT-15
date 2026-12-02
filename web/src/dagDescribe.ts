@@ -49,6 +49,7 @@ const OPERATOR_WORDS: Record<string, string> = {
   "-": "minus",
   "*": "times",
   "/": "divided by",
+  "^": "to the power of",
   ">": "is more than",
   ">=": "is at least",
   "<": "is less than",

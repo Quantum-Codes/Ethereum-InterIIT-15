@@ -116,7 +116,8 @@ def test_math_parse(expr, left, op, right):
 
 
 @pytest.mark.parametrize("bad", [
-    "__import__('os').system('x')", "1 + 2 + 3", "(1 + 2)", "<output_1> ** 2", "1 +", "+ 1", "", "a + b",
+    # "<output_1> ** 2" is now valid: ** is read as the power operator ^ (tests/test_math_power.py).
+    "__import__('os').system('x')", "1 + 2 + 3", "(1 + 2)", "<output_1> ** ** 2", "2 ^ ^ 3", "1 +", "+ 1", "", "a + b",
     "<output_1> / 3; 1", "1e5 + 1", "-1 + 2", "<Output_1> + 1",
 ])
 def test_math_rejects_everything_outside_the_grammar(bad):

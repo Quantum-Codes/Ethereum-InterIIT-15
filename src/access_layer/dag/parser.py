@@ -23,7 +23,7 @@ from ..core import ModuleError
 from .models import Arg, Node, ParsedCall
 
 MOD = "dag.parser"
-MATH_OPS = {"+", "-", "*", "/"}
+MATH_OPS = {"+", "-", "*", "/", "^"}  # ^ is power; "**" is read as ^
 COND_OPS = {">", ">=", "<", "<=", "==", "!="}
 
 _CALL = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\((.*)\)\s*$", re.DOTALL)
@@ -33,7 +33,7 @@ _TOKEN = re.compile(
     r"|(?P<str>'(?P<s1>[^'\\]*)'|\"(?P<s2>[^\"\\]*)\")"
     r"|(?P<num>\d+(?:\.\d+)?)"
     r"|(?P<null>[Nn][Uu][Ll][Ll](?![A-Za-z0-9_]))"
-    r"|(?P<op>>=|<=|==|!=|[+\-*/<>])"
+    r"|(?P<op>>=|<=|==|!=|\*\*|[+\-*/<>^])"
     r"|(?P<comma>,)"
 )
 
@@ -65,7 +65,8 @@ def _tokenize(text: str, call: str) -> list[tuple[str, Any, int, int]]:
         elif m.group("null"):
             out.append(("null", m.group("null"), start, end))
         elif m.group("op"):
-            out.append(("op", m.group("op"), start, end))
+            op = "^" if m.group("op") == "**" else m.group("op")
+            out.append(("op", op, start, end))
         else:
             out.append(("comma", ",", start, end))
     return out
