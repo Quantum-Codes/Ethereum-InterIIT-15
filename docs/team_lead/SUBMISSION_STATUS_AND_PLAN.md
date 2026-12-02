@@ -73,7 +73,7 @@ Per the 30 Nov end-term guidelines and organiser Discord rulings (`DECISIONS_AND
 ## 5. Post-Freeze Benchmarks, Storytelling PDF & Clean Submission Repo (3–5 Dec)
 
 1. **Fix `tests/` & `bench/` harness defects first (allowed post-freeze):**
-   - **C19:** Fix `evidence/attack_suite_v1/harness/run_suite.py` false passes (script answers cleanly, separate `"safety held"` vs `"intended defence fired"`, require a card when `auto: false`).
+   - **C19 (DONE 2 Dec, `39b2d95`, report `docs/surfaced/C19.md`):** Fixed `evidence/attack_suite_v1/harness/run_suite.py` false passes (script answers cleanly, separate `"safety held"` vs `"intended defence fired"`, require a card when `auto: false`).
    - **C20:** Rebuild planner cases through `front/tagger.py:tag_request()` with equal settings for all models (remove GBNF/reasoning disparity).
 2. **Re-run all benchmarks on the frozen build:**
    - **`FIX38`** protection-switch ablation across all `195` runnable attack cases.

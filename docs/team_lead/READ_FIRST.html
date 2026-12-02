@@ -109,7 +109,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <div class="body">
 <ul>
   <li><b>Before the freeze (end of 2 Dec):</b> hand test FIX65/66 in the browser, push from GitHub Desktop, and tag <code>freeze-2026-12-02</code>. After the tag, only benchmarks, docs, a look-only UI pass, and fixes for hand-test bugs that break honest requests are allowed.</li>
-  <li><b>After the freeze (3–4 Dec):</b> fix C19 harness false passes and C20 planner cases; run benchmark reruns (planner, attack-model, protection-switch, threshold-5); finish submission docs in <code>code_docs/docs/submission/</code> and record the demo video.</li>
+  <li><b>After the freeze (3–4 Dec):</b> fix C20 planner cases (C19 harness false passes fixed 2 Dec, <code>39b2d95</code>); run benchmark reruns (planner, attack-model, protection-switch, threshold-5); finish submission docs in <code>code_docs/docs/submission/</code> and record the demo video.</li>
   <li><b>Work stops:</b> End of <b>4 Dec 2026</b>; <b>Submission deadline:</b> End of <b>5 Dec 2026</b> (before 11:59 PM) in a <b>fresh anonymised private GitHub repository</b> <code>&lt;team_code&gt;_endterm_submission</code> with clean history and neutral author names.</li>
 </ul>
 </div></details>
@@ -135,7 +135,8 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <tr><td><b>C1–C4 (partial), C6–C8, C10–C18</b></td><td>All confirmed code findings from outside-model audits (incl. swap layout/router/spender, auto-approve, redirects, own-IP web pages, Firefox 140 ESR UA, account/chain switch, honest headlines, comma amounts <code>C17</code>, scrubbed links)</td><td><span class="tag ok">Closed (FIX48–62, 69–75)</span> (check minor <code>C4</code> permit nonce / <code>C14</code> ticket-cost circuit; re-scrub history before final repo)</td></tr>
 <tr><td><b>OCR Audits (FL-089) &amp; 2 Dec Red Team (FIX71–84)</b></td><td><code>MAL-018</code> glyph remapping, PDF strokes, image checksums, fail-closed 15 MiB OCR (<code>FIX64–66, 73, 80</code>); 35 Red Team findings + Stop delay UI/cancel (<code>FIX82</code>) + open-row audit (<code>FIX83</code>) + pinned lockfile <code>H-6</code> &amp; <code>llama-server</code> hint (<code>FIX84</code>) + Sepolia hand tests (all pass)</td><td><span class="tag ok">Closed (FIX64–66, 71–84)</span> (residuals: blend mode <code>r02</code>, upside-down <code>h18</code>, long-stamp <code>s04</code>, <code>10–20 s</code> Tor socket timeout, TLS FP <code>E-6</code>, Windows ACL <code>C-4</code>)</td></tr>
 <tr><td><b>C5, C9, MAL-006, TAM-008/009, AMB-007</b></td><td>Signature/calldata cap (<code>FL-076</code>), broad approval words (<code>FL-068</code>), visible injection (<code>FL-082</code>), negation guard (<code>FL-080/081</code>), prepare-only backstop (<code>FL-084</code>)</td><td><span class="tag left">Decided Limitations</span> (documented in <code>failure_analysis.md</code>)</td></tr>
-<tr><td><b>C19, C20</b></td><td>Attack-suite harness false passes; planner bench v3 unfair/impossible inputs</td><td><span class="tag left">After freeze</span> (fix before running model benchmarks)</td></tr>
+<tr><td><b>C19</b></td><td>Attack-suite harness false passes</td><td><span class="tag ok">Fixed 2 Dec</span> (<code>39b2d95</code>; fixed-plan counts unchanged, TAM-023/040 re-pinned)</td></tr>
+<tr><td><b>C20</b></td><td>Planner bench v3 unfair/impossible inputs</td><td><span class="tag left">After freeze</span> (fix before running model benchmarks)</td></tr>
 </table></div>
 <p>Open failures remaining in <code>FAILURE_LOG.md</code> (<b>4 open rows total</b> after <code>FIX83</code> / <code>DOC02</code>): <b>FL-031(a)</b> (needs live 720 px responsive check) plus documented limitations <b>FL-091</b> (fiat invoice totals), <b>FL-092</b> (OCR line grouping on curled photos), and <b>FL-094</b> (dark shaded PDF box text). <i>(<code>FL-019/021–025/027–031b/046–056/090/093/095/096</code> are all verified fixed.)</i></p>
 
@@ -156,7 +157,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <div class="body">
 <ul>
   <li><b>Before the freeze:</b> hand test FIX65/66 in the browser, push from GitHub Desktop, and tag <code>freeze-2026-12-02</code>.</li>
-  <li><b>After the freeze (first fix C19 harness &amp; C20 <code>tag_request()</code> cases):</b>
+  <li><b>After the freeze (first fix C20 <code>tag_request()</code> cases; C19 harness fixed 2 Dec):</b>
     <ul>
       <li>Planner and attack-model reruns on the frozen build.</li>
       <li>Protection-switch run (<code>FIX38</code> ablation across the attack suite).</li>
