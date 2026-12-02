@@ -1021,6 +1021,7 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                     font_class=pl.font_class,
                     from_image=pl.from_image,
                     ocr_score=pl.ocr_score,
+                    parts=tuple(_strip_doc_chars(p) for p in pl.parts),
                 )
                 for pl in raw_pls
                 if _strip_doc_chars(pl.text).strip()
@@ -1604,6 +1605,40 @@ def _resolve_exchange_router(
         return spenders.get("uniswap_v2_router")
     router = getattr(exchange_opt, "router", None)
     return router if isinstance(router, str) else None
+
+
+def _build_exchange_choices(
+    exchange_options: Sequence[Any],
+    chain_id: int,
+    spender_map: Optional[dict[str, str]] = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Build (name -> router, name -> label) for named exchanges offered by settings on chain_id."""
+    spenders = {
+        **default_spenders_for_chain(chain_id),
+        **{k.lower(): v for k, v in (spender_map or {}).items()},
+    }
+    opt_by_router: dict[str, tuple[str, str]] = {}
+    for opt in exchange_options:
+        if not _exchange_matches_chain(getattr(opt, "chain_id", None), chain_id):
+            continue
+        opt_router = _resolve_exchange_router(opt, chain_id, spender_map=spenders)
+        if not opt_router:
+            continue
+        key = opt_router.strip().lower()
+        if key not in opt_by_router:
+            opt_label = str(getattr(opt, "label", "") or "").strip()
+            opt_by_router[key] = (opt_router.strip(), opt_label)
+    choices: dict[str, str] = {}
+    labels: dict[str, str] = {}
+    for name in ("uniswap", "sushiswap"):
+        built_in = spenders.get(name)
+        if isinstance(built_in, str) and built_in.strip():
+            hit = opt_by_router.get(built_in.strip().lower())
+            if hit is not None:
+                choices[name] = hit[0]
+                if hit[1]:
+                    labels[name] = hit[1]
+    return choices, labels
 
 
 def _parse_exchange_options(
@@ -6718,7 +6753,7 @@ class AppSession:
         # The "What left" panel names the exchange only when this plan quotes or swaps.
         recorder.exchange_used = any(
             str(getattr(n, "call", "") or "").split("(", 1)[0].strip()
-            in ("swap", "swap_and_send", "get_exchange_rate")
+            in ("swap", "swap_and_send", "get_exchange_Rate")
             for n in plan_res.nodes
         )
         self.bridge.send_status(run_id, "checking", {})
@@ -7020,6 +7055,7 @@ class AppSession:
             search_cb = _recorded_search
 
         effective_exchange_router = _resolve_exchange_router(selected_exchange_opt, prompt.chain_id)
+        exchange_choices, exchange_labels = _build_exchange_choices(self._exchange_options, prompt.chain_id)
 
         ctx = ToolContext(
             rpc=rpc,
@@ -7044,6 +7080,8 @@ class AppSession:
                 "exchange_id": selected_exchange_opt.id if selected_exchange_opt is not None else None,
                 "exchange_label": selected_exchange_opt.label if selected_exchange_opt is not None else None,
                 "exchange_router": effective_exchange_router,
+                "exchange_choices": exchange_choices,
+                "exchange_labels": exchange_labels,
                 "protections_off": self._protections_off,
                 "approval_record": self._approval_record,
                 "app_info_slots": app_info_slots,
@@ -7114,6 +7152,17 @@ class AppSession:
             on_node=_on_node_live,
             check_cancelled=lambda: self._check_cancelled(run_id),
         )
+        for sid in (list(report.order) if report.order else list(report.status.keys())):
+            meta = report.output_meta.get(sid)
+            if isinstance(meta, dict):
+                ex_lbl = meta.get("exchange_label")
+                if isinstance(ex_lbl, str) and ex_lbl.strip():
+                    recorder.record_exchange(ex_lbl)
+            summary = report.summaries.get(sid)
+            if isinstance(summary, dict):
+                for line in summary.get("lines") or ():
+                    if isinstance(line, str) and line.startswith("Exchange: "):
+                        recorder.record_exchange(line.split(": ", 1)[1])
         tx_err = next((e for e in report.errors if _is_broadcast_tx_error(e)), None)
         if tx_err is None:
             self._check_cancelled(run_id)

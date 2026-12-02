@@ -1,0 +1,1 @@
+Read docs/specs/FIX85_exchange_argument.md in this folder and do exactly what it says, following its Rules section. Finish by writing docs/surfaced/FIX85.md.

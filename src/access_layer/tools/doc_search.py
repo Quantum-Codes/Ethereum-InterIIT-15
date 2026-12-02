@@ -63,6 +63,31 @@ _HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP\]\]\s*")
 _HELP_SETTINGS_MENTION_RE = re.compile(r"\bSettings\s*(?:->|→)\s*Help\b", re.IGNORECASE)
 _DEFAULT_APP_INFO_NOT_FOUND_REPLY = "You can check Help in Settings (Settings -> Help) for this."
 
+# FL-099 (2 Dec hand test): the planner sometimes describes a value by a document role the text
+# does not use ("invoice total due" on a page that is not an invoice), and the reader replies
+# not_found. One retry drops ONLY these role words and keeps every other word (names included),
+# so "Omkar's invoice address" is retried as "Omkar's address", never as a bare "recipient address".
+_ROLE_WORD_RE = re.compile(
+    r"\b(?:invoices?|invoiced|bills?|billed|totals?|due|payable|payee|payment|outstanding|grand)\b",
+    re.IGNORECASE,
+)
+_RETRY_TYPES = frozenset({"address", "amount", "currency"})
+_PLAIN_DESCRIPTION = {"address": "recipient address", "amount": "amount to send", "currency": "currency to send"}
+_TYPE_ONLY_RE = re.compile(r"^(?:the\s+)?(?:amount|address|wallet address|currency|token|sum|value)$", re.IGNORECASE)
+_EDGE_FILLER_RE = re.compile(r"^(?:(?:the|of|for|to|on|in|from)\s+)+|(?:\s+(?:the|of|for|to|on|in|from))+$", re.IGNORECASE)
+
+
+def role_free_description(qtype: str, desc: str) -> str | None:
+    """`desc` without document-role words, for one retry after not_found; None if it has none."""
+    if qtype not in _RETRY_TYPES or not _ROLE_WORD_RE.search(desc):
+        return None
+    rest = _ROLE_WORD_RE.sub(" ", desc)
+    rest = re.sub(r"\s+", " ", rest).strip(" \t-,.:;'\"")
+    rest = _EDGE_FILLER_RE.sub("", rest).strip(" \t-,.:;'\"")
+    if not rest or _TYPE_ONLY_RE.match(rest) or _EDGE_FILLER_RE.fullmatch(rest + " "):
+        return _PLAIN_DESCRIPTION[qtype]
+    return rest
+
 
 def _has_valid_eip55_occurrence(texts: list[str], addr_lower: str) -> bool:
     """True iff at least one exact-case 0x address in `texts` matches `addr_lower` and passes EIP-55."""
@@ -196,6 +221,20 @@ class DocSearchTool(Tool):
         if not isinstance(raw_answer, str):
             raise self.error("bad_backend_result", "extract callback must return text")
 
+        retried_with: str | None = None
+        if raw_answer.strip().lower() == "not_found" and source != APP_INFO_SOURCE:
+            retry_desc = role_free_description(qtype, desc)
+            if retry_desc is not None and retry_desc.lower() != desc.lower():
+                retried_with = retry_desc
+                raw_answer = extract(cleaned, qtype, retry_desc)
+                if not isinstance(raw_answer, str):
+                    raise self.error("bad_backend_result", "extract callback must return text")
+                log.info(
+                    "doc_search %s: retried without document-role words, reader=%s",
+                    qtype,
+                    "not_found" if raw_answer.strip().lower() == "not_found" else f"answer ({len(raw_answer)} chars)",
+                )
+
         if raw_answer.strip().lower() == "not_found":
             if source == APP_INFO_SOURCE:
                 nf_meta: dict[str, Any] = {
@@ -298,6 +337,8 @@ class DocSearchTool(Tool):
             "type": qtype,
             "description": desc,
         }
+        if retried_with is not None:
+            meta["retried_with"] = retried_with
         if open_settings is not None:
             meta["open_settings"] = open_settings
         if quote is not None:
@@ -592,7 +633,7 @@ class DocSearchTool(Tool):
                                 page=pno + 1,
                             ) from exc
                         crop_ocr[cache_key] = rp
-                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], rp.text):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "
@@ -622,7 +663,7 @@ class DocSearchTool(Tool):
                                 page=pno + 1,
                             ) from exc
                         page_ocr[pno] = rp
-                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], rp.text):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "
@@ -632,7 +673,7 @@ class DocSearchTool(Tool):
                             reason="rendered_mismatch",
                         )
                 elif isinstance(legacy_rendered, str):
-                    if not ocr.lines_shown_in_ocr([pl.text], legacy_rendered):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], legacy_rendered):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "

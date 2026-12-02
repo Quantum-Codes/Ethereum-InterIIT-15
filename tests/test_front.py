@@ -1231,7 +1231,7 @@ def test_one_model_prompt_examples_parse_and_check_dag():
         re.DOTALL,
     )
     matches = pattern.findall(prompt_text)
-    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 17)]
+    assert [num for num, _, _ in matches] == [str(i) for i in range(1, 19)]
 
     base_entries = [
         DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),

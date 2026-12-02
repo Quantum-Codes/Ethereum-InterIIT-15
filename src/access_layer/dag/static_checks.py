@@ -135,6 +135,25 @@ def _is_yn_output(kind: str) -> bool:
     return kind in YES_NO_OUTPUT_KINDS
 
 
+def bind_tool_args(spec: Any, pc_args: list[Arg]) -> list[tuple[int, Arg, Any]]:
+    """Pair parsed call args with ToolSpec.args, allowing optional trailing `exchange` when the prior optional arg is omitted."""
+    specs = spec.args
+    if (
+        len(specs) >= 2
+        and len(pc_args) == len(specs) - 1
+        and specs[-1].name == "exchange"
+        and specs[-1].optional
+        and specs[-2].optional
+        and pc_args[-1].kind == "string"
+        and pc_args[-1].raw.strip().lower() != "null"
+        and "string" not in specs[-2].accepted
+    ):
+        bound = [(i, pc_args[i], specs[i]) for i in range(len(pc_args) - 1)]
+        bound.append((len(pc_args) - 1, pc_args[-1], specs[-1]))
+        return bound
+    return [(i, a, s) for i, (a, s) in enumerate(zip(pc_args, specs))]
+
+
 def check_dag(
     nodes: list[Node],
     dict_entries: Any,
@@ -365,7 +384,7 @@ def check_dag(
             _walk(arg)
             return leaves
 
-        for pos, (a, aspec) in enumerate(zip(pc.args, spec.args)):
+        for pos, a, aspec in bind_tool_args(spec, pc.args):
             k = kind_of(a)
             if k not in aspec.accepted:
                 raise _err(
