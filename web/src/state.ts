@@ -2712,7 +2712,7 @@ export function explainRunError(
     return "Your answer must be 1 to 500 characters and cannot contain <paste> or wrapper tags.";
   }
   if (code === "still_unclear") {
-    return "The request is still unclear after two questions. Start over and include the missing detail.";
+    return "The request is still unclear after five questions. Start over and include the missing detail.";
   }
   if (code === "ambiguous_prompt") {
     return "The request is missing required details. Include the missing detail and try again.";

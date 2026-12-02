@@ -29,7 +29,7 @@ Failure codes (ModuleError with module="app"):
     - cloud_unconfigured: complexity is at least cloud_threshold, but no cloud model is configured.
     - clarification_timeout: user did not answer a clarification question in time.
     - bad_clarification: clarification answer was empty, over 500 characters, or contained paste marks/wrapper tags.
-    - still_unclear: request remained ambiguous after two clarification questions.
+    - still_unclear: request remained ambiguous after MAX_CLARIFICATION_ROUNDS (5) clarification questions.
     - search_name_declined: user declined or did not answer a websearch contact-name consent prompt.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
@@ -496,7 +496,7 @@ def _host_of(url: str) -> str:
         return ""
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
 _EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
-MAX_CLARIFICATION_ROUNDS = 2
+MAX_CLARIFICATION_ROUNDS = 5
 # Planner mode (settings "planner_mode"): "local" plans on the local model and uses the cloud model
 # only when the complexity score reaches cloud_threshold; "cloud" plans every request in the cloud.
 PLANNER_MODES = ("local", "cloud")
@@ -6410,7 +6410,7 @@ class AppSession:
 
         while True:
             planning_start_detail: dict[str, Any] = (
-                {"clarification_round": round_num} if round_num in (1, 2) else {}
+                {"clarification_round": round_num} if 1 <= round_num <= MAX_CLARIFICATION_ROUNDS else {}
             )
             self.bridge.send_status(run_id, "planning", planning_start_detail)
             cloud_mode = self.planner_mode == "cloud"
@@ -6477,9 +6477,9 @@ class AppSession:
                     prefix = "I need one more detail: "
                     if question_text is not None and question_text.startswith(prefix):
                         rendered_missing = question_text[len(prefix) :]
-                        unclear_msg = f"Still unclear after two questions. Last thing missing: {rendered_missing}"
+                        unclear_msg = f"Still unclear after {MAX_CLARIFICATION_ROUNDS} questions. Last thing missing: {rendered_missing}"
                     else:
-                        unclear_msg = "Still unclear after two questions."
+                        unclear_msg = f"Still unclear after {MAX_CLARIFICATION_ROUNDS} questions."
                     raise ModuleError(
                         exc.module,
                         "still_unclear",
@@ -6597,7 +6597,7 @@ class AppSession:
             "model": getattr(plan_res, "used", "local"),
             "complexity": getattr(plan_res, "complexity", 0),
         }
-        if round_num in (1, 2):
+        if 1 <= round_num <= MAX_CLARIFICATION_ROUNDS:
             planning_done_detail["clarification_round"] = round_num
         if preview_run:
             planning_done_detail["preview"] = True

@@ -33,6 +33,7 @@ import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
+import { HelpCenter } from "./components/HelpCenter";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
 import { WalletOverlay } from "./components/WalletOverlay";
@@ -2338,6 +2339,12 @@ export function App() {
                         </>
                       }
                       signingSlot={signingElement}
+                      helpSlot={
+                        <HelpCenter
+                          onOpenCategory={setActiveCategory}
+                          active={workspaceMode === "settings" && activeCategory === "help"}
+                        />
+                      }
                       llamaSlot={
                         <>
                           <PlannerModeSwitch

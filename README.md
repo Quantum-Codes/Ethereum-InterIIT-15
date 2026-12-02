@@ -140,7 +140,7 @@ See `evidence/attack_suite_v1/README.md` for running model cases (`--llm`), Anvi
 ## Current limits and data flow
 
 Each request is limited to 4,000 characters, two attachments (`.txt`, `.csv`, `.pdf`, `.png`, `.jpg`), PDFs of at
-most 30 pages, and at most two clarification rounds. Clarification answers are typed, screened, appended
+most 30 pages, and at most five clarification rounds. Clarification answers are typed, screened, appended
 to the original request, and planned from scratch; no earlier plan or tool result is carried forward.
 
 The request path is: page paste confirmation and attachment selection; authenticated local bridge;
@@ -448,7 +448,7 @@ approve and swap need an Anvil fork or Sepolia; plain Anvil refuses them.
 
 **`allow_remote_extractor` trade-off:** By default (`allow_remote_extractor: false`), `AppSession` emits a non-blocking `"extractor_not_local"` warning on any prompt with attachments or any DAG containing `websearch`/`doc_search` unless `llm.base_url` is a loopback address (`127.0.0.1`, `localhost`, `[::1]`). Setting `allow_remote_extractor: true` silences that warning when a remote `llm` endpoint is used as the reader; the endpoint receives visible, screened and masked document or fetched web text outside the machine.
 
-**Screening pipeline:** Requests, `<paste>` blocks, clarification answers (`[clarification N]` on `ambiguous_prompt`, up to 2 rounds per run), attached documents, and fetched web pages flow through `visibility -> secret_scanner -> prompt_injection` (`secret_in_request`, `secret_removed`, `injection_blocked`, `suspicious_text_removed`), log formatting installs `RedactingFormatter`, and planner DAG outputs pass `placeholder_validator` (`placeholder_malformed`) before `check_dag`.
+**Screening pipeline:** Requests, `<paste>` blocks, clarification answers (`[clarification N]` on `ambiguous_prompt`, up to 5 rounds per run), attached documents, and fetched web pages flow through `visibility -> secret_scanner -> prompt_injection` (`secret_in_request`, `secret_removed`, `injection_blocked`, `suspicious_text_removed`), log formatting installs `RedactingFormatter`, and planner DAG outputs pass `placeholder_validator` (`placeholder_malformed`) before `check_dag`.
 
 ## Document attachments & PDF visibility filtering
 
