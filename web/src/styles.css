@@ -6164,6 +6164,12 @@ pre {
   word-break: break-word;
 }
 
+.what-left-overlay-note {
+  margin: 4px 0 0;
+  color: #cbd5e1;
+  font-size: 0.9rem;
+}
+
 .what-left-overlay-payload {
   min-width: 260px;
 }
