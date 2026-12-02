@@ -2818,6 +2818,63 @@ pre {
   padding-bottom: 2px;
 }
 
+.sayit-attach-popover-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sayit-attach-popover {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 0;
+  width: min(380px, calc(100vw - 48px));
+  padding: 10px 12px;
+  background: var(--surface, #1f1f1f);
+  color: var(--text, #f3f4f6);
+  border: 1px solid var(--border-strong, #3a3a3a);
+  border-radius: 0 !important;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 150ms ease, visibility 150ms ease;
+}
+
+.sayit-attach-popover * {
+  border-radius: 0 !important;
+}
+
+.sayit-attach-popover::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+}
+
+.sayit-attach-popover-wrap:hover .sayit-attach-popover,
+.sayit-attach-popover-wrap:focus-within .sayit-attach-popover {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.sayit-attach-popover .chip-list {
+  margin: 0;
+}
+
+.sayit-attach-popover .composer-note {
+  margin: 0;
+  color: var(--text-muted, #9ca3af);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
 .sayit-circle-black-btn {
   width: 40px;
   height: 40px;
