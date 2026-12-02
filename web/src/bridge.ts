@@ -878,7 +878,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           ? detail.complexity
           : undefined;
       const clarificationRound =
-        detail.clarification_round === 1 || detail.clarification_round === 2
+        typeof detail.clarification_round === "number" &&
+        Number.isInteger(detail.clarification_round) &&
+        detail.clarification_round >= 1 &&
+        detail.clarification_round <= 5
           ? detail.clarification_round
           : undefined;
       let plannedNodes: PlannedNode[] | undefined;

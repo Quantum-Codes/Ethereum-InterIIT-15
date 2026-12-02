@@ -1791,7 +1791,7 @@ def test_fix22_web_ui_still_unclear_question_gap_and_approval_brackets():
     # Section 3.1: still_unclear and ambiguous_prompt / planner_error plain headlines
     assert 'code === "still_unclear"' in state_ts
     assert (
-        '"The request is still unclear after two questions. Start over and include the missing detail."'
+        '"The request is still unclear after five questions. Start over and include the missing detail."'
         in state_ts
     )
     assert 'code === "ambiguous_prompt"' in state_ts

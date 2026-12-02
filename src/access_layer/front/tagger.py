@@ -121,11 +121,11 @@ _LEFTOVER_DIGIT_RE = re.compile(r"(?<![\w.-])(?<!\d,)[$€£₹]?\d(?:[\w.,:/-]*
 _CSV_NUM_RE = re.compile(r"(?<![\w.-])\d+(?:\.\d+)?(?![\w-])(?!\.\d)")
 _CSV_LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])\.\d+(?![\w-])(?!\.\d)")
 _CSV_LEFTOVER_DIGIT_RE = re.compile(r"(?<![\w.-])[$€£₹]?\d(?:[\w.:/-]*[\w])?")
-_CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [12]\]")
+_CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [1-5]\]")
 _CLARIFICATION_LINE_RE = re.compile(
-    r'(?m)^\[clarification [12]\] The assistant asked: "(?P<q>[^"]*)" The user answered: "(?P<a>[^"]*)"$'
+    r'(?m)^\[clarification [1-5]\] The assistant asked: "(?P<q>[^"]*)" The user answered: "(?P<a>[^"]*)"$'
 )
-_CLARIFICATION_ANY_LINE_RE = re.compile(r"(?m)^\[clarification [12]\][^\n]*")
+_CLARIFICATION_ANY_LINE_RE = re.compile(r"(?m)^\[clarification [1-5]\][^\n]*")
 # The session turns any double quote the user typed around the answer into "'", so allow one
 # pair of single quotes around the whole answer ("0.01" -> '0.01').
 _BARE_CLARIFICATION_NUM_RE = re.compile(
@@ -558,12 +558,15 @@ def tag_request(
         raise ModuleError(MOD, "bad_attachments", "attachments must be a sequence of Attachment objects")
     text = _strip_request_chars(text)
     segments = _split_paste_blocks(text)
-    if len(text) > MAX_REQUEST_CHARS:
+    # The limit is on what the user typed: clarification lines the session appended (up to five
+    # questions with answers of at most 500 characters each) do not count towards it.
+    typed_len = len(_CLARIFICATION_LINE_RE.sub("", text).rstrip("\n"))
+    if typed_len > MAX_REQUEST_CHARS:
         raise ModuleError(
             MOD,
             "request_too_long",
             f"request text exceeds {MAX_REQUEST_CHARS} characters",
-            {"length": len(text), "max_length": MAX_REQUEST_CHARS},
+            {"length": typed_len, "max_length": MAX_REQUEST_CHARS},
         )
 
     if len(attachments) > MAX_ATTACHMENTS:

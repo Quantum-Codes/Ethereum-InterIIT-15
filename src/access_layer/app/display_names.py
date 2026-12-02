@@ -444,7 +444,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "bad_prompt": "Your request or attachment couldn't be accepted. Check its length and format, then try again.",
     "bad_paste_block": "A pasted block in your request is malformed or there are too many pasted blocks. Clear it and try again.",
     "bad_clarification": "Your answer needs to be between 1 and 500 characters of plain text. Try answering again.",
-    "still_unclear": "I'm still not sure what you'd like to do after two questions. Start a fresh request with the missing detail.",
+    "still_unclear": "I'm still not sure what you'd like to do after five questions. Start a fresh request with the missing detail.",
     "document_needs_explanation": "Tell me what this document is and what you'd like me to do with it.",
 
     # Attachments & PDFs
