@@ -26,11 +26,17 @@ import re
 from typing import Any, Iterable, Optional
 
 from ..core.tokens import chain_name, format_amount
+from ..core.help_topics import HELP_SECTIONS
 
 APP_INFO_ID = "<doc_0>"
 APP_INFO_NAME = "app info"
 HELP_SECTION_GUIDANCE = "You can check Help in Settings (Settings -> Help) for this."
 HELP_LINK_MARKER = "[[OPEN_HELP]]"
+
+
+def help_link(topic_id: str) -> str:
+    """Marker that opens Settings -> Help at one section or answer (ids in app/help_topics.py)."""
+    return f"[[OPEN_HELP:{topic_id}]]"
 MANIFEST_LINE = (
     f"[app info: {APP_INFO_ID} is this app's own live information document: about the app, "
     "the connected wallet address, network, RPC node, exchange, web search provider, AI models, "
@@ -57,9 +63,28 @@ STATIC_PLACEHOLDER_NOTE = (
 
 ADDRESS_BOOK_AND_HELP_LINES: tuple[str, ...] = (
     "# Address book and Help section",
-    f"Address book and saved contacts: {HELP_SECTION_GUIDANCE} {HELP_LINK_MARKER}",
+    f"Address book and saved contacts: {HELP_SECTION_GUIDANCE} {help_link('contacts')}",
     f"Anything else not listed above: {HELP_SECTION_GUIDANCE} {HELP_LINK_MARKER}",
 )
+
+
+def _help_topic_lines() -> list[str]:
+    """One line per Help section and answer, each with the marker that opens it, so a question about
+    how to do something is answered with a link to the exact Help answer."""
+    out = [
+        "# Help topics",
+        "Each line is a question that Settings -> Help answers. When the user asks about one of these, answer "
+        "with that line's Help sentence and copy its [[OPEN_HELP:...]] marker exactly.",
+    ]
+    for sid, title, items in HELP_SECTIONS:
+        out.append(f"{title}: see Settings -> Help. {help_link(sid)}")
+        for iid, question in items:
+            out.append(f"- {question} Settings -> Help explains it. {help_link(iid)}")
+    out.append(f"Messages the app shows and what to do: see Settings -> Help. {help_link('messages')}")
+    return out
+
+
+HELP_TOPIC_LINES: tuple[str, ...] = tuple(_help_topic_lines())
 
 _SLOT_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
 
@@ -383,6 +408,7 @@ def build_static_app_info() -> str:
 
     out += _capabilities_lines(static_names, "{{network}}", "{{exchanges}}", "{{spenders}}")
     out += list(ADDRESS_BOOK_AND_HELP_LINES)
+    out += ["", *HELP_TOPIC_LINES]
     return "\n".join(out) + "\n"
 
 
@@ -475,6 +501,7 @@ def build_app_info(info: AppInfoInputs) -> str:
 
     out += capabilities(info, net, names)
     out += list(ADDRESS_BOOK_AND_HELP_LINES)
+    out += ["", *HELP_TOPIC_LINES]
     return "\n".join(out) + "\n"
 
 

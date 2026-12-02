@@ -381,3 +381,16 @@
     padding-left: 14px;
   }
 }
+
+/* An answer or section opened from an answer's "Show in Help" link. */
+.help-item.help-focused,
+.help-section.help-focused {
+  border-color: var(--primary, #00bf63);
+  box-shadow: 0 0 0 1px var(--primary, #00bf63);
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.help-item,
+.help-section {
+  scroll-margin-top: 12px;
+}

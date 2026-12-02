@@ -2599,6 +2599,7 @@ def _call_planner(
     confirm_cloud: Optional[Callable[[str], bool]] = None,
     rpc: Any = None,
     fallback_to_cloud: bool = True,
+    disabled_tools: Optional[set[str]] = None,
 ) -> Any:
     try:
         sig = inspect.signature(planner)
@@ -2625,6 +2626,8 @@ def _call_planner(
         kwargs["rpc"] = rpc
     if not fallback_to_cloud and (has_varkw or "fallback_to_cloud" in params):
         kwargs["fallback_to_cloud"] = False
+    if disabled_tools and (has_varkw or "disabled_tools" in params):
+        kwargs["disabled_tools"] = frozenset(disabled_tools)
     return planner(tagged, address_book, llm, choose, **kwargs)
 
 
@@ -3017,6 +3020,33 @@ def _search_name_placeholders(
                 seen_names[key] = (contact_name, typed_word)
             node_ids.add(n.id)
     return list(seen_names.values()), frozenset(node_ids)
+
+
+# Plain-English explanations shown in Settings -> Tools (no Solidity signatures or argument names).
+_TOOL_EXPLANATIONS: dict[str, str] = {
+    "send": "Sends ETH or a token from your wallet to a contact or Ethereum address. Always requires your wallet signature.",
+    "swap": "Exchanges one token for another on a decentralized exchange, returning the new tokens to your own wallet. Requires your wallet signature.",
+    "swap_and_send": "Swaps one token for another and sends the resulting tokens directly to someone else's address. Requires your wallet signature.",
+    "approve": "Gives a specific app or address permission to spend an exact amount of one of your tokens (never unlimited). Requires your wallet signature.",
+    "revoke_allowance": "Cancels an existing token spending permission by setting it back to zero. Requires your wallet signature.",
+    "permit": "Signs a gasless, time-limited spending permission for a token that supports permits, without sending an approval transaction first. Requires your wallet signature.",
+    "approve_permit2": "Grants the Permit2 contract permission to handle an exact amount of a token so apps that use Permit2 can move it when you authorize them. Requires your wallet signature.",
+    "set_permit2_allowance": "Records a time-limited spending allowance for a specific spender through Permit2 on-chain, expiring automatically based on your permit expiry setting. Requires your wallet signature.",
+    "sign_permit2_permit": "Signs a gasless, time-limited Permit2 permission allowing a specific spender to use an exact token amount. Requires your wallet signature.",
+    "transferfrom": "Moves tokens from another wallet that has already approved you to spend them. Requires your wallet signature.",
+    "permit2_transferfrom": "Moves tokens from another wallet using an active Permit2 allowance they granted you. Requires your wallet signature.",
+    "get_bal": "Reads your wallet's current balance for a token without changing anything on-chain.",
+    "get_exchange_Rate": "Checks the current swap quote between two tokens on the selected decentralized exchange.",
+    "allowance": "Checks how much of a token a spender is currently allowed to spend from an account.",
+    "get_permit2_allowance": "Checks how much of a token a spender is allowed to use through Permit2.",
+    "get_permit2_expiry_time": "Checks how much time remains before a Permit2 spending allowance expires.",
+    "list_approvals": "Lists the token approvals, permits, and Permit2 permissions you have granted through this app.",
+    "check_registry": "Looks up a saved contact name in your address book to find their wallet address.",
+    "doc_search": "Reads an attached file or the app's built-in guide to extract specific details or answer a question.",
+    "websearch": "Looks up public information online or reads a webpage you reference.",
+    "math": "Performs arithmetic or comparisons locally, such as splitting amounts or checking balances against thresholds.",
+    "ask_user": "Pauses and asks you a clarifying question before continuing when a request needs your input.",
+}
 
 
 class AppSession:
@@ -3538,6 +3568,22 @@ class AppSession:
             out[str(cid)] = entries
         return out
 
+    def _tools_payload(self) -> list[dict[str, Any]]:
+        """Settings -> Tools: every planner tool, its kind, plain-English description and on/off state."""
+        enabled = self.policy.enabled_tools
+        out: list[dict[str, Any]] = []
+        for name in TOOLS.names():
+            spec = TOOLS.get(name).spec
+            out.append(
+                {
+                    "name": name,
+                    "kind": spec.exec_class,
+                    "description": _TOOL_EXPLANATIONS.get(name, spec.description),
+                    "enabled": enabled is None or name in enabled,
+                }
+            )
+        return out
+
     def _publish_page_setup(self) -> None:
         if not hasattr(self.bridge, "set_runtime_setup"):
             return
@@ -3570,6 +3616,7 @@ class AppSession:
                 address_books={cid: dict(book) for cid, book in self._address_books.items()},
                 tokens=self._tokens_payload(),
                 page_defaults=dict(self._page_defaults),
+                tools=self._tools_payload(),
                 **(
                     {"helios": {"ok": self.helios_status[0], "detail": self.helios_status[1]}}
                     if self.helios_status is not None
@@ -4148,8 +4195,22 @@ class AppSession:
 
         policy_updated = False
         new_policy: Optional[PolicyConfig] = None
-        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg:
+        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg or "enabled_tools" in msg:
             raw_caps = msg.get("policy_caps", self.policy.caps)
+            # Settings -> Tools: the tools the planner may use (all of them: no restriction, saved as null).
+            raw_enabled: Optional[set[str]] = self.policy.enabled_tools
+            if "enabled_tools" in msg:
+                listed = msg.get("enabled_tools")
+                if listed is None:
+                    raw_enabled = None
+                else:
+                    if not isinstance(listed, list) or not all(isinstance(t, str) for t in listed):
+                        raise _err("bad_setup", "enabled_tools must be a list of tool names")
+                    known = set(TOOLS.names())
+                    unknown = sorted(set(listed) - known)
+                    if unknown:
+                        raise _err("bad_setup", f"unknown tools: {', '.join(unknown)}")
+                    raw_enabled = None if set(listed) == known else set(listed)
             raw_auto = msg.get("auto_approve_limit", self.policy.auto_approve_limit)
             raw_expiry = msg.get("permit_expiry_seconds", self.policy.permit_expiry_seconds)
             try:
@@ -4159,7 +4220,7 @@ class AppSession:
                         "auto_approve_limit": raw_auto,
                         "slippage_default_bps": self.policy.slippage_default_bps,
                         "slippage_max_bps": self.policy.slippage_max_bps,
-                        "enabled_tools": self.policy.enabled_tools,
+                        "enabled_tools": raw_enabled,
                         "max_permit_deadline_seconds": self.policy.max_permit_deadline_seconds,
                         "permit_expiry_seconds": raw_expiry,
                     }
@@ -5121,6 +5182,10 @@ class AppSession:
                         pol_data["auto_approve_limit"] = auto_json
                         if "permit_expiry_seconds" in pol_data or self.policy.permit_expiry_seconds != PERMIT_DEADLINE_SECONDS:
                             pol_data["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
+                        if self.policy.enabled_tools is None:
+                            pol_data.pop("enabled_tools", None)
+                        else:
+                            pol_data["enabled_tools"] = sorted(self.policy.enabled_tools)
                         file_overlay.write_text(pol_path, json.dumps(pol_data, indent=2) + "\n")
                         policy_log = f" (token caps written to {pol_path.name})"
                 except (OSError, json.JSONDecodeError):
@@ -5130,11 +5195,20 @@ class AppSession:
                 raw_policy["caps"] = caps_json
                 raw_policy["auto_approve_limit"] = auto_json
                 raw_policy["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
+                if self.policy.enabled_tools is None:
+                    raw_policy.pop("enabled_tools", None)
+                else:
+                    raw_policy["enabled_tools"] = sorted(self.policy.enabled_tools)
                 policy_log = " (token caps written to settings file)"
             else:
                 data["policy"] = {
                     "caps": caps_json,
                     "auto_approve_limit": auto_json,
+                    **(
+                        {"enabled_tools": sorted(self.policy.enabled_tools)}
+                        if self.policy.enabled_tools is not None
+                        else {}
+                    ),
                 }
                 policy_log = " (token caps written to settings file)"
 
@@ -6602,6 +6676,7 @@ class AppSession:
                         confirm_cloud=None if cloud_mode else _confirm_cloud,
                         rpc=rpc,
                         fallback_to_cloud=not cloud_mode,
+                        disabled_tools=(set(TOOLS.names()) - self.policy.enabled_tools) if self.policy.enabled_tools is not None else None,
                     )
                 if getattr(plan_res, "preview", False) is True:
                     preview_run = True

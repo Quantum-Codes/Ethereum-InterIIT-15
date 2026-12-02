@@ -30,6 +30,7 @@ import { capRuleErrors } from "./capRules";
 import { SetupPanel, SigningPanel } from "./components/SetupPanel";
 import { AddTokenPanel } from "./components/AddTokenPanel";
 import { AddressBookPanel } from "./components/AddressBookPanel";
+import { ToolsPanel } from "./components/ToolsPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
@@ -315,6 +316,8 @@ export function App() {
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("wallet");
+  // Help section or answer to open when Help is shown from an answer's "Show in Help" button.
+  const [helpFocus, setHelpFocus] = useState<string | null>(null);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
@@ -562,6 +565,7 @@ export function App() {
   const llamaSectionRef = useRef<SettingsSectionHandle>(null);
   const webSearchSectionRef = useRef<SettingsSectionHandle>(null);
   const addressBookSectionRef = useRef<SettingsSectionHandle>(null);
+  const toolsSectionRef = useRef<SettingsSectionHandle>(null);
   const [simpleDraft, setSimpleDraft] = useState<SimpleDraft>({});
   const editDraft = (patch: SimpleDraft) => setSimpleDraft((prev) => ({ ...prev, ...patch }));
   const [pinResetDraft, setPinResetDraft] = useState<{
@@ -628,7 +632,7 @@ export function App() {
 
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
       const res = section.current?.collect() as
         | { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string }
         | undefined;
@@ -1067,7 +1071,7 @@ export function App() {
   const discardSettingsDrafts = () => {
     const liveTokens = tokensFromCloudSetup(state.connection.cloudSetup, state.wallet.chainId);
     setTokens(liveTokens ?? INITIAL_TOKENS);
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
@@ -1176,7 +1180,7 @@ export function App() {
       dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel });
       if (!c.cloudModel) rememberChoice({ cloudModel });
     }
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
@@ -1506,6 +1510,13 @@ export function App() {
       runActive={state.run.active}
       setup={settingsView}
       chainId={state.wallet.chainId}
+    />
+  );
+  const toolsElement = (
+    <ToolsPanel
+      ref={toolsSectionRef}
+      setup={settingsView}
+      disabled={state.run.active}
     />
   );
   const headerElement = (
@@ -2149,7 +2160,10 @@ export function App() {
                                 <button
                                   type="button"
                                   className="btn btn-primary btn-sm"
-                                  onClick={() => openSettingsCategory(msg.action!.category)}
+                                  onClick={() => {
+                                    setHelpFocus(msg.action!.target ?? null);
+                                    openSettingsCategory(msg.action!.category);
+                                  }}
                                 >
                                   {msg.action.label}
                                 </button>
@@ -2436,10 +2450,13 @@ export function App() {
                         </>
                       }
                       signingSlot={signingElement}
+                      toolsSlot={toolsElement}
                       helpSlot={
                         <HelpCenter
                           onOpenCategory={setActiveCategory}
                           active={workspaceMode === "settings" && activeCategory === "help"}
+                          focusId={helpFocus}
+                          onFocused={() => setHelpFocus(null)}
                         />
                       }
                       llamaSlot={

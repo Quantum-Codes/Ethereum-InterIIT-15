@@ -16,6 +16,10 @@ export interface HelpCenterProps {
   onOpenCategory: (category: SettingsCategory) => void;
   /** True while the Help tab is on screen: the search box takes focus. */
   active: boolean;
+  /** Section or answer to open and scroll to (from an answer's "Show in Help" link), if any. */
+  focusId?: string | null;
+  /** Called once focusId has been shown. */
+  onFocused?: () => void;
 }
 
 /** `code` and **bold** inside help text. Plain React nodes, no HTML strings. */
@@ -102,7 +106,7 @@ function Item({
   onOpen: (c: SettingsCategory) => void;
 }) {
   return (
-    <details className="help-item" open={defaultOpen || undefined}>
+    <details id={section ? undefined : `help-item-${item.id}`} className="help-item" open={defaultOpen || undefined}>
       <summary>
         <span className="help-q">{item.q}</span>
         {section ? <span className="help-q-section">{section}</span> : null}
@@ -147,14 +151,34 @@ function MessagesTable({ rows, onOpen }: { rows: HelpMessage[]; onOpen: (c: Sett
 const INDEX = HELP_SECTIONS.flatMap((s) => s.items.map((item) => ({ item, section: s, text: helpItemText(item) })));
 
 /** Settings -> Help: searchable answers to how the app works and what to do when something fails. */
-export function HelpCenter({ onOpenCategory, active }: HelpCenterProps) {
+export function HelpCenter({ onOpenCategory, active, focusId, onFocused }: HelpCenterProps) {
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (active) searchRef.current?.focus({ preventScroll: true });
-  }, [active]);
+    if (active && !focusId) searchRef.current?.focus({ preventScroll: true });
+  }, [active, focusId]);
+
+  // Open Help at one section or answer: clear any search, open the answer, scroll to it, highlight it.
+  useEffect(() => {
+    if (!active || !focusId) return;
+    setQuery("");
+    const timer = window.setTimeout(() => {
+      const root = rootRef.current;
+      const el =
+        root?.querySelector<HTMLElement>(`#help-item-${CSS.escape(focusId)}`) ??
+        root?.querySelector<HTMLElement>(`#help-sec-${CSS.escape(focusId)}`);
+      if (el) {
+        if (el instanceof HTMLDetailsElement) el.open = true;
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        el.classList.add("help-focused");
+        window.setTimeout(() => el.classList.remove("help-focused"), 2400);
+      }
+      onFocused?.();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [active, focusId, onFocused]);
 
   const words = useMemo(
     () =>

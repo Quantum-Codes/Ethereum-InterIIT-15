@@ -755,7 +755,8 @@ def test_doc_0_help_marker_and_redirect_emit_clickable_help_action_only_for_doc_
     assert _msg_for_doc_search("<doc_0>", "saved contacts in address book", res_ab)["action"] == {
         "type": "open_settings",
         "category": "help",
-        "label": "Open Help",
+        "label": "Show in Help",
+        "target": "contacts",
     }
 
     res_nf = t.run({"source": "<doc_0>", "type": "text", "description": "staking rewards APY"}, ctx_nf)

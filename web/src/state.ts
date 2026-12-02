@@ -2411,7 +2411,9 @@ export function normalizeDoneMessages(
       if (a.type === "open_settings" && a.category === "help") {
         const label =
           typeof a.label === "string" && a.label.trim() ? a.label.trim() : "Open Help";
-        action = { type: "open_settings", category: "help", label };
+        const target =
+          typeof a.target === "string" && /^[a-z0-9-]{1,40}$/.test(a.target) ? a.target : undefined;
+        action = { type: "open_settings", category: "help", label, ...(target ? { target } : {}) };
       }
     }
     out.push({

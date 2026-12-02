@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Collection, Any, Callable, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -86,6 +86,22 @@ def _load_prompt(filename: str) -> str:
         return path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ModuleError(MOD, "missing_prompt", f"cannot read prompt file {filename}: {exc}") from exc
+
+
+def prompt_without_tools(prompt: str, disabled: Collection[str]) -> str:
+    """Drop disabled tools' rows from the tool table and name them as turned off (Settings -> Tools)."""
+    off = sorted(set(disabled))
+    if not off:
+        return prompt
+    lines = prompt.split("\n")
+    kept = [ln for ln in lines if not any(ln.startswith(f"  {t}(") for t in off)]
+    out = "\n".join(kept)
+    note = (
+        "Turned off by the user in Settings -> Tools (never use them; if the request needs one, reply with "
+        "error unsupported_action and say it is turned off in Settings -> Tools): " + ", ".join(off) + "\n"
+    )
+    marker = "\nArgument sources and constraints:"
+    return out.replace(marker, "\n" + note + marker, 1) if marker in out else out + "\n" + note
 
 
 def _unwrap_yaml_fence(text: str) -> str:
@@ -662,6 +678,7 @@ def plan(
     confirm_cloud: Callable[[str], bool] | None = None,
     rpc: Any = None,
     fallback_to_cloud: bool = True,
+    disabled_tools: Collection[str] = (),
 ) -> PlanResult:
     """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG.
 
@@ -695,7 +712,7 @@ def plan(
 
     tagged = resolve_tagged_ens(tagged, rpc)
     c = compute_complexity(tagged)
-    prompt = _load_prompt("one_model.txt")
+    prompt = prompt_without_tools(_load_prompt("one_model.txt"), disabled_tools)
     transcript: list[dict[str, str]] = []
     cloud_approved = False
 

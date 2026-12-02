@@ -51,6 +51,7 @@ import type {
   RunPhase,
   SummaryPayload,
   TokenLookupResult,
+  ToolSetupItem,
   WireAttachment,
 } from "./types";
 import { PLAN_APPROVAL_CANCEL, PLAN_APPROVAL_RUN, PLAN_APPROVAL_TEXT } from "./types";
@@ -408,6 +409,7 @@ export interface BridgeController {
     addressBookChainId?: number;
     addToken?: AddTokenSetupPayload;
     removeToken?: RemoveTokenSetupPayload;
+    enabledTools?: string[];
   }) => boolean;
   sendPinAuth: (mode: "existing" | "setup", pin: string) => boolean;
   sendVerifyPin: (pin: string) => boolean;
@@ -1707,6 +1709,16 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     ...(typeof rawNetwork.tor_detail === "string" ? { torDetail: rawNetwork.tor_detail } : {}),
                   }
                 : undefined;
+            const tools: ToolSetupItem[] | undefined = Array.isArray(setup.tools)
+              ? setup.tools
+                  .filter((t): t is Record<string, unknown> => isPlainRecord(t) && typeof t.name === "string")
+                  .map((t) => ({
+                    name: String(t.name),
+                    kind: typeof t.kind === "string" ? t.kind : "",
+                    description: typeof t.description === "string" ? t.description : "",
+                    enabled: t.enabled !== false,
+                  }))
+              : undefined;
             dispatch({
               type: "SET_CLOUD_SETUP",
               setup: {
@@ -1740,6 +1752,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 addressBook,
                 ...(addressBooks ? { addressBooks } : {}),
                 ...(tokens ? { tokens } : {}),
+                ...(tools ? { tools } : {}),
                 ...(isPlainRecord(setup.page_defaults)
                   ? {
                       pageDefaults: {
@@ -2536,6 +2549,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       addressBookChainId?: number;
       addToken?: AddTokenSetupPayload;
       removeToken?: RemoveTokenSetupPayload;
+      enabledTools?: string[];
     }): boolean {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       const body: Record<string, unknown> = {
@@ -2596,6 +2610,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           address: payload.removeToken.address,
         };
       }
+      if (payload.enabledTools !== undefined) body.enabled_tools = payload.enabledTools;
       send(body);
       return true;
     },
