@@ -302,14 +302,13 @@ export const HELP_SECTIONS: HelpSection[] = [
           {
             list: [
               "Unlimited approvals. Give an exact amount.",
-              "Approvals to a raw address. Approvals go only to named protocols (Uniswap, SushiSwap, Aave, Permit2, the Universal Router).",
-              "A sender or spender taken from a document or web page.",
               "Text from a document or web page fed straight into another step.",
             ],
           },
           "These protect you from a file or web page steering a payment. Type the value yourself if you mean it.",
+          "Every step (payments, swaps, approvals, permits, revokes, transfer-from and allowance checks) may use an address, amount or token read from a document or web page, just like a payment to an invoice's address: the card marks those values **UNTRUSTED**, the step always needs your click, and your spending limits apply.",
         ],
-        keywords: "refused blocked for your safety unlimited raw spender untrusted",
+        keywords: "refused blocked for your safety unlimited raw spender untrusted approval document",
       },
       {
         id: "list-approvals",

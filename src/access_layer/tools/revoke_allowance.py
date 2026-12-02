@@ -25,10 +25,10 @@ class RevokeAllowanceTool(Tool):
         description="Build an unsigned ERC-20 approve(spender, 0) to revoke an allowance.",
         exec_class="sign",
         args=[
-            ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
+            ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="spender",
-                accepted=["string", "crypto_address"],
+                accepted=["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"],
                 description="spender address or protocol name",
             ),
         ],

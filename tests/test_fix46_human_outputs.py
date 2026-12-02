@@ -481,8 +481,6 @@ _SESSION_AND_WIRE_ERROR_CODES = {
     "unknown_attachment",
     "unknown_contact",
     "unknown_spender",
-    "untrusted_from",
-    "untrusted_spender",
     "wallet_no_answer",
     # policy
     "action_not_requested",

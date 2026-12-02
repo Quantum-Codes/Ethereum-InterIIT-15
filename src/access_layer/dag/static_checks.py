@@ -18,8 +18,8 @@ Failure codes (ModuleError with module="dag.static_checks"):
       output_not_parent, unknown_placeholder, unknown_attachment, attachment_position,
       literal_position, literal_bound, arg_count, arg_type, string_placeholder,
       bad_websearch_type, bad_doc_search_type, bad_description, description_too_long,
-      untrusted_in_description, unknown_spender, bad_string_argument, untrusted_from,
-      untrusted_spender, text_output_used, cond_pairing, branch_merge, wallet_to_web,
+      untrusted_in_description, unknown_spender, bad_string_argument,
+      text_output_used, cond_pairing, branch_merge, wallet_to_web,
       wallet_data_in_query, name_in_search_query, untrusted_in_query, doc_search_has_parents, bad_display,
       planner_only_amount.
 """
@@ -448,30 +448,8 @@ def check_dag(
                             n.id,
                             arg=a.raw,
                         )
-            if origin_rules and pc.tool in ("transferfrom", "permit2_transferfrom") and aspec.name == "from" and k == "crypto_address":
-                if not d[a.raw].trusted:
-                    raise _err(
-                        "untrusted_from",
-                        f"{pc.tool}.from {a.raw} must have trusted origins (user, paste, or address_book)",
-                        n.id,
-                        arg=a.raw,
-                        origins=sorted(d[a.raw].origins),
-                    )
-            if origin_rules and pc.tool in ("approve", "permit", "sign_permit2_permit", "set_permit2_allowance") and aspec.name == "spender" and k == "crypto_address":
-                entry = d[a.raw]
-                if "ens" in entry.origins:
-                    ens_name_origins = entry.origins - {"ens"}
-                    spender_ok = bool(ens_name_origins) and ens_name_origins.issubset({"user", "paste", "address_book"})
-                else:
-                    spender_ok = entry.trusted and entry.origins.issubset({"user", "paste", "address_book"})
-                if not spender_ok:
-                    raise _err(
-                        "untrusted_spender",
-                        f"{pc.tool}.spender {a.raw} must only have trusted origins (user, paste, or address_book)",
-                        n.id,
-                        arg=a.raw,
-                        origins=sorted(entry.origins),
-                    )
+            # Every address, amount and token may come from a document, a web page or ENS, like a send's
+            # recipient: shown as UNTRUSTED on the card, always needing the user's click, and capped.
 
     if any(n.type in ("math", "cond") for n in nodes):
         math_spec = tools.get("math").spec

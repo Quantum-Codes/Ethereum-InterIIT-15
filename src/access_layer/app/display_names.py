@@ -422,8 +422,6 @@ ERROR_MESSAGES: dict[str, str] = {
     "contact_not_paid": "I stopped because the plan tried to pay a different address than the contact you named.",
     "duplicate_action": "I stopped because the plan tried to repeat the same action more than once. Try rephrasing your request.",
     "planner_only_amount": "I stopped because the amount didn't come from your message or document. State the exact amount you want and try again.",
-    "untrusted_from": "For your safety, the source address must come from your own message or address book, not from a document or web page.",
-    "untrusted_spender": "For your safety, the spender must come from your own message or known protocols, not from a document or web page.",
     "text_output_used": "For your safety, text read from a document or web page can't be fed straight into another step. Type the value yourself if you want to use it.",
     "tool_disabled": "That feature is turned off right now.",
     "injection_blocked": "I stopped because the request, document, or web page looked like it was trying to override your instructions.",

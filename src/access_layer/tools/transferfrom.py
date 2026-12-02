@@ -37,20 +37,20 @@ class TransferFromTool(Tool):
         description="Build an unsigned ERC-20 transferFrom(from, to, amount) using an existing allowance.",
         exec_class="sign",
         args=[
-            ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
+            ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="from",
-                accepted=["crypto_address", "output:check_registry"],
+                accepted=["crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"],
                 description="source address to pull tokens from",
             ),
             ArgSpec(
                 name="to",
-                accepted=["string", "crypto_address", "output:check_registry"],
+                accepted=["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"],
                 description="destination address or 'me'",
             ),
             ArgSpec(
                 name="amount",
-                accepted=["amount", "output:math", "output:allowance"],
+                accepted=["amount", "output:math", "output:allowance", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                 description="human-unit amount to pull",
             ),
         ],

@@ -1819,8 +1819,8 @@ def test_wp7_static_rule7_spenders_and_me_strings():
             "n1",
         )
 
-    # R1: raw <crypto_address_1> spender accepted on approve, permit, sign_permit2_permit
-    # ONLY when trusted with origins subset of {"user", "address_book"}.
+    # R1: a <crypto_address_1> spender is accepted on approve, permit, sign_permit2_permit from any
+    # origin, like a send's recipient (document and web values are shown UNTRUSTED and always need a click).
     for tool_name in ("approve", "permit", "sign_permit2_permit"):
         for ok_origins in ({"user"}, {"address_book"}, {"user", "address_book"}):
             d_ok = [e for e in D if e.placeholder != "<crypto_address_1>"] + [
@@ -1831,15 +1831,16 @@ def test_wp7_static_rule7_spenders_and_me_strings():
                 d_ok,
                 REAL_TOOLS,
             )
-        for bad_origins in ({"doc"}, {"web"}, {"ens"}, {"user", "doc"}):
-            d_bad = [e for e in D if e.placeholder != "<crypto_address_1>"] + [
-                DictEntry(placeholder="<crypto_address_1>", value=BOB, origins=bad_origins)
+        for doc_origins in ({"doc"}, {"web"}, {"ens"}, {"user", "doc"}):
+            d_doc = [e for e in D if e.placeholder != "<crypto_address_1>"] + [
+                DictEntry(placeholder="<crypto_address_1>", value=BOB, origins=doc_origins)
             ]
-            assert _real_code_of(
-                y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}'),
-                dict_entries=d_bad,
-            ) == ("untrusted_spender", "n1")
-        # FIX42: pre-resolved user+ens crypto_address accepted statically as spender, doc+ens refused
+            check_dag(
+                parse_dag(y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')),
+                d_doc,
+                REAL_TOOLS,
+            )
+        # FIX42: pre-resolved user+ens crypto_address accepted statically as spender; doc+ens accepted too
         d_ens_ok = list(D) + [
             DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user", "ens"}, meta={"ens": "dave.eth"})
         ]
@@ -1853,10 +1854,13 @@ def test_wp7_static_rule7_spenders_and_me_strings():
         d_ens_doc = list(D) + [
             DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"doc", "ens"}, meta={"ens": "dave.eth"})
         ]
-        assert _real_code_of(
-            y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}'),
-            dict_entries=d_ens_doc,
-        ) == ("untrusted_spender", "n1")
+        check_dag(
+            parse_dag(
+                y(f'{{id: n1, type: tool, call: "{tool_name}(<currency_1>, <crypto_address_1>, <amount_1>)", parents: []}}')
+            ),
+            d_ens_doc,
+            REAL_TOOLS,
+        )
 
 
 def test_wp7_static_rule8_transferfrom_from_trusted():
@@ -1881,19 +1885,27 @@ def test_wp7_static_rule8_transferfrom_from_trusted():
         REAL_TOOLS,
     )
 
-    # Untrusted DictEntry -> untrusted_from; doc_search -> arg_type
+    # Document / web / ENS sources are accepted for transferfrom.from like a send's recipient
+    # (shown UNTRUSTED on the card and always needing the user's click).
     for origins in ({"doc"}, {"web"}, {"ens"}):
-        d_bad = list(D) + [DictEntry(placeholder="<crypto_address_2>", value=ALICE, origins=origins)]
-        assert _real_code_of(
-            y('{id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_2>, \'me\', <amount_1>)", parents: []}'),
-            dict_entries=d_bad,
-        ) == ("untrusted_from", "n1")
-    assert _real_code_of(
-        y(
-            '{id: n1, type: tool, call: "websearch(\'weth\', \'address\')", parents: []}',
-            '{id: n2, type: tool, call: "transferfrom(<currency_1>, <output_1>, \'me\', <amount_1>)", parents: [n1]}',
+        d_doc = list(D) + [DictEntry(placeholder="<crypto_address_2>", value=ALICE, origins=origins)]
+        check_dag(
+            parse_dag(
+                y('{id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_2>, \'me\', <amount_1>)", parents: []}')
+            ),
+            d_doc,
+            REAL_TOOLS,
         )
-    ) == ("arg_type", "n2")
+    check_dag(
+        parse_dag(
+            y(
+                '{id: n1, type: tool, call: "websearch(\'weth\', \'address\')", parents: []}',
+                '{id: n2, type: tool, call: "transferfrom(<currency_1>, <output_1>, \'me\', <amount_1>)", parents: [n1]}',
+            )
+        ),
+        D,
+        REAL_TOOLS,
+    )
 
 
 def test_wp7_static_rule9_wallet_to_web_extended():
@@ -2269,8 +2281,9 @@ def test_fix3a_math_leaf_static_checks():
         DictEntry(placeholder="<url_1>", value="https://example.com/inv", origins={"user"}),
     ]
 
-    # doc_search amount -> math (1-op, 2-op, or chained math) -> approve_permit2 / sign_permit2_permit rejected
-    bad_chains = [
+    # doc_search amount -> math -> Permit2 approvals/permits is now accepted (like approve, permit and send);
+    # a math node still cannot launder a document or web amount into transferfrom.
+    allowed_chains = [
         """
 nodes:
   - {id: n1, type: tool, call: "doc_search(<doc_1>, 'amount', 'amt')", parents: []}
@@ -2284,11 +2297,33 @@ nodes:
   - {id: n3, type: math, call: "math(<output_2> + 2)", parents: [n2]}
   - {id: n4, type: tool, call: "sign_permit2_permit(<currency_1>, 'uniswap', <output_3>)", parents: [n3]}
 """,
-        """
+    ]
+    entries_ok = d_entries + [DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"})]
+    for dag_yaml in allowed_chains:
+        check_dag(parse_dag(dag_yaml), entries_ok, REAL_TOOLS, attachments={"<doc_1>"})
+
+    # A web amount through math into transferfrom is now accepted too (send's sources everywhere).
+    check_dag(
+        parse_dag(
+            """
 nodes:
   - {id: n1, type: tool, call: "websearch(<url_1>, 'amount')", parents: []}
   - {id: n2, type: math, call: "math(<output_1>)", parents: [n1]}
   - {id: n3, type: tool, call: "transferfrom(<currency_1>, <crypto_address_1>, 'me', <output_2>)", parents: [n2]}
+"""
+        ),
+        entries_ok,
+        REAL_TOOLS,
+    )
+
+    # A math node still cannot launder a leaf into a parameter that does not accept that leaf kind:
+    # an allowance read is not an amount for permit2_transferfrom (which takes a Permit2 allowance).
+    bad_chains = [
+        """
+nodes:
+  - {id: n1, type: tool, call: "allowance(<currency_1>, 'me', 'uniswap')", parents: []}
+  - {id: n2, type: math, call: "math(<output_1>)", parents: [n1]}
+  - {id: n3, type: tool, call: "permit2_transferfrom(<currency_1>, <crypto_address_1>, 'me', <output_2>)", parents: [n2]}
 """,
     ]
     entries_with_addr = d_entries + [DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"user"})]
@@ -3552,21 +3587,24 @@ def test_fix18_ens_spender_run_dag_never_auto_approved_and_summaries(monkeypatch
     assert BOB in sp_line and "dave.eth" in sp_line and "[CALCULATED]" in sp_line
     assert "Spender is not in the known-contract list" in rep_app.summaries["n1"]["lines"]
 
-    # 2. Document ENS entry feeding approve: refused at static/policy check with untrusted_spender
+    # 2. Document ENS entry feeding approve: accepted, but marked UNTRUSTED and never auto-approved
     d_doc = list(D) + [
         DictEntry(placeholder="<crypto_address_1>", value=BOB, origins={"doc", "ens"}, meta={"ens": "dave.eth"})
     ]
-    with pytest.raises(ModuleError) as exc_doc:
-        run_dag(
-            dag_approve,
-            d_doc,
-            ctx,
-            REAL_TOOLS,
-            approve=lambda n, s, r: True,
-            submit=lambda nid, sr: {"status": "ok", "hash": "0x" + "bb" * 32},
-            verify_receipt=False,
-        )
-    assert exc_doc.value.code == "untrusted_spender"
+    approved_doc: list[str] = []
+    rep_doc = run_dag(
+        dag_approve,
+        d_doc,
+        ctx,
+        REAL_TOOLS,
+        approve=lambda n, s, r: approved_doc.append(n.id) or True,
+        submit=lambda nid, sr: {"status": "ok", "hash": "0x" + "bb" * 32},
+        verify_receipt=False,
+    )
+    assert rep_doc.status == {"n1": "ok"}
+    assert rep_doc.auto_approved == [] and approved_doc == ["n1"]
+    sp_doc = next(line for line in rep_doc.summaries["n1"]["lines"] if line.startswith("Spender:"))
+    assert BOB in sp_doc and "[UNTRUSTED]" in sp_doc
 
 
 def test_fix28_no_names_in_search_plan_and_runtime():

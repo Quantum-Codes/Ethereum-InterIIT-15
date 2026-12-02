@@ -41,11 +41,11 @@ class PermitTool(Tool):
         description="Build an unsigned EIP-2612 permit (typed data) for an exact amount.",
         exec_class="sign",
         args=[
-            ArgSpec(name="token", accepted=["currency"], description="EIP-2612 token symbol"),
-            ArgSpec(name="spender", accepted=["string", "crypto_address"],
+            ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"], description="EIP-2612 token symbol"),
+            ArgSpec(name="spender", accepted=["string", "crypto_address", "output:websearch:address", "output:doc_search:address", "output:check_registry"],
                     description="protocol name from the spender table or 0x address"),
             ArgSpec(name="amount",
-                    accepted=["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"],
+                    accepted=["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"],
                     description="exact human-unit amount"),
         ],
     )

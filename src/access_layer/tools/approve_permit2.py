@@ -34,10 +34,10 @@ class ApprovePermit2Tool(Tool):
         description="Build an unsigned ERC-20 approve for Permit2 with an exact amount (never unlimited).",
         exec_class="sign",
         args=[
-            ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
+            ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="amount",
-                accepted=["amount", "output:math"],
+                accepted=["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"],
                 description="exact human-unit amount",
             ),
         ],

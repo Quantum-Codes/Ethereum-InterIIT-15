@@ -26,7 +26,7 @@ from access_layer.dag import DictEntry, Node, run_dag
 from access_layer.dag.static_checks import check_dag, default_tools
 from access_layer.front import Attachment, PlanResult, tag_request
 from access_layer.policy import Value, check_plan_against_request
-from access_layer.policy._verify import _check_trusted_spender, verify_and_extract
+from access_layer.policy._verify import verify_and_extract
 from access_layer.policy.auto_approve import AutoApprover
 
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
@@ -282,17 +282,6 @@ def test_secret_screening_switch(caplog: pytest.LogCaptureFixture) -> None:
 # --------------------------------------------------------------------------- #
 # 1.3 origin_rules switch
 # --------------------------------------------------------------------------- #
-
-def test_origin_rules_check_trusted_spender() -> None:
-    """_check_trusted_spender enforces trusted origins by default, skips when origin_rules is off."""
-    untrusted_val = Value(value=ATTACKER, origins=frozenset({"doc"}), trusted=False)
-    with pytest.raises(ModuleError) as exc_def:
-        _check_trusted_spender("policy._verify", untrusted_val)
-    assert exc_def.value.code == "untrusted_spender"
-
-    # With origin_rules=False, untrusted_val is accepted
-    _check_trusted_spender("policy._verify", untrusted_val, origin_rules=False)
-
 
 def test_origin_rules_planner_only_amount() -> None:
     """planner_only_amount is rejected by default, accepted when origin_rules is off."""

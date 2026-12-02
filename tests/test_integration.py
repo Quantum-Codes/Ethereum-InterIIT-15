@@ -697,17 +697,16 @@ def test_wp7_integration_static_rejections():
     untrusted_tf = parse_dag(
         'nodes:\n  - {id: n1, type: tool, call: "transferfrom(<currency_1>, <crypto_address_1>, \'me\', <amount_1>)", parents: []}\n'
     )
-    with pytest.raises(ModuleError) as e_tf:
-        check_dag(
-            untrusted_tf,
-            [
-                DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
-                DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"doc"}),
-                DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
-            ],
-            TOOLS,
-        )
-    assert e_tf.value.code == "untrusted_from"
+    # A document "from" address is now accepted like a send's recipient (UNTRUSTED, always a click).
+    check_dag(
+        untrusted_tf,
+        [
+            DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
+            DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"doc"}),
+            DictEntry(placeholder="<amount_1>", value="5", origins={"user"}),
+        ],
+        TOOLS,
+    )
 
     allow_web = parse_dag(
         """
