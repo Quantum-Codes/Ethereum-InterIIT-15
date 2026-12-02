@@ -648,8 +648,9 @@ def plan(
     """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG.
 
     The cloud model plans when the complexity score reaches `threshold` (threshold 0: always).
-    fallback_to_cloud=False keeps a request below the threshold on the local model even when the
-    local model fails or is not running (the app's "Local" planner mode).
+    With fallback_to_cloud=True (the default, used in the app's "Local" planner mode), a local
+    plan_failed, too_many_turns, or local_unreachable escalates once to cloud_llm after
+    confirm_cloud approves; fallback_to_cloud=False disables that escalation.
     """
     if not isinstance(tagged, TaggedRequest):
         raise ModuleError(MOD, "bad_input", "tagged must be a TaggedRequest")
@@ -687,7 +688,7 @@ def plan(
             raise ModuleError(
                 MOD,
                 "cloud_declined",
-                "The request was not sent to the cloud model. Try a simpler request.",
+                "The request was not sent to the cloud model. Try a simpler request, or rephrase it.",
                 {"reason": reason},
             )
         cloud_approved = True

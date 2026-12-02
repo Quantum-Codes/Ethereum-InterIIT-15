@@ -2664,7 +2664,7 @@ export function explainRunError(
     return "The wallet could not send the transaction.";
   }
   if (code === "cloud_declined") {
-    return "I didn't send this to the cloud model. Raise the cloud threshold in Settings or turn off the cloud model to keep requests local.";
+    return "I didn't send this to the cloud model. Try a simpler request or rephrase it; to keep complex requests local, raise the cloud threshold in Settings.";
   }
   if (code === "cloud_unconfigured") {
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";

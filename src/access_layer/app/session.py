@@ -6328,6 +6328,8 @@ class AppSession:
             self._check_cancelled(run_id)
             if cloud_approved_for_run:
                 return True
+            if reason == "complex" and not self.cloud_planner_ask:
+                return True
             if reason == "complex":
                 why = "This request is too complex for the model on this computer"
             elif reason == "local_unreachable":
@@ -6444,14 +6446,13 @@ class AppSession:
                         _plan_choose,
                         cloud_llm=selected_cloud_llm,
                         # Cloud mode: threshold 0 sends every request to the cloud model, without
-                        # asking (the user chose Cloud). Local mode: the cloud model only at the
-                        # threshold, and no switch to the cloud when the local model fails.
+                        # asking (the user chose Cloud). Local mode: the cloud model at the
+                        # threshold (asking when cloud_planner_ask is true), or after a local
+                        # failure or unreachable local server (always asking Approve / Deny).
                         threshold=0 if cloud_mode else self.cloud_threshold,
-                        confirm_cloud=(
-                            None if cloud_mode else (_confirm_cloud if self.cloud_planner_ask else None)
-                        ),
+                        confirm_cloud=None if cloud_mode else _confirm_cloud,
                         rpc=rpc,
-                        fallback_to_cloud=False,
+                        fallback_to_cloud=not cloud_mode,
                     )
                 if getattr(plan_res, "preview", False) is True:
                     preview_run = True
