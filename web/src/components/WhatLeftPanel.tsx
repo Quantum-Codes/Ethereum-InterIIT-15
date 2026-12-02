@@ -77,25 +77,6 @@ export function WhatLeftPanel({
       <div className="section-header">
         <div className="what-left-title-row">
           <h2 id="what-left-heading">{heading}</h2>
-          {finished && records.length > 0 ? (
-            <button
-              type="button"
-              className="what-left-expand-btn"
-              aria-label="Expand outbound requests table"
-              title="Expand table"
-              onClick={() => setShowTableModal(true)}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          ) : null}
         </div>
         <div className="what-left-actions">
           {finished && recordToSave ? (
@@ -142,7 +123,27 @@ export function WhatLeftPanel({
               {records.length === 0 ? (
                 <p className="muted">No outbound requests left this computer during this run.</p>
               ) : (
-                <div className="what-left-table-wrap">
+                <>
+                  <div className="what-left-table-toolbar">
+                    <button
+                      type="button"
+                      className="what-left-expand-btn"
+                      aria-label="Expand outbound requests table"
+                      title="Expand table"
+                      onClick={() => setShowTableModal(true)}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                  <div className="what-left-table-wrap">
                   <table className="what-left-table">
                     <thead>
                       <tr>
@@ -163,7 +164,8 @@ export function WhatLeftPanel({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                  </div>
+                </>
               )}
             </>
           )}

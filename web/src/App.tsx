@@ -40,7 +40,6 @@ import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
-  PASTE_OPEN_TAG,
   createInitialState,
   explainRunError,
   explainTokenError,
@@ -48,6 +47,7 @@ import {
   formatRunWarning,
   getComposerDisabledReason,
   getNextStepHint,
+  parseWireTextToComposer,
   reducer,
   renderTimeMarkers,
   shortenAddress,
@@ -57,6 +57,7 @@ import {
   PLAN_APPROVAL_RUN,
   type CloudSetupState,
   type DoneMessage,
+  type PasteRange,
   type ReaderChoice,
   type RunError,
   type WireAttachment,
@@ -902,30 +903,40 @@ export function App() {
   // edited text as a new request with the same settings and attachments.
   const [editingPrompt, setEditingPrompt] = useState(false);
   const [promptEditDraft, setPromptEditDraft] = useState("");
+  const [promptEditPastes, setPromptEditPastes] = useState<PasteRange[]>([]);
   useEffect(() => {
     if (state.run.active || !state.run.requestText) {
       setEditingPrompt(false);
     }
   }, [state.run.active, state.run.requestText]);
-  // Pasted text is marked as pasted (never trusted like typed text). Editing would turn it into typed
-  // text, so a prompt with pasted text cannot be edited in place.
-  const sentPromptHasPaste = (lastSubmittedRef.current?.wireText ?? "").includes(PASTE_OPEN_TAG);
   const handleEditPrompt = () => {
-    if (state.run.active || sentPromptHasPaste) return;
+    if (state.run.active) return;
+    const wire = lastSubmittedRef.current?.wireText;
+    if (wire) {
+      const parsed = parseWireTextToComposer(wire);
+      if (!parsed.text) return;
+      setPromptEditDraft(parsed.text);
+      setPromptEditPastes(parsed.pastes);
+      setEditingPrompt(true);
+      return;
+    }
     const text = sentPromptText();
     if (!text) return;
     setPromptEditDraft(text);
+    setPromptEditPastes([]);
     setEditingPrompt(true);
   };
   const cancelPromptEdit = () => {
     setEditingPrompt(false);
     setPromptEditDraft("");
+    setPromptEditPastes([]);
   };
   const sendPromptEdit = (wireText: string, displayText: string): boolean => {
     const ok = handleRetryPrompt(wireText, displayText);
     if (ok) {
       setEditingPrompt(false);
       setPromptEditDraft("");
+      setPromptEditPastes([]);
     }
     return ok;
   };
@@ -1789,6 +1800,7 @@ export function App() {
                           {editingPrompt ? (
                             <InlinePromptEditor
                               initialText={promptEditDraft}
+                              initialPastes={promptEditPastes}
                               attachmentsCount={lastSubmittedRef.current?.attachments.length ?? 0}
                               disabledReason={composerDisabledReason}
                               onCancel={cancelPromptEdit}
@@ -1827,11 +1839,9 @@ export function App() {
                               data-tooltip={
                                 state.run.active
                                   ? "Wait for this request to finish"
-                                  : sentPromptHasPaste
-                                    ? "Has pasted text: paste it again in a new prompt instead"
-                                    : "Edit"
+                                  : "Edit"
                               }
-                              disabled={state.run.active || sentPromptHasPaste}
+                              disabled={state.run.active}
                               onClick={handleEditPrompt}
                             >
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">

@@ -1669,6 +1669,41 @@ export function buildWireTextWithPastes(text: string, pastes: PasteRange[]): str
 }
 
 /**
+ * Reconstruct editor text and `PasteRange` spans from a submitted `wireText` containing `<paste>...</paste>`.
+ */
+export function parseWireTextToComposer(wireText: string): { text: string; pastes: PasteRange[] } {
+  if (!wireText || !wireText.includes(PASTE_OPEN_TAG)) {
+    return { text: wireText, pastes: [] };
+  }
+  const pastes: PasteRange[] = [];
+  let text = "";
+  let pos = 0;
+  let seq = 1;
+  while (pos < wireText.length) {
+    const openIdx = wireText.indexOf(PASTE_OPEN_TAG, pos);
+    if (openIdx === -1) {
+      text += wireText.slice(pos);
+      break;
+    }
+    text += wireText.slice(pos, openIdx);
+    const innerStart = openIdx + PASTE_OPEN_TAG.length;
+    const closeIdx = wireText.indexOf(PASTE_CLOSE_TAG, innerStart);
+    if (closeIdx === -1) {
+      text += wireText.slice(openIdx);
+      break;
+    }
+    const inner = wireText.slice(innerStart, closeIdx);
+    if (inner.length > 0) {
+      const start = text.length;
+      text += `${PASTE_DISPLAY_PREFIX}${inner}`;
+      pastes.push({ id: `paste-${seq++}`, start, end: text.length });
+    }
+    pos = closeIdx + PASTE_CLOSE_TAG.length;
+  }
+  return { text, pastes };
+}
+
+/**
  * Build the user-visible request text with `@pasted (...)` wrappers stripped to inner text.
  */
 export function buildDisplayTextWithPastes(text: string, pastes: PasteRange[]): string {
