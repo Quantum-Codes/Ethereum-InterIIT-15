@@ -85,3 +85,52 @@ def test_runs_that_are_not_one_number_are_left_as_typed(typed):
 def test_other_number_words_are_left_alone(typed):
     tagged = tag_request(typed, BOOK)
     assert not any(e.placeholder.startswith(("<amount_", "<number_")) for e in tagged.entries)
+
+
+# --- edge cases found by the 3 Dec probe -----------------------------------------------------
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "send one point five ETH to Alice",    # was masked as an amount of 5 before the fix
+        "send zero point five ETH to Alice",
+        "send 1 point five ETH to Alice",
+        "send 1, two ETH to Alice",
+        "send five and two ETH to Alice",
+        "send two and a half ETH to Alice",
+    ],
+)
+def test_words_that_do_not_start_the_number_are_never_converted(typed):
+    tagged = tag_request(typed, BOOK)
+    assert not any(e.placeholder.startswith("<amount_") and e.value in ("2", "5") for e in tagged.entries)
+
+
+@pytest.mark.parametrize("dash", ["-", chr(0x2010), chr(0x2011), chr(0x2013), chr(0x2014), chr(0x2212)])
+def test_any_dash_between_number_words(dash):
+    tagged = tag_request(f"send twenty{dash}five USDC to Alice", BOOK)
+    assert [e.value for e in tagged.entries if e.placeholder.startswith("<amount_")] == ["25"]
+
+
+def test_and_between_two_amounts_still_converts_both():
+    tagged = tag_request("send one ETH and two USDC to Alice", BOOK)
+    assert [e.value for e in tagged.entries if e.placeholder.startswith("<amount_")] == ["1", "2"]
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["often USDC goes to Alice", "attention ETH holders", "the ones ETH", "network ETH fee", "tenfold ETH"],
+)
+def test_number_words_inside_other_words_are_left_alone(typed):
+    tagged = tag_request(typed, BOOK)
+    assert not any(e.placeholder.startswith(("<amount_", "<number_")) for e in tagged.entries)
+
+
+def test_long_runs_are_scanned_once():
+    import time
+
+    from access_layer.front.tagger import _number_words_to_digits
+
+    text = ("send " + " ".join(["one"] * 1000))[:4000]
+    start = time.perf_counter()
+    _number_words_to_digits(text)
+    assert time.perf_counter() - start < 0.1

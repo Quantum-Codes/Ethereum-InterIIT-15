@@ -191,7 +191,7 @@ def _parse_below_thousand(tokens: list[str], i: int) -> tuple[int | None, int]:
 def _number_phrase_value(phrase: str) -> int | None:
     """Value of one well-formed number phrase ('two', 'twenty-five', 'two hundred and fifty',
     'two thousand five hundred'), or None if the words are not exactly one number."""
-    tokens = [w for w in re.split(r"[\s-]+", phrase.lower()) if w]
+    tokens = [w for w in re.split(_NUM_SEP, phrase.lower()) if w]
     value, i = _parse_below_thousand(tokens, 0)
     if value is None:
         return None
@@ -204,24 +204,72 @@ def _number_phrase_value(phrase: str) -> int | None:
     return value if i == len(tokens) else None
 
 
+# Unicode hyphens and dashes (U+2010..U+2015) and the minus sign (U+2212), built with chr() so the
+# source stays ASCII.
+_DASH_CHARS = "".join(chr(c) for c in range(0x2010, 0x2016)) + chr(0x2212)
+# Separators between number words: spaces, the ASCII hyphen and the dashes above.
+_NUM_SEP = r"[\s\-" + _DASH_CHARS + r"]+"
+_DECIMAL_WORDS = frozenset({"point", "dot", "decimal", "comma"})
+# The last word (letters or digits, with . and , inside numbers) before a position, ignoring any
+# spaces, hyphens, dashes or other punctuation in between.
+_PREV_TOKEN_RE = re.compile(r"([\w.,]+)[^\w\n]*\Z")
+_NUM_WORD = rf"(?:{_NUM_WORD_ALT})(?![A-Za-z])"
+# One run of number words, consumed whole (possessive), so a long run is scanned once.
+_NUM_RUN_RE = re.compile(
+    rf"(?<![\w\-{_DASH_CHARS}])(?P<num>{_NUM_WORD}(?:{_NUM_SEP}(?:and{_NUM_SEP})?{_NUM_WORD})*+)",
+    re.IGNORECASE,
+)
+
+
+def _continues_a_number(text: str, end: int, *, allow_and: bool = True) -> bool:
+    """True if the word before `end` is part of a number: a number word, a digit, or a decimal word.
+
+    "one point five ETH" or "1 point five ETH" must not become "one point 5 ETH" (a masked amount
+    of 5), so a run of number words is converted only when it starts the number.
+    """
+    before = _PREV_TOKEN_RE.search(text, max(0, end - 80), end)
+    if before is None:
+        return False
+    prev = before.group(1).lower().rstrip(".,")
+    if not prev:
+        return False
+    if prev in _UNIT_WORDS or prev in _TENS_WORDS or prev in _SCALE_WORDS or prev in _DECIMAL_WORDS:
+        return True
+    if prev[-1].isdigit():
+        return True
+    # "one hundred and five" is one run already; "five and two ETH" is not one number.
+    if prev == "and" and allow_and:
+        return _continues_a_number(text, before.start(), allow_and=False)
+    return False
+
+
 def _number_words_to_digits(text: str) -> str:
     """Rewrite a run of number words directly before a token symbol or a count word as digits.
 
-    The whole run must read as exactly one number; otherwise ("one and two ETH") it is left as
-    typed, so a partly converted amount can never be masked as the wrong value.
+    The whole run must read as exactly one number and must start the number; otherwise ("one and
+    two ETH", "one point five ETH") it is left as typed, so a partly converted amount can never be
+    masked as the wrong value.
     """
     followers = sorted({*(_default_currency_symbols()), *_COUNT_NOUNS}, key=len, reverse=True)
-    pattern = re.compile(
-        rf"(?<![\w-])(?P<num>(?:{_NUM_WORD_ALT})(?:[\s-]+(?:and[\s-]+)?(?:{_NUM_WORD_ALT}))*)"
-        rf"(?=\s+(?:{'|'.join(re.escape(f) for f in followers)})(?!\w))",
+    follow_re = re.compile(
+        r"\s+(?:" + "|".join(re.escape(f) for f in followers) + r")(?!\w)",
         re.IGNORECASE,
     )
-
-    def _sub(m: re.Match[str]) -> str:
+    out: list[str] = []
+    last = 0
+    for m in _NUM_RUN_RE.finditer(text):
+        if follow_re.match(text, m.end()) is None:
+            continue
+        if _continues_a_number(text, m.start()):
+            continue
         value = _number_phrase_value(m.group("num"))
-        return str(value) if value is not None else m.group(0)
-
-    return pattern.sub(_sub, text)
+        if value is None:
+            continue
+        out.append(text[last:m.start()])
+        out.append(str(value))
+        last = m.end()
+    out.append(text[last:])
+    return "".join(out)
 
 
 _COUNT_NUMBER_RE = re.compile(
