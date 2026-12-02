@@ -2832,23 +2832,41 @@ pre {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.sayit-attach-btn-shell .sayit-circle-black-btn {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  transition: background-color 0.15s ease;
+}
+
+.sayit-attach-btn-shell .sayit-circle-black-btn:active {
+  transform: none;
 }
 
 .sayit-attach-ring {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 40px;
   pointer-events: none;
 }
 
 .sayit-attach-popover {
   position: absolute;
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + 28px);
   right: 0;
   width: min(380px, calc(100vw - 48px));
   padding: 10px 12px;
-  background: var(--surface, #1f1f1f);
-  color: var(--text, #f3f4f6);
-  border: 1px solid var(--border-strong, #3a3a3a);
+  background: #1f1f1f;
+  color: #f3f4f6;
+  border: 1px solid #3a3a3a;
   border-radius: 0 !important;
   z-index: 40;
   display: flex;
@@ -2857,7 +2875,6 @@ pre {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 150ms ease, visibility 150ms ease;
 }
 
 .sayit-attach-popover * {
@@ -2870,7 +2887,7 @@ pre {
   left: 0;
   right: 0;
   top: 100%;
-  height: 14px;
+  height: 30px;
 }
 
 .sayit-attach-popover-wrap:hover .sayit-attach-popover,
@@ -2901,8 +2918,16 @@ pre {
 .sayit-doc-label {
   font-size: 0.85rem;
   font-weight: 700;
-  color: var(--text, #f3f4f6);
+  color: #f3f4f6;
   white-space: pre;
+}
+
+.sayit-attach-popover .chip-preview-link {
+  color: #d1d5db;
+}
+
+.sayit-attach-popover .chip-preview-link:hover {
+  color: #ffffff;
 }
 
 .sayit-attach-popover .sayit-doc-remove-btn {
