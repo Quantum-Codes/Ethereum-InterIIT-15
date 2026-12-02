@@ -765,6 +765,15 @@ export const HELP_SECTIONS: HelpSection[] = [
         link: OPEN_AI,
       },
       {
+        id: "pin-change",
+        q: "How do I change my PIN?",
+        a: [
+          "Open **Settings → Reset Password**, type your **Old password** (your current 6-digit PIN), then the **New password** twice, and confirm. Wrong old PINs count towards the same lockout as the login screen.",
+        ],
+        keywords: "change pin new pin password update pincode reset password",
+        link: { category: "password", label: "Open Reset Password" },
+      },
+      {
         id: "pin-locked",
         q: "I typed the wrong PIN too many times.",
         a: ["After 5 wrong tries the PIN is locked for 30 seconds. Wait, then try again."],
@@ -774,7 +783,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "pin-forgot",
         q: "I forgot my PIN.",
         a: [
-          "There is no recovery, by design. To set a new PIN, stop the app, delete the stored PIN hash from the keystore, then start the app again:",
+          "If you still know it, change it in **Settings → Reset Password** instead. If you forgot it, there is no recovery, by design. To set a new PIN, stop the app, delete the stored PIN hash from the keystore, then start the app again:",
           { code: ".venv/bin/python -m keyring del access-layer SAYIT_PIN_HASH" },
           "On Windows: `.venv\\Scripts\\python.exe -m keyring del access-layer SAYIT_PIN_HASH`",
           "Open the page straight away and set the new PIN. (On a computer with no keystore, delete the `.pin.key` file instead.)",
