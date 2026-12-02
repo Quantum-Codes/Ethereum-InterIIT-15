@@ -2534,7 +2534,7 @@ export function explainRunError(
     return "An empty file cannot be attached.";
   }
   if (code === "unsupported_attachment_type") {
-    return "Unsupported attachment type. Allowed file types are .txt, .csv, and .pdf.";
+    return "Unsupported attachment type. Allowed file types are .txt, .csv, .pdf, .png, and .jpg/.jpeg.";
   }
   if (code === "bad_attachment_encoding") {
     return "An attached text file could not be decoded as valid UTF-8.";
@@ -2552,7 +2552,7 @@ export function explainRunError(
     return "This PDF could not be read. Try exporting it again or type the values yourself.";
   }
   if (code === "pdf_no_visible_text") {
-    return "No readable text was found in this PDF. Scanned documents are not supported.";
+    return "No readable text was found in this PDF, even with OCR. Try a clearer scan or a photo (PNG/JPEG), or type the values yourself.";
   }
   if (code === "redirect_refused") {
     return "The model endpoint attempted an HTTP redirect, which was refused for security.";

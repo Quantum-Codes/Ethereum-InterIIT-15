@@ -113,6 +113,23 @@ def _area(r) -> float:
     return max(0.0, r[2] - r[0]) * max(0.0, r[3] - r[1])
 
 
+def _union_coverage(rects, page_rect, grid: int = 64) -> float:
+    """Fraction of the page covered by the union of rects (overlaps counted once), on a grid x grid raster."""
+    x0, y0, x1, y1 = page_rect
+    w, h = (x1 - x0) or 1e-9, (y1 - y0) or 1e-9
+    cells: set[tuple[int, int]] = set()
+    for r in rects:
+        rx0, ry0, rx1, ry1 = max(r[0], x0), max(r[1], y0), min(r[2], x1), min(r[3], y1)
+        if rx1 <= rx0 or ry1 <= ry0:
+            continue
+        cx0, cx1 = int((rx0 - x0) / w * grid), min(grid, int(-(-(rx1 - x0) / w * grid // 1)))
+        cy0, cy1 = int((ry0 - y0) / h * grid), min(grid, int(-(-(ry1 - y0) / h * grid // 1)))
+        for cx in range(cx0, cx1):
+            for cy in range(cy0, cy1):
+                cells.add((cx, cy))
+    return len(cells) / float(grid * grid)
+
+
 def _inter(a, b) -> float:
     return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
 
@@ -590,7 +607,9 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
             page_rect = (page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)
             page_area = _area(page_rect) or 1e-9
             images = _page_images_ordered(page)
-            has_scan_image = any(_inter(im.rect, page_rect) / page_area >= SCAN_MIN_IMAGE_COVERAGE for im in images)
+            # Combined area of all images: scanners often store a page as several bands or tiles,
+            # none of which covers half the page on its own.
+            has_scan_image = _union_coverage([im.rect for im in images], page_rect) >= SCAN_MIN_IMAGE_COVERAGE
 
             visible: list[_Span] = []
             deferred_tr3: list[str] = []
@@ -630,7 +649,9 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
             page_texts.append(assembled)
             page_line_info.append(tuple(line_infos))
 
-            is_scan_page = has_scan_image and len(assembled.strip()) < SCAN_MAX_VISIBLE_CHARS
+            is_scan_page = (has_scan_image and len(assembled.strip()) < SCAN_MAX_VISIBLE_CHARS) or (
+                bool(images) and not assembled.strip()  # no visible text at all: only OCR can read it
+            )
             if is_scan_page:
                 scan_pages.append(pno)
                 large_images.append(())

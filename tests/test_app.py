@@ -2536,7 +2536,7 @@ def test_fix9_web_explain_run_error_has_friendly_messages():
     body = state_ts[start:]
     expected_exact = {
         "pdf_too_many_pages": "This PDF has more than 30 pages. Attach a shorter document, or type the values yourself.",
-        "pdf_no_visible_text": "No readable text was found in this PDF. Scanned documents are not supported.",
+        "pdf_no_visible_text": "No readable text was found in this PDF, even with OCR. Try a clearer scan or a photo (PNG/JPEG), or type the values yourself.",
     }
     expected_codes = (
         "pdf_too_many_pages",
