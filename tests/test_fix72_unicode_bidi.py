@@ -172,18 +172,28 @@ def test_b4_benign_modern_css_remains_visible(style: str):
 
 
 def test_b4_var_and_calc_hiding_or_color_marked_unresolved_and_propagated():
+    # Hiding/layout properties with var()/calc() still drop the subtree
     for style in (
         "opacity:var(--op)",
         "display:var(--disp)",
-        "color:var(--fg)",
-        "background-color:var(--bg)",
-        "font-size:calc(1px - 1px)",
         "transform:translateX(calc(-9999px))",
         "overflow:hidden;height:calc(1px - 1px)",
         "position:absolute;left:calc(-9999px)",
     ):
         res = html_visible_text(f'<div style="{style}">SECRET</div><p>OK</p>')
         assert "SECRET" not in res.text
+        assert "OK" in res.text
+        assert res.unresolved_count > 0
+        assert "unresolved_css" in res.flags
+
+    # FIX79: unresolvable color/background/font-size with var()/calc() warns via
+    # unresolved_css while keeping children (real sites use theme variables everywhere)
+    for style in (
+        "color:var(--fg)",
+        "background-color:var(--bg)",
+        "font-size:calc(1px - 1px)",
+    ):
+        res = html_visible_text(f'<div style="{style}">SECRET</div><p>OK</p>')
         assert "OK" in res.text
         assert res.unresolved_count > 0
         assert "unresolved_css" in res.flags
