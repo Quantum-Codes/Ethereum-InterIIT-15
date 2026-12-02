@@ -146,6 +146,22 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function openDocInNewTab(doc: DocAttachment) {
+  try {
+    const binary = atob(doc.dataB64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: doc.mime || "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch {
+    // Ignore malformed base64
+  }
+}
+
 export function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactNode[] {
   const ordered = [...pastes].sort((a, b) => a.start - b.start);
   const parts: ReactNode[] = [];
@@ -548,9 +564,17 @@ export function ComposerPanel({
               <li key={d.id} className="chip">
                 <div className="chip-content">
                   <span className="chip-tag">{d.label}</span>
-                  <span className="chip-preview">
+                  <a
+                    href="#open-document"
+                    className="chip-preview chip-preview-link"
+                    title={`Open ${d.localName} in a new tab`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openDocInNewTab(d);
+                    }}
+                  >
                     {d.localName} ({formatBytes(d.sizeBytes)})
-                  </span>
+                  </a>
                 </div>
                 <button
                   type="button"
