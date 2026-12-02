@@ -1939,6 +1939,7 @@ export function App() {
                       state.pending.question && state.pending.question.input === "text"
                     )}
                     neutralError={state.run.error?.code === "unknown_contact"}
+                    stopRequested={state.run.stopRequested}
                     clarifications={state.run.clarifications}
                     displayNames={state.displayNames}
                   />

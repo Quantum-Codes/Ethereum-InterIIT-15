@@ -6168,6 +6168,7 @@ class AppSession:
                     rpc=selected_rpc_opt.id,
                 ) from exc
             raise
+        self._check_cancelled(run_id)
         if prompt.chain_id != rpc_chain_id:
             raise _err(
                 "rpc_chain_mismatch",
