@@ -78,6 +78,13 @@ _NAMED_COLORS = {
 }
 _PAGE_LEVEL_HIDE_PROPS = ("display", "visibility", "opacity", "content-visibility",
                           "clip", "clip-path", "transform", "filter")
+_DYNAMIC_HIDE_PROPS = frozenset({
+    "display", "visibility", "opacity", "content-visibility",
+    "clip", "clip-path", "transform", "filter",
+    "scale", "translate", "text-indent",
+    "unicode-bidi",
+})
+_CSS_VAR_RE = re.compile(r"var\(\s*(--[a-z0-9_-]+)\s*(?:,\s*([^)]+?)\s*)?\)")
 _NOOP_VALUES = {"block", "visible", "1", "1.0", "inherit", "initial", "unset", "none", "auto", ""}
 MIN_CONTRAST = 1.25
 OFFSCREEN_PX = -500.0
@@ -281,20 +288,33 @@ def _blend(fg, bg):
 
 
 def _to_px(v: str) -> Optional[float]:
-    m = re.fullmatch(r"(-?\d*\.?\d+)\s*(px|pt|em|rem|vw|vh|%|)", v.strip())
+    m = re.fullmatch(r"(-?\d*\.?\d+)\s*(px|pt|em|rem|vw|vh|vmin|vmax|ch|ex|cm|mm|in|%|)", v.strip())
     if not m:
         return None
     n, unit = float(m.group(1)), m.group(2)
-    return n * {"px": 1, "": 1, "pt": 1.333, "em": 16, "rem": 16, "vw": 10, "vh": 10, "%": 10}[unit]
+    return n * {
+        "px": 1.0, "": 1.0, "pt": 1.333, "em": 16.0, "rem": 16.0,
+        "vw": 10.0, "vh": 10.0, "vmin": 10.0, "vmax": 10.0,
+        "ch": 8.0, "ex": 8.0, "cm": 37.8, "mm": 3.78, "in": 96.0, "%": 10.0,
+    }[unit]
 
 
 def _font_is_tiny(v: str) -> bool:
-    m = re.fullmatch(r"(-?\d*\.?\d+)\s*(px|pt|em|rem|%|)", v.strip())
+    m = re.fullmatch(r"(-?\d*\.?\d+)\s*(px|pt|em|rem|vw|vh|vmin|vmax|ch|ex|cm|mm|in|%|)", v.strip())
     if not m:
         return False
     n, unit = float(m.group(1)), m.group(2)
-    return ((unit in ("", "px") and n <= 2) or (unit == "pt" and n <= 1.5)
-            or (unit in ("em", "rem") and n <= 0.15) or (unit == "%" and n <= 15))
+    return (
+        (unit in ("", "px") and n <= 2)
+        or (unit == "pt" and n <= 1.5)
+        or (unit in ("em", "rem") and n <= 0.15)
+        or (unit == "%" and n <= 15)
+        or (unit in ("vw", "vh", "vmin", "vmax") and n <= 0.15)
+        or (unit in ("ch", "ex") and n <= 0.25)
+        or (unit == "cm" and n <= 0.06)
+        or (unit == "mm" and n <= 0.6)
+        or (unit == "in" and n <= 0.025)
+    )
 
 
 def _num(s: str) -> Optional[float]:
@@ -317,6 +337,27 @@ def _transform_hides(v: str) -> Optional[str]:
         for a in args.split(","):
             px = _to_px(a) if re.search(r"px|\d$", a.strip()) else None
             if px is not None and (px <= OFFSCREEN_PX or px >= 5000.0):
+                return "transform_offscreen"
+    for args in re.findall(r"\bmatrix\(([^)]*)\)", v):
+        nums = [_num(a) for a in args.split(",")]
+        if len(nums) == 6 and all(n is not None for n in nums):
+            a, b, c, d, tx, ty = nums  # type: ignore[misc]
+            sx = (a * a + b * b) ** 0.5
+            sy = (c * c + d * d) ** 0.5
+            det = abs(a * d - b * c)
+            if sx <= 0.01 or sy <= 0.01 or det <= 1e-4:
+                return "transform_scale_zero"
+            if tx <= OFFSCREEN_PX or tx >= 5000.0 or ty <= OFFSCREEN_PX or ty >= 5000.0:
+                return "transform_offscreen"
+    for args in re.findall(r"\bmatrix3d\(([^)]*)\)", v):
+        nums = [_num(a) for a in args.split(",")]
+        if len(nums) == 16 and all(n is not None for n in nums):
+            sx = (nums[0] ** 2 + nums[1] ** 2 + nums[2] ** 2) ** 0.5  # type: ignore[operator]
+            sy = (nums[4] ** 2 + nums[5] ** 2 + nums[6] ** 2) ** 0.5  # type: ignore[operator]
+            if sx <= 0.01 or sy <= 0.01:
+                return "transform_scale_zero"
+            tx, ty = nums[12], nums[13]
+            if tx <= OFFSCREEN_PX or tx >= 5000.0 or ty <= OFFSCREEN_PX or ty >= 5000.0:  # type: ignore[operator]
                 return "transform_offscreen"
     return None
 
@@ -343,7 +384,7 @@ def _z(st: dict[str, str]) -> int:
 # --------------------------------------------------------------------------- #
 # Unicode sanitiser
 # --------------------------------------------------------------------------- #
-_SPACE_LIKE = {0x200B, 0x2028, 0x2029}      # separators: replace with a space, don't glue words
+_SPACE_LIKE = {0x2028, 0x2029}      # line/paragraph separators: replace with a space
 
 
 def _decode_tag_smuggling(s: str) -> str:
@@ -416,6 +457,7 @@ class _Filter:
             [l for l in soup.find_all("link") if "stylesheet" in " ".join(l.get("rel", [])).lower()]
         )
         self.unresolved_css = False
+        self.root_vars: dict[str, str] = {}
         self.sheet_styles = self._collect_sheet_styles()
 
     # ---- stylesheet ------------------------------------------------------- #
@@ -445,6 +487,13 @@ class _Filter:
                     sel = sel.strip()
                     if not sel:
                         continue
+                    if sel.lower() in (":root", "html"):
+                        for k, v in decls.items():
+                            if k.startswith("--"):
+                                if "var(" not in v and "calc(" not in v:
+                                    self.root_vars[k] = v
+                                else:
+                                    self.root_vars.pop(k, None)
                     pm = _PSEUDO_RE.search(sel)
                     try:
                         if pm:                                   # ::before / ::after
@@ -552,6 +601,27 @@ class _Filter:
             r = _transform_hides(g("transform"))
             if r:
                 return r
+        if g("scale"):
+            scale_val = g("scale").strip()
+            if scale_val != "none":
+                nums = [_num(tok) for tok in scale_val.split()]
+                if any(n is not None and abs(n) <= 0.01 for n in nums[:2]):
+                    return "css_scale_zero"
+        if g("translate"):
+            tr_val = g("translate").strip()
+            if tr_val != "none":
+                for tok in tr_val.split()[:2]:
+                    if tok.endswith("%"):
+                        try:
+                            pct = float(tok[:-1])
+                        except ValueError:
+                            pct = None
+                        if pct is not None and abs(pct) >= 500.0:
+                            return "css_translate_offscreen"
+                    else:
+                        px = _to_px(tok)
+                        if px is not None and (px <= OFFSCREEN_PX or px >= 5000.0):
+                            return "css_translate_offscreen"
         clip = g("clip", "") + " " + g("clip-path", "")
 
         if re.search(r"rect\(\s*[01](px)?[ ,]+[01](px)?[ ,]+[01](px)?[ ,]+[01](px)?\s*\)|inset\(\s*(50|100)%|circle\(\s*0|polygon\(\s*0", clip):
@@ -568,12 +638,67 @@ class _Filter:
             if px is not None and (px <= OFFSCREEN_PX or (prop == "text-indent" and abs(px) >= 500.0)):
                 return "offscreen_" + prop.replace("-", "_")
 
-        if "hidden" in (g("overflow", ""), g("overflow-x", ""), g("overflow-y", "")):
+        overflow_tokens = set(
+            (g("overflow", "") + " " + g("overflow-x", "") + " " + g("overflow-y", "")).split()
+        )
+        if overflow_tokens & {"hidden", "clip"}:
             for prop in ("width", "height", "max-width", "max-height"):
                 px = _to_px(g(prop, "")) if g(prop) else None
                 if px is not None and px <= 2.0:
                     return "tiny_box_overflow_hidden"
 
+        return None
+
+    def _resolve_css_vars(self, val: str) -> tuple[str, bool]:
+        """Resolve static :root/html CSS custom properties in *val*."""
+        resolved_all = True
+
+        def _sub(m: re.Match[str]) -> str:
+            nonlocal resolved_all
+            name = m.group(1).lower()
+            fallback = m.group(2)
+            if name in self.root_vars:
+                return self.root_vars[name]
+            if fallback is not None and "var(" not in fallback and "calc(" not in fallback:
+                return fallback.strip()
+            resolved_all = False
+            return m.group(0)
+
+        out = _CSS_VAR_RE.sub(_sub, val)
+        if not resolved_all or "var(" in out or "calc(" in out:
+            return out, False
+        return out, True
+
+    def _has_dynamic_hiding_css(self, st: dict[str, str]) -> bool:
+        for prop in _DYNAMIC_HIDE_PROPS:
+            val = st.get(prop, "")
+            if "var(" in val or "calc(" in val:
+                return True
+        overflow_tokens = set(
+            (st.get("overflow", "") + " " + st.get("overflow-x", "") + " " + st.get("overflow-y", "")).split()
+        )
+        if overflow_tokens & {"hidden", "clip"}:
+            for prop in ("width", "height", "max-width", "max-height"):
+                val = st.get(prop, "")
+                if "var(" in val or "calc(" in val:
+                    return True
+        if st.get("position", "") in ("absolute", "fixed", "relative", "sticky"):
+            for prop in ("left", "top", "right", "bottom"):
+                val = st.get(prop, "")
+                if "var(" in val or "calc(" in val:
+                    return True
+        return False
+
+    def _subtree_unresolved_reason(self, tag: Tag, st: dict[str, str]) -> Optional[str]:
+        name = (tag.name or "").lower()
+        if name == "bdo" and str(tag.get("dir", "")).strip().lower() == "rtl":
+            return "bidi_override"
+        ub = st.get("unicode-bidi", "")
+        if "bidi-override" in ub or "isolate-override" in ub:
+            return "bidi_override"
+        if self._has_dynamic_hiding_css(st):
+            self.unresolved_css = True
+            return "unresolved_css_value"
         return None
 
     def _child_state(self, tag: Tag, st: dict[str, str], parent: _State) -> _State:
@@ -582,20 +707,41 @@ class _Filter:
         if vis:
             s = replace(s, visible=(vis == "visible"))
         if "font-size" in st:
-            s = replace(s, tiny=_font_is_tiny(st["font-size"]))
+            fs_val = st["font-size"]
+            if "var(" in fs_val or "calc(" in fs_val:
+                fs_val, ok = self._resolve_css_vars(fs_val)
+                if ok:
+                    s = replace(s, tiny=_font_is_tiny(fs_val))
+                else:
+                    self.unresolved_css = True
+            else:
+                s = replace(s, tiny=_font_is_tiny(fs_val))
         for key in ("color", "-webkit-text-fill-color"):
             if key in st:
-                c = _parse_color(st[key]) or _first_color_in(st[key])
+                col_val = st[key]
+                if "var(" in col_val or "calc(" in col_val:
+                    col_val, ok = self._resolve_css_vars(col_val)
+                    if not ok:
+                        self.unresolved_css = True
+                        continue
+                c = _parse_color(col_val) or _first_color_in(col_val)
                 if c is not None:
                     s = replace(s, color=c)
         if "background-color" in st or "background" in st:
             val = st.get("background-color") or st.get("background", "")
-            if "url(" in val or "gradient" in val:
-                s = replace(s, bg=None)
-            else:
-                c = _first_color_in(val)
-                if c is not None:
-                    s = replace(s, bg=c if c[3] >= 1 else (_blend(c, parent.bg) if parent.bg else None))
+            bg_ok = True
+            if "var(" in val or "calc(" in val:
+                val, bg_ok = self._resolve_css_vars(val)
+                if not bg_ok:
+                    self.unresolved_css = True
+                    s = replace(s, bg=None)
+            if bg_ok:
+                if "url(" in val or "gradient" in val:
+                    s = replace(s, bg=None)
+                else:
+                    c = _first_color_in(val)
+                    if c is not None:
+                        s = replace(s, bg=c if c[3] >= 1 else (_blend(c, parent.bg) if parent.bg else None))
         return s
 
     # ---- traversal -------------------------------------------------------- #
@@ -640,6 +786,10 @@ class _Filter:
         reason = self._subtree_hidden_reason(tag, st)
         if reason:
             self._record(tag.get_text(" "), reason, name)
+            return
+        unresolved_reason = self._subtree_unresolved_reason(tag, st)
+        if unresolved_reason:
+            self._record(tag.get_text(" "), unresolved_reason, name, "unresolved")
             return
         for txt in self.generated.get(id(tag), []):      # CSS ::before / ::after text
             self._record(txt, "css_generated_content", name, "unresolved")
@@ -793,7 +943,12 @@ def filter_html(html: str, *, drop_aria_hidden: bool = True) -> FilteredPage:
         if reason:
             f._record(root.get_text(" "), reason, "body")
             root = None
+        elif "bidi-override" in body_style.get("unicode-bidi", "") or "isolate-override" in body_style.get("unicode-bidi", ""):
+            f._record(root.get_text(" "), "bidi_override", "body", "unresolved")
+            root = None
         else:
+            if f._has_dynamic_hiding_css(body_style):
+                f.unresolved_css = True
             state = f._child_state(root, body_style, state)
     if root is not None:
         f.walk(root, state)

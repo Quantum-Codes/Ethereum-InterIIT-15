@@ -646,11 +646,18 @@ def _validate_policy_deadline(policy: PolicyConfig) -> None:
         )
 
 
-def _scrub(text: str, secrets: tuple[str, ...]) -> str:
+def _scrub(text: str, secrets: tuple[str, ...], *, scan_secrets: bool = True) -> str:
+    from ..screening import secret_scanner
+
     out = text
     for secret in secrets:
         if secret:
             out = out.replace(secret, "[REDACTED]")
+    if scan_secrets:
+        try:
+            out = secret_scanner.scan_and_redact(out, "[REDACTED:{kind}]").clean_text
+        except Exception:  # noqa: BLE001
+            pass
     return out
 
 
@@ -1187,16 +1194,43 @@ def _validate_address_book_no_duplicates(
 
 def _parse_address_book_setup(raw: Any) -> dict[str, str]:
     """Validate an updated address book submitted from the Settings tab."""
+    import unicodedata
+    from .display_names import SPENDER_KEY_LABELS
+    from ..core.tokens import BUILTIN_TOKEN_NAMES
+
     _validate_address_book_no_duplicates(raw, code="bad_setup")
+    reserved: set[str] = {
+        "you",
+        "your wallet",
+        "me",
+        "myself",
+        "permit2",
+        "uniswap",
+    }
+    for k, v in SPENDER_KEY_LABELS.items():
+        reserved.add(k.strip().lower())
+        reserved.add(v.strip().lower())
+    for sym in BUILTIN_TOKEN_NAMES:
+        reserved.add(sym.strip().lower())
+    hex_re = re.compile(r"0x[0-9a-fA-F]+", re.IGNORECASE)
     cleaned: dict[str, str] = {}
+    seen_nfkc: set[str] = set()
     for raw_name, raw_addr in raw.items():
         name = raw_name.strip()
-        if any(ch in name for ch in ("\r", "\n", "\x00")) or len(name) > 100:
-            raise _err("bad_setup", "contact name must be a single line up to 100 characters")
-        if name.lower().startswith("0x"):
-            raise _err("bad_setup", f"contact name {name!r} cannot be a 0x address")
+        if any(ch in name for ch in ("\r", "\n", "\x00")) or len(name) > 40:
+            raise _err("bad_setup", "contact name must be a single line up to 40 characters")
+        if any(unicodedata.category(ch) in ("Cf", "Cc") for ch in name):
+            raise _err("bad_setup", f"contact name {name!r} cannot contain control or invisible characters")
+        if name.lower().startswith("0x") or hex_re.search(name):
+            raise _err("bad_setup", f"contact name {name!r} cannot contain a 0x hex string")
         if name.lower().endswith(".eth") or _ENS_RE.fullmatch(name):
             raise _err("bad_setup", f"contact name {name!r} cannot be an ENS name")
+        norm = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+        if norm in reserved:
+            raise _err("bad_setup", f"contact name {name!r} is a reserved label")
+        if norm in seen_nfkc:
+            raise _err("bad_setup", f"duplicate address_book contact {name!r}", name=name)
+        seen_nfkc.add(norm)
         if not isinstance(raw_addr, str) or not raw_addr.strip():
             raise _err("bad_setup", f"address for {name!r} must be a 0x wallet address")
         try:
@@ -2553,7 +2587,7 @@ def _read_llama_context_size(base_url: str, timeout: float = _PROPS_TIMEOUT_SECO
         import urllib.request
 
         req = urllib.request.Request(root + "/props", headers={"Accept": "application/json"}, method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - loopback only, checked above
+        with net_transport.urlopen(req, timeout=timeout, purpose="local model") as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception:  # noqa: BLE001 - server down or not llama.cpp
         return None
@@ -3125,6 +3159,7 @@ class AppSession:
         if hasattr(self.bridge, "set_token_lookup_handler"):
             self.bridge.set_token_lookup_handler(self.lookup_token_for_page)
         self._pin_hash: Optional[str] = None
+        self._pin_store_unreadable: bool = False
         if pin_hash is not None:
             cleaned_pin_hash = pin_hash.strip() if isinstance(pin_hash, str) else ""
             if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash):
@@ -3133,7 +3168,7 @@ class AppSession:
             stored_hash = self._load_pin_hash()
             if stored_hash is not None:
                 self._pin_hash = stored_hash
-            else:
+            elif not self._pin_store_unreadable:
                 env_secret = self._read_env_secret(_PIN_ENV_NAME)
                 legacy_raw = env_secret if env_secret is not None else os.environ.get(_PIN_ENV_NAME)
                 legacy_cleaned = legacy_raw.strip() if isinstance(legacy_raw, str) else ""
@@ -3156,7 +3191,7 @@ class AppSession:
         if hasattr(self.bridge, "set_pin_handler"):
             self.bridge.set_pin_handler(self.apply_pin_auth)
         if hasattr(self.bridge, "set_pin_configured"):
-            self.bridge.set_pin_configured(self._pin_hash is not None)
+            self.bridge.set_pin_configured(self._pin_hash is not None or self._pin_store_unreadable)
         self._local_n_ctx_cache: dict[str, Optional[int]] = {}
         if network is not None or self._tor_impossible_hosts():
             self._sync_tor_impossible_hosts()
@@ -4139,6 +4174,7 @@ class AppSession:
         if "receipt_source" in msg and msg.get("receipt_source") is not None:
             self.receipt_source = str(msg["receipt_source"])
         recheck_tor = False
+        stop_helios = False
         if new_network is not None and new_network != self.network:
             mode_or_socks_changed = (
                 new_network.mode != self.network.mode
@@ -4151,6 +4187,9 @@ class AppSession:
                     self._tor_check_seq += 1
                     self.tor_status = None
                     recheck_tor = new_network.mode == "tor"
+                    stop_helios = new_network.mode == "tor"
+        if stop_helios:
+            self._helios.stop()
         if "allow_remote_extractor" in msg:
             self.allow_remote_extractor = bool(msg["allow_remote_extractor"])
         if "ask_before_every_signing" in msg:
@@ -4574,6 +4613,12 @@ class AppSession:
     def apply_pin_auth(self, msg: dict[str, Any]) -> tuple[bool, str, bool]:
         """Set a first-time 6-digit PIN or verify an existing PIN (never logging raw digits)."""
         with self._pin_lock:
+            if self._pin_store_unreadable:
+                return (
+                    False,
+                    "Your system keystore could not be read. Unlock it and restart the app.",
+                    True,
+                )
             if not isinstance(msg, dict):
                 return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
             now = time.monotonic()
@@ -4635,10 +4680,15 @@ class AppSession:
             return False, "Incorrect pincode.", True
 
     def _load_pin_hash(self) -> Optional[str]:
+        self._pin_store_unreadable = False
         if self._pin_key_path is not None and secrets_store.available():
             if self._pin_key_path.is_file():
                 secrets_store.migrate_pin_file(self._pin_key_path, _is_valid_pin_hash)
-            ks_hash = secrets_store.get(_PIN_ENV_NAME)
+            ks_hash, read_ok = secrets_store.get_checked(_PIN_ENV_NAME)
+            if not read_ok:
+                self._pin_store_unreadable = True
+                log.warning("System keystore could not be read when loading pincode hash")
+                return None
             cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
             if cleaned and _is_valid_pin_hash(cleaned):
                 return cleaned
@@ -4762,12 +4812,7 @@ class AppSession:
                 continue
             escaped = secret.replace("\\", "\\\\").replace('"', '\\"')
             lines.append(f'{key}="{escaped}"')
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        secrets_store._atomic_write_bytes(path, ("\n".join(lines) + "\n").encode("utf-8"))
 
     def _redeem_zkapi_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> tuple[Path, Any]:
         from . import oa_tickets
@@ -5196,6 +5241,7 @@ class AppSession:
             self._check_cancelled(run_id)
             if answer == OWN_IP_YES:
                 return
+        self._helios.stop()
         raise _err(
             "helios_no_tor",
             (
@@ -5757,7 +5803,7 @@ class AppSession:
                 }
                 tx_hash = _extract_tx_hash(exc.details)
                 if tx_hash is not None:
-                    detail["hash"] = _scrub(tx_hash, self._secret_values)
+                    detail["hash"] = _scrub(tx_hash, self._secret_values, scan_secrets=False)
                 if self._suggest_cloud_after(exc):
                     detail["suggest_cloud"] = True
                 if reason is not None:
@@ -5783,6 +5829,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )
@@ -5835,6 +5882,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )
@@ -5847,6 +5895,8 @@ class AppSession:
                 wire_detail["messages"] = list(tracking.page_error_messages)
             self.bridge.send_status(run_id, "error", wire_detail)
         finally:
+            if self.network.mode == "tor":
+                self._helios.stop()
             try:
                 log_logger.removeHandler(capture)
             except Exception:
@@ -5953,6 +6003,8 @@ class AppSession:
                         cancelled=(lambda: cancel_reason(run_id) is not None) if callable(cancel_reason) else None,
                     )
                 except HeliosWaitCancelled:
+                    if self.network.mode == "tor":
+                        self._helios.stop()
                     self._check_cancelled(run_id)
                     raise _err("run_stopped", "run stopped by user", run_id=run_id)
                 selected_rpc_client = _HeliosProofErrors(
@@ -7009,6 +7061,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )

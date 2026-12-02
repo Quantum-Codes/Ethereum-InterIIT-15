@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { formatChainName, isSupportedChain, shortenAddress } from "../state";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 import "./HeaderBar.css";
-import { pickWallet } from "../walletChoice";
+import { pickWallet, selectableWallets } from "../walletChoice";
 
 export interface HeaderBarProps {
   port: string;
@@ -10,12 +10,17 @@ export interface HeaderBarProps {
   statusMessage: string;
   connectors: DiscoveredWallet[];
   walletName: string;
+  /** The connected wallet's id (as listed in `connectors`), if any. */
+  activeConnectorId?: string | null;
   address: string | null;
   accounts?: string[];
   chainId: number | null;
   connectError: string | null;
   nextStep: { tone: "info" | "warning" | "ready"; text: string };
-  onConnectWallet: (connectorId: string) => void;
+  /** Connects (or switches to) a wallet; may resolve when the wallet has answered. */
+  onConnectWallet: (connectorId: string) => void | Promise<unknown>;
+  /** A request is running: wallet changes wait until it ends. */
+  walletLocked?: boolean;
   /** The wallet chosen in Settings, if any. */
   preferredWalletId?: string | null;
   onDisconnectWallet?: () => void;
@@ -23,6 +28,10 @@ export interface HeaderBarProps {
   onReconnectBridge: () => void;
   /** Kept for callers; Settings has its own close button, so the panel does not draw one. */
   onClose?: () => void;
+  /** True while the browser is offline and the user chose "Continue offline". */
+  offline?: boolean;
+  /** Reopens the offline explanation overlay when the user clicks the Offline indicator. */
+  onShowOfflineInfo?: () => void;
 }
 
 type Tone = "ok" | "wait" | "bad" | "off";
@@ -60,6 +69,7 @@ export function HeaderBar({
   statusMessage,
   connectors,
   walletName,
+  activeConnectorId = null,
   address,
   accounts = [],
   chainId,
@@ -69,8 +79,15 @@ export function HeaderBar({
   onDisconnectWallet,
   onSelectAccount,
   onReconnectBridge,
+  offline = false,
+  onShowOfflineInfo,
+  walletLocked = false,
 }: HeaderBarProps) {
   const [copied, setCopied] = useState(false);
+  // The wallet picked in the dropdown but not connected yet. Not kept: closing Settings or leaving
+  // this tab remounts the panel, so the dropdown shows the connected wallet again.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<string | null>(null);
 
   const handleCopyAddress = () => {
     if (!address || !navigator.clipboard) return;
@@ -97,9 +114,61 @@ export function HeaderBar({
 
   const wrongChain = address !== null && chainId !== null && !isSupportedChain(chainId);
   const primary = pickWallet(connectors, preferredWalletId) ?? undefined;
+  const walletOptions = selectableWallets(connectors);
+  const activeId = address ? (walletOptions.find((w) => w.id === activeConnectorId)?.id ?? null) : null;
+  const shownWallet =
+    (picked && walletOptions.some((w) => w.id === picked) ? picked : null) ?? activeId ?? primary?.id ?? "";
+  const shownIsConnected = address !== null && shownWallet === activeId;
+
+  const connectShown = () => {
+    if (!shownWallet || shownIsConnected || connecting !== null || walletLocked) return;
+    setConnecting(shownWallet);
+    void Promise.resolve(onConnectWallet(shownWallet)).finally(() => {
+      setConnecting(null);
+      setPicked(null);
+    });
+  };
 
   return (
     <section className="card wb-card" aria-label="Wallet and bridge">
+      {offline ? (
+        <div className="wb-offline-bar">
+          <button
+            type="button"
+            className="wb-offline-indicator"
+            onClick={onShowOfflineInfo}
+            title="You are offline. Local models, Anvil, and your wallet still work. Click for details."
+            aria-label="Offline — click for offline details"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M2 2l20 20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path
+                d="M8.53 16.11a6 6 0 0 1 6.95 0"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M14.2 10.22a10.94 10.94 0 0 1 4.8 2.33"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="12" cy="20" r="1.2" fill="currentColor" />
+            </svg>
+            <span>Offline</span>
+          </button>
+        </div>
+      ) : null}
       <div className="wb-status">
         <StatusRow label="Bridge" tone={bridgeTone} value={bridgeText} detail={`127.0.0.1:${port}`} />
         <StatusRow
@@ -144,18 +213,52 @@ export function HeaderBar({
               <button type="button" className="btn btn-danger btn-sm" onClick={onDisconnectWallet}>
                 Disconnect wallet
               </button>
-            ) : primary ? (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => onConnectWallet(primary.id)}>
-                Connect wallet
-              </button>
             ) : null}
           </div>
         );
 
         const hasAccountSelect = Boolean(address && accounts.length > 0 && onSelectAccount);
 
+        const walletPicker =
+          walletOptions.length > 0 ? (
+            <div className="wb-field">
+              <label className="wb-field-label" htmlFor="wallet-choice-select">
+                Browser wallet
+              </label>
+              <div className="wb-wallet-row">
+                <select
+                  id="wallet-choice-select"
+                  className="wb-select wb-wallet-select"
+                  value={shownWallet}
+                  disabled={connecting !== null || walletLocked}
+                  onChange={(e) => setPicked(e.target.value)}
+                >
+                  {walletOptions.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.id === activeId ? `${w.name} (connected)` : w.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-primary wb-wallet-connect"
+                  disabled={shownIsConnected || connecting !== null || walletLocked}
+                  onClick={connectShown}
+                >
+                  {connecting !== null ? "Connecting…" : shownIsConnected ? "Connected" : "Connect"}
+                </button>
+              </div>
+              <span className="wb-field-note">
+                {walletLocked
+                  ? "Wait for the current request to finish before changing wallets."
+                  : `${walletOptions.length === 1 ? "1 wallet" : `${walletOptions.length} wallets`} found in this browser. Pick one and press Connect; your wallet asks you to approve, and the one you connect is used next time. Added a wallet extension just now? Reload this page.`}
+              </span>
+            </div>
+          ) : null;
+
         return (
           <>
+            {walletPicker}
             {hasAccountSelect ? (
               <div className="wb-field">
                 <label className="wb-field-label" htmlFor="wallet-account-select">

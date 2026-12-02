@@ -64,7 +64,7 @@ MAX_MESSAGE_BYTES = 64 * 1024
 MAX_PROMPT_CHARS = 4000
 MAX_ANSWER_TEXT_CHARS = 500
 MAX_ATTACHMENTS = 2
-MAX_DOC_BYTES = 2 * 1024 * 1024
+MAX_DOC_BYTES = 15 * 1024 * 1024  # scans and phone photos are often 2-12 MB (was 2 MB)
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 _ALLOWED_DOC_MIMES = frozenset(
     ("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg")
@@ -424,6 +424,9 @@ class BridgeServer:
             self._session_id = None
             if self._active_run_id is not None:
                 self._cancel_active_run("not_connected", "wallet page disconnected", send_cancel=False)
+            elif self._last_dequeued_prompt_id is not None:
+                self._cancel_active_run("not_connected", "wallet page disconnected", send_cancel=False)
+                self._drain_pending_prompts()
             elif self._run_active or not self._prompt_queue.empty():
                 self._run_active = False
                 self._run_account = None
@@ -1019,6 +1022,13 @@ class BridgeServer:
                             "wallet disconnected",
                             send_cancel=True,
                         )
+                    elif self._last_dequeued_prompt_id is not None:
+                        self._cancel_active_run(
+                            "not_connected",
+                            "wallet disconnected",
+                            send_cancel=True,
+                        )
+                        self._drain_pending_prompts()
                     elif had_queued or not self._prompt_queue.empty():
                         self._run_active = False
                         self._run_account = None
@@ -1157,6 +1167,9 @@ class BridgeServer:
                 self._session_id = None
                 if self._active_run_id is not None:
                     self._cancel_active_run("run_stopped", "session locked by user", send_cancel=True)
+                elif self._last_dequeued_prompt_id is not None:
+                    self._cancel_active_run("run_stopped", "session locked by user", send_cancel=True)
+                    self._drain_pending_prompts()
                 elif self._run_active or not self._prompt_queue.empty():
                     self._run_active = False
                     self._run_account = None
@@ -1885,6 +1898,8 @@ class BridgeServer:
                     self._check_run_cancelled(run_id)
                     if self._conn is None or not self._connected.is_set():
                         raise _err("not_connected", "no wallet page connected", run_id=run_id, question_id=qid)
+                    if self._needs_pin_verification():
+                        raise _err("pin_required", "session is locked", run_id=run_id, question_id=qid)
                     fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
                     self._pending_questions[wire_id] = (tuple(clean_opts), input == "text", fut)
                     self._active_question_key = (run_id, wire_id)
@@ -1935,6 +1950,9 @@ class BridgeServer:
             "display": sign_request.display,
             "auto": auto_flag,
         }
+        run_account = self._run_account if self._run_account is not None else self.account
+        if run_account is not None:
+            payload["account"] = run_account
         if sign_request.kind == "transaction":
             if not sign_request.tx:
                 raise _err("bad_request", "transaction request without tx", run_id=run_id, node_id=node_id)
@@ -1993,6 +2011,8 @@ class BridgeServer:
                         return cached
                     if self._conn is None or not self._connected.is_set():
                         raise _err("not_connected", "no wallet page connected", run_id=run_id, node_id=node_id)
+                    if self._needs_pin_verification():
+                        raise _err("pin_required", "session is locked", run_id=run_id, node_id=node_id)
 
                     fut: asyncio.Future[BridgeResult] = asyncio.get_running_loop().create_future()
                     self._pending[wire_id] = fut

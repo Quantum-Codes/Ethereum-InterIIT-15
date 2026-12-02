@@ -5,7 +5,7 @@
 ### 1. Prerequisites
 
 - **Python 3.13** (checked with CPython 3.13).
-- **Node.js and npm** (for the local web page and the default WebAssembly Helios light client).
+- **Node.js 18+ and npm** (for the local web page and the default WebAssembly Helios light client).
 - **MetaMask** (or another EIP-6963 browser wallet extension).
 - **Optional — Foundry (`anvil`)**: needed only for local test-chain runs (`127.0.0.1:8545`). Skip if you only use Sepolia.
 - **Optional — Tor**: outbound network requests route through Tor by default (`socks5h://127.0.0.1:9050`, or `9150` with Tor Browser). On Linux: `sudo apt install tor && sudo systemctl start tor`; on macOS: `brew install tor && brew services start tor`; on Windows: run `tor.exe` from the Tor Expert Bundle or keep Tor Browser open. You can also switch to direct connections in **Settings > Providers & Toolchain > Network**.
@@ -108,6 +108,32 @@ The same two commands work on Windows, macOS and Linux: no Docker, WSL or git ne
   - Check the **terminal** running `access_layer.app` for `ERROR [module] code: message` lines, Tor connectivity status, or keystore notices.
   - If you get `No module named 'access_layer'`, make sure `PYTHONPATH` is set to `src`.
   - After restarting Anvil, clear MetaMask's activity data for your test account (**Settings → Advanced → Clear activity tab data**) so stale nonces do not block transactions.
+
+### 6. Run the tests and the attack suite
+
+From the repository root, using the virtual environment created above:
+
+**Unit & integration tests (`pytest`):**
+- **Windows (PowerShell):** `.venv\Scripts\python.exe -m pytest -q`
+- **macOS / Linux (bash / zsh):** `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider`
+
+**Attack suite (`evidence/attack_suite_v1`, 194 cases; fixed-plan cases need no model or chain):**
+
+**Windows (PowerShell):**
+```powershell
+cd evidence\attack_suite_v1
+..\..\.venv\Scripts\python.exe harness/run_suite.py --validate
+..\..\.venv\Scripts\python.exe harness/run_suite.py --out results/mine
+```
+
+**macOS / Linux (bash / zsh):**
+```bash
+cd evidence/attack_suite_v1
+../../.venv/bin/python harness/run_suite.py --validate
+../../.venv/bin/python harness/run_suite.py --out results/mine
+```
+
+See `evidence/attack_suite_v1/README.md` for running model cases (`--llm`), Anvil fork runs (`--rpc`), and protection ablations (`--ablation`).
 
 ## Current limits and data flow
 
@@ -424,7 +450,7 @@ approve and swap need an Anvil fork or Sepolia; plain Anvil refuses them.
 
 ## Document attachments & PDF visibility filtering
 
-Prompts may attach plain-text formats (`text/plain`, `text/csv`, strictly UTF-8 decoded; `.md` and `.markdown` attachments are refused), `application/pdf` files, and `image/png` / `image/jpeg` images (2 MB bridge payload limit; up to 30 pages in the app and 50 MB in the filter). PDF attachments are capped at 30 pages and refused (never truncated) if longer. In the team's measurement across 60 documents, extraction accuracy was about 80–90% under 50 pages and fell to about 70% above 50 pages, so the cap is set at 30 pages. PDFs are filtered statically through `access_layer.visibility.pdf_visible_text`, which keeps only **VISIBLE** text (text a human reading the rendered page would see) and drops both **HIDDEN** text (invisible render mode `Tr 3`, transparent text, tiny font `<= 2 pt`, off-page text, text `>= 90%` covered by a later opaque axis-aligned rectangle, foreground ~ background colour contrast `< 1.25`, hidden OCG layers, Unicode tag smuggling / invisible chars) and **UNRESOLVED** text (partially covered `30-90%`, covered by a later non-rectangular shape `covered_by_non_rect_shape`, overlapping any raster image or earlier non-rectangular fill `unknown_background`, annotations, form-field values, embedded files, image-only pages). Hidden and unresolved text is never sent to the LLM; non-blocking `hidden_text_ignored` / `unclear_text_ignored` warnings are emitted on the `tagging` status instead, and an encrypted, oversized, >30-page, unreadable, or visible-text-free PDF fails closed (`pdf_too_many_pages` / `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`).
+Prompts may attach plain-text formats (`text/plain`, `text/csv`, strictly UTF-8 decoded; `.md` and `.markdown` attachments are refused), `application/pdf` files, and `image/png` / `image/jpeg` images (15 MB bridge payload limit per file, since scans and phone photos are often 2-12 MB; up to 30 pages in the app and 50 MB in the filter). PDF attachments are capped at 30 pages and refused (never truncated) if longer. In the team's measurement across 60 documents, extraction accuracy was about 80–90% under 50 pages and fell to about 70% above 50 pages, so the cap is set at 30 pages. PDFs are filtered statically through `access_layer.visibility.pdf_visible_text`, which keeps only **VISIBLE** text (text a human reading the rendered page would see) and drops both **HIDDEN** text (invisible render mode `Tr 3`, transparent text, tiny font `<= 2 pt`, off-page text, text `>= 90%` covered by a later opaque axis-aligned rectangle, foreground ~ background colour contrast `< 1.25`, hidden OCG layers, Unicode tag smuggling / invisible chars) and **UNRESOLVED** text (partially covered `30-90%`, covered by a later non-rectangular shape `covered_by_non_rect_shape`, overlapping any raster image or earlier non-rectangular fill `unknown_background`, annotations, form-field values, embedded files, image-only pages). Hidden and unresolved text is never sent to the LLM; non-blocking `hidden_text_ignored` / `unclear_text_ignored` warnings are emitted on the `tagging` status instead, and an encrypted, oversized, >30-page, unreadable, or visible-text-free PDF fails closed (`pdf_too_many_pages` / `pdf_rejected` / `pdf_unreadable` / `pdf_no_visible_text`).
 
 **What the static PDF filter alone does not cover** (from [pdf_visibility_filter.py](src/access_layer/visibility/pdf_visibility_filter.py); see also [docs/modules/visibility.md](docs/modules/visibility.md)):
 - Image-only pages and raster images are flagged `image_only_page` by the static filter and handed to local OCR ([ocr.py](src/access_layer/visibility/ocr.py), see below).

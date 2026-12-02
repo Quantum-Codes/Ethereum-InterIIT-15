@@ -2536,7 +2536,7 @@ def test_fix9_web_explain_run_error_has_friendly_messages():
     body = state_ts[start:]
     expected_exact = {
         "pdf_too_many_pages": "This PDF has more than 30 pages. Attach a shorter document, or type the values yourself.",
-        "pdf_no_visible_text": "No readable text was found in this PDF. Scanned documents are not supported.",
+        "pdf_no_visible_text": "No readable text was found in this PDF, even with OCR. Try a clearer scan or a photo (PNG/JPEG), or type the values yourself.",
     }
     expected_codes = (
         "pdf_too_many_pages",
@@ -4484,7 +4484,8 @@ def test_new06_session_cancel_during_pending_poll_reports_tx_pending_with_hash(
     err_detail = err_statuses[0]
     assert err_detail["code"] == "tx_pending", err_detail
     assert err_detail.get("hash") == tx_hash, err_detail
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: no-click spend is reserved before submit and kept when the tx is pending/cancelled after send.
+    assert cap_commits == [] and len(aa_commits) == 1
 
     rec = session.last_run_record
     assert rec is not None

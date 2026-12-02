@@ -123,31 +123,35 @@ def format_fee_line(fee_eth: Decimal) -> str:
     return f"Network fee: up to about {format_fee_eth(fee_eth)} ETH"
 
 
+# Fixed gas limits used instead of eth_estimateGas so previews and pre-card ETH sends
+# never leak the unsigned transaction (recipient, value, calldata) to the RPC (FIX71 E-4).
+PLAIN_ETH_SEND_GAS = 21_000
+PREVIEW_CONTRACT_CALL_GAS = 120_000
+
+
+def _is_plain_eth_send(tx: dict[str, Any]) -> bool:
+    raw_data = tx.get("data")
+    if raw_data is None:
+        return True
+    if isinstance(raw_data, str):
+        return raw_data.strip().lower() in ("", "0x")
+    return False
+
+
 def estimate_first_tx_gas(
     rpc: Any,
     account: Optional[str],
     sign_request: SignRequest,
 ) -> tuple[str, Optional[Decimal]]:
-    """Estimate gas once for the first previewed transaction step (and ETH gas reserve)."""
+    """Estimate fee once for the first previewed transaction step (and plain ETH gas reserve).
+
+    Uses ``PLAIN_ETH_SEND_GAS`` (21,000) for plain ETH transfers (``data`` empty or ``"0x"``)
+    and ``PREVIEW_CONTRACT_CALL_GAS`` (120,000) for contract calls rather than calling
+    ``eth_estimateGas`` with the real unsigned transaction.
+    """
     if rpc is None or not account or not sign_request.tx:
         return "Network fee: could not be estimated", None
-    tx = sign_request.tx
-    tx_obj: dict[str, Any] = {
-        "from": account,
-        "to": tx.get("to"),
-        "value": tx.get("value", "0x0"),
-        "data": tx.get("data", "0x"),
-    }
-    try:
-        gas_used = _parse_rpc_int(rpc.call("eth_estimateGas", [tx_obj]))
-    except ModuleError as exc:
-        if exc.code == "rpc_behind_wallet":
-            raise
-        return "Network fee: could not be estimated", None
-    except Exception:  # noqa: BLE001
-        return "Network fee: could not be estimated", None
-    if gas_used is None or gas_used <= 0:
-        return "Network fee: could not be estimated", None
+    gas_used = PLAIN_ETH_SEND_GAS if _is_plain_eth_send(sign_request.tx) else PREVIEW_CONTRACT_CALL_GAS
     max_fee_per_gas = estimate_max_fee_per_gas(rpc)
     if max_fee_per_gas is None or max_fee_per_gas < 0:
         return "Network fee: could not be estimated", None

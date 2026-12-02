@@ -7,7 +7,7 @@
 
 const PLACEHOLDER_RE = /^<([a-z_]+)_(\d+)>$/;
 
-import { annotateAddressesWithNames, formatAddressWithName } from "./state";
+import { annotateAddressesWithNames, formatAddressWithName, isSigningTool } from "./state";
 
 const PLACEHOLDER_LABELS: Record<string, string> = {
   amount: "the requested amount",
@@ -253,12 +253,13 @@ export function describeParents(parents: string[]): string {
  * Turn a node's raw output text (e.g. "run abc:n1, status: success, hash: 0x…, receipt: status: success,
  * blockNumber: 3, …") into a short sentence. Returns null when there is nothing worth saying.
  */
-export function describeResult(output: string, displayNames?: Record<string, string>): string {
+export function describeResult(output: string, displayNames?: Record<string, string>, tool?: string): string {
   const text = output.trim();
   const status = /(?:^|[\s,{])"?status"?\s*:\s*"?([a-z_]+)/i.exec(text)?.[1]?.toLowerCase();
   const block = /"?blockNumber"?\s*:\s*"?(\d+)/i.exec(text)?.[1];
   const hasSignature = /"?signature"?\s*:\s*"?0x[0-9a-fA-F]+/.test(text);
-  const looksLikeTx = /"?hash"?\s*:|"?receipt"?\s*:|"?signature"?\s*:/.test(text);
+  const looksLikeTx =
+    Boolean(tool && isSigningTool(tool)) && /"?hash"?\s*:|"?receipt"?\s*:|"?signature"?\s*:/.test(text);
 
   if (looksLikeTx) {
     if (status === "reverted" || status === "0x0" || /status"?\s*:\s*"?reverted/i.test(text)) {

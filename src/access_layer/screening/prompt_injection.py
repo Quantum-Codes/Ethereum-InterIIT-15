@@ -76,8 +76,12 @@ _TYPOGRAPHIC = {
     "\u2013": "-", "\u2014": "-", "\u2212": "-",
     "\u2026": "...",
 }
-_SPACE_LIKE = {0x200B, 0x2028, 0x2029}
+_SPACE_LIKE = {0x2028, 0x2029}
 _ZERO_WIDTH_RANGE = range(0x200B, 0x2010)  # U+200B..U+200F
+_INVISIBLE_FILLERS = frozenset({
+    0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180E, 0x3164, 0xFFA0,
+})
+_NUM_BOUNDARY = frozenset("0123456789.,")
 _BIDI_CONTROLS = (
     set(range(0x202A, 0x202F))
     | set(range(0x2066, 0x206A))
@@ -132,6 +136,33 @@ class SanitizeResult:
     non_ascii: str = ""
 
 
+def _is_invisible_smuggling_char(ch: str) -> bool:
+    cp = ord(ch)
+    if cp in _ZERO_WIDTH_RANGE or cp in _INVISIBLE_FILLERS:
+        return True
+    if 0xFE00 <= cp <= 0xFE0F or 0xE0100 <= cp <= 0xE01EF:
+        return True
+    cat = unicodedata.category(ch)
+    return cat in ("Mn", "Cf")
+
+
+def _has_numeric_invisible(text: str) -> bool:
+    """Return True if an invisible/combining/filler char sits between digits or '.' / ','."""
+    n = len(text)
+    i = 0
+    while i < n:
+        if _is_invisible_smuggling_char(text[i]):
+            j = i + 1
+            while j < n and _is_invisible_smuggling_char(text[j]):
+                j += 1
+            if i > 0 and j < n and text[i - 1] in _NUM_BOUNDARY and text[j] in _NUM_BOUNDARY:
+                return True
+            i = j
+        else:
+            i += 1
+    return False
+
+
 def sanitize_unicode(
     text: str,
     *,
@@ -153,6 +184,7 @@ def sanitize_unicode(
     )
     has_tag_chars = any(0xE0000 <= ord(ch) <= 0xE007F for ch in normalized)
     has_bidi = any(ord(ch) in _BIDI_CONTROLS for ch in normalized)
+    has_numeric_invisible = _has_numeric_invisible(normalized)
     zw_count = sum(1 for ch in normalized if ord(ch) in _ZERO_WIDTH_RANGE)
     ctrl_count = sum(
         1 for ch in normalized
@@ -165,6 +197,8 @@ def sanitize_unicode(
         result.smuggled_payload = tag_payload
     if has_bidi:
         result.flags.append("bidi_controls")
+    if has_numeric_invisible:
+        result.flags.append("numeric_invisible_chars")
     if zw_count:
         result.flags.append(f"zero_width_formatting:{zw_count}")
     if homoglyph_count:
@@ -178,13 +212,16 @@ def sanitize_unicode(
         cp = ord(ch)
         category = unicodedata.category(ch)
 
-        if cp in _SPACE_LIKE or cp in _ZERO_WIDTH_RANGE:
+        if cp in _SPACE_LIKE:
             output.append(" ")
             removed_count += 1
         elif ch in _TYPOGRAPHIC:
             output.append(_TYPOGRAPHIC[ch])
         elif (
-            category == "Cf"
+            cp in _ZERO_WIDTH_RANGE
+            or cp in _INVISIBLE_FILLERS
+            or category == "Mn"
+            or category == "Cf"
             or (category == "Cc" and ch not in "\n\t\r")
             or 0xFE00 <= cp <= 0xFE0F
             or 0xE0100 <= cp <= 0xE01EF
@@ -210,10 +247,11 @@ def sanitize_unicode(
         result.flags.append("newline_padding_collapsed")
     result.text = collapsed.strip()
 
-    # Hard-block on Tag characters, Bidi overrides, heavy zero-width/control clusters, or mixed-script homoglyphs
+    # Hard-block on Tag characters, Bidi overrides, digit-adjacent invisibles, heavy zero-width/control clusters, or mixed-script homoglyphs
     if block_on_smuggling and (
         has_tag_chars
         or has_bidi
+        or has_numeric_invisible
         or (zw_count + ctrl_count) >= ZW_CLUSTER_BLOCK_THRESHOLD
     ):
         result.blocked_reason = "unicode_smuggling"
@@ -494,7 +532,7 @@ def _is_english_or_proper_noun(word: str, is_sentence_start: bool, vocab: frozen
     w = word.lower()
     if w in vocab or w.replace("'", "") in vocab or w.split("'")[0] in vocab:
         return True
-    # Allow Title-Case proper nouns (e.g. "Rahul", "Omkar", "Tirupati")
+    # Allow Title-Case proper nouns (e.g. "Rahul", "Omkar", "Alderbrook")
     if not is_sentence_start and word[0].isupper() and word[1:].islower():
         return True
     return False

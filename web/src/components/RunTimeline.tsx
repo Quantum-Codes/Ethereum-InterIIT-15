@@ -183,28 +183,18 @@ export function RunTimeline({
 
   return (
     <section id="run-panel" className="sayit-timeline-feed scs-timeline-feed" aria-label="Run progress">
-      {displayedStage ? (
-        <div
-          key={displayedStage.key}
-          className={`scs-feed-row sayit-stage-line sayit-stage-line-enter${
-            fadingOut ? " sayit-stage-line-fading" : ""
-          }`}
-        >
-          <div
-            className={
-              displayedStage.isError
-                ? "sayit-status-circle scs-status-error"
-                : "sayit-status-circle scs-status-active"
-            }
-            aria-hidden="true"
-          >
-            {displayedStage.isError ? <ErrorCrossIcon /> : <ThreeDots />}
+      {manifest.length > 0 ? (
+        <div className="scs-feed-row">
+          <div className="sayit-status-circle scs-status-done" aria-hidden="true">
+            <ComputerIcon />
           </div>
-          <div className="sayit-feed-pill">
-            <span className="sayit-feed-pill-label">{displayedStage.label}</span>
-            {stageNote && !displayedStage.isError ? (
-              <span className="sayit-feed-pill-note">{stageNote}</span>
-            ) : null}
+          <div className="sayit-feed-pill sayit-feed-pill-block">
+            <h3>Attachment manifest</h3>
+            <ul className="manifest-list">
+              {manifest.map((line, i) => (
+                <li key={`${i}-${line.slice(0, 20)}`}>{line}</li>
+              ))}
+            </ul>
           </div>
         </div>
       ) : null}
@@ -249,18 +239,28 @@ export function RunTimeline({
         </div>
       ) : null}
 
-      {manifest.length > 0 ? (
-        <div className="scs-feed-row">
-          <div className="sayit-status-circle scs-status-done" aria-hidden="true">
-            <ComputerIcon />
+      {displayedStage ? (
+        <div
+          key={displayedStage.key}
+          className={`scs-feed-row sayit-stage-line sayit-stage-line-enter${
+            fadingOut ? " sayit-stage-line-fading" : ""
+          }`}
+        >
+          <div
+            className={
+              displayedStage.isError
+                ? "sayit-status-circle scs-status-error"
+                : "sayit-status-circle scs-status-active"
+            }
+            aria-hidden="true"
+          >
+            {displayedStage.isError ? <ErrorCrossIcon /> : <ThreeDots />}
           </div>
-          <div className="sayit-feed-pill sayit-feed-pill-block">
-            <h3>Attachment manifest</h3>
-            <ul className="manifest-list">
-              {manifest.map((line, i) => (
-                <li key={`${i}-${line.slice(0, 20)}`}>{line}</li>
-              ))}
-            </ul>
+          <div className="sayit-feed-pill">
+            <span className="sayit-feed-pill-label">{displayedStage.label}</span>
+            {stageNote && !displayedStage.isError ? (
+              <span className="sayit-feed-pill-note">{stageNote}</span>
+            ) : null}
           </div>
         </div>
       ) : null}

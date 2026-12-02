@@ -18,8 +18,9 @@ Roles (PyMuPDF keeps priority):
 
 Engine: RapidOCR (PP-OCR models on ONNX Runtime, models shipped inside the package). It runs on this
 computer only; its model download code is disabled here, so OCR never makes a network request.
-Without the package (or with ACCESS_LAYER_OCR=0) `available()` is False and callers fall back:
-PDFs are read as before without the cross-check, and image uploads are refused.
+Without the package (or with ACCESS_LAYER_OCR=0) `available()` is False and callers fail closed:
+unverifiable PDF lines are refused (`rendered_unavailable`) and image uploads are refused
+(`image_needs_ocr`); standard Base-14 `trusted` PDF lines keep working without OCR.
 
 Inputs / Outputs:
   available() -> (bool, reason)
@@ -97,6 +98,8 @@ def _get_engine() -> Any:
         if _engine is not None or _engine_error is not None:
             return _engine
         try:
+            import numpy  # noqa: F401, PLC0415
+            import onnxruntime  # noqa: F401, PLC0415
             from rapidocr import RapidOCR  # noqa: PLC0415
             from rapidocr.utils import download_file  # noqa: PLC0415
 
@@ -114,7 +117,10 @@ def _get_engine() -> Any:
             logging.getLogger("RapidOCR").setLevel(logging.WARNING)
         except Exception as exc:  # noqa: BLE001 - missing package or broken install
             _engine_error = f"{type(exc).__name__}: {exc}"[:200]
-            log.warning("OCR is not available (%s); PDF values are not cross-checked and images cannot be read", _engine_error)
+            log.warning(
+                "OCR is not available (%s); unverifiable PDF lines and images will be refused",
+                _engine_error,
+            )
         return _engine
 
 

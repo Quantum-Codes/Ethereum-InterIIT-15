@@ -50,6 +50,7 @@ from .base import TOOLS, Tool
 log = logging.getLogger("access_layer.tools.doc_search")
 
 _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
+_ADDR_EXACT_RE = re.compile(r"(?<![0-9a-fA-F])0[xX][0-9a-fA-F]{40}(?![0-9a-fA-F])")
 # <doc_0> is the app's own live information document (app/app_info.py); user documents are <doc_1>...
 _SOURCE_RE = re.compile(r"^<doc_(?:0|[1-9][0-9]*)>\Z")
 APP_INFO_SOURCE = "<doc_0>"
@@ -61,6 +62,24 @@ _APP_INFO_TOOL_QUERY_RE = re.compile(r"\b(tools?|check_registry)\b", re.IGNORECA
 _HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP\]\]\s*")
 _HELP_SETTINGS_MENTION_RE = re.compile(r"\bSettings\s*(?:->|→)\s*Help\b", re.IGNORECASE)
 _DEFAULT_APP_INFO_NOT_FOUND_REPLY = "You can check Help in Settings (Settings -> Help) for this."
+
+
+def _has_valid_eip55_occurrence(texts: list[str], addr_lower: str) -> bool:
+    """True iff at least one exact-case 0x address in `texts` matches `addr_lower` and passes EIP-55."""
+    for txt in texts:
+        for m in _ADDR_EXACT_RE.finditer(txt):
+            occ = m.group(0)
+            if occ.lower() != addr_lower:
+                continue
+            hex_part = occ[2:]
+            if hex_part == hex_part.lower() or hex_part == hex_part.upper():
+                continue
+            try:
+                if to_checksum_address(occ) == occ:
+                    return True
+            except ModuleError:
+                continue
+    return False
 
 
 def _app_info_help_reply(ctx: ToolContext) -> str:
@@ -407,12 +426,21 @@ class DocSearchTool(Tool):
                         reason="image_address_unverified",
                     )
             else:
-                written = str(raw_answer).strip()
-                has_checksum = written[2:] != written[2:].lower() and written[2:] != written[2:].upper()
-                try:
-                    checksum_ok = has_checksum and to_checksum_address(written) == written
-                except ModuleError:
-                    checksum_ok = False
+                # FIX73 (B-2): verify EIP-55 checksum on the exact-case address in the OCR text
+                # itself, never on the reader's (potentially re-checksummed) output.
+                ocr_texts = [
+                    pl.text
+                    for pno, pls in matched_pages
+                    for pl in pls
+                    if pl.from_image or pno in from_image_pages
+                ]
+                addr_lower = addr.lower()
+                if ocr_texts:
+                    checksum_ok = _has_valid_eip55_occurrence(ocr_texts, addr_lower) and (
+                        not source_text or _has_valid_eip55_occurrence([source_text], addr_lower)
+                    )
+                else:
+                    checksum_ok = _has_valid_eip55_occurrence([source_text], addr_lower)
                 if not is_contact and not checksum_ok:
                     raise self.error(
                         "image_address_unverified",
@@ -469,11 +497,18 @@ class DocSearchTool(Tool):
             ocr_ok, ocr_reason = ocr.available()
             if not ocr_ok:
                 log.warning(
-                    "doc_search %s: PDF value not cross-checked against the rendered page (no OCR: %s)",
+                    "doc_search %s: PDF value refused because OCR is unavailable (%s)",
                     qtype,
                     ocr_reason,
                 )
-                return False
+                raise self.error(
+                    "rendered_unavailable",
+                    f"OCR is not available ({ocr_reason}), so this PDF value could not be checked "
+                    "against the rendered page and nothing was paid. Install requirements.txt "
+                    "(or unset ACCESS_LAYER_OCR=0), or type the value yourself.",
+                    type=qtype,
+                    reason="rendered_unavailable",
+                )
             raise self.error(
                 "rendered_mismatch",
                 f"The document's text says {validated} for the {qtype}, but its page does not show that. "
@@ -501,16 +536,24 @@ class DocSearchTool(Tool):
         if all(pl.font_class == "trusted" for _pno, pls in text_pages_to_check for pl in pls):
             return read_from_image
 
-        # 3) At least one matched line is unverifiable (embedded font, Type3, clipped page, no cmap):
-        #    run line-crop OCR only on the unverifiable line(s), cached per run by (page, bbox).
+        # 3) At least one matched line is unverifiable (embedded font, Type3, clipped page, no cmap,
+        #    or stroke-overlapping span): run line-crop OCR only on the unverifiable line(s),
+        #    cached per run by (page, bbox). Fail closed if OCR is unavailable (FIX73 / H-1).
         ocr_ok, ocr_reason = ocr.available()
         if not ocr_ok:
             log.warning(
-                "doc_search %s: PDF value not cross-checked against the rendered page (no OCR: %s)",
+                "doc_search %s: PDF value refused because OCR is unavailable (%s)",
                 qtype,
                 ocr_reason,
             )
-            return read_from_image
+            raise self.error(
+                "rendered_unavailable",
+                f"OCR is not available ({ocr_reason}), so this PDF value could not be checked "
+                "against the rendered page and nothing was paid. Install requirements.txt "
+                "(or unset ACCESS_LAYER_OCR=0), or type the value yourself.",
+                type=qtype,
+                reason="rendered_unavailable",
+            )
 
         pdf_bytes = view.get("pdf_bytes")
         legacy_rendered = view.get("rendered_text")

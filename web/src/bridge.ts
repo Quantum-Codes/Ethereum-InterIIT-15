@@ -590,6 +590,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
   }
 
+  /** A connect you started is in progress: the after-reload wallet tidy-up must not undo it. */
+  let userConnectInFlight = 0;
+
   /** One wallet at a time: drop every connection the wallet library holds except `keepUid`. */
   async function dropOtherWallets(keepUid: string) {
     for (const other of getConnections(config)) {
@@ -1100,6 +1103,19 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return;
       }
 
+      // Compare the active wallet account with the run's bound account (FIX75 / C-3) right before signing.
+      const expectedAccount = typeof msg.account === "string" ? msg.account.trim().toLowerCase() : "";
+      const { address: activeAddress } = getActiveAccountInfo();
+      if (!activeAddress || !expectedAccount || activeAddress.toLowerCase() !== expectedAccount) {
+        send({
+          type: "result",
+          id,
+          status: "error",
+          error: "wallet account changed",
+        });
+        return;
+      }
+
       if (msg.kind === "transaction") {
         send({ type: "wallet_pending", id });
         const tx = isPlainRecord(msg.tx) ? msg.tx : {};
@@ -1107,9 +1123,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         const valueRaw = typeof tx.value === "string" || typeof tx.value === "number" ? tx.value : undefined;
         const dataRaw = typeof tx.data === "string" ? tx.data : undefined;
 
-        const { address: activeAddress } = getActiveAccountInfo();
         const sentHash = await sendTransaction(config, {
-          ...(activeAddress ? { account: activeAddress as `0x${string}` } : {}),
+          account: activeAddress as `0x${string}`,
           to,
           value: valueRaw ? BigInt(valueRaw) : 0n,
           data: dataRaw && dataRaw !== "0x" ? (dataRaw as `0x${string}`) : undefined,
@@ -1179,10 +1194,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       } else if (msg.kind === "typed_data") {
         send({ type: "wallet_pending", id });
         const td = isPlainRecord(msg.typed_data) ? msg.typed_data : {};
-        const { address: activeAddress } = getActiveAccountInfo();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const signature = await signTypedData(config, {
-          ...(activeAddress ? { account: activeAddress as `0x${string}` } : {}),
+          account: activeAddress as `0x${string}`,
           domain: td.domain,
           types: td.types,
           primaryType: td.primaryType,
@@ -2031,6 +2045,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return false;
       }
       dispatch({ type: "SET_WALLET_ERROR", error: null });
+      userConnectInFlight += 1;
       try {
         let accounts: string[];
         let chainId: number;
@@ -2088,10 +2103,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         dispatch({ type: "SET_WALLET_ERROR", error: msg });
         logLine(`connect failed: ${msg}`);
         return false;
+      } finally {
+        userConnectInFlight -= 1;
       }
     },
 
     async settleRestoredWallets(preferredId: string | null) {
+      if (userConnectInFlight > 0) return;
       const connections = getConnections(config);
       if (connections.length === 0) return;
       const currentUid = getAccount(config).connector?.uid ?? null;

@@ -115,7 +115,7 @@ export function LoginGate({
   const onConnectWalletRef = useRef(onConnectWallet);
   onConnectWalletRef.current = onConnectWallet;
 
-  // The wallet chosen in Settings -> Providers & Toolchain (if installed), else the first one found.
+  // The wallet chosen in Settings -> Wallet & Bridge (if installed), else the first one found.
   const primaryConnector: DiscoveredWallet | null = pickWallet(connectors, preferredWalletId);
 
   useEffect(() => {

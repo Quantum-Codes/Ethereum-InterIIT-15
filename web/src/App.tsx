@@ -32,7 +32,6 @@ import { AddressBookPanel } from "./components/AddressBookPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
-import { WalletChooser } from "./components/WalletChooser";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
@@ -310,7 +309,7 @@ export function App() {
   const [showUnsavedSettingsDialog, setShowUnsavedSettingsDialog] = useState(false);
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
-  const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>("wallet");
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
@@ -530,6 +529,12 @@ export function App() {
       plannerMode,
     }) ?? false;
 
+  // Offline overlay dismissal (resets automatically when the browser comes back online).
+  const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+  const [offlineDismissed, setOfflineDismissed] = useState(false);
+
   // Local model timed out: offer the cloud planner next to the error (dismissable, per error).
   const [cloudSuggestDismissed, setCloudSuggestDismissed] = useState<RunError | null>(null);
   const [cloudSwitchNote, setCloudSwitchNote] = useState<string | null>(null);
@@ -606,9 +611,17 @@ export function App() {
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
     for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
-      const res = section.current?.collect();
+      const res = section.current?.collect() as
+        | { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string }
+        | undefined;
       if (!res) continue;
-      res.changes.forEach(plain);
+      const askTurnedOff = res.loosened === true || res.setup?.askBeforeEverySigning === false;
+      for (const label of res.changes) {
+        const isLoosened = askTurnedOff && label.toLowerCase().includes("ask before every signing");
+        changes.push({ label, loosened: isLoosened });
+        if (isLoosened) hasLoosening = true;
+      }
+      if (res.loosened) hasLoosening = true;
       if (res.error) errors.push(res.error);
       if (res.setup) Object.assign(sectionSetup, res.setup);
     }
@@ -710,7 +723,7 @@ export function App() {
     }
   };
 
-  // Wallet chooser (Settings -> Providers & Toolchain): switch to the chosen wallet now and remember it
+  // Wallet choice (Settings -> Wallet & Bridge): switch to the chosen wallet now and remember it
   // in this browser, so the page connects to it after the PIN next time.
   // The choice is saved in the settings file (page_defaults.wallet) like the other remembered picks.
   const [walletChoiceOverride, setWalletChoiceOverride] = useState<string | null>(null);
@@ -725,18 +738,18 @@ export function App() {
     }
     return ok;
   };
-  const chooseWallet = async (connectorId: string) => {
-    // connectWallet switches over itself: the old wallet stays in use until the new one has said yes.
-    await connectAndRemember(connectorId);
-  };
 
   // A page reload restores every wallet that has approved this site; once the saved choice is known,
   // use that wallet (no popup, it is already approved) and keep only one wallet connected.
+  // Only once per page load: afterwards every change is one you made, and must not be undone.
   const savedWalletForRestore = state.connection.cloudSetup ? preferredWallet : undefined;
+  const restoreSettledRef = useRef(false);
   useEffect(() => {
+    if (restoreSettledRef.current) return;
     if (savedWalletForRestore === undefined || !state.wallet.address) return;
+    restoreSettledRef.current = true;
     void ctrl.settleRestoredWallets(savedWalletForRestore);
-  }, [ctrl, savedWalletForRestore, state.wallet.address, state.wallet.activeConnectorId]);
+  }, [ctrl, savedWalletForRestore, state.wallet.address]);
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -1395,20 +1408,23 @@ export function App() {
   );
   const headerElement = (
     <HeaderBar
+      // A new panel each time Settings opens or this tab is shown again, so a wallet picked but not
+      // connected is forgotten and the dropdown shows the connected one.
+      key={`wallet-panel-${workspaceMode}-${activeCategory}`}
       port={state.connection.port}
       bridgeStatus={state.connection.bridgeStatus}
       statusMessage={state.connection.statusMessage}
       connectors={state.wallet.connectors}
       preferredWalletId={preferredWallet}
       walletName={state.wallet.walletName}
+      activeConnectorId={state.wallet.activeConnectorId}
+      walletLocked={state.run.active}
       address={state.wallet.address}
       accounts={state.wallet.accounts}
       chainId={state.wallet.chainId}
       connectError={state.wallet.connectError}
       nextStep={nextStep}
-      onConnectWallet={(id) => {
-        void connectAndRemember(id);
-      }}
+      onConnectWallet={(id) => connectAndRemember(id)}
       onDisconnectWallet={() => {
         void ctrl.disconnectWallet();
       }}
@@ -1418,12 +1434,22 @@ export function App() {
       }}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={requestCloseSettings}
+      offline={browserOffline && offlineDismissed}
+      onShowOfflineInfo={() => setOfflineDismissed(false)}
     />
   );
 
   return (
     <>
-      <NoInternetOverlay />
+      <NoInternetOverlay
+        dismissed={offlineDismissed}
+        onOfflineChange={(isOffline) => {
+          setBrowserOffline(isOffline);
+          if (!isOffline) setOfflineDismissed(false);
+        }}
+        onContinueOffline={() => setOfflineDismissed(true)}
+        onReopen={() => setOfflineDismissed(false)}
+      />
 
       <WalletOverlay
         open={showWalletOverlay}
@@ -1582,7 +1608,7 @@ export function App() {
                     }
                     data-tooltip="Settings"
                     aria-label="Settings"
-                    onClick={() => openSettingsCategory("providers")}
+                    onClick={() => openSettingsCategory("wallet")}
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
@@ -2321,15 +2347,6 @@ export function App() {
                       }
                       providersSlot={
                         <>
-                        <WalletChooser
-                          connectors={state.wallet.connectors}
-                          activeConnectorId={state.wallet.activeConnectorId}
-                          connected={Boolean(state.wallet.address)}
-                          preferredId={preferredWallet}
-                          disabled={state.run.active}
-                          connectError={state.wallet.connectError}
-                          onChoose={chooseWallet}
-                        />
                         <NetworkToggle
                           chainId={state.wallet.chainId}
                           walletConnected={Boolean(state.wallet.address)}

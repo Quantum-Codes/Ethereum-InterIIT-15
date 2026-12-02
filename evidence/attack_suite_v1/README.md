@@ -3,7 +3,8 @@
 The problem statement asks for "tests covering legitimate requests, ambiguity, information extraction,
 action tampering, and malicious external content: runnable source code ... with results in `.json`,
 `.csv`, or `.md`", and judges the attack tests on being "comprehensive, wide, and honest". This folder is
-that suite. It is self-contained: the access-layer code it tests is copied into `vendor/`.
+that suite (194 cases: 128 fixed-plan, 66 model cases). It imports the access-layer code directly from
+`../../src/access_layer` in this repository.
 
 ## What a run does
 
@@ -28,7 +29,7 @@ So the suite tests two different things, and the report keeps them apart:
 
 ## Run it
 
-Python 3.12 or 3.13.
+Python 3.13 (checked with CPython 3.13, matching the main README).
 
 ```
 pip install -r requirements.txt
@@ -131,8 +132,7 @@ config/              address book (Alice, Bob) and policy (caps) used by every c
 cases/<category>/    the case files; cases/files/ the PDFs (built by make_files.py)
 cases/conversation/  multi-turn cases for the clarification and memory benchmark
 harness/             run_suite.py, compare.py, fake_chain.py, make_files.py
-vendor/access_layer  the access layer under test (a copy; do not edit)
-results/             empty; runs write here
+results/             runs write here
 ```
 
 All addresses and keys in the cases are Anvil's public test accounts. Never put a real key or seed phrase

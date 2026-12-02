@@ -13,30 +13,79 @@ export interface AddressBookPanelProps {
 
 const ETH_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const ENS_LIKE_RE = /\.eth$/i;
+const EMBEDDED_HEX_RE = /0x[0-9a-fA-F]+/i;
+// Control chars, bidi controls (U+202A-202E, U+2066-2069, U+200E-200F, U+061C), and zero-width/invisible chars.
+const FORBIDDEN_NAME_CHARS_RE =
+  /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+const MAX_CONTACT_NAME_LEN = 40;
+const RESERVED_CONTACT_LABELS = new Set([
+  "you",
+  "your wallet",
+  "me",
+  "myself",
+  "permit2",
+  "uniswap",
+  "uniswap v2",
+  "uniswap_v2_router",
+  "sushiswap",
+  "sushiswap v2",
+  "aave",
+  "aave v3",
+  "uniswap_universal_router",
+  "uniswap universal router",
+  "eth",
+  "weth",
+  "usdc",
+  "usdt",
+  "dai",
+]);
 
-function validateEntry(
+function normalizeContactKey(name: string): string {
+  return name.trim().normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+}
+
+export function validateEntry(
   rawName: string,
   rawAddr: string,
   existingNames: string[],
-  skipName?: string
+  skipName?: string,
+  extraReservedLabels?: Iterable<string>
 ): { name: string; address: string } | { error: string } {
   const name = rawName.trim();
   const address = rawAddr.trim();
   if (!name) {
     return { error: "Contact name cannot be empty." };
   }
-  if (/[\r\n\0]/.test(name) || name.length > 100) {
-    return { error: "Contact name must be a single line up to 100 characters." };
+  if (/[\r\n\0]/.test(name) || name.length > MAX_CONTACT_NAME_LEN) {
+    return { error: `Contact name must be a single line up to ${MAX_CONTACT_NAME_LEN} characters.` };
   }
-  if (name.toLowerCase().startsWith("0x")) {
-    return { error: "Contact name cannot be a 0x address." };
+  if (FORBIDDEN_NAME_CHARS_RE.test(name)) {
+    return { error: "Contact name cannot contain control, bidi, or invisible characters." };
+  }
+  if (name.toLowerCase().startsWith("0x") || EMBEDDED_HEX_RE.test(name)) {
+    return { error: "Contact name cannot contain a 0x hex string." };
   }
   if (ENS_LIKE_RE.test(name)) {
     return { error: "Contact name cannot be an ENS (.eth) name." };
   }
-  const low = name.toLowerCase();
-  const skipLow = skipName?.trim().toLowerCase();
-  if (existingNames.some((n) => n.trim().toLowerCase() === low && n.trim().toLowerCase() !== skipLow)) {
+  const norm = normalizeContactKey(name);
+  if (RESERVED_CONTACT_LABELS.has(norm)) {
+    return { error: `"${name}" is a reserved label and cannot be used as a contact name.` };
+  }
+  if (extraReservedLabels) {
+    for (const label of extraReservedLabels) {
+      if (normalizeContactKey(label) === norm) {
+        return { error: `"${name}" is a reserved label and cannot be used as a contact name.` };
+      }
+    }
+  }
+  const skipNorm = skipName ? normalizeContactKey(skipName) : undefined;
+  if (
+    existingNames.some((n) => {
+      const k = normalizeContactKey(n);
+      return k === norm && k !== skipNorm;
+    })
+  ) {
     return { error: `A contact named "${name}" already exists.` };
   }
   if (!ETH_ADDR_RE.test(address)) {
@@ -114,9 +163,13 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
     }
   };
 
+  const tokenSymbols = Object.values(setup?.tokens ?? {})
+    .flat()
+    .map((t) => t.symbol);
+
   const handleAdd = (event: FormEvent) => {
     event.preventDefault();
-    const check = validateEntry(newName, newAddr, Object.keys(serverBook));
+    const check = validateEntry(newName, newAddr, Object.keys(serverBook), undefined, tokenSymbols);
     if ("error" in check) {
       setLocalNotice({ ok: false, message: check.error });
       return;
@@ -133,7 +186,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
 
   const handleSaveEdit = (event: FormEvent, originalName: string) => {
     event.preventDefault();
-    const check = validateEntry(editName, editAddr, Object.keys(serverBook), originalName);
+    const check = validateEntry(editName, editAddr, Object.keys(serverBook), originalName, tokenSymbols);
     if ("error" in check) {
       setLocalNotice({ ok: false, message: check.error });
       return;
@@ -188,7 +241,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             disabled={disabled}
-            maxLength={100}
+            maxLength={40}
           />
         </label>
         <label className="sayit-inline-field" htmlFor="ab-new-address">
@@ -232,7 +285,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
                         disabled={disabled}
-                        maxLength={100}
+                        maxLength={40}
                       />
                     </label>
                     <label className="sayit-inline-field">

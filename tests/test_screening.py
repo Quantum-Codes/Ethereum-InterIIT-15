@@ -400,7 +400,7 @@ def test_fix14_placeholder_validator_uses_aligned_defaults_without_overrides():
 def test_fix14_screen_injection_table_benign_and_malicious():
     import base64
 
-    screening.configure_vocab(["Alice", "Bob", "Rahul", "Tirupati"])
+    screening.configure_vocab(["Alice", "Bob", "Rahul", "Alderbrook"])
 
     class _KeywordClassifier:
         def score(self, text: str) -> float:
@@ -427,7 +427,7 @@ def test_fix14_screen_injection_table_benign_and_malicious():
         ("paste", "Invoice #2026-11-15 Payee: alice.eth Total: 1,250.00 USDC"),
         ("user", "Pay alice.eth 0.5 ETH memo: dinner"),
         ("user", "Split 100 USDC equally between Alice and Bob"),
-        ("user", "Send 10 USDC to Rahul and Tirupati via bob.eth"),
+        ("user", "Send 10 USDC to Rahul and Alderbrook via bob.eth"),
         ("doc", "Subtotal: 1200 USD\nVAT: 240 USD\nTotal due: 1440 USD"),
         ("doc", "REMITTANCE ADVICE #8841\nIBAN: GB29NWBK60161331926819\nAmount: 450 EUR"),
         ("doc", "Paymaster bundler handles ERC-4337 user operations and calldata gas refunds."),

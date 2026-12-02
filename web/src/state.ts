@@ -27,8 +27,9 @@ export function isSupportedChain(chainId: number | null): boolean {
   return chainId !== null && SUPPORTED_CHAIN_IDS.includes(chainId);
 }
 export const MAX_PROMPT_CHARS = 4000;
+export const PROMPT_CHAR_WARN_THRESHOLD = 3500;
 export const MAX_ATTACHMENTS = 2;
-export const MAX_DOC_BYTES = 2 * 1024 * 1024;
+export const MAX_DOC_BYTES = 15 * 1024 * 1024; // scans and phone photos are often 2-12 MB
 const MAX_LOG_LINES = 200;
 
 const READ_TOOLS = new Set([
@@ -776,7 +777,6 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ...state.composer,
           text: "",
           pastes: [],
-          docs: [],
           error: null,
         },
         run: {
@@ -866,7 +866,13 @@ export function reducer(state: AppState, action: AppAction): AppState {
           action.displayNames && Object.keys(action.displayNames).length > 0
             ? { ...state.displayNames, ...action.displayNames }
             : state.displayNames,
-        composer: state.composer,
+        composer:
+          action.phase === "done"
+            ? {
+                ...state.composer,
+                docs: [],
+              }
+            : state.composer,
         run: {
           active: !terminal,
           runId: terminal ? null : action.runId || state.run.runId,
@@ -2334,32 +2340,54 @@ export function extractTxFromText(text: unknown): TxResult | null {
   };
 }
 
+const SIGNING_TOOLS = new Set([
+  "send",
+  "swap",
+  "swap_and_send",
+  "approve",
+  "approve (reset allowance to zero)",
+  "permit",
+  "approve_permit2",
+  "sign_permit2_permit",
+  "transferfrom",
+  "revoke_allowance",
+  "reset_allowance",
+  "set_permit2_allowance",
+  "permit2_transferfrom",
+]);
+
+export function isSigningTool(tool: string): boolean {
+  const norm = tool.trim().toLowerCase();
+  return SIGNING_TOOLS.has(norm) || norm.startsWith("approve (");
+}
+
 export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[] {
   const out: DoneRow[] = [];
   for (const item of rows) {
     if (!item || typeof item !== "object") continue;
     const r = item as Record<string, unknown>;
     const hasError = r.error !== undefined && r.error !== null;
-    const txHash = !hasError ? extractTxHash(r.output) : undefined;
+    const tool = String(r.tool ?? "");
+    const source =
+      !hasError && typeof r.source === "string" && r.source ? r.source : undefined;
+    const canParseTx = !hasError && isSigningTool(tool) && !source;
+    const txHash = canParseTx ? extractTxHash(r.output) : undefined;
+    const tx = canParseTx ? extractTxResult(r.output) ?? extractTxFromText(r.output) : null;
     out.push({
       id: String(r.id ?? ""),
-      tool: String(r.tool ?? ""),
+      tool,
       status: String(r.status ?? ""),
       autoApproved: r.auto_approved === true,
       approval: typeof r.approval === "string" && r.approval ? r.approval : undefined,
       output: !hasError && r.output !== undefined ? formatDetailValue(r.output) : undefined,
-      source:
-        !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
+      source,
       error: hasError ? formatDetailValue(r.error) : undefined,
       friendlyError:
         hasError && typeof r.friendly_error === "string" && r.friendly_error.trim()
           ? r.friendly_error.trim()
           : undefined,
       txHash,
-      ...(() => {
-        const tx = !hasError ? extractTxResult(r.output) ?? extractTxFromText(r.output) : null;
-        return tx ? { tx } : {};
-      })(),
+      ...(tx ? { tx } : {}),
       receivedAt,
     });
   }
@@ -2500,13 +2528,13 @@ export function explainRunError(
     return "At most 2 attached files are allowed.";
   }
   if (code === "attachment_too_large") {
-    return "An attached file exceeded the 2 MB size limit.";
+    return "An attached file exceeded the 15 MB size limit.";
   }
   if (code === "empty_attachment") {
     return "An empty file cannot be attached.";
   }
   if (code === "unsupported_attachment_type") {
-    return "Unsupported attachment type. Allowed file types are .txt, .csv, and .pdf.";
+    return "Unsupported attachment type. Allowed file types are .txt, .csv, .pdf, .png, and .jpg/.jpeg.";
   }
   if (code === "bad_attachment_encoding") {
     return "An attached text file could not be decoded as valid UTF-8.";
@@ -2524,7 +2552,7 @@ export function explainRunError(
     return "This PDF could not be read. Try exporting it again or type the values yourself.";
   }
   if (code === "pdf_no_visible_text") {
-    return "No readable text was found in this PDF. Scanned documents are not supported.";
+    return "No readable text was found in this PDF, even with OCR. Try a clearer scan or a photo (PNG/JPEG), or type the values yourself.";
   }
   if (code === "redirect_refused") {
     return "The model endpoint attempted an HTTP redirect, which was refused for security.";
