@@ -3115,6 +3115,7 @@ class AppSession:
         if hasattr(self.bridge, "set_token_lookup_handler"):
             self.bridge.set_token_lookup_handler(self.lookup_token_for_page)
         self._pin_hash: Optional[str] = None
+        self._pin_store_unreadable: bool = False
         if pin_hash is not None:
             cleaned_pin_hash = pin_hash.strip() if isinstance(pin_hash, str) else ""
             if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash):
@@ -3123,7 +3124,7 @@ class AppSession:
             stored_hash = self._load_pin_hash()
             if stored_hash is not None:
                 self._pin_hash = stored_hash
-            else:
+            elif not self._pin_store_unreadable:
                 env_secret = self._read_env_secret(_PIN_ENV_NAME)
                 legacy_raw = env_secret if env_secret is not None else os.environ.get(_PIN_ENV_NAME)
                 legacy_cleaned = legacy_raw.strip() if isinstance(legacy_raw, str) else ""
@@ -3146,7 +3147,7 @@ class AppSession:
         if hasattr(self.bridge, "set_pin_handler"):
             self.bridge.set_pin_handler(self.apply_pin_auth)
         if hasattr(self.bridge, "set_pin_configured"):
-            self.bridge.set_pin_configured(self._pin_hash is not None)
+            self.bridge.set_pin_configured(self._pin_hash is not None or self._pin_store_unreadable)
         self._local_n_ctx_cache: dict[str, Optional[int]] = {}
         if network is not None or self._tor_impossible_hosts():
             self._sync_tor_impossible_hosts()
@@ -4129,6 +4130,7 @@ class AppSession:
         if "receipt_source" in msg and msg.get("receipt_source") is not None:
             self.receipt_source = str(msg["receipt_source"])
         recheck_tor = False
+        stop_helios = False
         if new_network is not None and new_network != self.network:
             mode_or_socks_changed = (
                 new_network.mode != self.network.mode
@@ -4141,6 +4143,9 @@ class AppSession:
                     self._tor_check_seq += 1
                     self.tor_status = None
                     recheck_tor = new_network.mode == "tor"
+                    stop_helios = new_network.mode == "tor"
+        if stop_helios:
+            self._helios.stop()
         if "allow_remote_extractor" in msg:
             self.allow_remote_extractor = bool(msg["allow_remote_extractor"])
         if "ask_before_every_signing" in msg:
@@ -4564,6 +4569,12 @@ class AppSession:
     def apply_pin_auth(self, msg: dict[str, Any]) -> tuple[bool, str, bool]:
         """Set a first-time 6-digit PIN or verify an existing PIN (never logging raw digits)."""
         with self._pin_lock:
+            if self._pin_store_unreadable:
+                return (
+                    False,
+                    "Your system keystore could not be read. Unlock it and restart the app.",
+                    True,
+                )
             if not isinstance(msg, dict):
                 return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
             now = time.monotonic()
@@ -4625,10 +4636,15 @@ class AppSession:
             return False, "Incorrect pincode.", True
 
     def _load_pin_hash(self) -> Optional[str]:
+        self._pin_store_unreadable = False
         if self._pin_key_path is not None and secrets_store.available():
             if self._pin_key_path.is_file():
                 secrets_store.migrate_pin_file(self._pin_key_path, _is_valid_pin_hash)
-            ks_hash = secrets_store.get(_PIN_ENV_NAME)
+            ks_hash, read_ok = secrets_store.get_checked(_PIN_ENV_NAME)
+            if not read_ok:
+                self._pin_store_unreadable = True
+                log.warning("System keystore could not be read when loading pincode hash")
+                return None
             cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
             if cleaned and _is_valid_pin_hash(cleaned):
                 return cleaned
@@ -5185,6 +5201,7 @@ class AppSession:
             self._check_cancelled(run_id)
             if answer == OWN_IP_YES:
                 return
+        self._helios.stop()
         raise _err(
             "helios_no_tor",
             (
@@ -5835,6 +5852,8 @@ class AppSession:
                 wire_detail["messages"] = list(tracking.page_error_messages)
             self.bridge.send_status(run_id, "error", wire_detail)
         finally:
+            if self.network.mode == "tor":
+                self._helios.stop()
             try:
                 log_logger.removeHandler(capture)
             except Exception:
@@ -5941,6 +5960,8 @@ class AppSession:
                         cancelled=(lambda: cancel_reason(run_id) is not None) if callable(cancel_reason) else None,
                     )
                 except HeliosWaitCancelled:
+                    if self.network.mode == "tor":
+                        self._helios.stop()
                     self._check_cancelled(run_id)
                     raise _err("run_stopped", "run stopped by user", run_id=run_id)
                 selected_rpc_client = _HeliosProofErrors(
