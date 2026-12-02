@@ -60,6 +60,7 @@ import uuid
 
 from .. import screening
 from ..core import HttpRpcClient, ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
+from ..core import file_overlay
 from ..core.abi import check_address
 from ..core.ens import ENS_RE as _ENS_RE
 from ..core.tokens import (
@@ -139,6 +140,7 @@ from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 from . import secrets_store
 from .pin_attempts import ATTEMPTS_FILENAME, PinAttemptLimiter
+from .settings_vault import SettingsVault
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
@@ -377,7 +379,7 @@ def _collect_settings_secret_envs(settings_path: Path) -> tuple[set[str], set[st
     if not settings_path.is_file():
         return api_envs, ticket_envs
     try:
-        data = json.loads(settings_path.read_text(encoding="utf-8"))
+        data = json.loads(file_overlay.read_text(settings_path))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return api_envs, ticket_envs
     if not isinstance(data, dict):
@@ -630,6 +632,71 @@ def _parse_pin_hash(stored: str) -> Optional[tuple[int, bytes, str]]:
 
 def _is_valid_pin_hash(stored: str) -> bool:
     return _parse_pin_hash(stored) is not None
+
+
+def _read_pin_key_file_at(path: Optional[Path]) -> Optional[str]:
+    if path is None:
+        return None
+    try:
+        if not path.is_file():
+            return None
+        raw = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        log.warning("Could not read pin key file %s", path)
+        return None
+    return raw or None
+
+
+def _write_pin_key_file_at(path: Optional[Path], hashed: str) -> None:
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".pin.key.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(hashed.strip() + "\n")
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def load_pin_hash(pin_key_path: Optional[Path]) -> tuple[Optional[str], bool]:
+    """(stored PIN hash or None, keystore unreadable?) from the OS keystore, else the .pin.key file."""
+    if pin_key_path is not None and secrets_store.available():
+        if pin_key_path.is_file():
+            secrets_store.migrate_pin_file(pin_key_path, _is_valid_pin_hash)
+        ks_hash, read_ok = secrets_store.get_checked(_PIN_ENV_NAME)
+        if not read_ok:
+            log.warning("System keystore could not be read when loading pincode hash")
+            return None, True
+        cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
+        if cleaned and _is_valid_pin_hash(cleaned):
+            return cleaned, False
+    key_file_hash = _read_pin_key_file_at(pin_key_path)
+    cleaned_file = key_file_hash.strip() if isinstance(key_file_hash, str) else ""
+    if cleaned_file and _is_valid_pin_hash(cleaned_file):
+        return cleaned_file, False
+    return None, False
+
+
+def save_pin_hash(pin_key_path: Optional[Path], hashed: str) -> None:
+    """Store the PIN hash in the OS keystore (read back to confirm), else the owner-only .pin.key file."""
+    if pin_key_path is None:
+        return
+    cleaned = hashed.strip()
+    if secrets_store.available():
+        if secrets_store.set(_PIN_ENV_NAME, cleaned) and secrets_store.get(_PIN_ENV_NAME) == cleaned:
+            return
+    _write_pin_key_file_at(pin_key_path, cleaned)
 
 
 def _verify_pin_hash(pin: str, stored: str) -> bool:
@@ -2115,7 +2182,7 @@ def load_settings(path: str | Path) -> AppSettings:
     """Load and validate app_settings.json, reading any API key strictly from os.environ."""
     p = Path(path)
     try:
-        raw_text = p.read_text(encoding="utf-8")
+        raw_text = file_overlay.read_text(p)
     except (OSError, UnicodeError) as exc:
         raise _err("bad_settings", f"cannot read settings file {p}: {exc}", file=str(p)) from exc
     try:
@@ -2217,11 +2284,11 @@ def load_settings(path: str | Path) -> AppSettings:
             if not isinstance(raw_path, str) or not raw_path.strip():
                 raise _err("bad_settings", f"address_books[{raw_cid}] must be a non-empty path string")
             book_path = _resolve_rel_path(settings_dir, raw_path)
-            if not book_path.exists():
+            if not file_overlay.exists(book_path):
                 # A new network starts with an empty book; the Address book tab fills it.
-                book_path.write_text("{}\n", encoding="utf-8")
+                file_overlay.write_text(book_path, "{}\n")
             try:
-                book = load_address_book_file(book_path) if book_path.read_text(encoding="utf-8").strip() not in ("", "{}") else {}
+                book = load_address_book_file(book_path) if file_overlay.read_text(book_path).strip() not in ("", "{}") else {}
             except ModuleError as exc:
                 raise _err("bad_settings", f"address_books[{raw_cid}]: {exc.message}") from exc
             _validate_address_book_no_duplicates(book)
@@ -4670,12 +4737,26 @@ class AppSession:
                             True,
                         )
                     return False, "Incorrect current password.", True
+                # The settings vault is encrypted with the PIN: the old PIN opens it, then it is
+                # encrypted again with the new one before the new PIN is stored.
+                vault = file_overlay.active_provider()
+                rekeyed = False
+                if isinstance(vault, SettingsVault):
+                    try:
+                        vault.rekey(old_pin, new_pin)
+                        rekeyed = True
+                    except ModuleError as exc:
+                        log.warning("Settings vault could not be re-encrypted: %s", exc.code)
+                        return False, "Your settings could not be re-encrypted, so the password was not changed.", True
                 hashed = _hash_pin(new_pin)
                 if self._pin_key_path is not None:
                     try:
                         self._save_pin_hash(hashed)
                     except OSError:
                         log.warning("Password could not be saved")
+                        if rekeyed:
+                            # Keep the vault and the stored PIN in step: back to the old PIN.
+                            vault.rekey(new_pin, old_pin)
                         return False, "Password could not be saved.", True
                 self._pin_hash = hashed
                 self._pin_attempts.record_success()
@@ -4728,32 +4809,12 @@ class AppSession:
             return False, "Incorrect pincode.", True
 
     def _load_pin_hash(self) -> Optional[str]:
-        self._pin_store_unreadable = False
-        if self._pin_key_path is not None and secrets_store.available():
-            if self._pin_key_path.is_file():
-                secrets_store.migrate_pin_file(self._pin_key_path, _is_valid_pin_hash)
-            ks_hash, read_ok = secrets_store.get_checked(_PIN_ENV_NAME)
-            if not read_ok:
-                self._pin_store_unreadable = True
-                log.warning("System keystore could not be read when loading pincode hash")
-                return None
-            cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
-            if cleaned and _is_valid_pin_hash(cleaned):
-                return cleaned
-        key_file_hash = self._read_pin_key_file()
-        cleaned_file = key_file_hash.strip() if isinstance(key_file_hash, str) else ""
-        if cleaned_file and _is_valid_pin_hash(cleaned_file):
-            return cleaned_file
-        return None
+        hashed, unreadable = load_pin_hash(self._pin_key_path)
+        self._pin_store_unreadable = unreadable
+        return hashed
 
     def _save_pin_hash(self, hashed: str) -> None:
-        if self._pin_key_path is None:
-            return
-        cleaned = hashed.strip()
-        if secrets_store.available():
-            if secrets_store.set(_PIN_ENV_NAME, cleaned) and secrets_store.get(_PIN_ENV_NAME) == cleaned:
-                return
-        self._write_pin_key_file(cleaned)
+        save_pin_hash(self._pin_key_path, hashed)
 
     def _save_api_key_secret(self, name: str, value: Optional[str]) -> str:
         """Save or clear an API key in the OS keystore (falling back to .env when unavailable)."""
@@ -4774,39 +4835,10 @@ class AppSession:
         return "env"
 
     def _read_pin_key_file(self) -> Optional[str]:
-        if self._pin_key_path is None:
-            return None
-        path = self._pin_key_path
-        try:
-            if not path.is_file():
-                return None
-            raw = path.read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError):
-            log.warning("Could not read pin key file %s", path)
-            return None
-        return raw or None
+        return _read_pin_key_file_at(self._pin_key_path)
 
     def _write_pin_key_file(self, hashed: str) -> None:
-        if self._pin_key_path is None:
-            return
-        path = self._pin_key_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(prefix=".pin.key.", suffix=".tmp", dir=str(path.parent))
-        tmp_path = Path(tmp_name)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(hashed.strip() + "\n")
-            try:
-                os.chmod(tmp_path, 0o600)
-            except OSError:
-                pass
-            os.replace(tmp_path, path)
-        except BaseException:
-            try:
-                tmp_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-            raise
+        _write_pin_key_file_at(self._pin_key_path, hashed)
 
     @staticmethod
     def _read_env_file(path: Path) -> dict[str, str]:
@@ -4924,7 +4956,7 @@ class AppSession:
             return True, ""
         path = Path(self._settings_path)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(file_overlay.read_text(path))
         except (OSError, json.JSONDecodeError):
             log.warning("Could not read settings file %s", path)
             return False, "Settings could not be saved."
@@ -5026,13 +5058,13 @@ class AppSession:
                 if not pol_path.is_absolute():
                     pol_path = (path.parent / pol_path).resolve()
                 try:
-                    pol_data = json.loads(pol_path.read_text(encoding="utf-8"))
+                    pol_data = json.loads(file_overlay.read_text(pol_path))
                     if isinstance(pol_data, dict):
                         pol_data["caps"] = caps_json
                         pol_data["auto_approve_limit"] = auto_json
                         if "permit_expiry_seconds" in pol_data or self.policy.permit_expiry_seconds != PERMIT_DEADLINE_SECONDS:
                             pol_data["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
-                        pol_path.write_text(json.dumps(pol_data, indent=2) + "\n", encoding="utf-8")
+                        file_overlay.write_text(pol_path, json.dumps(pol_data, indent=2) + "\n")
                         policy_log = f" (token caps written to {pol_path.name})"
                 except (OSError, json.JSONDecodeError):
                     policy_failed = True
@@ -5062,7 +5094,7 @@ class AppSession:
                 if not ab_path.is_absolute():
                     ab_path = (path.parent / ab_path).resolve()
                 try:
-                    ab_path.write_text(json.dumps(book_to_write, indent=2) + "\n", encoding="utf-8")
+                    file_overlay.write_text(ab_path, json.dumps(book_to_write, indent=2) + "\n")
                     policy_log += f" (address book written to {ab_path.name})"
                 except OSError:
                     address_book_failed = True
@@ -5077,7 +5109,7 @@ class AppSession:
             log.warning("Refused to write the API key into settings file %s", path)
             return False, "Settings could not be saved."
         try:
-            path.write_text(text, encoding="utf-8")
+            file_overlay.write_text(path, text)
         except OSError:
             log.warning("Settings file %s could not be updated", path)
             return False, "Settings could not be saved."
@@ -5163,7 +5195,7 @@ class AppSession:
             return True
         path = Path(self._settings_path)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(file_overlay.read_text(path))
         except (OSError, json.JSONDecodeError):
             log.warning("Could not read settings file %s", path)
             return False
@@ -5183,7 +5215,7 @@ class AppSession:
         if self._page_defaults:
             data["page_defaults"] = dict(sorted(self._page_defaults.items()))
         try:
-            path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            file_overlay.write_text(path, json.dumps(data, indent=2) + "\n")
         except OSError:
             log.warning("Settings file %s could not be updated", path)
             return False

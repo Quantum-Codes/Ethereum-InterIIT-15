@@ -33,6 +33,9 @@ docs/WORK_SPLIT.md
 approvals_record.json
 pin_attempts.json
 pin_attempts.json.*
+# Settings, policy and address books encrypted with the PIN (app/settings_vault.py)
+*.vault
+*.vault.*.tmp
 .approvals_record.*
 # Pincode PBKDF2 hash
 .pin.key

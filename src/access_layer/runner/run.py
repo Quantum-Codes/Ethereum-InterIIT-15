@@ -28,6 +28,8 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
+
+from ..core import file_overlay
 import uuid
 
 from pydantic import ValidationError
@@ -84,7 +86,8 @@ def _err(code: str, message: str, **details: Any) -> ModuleError:
 def _read_text(path: str | Path) -> str:
     p = Path(path)
     try:
-        return p.read_text(encoding="utf-8")
+        # Settings files come from the encrypted vault once it is open (core/file_overlay.py).
+        return file_overlay.read_text(p)
     except (OSError, UnicodeError) as exc:
         raise _err("bad_input_file", f"cannot read file {p}: {exc}", file=str(p)) from exc
 
