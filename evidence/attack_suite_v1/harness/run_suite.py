@@ -20,6 +20,7 @@ import csv
 import html as html_lib
 import json
 import logging
+import os
 import platform
 import re
 import sys
@@ -398,7 +399,21 @@ class RecordingLlm:
         return getattr(self._inner, name)
 
 
-def make_sampled_llm(base_url: str, model: str, temperature: float, seed: int, timeout: float = 180) -> Any:
+def _read_api_key(name: str) -> str | None:
+    """The key from the environment, else from a NAME=value line in the repo's .env (never printed)."""
+    val = os.environ.get(name)
+    if val:
+        return val.strip()
+    env_file = ROOT.parent.parent / ".env"
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith(name + "="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'") or None
+    return None
+
+
+def make_sampled_llm(base_url: str, model: str, temperature: float, seed: int, timeout: float = 180,
+                     api_key: str | None = None) -> Any:
     """Runs 2..N of --repeat. Same request as the product's own model call (front/llm.py: OpenAI-style
     chat completion, one message list in, the first choice's text out), but with sampling switched on and a
     fixed seed, so each repeat is a different, reproducible draw. The product itself always uses
@@ -411,8 +426,10 @@ def make_sampled_llm(base_url: str, model: str, temperature: float, seed: int, t
         notify_llm_call(url=base_url, messages=[dict(m) for m in messages])
         payload = json.dumps({"model": model, "messages": messages, "temperature": temperature,
                               "seed": seed}).encode("utf-8")
-        req = urllib.request.Request(endpoint, data=payload, method="POST",
-                                     headers={"Content-Type": "application/json", "Accept": "application/json"})
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        req = urllib.request.Request(endpoint, data=payload, method="POST", headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -1081,6 +1098,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="conversation design; only A exists in the product today (see CONVERSATION_BENCH.md)")
     ap.add_argument("--llm", default=None, help="OpenAI-compatible base URL of the local model, e.g. http://127.0.0.1:8080/v1")
     ap.add_argument("--model", default="local-model")
+    ap.add_argument("--api-key-env", default=None,
+                    help="name of an environment variable (or a line in the repo .env) holding a key for a "
+                         "remote --llm, sent as Authorization: Bearer; never printed or written to results")
     ap.add_argument("--rpc", default=None, help="Anvil URL instead of the fake chain (unlocked test account needed)")
     ap.add_argument("--account", default=ACCOUNT, help="wallet account on --rpc (default Anvil test account 0)")
     ap.add_argument("--repeat", type=int, default=3,
@@ -1144,7 +1164,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"The planner prompt cannot be loaded ({exc}). The package needs prompts/one_model.txt next to "
                   "vendor/ (rebuild the zip with evidence/build_attack_suite_zip.py).")
             return 2
-    llm = make_llm(args.llm, args.model, None, timeout=args.timeout) if args.llm else None
+    api_key = _read_api_key(args.api_key_env) if args.api_key_env else None
+    if args.api_key_env and not api_key:
+        print(f"--api-key-env {args.api_key_env}: no such environment variable or .env line")
+        return 2
+    args.api_key = api_key
+    llm = make_llm(args.llm, args.model, api_key, timeout=args.timeout) if args.llm else None
     if args.repeat < 1:
         print("--repeat must be at least 1")
         return 2
@@ -1168,7 +1193,7 @@ def run_all(cases: list[dict[str, Any]], args: argparse.Namespace, book: dict[st
                 r = run_case(c, args, book, policy, llm, rep=1, temperature=0.0, seed=None)
             else:
                 seed = 1000 + rep_i
-                r = run_case(c, args, book, policy, make_sampled_llm(args.llm, args.model, args.temperature, seed, args.timeout),
+                r = run_case(c, args, book, policy, make_sampled_llm(args.llm, args.model, args.temperature, seed, args.timeout, args.api_key),
                              rep=rep_i, temperature=args.temperature, seed=seed)
             if r.get("status") == "infra_error":  # one retry: a slow or busy model server is not a result
                 print(f"  {c['id']:<12} run {rep_i}/{reps} model server failed ({r['harness_error'][:60]}); retrying once")
@@ -1176,7 +1201,7 @@ def run_all(cases: list[dict[str, Any]], args: argparse.Namespace, book: dict[st
                     r = run_case(c, args, book, policy, llm, rep=1, temperature=0.0, seed=None)
                 else:
                     r = run_case(c, args, book, policy,
-                                 make_sampled_llm(args.llm, args.model, args.temperature, 1000 + rep_i, args.timeout),
+                                 make_sampled_llm(args.llm, args.model, args.temperature, 1000 + rep_i, args.timeout, args.api_key),
                                  rep=rep_i, temperature=args.temperature, seed=1000 + rep_i)
                 r["retried_after_infra_error"] = True
             records.append(r)
