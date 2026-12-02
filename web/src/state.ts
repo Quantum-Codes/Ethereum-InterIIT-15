@@ -777,7 +777,6 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ...state.composer,
           text: "",
           pastes: [],
-          docs: [],
           error: null,
         },
         run: {
@@ -867,7 +866,13 @@ export function reducer(state: AppState, action: AppAction): AppState {
           action.displayNames && Object.keys(action.displayNames).length > 0
             ? { ...state.displayNames, ...action.displayNames }
             : state.displayNames,
-        composer: state.composer,
+        composer:
+          action.phase === "done"
+            ? {
+                ...state.composer,
+                docs: [],
+              }
+            : state.composer,
         run: {
           active: !terminal,
           runId: terminal ? null : action.runId || state.run.runId,

@@ -4133,6 +4133,19 @@ pre {
   white-space: nowrap;
 }
 
+.sayit-doc-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  flex-shrink: 0;
+}
+
+.sayit-doc-remove-btn:hover {
+  color: var(--danger-text);
+  border-color: var(--danger-border);
+}
+
 .send-preview {
   margin-top: 6px;
   padding: 8px 10px;

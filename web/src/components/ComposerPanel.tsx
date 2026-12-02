@@ -554,11 +554,32 @@ export function ComposerPanel({
                 </div>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={composerDisabled}
+                  className="btn btn-ghost btn-sm sayit-doc-remove-btn"
+                  aria-label={`Remove ${d.label}`}
+                  title={`Remove ${d.label}`}
                   onClick={() => onRemoveDoc(d.id)}
                 >
-                  Remove {d.label}
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M10 11v6M14 11v6"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
                 </button>
               </li>
             ))}
