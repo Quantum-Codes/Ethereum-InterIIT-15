@@ -484,12 +484,12 @@ export function ResultPanel({
                   <div className="result-overlay-modal rx-modal" onMouseDown={(event) => event.stopPropagation()}>
                     <div className="rx-head">
                       <span className="rx-head-title">
-                        <span className={error || headline.isProblem ? "rx-badge rx-badge-bad" : "rx-badge"}>
-                          {headline.text}
-                        </span>
                         <h2 id="result-overlay-title" className="rx-title">
                           Result
                         </h2>
+                        <span className={error || headline.isProblem ? "rx-badge rx-badge-bad" : "rx-badge"}>
+                          {headline.text}
+                        </span>
                       </span>
                       <button
                         type="button"
@@ -503,165 +503,196 @@ export function ResultPanel({
                         </svg>
                       </button>
                     </div>
-                    {executedRows.length > 0 ? (
-                      <div id="run-table">
-                        {executedRows.map((row) => {
-                          const canParseTx = isSigningTool(row.tool) && !row.source;
-                          const tx = canParseTx ? (row.tx ?? extractTxFromText(row.output) ?? undefined) : undefined;
-                          const hash = canParseTx ? (tx?.hash ?? row.txHash) : undefined;
-                          const approvalText = row.approval
-                            ? approvalLabel(row.approval)
-                            : row.autoApproved
-                              ? approvalLabel("sent without a click (under limit)")
+                    {executedRows.length > 0 ? (() => {
+                      const prepared = executedRows.map((row) => {
+                        const canParseTx = isSigningTool(row.tool) && !row.source;
+                        const tx = canParseTx ? (row.tx ?? extractTxFromText(row.output) ?? undefined) : undefined;
+                        const hash = canParseTx ? (tx?.hash ?? row.txHash) : undefined;
+                        const explorerUrl = hash ? explorerTxUrl(hash, chainId) : null;
+                        const sourceBadge = formatOutputSourceBadge(row.source);
+                        const previewText = formatPreviewOutput(row.output);
+                        const statusText =
+                          row.error !== undefined
+                            ? "Error"
+                            : tx?.state === "reverted"
+                              ? "Reverted"
+                              : tx?.state === "pending"
+                                ? "Pending"
+                                : tx?.state === "signed"
+                                  ? "Signed"
+                                  : null;
+                        const isBadStatus = row.error !== undefined || tx?.state === "reverted";
+                        const outputText =
+                          row.error !== undefined
+                            ? row.friendlyError ?? row.error
+                            : !tx && row.output !== undefined
+                              ? annotateAddressesWithNames(
+                                  previewText ?? renderTimeMarkers(row.output, row.receivedAt, nowMs),
+                                  displayNames
+                                )
                               : null;
-                          const explorerUrl = hash ? explorerTxUrl(hash, chainId) : null;
-                          const sourceBadge = formatOutputSourceBadge(row.source);
-                          const previewText = formatPreviewOutput(row.output);
-                          const copyBtn = (key: string, value: string) => (
-                            <button
-                              type="button"
-                              className={copiedHashKey === key ? "rx-copy is-copied" : "rx-copy"}
-                              aria-label={copiedHashKey === key ? "Copied" : "Copy"}
-                              title={copiedHashKey === key ? "Copied" : "Copy"}
-                              onClick={() => handleCopyHash(key, value)}
-                            >
-                              {copiedHashKey === key ? (
-                                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                                  <path d="M2.5 7.5L5.5 10.5L11.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
-                                </svg>
-                              ) : (
-                                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                                  <rect x="4.5" y="4.5" width="7.5" height="7.5" stroke="currentColor" strokeWidth="1.25" />
-                                  <path d="M9.5 4.5V2H2V9.5H4.5" stroke="currentColor" strokeWidth="1.25" />
-                                </svg>
-                              )}
-                            </button>
-                          );
-                          return (
-                            <section key={row.id} className="rx-step" aria-label={friendlyToolName(row.tool)}>
-                              <div className="rx-step-head">
-                                <span className="rx-step-title">
-                                  <span className="rx-step-name">{friendlyToolName(row.tool)}</span>
-                                  <span className="rx-step-id">{row.id}</span>
-                                </span>
-                                {approvalText ? <span className="rx-tag">{approvalText}</span> : null}
-                              </div>
-                              <div className="rx-fields">
+                        const outputLabel =
+                          row.error !== undefined
+                            ? null
+                            : previewText !== null
+                              ? "Would do"
+                              : sourceBadge;
+                        return {
+                          row,
+                          tx,
+                          hash,
+                          explorerUrl,
+                          statusText,
+                          isBadStatus,
+                          outputText,
+                          outputLabel,
+                        };
+                      });
 
-                              {row.error !== undefined ? (
-                                <div className="rx-row">
-                                  <span className="rx-label">Error</span>
-                                  <span className="rx-value rx-value-text rx-error">{row.friendlyError ?? row.error}</span>
-                                </div>
-                              ) : null}
+                      const hasStatus = prepared.some((p) => p.statusText !== null);
+                      const hasHash = prepared.some((p) => Boolean(p.hash));
+                      const hasFrom = prepared.some((p) => Boolean(p.tx?.from));
+                      const hasTo = prepared.some((p) => Boolean(p.tx?.to));
+                      const hasGas = prepared.some((p) => p.tx?.gasUsed !== undefined);
+                      const hasOutput = prepared.some((p) => p.outputText !== null);
 
-                              {tx?.state === "reverted" ? (
-                                <div className="rx-row">
-                                  <span className="rx-label">Status</span>
-                                  <span className="rx-value rx-value-text rx-error">Reverted. Nothing was transferred.</span>
-                                </div>
-                              ) : null}
+                      const copyBtn = (key: string, value: string) => (
+                        <button
+                          type="button"
+                          className={copiedHashKey === key ? "rx-copy is-copied" : "rx-copy"}
+                          aria-label={copiedHashKey === key ? "Copied" : "Copy"}
+                          title={copiedHashKey === key ? "Copied" : "Copy"}
+                          onClick={() => handleCopyHash(key, value)}
+                        >
+                          {copiedHashKey === key ? (
+                            <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                              <path d="M2.5 7.5L5.5 10.5L11.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
+                            </svg>
+                          ) : (
+                            <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                              <rect x="4.5" y="4.5" width="7.5" height="7.5" stroke="currentColor" strokeWidth="1.25" />
+                              <path d="M9.5 4.5V2H2V9.5H4.5" stroke="currentColor" strokeWidth="1.25" />
+                            </svg>
+                          )}
+                        </button>
+                      );
 
-                              {tx?.state === "pending" ? (
-                                <div className="rx-row">
-                                  <span className="rx-label">Status</span>
-                                  <span className="rx-value rx-value-text">Sent, waiting for confirmation.</span>
-                                </div>
-                              ) : null}
+                      const formatAddr = (addr: string) => {
+                        const name = displayNames?.[addr.toLowerCase()];
+                        if (name) return name;
+                        return addr.length > 10 ? `${addr.slice(0, 10)}...` : addr;
+                      };
 
-                              {tx?.state === "signed" ? (
-                                <div className="rx-row">
-                                  <span className="rx-label">Status</span>
-                                  <span className="rx-value rx-value-text">Signed. Nothing sent on chain.</span>
-                                </div>
-                              ) : null}
-
-                              {hash ? (
-                                <div className="rx-row">
-                                  <span className="rx-label">Tx hash</span>
-                                  <span className="rx-value" title={hash}>
-                                    {hash.length > 20 ? `${hash.slice(0, 10)}...${hash.slice(-7)}` : hash}
-                                  </span>
-                                  {copyBtn(`${row.id}-hash`, hash)}
-                                </div>
-                              ) : null}
-                              {tx?.from ? (
-                                <div className="rx-row">
-                                  <span className="rx-label">From</span>
-                                  <span className="rx-value" title={tx.from}>
-                                    {displayNames?.[tx.from.toLowerCase()]
-                                      ? `${displayNames[tx.from.toLowerCase()]} · ${tx.from}`
-                                      : tx.from}
-                                  </span>
-                                  {copyBtn(`${row.id}-from`, tx.from)}
-                                </div>
-                              ) : null}
-                              {tx?.to ? (
-                                <div className="rx-row">
-                                  <span className="rx-label">To</span>
-                                  <span className="rx-value" title={tx.to}>
-                                    {displayNames?.[tx.to.toLowerCase()]
-                                      ? `${displayNames[tx.to.toLowerCase()]} · ${tx.to}`
-                                      : tx.to}
-                                  </span>
-                                  {copyBtn(`${row.id}-to`, tx.to)}
-                                </div>
-                              ) : null}
-                              {tx && (tx.block !== undefined || tx.gasUsed !== undefined) ? (
-                                <div className="rx-row rx-row-split">
-                                  <div className="rx-cell">
-                                    <span className="rx-label">Block</span>
-                                    <span className="rx-value">{tx.block !== undefined ? tx.block.toLocaleString("en-US") : "—"}</span>
-                                  </div>
-                                  <div className="rx-cell">
-                                    <span className="rx-label">Gas used</span>
-                                    <span className="rx-value">
-                                      {tx.gasUsed !== undefined ? tx.gasUsed.toLocaleString("en-US") : "—"}
-                                    </span>
-                                  </div>
-                                </div>
-                              ) : null}
-
-                              {!tx && row.error === undefined && row.output !== undefined ? (
-                                <div className="rx-row rx-row-output">
-                                  <span className="rx-label">
-                                    {previewText !== null ? "Would do (not sent)" : sourceBadge ?? "Output"}
-                                  </span>
-                                  <span className="rx-value rx-value-text result-full-text">
-                                    {annotateAddressesWithNames(
-                                      previewText ?? renderTimeMarkers(row.output, row.receivedAt, nowMs),
-                                      displayNames
-                                    )}
-                                  </span>
-                                </div>
-                              ) : null}
-                              </div>
-
-                              {hash ? (
-                                <div className="rx-foot">
-                                  <span className="rx-network">{chainId !== null ? formatChainName(chainId) : ""}</span>
-                                  <div className="rx-actions">
-                                    <button
-                                      type="button"
-                                      className={copiedHashKey === `${row.id}-foot` ? "rx-btn is-copied" : "rx-btn"}
-                                      onClick={() => handleCopyHash(`${row.id}-foot`, hash)}
-                                    >
-                                      {copiedHashKey === `${row.id}-foot` ? "Copied" : "Copy hash"}
-                                    </button>
-                                    {explorerUrl ? (
-                                      <a className="rx-btn rx-btn-primary" href={explorerUrl} target="_blank" rel="noopener noreferrer">
-                                        <span>View on explorer</span>
-                                        <span aria-hidden="true">↗</span>
+                      return (
+                        <div id="run-table" className="rx-table-wrap">
+                          <table className="rx-table">
+                            <thead>
+                              <tr>
+                                <th scope="col">Node</th>
+                                {hasStatus ? <th scope="col">Status</th> : null}
+                                {hasHash ? <th scope="col">Tx hash</th> : null}
+                                {hasFrom ? <th scope="col">From</th> : null}
+                                {hasTo ? <th scope="col">To</th> : null}
+                                {hasGas ? <th scope="col">Gas used</th> : null}
+                                {hasOutput ? <th scope="col">Details</th> : null}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {prepared.map((p) => (
+                                <tr key={p.row.id}>
+                                  <td className="rx-td-node">
+                                    {p.explorerUrl ? (
+                                      <a
+                                        className="rx-step-name rx-node-link"
+                                        href={p.explorerUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title="View on explorer"
+                                      >
+                                        {friendlyToolName(p.row.tool)} ↗
                                       </a>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              ) : null}
-                            </section>
-                          );
-                        })}
-                      </div>
-                    ) : (
+                                    ) : (
+                                      <span className="rx-step-name">{friendlyToolName(p.row.tool)}</span>
+                                    )}
+                                    <span className="rx-step-id">{p.row.id}</span>
+                                  </td>
+                                  {hasStatus ? (
+                                    <td>
+                                      {p.statusText ? (
+                                        <span className={p.isBadStatus ? "rx-status-pill rx-status-bad" : "rx-status-pill"}>
+                                          {p.statusText}
+                                        </span>
+                                      ) : (
+                                        "—"
+                                      )}
+                                    </td>
+                                  ) : null}
+                                  {hasHash ? (
+                                    <td>
+                                      {p.hash ? (
+                                        <span className="rx-inline-cell">
+                                          <span className="rx-mono" title={p.hash}>
+                                            {p.hash.length > 10 ? `${p.hash.slice(0, 10)}...` : p.hash}
+                                          </span>
+                                          {copyBtn(`${p.row.id}-hash`, p.hash)}
+                                        </span>
+                                      ) : (
+                                        "—"
+                                      )}
+                                    </td>
+                                  ) : null}
+                                  {hasFrom ? (
+                                    <td>
+                                      {p.tx?.from ? (
+                                        <span className="rx-inline-cell">
+                                          <span className="rx-mono" title={p.tx.from}>
+                                            {formatAddr(p.tx.from)}
+                                          </span>
+                                          {copyBtn(`${p.row.id}-from`, p.tx.from)}
+                                        </span>
+                                      ) : (
+                                        "—"
+                                      )}
+                                    </td>
+                                  ) : null}
+                                  {hasTo ? (
+                                    <td>
+                                      {p.tx?.to ? (
+                                        <span className="rx-inline-cell">
+                                          <span className="rx-mono" title={p.tx.to}>
+                                            {formatAddr(p.tx.to)}
+                                          </span>
+                                          {copyBtn(`${p.row.id}-to`, p.tx.to)}
+                                        </span>
+                                      ) : (
+                                        "—"
+                                      )}
+                                    </td>
+                                  ) : null}
+                                  {hasGas ? (
+                                    <td className="rx-mono">
+                                      {p.tx?.gasUsed !== undefined ? p.tx.gasUsed.toLocaleString("en-US") : "—"}
+                                    </td>
+                                  ) : null}
+                                  {hasOutput ? (
+                                    <td className="rx-td-output">
+                                      {p.outputText !== null ? (
+                                        <div className={p.row.error !== undefined ? "rx-value-text rx-error" : "rx-value-text"}>
+                                          {p.outputLabel ? <span className="rx-output-badge">{p.outputLabel}</span> : null}
+                                          <span>{p.outputText}</span>
+                                        </div>
+                                      ) : (
+                                        "—"
+                                      )}
+                                    </td>
+                                  ) : null}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })() : (
                       <p className="rx-empty">No step details to show.</p>
                     )}
                   </div>
