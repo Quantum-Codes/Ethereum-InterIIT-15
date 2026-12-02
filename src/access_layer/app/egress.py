@@ -7,6 +7,8 @@ import json
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..screening import secret_scanner
+
 MAX_SENT_CHARS = 40_000
 MAX_RECORDS = 50
 
@@ -33,10 +35,10 @@ def extract_host(url: str) -> str:
 
 def is_loopback_host(host: str) -> bool:
     """Return True when *host* names a loopback interface."""
-    normalized = host.strip().lower().strip("[]")
+    normalized = host.strip().lower().strip("[]").rstrip(".")
     if not normalized:
         return False
-    if normalized == "localhost" or normalized.endswith(".localhost"):
+    if normalized == "localhost":
         return True
     try:
         return ipaddress.ip_address(normalized).is_loopback
@@ -84,18 +86,23 @@ class EgressRecorder:
         self._consensus_recorded: bool = False
         self._dns_hosts: set[str] = set()
         self.signing_steps: list[dict[str, str]] = []
-        # host -> "tor" | "own_ip": how the network layer actually sent requests to it (FIX44).
+        # host -> "tor" | "own_ip" | "not_sent": how the network layer actually handled requests to it (FIX44/FIX74).
         self.route_by_host: dict[str, str] = {}
 
     def note_route(self, host: str, route: str) -> None:
         """Called by net.transport for each request: remember the route used for this host.
 
-        "own_ip" wins over "tor" for a host (if any request to it went from the user's IP, say so).
+        Precedence: "own_ip" > "tor" > "not_sent" (if any request actually went out, keep that route).
         """
         key = (host or "").strip().lower()
-        if not key or route not in ("tor", "own_ip"):
+        if not key or route not in ("tor", "own_ip", "not_sent"):
             return
-        if self.route_by_host.get(key) != "own_ip":
+        current = self.route_by_host.get(key)
+        if route == "not_sent":
+            if current is None:
+                self.route_by_host[key] = "not_sent"
+            return
+        if current != "own_ip":
             self.route_by_host[key] = route
 
     def _scrub(self, text: str) -> str:
@@ -103,6 +110,8 @@ class EgressRecorder:
         for secret in self._secrets:
             if secret in out:
                 out = out.replace(secret, "[REDACTED]")
+        if out:
+            out = secret_scanner.scan_and_redact(out, "[REDACTED:{kind}]").clean_text
         return out
 
     def _sent_fields(self, raw_sent: str) -> dict[str, Any]:
@@ -283,6 +292,24 @@ class EgressRecorder:
         self._append_record(record)
         self.record_dns(host)
 
+    def record_redirect(self, *, from_host: str, to_host: str, url: str = "", purpose: str = "") -> None:
+        """Record a cross-host redirect followed by net.transport (D-5)."""
+        target = extract_host(to_host) or to_host.strip()
+        if not target or is_loopback_host(target):
+            return
+        origin = extract_host(from_host) or from_host.strip()
+        sent_text = url.strip() if url and url.strip() else target
+        record: dict[str, Any] = {
+            "kind": "redirect",
+            "host": self._scrub(target),
+            "purpose": f"followed redirect from {self._scrub(origin)}" if origin else "followed a redirect",
+            "source": "access_layer",
+            "disclosed": "User IP address and the redirected URL",
+        }
+        record.update(self._sent_fields(sent_text))
+        self._append_record(record)
+        self.record_dns(target)
+
     def record_rpc(self, *, url: str | None, method: str) -> None:
         """Record a non-loopback JSON-RPC call into one per-run summary entry."""
         if not url:
@@ -398,8 +425,8 @@ class EgressRecorder:
         for r in self.records:
             if r.get("kind") == "dns":
                 host = extract_host(str(r.get("host", ""))) or str(r.get("host", ""))
-                if self.route_by_host.get(host.lower()) == "tor":
-                    continue  # SOCKS5h resolves DNS inside Tor, not via local DNS
+                if self.route_by_host.get(host.lower()) in ("tor", "not_sent"):
+                    continue  # SOCKS5h resolves DNS inside Tor; unsent requests never resolved DNS
             records.append(self._with_route(dict(r)))
         out: dict[str, Any] = {
             "records": records,
@@ -442,6 +469,8 @@ class EgressRecorder:
         disclosed = record.get("disclosed")
         if route == "tor" and isinstance(disclosed, str):
             record["disclosed"] = disclosed.replace("User IP address", "A Tor exit IP address (not yours)")
+        elif route == "not_sent":
+            record["disclosed"] = "Not sent (Tor unavailable or the site refused Tor)"
         return record
 
     def log_summary(self) -> dict[str, Any]:

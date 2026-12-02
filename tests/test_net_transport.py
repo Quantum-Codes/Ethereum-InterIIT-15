@@ -328,14 +328,16 @@ def test_never_and_no_run_do_not_ask(socks_srv: FakeSocks, monkeypatch: pytest.M
 
 
 def test_runs_and_keys_get_separate_circuits(tor: FakeSocks) -> None:
-    t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
-    t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
+    with t.run_scope(None, None):
+        t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
+        t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
     t.new_run_isolation()
-    t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
-    t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
-    t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
+    with t.run_scope(None, None):
+        t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
+        t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
+        t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
     users = [c.username for c in tor.connects]
-    assert users[0] == users[1]  # same run: same circuit
+    assert users[0] == users[1]  # same run, same host: same circuit
     assert len({users[1], users[2], users[3], users[4]}) == 4  # new run, and each key, get their own
 
 
