@@ -547,10 +547,10 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
         return "The local AI model isn't running right now. Start it, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "http_error" and "rejected the api key" in cleaned_raw.lower():
         return "Your cloud AI provider rejected the API key. Check or replace your key in Settings -> AI Model Engine and try again."
-    if module == "front.llm" and cleaned_code == "http_error" and "http 400" in cleaned_raw.lower():
+    if module == "front.llm" and cleaned_code == "http_error" and "local model server returned http 400" in cleaned_raw.lower():
         return (
-            "The AI model refused the request (HTTP 400). For the model on this computer this usually means "
-            "its context size is too small: restart llama-server with -c 32768."
+            "The model on this computer refused the request (HTTP 400). This usually means the request is "
+            "longer than its context size: restart llama-server with -c 32768."
         )
 
     # FL-048 / FL-019: unsupported_action (direct or wrapped in planner_error)

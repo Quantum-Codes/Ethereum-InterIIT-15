@@ -737,11 +737,12 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         id: "model-400",
-        q: "It says \"LLM endpoint returned HTTP 400\".",
+        q: "It says the model refused the request (HTTP 400).",
         a: [
-          "The local model server refused the request, almost always because its context is too small. Restart `llama-server` with `-c 32768 -np 1` (see AI models above).",
+          "If it says **the model on this computer** refused it, the request was longer than `llama-server`'s context. Restart it with `-c 32768 -np 1` (see AI models above). With a cloud model set up, the app offers to use it for this request instead.",
+          "If a **cloud** model returned 400, check the model name in AI Model Engine; the provider rejected the request itself.",
         ],
-        keywords: "http 400 llm endpoint context size exceeds tokens",
+        keywords: "http 400 llm endpoint returned local model server refused context size exceeds tokens",
       },
       {
         id: "model-down",

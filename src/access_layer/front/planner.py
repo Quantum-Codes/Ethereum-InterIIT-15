@@ -710,7 +710,12 @@ def plan(
         # FIX67 follow-up: a slow local model (timeout) and an HTTP error from the local server (for
         # example 400 when the request is longer than its context size) are local failures too.
         local_timeout = llm_exc and exc.code == "timeout"
-        local_http_error = llm_exc and exc.code == "http_error" and not exc.details.get("key_rejected")
+        local_http_error = (
+            llm_exc
+            and exc.code == "http_error"
+            and exc.details.get("local") is True
+            and not exc.details.get("key_rejected")
+        )
         if (
             fallback_to_cloud
             and not use_cloud_first
@@ -727,7 +732,7 @@ def plan(
             elif local_timeout:
                 fallback_reason = "local_timeout"
             elif local_http_error:
-                fallback_reason = "local_error"
+                fallback_reason = "local_context" if exc.details.get("status") == 400 else "local_error"
             else:
                 fallback_reason = "local_failed"
             _ensure_cloud_approved(fallback_reason)
