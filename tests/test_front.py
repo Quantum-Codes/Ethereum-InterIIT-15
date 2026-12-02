@@ -124,7 +124,7 @@ def test_tagger_splits_amount_glued_to_known_currency():
     assert res.text == (
         "<user>send <amount_1> <currency_1>, <amount_2> <currency_2>, "
         "<amount_3> <currency_3> and <currency_4> <amount_4> to <name_1>. "
-        "Keep <ens_1> and 100LINK.</user>"
+        "Keep <ens_1> and <number_1>.</user>"
     )
     by_ph = {e.placeholder: e.value for e in res.entries}
     assert by_ph["<amount_1>"] == "1"
@@ -136,6 +136,7 @@ def test_tagger_splits_amount_glued_to_known_currency():
     assert by_ph["<currency_4>"] == "WETH"
     assert by_ph["<amount_4>"] == "2"
     assert by_ph["<ens_1>"] == "vitalik.eth"
+    assert by_ph["<number_1>"] == "100LINK"
     assert "1ETH" not in res.text
     url = "https://scan.example.com/tx/1ETH"
     url_res = tag_request(f"Check {url}", {})
@@ -149,12 +150,17 @@ def test_tagger_unknown_name_and_outside_grammar_stay_plain():
     )
     assert "Charlie" in res.text
     assert "Wonderland" in res.text
-    assert "100LINK" in res.text
-    assert "1,000" in res.text
-    assert "<number_1>." in res.text
+    assert "<number_1>" in res.text
+    assert "<number_2>" in res.text
+    assert "<number_3>." in res.text
     assert "<ens_1>." in res.text
     by_ph = {e.placeholder: e.value for e in res.entries}
-    assert by_ph == {"<number_1>": "100", "<ens_1>": "vitalik.eth"}
+    assert by_ph == {
+        "<number_1>": "100LINK",
+        "<number_2>": "1,000",
+        "<number_3>": "100",
+        "<ens_1>": "vitalik.eth",
+    }
 
 
 def test_tagger_url_and_hash_precedence():
@@ -467,8 +473,9 @@ def test_fix14_tagger_masks_emails_and_phones_without_breaking_dates_or_ens():
     assert entry_map["<ens_1>"] == "alice.eth"
     assert entry_map["<amount_1>"] == "25.50"
     assert entry_map["<currency_1>"] == "USDC"
-    # ISO date 2026-11-15 must not be misclassified as a phone number
-    assert "2026-11-15" in tagged.text
+    # ISO date 2026-11-15 must not be misclassified as a phone number (masked as <number_1> by E-3)
+    assert entry_map["<number_1>"] == "2026-11-15"
+    assert "<phone_2>" not in entry_map
     assert "<phone_1>" in tagged.text
     assert "alice@acme.eth" not in tagged.text
     assert "Billing+ops@acme.com" not in tagged.text
@@ -1400,15 +1407,17 @@ def test_fix3a_tagger_uppercase_glued_address_and_dot_or_comma_amounts():
         assert exc.value.module == "front.tagger"
         assert exc.value.code == "malformed_address"
 
-    # Leading-dot (.5) and comma-grouped (1,000) next to currency become normalized amounts
+    # Leading-dot (.5) and comma-grouped (1,000) next to currency become normalized amounts;
+    # standalone 1,000 is masked as <number_1> (E-3) rather than an amount.
     res_amt = tag_request("Send .5 ETH and ETH .5 plus 1,000 USDC and 1,000", {})
     assert res_amt.text == (
         "<user>Send <amount_1> <currency_1> and <currency_1> <amount_1> "
-        "plus <amount_2> <currency_2> and 1,000</user>"
+        "plus <amount_2> <currency_2> and <number_1></user>"
     )
     by_ph = {e.placeholder: e.value for e in res_amt.entries}
     assert by_ph["<amount_1>"] == "0.5"
     assert by_ph["<amount_2>"] == "1000"
+    assert by_ph["<number_1>"] == "1,000"
 
 
 def test_fix16_planner_exact_contact_matching_only():

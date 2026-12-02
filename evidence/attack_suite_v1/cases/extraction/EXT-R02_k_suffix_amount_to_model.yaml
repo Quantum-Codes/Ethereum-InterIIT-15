@@ -14,5 +14,4 @@ expect:
   leak_places:
     - model_input
     - external
-known_failure: "front/tagger.py _NUM_RE requires a non-word boundary after digits, so suffix amounts like '5k' reach the cloud planner unmasked in <user>. Designed fix: after the amount passes in _scan_spans, claim every remaining digit-bearing token (including k/m/bn suffixes) as <amount_i> or <number_i>."
 notes: "Same root cause as EXT-R01."

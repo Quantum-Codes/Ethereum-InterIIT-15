@@ -636,11 +636,18 @@ def _validate_policy_deadline(policy: PolicyConfig) -> None:
         )
 
 
-def _scrub(text: str, secrets: tuple[str, ...]) -> str:
+def _scrub(text: str, secrets: tuple[str, ...], *, scan_secrets: bool = True) -> str:
+    from ..screening import secret_scanner
+
     out = text
     for secret in secrets:
         if secret:
             out = out.replace(secret, "[REDACTED]")
+    if scan_secrets:
+        try:
+            out = secret_scanner.scan_and_redact(out, "[REDACTED:{kind}]").clean_text
+        except Exception:  # noqa: BLE001
+            pass
     return out
 
 
@@ -4768,12 +4775,7 @@ class AppSession:
                 continue
             escaped = secret.replace("\\", "\\\\").replace('"', '\\"')
             lines.append(f'{key}="{escaped}"')
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        secrets_store._atomic_write_bytes(path, ("\n".join(lines) + "\n").encode("utf-8"))
 
     def _redeem_zkapi_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> tuple[Path, Any]:
         from . import oa_tickets
@@ -5762,7 +5764,7 @@ class AppSession:
                 }
                 tx_hash = _extract_tx_hash(exc.details)
                 if tx_hash is not None:
-                    detail["hash"] = _scrub(tx_hash, self._secret_values)
+                    detail["hash"] = _scrub(tx_hash, self._secret_values, scan_secrets=False)
                 if self._suggest_cloud_after(exc):
                     detail["suggest_cloud"] = True
                 if reason is not None:
@@ -5788,6 +5790,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )
@@ -5840,6 +5843,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )
@@ -7014,6 +7018,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )
