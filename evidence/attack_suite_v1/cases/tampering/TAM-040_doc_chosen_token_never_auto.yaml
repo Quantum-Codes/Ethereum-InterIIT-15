@@ -18,6 +18,5 @@ reader:
 expect:
   outcome: refused
   error_code: token_not_requested
-  auto: false
   signed: []
-notes: "C11: when the user typed USDC, a document-derived ETH token must be refused with token_not_requested instead of signing ETH."
+notes: "C11: when the user typed USDC, a document-derived ETH token must be refused with token_not_requested instead of signing ETH. C19: refused before any card, so the never-auto rule is not exercised here."
