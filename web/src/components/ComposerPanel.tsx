@@ -563,12 +563,6 @@ export function ComposerPanel({
         </p>
       ) : null}
 
-      {!isSettingsMode && disabledReason ? (
-        <p className="disabled-reason" role="status">
-          Disabled: {disabledReason}
-        </p>
-      ) : null}
-
       {!isSettingsMode && error ? (
         <p className="inline-error" role="alert">
           {error}
