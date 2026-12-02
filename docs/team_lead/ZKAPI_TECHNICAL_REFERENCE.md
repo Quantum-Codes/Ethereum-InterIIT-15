@@ -23,11 +23,7 @@ Open Anonymity offers two mechanisms:
      - `oa_tickets.py` fetches `GET https://org.openanonymity.ai/api/ticket/issue/public-key` (ASN.1 DER SPKI 2048-bit RSA-PSS key, SHA-256 `key_id`), generates `N` blinded RFC 9578 (`TOKEN_TYPE = 0x0002`, RFC 9474 `RSABSSA-SHA384-PSS-Deterministic`, `SALT_LEN = 48`) token requests using `OA_CHALLENGE_ISSUER_NAME` (matching `oa-chat`'s browser anonymity set), posts to `/api/alpha-register` with `expected_key_id`, verifies `EMSA-PSS-VERIFY`, and saves unblinded `finalized_ticket` tokens to `.zkapi_tickets.json` (path in `.env` `ZKAPI_TICKETS_FILE`).
      - Since `FIX55` + `FIX75`, `.zkapi_tickets.json` and `.pending.json` are encrypted on disk with **AES-256-GCM** using a random 256-bit `ZKAPI_TICKETS_FILE_KEY` stored in the OS keystore (`keyring`, service `"access-layer"`, using fail-closed `get_checked()`), migrating legacy plaintext ticket files automatically on startup (headless systems without a keystore fall back to `0o600` plaintext with a warning).
      - Blinding secrets are checkpointed to `<out>.pending.json` before redemption so a crash after server signing recovers tickets without losing the single-use code.
-     - Can be redeemed in **Settings → AI Model Engine** (Ticket code box) or via CLI:
-       ```bash
-       PYTHONPATH=src python -m access_layer.app.oa_tickets '<code-or-share-link>' --out .zkapi_tickets.json
-       ```
-       *(Note: never open a `?tickets=<code>` share link in a browser first — `oa-chat` auto-redeems and burns the single-use code into browser storage.)*
+     - Redeemed in **Settings → AI Model Engine** (Ticket code box), through the app's network setting (Tor by default). The `oa_tickets` command-line entry point still exists but was removed from the README and Help on 2 Dec because it runs without Tor (`C14`). *(Note: never open a `?tickets=<code>` share link in a browser first — `oa-chat` auto-redeems and burns the single-use code into browser storage.)*
   2. **Stage 2 — Ephemeral Key Lease & Inference (`ZkApiLlm`):**
      - Queries `/chat/model-tickets` for the selected OpenRouter model's ticket cost (e.g., `1` ticket for `google/gemini-2.5-flash`; unsupported models refuse with `zkapi_model_unavailable`).
      - Spends ticket(s) at `/api/request_key` using `fresh_isolation()` (dedicated Tor circuit) and receives an ephemeral OpenRouter API key (`~20-minute` lease).
