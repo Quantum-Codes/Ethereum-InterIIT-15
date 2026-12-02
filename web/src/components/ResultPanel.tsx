@@ -156,7 +156,9 @@ function classifyRunError(error: RunError): {
   const bannerTitle =
     error.code === "denied" || error.code === "rejected"
       ? "Rejected by you"
-      : isUserCancelled
+      : error.code === "wallet_changed"
+        ? "Your wallet changed"
+        : isUserCancelled
         ? "Stopped by you"
         : isCapError
           ? "Blocked by your limits"
