@@ -5,6 +5,7 @@
 - **Method:** 8 surface agents, then independent verifiers (orchestrator, plus verifier agents for B, D/E and H). Local only: loopback captures, fake SOCKS/RPC/FTP servers, fixed-plan suite runs on a fake chain, Anvil keys only. No traffic to third parties. No product code was changed.
 - **Paths:** Python paths are under `src/access_layer/`; page paths are under `web/src/`. Line numbers are at `6e3ab2d`.
 - **Severities and verdicts** follow `VERIFY_LOG.md` and the `*_verified.md` files where they differ from the agents' own.
+- **Status after fixes (2 Dec, later):** fixed in FIX71–FIX79 (`docs/surfaced/FIX71.md` … `FIX79.md`, merged to `main`): A-1–A-4, B-1–B-4, C-1–C-3, D-1–D-7, E-1–E-4, F-1–F-3, G-1–G-3, H-1–H-4 and the H-5 strings in code/tests. All 12 red-team suite cases now pass. Not fixed (documented limitations): E-6 (Firefox UA over Python TLS; changing it would break the one-UA rule), C-4 Windows ACLs (chmod is a no-op on NTFS), the H-5 evidence/docs scrub (done at submission export), H-6 lock-file pinning, and the inherent wallet-RPC/Helios IP exposure. A post-merge review (`redteam_scratch/findings/FIX_REVIEW.md`) found two over-eager refusals (swap phrasing, CSS `var()` blanking pages), fixed in FIX79.
 
 ## Executive summary
 
