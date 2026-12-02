@@ -115,23 +115,34 @@ def available() -> bool:
     return True
 
 
-def get(name: str) -> Optional[str]:
-    """Read a secret from the OS keystore, or return None if absent or unavailable."""
+def get_checked(name: str) -> tuple[Optional[str], bool]:
+    """Read a secret from the OS keystore, returning ``(value, read_ok)``.
+
+    ``read_ok`` is ``True`` when the keystore was queried cleanly (including when no
+    usable keystore backend is installed or the secret is absent), and ``False`` when an
+    available keystore raised an error while reading.
+    """
     if not isinstance(name, str) or not name.strip():
-        return None
+        return None, True
     if not available():
-        return None
+        return None, True
     kr = _import_keyring()
     if kr is None:
-        return None
+        return None, True
     try:
         val = kr.get_password(SERVICE_NAME, name.strip())
     except Exception:  # noqa: BLE001
         _warn_fallback_once()
-        return None
+        return None, False
     if not isinstance(val, str):
-        return None
-    return val if val else None
+        return None, True
+    return (val if val else None), True
+
+
+def get(name: str) -> Optional[str]:
+    """Read a secret from the OS keystore, or return None if absent or unavailable."""
+    val, _read_ok = get_checked(name)
+    return val
 
 
 def set(name: str, value: str) -> bool:  # noqa: A001 - matches spec API
