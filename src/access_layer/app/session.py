@@ -6292,6 +6292,9 @@ class AppSession:
                 tagged_res = _with_app_info(tagged_res, app_info_text)
             if tracking is not None:
                 tracking.dict_entries = list(getattr(tagged_res, "entries", []) or [])
+                masked_text = getattr(tagged_res, "tagged_text", None)
+                if isinstance(masked_text, str) and masked_text.strip():
+                    tracking.masked_request = masked_text
             self._check_cancelled(run_id)
             new_tag_warnings: list[str] = []
             for raw_w in getattr(tagged_res, "warnings", None) or ():

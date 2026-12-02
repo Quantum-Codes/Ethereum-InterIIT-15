@@ -2624,6 +2624,15 @@ export function explainRunError(
     return "Remove the private key or seed phrase before submitting. A secret must never be typed or pasted into a request.";
   }
   if (code === "injection_blocked") {
+    if (
+      message &&
+      (message.includes("(non_english)") ||
+        message.includes("(language_detection_failed)") ||
+        message === "non_english" ||
+        message === "language_detection_failed")
+    ) {
+      return "This document isn't in English. Only English documents can be read, to keep hidden instructions out.";
+    }
     return "The request, document, or web page was blocked by prompt-injection screening checks.";
   }
   if (code === "placeholder_malformed") {
