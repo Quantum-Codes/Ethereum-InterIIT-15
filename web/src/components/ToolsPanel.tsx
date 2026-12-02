@@ -8,19 +8,76 @@ export interface ToolsPanelProps {
   disabled: boolean;
 }
 
-const KIND_LABELS: Record<string, string> = {
-  sign: "Signing",
-  read: "Read",
-  compute: "Compute",
+const TOOL_LABELS: Record<string, string> = {
+  send: "Send",
+  swap: "Swap",
+  swap_and_send: "Swap and send",
+  approve: "Approve spending",
+  revoke_allowance: "Revoke allowance",
+  permit: "Sign permit",
+  approve_permit2: "Approve Permit2",
+  set_permit2_allowance: "Set Permit2 allowance",
+  sign_permit2_permit: "Sign Permit2 permit",
+  transferfrom: "Transfer via allowance",
+  permit2_transferfrom: "Transfer via Permit2",
+  get_bal: "Check balance",
+  get_exchange_Rate: "Check exchange rate",
+  allowance: "Check allowance",
+  get_permit2_allowance: "Check Permit2 allowance",
+  get_permit2_expiry_time: "Check Permit2 expiry",
+  list_approvals: "List your approvals",
+  check_registry: "Check address book",
+  doc_search: "Read document",
+  websearch: "Search the web",
+  math: "Calculate",
+  ask_user: "Ask you",
 };
 
-const KIND_DETAILS: Record<string, string> = {
-  sign: "Requires your wallet signature.",
-  read: "Reads data (no signature).",
-  compute: "Computes values locally (no signature).",
-};
+const SIGNING_ORDER = [
+  "send",
+  "swap",
+  "swap_and_send",
+  "approve",
+  "revoke_allowance",
+  "permit",
+  "approve_permit2",
+  "set_permit2_allowance",
+  "sign_permit2_permit",
+  "transferfrom",
+  "permit2_transferfrom",
+];
 
-/** Settings -> Tools: toggle planner tools and inspect brief details per tool. */
+const OTHER_ORDER = [
+  "get_bal",
+  "get_exchange_Rate",
+  "check_registry",
+  "doc_search",
+  "websearch",
+  "list_approvals",
+  "allowance",
+  "get_permit2_allowance",
+  "get_permit2_expiry_time",
+  "math",
+  "ask_user",
+];
+
+function toolLabel(name: string): string {
+  return TOOL_LABELS[name] ?? name.replace(/_/g, " ");
+}
+
+function sortTools(list: ToolSetupItem[], order: readonly string[]): ToolSetupItem[] {
+  const rank = new Map(order.map((name, idx) => [name, idx]));
+  return [...list].sort((a, b) => {
+    const ra = rank.get(a.name);
+    const rb = rank.get(b.name);
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+/** Settings -> Tools: enable/disable planner tools with collapsible plain-English explanations. */
 export const ToolsPanel = forwardRef<SettingsSectionHandle, ToolsPanelProps>(function ToolsPanel(
   { setup, disabled },
   ref
@@ -37,8 +94,8 @@ export const ToolsPanel = forwardRef<SettingsSectionHandle, ToolsPanelProps>(fun
     () => ({
       collect: () => {
         if (!draft || tools.length === 0) return { changes: [] };
-        const turnedOff = tools.filter((t) => t.enabled && !isToolEnabled(t)).map((t) => t.name);
-        const turnedOn = tools.filter((t) => !t.enabled && isToolEnabled(t)).map((t) => t.name);
+        const turnedOff = tools.filter((t) => t.enabled && !isToolEnabled(t)).map((t) => toolLabel(t.name));
+        const turnedOn = tools.filter((t) => !t.enabled && isToolEnabled(t)).map((t) => toolLabel(t.name));
         if (turnedOff.length === 0 && turnedOn.length === 0) {
           return { changes: [] };
         }
@@ -73,78 +130,102 @@ export const ToolsPanel = forwardRef<SettingsSectionHandle, ToolsPanelProps>(fun
     setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
   };
 
+  if (tools.length === 0) {
+    return (
+      <div className="tools-panel">
+        <p className="tools-intro">Connect and unlock the app to view and manage tools.</p>
+      </div>
+    );
+  }
+
   const enabledCount = tools.filter((t) => isToolEnabled(t)).length;
-  const allEnabled = tools.length > 0 && enabledCount === tools.length;
+  const allEnabled = enabledCount === tools.length;
 
   const enableAll = () => {
     if (disabled || allEnabled) return;
     setDraft(Object.fromEntries(tools.map((t) => [t.name, true])));
   };
 
-  const signingTools = tools.filter((t) => t.kind === "sign");
-  const otherTools = tools.filter((t) => t.kind !== "sign");
+  const signingTools = sortTools(
+    tools.filter((t) => t.kind === "sign"),
+    SIGNING_ORDER
+  );
+  const otherTools = sortTools(
+    tools.filter((t) => t.kind !== "sign"),
+    OTHER_ORDER
+  );
 
   const renderToolRow = (tool: ToolSetupItem) => {
     const isOn = isToolEnabled(tool);
     const isOpen = Boolean(expanded[tool.name]);
-    const kindLabel = KIND_LABELS[tool.kind] ?? (tool.kind || "Tool");
-    const kindDetail = KIND_DETAILS[tool.kind] ?? "";
+    const label = toolLabel(tool.name);
     const detailId = `tool-detail-${tool.name}`;
 
     return (
       <div
         key={tool.name}
-        className={`tools-item${isOpen ? " is-open" : ""}${!isOn ? " is-disabled-tool" : ""}`}
+        className={`tools-row${isOpen ? " is-open" : ""}${!isOn ? " is-off" : ""}`}
       >
-        <div className="tools-item-head">
+        <div className="tools-row-head">
           <button
             type="button"
-            className="tools-expand-btn"
+            className="tools-row-trigger"
             aria-expanded={isOpen}
             aria-controls={detailId}
             onClick={() => toggleExpanded(tool.name)}
           >
-            <span className="tools-expand-glyph" aria-hidden="true">
-              {isOpen ? "−" : "+"}
-            </span>
-            <code className="tools-name">{tool.name}</code>
-            <span className={`tools-kind-pill tools-kind-${tool.kind || "other"}`}>{kindLabel}</span>
-            {!isOn ? <span className="tools-off-badge">Off</span> : null}
+            <svg
+              className="tools-chevron"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M6 3.5L10.5 8L6 12.5"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="square"
+                strokeLinejoin="miter"
+              />
+            </svg>
+            <span className="tools-label">{label}</span>
           </button>
 
-          <label className="tools-switch" title={isOn ? `Disable ${tool.name}` : `Enable ${tool.name}`}>
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label={`Enable ${tool.name}`}
-              checked={isOn}
+          <div className="tools-seg" role="radiogroup" aria-label={`${label} enabled`}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isOn}
+              className={`tools-seg-btn${isOn ? " is-on" : ""}`}
               disabled={disabled}
-              onChange={(e) => toggleTool(tool.name, e.target.checked)}
-            />
-            <span className="tools-switch-track" aria-hidden="true">
-              <span className="tools-switch-thumb" />
-            </span>
-          </label>
+              onClick={() => {
+                if (!isOn) toggleTool(tool.name, true);
+              }}
+            >
+              On
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!isOn}
+              className={`tools-seg-btn${!isOn ? " is-off" : ""}`}
+              disabled={disabled}
+              onClick={() => {
+                if (isOn) toggleTool(tool.name, false);
+              }}
+            >
+              Off
+            </button>
+          </div>
         </div>
 
         {isOpen ? (
-          <div id={detailId} className="tools-item-body">
-            {tool.description ? <p className="tools-desc">{tool.description}</p> : null}
-            <div className="tools-meta-row">
-              {kindDetail ? <span className="tools-kind-note">{kindDetail}</span> : null}
-              {tool.args.length > 0 ? (
-                <div className="tools-args">
-                  <span className="tools-args-label">Arguments:</span>
-                  {tool.args.map((arg) => (
-                    <code key={arg} className="tools-arg-chip">
-                      {arg}
-                    </code>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+          <div id={detailId} className="tools-row-detail">
+            {tool.description ? <p className="tools-row-desc">{tool.description}</p> : null}
             {!isOn ? (
-              <p className="tools-off-note">Turned off: removed from the planner&apos;s system prompt.</p>
+              <p className="tools-row-off-note">
+                Turned off — removed from the planner&apos;s prompt once saved.
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -152,36 +233,27 @@ export const ToolsPanel = forwardRef<SettingsSectionHandle, ToolsPanelProps>(fun
     );
   };
 
-  if (tools.length === 0) {
-    return (
-      <section className="card setup-card tools-panel" aria-labelledby="tools-panel-title">
-        <div className="tools-panel-head">
-          <h3 id="tools-panel-title" className="planner-mode-title">
-            Tools
-          </h3>
-          <p className="setup-note">Connect and unlock the app to view and manage planner tools.</p>
+  const renderSection = (title: string, note: string, sectionTools: ToolSetupItem[]) =>
+    sectionTools.length > 0 ? (
+      <section className="tools-section" aria-label={title}>
+        <div className="tools-section-head">
+          <h3 className="tools-section-title">{title}</h3>
+          <p className="tools-section-note">{note}</p>
         </div>
+        <div className="tools-list">{sectionTools.map(renderToolRow)}</div>
       </section>
-    );
-  }
+    ) : null;
 
   return (
-    <section className="card setup-card tools-panel" aria-labelledby="tools-panel-title">
-      <div className="tools-panel-head">
-        <div className="tools-panel-title-row">
-          <div>
-            <h3 id="tools-panel-title" className="planner-mode-title">
-              Tools
-            </h3>
-            <p className="setup-note">
-              Choose which tools the planner can use. Turned-off tools are removed from the planner&apos;s system
-              prompt and refused if planned. Press Save to apply.
-            </p>
-          </div>
-        </div>
-        <div className="tools-summary-bar">
+    <div className="tools-panel">
+      <div className="tools-head">
+        <p className="tools-intro">
+          Choose which actions and lookups the assistant can use. Disabled tools are removed from the
+          planner&apos;s prompt and blocked from running. Press Save to apply.
+        </p>
+        <div className="tools-toolbar">
           <span className="tools-count">
-            {enabledCount} of {tools.length} tools enabled
+            {enabledCount} of {tools.length} enabled
           </span>
           <button
             type="button"
@@ -194,23 +266,17 @@ export const ToolsPanel = forwardRef<SettingsSectionHandle, ToolsPanelProps>(fun
         </div>
       </div>
 
-      {signingTools.length > 0 ? (
-        <div className="tools-group">
-          <h4 className="tools-group-title">Signing tools</h4>
-          <p className="tools-group-note">Actions that build a transaction or signature for your wallet.</p>
-          <div className="tools-list">{signingTools.map(renderToolRow)}</div>
-        </div>
-      ) : null}
+      {renderSection(
+        "Wallet actions",
+        "Actions that build a transaction or signature for your wallet.",
+        signingTools
+      )}
 
-      {otherTools.length > 0 ? (
-        <div className="tools-group">
-          <h4 className="tools-group-title">Read &amp; compute tools</h4>
-          <p className="tools-group-note">
-            Balance and allowance reads, lookups, search, document reading, and math.
-          </p>
-          <div className="tools-list">{otherTools.map(renderToolRow)}</div>
-        </div>
-      ) : null}
-    </section>
+      {renderSection(
+        "Lookups & helpers",
+        "Read-only checks, document reading, web search, and local math.",
+        otherTools
+      )}
+    </div>
   );
 });

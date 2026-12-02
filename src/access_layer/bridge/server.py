@@ -723,8 +723,7 @@ class BridgeServer:
                 {
                     "name": str(t["name"])[:64],
                     "kind": str(t.get("kind") or "")[:16],
-                    "description": str(t.get("description") or "")[:300],
-                    "args": [str(a)[:32] for a in (t.get("args") or [])][:8],
+                    "description": str(t.get("description") or "")[:400],
                     "enabled": bool(t.get("enabled", True)),
                 }
                 for t in tools

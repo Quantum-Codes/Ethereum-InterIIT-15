@@ -1716,7 +1716,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                     name: String(t.name),
                     kind: typeof t.kind === "string" ? t.kind : "",
                     description: typeof t.description === "string" ? t.description : "",
-                    args: Array.isArray(t.args) ? t.args.filter((a): a is string => typeof a === "string") : [],
                     enabled: t.enabled !== false,
                   }))
               : undefined;

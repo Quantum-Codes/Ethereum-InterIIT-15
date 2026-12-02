@@ -417,7 +417,6 @@ export interface ToolSetupItem {
   name: string;
   kind: string;
   description: string;
-  args: string[];
   enabled: boolean;
 }
 

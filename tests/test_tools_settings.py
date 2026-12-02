@@ -11,7 +11,7 @@ import pytest
 from websockets.asyncio.client import connect
 
 from access_layer.app import AppSession
-from access_layer.app.session import load_env_file, load_settings
+from access_layer.app.session import _TOOL_EXPLANATIONS, load_env_file, load_settings
 from access_layer.bridge import BridgeServer, BridgeSession
 from access_layer.core import FakeRpc, PolicyConfig
 from access_layer.core.tokens import set_custom_tokens, set_listed_builtins
@@ -213,9 +213,10 @@ async def test_tools_settings_save_persist_and_enforce(settings_dir: Path) -> No
         tools_payload = hello["cloud_setup"]["tools"]
         assert [t["name"] for t in tools_payload] == TOOLS.names()
         for t in tools_payload:
-            assert set(t) == {"name", "kind", "description", "args", "enabled"}
+            assert set(t) == {"name", "kind", "description", "enabled"}
             assert isinstance(t["description"], str) and t["description"]
-            assert isinstance(t["args"], list)
+            assert "policy.permit_expiry_seconds" not in t["description"]
+            assert "Permit2.approve(" not in t["description"]
             assert t["enabled"] is True
 
         reduced = sorted(t for t in TOOLS.names() if t not in ("swap", "websearch"))
@@ -368,11 +369,13 @@ async def test_tools_settings_validation_and_inline_policy_creation(tmp_path: Pa
 
 
 def test_tools_tab_frontend_wiring() -> None:
+    assert set(TOOLS.names()) <= set(_TOOL_EXPLANATIONS)
     web = REPO / "web" / "src"
     tools_panel = (web / "components" / "ToolsPanel.tsx").read_text(encoding="utf-8")
     assert "useImperativeHandle" in tools_panel
     assert "onSave" not in tools_panel and "sendSetup" not in tools_panel
-    assert 'role="switch"' in tools_panel and "aria-expanded" in tools_panel
+    assert 'role="radiogroup"' in tools_panel and 'role="radio"' in tools_panel and "aria-expanded" in tools_panel
+    assert "tool.args" not in tools_panel and "Arguments:" not in tools_panel
 
     sc = (web / "components" / "SettingsCenter.tsx").read_text(encoding="utf-8")
     assert '"tools"' in sc and "toolsSlot" in sc
