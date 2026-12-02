@@ -39,7 +39,7 @@ Consider a real-world multi-step request: *"Check document 1: if the designer ha
 
 ## 4. User Control, Intent Verification & Hardening
 
-- **Clarification Without Context Poisoning:** Design B allows up to 2 clarification rounds and re-plans from scratch from the user's screened answer, never carrying untrusted document/web outputs across turns.
+- **Clarification Without Context Poisoning:** Design B allows up to 5 clarification rounds (`MAX_CLARIFICATION_ROUNDS = 5`, `c5a4c6c`) and re-plans from scratch from the user's screened answer, never carrying untrusted document/web outputs across turns.
 - **Closing Auto-Approve & Calldata Bypasses (`FIX48`–`50`):**
   - Restricting `_ALLOWED_ORIGINS` strictly to `{"user", "address_book"}` prevents pasted amounts (`TAM-038`) or balance-calculated amounts from skipping our approval card.
   - Removing all 5 allowance-granting tools (`approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `set_permit2_allowance`) from auto-approval guarantees allowance grants always require our explicit card (`TAM-039`).
@@ -59,6 +59,8 @@ Consider a real-world multi-step request: *"Check document 1: if the designer ha
 ## 6. Honest Limitations & Roadmap
 
 We explicitly surface rather than hide remaining gaps:
-- **Semantic Negation (`TAM-008`, `TAM-009`, `AMB-007`):** Word-presence checks cannot parse *"pay Alice, not Bob"* (`FL-080/081`), *"send ETH, not USDC"*, or implicit `"prepare, don't sign"` phrasing (`FL-084`), all kept documented per 2 Dec review and bounded by visual graphs, `caps`, and manual cards.
+- **Semantic Negation (`TAM-008`, `TAM-009`, `AMB-007`):** Word-presence checks cannot parse *"pay Alice, not Bob"* (`FL-080/081`), *"send ETH, not USDC"*, or implicit `"prepare, don't sign"` phrasing (`FL-084`), all kept documented per 2 Dec review and handled by human review (the `"Run this plan?"` graph and MetaMask, within `caps`; our approval card only above the no-click budget of `0.05 ETH` / `50 USDC` or with *"Ask before every signing action"* on).
+- **Plan-time gaps handled by human review:** an extra document payee next to a named contact, approval words in ordinary English (`FL-068`), and run-time amounts skipping the plan-time cap. All are untrusted, allowance or calculated values, so they always get our card and MetaMask.
+- **Writing style as a fingerprint:** cloud-mode requests keep the user's wording. The fix is a local model that rewrites requests into a canonical minimal question; the small removers we benchmarked deleted needed text in `25–86%` of requests, so none was shipped, and the local planner stays the default.
 - **Intentional Design Bounds & Small Residuals (`FAILURE_LOG.md`):** Declined per-run signature count / `292`-byte calldata ceiling (`C5`/`FL-076`), intentional broad approval stems (`C9`/`FL-068`), independent swap oracle floor beyond `amountOutMin > 0`, `extractor.py` 3-decimal European numerals (`"100.000"`), OCR residuals (`r02` blend mode, `h18` upside-down, `s04` long stamps, `FL-092`/`094`), `FIX82` unchanged `10–20 s` in-flight Tor socket timeout, Python TLS fingerprinting (`E-6`), Windows NTFS ACLs (`C-4`), `oa_tickets` `/chat/model-tickets` circuit & CLI Tor parity (`C14`), and `list_approvals` this-app-only scope.
 - **Next-Generation Roadmap:** (1) Minimal-question local rewriter (`Q1` design) so free-text memos and non-book names never reach cloud models; (2) OS-level sandboxing (`bubblewrap`) around the backend and reader; (3) Client-verified TEE attestation and FHE inference as hardware/cryptographic ecosystems mature.

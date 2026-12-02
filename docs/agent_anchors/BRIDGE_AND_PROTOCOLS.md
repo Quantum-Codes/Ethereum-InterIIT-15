@@ -44,7 +44,7 @@
   - When unlocked: adds `cloud_reader_available`, `cloud_setup` (`models` incl. zkAPI `tickets: {active, spent_recent, spent_total, window_seconds, key_expires_at?, key_cost?}`, `tokens` per chain, `page_defaults`, `address_books`, `policy_caps`, `auto_approve_limit`, `network`, `helios_available`, etc.).
 - **`status` (`phase`: `tagging | planning | checking | running | done | error`):**
   - `tagging`: `{"manifest": [...]}` + optional `"warnings"` (`hidden_text_ignored`, `unclear_text_ignored`, `reader_cloud`, `extractor_not_local`, `secret_removed`, `suspicious_text_removed`) + `"display_names": {"0x...": "Name"}` (`FIX48`).
-  - `planning`: `{"nodes": [...], "model": "local"|"cloud", "complexity": int, "clarification_round"?: 1|2}`.
+  - `planning`: `{"nodes": [...], "model": "local"|"cloud", "complexity": int, "clarification_round"?: 1..5}`.
   - `checking`: `{}` or `{"warnings": ["extractor_not_local"]}`.
   - `running`: `{"id", "status", "output"|"error", "source"?: "document"|"web"}` or `{"warnings": [...]}`.
   - `done`: `{"run_id", "rows": [...], "egress": {"records": [...], "local_model_calls": int}, "display_names": {...}}`.
