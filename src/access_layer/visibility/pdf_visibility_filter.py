@@ -488,6 +488,122 @@ def _combine_font_class(classes: set[str]) -> str:
     return "trusted"
 
 
+_HEX_CHARS = frozenset("0123456789abcdefABCDEF")
+_ADDR_HEX_LEN = 40
+_MAX_WRAP_PIECES = 4
+
+
+def _line_raw_text(cs: list) -> str:
+    """Text of one rebuilt line: chars in x order, a space where the gap is over a quarter of the font size."""
+    parts: list[str] = []
+    prev_x1 = None
+    for _, x0, _y0, x1, _y1, size, ch, _fcls in sorted(cs, key=lambda c: c[1]):
+        if prev_x1 is not None and x0 - prev_x1 > 0.25 * size and ch != " " and (not parts or parts[-1] != " "):
+            parts.append(" ")
+        parts.append(ch)
+        prev_x1 = x1
+    return "".join(parts)
+
+
+def _clean_line(raw_line: str) -> str:
+    cleaned = unicodedata.normalize("NFKC", raw_line)
+    cleaned, _ = _strip_invisible(cleaned)
+    return _normalise_ws(cleaned)
+
+
+def _line_tokens(cs_sorted: list) -> list[list]:
+    """Split x-sorted chars into words at spaces and at gaps over a quarter of the font size."""
+    toks: list[list] = []
+    cur: list = []
+    prev_x1 = None
+    for c in cs_sorted:
+        if c[6].isspace():
+            if cur:
+                toks.append(cur)
+                cur = []
+            prev_x1 = c[3]
+            continue
+        if cur and prev_x1 is not None and c[1] - prev_x1 > 0.25 * c[5]:
+            toks.append(cur)
+            cur = []
+        cur.append(c)
+        prev_x1 = c[3]
+    if cur:
+        toks.append(cur)
+    return toks
+
+
+def _join_one_wrapped_address(lines: list[list], i: int) -> bool:
+    """Join the first `0x` address on line `i` that a narrow table cell wrapped onto the lines below.
+
+    A token `0x` + 1..39 hex digits is joined with the hex-only pieces directly below it in the
+    same column (each piece starting at the token's left edge, at most 2 font sizes below the
+    line before it, at most 4 pieces) only when the result is exactly 40 hex digits. The pieces'
+    chars move into line `i` right after the token (zero-width, so no space is added), and the
+    original line texts are kept in the line's `parts` so `doc_search` can check each one
+    against the rendered page. Returns True if a join was made.
+    """
+    cy_i, cs_i, parts_i = lines[i]
+    for tok in _line_tokens(sorted(cs_i, key=lambda c: c[1])):
+        s = "".join(c[6] for c in tok)
+        hex_part = s[2:]
+        if not (s[:2] in ("0x", "0X") and hex_part and len(hex_part) < _ADDR_HEX_LEN
+                and all(ch in _HEX_CHARS for ch in hex_part)):
+            continue
+        size = max(c[5] for c in tok)
+        tol = 0.5 * max(size, 1.0)
+        col_x0 = tok[0][1]
+        col_x1 = max(c[3] for c in tok)
+        need = _ADDR_HEX_LEN - len(hex_part)
+        pieces: list[tuple[int, list]] = []
+        prev_cy = cy_i
+        j = i + 1
+        while need > 0 and j < len(lines) and len(pieces) < _MAX_WRAP_PIECES:
+            cy_j, cs_j, _parts_j = lines[j]
+            if cy_j - prev_cy > 2.0 * max(size, 1.0):
+                break
+            in_col = sorted(
+                (c for c in cs_j if not c[6].isspace() and c[1] >= col_x0 - tol and c[3] <= col_x1 + tol),
+                key=lambda c: c[1],
+            )
+            if not in_col or abs(in_col[0][1] - col_x0) > tol:
+                break
+            piece = "".join(c[6] for c in in_col)
+            if not all(ch in _HEX_CHARS for ch in piece):
+                break
+            if any(b[1] - a[3] > 0.25 * size for a, b in zip(in_col, in_col[1:])):
+                break
+            pieces.append((j, in_col))
+            need -= len(piece)
+            prev_cy = cy_j
+            j += 1
+        if need != 0 or not pieces:
+            continue
+        new_parts = list(parts_i) or [_clean_line(_line_raw_text(cs_i))]
+        end_x = tok[-1][3]
+        for j, in_col in pieces:
+            new_parts.append("".join(c[6] for c in in_col))
+            for c in in_col:
+                cs_i.append((cy_i, end_x, c[2], end_x, c[4], c[5], c[6], c[7]))
+            moved = {id(c) for c in in_col}
+            lines[j][1] = [c for c in lines[j][1] if id(c) not in moved]
+        lines[i][2] = tuple(new_parts)
+        # Drop continuation lines that are now empty (highest index first).
+        for j, _ in sorted(pieces, key=lambda p: p[0], reverse=True):
+            if not any(not c[6].isspace() for c in lines[j][1]):
+                del lines[j]
+        return True
+    return False
+
+
+def _join_wrapped_addresses(lines: list[list]) -> None:
+    """Rejoin `0x` addresses that a table cell wrapped over several lines (2 Dec hand test)."""
+    i = 0
+    while i < len(lines):
+        if not _join_one_wrapped_address(lines, i):
+            i += 1
+
+
 def _assemble_page_lines(spans: list[_Span]) -> tuple[str, list[PageLine]]:
     """Rebuild reading-order text and per-line bbox/font-class metadata from visible chars."""
     chars = []                                        # (cy, x0, y0, x1, y1, size, ch, font_class)
@@ -495,33 +611,24 @@ def _assemble_page_lines(spans: list[_Span]) -> tuple[str, list[PageLine]]:
         for ch, x0, y0, x1, y1 in sp.chars:
             chars.append(((y0 + y1) / 2, x0, y0, x1, y1, sp.size or (y1 - y0), ch, sp.font_class))
     chars.sort(key=lambda c: c[0])
-    lines: list[list] = []
+    lines: list[list] = []                            # [cy, chars, original line texts if joined]
     for c in chars:
         if lines and abs(c[0] - lines[-1][0]) <= 0.5 * max(c[5], 1.0):
             lines[-1][1].append(c)
         else:
-            lines.append([c[0], [c]])
+            lines.append([c[0], [c], ()])
+    _join_wrapped_addresses(lines)
     out: list[str] = []
     line_infos: list[PageLine] = []
     prev_cy, prev_size = None, 0.0
-    for cy, cs in lines:
+    for cy, cs, joined_parts in lines:
         cs.sort(key=lambda c: c[1])
-        parts: list[str] = []
-        prev_x1 = None
-        fclasses: set[str] = set()
-        for _, x0, _y0, x1, _y1, size, ch, fcls in cs:
-            if prev_x1 is not None and x0 - prev_x1 > 0.25 * size and ch != " " and (not parts or parts[-1] != " "):
-                parts.append(" ")
-            parts.append(ch)
-            fclasses.add(fcls)
-            prev_x1 = x1
+        fclasses = {c[7] for c in cs}
         if prev_cy is not None and cy - prev_cy > 1.8 * max(prev_size, 1.0):
             out.append("")                            # paragraph gap
-        raw_line = "".join(parts)
+        raw_line = _line_raw_text(cs)
         out.append(raw_line)
-        cleaned_line = unicodedata.normalize("NFKC", raw_line)
-        cleaned_line, _ = _strip_invisible(cleaned_line)
-        cleaned_line = _normalise_ws(cleaned_line)
+        cleaned_line = _clean_line(raw_line)
         if cleaned_line:
             bbox = (
                 min(c[1] for c in cs),
@@ -533,6 +640,7 @@ def _assemble_page_lines(spans: list[_Span]) -> tuple[str, list[PageLine]]:
                 text=cleaned_line,
                 bbox=bbox,
                 font_class=_combine_font_class(fclasses),
+                parts=tuple(joined_parts),
             ))
         prev_cy, prev_size = cy, max(c[5] for c in cs)
     return "\n".join(out), line_infos

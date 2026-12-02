@@ -954,6 +954,7 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                     font_class=pl.font_class,
                     from_image=pl.from_image,
                     ocr_score=pl.ocr_score,
+                    parts=tuple(_strip_doc_chars(p) for p in pl.parts),
                 )
                 for pl in raw_pls
                 if _strip_doc_chars(pl.text).strip()

@@ -592,7 +592,7 @@ class DocSearchTool(Tool):
                                 page=pno + 1,
                             ) from exc
                         crop_ocr[cache_key] = rp
-                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], rp.text):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "
@@ -622,7 +622,7 @@ class DocSearchTool(Tool):
                                 page=pno + 1,
                             ) from exc
                         page_ocr[pno] = rp
-                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], rp.text):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "
@@ -632,7 +632,7 @@ class DocSearchTool(Tool):
                             reason="rendered_mismatch",
                         )
                 elif isinstance(legacy_rendered, str):
-                    if not ocr.lines_shown_in_ocr([pl.text], legacy_rendered):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], legacy_rendered):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "
