@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { ActivityLog } from "./ActivityLog";
 import "./SettingsCenter.css";
 
-export type SettingsCategory = "providers" | "tokens" | "signing" | "address_book" | "ai" | "search" | "wallet" | "help";
+export type SettingsCategory = "providers" | "tokens" | "signing" | "address_book" | "ai" | "search" | "wallet" | "password" | "help";
 
 type EditableCapField =
   | "perTxCap"
@@ -42,6 +42,7 @@ export const SETTINGS_CATEGORIES: Array<{
   { id: "address_book", label: "Address book", shortLabel: "Address book" },
   { id: "ai", label: "AI Model Engine", shortLabel: "AI Model" },
   { id: "search", label: "Web Search", shortLabel: "Web Search" },
+  { id: "password", label: "Reset Password", shortLabel: "Reset Password" },
   { id: "help", label: "Help", shortLabel: "Help" },
 ];
 
@@ -90,6 +91,10 @@ export interface SettingsCenterProps {
   providersSlot?: ReactNode;
   addressBookSlot?: ReactNode;
   hideCategoryTabs?: boolean;
+  pinConfigured?: boolean | null;
+  pinResetDraft?: { oldPin: string; newPin: string; confirmPin: string };
+  onPinResetDraftChange?: (patch: Partial<{ oldPin: string; newPin: string; confirmPin: string }>) => void;
+  onSubmitPinReset?: () => void;
 }
 
 export function SettingsCenter({
@@ -114,12 +119,57 @@ export function SettingsCenter({
   providersSlot,
   addressBookSlot,
   hideCategoryTabs = false,
+  pinConfigured = null,
+  pinResetDraft = { oldPin: "", newPin: "", confirmPin: "" },
+  onPinResetDraftChange,
+  onSubmitPinReset,
 }: SettingsCenterProps) {
   const [confirmRemoveSymbol, setConfirmRemoveSymbol] = useState<string | null>(null);
   const [editingField, setEditingField] = useState<{
     key: string;
     value: string;
   } | null>(null);
+
+  const [showOldPin, setShowOldPin] = useState(false);
+  const [showNewPin, setShowNewPin] = useState(false);
+  const [showConfirmPin, setShowConfirmPin] = useState(false);
+
+  const handleResetPasswordSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    onSubmitPinReset?.();
+  };
+
+  const renderEyeIcon = (visible: boolean) => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      {visible ? (
+        <>
+          <path
+            d="M3 3l18 18M10.58 10.58a2 2 0 0 0 2.83 2.83"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M9.88 5.09A10.94 10.94 0 0 1 12 4.91c5.52 0 9.5 4.5 10.5 7.09a12.3 12.3 0 0 1-3.16 4.44M6.61 6.61A12.3 12.3 0 0 0 1.5 12c1 2.59 4.98 7.09 10.5 7.09 1.68 0 3.25-.42 4.61-1.1"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <>
+          <path
+            d="M1.5 12C2.5 9.41 6.48 4.91 12 4.91S21.5 9.41 22.5 12c-1 2.59-4.98 7.09-10.5 7.09S2.5 14.59 1.5 12Z"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="2" />
+        </>
+      )}
+    </svg>
+  );
 
   const startInlineEdit = (key: string, currentValue: number) => {
     setEditingField({ key, value: currentValue > 0 ? String(currentValue) : "" });
@@ -298,6 +348,107 @@ export function SettingsCenter({
           hidden={!showModule("wallet")}
         >
           <div className="sayit-embedded-slot">{walletSlot}</div>
+        </section>
+
+        <section
+          className="sayit-module-card"
+          aria-label="Reset Password"
+          hidden={!showModule("password")}
+        >
+          {pinConfigured && onPinResetDraftChange ? (
+            <form className="sayit-pin-reset-card" onSubmit={handleResetPasswordSubmit}>
+              <div className="sayit-pin-reset-fields">
+                <div className="sayit-pin-reset-row">
+                  <label htmlFor="reset-old-pin">Old password</label>
+                  <div className="sayit-pin-field-wrap">
+                    <input
+                      id="reset-old-pin"
+                      type={showOldPin ? "text" : "password"}
+                      inputMode="numeric"
+                      maxLength={6}
+                      autoComplete="current-password"
+                      placeholder="6-digit old password"
+                      value={pinResetDraft.oldPin}
+                      onChange={(e) => {
+                        onPinResetDraftChange({
+                          oldPin: e.target.value.replace(/[^0-9]/g, "").slice(0, 6),
+                        });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="sayit-pin-eye-btn"
+                      aria-label={showOldPin ? "Hide old password" : "Show old password"}
+                      title={showOldPin ? "Hide password" : "Show password"}
+                      onClick={() => setShowOldPin((v) => !v)}
+                    >
+                      {renderEyeIcon(showOldPin)}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sayit-pin-reset-row">
+                  <label htmlFor="reset-new-pin">New password</label>
+                  <div className="sayit-pin-field-wrap">
+                    <input
+                      id="reset-new-pin"
+                      type={showNewPin ? "text" : "password"}
+                      inputMode="numeric"
+                      maxLength={6}
+                      autoComplete="new-password"
+                      placeholder="6-digit new password"
+                      value={pinResetDraft.newPin}
+                      onChange={(e) => {
+                        onPinResetDraftChange({
+                          newPin: e.target.value.replace(/[^0-9]/g, "").slice(0, 6),
+                        });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="sayit-pin-eye-btn"
+                      aria-label={showNewPin ? "Hide new password" : "Show new password"}
+                      title={showNewPin ? "Hide password" : "Show password"}
+                      onClick={() => setShowNewPin((v) => !v)}
+                    >
+                      {renderEyeIcon(showNewPin)}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sayit-pin-reset-row">
+                  <label htmlFor="reset-confirm-pin">Re-enter new password</label>
+                  <div className="sayit-pin-field-wrap">
+                    <input
+                      id="reset-confirm-pin"
+                      type={showConfirmPin ? "text" : "password"}
+                      inputMode="numeric"
+                      maxLength={6}
+                      autoComplete="new-password"
+                      placeholder="Re-enter 6-digit new password"
+                      value={pinResetDraft.confirmPin}
+                      onChange={(e) => {
+                        onPinResetDraftChange({
+                          confirmPin: e.target.value.replace(/[^0-9]/g, "").slice(0, 6),
+                        });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="sayit-pin-eye-btn"
+                      aria-label={showConfirmPin ? "Hide re-entered password" : "Show re-entered password"}
+                      title={showConfirmPin ? "Hide password" : "Show password"}
+                      onClick={() => setShowConfirmPin((v) => !v)}
+                    >
+                      {renderEyeIcon(showConfirmPin)}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </form>
+          ) : (
+            <p className="sayit-pin-reset-desc">No password is set up yet.</p>
+          )}
         </section>
 
         <section
