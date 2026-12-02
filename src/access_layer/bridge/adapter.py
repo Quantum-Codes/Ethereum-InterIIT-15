@@ -276,6 +276,7 @@ class BridgeSession:
         tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
         helios: Optional[dict[str, Any]] = None,
         page_defaults: Optional[dict[str, Any]] = None,
+        tools: Optional[Sequence[dict[str, Any]]] = None,
     ) -> None:
         self.server.set_runtime_setup(
             cloud_threshold=cloud_threshold,
@@ -296,6 +297,7 @@ class BridgeSession:
             tokens=tokens,
             helios=helios,
             page_defaults=page_defaults,
+            tools=tools,
         )
 
     def set_provider_options(

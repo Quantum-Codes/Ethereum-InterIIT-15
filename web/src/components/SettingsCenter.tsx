@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { ActivityLog } from "./ActivityLog";
 import "./SettingsCenter.css";
 
-export type SettingsCategory = "providers" | "tokens" | "signing" | "address_book" | "ai" | "search" | "wallet" | "password" | "help";
+export type SettingsCategory = "providers" | "tokens" | "signing" | "tools" | "address_book" | "ai" | "search" | "wallet" | "password" | "help";
 
 type EditableCapField =
   | "perTxCap"
@@ -39,6 +39,7 @@ export const SETTINGS_CATEGORIES: Array<{
   { id: "providers", label: "Providers & Toolchain", shortLabel: "Providers" },
   { id: "tokens", label: "Per-Token Caps", shortLabel: "Token Caps" },
   { id: "signing", label: "Signing & Approvals", shortLabel: "Signing" },
+  { id: "tools", label: "Tools", shortLabel: "Tools" },
   { id: "address_book", label: "Address book", shortLabel: "Address book" },
   { id: "ai", label: "AI Model Engine", shortLabel: "AI Model" },
   { id: "search", label: "Web Search", shortLabel: "Web Search" },
@@ -84,6 +85,7 @@ export interface SettingsCenterProps {
   saveBanner: string | null;
   setupSlot: ReactNode;
   signingSlot?: ReactNode;
+  toolsSlot?: ReactNode;
   llamaSlot?: ReactNode;
   webSearchSlot?: ReactNode;
   walletSlot: ReactNode;
@@ -112,6 +114,7 @@ export function SettingsCenter({
   saveBanner,
   setupSlot,
   signingSlot,
+  toolsSlot,
   llamaSlot,
   webSearchSlot,
   walletSlot,
@@ -680,6 +683,16 @@ export function SettingsCenter({
             hidden={!showModule("signing")}
           >
             <div className="sayit-embedded-slot">{signingSlot}</div>
+          </section>
+        ) : null}
+
+        {toolsSlot ? (
+          <section
+            className="sayit-module-card"
+            aria-label="Tools"
+            hidden={!showModule("tools")}
+          >
+            <div className="sayit-embedded-slot">{toolsSlot}</div>
           </section>
         ) : null}
 

@@ -2599,6 +2599,7 @@ def _call_planner(
     confirm_cloud: Optional[Callable[[str], bool]] = None,
     rpc: Any = None,
     fallback_to_cloud: bool = True,
+    disabled_tools: Optional[set[str]] = None,
 ) -> Any:
     try:
         sig = inspect.signature(planner)
@@ -2625,6 +2626,8 @@ def _call_planner(
         kwargs["rpc"] = rpc
     if not fallback_to_cloud and (has_varkw or "fallback_to_cloud" in params):
         kwargs["fallback_to_cloud"] = False
+    if disabled_tools and (has_varkw or "disabled_tools" in params):
+        kwargs["disabled_tools"] = frozenset(disabled_tools)
     return planner(tagged, address_book, llm, choose, **kwargs)
 
 
@@ -3538,6 +3541,23 @@ class AppSession:
             out[str(cid)] = entries
         return out
 
+    def _tools_payload(self) -> list[dict[str, Any]]:
+        """Settings -> Tools: every planner tool, its kind, short description, arguments and on/off state."""
+        enabled = self.policy.enabled_tools
+        out: list[dict[str, Any]] = []
+        for name in TOOLS.names():
+            spec = TOOLS.get(name).spec
+            out.append(
+                {
+                    "name": name,
+                    "kind": spec.exec_class,
+                    "description": spec.description,
+                    "args": [a.name for a in spec.args],
+                    "enabled": enabled is None or name in enabled,
+                }
+            )
+        return out
+
     def _publish_page_setup(self) -> None:
         if not hasattr(self.bridge, "set_runtime_setup"):
             return
@@ -3570,6 +3590,7 @@ class AppSession:
                 address_books={cid: dict(book) for cid, book in self._address_books.items()},
                 tokens=self._tokens_payload(),
                 page_defaults=dict(self._page_defaults),
+                tools=self._tools_payload(),
                 **(
                     {"helios": {"ok": self.helios_status[0], "detail": self.helios_status[1]}}
                     if self.helios_status is not None
@@ -4148,8 +4169,22 @@ class AppSession:
 
         policy_updated = False
         new_policy: Optional[PolicyConfig] = None
-        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg:
+        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg or "enabled_tools" in msg:
             raw_caps = msg.get("policy_caps", self.policy.caps)
+            # Settings -> Tools: the tools the planner may use (all of them: no restriction, saved as null).
+            raw_enabled: Optional[set[str]] = self.policy.enabled_tools
+            if "enabled_tools" in msg:
+                listed = msg.get("enabled_tools")
+                if listed is None:
+                    raw_enabled = None
+                else:
+                    if not isinstance(listed, list) or not all(isinstance(t, str) for t in listed):
+                        raise _err("bad_setup", "enabled_tools must be a list of tool names")
+                    known = set(TOOLS.names())
+                    unknown = sorted(set(listed) - known)
+                    if unknown:
+                        raise _err("bad_setup", f"unknown tools: {', '.join(unknown)}")
+                    raw_enabled = None if set(listed) == known else set(listed)
             raw_auto = msg.get("auto_approve_limit", self.policy.auto_approve_limit)
             raw_expiry = msg.get("permit_expiry_seconds", self.policy.permit_expiry_seconds)
             try:
@@ -4159,7 +4194,7 @@ class AppSession:
                         "auto_approve_limit": raw_auto,
                         "slippage_default_bps": self.policy.slippage_default_bps,
                         "slippage_max_bps": self.policy.slippage_max_bps,
-                        "enabled_tools": self.policy.enabled_tools,
+                        "enabled_tools": raw_enabled,
                         "max_permit_deadline_seconds": self.policy.max_permit_deadline_seconds,
                         "permit_expiry_seconds": raw_expiry,
                     }
@@ -5109,6 +5144,10 @@ class AppSession:
                         pol_data["auto_approve_limit"] = auto_json
                         if "permit_expiry_seconds" in pol_data or self.policy.permit_expiry_seconds != PERMIT_DEADLINE_SECONDS:
                             pol_data["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
+                        if self.policy.enabled_tools is None:
+                            pol_data.pop("enabled_tools", None)
+                        else:
+                            pol_data["enabled_tools"] = sorted(self.policy.enabled_tools)
                         file_overlay.write_text(pol_path, json.dumps(pol_data, indent=2) + "\n")
                         policy_log = f" (token caps written to {pol_path.name})"
                 except (OSError, json.JSONDecodeError):
@@ -5118,11 +5157,20 @@ class AppSession:
                 raw_policy["caps"] = caps_json
                 raw_policy["auto_approve_limit"] = auto_json
                 raw_policy["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
+                if self.policy.enabled_tools is None:
+                    raw_policy.pop("enabled_tools", None)
+                else:
+                    raw_policy["enabled_tools"] = sorted(self.policy.enabled_tools)
                 policy_log = " (token caps written to settings file)"
             else:
                 data["policy"] = {
                     "caps": caps_json,
                     "auto_approve_limit": auto_json,
+                    **(
+                        {"enabled_tools": sorted(self.policy.enabled_tools)}
+                        if self.policy.enabled_tools is not None
+                        else {}
+                    ),
                 }
                 policy_log = " (token caps written to settings file)"
 
@@ -6590,6 +6638,7 @@ class AppSession:
                         confirm_cloud=None if cloud_mode else _confirm_cloud,
                         rpc=rpc,
                         fallback_to_cloud=not cloud_mode,
+                        disabled_tools=(set(TOOLS.names()) - self.policy.enabled_tools) if self.policy.enabled_tools is not None else None,
                     )
                 if getattr(plan_res, "preview", False) is True:
                     preview_run = True

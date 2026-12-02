@@ -108,6 +108,7 @@ _SETUP_KEYS = frozenset({
     "policy_caps",
     "auto_approve_limit",
     "address_book",
+    "enabled_tools",
     "address_book_chain_id",
     "planner_mode",
     "receipt_source",
@@ -583,6 +584,7 @@ class BridgeServer:
         tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
         helios: Optional[dict[str, Any]] = None,
         page_defaults: Optional[dict[str, Any]] = None,
+        tools: Optional[Sequence[dict[str, Any]]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -715,6 +717,19 @@ class BridgeServer:
                 or (k == "reader" and v in ("local", "cloud"))
                 or (k == "wallet" and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", v) is not None)
             }
+        if tools is not None:
+            # Settings -> Tools: names, kinds, short descriptions and on/off state only.
+            runtime_setup["tools"] = [
+                {
+                    "name": str(t["name"])[:64],
+                    "kind": str(t.get("kind") or "")[:16],
+                    "description": str(t.get("description") or "")[:300],
+                    "args": [str(a)[:32] for a in (t.get("args") or [])][:8],
+                    "enabled": bool(t.get("enabled", True)),
+                }
+                for t in tools
+                if isinstance(t, dict) and isinstance(t.get("name"), str)
+            ]
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
 
