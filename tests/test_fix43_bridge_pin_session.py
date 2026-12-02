@@ -157,6 +157,27 @@ def test_cli_connect_timeout_still_accepted_deprecated():
     assert args.connect_timeout == 10.0
 
 
+async def _recv_reply(ws, timeout: float = 2.0) -> dict:
+    """Next message that is not a background hello update (the app's start-up checks push those at
+    any moment). While locked, each skipped update must still carry no settings fields."""
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+        if msg.get("type") != "hello":
+            return msg
+        if msg.get("locked") is True:
+            assert _SETTINGS_HELLO_KEYS.isdisjoint(msg.keys()), msg
+
+
+async def _recv_unlocked_hello(ws, timeout: float = 2.0) -> dict:
+    """The hello sent after a successful PIN, skipping any locked update queued just before it."""
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+        if msg.get("type") == "hello" and msg.get("locked") is True:
+            assert _SETTINGS_HELLO_KEYS.isdisjoint(msg.keys()), msg
+            continue
+        return msg
+
+
 @pytest.mark.asyncio
 async def test_locked_state_strips_hello_and_refuses_all_other_messages(tmp_path: Path, caplog: pytest.LogCaptureFixture):
     srv, bridge, _session = _make_locked_app(tmp_path)
@@ -191,21 +212,21 @@ async def test_locked_state_strips_hello_and_refuses_all_other_messages(tmp_path
             ]
             for payload in blocked_messages:
                 await ws.send(json.dumps(payload))
-                resp = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                resp = await _recv_reply(ws)
                 assert resp["type"] == "status"
                 assert resp["phase"] == "error"
                 assert resp["detail"]["code"] == "pin_required", f"failed for {payload['type']}: {resp}"
 
             # setup is refused with pin_required.
             await ws.send(json.dumps({"v": 1, "type": "setup", "cloud_threshold": 5}))
-            setup_resp = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            setup_resp = await _recv_reply(ws)
             assert setup_resp["type"] == "setup_result"
             assert setup_resp["ok"] is False
             assert setup_resp.get("code") == "pin_required"
 
             # list_models is refused with pin_required.
             await ws.send(json.dumps({"v": 1, "type": "list_models", "request_id": "r1", "target": "gemini"}))
-            lm_resp = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            lm_resp = await _recv_reply(ws)
             assert lm_resp["type"] == "model_list"
             assert lm_resp["ok"] is False
             assert lm_resp.get("code") == "pin_required"
@@ -213,8 +234,8 @@ async def test_locked_state_strips_hello_and_refuses_all_other_messages(tmp_path
             # Unlock with first-time PIN setup.
             with caplog.at_level(logging.DEBUG, logger="access_layer"):
                 await ws.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "135790"}))
-                pin_ok = json.loads(await asyncio.wait_for(ws.recv(), 2))
-                hello_post = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                pin_ok = await _recv_reply(ws)
+                hello_post = await _recv_unlocked_hello(ws)
 
             assert pin_ok["type"] == "pin_result" and pin_ok["ok"] is True
             assert hello_post["type"] == "hello"

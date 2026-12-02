@@ -2467,6 +2467,9 @@ export function explainRunError(
   if (moduleName === "front.llm" && code === "http_error" && message && /rejected the api key/i.test(message)) {
     return "Your cloud AI provider rejected the API key. Check or replace your key in Settings → AI Model Engine and try again.";
   }
+  if (moduleName === "front.llm" && code === "http_error" && message && /HTTP 400\b/.test(message)) {
+    return "The AI model refused the request (HTTP 400). For the model on this computer this usually means its context size is too small: restart llama-server with -c 32768.";
+  }
   if (code === "pin_required") {
     return "Enter your pincode before running a request.";
   }
