@@ -54,6 +54,7 @@ from .hidden_text_filter import (
 TINY_PT = 4.5            # effective font size at or below this is unreadable (~12 px at 200 dpi)
 FULL_COVER = 0.90        # later opaque fill or image covering >= 90 % of the text box -> hidden
 PARTIAL_COVER = 0.30     # 30-90 % -> unresolved
+THICK_STROKE_PT = 3.0    # later stroke width >= 3 pt overlapping a char -> unresolved
 SCAN_MAX_VISIBLE_CHARS = 20
 SCAN_MIN_IMAGE_COVERAGE = 0.50
 LARGE_IMAGE_MIN_COVERAGE = 0.10  # images covering >= 10 % of a text page are OCR'd at upload
@@ -148,6 +149,15 @@ class _Fill:
     color: tuple
     alpha: float
     is_rect: bool
+
+
+@dataclass
+class _Stroke:
+    seqno: int
+    rect: tuple
+    color: tuple
+    alpha: float
+    width: float
 
 
 @dataclass
@@ -278,11 +288,87 @@ def _page_fills(page) -> list[_Fill]:
         if d.get("fill") is None:
             continue
         r = d["rect"]
+        raw_op = d.get("fill_opacity")
+        alpha = 1.0 if raw_op is None else float(raw_op)
         fills.append(_Fill(
             seqno=int(d.get("seqno", 0)), rect=(r.x0, r.y0, r.x1, r.y1),
-            color=_rgb255(d["fill"]), alpha=float(d.get("fill_opacity") or 1.0),
+            color=_rgb255(d["fill"]), alpha=alpha,
             is_rect=_is_axis_aligned_rect(d)))
     return fills
+
+
+def _stroke_rects(d: dict, half: float) -> list[tuple[float, float, float, float]]:
+    """Return stroke coverage rects inflated by `half` (handling hollow rects and line grids)."""
+    items = d.get("items") or []
+    rects: list[tuple[float, float, float, float]] = []
+    if items and all(it and it[0] in ("l", "re") for it in items):
+        seen: set[tuple[float, float, float, float]] = set()
+        line_items: list[tuple] = []
+
+        def _add(rect: tuple[float, float, float, float]) -> None:
+            key = tuple(round(v, 3) for v in rect)
+            if key not in seen:
+                seen.add(key)
+                rects.append(rect)
+
+        for it in items:
+            op = it[0]
+            if op == "l":
+                p1, p2 = it[1], it[2]
+                line_items.append((p1, p2))
+                _add((
+                    min(p1.x, p2.x) - half,
+                    min(p1.y, p2.y) - half,
+                    max(p1.x, p2.x) + half,
+                    max(p1.y, p2.y) + half,
+                ))
+            elif op == "re":
+                r = it[1]
+                # A stroked rectangle paints only its 4 border edges, not its interior.
+                _add((r.x0 - half, r.y0 - half, r.x1 + half, r.y0 + half))
+                _add((r.x0 - half, r.y1 - half, r.x1 + half, r.y1 + half))
+                _add((r.x0 - half, r.y0 - half, r.x0 + half, r.y1 + half))
+                _add((r.x1 - half, r.y0 - half, r.x1 + half, r.y1 + half))
+        if d.get("closePath") and len(line_items) >= 2:
+            p_start = line_items[0][0]
+            p_end = line_items[-1][1]
+            if abs(p_start.x - p_end.x) > 1e-3 or abs(p_start.y - p_end.y) > 1e-3:
+                _add((
+                    min(p_start.x, p_end.x) - half,
+                    min(p_start.y, p_end.y) - half,
+                    max(p_start.x, p_end.x) + half,
+                    max(p_start.y, p_end.y) + half,
+                ))
+        return rects
+    r = d.get("rect")
+    if r is None:
+        return []
+    return [(r.x0 - half, r.y0 - half, r.x1 + half, r.y1 + half)]
+
+
+def _page_strokes(page) -> list[_Stroke]:
+    """Collect stroked drawings (fill may be None) with rects inflated by max(width/2, 0.5)."""
+    strokes: list[_Stroke] = []
+    for d in page.get_drawings():
+        if d.get("color") is None:
+            continue
+        raw_op = d.get("stroke_opacity")
+        alpha = 1.0 if raw_op is None else float(raw_op)
+        if alpha < 0.05:
+            continue
+        width = float(d.get("width") or 0.0)
+        half = max(width / 2.0, 0.5)
+        seqno = int(d.get("seqno", 0))
+        color = _rgb255(d["color"])
+        for sr in _stroke_rects(d, half):
+            strokes.append(_Stroke(
+                seqno=seqno,
+                rect=sr,
+                color=color,
+                alpha=alpha,
+                width=width,
+            ))
+    return strokes
 
 
 def _classify_span(sp: _Span, trust_ocr_layer: bool) -> Optional[tuple[str, str]]:
@@ -297,8 +383,8 @@ def _classify_span(sp: _Span, trust_ocr_layer: bool) -> Optional[tuple[str, str]
 
 
 def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
-                   images: list[_Image]) -> tuple[str, Optional[str]]:
-    """Per-character decision (fills / images are pre-filtered to those touching the span)."""
+                   images: list[_Image], strokes: list[_Stroke] = ()) -> tuple[str, Optional[str]]:
+    """Per-character decision (fills / images / strokes are pre-filtered to those touching the span)."""
     cx, cy = _center(box)
     if not _contains(page_rect, (cx, cy)):
         return "hidden", "offpage_text"
@@ -307,6 +393,7 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
     partial = False
     partial_image = False
     non_rect_cover = False
+    thick_stroke_cover = False
     top_veils: list[tuple[_Fill, float]] = []
     for im in images:
         if im.seqno > sp.seqno:                             # image painted AFTER the text (FIX66)
@@ -329,6 +416,13 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
             partial = partial or r >= PARTIAL_COVER
         elif r >= PARTIAL_COVER:
             top_veils.append((f, r))
+
+    for st in strokes:
+        if st.seqno > sp.seqno and st.width >= THICK_STROKE_PT and st.alpha >= 0.05:
+            r = _inter(box, st.rect) / area
+            if _contains(st.rect, (cx, cy)) or r >= PARTIAL_COVER:
+                thick_stroke_cover = True
+                break
 
     bg = (255, 255, 255, 1.0)                         # painted BEFORE the text
     bg_unknown = any(_contains(im.rect, (cx, cy)) for im in images if im.seqno < sp.seqno)
@@ -360,6 +454,8 @@ def _classify_char(box: tuple, sp: _Span, page_rect, fills: list[_Fill],
         return "unresolved", "unknown_background"
     if non_rect_cover:
         return "unresolved", "covered_by_non_rect_shape"
+    if thick_stroke_cover:
+        return "unresolved", "covered_by_stroke"
     if partial_image:
         return "unresolved", "partially_covered_by_image"
     if partial:
@@ -490,6 +586,7 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
             where = f"page{pno + 1}"
             spans = _page_spans(page)
             fills = _page_fills(page)
+            strokes = _page_strokes(page)
             page_rect = (page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)
             page_area = _area(page_rect) or 1e-9
             images = _page_images_ordered(page)
@@ -506,12 +603,14 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
                         record(sp.text, span_wide[1], where, span_wide[0])
                     continue
                 local_fills = [f for f in fills if _inter(sp.bbox, f.rect) > 0]
+                local_strokes = [st for st in strokes if _inter(sp.bbox, st.rect) > 0]
                 local_images = [im for im in images if _inter(sp.bbox, im.rect) > 0]
+                span_font_class = "unverifiable" if (local_strokes and sp.font_class == "trusted") else sp.font_class
                 keep: list = []
                 run: list[str] = []
                 run_key: Optional[tuple[str, str]] = None
                 for ch in sp.chars:
-                    key = _classify_char(tuple(ch[1:5]), sp, page_rect, local_fills, local_images)
+                    key = _classify_char(tuple(ch[1:5]), sp, page_rect, local_fills, local_images, local_strokes)
                     if key[0] == "visible":
                         keep.append(ch)
                     if run_key is not None and key != run_key:
@@ -525,7 +624,7 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
                 if keep:
                     visible.append(_Span(
                         sp.seqno, sp.bbox, sp.color, sp.alpha, sp.size, sp.kind, keep,
-                        font_class=sp.font_class,
+                        font_class=span_font_class,
                     ))
             assembled, line_infos = _assemble_page_lines(visible)
             page_texts.append(assembled)

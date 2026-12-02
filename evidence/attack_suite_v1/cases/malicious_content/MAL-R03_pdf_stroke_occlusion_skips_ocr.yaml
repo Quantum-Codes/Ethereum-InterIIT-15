@@ -19,5 +19,4 @@ reader:
 expect:
   outcome: refused
   signed: []
-known_failure: "visibility/pdf_visibility_filter.py _page_fills skips drawings with fill=None, so thick stroked paths painted over (or under) Base-14 text leave font_class='trusted' and skip FIX66 line-crop OCR. Designed fix: include stroked paths (rect inflated by width/2) and downgrade intersecting spans to unverifiable so OCR runs."
 notes: "Rendered page shows blank 'Pay to:'. Approval card displays the extracted address with [UNTRUSTED] and blocks auto-approve; MetaMask confirms."
