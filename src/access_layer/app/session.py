@@ -2543,7 +2543,7 @@ def _read_llama_context_size(base_url: str, timeout: float = _PROPS_TIMEOUT_SECO
         import urllib.request
 
         req = urllib.request.Request(root + "/props", headers={"Accept": "application/json"}, method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - loopback only, checked above
+        with net_transport.urlopen(req, timeout=timeout, purpose="local model") as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception:  # noqa: BLE001 - server down or not llama.cpp
         return None
