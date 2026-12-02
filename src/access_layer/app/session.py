@@ -4174,6 +4174,18 @@ class AppSession:
                         f"max_permit_deadline_seconds ({new_policy.max_permit_deadline_seconds}) from the policy file"
                     ),
                 )
+            for sym, auto_lim in sorted(new_policy.auto_approve_limit.items()):
+                cap = new_policy.caps.get(sym)
+                if cap is None:
+                    continue
+                if auto_lim >= cap.per_request or auto_lim >= cap.per_recipient:
+                    raise _err(
+                        "bad_setup",
+                        (
+                            f"{sym}: auto-approve limit ({auto_lim}) must be strictly below both caps "
+                            f"(per-request {cap.per_request}, per-recipient {cap.per_recipient})"
+                        ),
+                    )
             policy_updated = True
 
         has_search_id = "search" in msg and msg.get("search") is not None

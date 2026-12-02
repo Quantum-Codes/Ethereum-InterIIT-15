@@ -26,6 +26,7 @@ import {
   type SettingsCategory,
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
+import { capRuleErrors } from "./capRules";
 import { SetupPanel, SigningPanel } from "./components/SetupPanel";
 import { AddTokenPanel } from "./components/AddTokenPanel";
 import { AddressBookPanel } from "./components/AddressBookPanel";
@@ -618,6 +619,12 @@ export function App() {
       for (const sym of incompleteCapTokens) plain(`${sym}: set both the per-request and the per-recipient cap (or neither)`);
       errors.push(`Set both caps for ${incompleteCapTokens.join(", ")}, or leave both empty.`);
     }
+    const capErrors = capRuleErrors(tokens);
+    if (capErrors.length > 0) {
+      for (const ce of capErrors) {
+        errors.push(ce.message);
+      }
+    }
 
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
@@ -1080,16 +1087,16 @@ export function App() {
   const handleSaveSettings = (closeAfter: boolean) => {
     if (policySaveStatus?.phase === "saving") return;
     const { bundle, error } = gatherSettings();
+    if (error) {
+      setPolicySaveStatus({ phase: "error", message: error });
+      showSaveBanner(`Not saved: ${error}`, 8000);
+      return;
+    }
     if (bundle.changes.length === 0) {
       setShowUnsavedSettingsDialog(false);
       setPolicySaveStatus(null);
       if (closeAfter) setWorkspaceMode("chat");
       else showSaveBanner("Nothing to save: no settings were changed.", 2000);
-      return;
-    }
-    if (error) {
-      setPolicySaveStatus({ phase: "error", message: error });
-      showSaveBanner(`Not saved: ${error}`, 8000);
       return;
     }
     // A Save that raises a limit is confirmed first, unless it came from "Save and close" (that

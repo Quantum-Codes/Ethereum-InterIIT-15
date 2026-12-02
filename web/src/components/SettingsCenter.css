@@ -148,6 +148,35 @@
   line-height: 1.35;
 }
 
+.sayit-settings-center .sayit-token-rule-warn {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--danger-border, #ef4444);
+  background: var(--danger-bg, #2a1016);
+  color: var(--danger-text, #fca5a5);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.sayit-settings-center .sayit-cap-field-error {
+  margin: 4px 0 0;
+  color: var(--danger-text, #fca5a5);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.sayit-settings-center .sayit-token-footer {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.sayit-settings-center .sayit-auto-input-error {
+  border-color: var(--danger-border, #ef4444) !important;
+  background: var(--danger-bg, #2a1016) !important;
+  color: var(--danger-text, #fca5a5) !important;
+}
+
 .sayit-settings-center .sayit-static-card-title {
   margin: 0;
   font-size: 1.05rem;

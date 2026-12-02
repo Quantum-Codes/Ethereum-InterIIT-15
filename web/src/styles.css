@@ -3136,6 +3136,12 @@ pre {
   font-weight: 700;
 }
 
+.sayit-save-banner.sayit-save-banner-error {
+  background: #3a1214;
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
 .sayit-cat-tabs {
   display: flex;
   align-items: center;
