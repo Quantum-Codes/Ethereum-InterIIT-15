@@ -2447,6 +2447,9 @@ export function explainRunError(
     return "No zkAPI tickets are configured. Open Settings → AI Model Engine to paste a ticket code, configure a cloud API key, or switch to the local model.";
   }
   if (moduleName === "front.llm" && code === "request_failed") {
+    if (message && /local model server isn't running at /i.test(message)) {
+      return message.trim();
+    }
     return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or switch the Planner to Cloud in Settings → AI Model Engine (with a cloud model set up there).";
   }
   if (moduleName === "tool.websearch" && code === "not_in_page") {
@@ -2624,6 +2627,15 @@ export function explainRunError(
     return "Remove the private key or seed phrase before submitting. A secret must never be typed or pasted into a request.";
   }
   if (code === "injection_blocked") {
+    if (
+      message &&
+      (message.includes("(non_english)") ||
+        message.includes("(language_detection_failed)") ||
+        message === "non_english" ||
+        message === "language_detection_failed")
+    ) {
+      return "This document isn't in English. Only English documents can be read, to keep hidden instructions out.";
+    }
     return "The request, document, or web page was blocked by prompt-injection screening checks.";
   }
   if (code === "placeholder_malformed") {

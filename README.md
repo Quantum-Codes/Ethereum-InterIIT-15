@@ -84,7 +84,7 @@ Contract addresses added for **Uniswap V2**, **SushiSwap V2**, and **Sepolia** w
 See [`docs/submission/README.md`](docs/submission/README.md) for complete setup, Tor, Helios, zk-API, and test commands.
 
 ### Prerequisites & Quick Checks
-- **Python 3.13**
+- **Python 3.13** (`requirements.txt` pins top-level dependencies; `requirements.lock.txt` via `pip install -r requirements.lock.txt` provides the exact tested environment including transitive packages [`FIX84`]; see also `tests/test_fix83_open_rows.py` and `tests/test_fix84_fresh_machine.py`)
 - **Node.js 18+**
 
 ```powershell

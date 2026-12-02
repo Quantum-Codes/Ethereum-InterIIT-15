@@ -1,6 +1,6 @@
 """Install and run a local SearXNG for the app's free "SearXNG (local)" web search option.
 
-No Docker, git or WSL needed: only Python 3.11+ (the same Python you use for the app).
+No Docker, git or WSL needed: Python 3.13 tested (3.11+ minimum for SearXNG's own venv; uses the same Python as the app).
 
     python examples/searxng/searxng_local.py install    # once: download SearXNG and its packages
     python examples/searxng/searxng_local.py run        # each time: serve http://127.0.0.1:8888

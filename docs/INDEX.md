@@ -1,6 +1,6 @@
 # Centralized Documentation Index (`docs/`)
 
-> **Verified baseline:** `main` @ `ac558a1` (2 Dec 2026). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
+> **Verified baseline:** `main` @ `50812cb` (2 Dec 2026). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
 
 ---
 

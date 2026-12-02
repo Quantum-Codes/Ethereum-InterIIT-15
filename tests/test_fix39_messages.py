@@ -304,7 +304,7 @@ def test_websearch_and_doc_search_text_leaf_messages():
     assert msgs_doc[0]["kind"] == "answer"
     assert msgs_doc[0]["source"] == "document"
     assert msgs_doc[0]["untrusted"] is True
-    assert msgs_doc[0]["text"].startswith("Your document says: ")
+    assert msgs_doc[0]["text"] and not msgs_doc[0]["text"].startswith("Your document says:")
 
 
 def test_preview_and_approve_usdt_with_existing_allowance():

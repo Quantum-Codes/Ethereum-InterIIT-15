@@ -85,7 +85,7 @@ and asks the model once more with the same constrained decoding, sampling, and s
 
 ## Setup (Colab / Local GPU)
 
-1. Use Python 3.11+ with `requests` and `PyYAML` installed.
+1. Use Python 3.13 (tested; 3.11+ minimum) with `requests` and `PyYAML` installed.
 2. Record the GPU before running:
    ```bash
    nvidia-smi

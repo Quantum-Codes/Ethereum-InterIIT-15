@@ -3,15 +3,18 @@ import {
   annotateAddressesWithNames,
   formatAddressWithName,
   getLineProvenanceBadges,
+  renderTimeMarkers,
   stripLineProvenanceBrackets,
 } from "../state";
 import type { PendingRequestState } from "../types";
 
 export interface ApprovalCardProps {
   request: PendingRequestState;
-  onApprove: () => void;
-  onDeny: () => void;
+  onApprove?: () => void;
+  onDeny?: () => void;
   displayNames?: Record<string, string>;
+  previewStep?: number;
+  receivedAt?: number;
 }
 
 function MathNodeControl({
@@ -193,7 +196,14 @@ function resolveArgDisplayValue(
 
 const WALLET_EXPLANATION_CAP = 60;
 
-export function ApprovalCard({ request, onApprove, onDeny, displayNames }: ApprovalCardProps) {
+export function ApprovalCard({
+  request,
+  onApprove,
+  onDeny,
+  displayNames,
+  previewStep,
+  receivedAt,
+}: ApprovalCardProps) {
   const names = request.displayNames ?? displayNames;
   const [showRaw, setShowRaw] = useState(request.summary === null);
   const [showAllData, setShowAllData] = useState(false);
@@ -229,26 +239,28 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
     >
       <div className="approval-header">
         <h2 id="approval-heading" className="approval-main-heading">
-          {`${
-            request.autoApproved
-              ? "Session Policy Auto-Approval"
-              : "Wallet Signing Request"
-          } - ${
-            request.phase === "mined"
-              ? request.kind === "typed_data"
-                ? "Signed"
-                : "Mined"
-              : request.phase === "rejected"
-                ? "Rejected by you"
-                : request.phase === "awaiting_receipt"
-                  ? "Sent"
-                  : request.autoApproved || request.phase === "awaiting_wallet"
-                    ? "Waiting for wallet"
-                    : "Approval Required"
-          }`}
+          {previewStep !== undefined
+            ? `Preview Step ${previewStep} - Nothing Will Be Signed`
+            : `${
+                request.autoApproved
+                  ? "Session Policy Auto-Approval"
+                  : "Wallet Signing Request"
+              } - ${
+                request.phase === "mined"
+                  ? request.kind === "typed_data"
+                    ? "Signed"
+                    : "Mined"
+                  : request.phase === "rejected"
+                    ? "Rejected by you"
+                    : request.phase === "awaiting_receipt"
+                      ? "Sent"
+                      : request.autoApproved || request.phase === "awaiting_wallet"
+                        ? "Waiting for wallet"
+                        : "Approval Required"
+              }`}
         </h2>
 
-        {request.autoApproved ? (
+        {previewStep === undefined && request.autoApproved ? (
           <span className="auto-approved">Auto-approved by session policy</span>
         ) : null}
       </div>
@@ -256,7 +268,13 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
       {summary ? (
         <div id="req-summary-box" className="summary-box">
           <h3 className="summary-title">
-            {annotateAddressesWithNames(summary.authorises || summary.title, names, { full: true })}
+            {annotateAddressesWithNames(
+              receivedAt !== undefined
+                ? renderTimeMarkers(summary.authorises || summary.title, receivedAt)
+                : summary.authorises || summary.title,
+              names,
+              { full: true }
+            )}
           </h3>
 
           {/* Where each value came from: an [UNTRUSTED] value (read from a web page or document) is marked
@@ -265,7 +283,11 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
             <ul className="summary-lines">
               {summary.lines.map((line, idx) => {
                 const { isUntrusted, badges } = getLineProvenanceBadges(line);
-                const displayLine = stripLineProvenanceBrackets(line);
+                const rawDisplayLine = stripLineProvenanceBrackets(line);
+                const displayLine =
+                  receivedAt !== undefined
+                    ? renderTimeMarkers(rawDisplayLine, receivedAt)
+                    : rawDisplayLine;
                 const mathSteps = summary.lineMath?.[String(idx)];
                 return (
                   <li
@@ -506,7 +528,7 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
         </div>
       ) : null}
 
-      {request.phase === "awaiting_user" ? (
+      {previewStep !== undefined ? null : request.phase === "awaiting_user" ? (
         <div className="approval-actions">
           {summary ? (
             <button

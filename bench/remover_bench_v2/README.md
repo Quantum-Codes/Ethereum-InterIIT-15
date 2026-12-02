@@ -81,7 +81,7 @@ remover_bench_v2/
 
 ## 2. Requirements
 
-- **Python 3.11+** (use the project venv `.venv\Scripts\python.exe -I` on Windows, or `.venv/bin/python -I` / `python3 -I` on Linux/macOS).
+- **Python 3.13** (tested; 3.11+ minimum; use the project venv `.venv\Scripts\python.exe -I` on Windows, or `.venv/bin/python -I` / `python3 -I` on Linux/macOS).
 - Imports `access_layer` from `../../src` (overridable via `--product-src`) for `--pipeline` mode (`SCREEN` and `MASK` stages).
 - Real `llama.cpp` `llama-server` binary and GGUF weights (see `MODELS.md`) for `S2..S5`, `Q3`, `Q5`, and `--pipeline` configs that include `MODEL`.
 

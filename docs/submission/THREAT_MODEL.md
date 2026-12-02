@@ -1,6 +1,6 @@
 # Threat Model
 
-> **Baseline:** `main` @ `ac558a1` (2 Dec 2026). All rules and residual gaps below reflect the actual shipped code (all unbuilt early-draft claims excluded).
+> **Baseline:** `main` @ `50812cb` (2 Dec 2026). All rules and residual gaps below reflect the actual shipped code (all unbuilt early-draft claims excluded).
 
 ---
 
@@ -24,7 +24,7 @@ An access layer sits locally between untrusted AI models and an EIP-6963 browser
 | **PIN hash** | Salted PBKDF2-SHA256 (`SAYIT_PIN_HASH`, `200,000` iterations) in OS keystore (`keyring`, `"access-layer"`, fail-closed `get_checked()` `FIX75`), removing offline brute-force (`.pin.key` `0o600` headless fallback only); 5-attempt / 30s lockout. |
 | **API keys & zkAPI tickets** | API/search/RPC keys & `ZKAPI_TICKETS_FILE_KEY` in OS keystore; `.zkapi_tickets.json` (and `.pending.json`) **AES-256-GCM** encrypted; redacted via `secret_scanner.py` (`FIX76`, `.env` atomic `0o600` headless fallback only). |
 | **Standing approvals record** | `approvals_record.json` (`0o600`, gitignored, atomic): records confirmed standing permissions (`approve`/`permit`/Permit2/`revoke_allowance`) per `(account, chain_id)`; **never** stores raw signatures, keys, or prompts. |
-| **Address book, policy, settings, run records** | Plain local JSON / atomic `0o600` scrubbed run records (`<your_account>`, `secret_scanner` + `FIX76`/`79`); host OS / same-user malware compromise is out of scope (`C-4` Windows ACLs noted). |
+| **Address book, policy, settings, run records** | Plain local JSON / atomic `0o600` scrubbed run records (`<your_account>`, `tracking.masked_request` + `<contact_N>`, `secret_scanner` + `FIX76`/`79`/`83` with 32-byte `signed[].hash`/`tx_hash` preserved); host OS / same-user malware compromise is out of scope (`C-4` Windows ACLs noted). |
 | **Network IP identity** | Routed through Tor (`socks5h://127.0.0.1:9050`) with per-host circuits (`FIX74`), `ProxyHandler({})` proxy bypass, stripped FTP/File/Data & redirect blocking, Firefox 140 ESR UA (`FIX62`), and `OWN_IP_ASK_PURPOSES`. |
 
 ```text
@@ -64,7 +64,7 @@ An access layer sits locally between untrusted AI models and an EIP-6963 browser
 
 ### 3.4 Local Process / Cross-Tab Attacks
 - **Controls:** Loopback `127.0.0.1:8765` only, `Origin` allowlist, single WS connection, fail-closed OS keystore PIN gate (`get_checked()`, `FIX75`), gap cancellation on lock/disconnect (`FIX75` `C-1`, `lockedPromptId` `FIX81`), queued-prompt & real-chain switch cancellation (`walletChainId()`, `account` verified immediately before signing `FIX75` `C-3`), `(account, chain_id)` `AutoApprover`, atomic `0o600` `.env`/run-record writes (`FIX76`).
-- **Residual risk:** A local process on the same OS user account can spoof `Origin` (stopped by PIN unless unclaimed at first start `FL-040`) or read the OS keystore, Windows NTFS ignores `chmod 0o600` (`C-4`), and lock-file pinning (`H-6`) / headless `.pin.key` fallback remain host-OS scope.
+- **Residual risk:** A local process on the same OS user account can spoof `Origin` (stopped by PIN unless unclaimed at first start `FL-040`) or read the OS keystore, Windows NTFS ignores `chmod 0o600` (`C-4`), and headless `.pin.key` fallback remains host-OS scope (`H-6` closed via `requirements.lock.txt`).
 
 ---
 

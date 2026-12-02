@@ -542,9 +542,42 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
     if module == "front.llm" and cleaned_code == "timeout":
         return "The AI model took too long to answer. Try again, raise its timeout, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "request_failed":
+        if "local model server isn't running at " in cleaned_raw.lower():
+            return cleaned_raw
         return "The local AI model isn't running right now. Start it, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "http_error" and "rejected the api key" in cleaned_raw.lower():
         return "Your cloud AI provider rejected the API key. Check or replace your key in Settings -> AI Model Engine and try again."
+
+    # FL-048 / FL-019: unsupported_action (direct or wrapped in planner_error)
+    if cleaned_code == "unsupported_action" or (
+        cleaned_code == "planner_error" and cleaned_raw.startswith("unsupported_action")
+    ):
+        action_detail = ""
+        if ":" in cleaned_raw:
+            action_detail = cleaned_raw.split(":", 1)[1].strip().rstrip(".")
+        elif cleaned_code == "unsupported_action" and cleaned_raw and cleaned_raw != "unsupported_action":
+            action_detail = cleaned_raw.rstrip(".")
+        supported = (
+            "It only supports send, swap, swap and send, approve, permit, Permit2, "
+            "transferFrom, revoke allowance, and balance/allowance/rate checks."
+        )
+        if action_detail:
+            return f"This app doesn't support {action_detail}. {supported}"
+        return f"This app only supports send, swap, swap and send, approve, permit, Permit2, transferFrom, revoke allowance, and balance/allowance/rate checks."
+
+    if cleaned_code == "planner_error":
+        if cleaned_raw.startswith("needs_explicit_steps"):
+            return "The planner requires explicit steps rather than letting a document decide how many actions to take."
+        if cleaned_raw.startswith("forbidden_flow"):
+            return "This request uses an untrusted value in a way that is not allowed for your safety."
+
+    # FL-093: non-English documents are refused by design, not accused of prompt injection
+    if cleaned_code == "injection_blocked" and (
+        "(non_english)" in cleaned_raw
+        or "(language_detection_failed)" in cleaned_raw
+        or cleaned_raw in ("non_english", "language_detection_failed")
+    ):
+        return "This document isn't in English. Only English documents can be read, to keep hidden instructions out."
 
     mapped = ERROR_MESSAGES.get(cleaned_code)
     if mapped is not None:

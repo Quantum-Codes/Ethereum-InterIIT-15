@@ -1,6 +1,6 @@
 # Codebase & Modules Reference (`src/access_layer/` & `web/`)
 
-> **Verified baseline:** `main` @ `ac558a1` (2 Dec 2026). Consolidates the 12 legacy module docs (`docs/modules/*.md`), `web/README.md`, and live code under `src/access_layer/` and `web/src/`.
+> **Verified baseline:** `main` @ `50812cb` (2 Dec 2026, incorporating `FIX83`, `FIX84`, `DOC02`, `a9aa9aa`, and UI polish `0f3eaee`). Consolidates the 12 legacy module docs (`docs/modules/*.md`), `web/README.md`, and live code under `src/access_layer/` and `web/src/`.
 
 ---
 
@@ -14,13 +14,13 @@ src/access_layer/
   screening/   Deterministic secret scanner (BIP-39/hex/Base58/API keys/64-hex), prompt-injection rules, placeholder_validator
   webfetch/    SSRF-safe HTTP(S) fetcher (via net.transport), DuckDuckGo/SearXNG/Tavily search providers, typed answer extractor/validator
   net/         Central outbound transport (transport.py): Tor SOCKS5h default, IsolateSOCKSAuth per run/zkAPI key, per-prompt own-IP fallback, strict redirect/proxy blocking
-  front/       Entity/paste tagger, complexity scorer, planner (local/cloud/zkAPI + 1 retry), reader, deterministic chat-message renderer, tagger amount masking
-  dag/         YAML/DAG parser, static_checks, Kahn scheduler, executor, preview_state, display_names
+  front/       Entity/paste tagger, complexity scorer, planner (local/cloud/zkAPI + 1 retry), reader, deterministic chat-message renderer, tagger amount masking, `doc_search` leaf `yes_no`/`not_found` handling (`a9aa9aa`), local server connection hint (`_local_server_hint`, `FIX84`)
+  dag/         YAML/DAG parser, static_checks, Kahn scheduler, executor, preview_state, display_names (friendly error messages for `unsupported_action`/`planner_error` `FL-019`/`027`/`048`, `non_english`/`language_detection_failed` plain refusal `FL-093` via `FIX83`)
   policy/      Trust origins, CapLedger, AutoApprover, _verify (calldata/EIP-712/amounts), plan_request, receipt verification, summary
   bridge/      127.0.0.1-only WebSocket server (Origin check, PIN-gated session, idempotency, cancel/timeout) & synchronous adapters
-  app/         AppSession orchestrator, settings/policy/address-book loader & saver, secrets_store (OS keyring), .pin.key auth, oa_tickets (zkAPI, encrypted AES-256-GCM), HeliosManager, EgressRecorder, RunRecord, app_info (<doc_0>)
+  app/         AppSession orchestrator, settings/policy/address-book loader & saver, secrets_store (OS keyring), .pin.key auth, oa_tickets (zkAPI, encrypted AES-256-GCM), HeliosManager, EgressRecorder, RunRecord (32-byte hash exemption `FL-051`, masked request & contact fallback `FL-056`), app_info (<doc_0>)
   runner/      Headless DAG runner CLI (local loopback RPC only)
-web/src/       React + Vite + TypeScript + wagmi/viem EIP-6963 browser page (PlanView graph, ApprovalCard, LoginGate, SettingsCenter, WalletOverlay, WhatLeftPanel, Graph Explorer DAG cards)
+web/src/       React + Vite + TypeScript + wagmi/viem EIP-6963 browser page (PlanView graph, ApprovalCard, LoginGate, SettingsCenter with `PlannerModeSwitch`, WalletOverlay with `wallet_changed` overlay title, ResultPanel multi-column node table & progress ring ComposerPanel, WhatLeftPanel, Graph Explorer DAG cards)
 ```
 
 ### Core Cross-Module Rules

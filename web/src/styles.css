@@ -2824,15 +2824,49 @@ pre {
   align-items: center;
 }
 
+.sayit-attach-btn-shell {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.sayit-attach-btn-shell .sayit-circle-black-btn {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  transition: background-color 0.15s ease;
+}
+
+.sayit-attach-btn-shell .sayit-circle-black-btn:active {
+  transform: none;
+}
+
+.sayit-attach-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 40px;
+  pointer-events: none;
+}
+
 .sayit-attach-popover {
   position: absolute;
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + 28px);
   right: 0;
   width: min(380px, calc(100vw - 48px));
   padding: 10px 12px;
-  background: var(--surface, #1f1f1f);
-  color: var(--text, #f3f4f6);
-  border: 1px solid var(--border-strong, #3a3a3a);
+  background: #1f1f1f;
+  color: #f3f4f6;
+  border: 1px solid #3a3a3a;
   border-radius: 0 !important;
   z-index: 40;
   display: flex;
@@ -2841,7 +2875,6 @@ pre {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 150ms ease, visibility 150ms ease;
 }
 
 .sayit-attach-popover * {
@@ -2854,7 +2887,7 @@ pre {
   left: 0;
   right: 0;
   top: 100%;
-  height: 14px;
+  height: 30px;
 }
 
 .sayit-attach-popover-wrap:hover .sayit-attach-popover,
@@ -2868,6 +2901,47 @@ pre {
   margin: 0;
 }
 
+.sayit-attach-popover .chip {
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  flex-wrap: nowrap;
+}
+
+.sayit-attach-popover .chip-content {
+  gap: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sayit-doc-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #f3f4f6;
+  white-space: pre;
+}
+
+.sayit-attach-popover .chip-preview-link {
+  color: #d1d5db;
+}
+
+.sayit-attach-popover .chip-preview-link:hover {
+  color: #ffffff;
+}
+
+.sayit-attach-popover .sayit-doc-remove-btn {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.sayit-attach-popover .sayit-doc-remove-btn:hover {
+  background: #b91c1c;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
 .sayit-attach-popover .composer-note {
   margin: 0;
   color: var(--text-muted, #9ca3af);
@@ -2876,8 +2950,8 @@ pre {
 }
 
 .sayit-circle-black-btn {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   background: #000000;
   color: #ffffff;
@@ -4311,6 +4385,16 @@ pre {
   color: var(--info-text);
   font-size: 0.84rem;
   font-weight: 700;
+}
+
+.card.preview-totals-card {
+  padding: 10px 14px;
+}
+
+.preview-complete-msg {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text);
 }
 
 .approval-header {
@@ -7392,13 +7476,119 @@ pre {
    step (name bar, essential fields, footer with network and links).
    ========================================================================== */
 .result-overlay-modal.rx-modal {
-  width: min(520px, 100%);
+  width: min(1120px, 95vw);
+  max-height: 85vh;
   padding: 0;
   gap: 0;
   background: #0a0a0a;
   border: 1px solid #00bf63;
   border-radius: 0;
   color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+}
+
+.rx-table-wrap {
+  overflow: auto;
+  width: 100%;
+  padding: 14px 18px 18px;
+}
+
+.rx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  text-align: left;
+}
+
+.rx-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 14px;
+  background: #141414;
+  border-bottom: 1px solid rgba(0, 191, 99, 0.4);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+.rx-table tbody td {
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(0, 191, 99, 0.18);
+  vertical-align: top;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.rx-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.rx-table tbody tr:hover td {
+  background: rgba(0, 191, 99, 0.05);
+}
+
+.rx-td-node {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rx-td-output {
+  white-space: normal !important;
+  min-width: 240px;
+  max-width: 440px;
+}
+
+.rx-output-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #26d07c;
+  background: rgba(0, 196, 100, 0.08);
+  border: 1px solid rgba(0, 191, 99, 0.35);
+}
+
+.rx-inline-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rx-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #26d07c;
+  background: rgba(0, 196, 100, 0.08);
+  border: 1px solid rgba(0, 191, 99, 0.35);
+}
+
+.rx-status-bad {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.rx-node-link {
+  color: #26d07c;
+  text-decoration: underline;
+}
+
+.rx-node-link:hover {
+  color: #4ade80;
 }
 
 .rx-modal .rx-mono,
@@ -7428,7 +7618,7 @@ pre {
 .rx-title {
   margin: 0;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
-  font-size: 1.45rem;
+  font-size: 2rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -7439,7 +7629,7 @@ pre {
   display: inline-flex;
   align-items: center;
   padding: 3px 8px;
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: 0.06em;
@@ -7506,13 +7696,13 @@ pre {
 
 .rx-step-name {
   font-family: inherit;
-  font-size: 0.86rem;
+  font-size: 0.90rem;
   font-weight: 800;
   color: #ffffff;
 }
 
 .rx-step-id {
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   color: #9ca3af;
 }
 
@@ -7577,7 +7767,7 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: inherit;
-  font-size: 0.88rem;
+  font-size: 0.92rem;
   font-weight: 600;
   color: #f8fafc;
   line-height: 1.45;

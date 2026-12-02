@@ -42,7 +42,7 @@ remover_bench_v1/
 
 ## 2. Requirements
 
-- **Python 3.11+**
+- **Python 3.13** (tested; 3.11+ minimum)
 - Standard library + `requests` only (`requests` is imported lazily inside `harness/run_bench.py` so `--help`, `validate_cases.py`, `selftest.py`, `verify_run.py`, and `report.py` work without `requests`).
 - Real `llama.cpp` `llama-server` binary and GGUF weights (see `MODELS.md`).
 

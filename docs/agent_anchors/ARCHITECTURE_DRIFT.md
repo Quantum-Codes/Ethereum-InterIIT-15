@@ -1,6 +1,6 @@
-# Architecture Drift: Original Baseline vs. Shipped Build (`ac558a1`)
+# Architecture Drift: Original Baseline vs. Shipped Build (`50812cb`)
 
-> **Purpose:** Documents every major architectural divergence between the early November design docs (`Solution breakdown.md` 16 Nov, `Interface spec addendum.md` 12 Nov, `Planning split decision (option C).md` 14 Nov, `Architecture_diagram.png` 11 Nov) and the current repository (`main` @ `ac558a1`, 2 Dec 2026). Use this when updating `diagram/<team>_architecture.svg` and grading narratives so docs never describe removed or unbuilt components.
+> **Purpose:** Documents every major architectural divergence between the early November design docs (`Solution breakdown.md` 16 Nov, `Interface spec addendum.md` 12 Nov, `Planning split decision (option C).md` 14 Nov, `Architecture_diagram.png` 11 Nov) and the current repository (`main` @ `50812cb`, 2 Dec 2026, incorporating `FIX83`/`FIX84`/`DOC02`/`0f3eaee`). Use this when updating `diagram/<team>_architecture.svg` and grading narratives so docs never describe removed or unbuilt components.
 
 ---
 
