@@ -238,7 +238,8 @@ Literal values are allowed only in these places:
   and the strings 'yes' and 'no'. An amount, price or threshold the user typed is always its placeholder, never
   retyped as a number. A number you write can never be the whole amount of a transfer, swap or approval;
 - the second argument of websearch ('address', 'amount', 'yes_no' or 'text') and doc_search
-  ('address', 'amount', 'currency', 'yes_no' or 'text');
+  ('address', 'amount', 'currency', 'yes_no' or 'text'); use 'yes_no' only when feeding a cond or math node,
+  and use 'text' for standalone read-only questions shown to the user (including yes/no or presence questions);
 - 'me' (the user's own wallet address) as a string only where accepted for owner (allowance, get_permit2_allowance,
   get_permit2_expiry_time), to (send, transferfrom, permit2_transferfrom), or spender (allowance);
 - when passing a quoted protocol-name string to spender of approve, permit, sign_permit2_permit, set_permit2_allowance,

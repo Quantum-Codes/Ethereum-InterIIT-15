@@ -857,8 +857,7 @@ def _build_answer_message(
             doc_label = "your document" if doc_num == "1" else f"Document {doc_num}"
             text = _format_yes_no_answer(raw_out, desc, doc_label)
         else:
-            prefix = "Your document says:" if doc_num == "1" else f"Document {doc_num} says:"
-            text = f"{prefix} {raw_out}"
+            text = str(raw_out).strip()
         return {
             "kind": "answer",
             "step": sid,

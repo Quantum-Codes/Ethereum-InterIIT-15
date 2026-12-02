@@ -306,12 +306,8 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; error?: string } => {
     if (!setup || !seeded) return { changes: [] };
     const changes: string[] = [];
-    const parsedThreshold = Number(threshold);
     const parsedTimeout = Number(timeoutSeconds);
     const model = modelName.trim();
-
-    if (threshold.trim() !== String(setup.cloudThreshold)) changes.push(`Complexity score threshold: ${setup.cloudThreshold} -> ${threshold.trim()}`);
-    if (askCloud !== setup.cloudPlannerAsk) changes.push(`Ask before using the cloud model: ${askCloud ? "on" : "off"}`);
 
     const addingDirect = Boolean(direct && !existing && apiKey.trim());
     const addingZkapi = Boolean(isZkapi && !existing && ticketCode.trim());
@@ -337,9 +333,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     if (dropTickets) changes.push("zkAPI: delete the bound tickets");
     if (changes.length === 0) return { changes };
 
-    if (!Number.isInteger(parsedThreshold) || parsedThreshold < 1 || parsedThreshold > 10000) {
-      return { changes, error: "Complexity score must be a whole number from 1 to 10000." };
-    }
     const touchesModel = addingDirect || addingZkapi || modelEdited || switchedModel || newKey || newTickets;
     if (touchesModel && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
       return { changes, error: "Cloud model timeout must be a number from 5 to 900 seconds." };
@@ -349,8 +342,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     }
 
     const payload: Partial<SetupPayload> = {
-      cloudThreshold: parsedThreshold,
-      cloudPlannerAsk: askCloud,
       allowRemoteExtractor: allowRemote,
     };
     if (existing && (touchesModel || dropKey || dropTickets)) {
@@ -653,36 +644,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
           </label>
         </div>
       ) : null}
-
-      <h4 className="settings-subhead settings-subhead-divided">When to use the cloud model</h4>
-      <label className="setup-field" htmlFor="setup-threshold-input">
-        <span>Complexity score threshold</span>
-        <input
-          id="setup-threshold-input"
-          name="setupCloudThreshold"
-          type="number"
-          min={1}
-          max={10000}
-          step={1}
-          placeholder="5"
-          value={threshold}
-          onChange={(event) => setThreshold(event.target.value)}
-        />
-      </label>
-      <p className="setup-note">
-        Usual value: 5. Not used when the Planner is Cloud.
-      </p>
-
-      <label className="check" htmlFor="setup-ask-cloud-checkbox">
-        <input
-          id="setup-ask-cloud-checkbox"
-          name="setupAskBeforeCloud"
-          type="checkbox"
-          checked={askCloud}
-          onChange={(event) => setAskCloud(event.target.checked)}
-        />
-        <span>Ask before sending a request to the cloud model</span>
-      </label>
 
       {clearKey || clearTickets ? (
         <p className="setup-note">

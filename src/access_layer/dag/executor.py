@@ -1319,8 +1319,28 @@ def run_dag(
                         )
                 result = tool.run(raw_args, ctx)
         except ModuleError as e:
-            cancel_run(nid, e)
-            continue
+            if (
+                e.code == "not_in_source"
+                and tool.spec.name == "doc_search"
+                and str(raw_args.get("type", "")).strip().lower() == "yes_no"
+                and e.details.get("reason") == "not_found"
+                and not any(nid in other.parents for other in nodes)
+            ):
+                result = ToolResult(
+                    tool="doc_search",
+                    value="no",
+                    trusted=False,
+                    origins={"doc"},
+                    meta={
+                        "source": raw_args.get("source"),
+                        "type": "yes_no",
+                        "description": raw_args.get("description", ""),
+                        "not_found_as_no": True,
+                    },
+                )
+            else:
+                cancel_run(nid, e)
+                continue
         except Exception as e:
             cancel_run(nid, ModuleError(MOD, "tool_exception", repr(e), {"node_id": nid}))
             continue
