@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
-import { EthDiamond } from "./EthDiamond";
+import { EthDiamond, KiboLogo } from "./EthDiamond";
 import "./LoginGate.css";
 import { pickWallet } from "../walletChoice";
 
@@ -362,12 +362,11 @@ export function LoginGate({
       <header className="sayit-landing-header">
         <div className="sayit-brand-left">
           <div className="sayit-brand-badge">
-            <EthDiamond className="sayit-eth-icon" color="#090A0F" />
+            <KiboLogo className="sayit-eth-icon" />
           </div>
           <div className="sayit-brand-copy">
             <span className="sayit-brand-wordmark">
-              <span>SAY</span>
-              <span className="sayit-brand-accent">it.</span>
+              <span>Kibo</span>
             </span>
           </div>
         </div>

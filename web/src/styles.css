@@ -219,13 +219,18 @@ pre {
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: #00bf63;
-  border: 1.5px solid #00bf63;
+  background: transparent;
+  border: none;
   color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.sayit-brand-badge .sayit-eth-icon {
+  width: 32px;
+  height: 28px;
 }
 
 .sayit-brand-badge-sm {
@@ -992,8 +997,8 @@ pre {
 }
 
 .sayit-sidebar .sayit-brand-badge {
-  background: #00bf63;
-  border-color: #00bf63;
+  background: transparent;
+  border-color: transparent;
   color: #090A0F;
 }
 

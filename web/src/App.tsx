@@ -9,7 +9,7 @@ import {
 } from "./bridge";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
-import { EthDiamond } from "./components/EthDiamond";
+import { KiboLogo } from "./components/EthDiamond";
 import { HeaderBar } from "./components/HeaderBar";
 import { InlinePromptEditor } from "./components/InlinePromptEditor";
 import { LoginGate } from "./components/LoginGate";
@@ -1521,13 +1521,12 @@ export function App() {
             >
               <div className="sayit-sidebar-inner">
                 <div className="sayit-sidebar-header">
-                  <div className="sayit-sidebar-brand" aria-label="SAYit">
+                  <div className="sayit-sidebar-brand" aria-label="Kibo">
                     <div className="sayit-brand-badge sayit-brand-badge-xs">
-                      <EthDiamond className="sayit-eth-icon" color="#090A0F" />
+                      <KiboLogo className="sayit-eth-icon" />
                     </div>
                     <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
-                      <span>SAY</span>
-                      <span className="sayit-brand-accent">it.</span>
+                      <span>Kibo</span>
                     </span>
                   </div>
                   <button
