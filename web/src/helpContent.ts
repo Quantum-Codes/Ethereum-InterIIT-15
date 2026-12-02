@@ -499,6 +499,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           { code: "./llama-server -m <model>.gguf --host 127.0.0.1 --port 8080 -ngl 99 -c 32768 -np 1 --jinja" },
           "`-ngl 99` puts the model on your GPU if you have one. Check the context the app sees in **AI Model Engine**; it is read from the server.",
           "On a laptop processor a plan takes about 30–40 seconds; on a GPU a few seconds. A local model request gives up after 180 seconds.",
+          "Each reply from the local model is limited to **4,096 tokens** unless you set **max tokens** in the llama.cpp panel. A normal plan is a few hundred tokens; the limit stops a model that gets stuck repeating itself.",
         ],
         keywords: "llama.cpp llama-server gemma gpu context 8080 local model setup",
         link: OPEN_AI,
@@ -743,6 +744,16 @@ export const HELP_SECTIONS: HelpSection[] = [
           "If a **cloud** model returned 400, check the model name in AI Model Engine; the provider rejected the request itself.",
         ],
         keywords: "http 400 llm endpoint returned local model server refused context size exceeds tokens",
+      },
+      {
+        id: "model-runaway",
+        q: "It says the model kept writing without finishing.",
+        a: [
+          "The local model got stuck (it happens now and then, especially with short or unusual requests such as a greeting) and was stopped at its reply limit. Nothing was sent. Try again in different words. With a cloud model set up, the app offers to use it for this request instead.",
+          "If it keeps happening, lower **max tokens** in AI Model Engine so a stuck reply is cut off sooner.",
+        ],
+        keywords: "planning steps slow stuck forever long time runaway reply limit max tokens output_limit loop",
+        link: OPEN_AI,
       },
       {
         id: "model-down",

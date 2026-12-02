@@ -710,6 +710,8 @@ def plan(
         # FIX67 follow-up: a slow local model (timeout) and an HTTP error from the local server (for
         # example 400 when the request is longer than its context size) are local failures too.
         local_timeout = llm_exc and exc.code == "timeout"
+        # A reply cut at its token limit: the local model kept writing without finishing.
+        local_runaway = llm_exc and exc.code == "output_limit" and exc.details.get("local") is True
         local_http_error = (
             llm_exc
             and exc.code == "http_error"
@@ -724,6 +726,7 @@ def plan(
                 (exc.module == MOD and exc.code in ("plan_failed", "too_many_turns"))
                 or local_unreachable
                 or local_timeout
+                or local_runaway
                 or local_http_error
             )
         ):
@@ -731,6 +734,8 @@ def plan(
                 fallback_reason = "local_unreachable"
             elif local_timeout:
                 fallback_reason = "local_timeout"
+            elif local_runaway:
+                fallback_reason = "local_runaway"
             elif local_http_error:
                 fallback_reason = "local_context" if exc.details.get("status") == 400 else "local_error"
             else:

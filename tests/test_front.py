@@ -239,7 +239,8 @@ def test_llm_request_shape_and_lazy_call():
         assert len(captured) == 1
         assert captured[0]["path"] == "/v1/chat/completions"
         assert captured[0]["auth"] == f"Bearer {secret}"
-        assert captured[0]["body"] == {"model": "gpt-test", "messages": msgs, "temperature": 0}
+        # A model server on this computer (127.0.0.1) also gets the default reply limit.
+        assert captured[0]["body"] == {"model": "gpt-test", "messages": msgs, "temperature": 0, "max_tokens": 4096}
 
         # api_key=None omits Authorization header
         llm_no_key = make_llm(f"http://127.0.0.1:{port}/v1/", "gpt-test", None)

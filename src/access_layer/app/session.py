@@ -6339,6 +6339,8 @@ class AppSession:
                 )
             elif reason == "local_timeout":
                 why = "The model on this computer took too long to answer"
+            elif reason == "local_runaway":
+                why = "The model on this computer kept writing without finishing a plan (it reached its reply limit)"
             elif reason == "local_context":
                 why = (
                     "The model on this computer refused the request (HTTP 400), most often because the "
