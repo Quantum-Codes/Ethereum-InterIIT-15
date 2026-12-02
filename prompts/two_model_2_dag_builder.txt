@@ -94,7 +94,9 @@ Argument sources:
 ## D4. Math nodes
 One operator and two operands, or one operand alone to pass a value on unchanged.
 Operands: a placeholder, an <output_k>, or a literal allowed by D2.
-  type: math   operators + - * /         computes a value and always forwards it to all its children
+  type: math   operators + - * / ^       computes a value and always forwards it to all its children
+               (^ is power: `<amount_1> ^ <number_1>` raises <amount_1> to the power <number_1>;
+               the exponent is at most 1000 and must be whole when the base is negative)
   type: cond   operators > >= < <= == != evaluates to true or false. If true its children are unlocked.
                If false its children never run. Its output is only true/false: it does NOT carry the
                value it compared.

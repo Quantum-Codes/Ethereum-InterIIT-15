@@ -49,6 +49,7 @@ const OPERATOR_WORDS: Record<string, string> = {
   "-": "minus",
   "*": "times",
   "/": "divided by",
+  "^": "to the power of",
   ">": "is more than",
   ">=": "is at least",
   "<": "is less than",
@@ -132,8 +133,13 @@ export function describeArg(
   return t;
 }
 
+/** Power is written `a ^ b` or `a ** b`, with or without spaces (the backend reads ** as ^). */
+function spacePowerOperator(expr: string): string {
+  return expr.replace(/\s*(\*\*|\^)\s*/g, " ^ ");
+}
+
 function describeExpression(expr: string, displayNames?: Record<string, string>): string {
-  const parts = expr.trim().split(/\s+/).filter(Boolean);
+  const parts = spacePowerOperator(expr).trim().split(/\s+/).filter(Boolean);
   return parts.map((p) => OPERATOR_WORDS[p] ?? describeArg(p, "what", displayNames)).join(" ");
 }
 
@@ -153,7 +159,7 @@ export function describeStep(
   }
   if (tool === "math") {
     const expr = args[0] ?? "";
-    const pieces = expr.trim().split(/\s+/).filter(Boolean);
+    const pieces = spacePowerOperator(expr).trim().split(/\s+/).filter(Boolean);
     if (pieces.length === 1) return `Use ${describeArg(pieces[0], "what", displayNames)}`;
     return `Calculate ${describeExpression(expr, displayNames)}`;
   }

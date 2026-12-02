@@ -9,6 +9,7 @@ import sys
 from .. import screening
 from ..bridge import BridgeServer, BridgeSession, DEFAULT_REQUEST_TIMEOUT_SECONDS
 from ..core import HttpRpcClient, ModuleError
+from .settings_lock import SettingsLockGate
 from .session import (
     AppSession,
     AppSettings,
@@ -77,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     secrets: tuple[str, ...] = ()
     session: AppSession | None = None
+    gate: SettingsLockGate | None = None
+    bridge: BridgeSession | None = None
     try:
         settings_path = Path(args.settings).expanduser().resolve()
         env_path = (
@@ -88,6 +91,18 @@ def main(argv: list[str] | None = None) -> int:
         loaded_env = load_env_file(env_path)
         if loaded_env:
             logging.getLogger("access_layer.app").info("Loaded from %s: %s", env_path, ", ".join(sorted(loaded_env)))
+        # The settings, policy and address books are encrypted with the PIN (app/settings_vault.py), so
+        # start with only the bridge and its PIN screen, and load the settings once the PIN opens them.
+        bridge = BridgeSession(BridgeServer(pin_required=True), timeout=args.request_timeout)
+        gate = SettingsLockGate(settings_path, env_path.parent / ".pin.key")
+        bridge.set_pin_handler(gate.apply_pin_auth)
+        bridge.set_pin_configured(gate.pin_configured)
+        bridge.start()
+        print(f"Open the page: {bridge.page_url()}")
+        print("Your settings are encrypted. Enter your PIN on the page to unlock them.")
+        while not gate.wait_unlocked(0.5):
+            pass
+        gate.close()
         settings = load_settings(settings_path)
         secrets = settings.all_secrets or tuple(s for s in (settings.api_key, settings.cloud_api_key) if s)
         from ..front import default_temperature, make_llm, plan, tag_request
@@ -116,27 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         rpc_clients = {opt.id: HttpRpcClient(opt.effective_url()) for opt in settings.rpc_options}
         rpc = rpc_clients.get(settings.rpc_default) or HttpRpcClient(settings.rpc)
-        bridge = BridgeSession(
-            BridgeServer(
-                cloud_reader_available=cloud_llm is not None,
-                rpc_options=[
-                    {"id": o.id, "label": o.label, "kind": o.kind, "chain_id": o.chain_id, "helios": o.helios}
-                    for o in settings.rpc_options
-                ],
-                rpc_default=settings.rpc_default,
-                model_options=[{"id": o.id, "label": o.label, "kind": o.kind} for o in settings.model_options],
-                model_default=settings.model_default,
-                cloud_model_default=settings.cloud_model_default,
-                exchange_options=[
-                    {"id": o.id, "label": o.label, "chain_id": o.chain_id}
-                    for o in settings.exchange_options
-                ],
-                exchange_default=settings.exchange_default,
-                ask_before_every_signing=settings.ask_before_every_signing,
-                pin_required=True,
-            ),
-            timeout=args.request_timeout,
-        )
+        # The bridge already runs (it carried the PIN screen); the session publishes its options to it.
         session = AppSession(
             bridge=bridge,
             tagger=tag_request,
@@ -188,7 +183,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         if session is not None:
-            session.stop()
+            session.stop()  # also stops the bridge and the PIN attempt record
+        else:
+            # Stopped before the app was built (Ctrl+C at the PIN screen, or settings that failed to
+            # load): close what did start, so the attempt record is saved and the bridge port is freed.
+            if gate is not None:
+                gate.close()
+            if bridge is not None:
+                bridge.stop()
 
 
 if __name__ == "__main__":

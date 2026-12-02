@@ -30,6 +30,7 @@ import re
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
 from ..core import ModuleError, PolicyConfig
+from ..core.decimal_math import safe_power
 from .caps import CapLedger
 
 if TYPE_CHECKING:
@@ -398,6 +399,12 @@ def _eval_known_math(
                     cache[nid] = None
                     return None
                 res = left / right
+            elif pc.op == "^":
+                try:
+                    res = safe_power(left, right)
+                except ModuleError:
+                    cache[nid] = None
+                    return None
             else:
                 cache[nid] = None
                 return None
