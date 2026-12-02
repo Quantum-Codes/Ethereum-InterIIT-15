@@ -25,6 +25,7 @@ import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
 export interface InlinePromptEditorProps {
   initialText: string;
+  initialPastes?: PasteRange[];
   attachmentsCount: number;
   disabledReason: string | null;
   onCancel: () => void;
@@ -39,14 +40,15 @@ interface PendingPaste {
 
 export function InlinePromptEditor({
   initialText,
+  initialPastes = [],
   attachmentsCount,
   disabledReason,
   onCancel,
   onSend,
 }: InlinePromptEditorProps) {
   const [text, setText] = useState(initialText);
-  const [pastes, setPastes] = useState<PasteRange[]>([]);
-  const nextPasteNumRef = useRef(1);
+  const [pastes, setPastes] = useState<PasteRange[]>(initialPastes);
+  const nextPasteNumRef = useRef(initialPastes.length + 1);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);

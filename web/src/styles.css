@@ -5861,6 +5861,13 @@ pre {
   gap: 8px;
 }
 
+.what-left-table-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 2px 2px 0;
+}
+
 .what-left-expand-btn {
   appearance: none;
   background: transparent;
