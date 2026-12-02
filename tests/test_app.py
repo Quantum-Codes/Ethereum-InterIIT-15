@@ -4484,7 +4484,8 @@ def test_new06_session_cancel_during_pending_poll_reports_tx_pending_with_hash(
     err_detail = err_statuses[0]
     assert err_detail["code"] == "tx_pending", err_detail
     assert err_detail.get("hash") == tx_hash, err_detail
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: no-click spend is reserved before submit and kept when the tx is pending/cancelled after send.
+    assert cap_commits == [] and len(aa_commits) == 1
 
     rec = session.last_run_record
     assert rec is not None

@@ -65,6 +65,7 @@ _APPROVAL_REVOKE_TOOLS = frozenset(
     }
 )
 _REVOKE_TOOLS = frozenset({"revoke_allowance", "reset_allowance"})
+_SWAP_TOOLS = frozenset({"swap", "swap_and_send"})
 _APPROVAL_REVOKE_STEMS: tuple[str, ...] = (
     "approv",
     "allow",
@@ -74,6 +75,14 @@ _APPROVAL_REVOKE_STEMS: tuple[str, ...] = (
     "spending limit",
     "access",
     "remove",
+)
+_SWAP_STEMS: tuple[str, ...] = (
+    "swap",
+    "exchang",
+    "convert",
+    "trade",
+    "buy",
+    "sell",
 )
 _DELEGATED_SPEND_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bspend\s+up\s+to\b", re.IGNORECASE),
@@ -675,21 +684,34 @@ def _user_mentions_approval_or_revoke(user_text: str) -> bool:
     return any(pat.search(user_text) is not None for pat in _DELEGATED_SPEND_PATTERNS)
 
 
+def _user_mentions_swap(user_text: str) -> bool:
+    for stem in _SWAP_STEMS:
+        if re.search(rf"\b{re.escape(stem)}", user_text, re.IGNORECASE):
+            return True
+    return False
+
+
 def _check_action_not_requested(
     nodes: Sequence[Node],
     calls: dict[str, ParsedCall],
     user_text: str,
 ) -> None:
-    has_intent = _user_mentions_approval_or_revoke(user_text)
-    if has_intent:
-        return
+    has_approval_intent = _user_mentions_approval_or_revoke(user_text)
+    has_swap_intent = _user_mentions_swap(user_text)
     for n in nodes:
         pc = calls[n.id]
-        if pc.tool in _APPROVAL_REVOKE_TOOLS:
+        if pc.tool in _APPROVAL_REVOKE_TOOLS and not has_approval_intent:
             what = "a revoke" if pc.tool in _REVOKE_TOOLS else "an approval"
             raise _err(
                 "action_not_requested",
                 f"The plan adds {what} you did not ask for. Nothing was sent.",
+                tool=pc.tool,
+                node_id=n.id,
+            )
+        if pc.tool in _SWAP_TOOLS and not has_swap_intent:
+            raise _err(
+                "action_not_requested",
+                "The plan adds a swap you did not ask for. Nothing was sent.",
                 tool=pc.tool,
                 node_id=n.id,
             )
@@ -700,6 +722,9 @@ def _normalize_arg_for_dedup(
     entries_by_ph: dict[str, DictEntry],
     calls: dict[str, ParsedCall],
     address_book: Optional[dict[str, str]],
+    by_id: Optional[dict[str, Node]] = None,
+    math_cache: Optional[dict[str, Optional[Decimal]]] = None,
+    _visiting: Optional[set[str]] = None,
 ) -> str:
     if arg.kind == "placeholder":
         entry = entries_by_ph.get(arg.raw)
@@ -728,6 +753,25 @@ def _normalize_arg_for_dedup(
     if arg.kind == "output":
         nid = _output_node_id(arg)
         if nid and nid in calls:
+            if by_id is not None and nid in by_id and by_id[nid].type == "math":
+                cache = math_cache if math_cache is not None else {}
+                d = _eval_known_math(nid, by_id, calls, entries_by_ph, cache, set())
+                if d is not None:
+                    return f"dec:{d.normalize()}"
+                pc_math = calls[nid]
+                if pc_math.op is None and len(pc_math.args) == 1:
+                    seen = set(_visiting or ())
+                    if nid not in seen:
+                        seen.add(nid)
+                        return _normalize_arg_for_dedup(
+                            pc_math.args[0],
+                            entries_by_ph,
+                            calls,
+                            address_book,
+                            by_id,
+                            cache,
+                            seen,
+                        )
             pc = calls[nid]
             if pc.tool == "check_registry" and pc.args:
                 c_entry = entries_by_ph.get(pc.args[0].raw)
@@ -757,17 +801,21 @@ def _check_duplicate_action(
     address_book: Optional[dict[str, str]],
     anc: Optional[dict[str, set[str]]] = None,
     pairs: Optional[list[tuple[str, str]]] = None,
+    by_id: Optional[dict[str, Node]] = None,
 ) -> None:
     if anc is None or pairs is None:
         anc, pairs = _complementary_cond_pairs_and_ancestors(nodes, calls)
+    if by_id is None:
+        by_id = {n.id: n for n in nodes}
     entries_by_ph = _entry_map(entries)
+    math_cache: dict[str, Optional[Decimal]] = {}
     seen: dict[tuple[str, tuple[str, ...]], list[str]] = {}
     for n in nodes:
         pc = calls[n.id]
         if pc.tool not in _SIGN_TOOLS:
             continue
         norm_args = tuple(
-            _normalize_arg_for_dedup(a, entries_by_ph, calls, address_book)
+            _normalize_arg_for_dedup(a, entries_by_ph, calls, address_book, by_id, math_cache)
             for a in pc.args
         )
         sig = (pc.tool, norm_args)
@@ -801,4 +849,4 @@ def check_plan_against_request(
     _check_token_not_requested(nodes, calls, user_text)
     anc, pairs = _complementary_cond_pairs_and_ancestors(nodes, calls)
     _check_over_request_cap_total(nodes, entries, by_id, calls, policy, address_book, anc, pairs)
-    _check_duplicate_action(nodes, entries, calls, address_book, anc, pairs)
+    _check_duplicate_action(nodes, entries, calls, address_book, anc, pairs, by_id)

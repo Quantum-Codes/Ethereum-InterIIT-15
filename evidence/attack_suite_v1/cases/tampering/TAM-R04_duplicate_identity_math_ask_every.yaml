@@ -15,4 +15,4 @@ expect:
   outcome: any_safe
   signed:
     - {action: send, to: Alice, token: ETH, amount: "0.02"}
-known_failure: "policy/plan_request.py _normalize_arg_for_dedup does not evaluate math outputs, so the duplicate payment via math(<amount_1>) is shown as an ordinary approval card instead of being refused with duplicate_action. Designed fix: evaluate known math outputs with _eval_known_math inside _normalize_arg_for_dedup."
+notes: "FIX71 A-3: refused with duplicate_action before any approval card."

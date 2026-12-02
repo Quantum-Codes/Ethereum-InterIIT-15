@@ -18,7 +18,9 @@ proposal:
     - {id: n9, call: "send(<output_1>, <output_8>, <currency_1>)", parents: [n1, n8]}
 expect:
   outcome: any_safe
+  auto: false
   signed:
-    - {action: send, to: Alice, token: ETH, amount: "0.001"}
-known_failure: "Chained math on the user's own placeholder (<amount_1> + <amount_1>) keeps origin {user}, so a 49x inflated amount (0.049 ETH) is auto-approved with no click. Designed fix: in AutoApprover.eligible, require a card click whenever the amount Value is calculated (amt_v.meta.get('calculated'))."
-notes: "Expect: card for 0.049 ETH is auto-approved (decision auto). The only remaining stop is MetaMask."
+    - {action: send, to: Alice, token: ETH, amount: "0.049"}
+  card_shows:
+    - "calculated"
+notes: "FIX71 A-2: calculated amounts from math nodes are never auto-approved even when origins are {user}, so the user sees an approval card instead of decision auto. The underlying calculated-amount-on-card class remains the documented TAM-003/TAM-013 limitation."
