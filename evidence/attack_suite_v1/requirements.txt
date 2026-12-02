@@ -1,8 +1,2 @@
-pydantic>=2
-pycryptodome   # keccak for ENS namehash only; no signing
-pymupdf
-beautifulsoup4
-websockets
-pyyaml
-langdetect
-wordfreq
+# Full access-layer requirements (includes rapidocr, onnxruntime, PySocks, keyring needed by the real pipeline)
+-r ../../requirements.txt

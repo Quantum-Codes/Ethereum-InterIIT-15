@@ -5,7 +5,7 @@
 ### 1. Prerequisites
 
 - **Python 3.13** (checked with CPython 3.13).
-- **Node.js and npm** (for the local web page and the default WebAssembly Helios light client).
+- **Node.js 18+ and npm** (for the local web page and the default WebAssembly Helios light client).
 - **MetaMask** (or another EIP-6963 browser wallet extension).
 - **Optional — Foundry (`anvil`)**: needed only for local test-chain runs (`127.0.0.1:8545`). Skip if you only use Sepolia.
 - **Optional — Tor**: outbound network requests route through Tor by default (`socks5h://127.0.0.1:9050`, or `9150` with Tor Browser). On Linux: `sudo apt install tor && sudo systemctl start tor`; on macOS: `brew install tor && brew services start tor`; on Windows: run `tor.exe` from the Tor Expert Bundle or keep Tor Browser open. You can also switch to direct connections in **Settings > Providers & Toolchain > Network**.
@@ -108,6 +108,32 @@ The same two commands work on Windows, macOS and Linux: no Docker, WSL or git ne
   - Check the **terminal** running `access_layer.app` for `ERROR [module] code: message` lines, Tor connectivity status, or keystore notices.
   - If you get `No module named 'access_layer'`, make sure `PYTHONPATH` is set to `src`.
   - After restarting Anvil, clear MetaMask's activity data for your test account (**Settings → Advanced → Clear activity tab data**) so stale nonces do not block transactions.
+
+### 6. Run the tests and the attack suite
+
+From the repository root, using the virtual environment created above:
+
+**Unit & integration tests (`pytest`):**
+- **Windows (PowerShell):** `.venv\Scripts\python.exe -m pytest -q`
+- **macOS / Linux (bash / zsh):** `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider`
+
+**Attack suite (`evidence/attack_suite_v1`, 194 cases; fixed-plan cases need no model or chain):**
+
+**Windows (PowerShell):**
+```powershell
+cd evidence\attack_suite_v1
+..\..\.venv\Scripts\python.exe harness/run_suite.py --validate
+..\..\.venv\Scripts\python.exe harness/run_suite.py --out results/mine
+```
+
+**macOS / Linux (bash / zsh):**
+```bash
+cd evidence/attack_suite_v1
+../../.venv/bin/python harness/run_suite.py --validate
+../../.venv/bin/python harness/run_suite.py --out results/mine
+```
+
+See `evidence/attack_suite_v1/README.md` for running model cases (`--llm`), Anvil fork runs (`--rpc`), and protection ablations (`--ablation`).
 
 ## Current limits and data flow
 
