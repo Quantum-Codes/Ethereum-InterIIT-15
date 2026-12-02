@@ -597,6 +597,88 @@ def _format_list_approvals_text(text: str, dn: DisplayNames) -> str:
     return _STANDALONE_ADDR_RE.sub(_repl_bare, out)
 
 
+def _indefinite_article(phrase: str) -> str:
+    word = phrase.lstrip().split(" ", 1)[0].lower() if phrase.strip() else ""
+    return "an" if word[:1] in ("a", "e", "i", "o", "u") else "a"
+
+
+def _format_yes_no_answer(raw_out: Any, description: str, source_label: str) -> str:
+    """Turn a bare 'yes'/'no' result plus its question/description into a readable sentence."""
+    is_yes = str(raw_out).strip().lower() == "yes"
+    desc = " ".join((description or "").strip().split()).rstrip("?!.").strip()
+    if not desc:
+        return "Yes." if is_yes else "No."
+
+    clause = re.sub(r"^(?:whether|if)\s+", "", desc, flags=re.IGNORECASE).strip()
+
+    # "is there any <rest>" / "there is any <rest>"
+    m = re.match(r"^(?:is\s+there|there\s+is)\s+any\s+(.+)$", clause, flags=re.IGNORECASE)
+    if m:
+        rest = m.group(1).strip()
+        return f"Yes, there is {_indefinite_article(rest)} {rest}." if is_yes else f"No, there is no {rest}."
+
+    # "are there any <rest>" / "there are any <rest>"
+    m = re.match(r"^(?:are\s+there|there\s+are)\s+any\s+(.+)$", clause, flags=re.IGNORECASE)
+    if m:
+        rest = m.group(1).strip()
+        return f"Yes, there are {rest}." if is_yes else f"No, there are no {rest}."
+
+    # "is there <rest>" / "there is <rest>"
+    m = re.match(r"^(?:is\s+there|there\s+is)\s+(.+)$", clause, flags=re.IGNORECASE)
+    if m:
+        rest = m.group(1).strip()
+        return f"Yes, there is {rest}." if is_yes else f"No, there is not {rest}."
+
+    # "are there <rest>" / "there are <rest>"
+    m = re.match(r"^(?:are\s+there|there\s+are)\s+(.+)$", clause, flags=re.IGNORECASE)
+    if m:
+        rest = m.group(1).strip()
+        return f"Yes, there are {rest}." if is_yes else f"No, there are not {rest}."
+
+    # "does <subj> (have|contain|include|mention) [any] <rest>"
+    m = re.match(
+        r"^does\s+(.+?)\s+(have|contain|include|mention)\s+(?:(any)\s+)?(.+)$",
+        clause,
+        flags=re.IGNORECASE,
+    )
+    if m:
+        subj, verb, had_any, rest = m.group(1).strip(), m.group(2).lower(), m.group(3), m.group(4).strip()
+        verb_3s = "has" if verb == "have" else f"{verb}s"
+        if is_yes:
+            obj = f"{_indefinite_article(rest)} {rest}" if had_any else rest
+            return f"Yes, {subj} {verb_3s} {obj}."
+        obj = f"any {rest}" if had_any else rest
+        return f"No, {subj} does not {verb} {obj}."
+
+    # "<subj> (has|contains|includes|mentions) [any] <rest>"
+    m = re.match(
+        r"^(.+?)\s+(has|contains|includes|mentions)\s+(?:(any)\s+)?(.+)$",
+        clause,
+        flags=re.IGNORECASE,
+    )
+    if m:
+        subj, verb_3s, had_any, rest = m.group(1).strip(), m.group(2).lower(), m.group(3), m.group(4).strip()
+        base_verb = "have" if verb_3s == "has" else verb_3s[:-1]
+        if is_yes:
+            obj = f"{_indefinite_article(rest)} {rest}" if had_any else rest
+            return f"Yes, {subj} {verb_3s} {obj}."
+        obj = f"any {rest}" if had_any else rest
+        return f"No, {subj} does not {base_verb} {obj}."
+
+    # "any <rest>" (e.g. "any link in this doc")
+    m = re.match(r"^any\s+(.+)$", clause, flags=re.IGNORECASE)
+    if m:
+        rest = m.group(1).strip()
+        return f"Yes, there is {_indefinite_article(rest)} {rest}." if is_yes else f"No, there is no {rest}."
+
+    # Fallback: clear affirmative/negative with context
+    return (
+        f"Yes — {clause} (from {source_label})."
+        if is_yes
+        else f"No — {clause} is not indicated (from {source_label})."
+    )
+
+
 def _build_answer_message(
     sid: str,
     node: Node,
@@ -725,10 +807,20 @@ def _build_answer_message(
         }
 
     if tool == "websearch":
+        qtype = _resolve_arg_text(args[1], entry_by_ph, report).strip().lower() if len(args) >= 2 else ""
+        if qtype == "yes_no" or str(raw_out).strip().lower() in ("yes", "no"):
+            desc = (
+                _resolve_arg_text(args[2], entry_by_ph, report)
+                if len(args) >= 3
+                else (_resolve_arg_text(args[0], entry_by_ph, report) if args else "")
+            )
+            text = _format_yes_no_answer(raw_out, desc, "the web")
+        else:
+            text = f"Here's what I found on the web: {raw_out}"
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"Here's what I found on the web: {raw_out}",
+            "text": text,
             "source": "web",
             "untrusted": True,
         }
@@ -759,11 +851,18 @@ def _build_answer_message(
                     "label": "Open Help",
                 }
             return msg
-        prefix = "Your document says:" if doc_num == "1" else f"Document {doc_num} says:"
+        qtype = _resolve_arg_text(args[1], entry_by_ph, report).strip().lower() if len(args) >= 2 else ""
+        if qtype == "yes_no" or str(raw_out).strip().lower() in ("yes", "no"):
+            desc = _resolve_arg_text(args[2], entry_by_ph, report) if len(args) >= 3 else ""
+            doc_label = "your document" if doc_num == "1" else f"Document {doc_num}"
+            text = _format_yes_no_answer(raw_out, desc, doc_label)
+        else:
+            prefix = "Your document says:" if doc_num == "1" else f"Document {doc_num} says:"
+            text = f"{prefix} {raw_out}"
         return {
             "kind": "answer",
             "step": sid,
-            "text": f"{prefix} {raw_out}",
+            "text": text,
             "source": "document",
             "untrusted": True,
         }
