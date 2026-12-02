@@ -178,7 +178,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         a: [
           {
             list: [
-              "Up to **4,000 characters** of text.",
+              "Up to **4,000 characters** of text, and up to **10 pasted blocks**.",
               "Up to **2 attached files**, each up to **15 MB**.",
               "File types: `.txt`, `.csv`, `.pdf`, `.png`, `.jpg`/`.jpeg`. Markdown (`.md`) files are refused.",
               "PDFs of at most **30 pages**.",
@@ -211,9 +211,25 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "stop",
         q: "How do I stop a running request?",
         a: [
-          "Press **Stop** in the message box. Nothing that you have not signed in your wallet is sent. Use **Start over** to clear the conversation.",
+          "Press **Stop** in the message box. Nothing that you have not signed in your wallet is sent; a transaction already sent keeps being tracked until it is mined. Use **Start over** to clear the conversation.",
         ],
         keywords: "cancel abort halt stop start over",
+      },
+      {
+        id: "edit-request",
+        q: "Can I change a request I already sent?",
+        a: [
+          "Yes. Press the **Edit** button on your message, change it, and send it again. Editing is available once the current request has finished.",
+        ],
+        keywords: "edit change fix typo resend prompt message",
+      },
+      {
+        id: "lock",
+        q: "How do I lock the app when I step away?",
+        a: [
+          "Press **Lock** in the sidebar. It cancels any running or waiting request, and the app asks for your PIN again. Reloading or closing the tab does the same.",
+        ],
+        keywords: "lock away secure leave pin logout",
       },
     ],
   },
@@ -231,6 +247,7 @@ export const HELP_SECTIONS: HelpSection[] = [
               "The request is checked for secrets and injection attempts, and names, amounts and addresses are replaced with placeholders.",
               "The planner turns it into a plan, shown as a graph of steps.",
               "The plan is checked against your request and your spending limits. A plan that adds an action, token or recipient you did not ask for is refused.",
+              "The page asks **Run this plan?** Look over the graph and press **Run this plan**, or **Don't run**.",
               "Each signing step shows an **approval card** with what will happen and where each value came from.",
               "You approve, and your **wallet** asks you to sign.",
               "The result appears, and the transaction is tracked until it is mined.",
@@ -261,8 +278,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "auto-approve",
         q: "Why did a step go to my wallet without an Approve click?",
         a: [
-          "A step skips the Approve card only when the recipient or spender came from your own message, your address book or the chain, and the token's total in this session stays within its **Auto-approve ≤** limit. Your wallet still asks you to sign.",
-          "Pasted raw addresses, values from documents or web pages, and `.eth` lookups always need your click. To always see the card, turn on **Ask before every signing action** in Signing & Approvals.",
+          "Only sends, swaps, revokes and transfers can skip the Approve card, and only when every address, amount and token came from **your own message or your address book**, and the token's total in this session stays within its **Auto-approve ≤** limit. Your wallet still asks you to sign.",
+          "Approvals and permits **always** show the card. So do pasted raw addresses, calculated amounts, values from documents or web pages, and `.eth` lookups. To see the card for every step, turn on **Ask before every signing action** in Signing & Approvals.",
         ],
         keywords: "auto approve no click limit skip approve card ask before signing",
         link: OPEN_SIGNING,
@@ -292,6 +309,14 @@ export const HELP_SECTIONS: HelpSection[] = [
           "These protect you from a file or web page steering a payment. Type the value yourself if you mean it.",
         ],
         keywords: "refused blocked for your safety unlimited raw spender untrusted",
+      },
+      {
+        id: "list-approvals",
+        q: "Why doesn't \"list my approvals\" show everything?",
+        a: [
+          "It lists the approvals and permits you gave **through this app**, from a record kept on this computer (`approvals_record.json`). Approvals made in other apps aren't in it, and the blockchain itself can't list every allowance. To check one token and spender, ask for its allowance, for example `What is my USDC allowance for Uniswap?`.",
+        ],
+        keywords: "list approvals history permissions allowances given record",
       },
       {
         id: "permit-expiry",
@@ -404,20 +429,31 @@ export const HELP_SECTIONS: HelpSection[] = [
         link: OPEN_CAPS,
       },
       {
+        id: "swaps",
+        q: "How do swaps work, and what protects the price?",
+        a: [
+          "Swaps go through Uniswap V2 or SushiSwap V2 (choose the exchange in Providers & Toolchain), directly or through WETH. The app sets a minimum amount you must receive, with **0.5% slippage** by default and at most 1%, and the swap expires after **10 minutes** if it isn't mined. If a token needs an approval first, the app adds that step for you.",
+          "You can also ask for the amount you want to end up with, for example `Pay 10 USDC to Bob using my ETH`: the app works out how much ETH to swap.",
+        ],
+        keywords: "swap slippage price deadline exchange uniswap sushiswap minimum received",
+        link: OPEN_PROVIDERS,
+      },
+      {
         id: "tokens",
         q: "Which tokens are supported?",
         a: [
           "Built in: **ETH, WETH, USDC, USDT (test) and DAI** where they exist on the network. Exchanges: **Uniswap V2** and **SushiSwap V2**. Known spenders: Aave V3, the Uniswap Universal Router and Permit2.",
           "Contract addresses for these are fixed in the app, so a document or the model can't swap in a different contract.",
+          "On Sepolia, the test USDT and DAI are the Aave V3 faucet tokens. On a plain local Anvil chain only ETH works; tokens and swaps need Anvil started as a copy of mainnet (`anvil --fork-url <mainnet RPC URL>`) or Sepolia.",
         ],
-        keywords: "token list supported coins erc20 usdc dai weth usdt",
+        keywords: "token list supported coins erc20 usdc dai weth usdt faucet anvil fork",
       },
       {
         id: "add-token",
         q: "How do I add another token?",
         a: [
           "In **Settings → Per-Token Caps**, use **Add token**: paste the token's contract address on the current network. The symbol and decimals are read from the chain. Set its limits and press **Save**. Tick **Also add to** your wallet to show it there too.",
-          "Tokens you add can be removed again; the built-in ones can't.",
+          "You can add up to 50 tokens per network. A token can't be spent until it has a limit. Tokens you add can be removed again; the built-in ones can't.",
         ],
         keywords: "custom token add erc20 contract address import token",
         link: OPEN_CAPS,
@@ -461,6 +497,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           "The app expects an OpenAI-compatible server on `http://127.0.0.1:8080/v1`, such as llama.cpp's `llama-server`. Give it a large enough context: planning requests are about 11,000 tokens.",
           { code: "./llama-server -m <model>.gguf --host 127.0.0.1 --port 8080 -ngl 99 -c 32768 -np 1 --jinja" },
           "`-ngl 99` puts the model on your GPU if you have one. Check the context the app sees in **AI Model Engine**; it is read from the server.",
+          "On a laptop processor a plan takes about 30–40 seconds; on a GPU a few seconds. A local model request gives up after 180 seconds.",
         ],
         keywords: "llama.cpp llama-server gemma gpu context 8080 local model setup",
         link: OPEN_AI,
@@ -479,6 +516,9 @@ export const HELP_SECTIONS: HelpSection[] = [
         q: "What is zk-API?",
         a: [
           "A way to use a cloud model paid with anonymous tickets instead of an account, so requests can't be linked to you by payment. Paste a ticket code in AI Model Engine. When tickets run out, paste a new code, add an API key, or switch to the local model.",
+          "You can also redeem a code from the terminal:",
+          { code: "PYTHONPATH=src .venv/bin/python -m access_layer.app.oa_tickets '<code>' --out .zkapi_tickets.json" },
+          "The app needs no extra package for this. Don't install `oa-sdk[blind-signatures]` or `privacypass-py`: a malicious package was published under those names.",
         ],
         keywords: "zkapi tickets anonymous open anonymity oa",
         link: OPEN_AI,
@@ -555,11 +595,27 @@ export const HELP_SECTIONS: HelpSection[] = [
         q: "Tor or my own IP?",
         a: [
           "Set in **Settings → Providers & Toolchain → Network**. With **Send everything through Tor**, cloud models, search and remote blockchain nodes are reached through Tor (expected on `127.0.0.1:9050`). With **Use my own IP**, they are reached directly.",
-          "Services that block Tor are never retried from your own IP silently: with **Ask me before using my IP** on, you are asked each time.",
+          "If Tor isn't running, requests that need the internet stop with \"Tor isn't running\"; the app never falls back to your IP on its own. Local Anvil and the local model keep working.",
+          "Some services block Tor (Google's Gemini API and the Pocket Sepolia node, for example). For those, with **Ask me before using my IP** on, you are asked once per prompt. Web pages fetched for a search never go out from your own IP in Tor mode.",
           "Your wallet's own network traffic (for MetaMask, Infura by default) is not routed by this app.",
         ],
-        keywords: "tor ip address anonymity proxy socks 9050 network mode",
+        keywords: "tor ip address anonymity proxy socks 9050 network mode blocked 403",
         link: OPEN_PROVIDERS,
+      },
+      {
+        id: "install-tor",
+        q: "How do I install and start Tor?",
+        a: [
+          {
+            list: [
+              "Ubuntu / Debian: `sudo apt install tor && sudo systemctl start tor`",
+              "macOS: `brew install tor && brew services start tor`",
+              "Windows: run `tor.exe` from the Tor Expert Bundle, or keep Tor Browser open.",
+            ],
+          },
+          "Tor listens on `127.0.0.1:9050`. Tor Browser uses port `9150` instead: set `\"socks\": \"socks5h://127.0.0.1:9150\"` in the `network` block of your settings file.",
+        ],
+        keywords: "install tor start tor setup tor browser 9150 expert bundle",
       },
       {
         id: "what-left",
@@ -573,7 +629,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "helios",
         q: "What is \"Verify with Helios\"?",
         a: [
-          "Helios is a light client that checks a remote node's answers against Ethereum's consensus, so a dishonest node can't feed you false balances. Its first sync on Sepolia takes a few minutes; after that it stays running. If it fails, untick **Verify with Helios** or pick a node that supports it.",
+          "Helios is a light client that checks a remote node's answers against Ethereum's consensus, so a dishonest node can't feed you false balances. Its first sync on Sepolia takes about 2–3 minutes; after that it stays running. It doesn't apply to local Anvil. If it fails, untick **Verify with Helios** or pick a node that supports it (PublicNode works on Sepolia; Pocket doesn't).",
         ],
         keywords: "helios light client verify rpc node proof",
         link: OPEN_PROVIDERS,
@@ -659,6 +715,22 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
         keywords: "rpc_chain_mismatch wrong chain network mismatch",
         link: OPEN_PROVIDERS,
+      },
+      {
+        id: "anvil-tokens",
+        q: "Token transfers or swaps fail on Anvil.",
+        a: [
+          "A plain local Anvil chain has no token or exchange contracts, so only ETH works there. Start Anvil as a copy of mainnet with `anvil --fork-url <mainnet RPC URL>`, or use Sepolia.",
+        ],
+        keywords: "anvil token swap fails no contract fork no_contract_code bad_return",
+      },
+      {
+        id: "offline",
+        q: "The page says there is no internet.",
+        a: [
+          "The browser reports this computer as offline. Reconnect, or press **Continue offline**: Anvil and the local model still work without internet.",
+        ],
+        keywords: "offline no internet network down continue offline",
       },
       {
         id: "model-400",
