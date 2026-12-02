@@ -93,6 +93,8 @@ const KNOWN_TOKEN_NAMES: Record<string, string> = {
 /** Settings edits made with switches and pickers, unsaved until the one Save at the bottom of Settings. */
 type SimpleDraft = {
   plannerMode?: "local" | "cloud";
+  cloudThreshold?: string;
+  cloudPlannerAsk?: boolean;
   receiptSource?: ReceiptSource;
   networkMode?: "tor" | "direct";
   ownIpFallback?: "ask" | "never";
@@ -632,6 +634,19 @@ export function App() {
     if (sd.plannerMode && sd.plannerMode !== (cloudSetup?.plannerMode ?? "local")) {
       extra.plannerMode = sd.plannerMode;
       plain(`Planner: ${sd.plannerMode === "cloud" ? "Cloud" : "Local"}`);
+    }
+    if (sd.cloudThreshold !== undefined && sd.cloudThreshold.trim() !== String(cloudSetup?.cloudThreshold ?? 10)) {
+      const parsedThreshold = Number(sd.cloudThreshold);
+      plain(`Complexity score threshold: ${cloudSetup?.cloudThreshold ?? 10} -> ${sd.cloudThreshold.trim()}`);
+      if (!Number.isInteger(parsedThreshold) || parsedThreshold < 1 || parsedThreshold > 10000) {
+        errors.push("Complexity score must be a whole number from 1 to 10000.");
+      } else {
+        extra.cloudThreshold = parsedThreshold;
+      }
+    }
+    if (sd.cloudPlannerAsk !== undefined && sd.cloudPlannerAsk !== (cloudSetup?.cloudPlannerAsk ?? true)) {
+      extra.cloudPlannerAsk = sd.cloudPlannerAsk;
+      plain(`Ask before using the cloud model: ${sd.cloudPlannerAsk ? "on" : "off"}`);
     }
     if (sd.networkMode && sd.networkMode !== (cloudSetup?.network?.mode ?? "tor")) {
       extra.networkMode = sd.networkMode;
@@ -2335,6 +2350,10 @@ export function App() {
                             }}
                             preview={simpleDraft.preview ?? state.composer.preview}
                             onPreviewChange={(preview) => editDraft({ preview })}
+                            cloudThreshold={simpleDraft.cloudThreshold}
+                            onCloudThresholdChange={(cloudThreshold) => editDraft({ cloudThreshold })}
+                            cloudPlannerAsk={simpleDraft.cloudPlannerAsk}
+                            onCloudPlannerAskChange={(cloudPlannerAsk) => editDraft({ cloudPlannerAsk })}
                           />
                           <section className="card setup-card settings-reader-card" aria-label="Document model">
                             {renderSettingsPickers(["reader"])}

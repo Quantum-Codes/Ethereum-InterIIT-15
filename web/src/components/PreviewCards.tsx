@@ -141,18 +141,16 @@ export function PreviewCards({ cards, totals, isDone }: PreviewCardsProps) {
 
       {isDone ? (
         <section className="card preview-totals-card" aria-label="Preview totals">
-          <div className="preview-banner" role="note">
+          <p className="preview-complete-msg" role="note">
             Preview complete. Nothing was signed or sent.
-          </div>
+          </p>
           {totals.length > 0 ? (
             <ul className="summary-lines">
               {totals.map((line, idx) => (
                 <li key={`${idx}-${line}`}>{line}</li>
               ))}
             </ul>
-          ) : (
-            <p className="muted-text">No signing steps in this plan.</p>
-          )}
+          ) : null}
         </section>
       ) : null}
     </div>

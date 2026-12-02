@@ -963,7 +963,7 @@ export function ComposerPanel({
                     {docs.map((d) => (
                       <li key={d.id} className="chip">
                         <div className="chip-content">
-                          <span className="chip-tag">{d.label}</span>
+                          <span className="sayit-doc-label">{d.label} - </span>
                           <a
                             href="#open-document"
                             className="chip-preview chip-preview-link"
