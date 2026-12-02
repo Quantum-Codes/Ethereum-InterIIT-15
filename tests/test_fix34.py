@@ -178,7 +178,7 @@ def test_fix34_settings_legacy_and_exchange_options(tmp_path: Path, monkeypatch:
         assert loaded.exchange_default == "uniswap-v2"
         assert by_id["uniswap-v2"].router == UNISWAP_V2_ROUTER
         assert by_id["sushiswap-v2"].router == SUSHISWAP_V2_ROUTER
-        assert by_id["sushiswap-v2"].chain_id == 1
+        assert by_id["sushiswap-v2"].chain_id == 31337
 
 
 def test_fix34_bridge_hello_and_prompt_exchange_validation() -> None:

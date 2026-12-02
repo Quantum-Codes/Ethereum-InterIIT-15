@@ -124,13 +124,13 @@
       "id": "uniswap-v2",
       "label": "Uniswap V2",
       "router": "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
-      "chain_id": 1
+      "chain_id": 31337
     },
     {
       "id": "sushiswap-v2",
       "label": "SushiSwap V2",
       "router": "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F",
-      "chain_id": 1,
+      "chain_id": 31337,
       "_note": "checked on chain 17 Nov 2026: code present, factory() and WETH() as expected"
     },
     {

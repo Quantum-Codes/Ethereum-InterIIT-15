@@ -32,7 +32,7 @@ def test_main_file_covers_both_networks() -> None:
     rpc_chains = {o.chain_id for o in s.rpc_options}
     assert {31337, 11155111} <= rpc_chains
     exchange_chains = {o.chain_id for o in s.exchange_options}
-    assert 11155111 in exchange_chains and 1 in exchange_chains  # chain 1 routers serve the Anvil mainnet fork
+    assert exchange_chains == {31337, 11155111}  # no mainnet entries: the Anvil fork uses mainnet routers
     assert s.search_options  # web search settings are in the one file
 
 
