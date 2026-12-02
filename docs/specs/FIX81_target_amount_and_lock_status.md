@@ -1,4 +1,4 @@
-# FIX80 — "Pay N USDC using my ETH" sells N ETH; lock leaves no status (hand-test findings A, B) · agy Neon medium
+# FIX81 — "Pay N USDC using my ETH" sells N ETH; lock leaves no status (hand-test findings A, B) · built in the orchestrator session (agy out of credits; FIX80 was already used)
 
 Read `FIX71_78_COMMON.md` first (same rules; worktree `code_fix80`, branch `fix80-target-amount-lock-status`; use `80`
 wherever it says `7N`). Hand-test report: `docs/surfaced/HANDTEST_FIX71_79.md` (findings A and B).

@@ -442,6 +442,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
   // a run the user cleared before it reported its id (or one from before a reconnect) is told apart
   // from the current request: it is stopped and ignored instead of taking over the screen.
   let currentPromptId: string | null = null;
+  // FIX81: the prompt that was running or starting when the page locked. Its final status still reaches the
+  // chat (for example "stopped"), so the request bubble does not stay without a status after unlocking.
+  let lockedPromptId: string | null = null;
   const abandonedPromptIds = new Set<string>();
   // Stop pressed before the run reported its id: stop that run as soon as its first status arrives.
   let stopWhenRunStarts: string | null = null;
@@ -669,6 +672,35 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     const phase = rawPhase as RunPhase;
     const runId = typeof msg.run === "string" ? msg.run : "";
     const promptId = typeof msg.prompt === "string" ? msg.prompt : null;
+    if (
+      promptId !== null &&
+      promptId === lockedPromptId &&
+      promptId !== currentPromptId &&
+      (rawPhase === "done" || rawPhase === "error")
+    ) {
+      // FIX81: the run that the lock stopped ended; show its final status on its request bubble.
+      lockedPromptId = null;
+      const lockedDetail = isPlainRecord(msg.detail) ? msg.detail : {};
+      dispatch({
+        type: "STATUS_RECEIVED",
+        runId,
+        phase,
+        ...(phase === "error"
+          ? {
+              error: {
+                module: typeof lockedDetail.module === "string" ? lockedDetail.module : "bridge",
+                code: typeof lockedDetail.code === "string" ? lockedDetail.code : "stopped",
+                message: typeof lockedDetail.message === "string" ? lockedDetail.message : "",
+                ...(typeof lockedDetail.friendly_message === "string" && lockedDetail.friendly_message.trim()
+                  ? { friendlyMessage: lockedDetail.friendly_message.trim() }
+                  : {}),
+              },
+            }
+          : {}),
+      });
+      flushDeferredPrompt();
+      return;
+    }
     if (promptId !== null && promptId !== currentPromptId) {
       // A run for a prompt the page no longer waits on (cleared, or from before a reconnect).
       if (phase === "done" || phase === "error") {
@@ -2567,6 +2599,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (ws && ws.readyState === WebSocket.OPEN) {
         send({ type: "lock" });
       }
+      lockedPromptId = activeRunId !== null || awaitingRunStart ? currentPromptId : null;
       activeRunId = null;
       activeQuestionId = null;
       awaitingRunStart = false;
