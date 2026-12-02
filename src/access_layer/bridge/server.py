@@ -1855,7 +1855,7 @@ class BridgeServer:
         text: str,
         options: Sequence[str],
         run_id: str,
-        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        timeout: Optional[float] = DEFAULT_REQUEST_TIMEOUT_SECONDS,
         question_id: Optional[str] = None,
         *,
         input: Optional[str] = None,

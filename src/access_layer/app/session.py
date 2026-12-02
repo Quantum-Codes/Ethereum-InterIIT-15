@@ -567,6 +567,16 @@ def _err(code: str, message: str, **details: Any) -> ModuleError:
     return ModuleError(MOD, code, message, details)
 
 
+def _ask_without_timeout(fn: Any, *args: Any) -> Any:
+    """Invoke a bridge question/text callback with `timeout=None` when supported."""
+    try:
+        if "timeout" in inspect.signature(fn).parameters:
+            return fn(*args, timeout=None)
+    except (TypeError, ValueError):
+        pass
+    return fn(*args)
+
+
 def _hash_pin(pin: str, *, iterations: int = _PIN_PBKDF2_ITERATIONS) -> str:
     salt_hex = secrets.token_hex(16)
     digest_hex = hashlib.pbkdf2_hmac(
@@ -5222,7 +5232,8 @@ class AppSession:
         targets = rpc_host + (f" and {beacon}" if beacon else "")
         if self.network.own_ip_fallback == "ask":
             self._check_cancelled(run_id)
-            answer = self.bridge.ask_question(
+            answer = _ask_without_timeout(
+                self.bridge.ask_question,
                 run_id,
                 f"Helios cannot use Tor; it will contact {targets} from your own IP address. Continue with Helios?",
                 [OWN_IP_YES, OWN_IP_NO],
@@ -5721,7 +5732,8 @@ class AppSession:
             # The user decides, never the model. Covers this host for the rest of this prompt only.
             self._check_cancelled(run_id)
             display_host = format_host_name(host)
-            answer = self.bridge.ask_question(
+            answer = _ask_without_timeout(
+                self.bridge.ask_question,
                 run_id,
                 (
                     f"{display_host} ({purpose}) doesn't work over Tor. "
@@ -6301,7 +6313,7 @@ class AppSession:
             self._check_cancelled(run_id)
             if tracking is not None:
                 tracking.asked_count += 1
-            ans = self.bridge.ask_question(run_id, question, options)
+            ans = _ask_without_timeout(self.bridge.ask_question, run_id, question, options)
             self._check_cancelled(run_id)
             return ans
 
@@ -6329,7 +6341,7 @@ class AppSession:
             )
             if tracking is not None:
                 tracking.asked_count += 1
-            ans = self.bridge.ask_question(run_id, q_text, ["Approve", "Deny"])
+            ans = _ask_without_timeout(self.bridge.ask_question, run_id, q_text, ["Approve", "Deny"])
             self._check_cancelled(run_id)
             if ans == "Approve":
                 cloud_approved_for_run = True
@@ -6476,9 +6488,11 @@ class AppSession:
                 self._check_cancelled(run_id)
                 ask_text_fn = getattr(self.bridge, "ask_text", None)
                 if callable(ask_text_fn):
-                    raw_ans = ask_text_fn(run_id, question_text)
+                    raw_ans = _ask_without_timeout(ask_text_fn, run_id, question_text)
                 else:
-                    raw_ans = self.bridge.ask_question(run_id, question_text, ["Cancel request"])
+                    raw_ans = _ask_without_timeout(
+                        self.bridge.ask_question, run_id, question_text, ["Cancel request"]
+                    )
                 self._check_cancelled(run_id)
                 if raw_ans is None:
                     raise _err(
@@ -6634,7 +6648,9 @@ class AppSession:
             if tracking is not None:
                 tracking.asked_count += 1
             try:
-                ans = self.bridge.ask_question(run_id, q_text, ["Search anyway", "Don't search"])
+                ans = _ask_without_timeout(
+                    self.bridge.ask_question, run_id, q_text, ["Search anyway", "Don't search"]
+                )
             except ModuleError as exc:
                 if exc.code == "timeout":
                     ans = None
@@ -6696,7 +6712,7 @@ class AppSession:
             prompt_text = (
                 f"Select contact for {name!r}:" if candidates else f"No match for {name!r}; choose a contact:"
             )
-            picked = self.bridge.ask_question(run_id, prompt_text, options)
+            picked = _ask_without_timeout(self.bridge.ask_question, run_id, prompt_text, options)
             self._check_cancelled(run_id)
             return opt_map.get(picked) if picked is not None else None
 

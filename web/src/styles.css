@@ -4213,7 +4213,7 @@ pre {
 /* Approval Card & Preview Cards */
 .approval-card {
   background: #1e1e1e;
-  border: 2px solid var(--approval-border);
+  border: 2px solid #00bf63;
   box-shadow: none;
 }
 
@@ -4250,10 +4250,17 @@ pre {
 .approval-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 12px;
+}
+
+.approval-card .approval-main-heading {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .approval-kicker {
@@ -4568,9 +4575,9 @@ pre {
   gap: 14px;
   padding: 12px 14px;
   border-radius: 8px;
-  background: var(--info-bg);
-  border: 2px solid var(--info-border);
-  color: var(--info-text);
+  background: #0b3b23;
+  border: 2px solid #00bf63;
+  color: #ffffff;
   font-weight: 700;
   font-size: 0.94rem;
 }
@@ -5193,7 +5200,7 @@ pre {
 }
 
 .sources-section .kv-row {
-  grid-template-columns: minmax(90px, 130px) minmax(110px, 1fr) minmax(160px, 1.3fr);
+  grid-template-columns: minmax(90px, 130px) minmax(0, 1fr);
   align-items: start;
   gap: 10px;
 }
