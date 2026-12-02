@@ -517,9 +517,6 @@ export const HELP_SECTIONS: HelpSection[] = [
         q: "What is zk-API?",
         a: [
           "A way to use a cloud model paid with anonymous tickets instead of an account, so requests can't be linked to you by payment. Paste a ticket code in AI Model Engine. When tickets run out, paste a new code, add an API key, or switch to the local model.",
-          "You can also redeem a code from the terminal:",
-          { code: "PYTHONPATH=src .venv/bin/python -m access_layer.app.oa_tickets '<code>' --out .zkapi_tickets.json" },
-          "On Windows (PowerShell): `$env:PYTHONPATH = \"src\"; .venv\\Scripts\\python.exe -m access_layer.app.oa_tickets '<code>' --out .zkapi_tickets.json`",
           "The app needs no extra package for this. Don't install `oa-sdk[blind-signatures]` or `privacypass-py`: a malicious package was published under those names.",
         ],
         keywords: "zkapi tickets anonymous open anonymity oa",

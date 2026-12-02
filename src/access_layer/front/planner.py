@@ -296,6 +296,21 @@ def _extract_typed_text(tagged_text: str) -> str:
     return _PASTE_BLOCK_RE.sub(" ", inner)
 
 
+_NO_CONTACT_SENTENCE_RE = re.compile(r"No contact named (.+?) in your address book\.?", re.DOTALL)
+
+
+def _typed_by_user(name: str, typed_text: str, entries_by_ph: dict[str, DictEntry]) -> bool:
+    """True if `name` (at most 40 characters, one line) appears as whole words in the user's typed text."""
+    if len(name) > 40 or "\n" in name or "\r" in name:
+        return False
+    rendered = _render_question_for_user(typed_text, entries_by_ph)
+    words = [re.escape(w) for w in name.split()]
+    if not words:
+        return False
+    pattern = r"(?<![A-Za-z0-9_])" + r"\s+".join(words) + r"(?![A-Za-z0-9_])"
+    return re.search(pattern, rendered, re.IGNORECASE) is not None
+
+
 def _unknown_contact_from_lookup(item: str, typed_text: str) -> str | None:
     m_call = _LOOKUP_CALL_RE.fullmatch(item)
     if not m_call or not typed_text:
@@ -591,13 +606,16 @@ def _run_attempt(
                     and raw_missing[0] in ('"', "'")
                 ):
                     raw_missing = raw_missing[1:-1].strip()
-                if raw_missing:
-                    if raw_missing.startswith("No contact named ") and "in your address book." in raw_missing:
-                        msg = raw_missing
-                    else:
-                        msg = f'No contact named "{raw_missing}" in your address book.'
+                m_sentence = _NO_CONTACT_SENTENCE_RE.fullmatch(raw_missing)
+                if m_sentence:
+                    raw_missing = m_sentence.group(1).strip().strip("\"'").strip()
+                # The model writes `missing`; show it only if the user typed that exact name, so a
+                # model cannot put its own sentence (e.g. a phishing line) into the app's message.
+                if raw_missing and _typed_by_user(raw_missing, typed_text, entries_by_ph):
+                    msg = f'No contact named "{raw_missing}" in your address book.'
                 else:
-                    msg = "No such contact in your address book."
+                    raw_missing = ""
+                    msg = "That contact isn't in your address book."
                 raise ModuleError(
                     MOD,
                     "unknown_contact",

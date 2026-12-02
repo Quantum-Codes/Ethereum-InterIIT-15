@@ -262,14 +262,11 @@ Example `model_options` entry for zk-API (Open Anonymity):
 `google/gemini-2.5-flash` costs 1 ticket per key lease. No extra package is needed: tickets are redeemed
 and spent by `src/access_layer/app/oa_tickets.py` (standard library only). Do not install `oa-sdk`'s
 `[blind-signatures]` extra or `privacypass-py` (a malicious PyPI package, GHSA-45w4-c62g-5g5v).
-To turn a ticket code or a `https://chat.openanonymity.ai/?tickets=<code>` link into a tickets file,
-without opening the link in a browser (opening it redeems the code into that browser):
-
-```
-PYTHONPATH=src .venv/bin/python -m access_layer.app.oa_tickets '<code-or-link>' --out .zkapi_tickets.json
-```
-
-Then set `ZKAPI_TICKETS_FILE` to the file's absolute path in `.env`.
+To use a ticket code or a `https://chat.openanonymity.ai/?tickets=<code>` link, paste it in
+Settings (AI Model Engine) instead of opening the link in a browser (opening it redeems the code into that
+browser). The app redeems it through its own network setting (Tor by default) and stores the tickets
+encrypted. (`oa_tickets.py` still has a command-line entry point for tests; it is not documented because
+it does not use Tor.)
 
 The policy loader accepts `caps` (default `{}`, each token has required positive finite `per_request` and
 `per_recipient` limits), `auto_approve_limit` (default `{}`, with positive finite token limits), `slippage_default_bps` (50),
