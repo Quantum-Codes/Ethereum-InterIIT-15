@@ -2101,9 +2101,9 @@ pre {
 }
 
 .sayit-status-banner-info {
-  background: var(--info-bg);
-  border-color: var(--info-border);
-  color: var(--info-text);
+  background: #0b3b23;
+  border-color: #00bf63;
+  color: #ffffff;
 }
 
 .sayit-user-msg-row {

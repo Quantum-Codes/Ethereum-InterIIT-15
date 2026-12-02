@@ -450,13 +450,13 @@ ERROR_MESSAGES: dict[str, str] = {
     # Attachments & PDFs
     "empty_attachment": "That file is empty, so I couldn't attach it.",
     "too_many_attachments": "You can attach up to 2 files per request. Remove an extra file and try again.",
-    "unsupported_attachment_type": "That file type isn't supported. You can attach .txt, .csv, or .pdf files.",
+    "unsupported_attachment_type": "That file type isn't supported. You can attach .txt, .csv, .pdf, .png or .jpg files (Markdown files are refused).",
     "bad_attachment_encoding": "I couldn't read that text file because it isn't plain UTF-8 text. Save it as UTF-8 and try again.",
     "unknown_attachment": "The plan referred to a file that wasn't attached. Attach the file and try again.",
     "pdf_too_many_pages": "That PDF has more than 30 pages. Attach a shorter document or type the details yourself.",
     "pdf_rejected": "I couldn't accept that PDF because it's password-protected, damaged, or too large. Try another file or type the details yourself.",
     "pdf_unreadable": "I couldn't read that PDF. Try exporting it again or typing the details yourself.",
-    "pdf_no_visible_text": "I couldn't find any readable text in that PDF. Scanned image PDFs aren't supported yet.",
+    "pdf_no_visible_text": "I couldn't find any readable text in that PDF, even with OCR. Try a clearer scan or a photo (PNG or JPEG), or type the details yourself.",
 
     # Web search & document extraction
     "not_in_page": "I searched the web, but the results didn't answer your question. Nothing was sent—try rewording it or picking another search engine in Settings.",
@@ -547,6 +547,11 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
         return "The local AI model isn't running right now. Start it, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "http_error" and "rejected the api key" in cleaned_raw.lower():
         return "Your cloud AI provider rejected the API key. Check or replace your key in Settings -> AI Model Engine and try again."
+    if module == "front.llm" and cleaned_code == "http_error" and "local model server returned http 400" in cleaned_raw.lower():
+        return (
+            "The model on this computer refused the request (HTTP 400). This usually means the request is "
+            "longer than its context size: restart llama-server with -c 32768."
+        )
 
     # FL-048 / FL-019: unsupported_action (direct or wrapped in planner_error)
     if cleaned_code == "unsupported_action" or (

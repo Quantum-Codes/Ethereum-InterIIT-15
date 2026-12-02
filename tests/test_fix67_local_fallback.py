@@ -315,3 +315,113 @@ def test_fl097_cloud_declined_friendly_text_says_rephrase() -> None:
     text = friendly_error_message("cloud_declined", "")
     assert "rephrase" in text
     assert "turn off the cloud model" not in text
+
+
+# FIX67 follow-up: a slow local model and an HTTP error from the local server (for example 400 when
+# the request is longer than llama-server's context size) also offer the cloud model.
+
+
+def test_local_timeout_asks_with_too_long_wording() -> None:
+    def _slow(_m: list[dict[str, str]]) -> str:
+        raise ModuleError("front.llm", "timeout", "LLM request timed out", {"local": True})
+
+    _session, bridge, calls = _run_session(
+        local_fn=_slow,
+        cloud_fn=lambda _m: VALID_DAG,
+        on_question=lambda rid, txt, opts: "Approve",
+    )
+
+    assert calls == ["local", "cloud"]
+    assert len(bridge.questions) == 1
+    q_text = bridge.questions[0][1]
+    assert q_text.startswith("Use the cloud model for this request?\n\n")
+    assert "took too long" in q_text
+    assert _planning_done_detail(bridge).get("model") == "cloud"
+    assert bridge.statuses[-1][1] == "done"
+
+
+def test_local_http_400_asks_and_names_context_size() -> None:
+    def _too_long(_m: list[dict[str, str]]) -> str:
+        raise ModuleError("front.llm", "http_error", "Local model server returned HTTP 400", {"status": 400, "local": True})
+
+    _session, bridge, calls = _run_session(
+        local_fn=_too_long,
+        cloud_fn=lambda _m: VALID_DAG,
+        on_question=lambda rid, txt, opts: "Approve",
+    )
+
+    assert calls == ["local", "cloud"]
+    q_text = bridge.questions[0][1]
+    assert "context size" in q_text and "-c 32768" in q_text
+    assert bridge.statuses[-1][1] == "done"
+
+
+def test_local_http_400_deny_sends_nothing_to_cloud() -> None:
+    def _too_long(_m: list[dict[str, str]]) -> str:
+        raise ModuleError("front.llm", "http_error", "Local model server returned HTTP 400", {"status": 400, "local": True})
+
+    _session, bridge, calls = _run_session(
+        local_fn=_too_long,
+        cloud_fn=lambda _m: VALID_DAG,
+        on_question=lambda rid, txt, opts: "Deny",
+    )
+
+    assert calls == ["local"]
+    assert bridge.statuses[-1][1] == "error"
+    assert bridge.statuses[-1][2]["code"] == "cloud_declined"
+
+
+def test_rejected_api_key_does_not_fall_back() -> None:
+    def _key(_m: list[dict[str, str]]) -> str:
+        raise ModuleError(
+            "front.llm", "http_error", "The AI provider rejected the API key (HTTP 401).", {"status": 401, "key_rejected": True}
+        )
+
+    _session, bridge, calls = _run_session(local_fn=_key, cloud_fn=lambda _m: VALID_DAG)
+
+    assert calls == ["local"]
+    assert bridge.questions == []
+    assert bridge.statuses[-1][1] == "error"
+
+
+def test_local_http_400_without_cloud_model_explains_context_size() -> None:
+    from access_layer.app.display_names import friendly_error_message
+
+    msg = friendly_error_message("http_error", "Local model server returned HTTP 400", module="front.llm")
+    assert "context size" in msg and "-c 32768" in msg
+
+
+def test_cloud_http_400_gets_no_local_server_advice() -> None:
+    # A cloud provider's 400 (bad request, bad model id) must not tell the user to restart llama-server.
+    from access_layer.app.display_names import friendly_error_message
+
+    msg = friendly_error_message("http_error", "LLM endpoint returned HTTP 400", module="front.llm")
+    assert "llama-server" not in msg and "context size" not in msg
+
+
+def test_remote_http_error_does_not_offer_cloud() -> None:
+    # Only the model server on this computer counts as a local failure.
+    def _remote(_m: list[dict[str, str]]) -> str:
+        raise ModuleError("front.llm", "http_error", "LLM endpoint returned HTTP 400", {"status": 400})
+
+    _session, bridge, calls = _run_session(local_fn=_remote, cloud_fn=lambda _m: VALID_DAG)
+
+    assert calls == ["local"]
+    assert bridge.questions == []
+    assert bridge.statuses[-1][1] == "error"
+
+
+def test_local_http_500_asks_without_blaming_context_size() -> None:
+    def _crash(_m: list[dict[str, str]]) -> str:
+        raise ModuleError("front.llm", "http_error", "Local model server returned HTTP 500", {"status": 500, "local": True})
+
+    _session, bridge, calls = _run_session(
+        local_fn=_crash,
+        cloud_fn=lambda _m: VALID_DAG,
+        on_question=lambda rid, txt, opts: "Approve",
+    )
+
+    assert calls == ["local", "cloud"]
+    q_text = bridge.questions[0][1]
+    assert "returned an error" in q_text and "context size" not in q_text
+    assert bridge.statuses[-1][1] == "done"

@@ -597,6 +597,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
 
   /** A connect you started is in progress: the after-reload wallet tidy-up must not undo it. */
   let userConnectInFlight = 0;
+  /** The wallet the user most recently asked to connect, and a counter that tells attempts apart. */
+  let latestConnectTarget: string | null = null;
+  let connectAttempt = 0;
 
   /** One wallet at a time: drop every connection the wallet library holds except `keepUid`. */
   async function dropOtherWallets(keepUid: string) {
@@ -1979,7 +1982,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
             nextAddresses.length !== prevAddresses.length ||
             nextAddresses.some((a, i) => a !== prevAddresses[i]);
 
-          if (next.address !== prev.address || next.chainId !== prev.chainId || addressesChanged) {
+          // A different wallet with the same account address is still a different signer: show it.
+          const walletChanged = next.connector?.uid !== prev.connector?.uid;
+          if (
+            next.address !== prev.address ||
+            next.chainId !== prev.chainId ||
+            addressesChanged ||
+            walletChanged
+          ) {
             const currentChain = walletChainId();
             if (next.address !== prev.address) {
               selectedAddress = next.address ?? null;
@@ -2082,6 +2092,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return false;
       }
       dispatch({ type: "SET_WALLET_ERROR", error: null });
+      latestConnectTarget = connectorId;
+      connectAttempt += 1;
+      const thisAttempt = connectAttempt;
       userConnectInFlight += 1;
       try {
         let accounts: string[];
@@ -2099,19 +2112,30 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           // Some wallets never answer when locked or when an earlier request is still open in them;
           // stop waiting after a while so another wallet can be chosen.
           let timer = 0;
+          const pending = connect(config, { connector });
           const timeout = new Promise<never>((_, reject) => {
             timer = window.setTimeout(
-              () =>
+              () => {
+                // The wallet's own request is still open. If it is approved later, that wallet would
+                // silently become the one that signs (unnoticed when it shares the account address),
+                // so drop that late connection unless the user has chosen this wallet again since.
+                void pending
+                  .then(() => {
+                    const choseItAgain = latestConnectTarget === connectorId && connectAttempt > thisAttempt;
+                    return choseItAgain ? undefined : disconnect(config, { connector });
+                  })
+                  .catch(() => undefined);
                 reject(
                   new Error(
                     `${connector.name} did not answer. Open it from the browser toolbar (it may be locked or have a request waiting), then choose it again.`,
                   ),
-                ),
+                );
+              },
               WALLET_CONNECT_TIMEOUT_MS,
             );
           });
           try {
-            const result = await Promise.race([connect(config, { connector }), timeout]);
+            const result = await Promise.race([pending, timeout]);
             accounts = [...result.accounts];
             chainId = result.chainId;
           } finally {

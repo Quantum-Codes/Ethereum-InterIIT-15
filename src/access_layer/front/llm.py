@@ -377,6 +377,15 @@ def make_llm(
                     f"The AI provider rejected the API key (HTTP {status}). Check or replace your key in Settings -> AI Model Engine.",
                     {"status": status, "key_rejected": True},
                 ) from None
+            if _is_loopback(host):
+                # The model server on this computer (llama.cpp): say so, so the page and the planner can
+                # give local advice (a 400 there usually means the request is longer than its context).
+                raise ModuleError(
+                    MOD,
+                    "http_error",
+                    f"Local model server returned HTTP {status}",
+                    {"status": status, "local": True},
+                ) from None
             raise ModuleError(
                 MOD,
                 "http_error",

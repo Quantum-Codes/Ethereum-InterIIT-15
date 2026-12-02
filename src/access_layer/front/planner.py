@@ -649,8 +649,9 @@ def plan(
 
     The cloud model plans when the complexity score reaches `threshold` (threshold 0: always).
     With fallback_to_cloud=True (the default, used in the app's "Local" planner mode), a local
-    plan_failed, too_many_turns, or local_unreachable escalates once to cloud_llm after
-    confirm_cloud approves; fallback_to_cloud=False disables that escalation.
+    plan_failed, too_many_turns, an unreachable local server, a local timeout, or an HTTP error from
+    the local server (for example 400 when its context size is too small) escalates once to cloud_llm
+    after confirm_cloud approves; fallback_to_cloud=False disables that escalation.
     """
     if not isinstance(tagged, TaggedRequest):
         raise ModuleError(MOD, "bad_input", "tagged must be a TaggedRequest")
@@ -704,7 +705,17 @@ def plan(
             tagged, exact_book, active_llm, prompt, transcript, slot=used
         )
     except ModuleError as exc:
-        local_unreachable = exc.module == "front.llm" and exc.code == "request_failed"
+        llm_exc = exc.module == "front.llm"
+        local_unreachable = llm_exc and exc.code == "request_failed"
+        # FIX67 follow-up: a slow local model (timeout) and an HTTP error from the local server (for
+        # example 400 when the request is longer than its context size) are local failures too.
+        local_timeout = llm_exc and exc.code == "timeout"
+        local_http_error = (
+            llm_exc
+            and exc.code == "http_error"
+            and exc.details.get("local") is True
+            and not exc.details.get("key_rejected")
+        )
         if (
             fallback_to_cloud
             and not use_cloud_first
@@ -712,9 +723,19 @@ def plan(
             and (
                 (exc.module == MOD and exc.code in ("plan_failed", "too_many_turns"))
                 or local_unreachable
+                or local_timeout
+                or local_http_error
             )
         ):
-            _ensure_cloud_approved("local_unreachable" if local_unreachable else "local_failed")
+            if local_unreachable:
+                fallback_reason = "local_unreachable"
+            elif local_timeout:
+                fallback_reason = "local_timeout"
+            elif local_http_error:
+                fallback_reason = "local_context" if exc.details.get("status") == 400 else "local_error"
+            else:
+                fallback_reason = "local_failed"
+            _ensure_cloud_approved(fallback_reason)
             used = "cloud"
             nodes, entries, dag_text, preview = _run_attempt(
                 tagged, exact_book, cloud_llm, prompt, transcript, slot="cloud"

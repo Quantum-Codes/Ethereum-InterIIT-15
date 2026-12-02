@@ -58,7 +58,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           "You type what you want in plain words, for example \"send 0.01 ETH to Alice\". An AI model turns it into a plan of steps, the app checks that plan against your request and your spending limits, and every step that moves money is signed by **you in your own browser wallet**.",
           "The app never holds your keys and never signs anything itself. Names, amounts and addresses are replaced with placeholders before any AI model sees your request.",
         ],
-        keywords: "about sayit access layer overview purpose",
+        keywords: "about kibo sayit access layer overview purpose",
       },
       {
         id: "start-app",
@@ -73,6 +73,7 @@ export const HELP_SECTIONS: HelpSection[] = [
               "**The app**: `PYTHONPATH=src .venv/bin/python -m access_layer.app --settings examples/app_settings.json`",
             ],
           },
+          "On Windows (PowerShell), the test chain is `~/.foundry/bin/anvil.exe` and the app is `$env:PYTHONPATH = \"src\"; .venv\\Scripts\\python.exe -m access_layer.app --settings examples/app_settings.json`.",
           "Then open **http://127.0.0.1:5173** in your browser, in one tab only.",
         ],
         keywords: "run launch terminal commands install open page localhost 5173",
@@ -452,7 +453,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "add-token",
         q: "How do I add another token?",
         a: [
-          "In **Settings → Per-Token Caps**, use **Add token**: paste the token's contract address on the current network. The symbol and decimals are read from the chain. Set its limits and press **Save**. Tick **Also add to** your wallet to show it there too.",
+          "In **Settings → Per-Token Caps**, use **Add token**: paste the token's contract address on the current network. The symbol and decimals are read from the chain. Set its limits and press **Save**. To show it in your wallet too, press **Also add to** followed by your wallet's name; your wallet asks you to confirm.",
           "You can add up to 50 tokens per network. A token can't be spent until it has a limit. Tokens you add can be removed again; the built-in ones can't.",
         ],
         keywords: "custom token add erc20 contract address import token",
@@ -476,7 +477,7 @@ export const HELP_SECTIONS: HelpSection[] = [
               "**Cloud**: every request goes to the cloud model straight away.",
             ],
           },
-          "If the local model fails, you get an error; the app never quietly switches to the cloud.",
+          "In Local mode, if the local model can't make a plan or can't be reached, the app asks **Use the cloud model for this request?** (Approve / Deny), even when asking before the cloud is turned off. It never switches to the cloud without asking.",
         ],
         keywords: "planner local cloud threshold complexity gemini gemma switch model",
         link: OPEN_AI,
@@ -518,6 +519,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           "A way to use a cloud model paid with anonymous tickets instead of an account, so requests can't be linked to you by payment. Paste a ticket code in AI Model Engine. When tickets run out, paste a new code, add an API key, or switch to the local model.",
           "You can also redeem a code from the terminal:",
           { code: "PYTHONPATH=src .venv/bin/python -m access_layer.app.oa_tickets '<code>' --out .zkapi_tickets.json" },
+          "On Windows (PowerShell): `$env:PYTHONPATH = \"src\"; .venv\\Scripts\\python.exe -m access_layer.app.oa_tickets '<code>' --out .zkapi_tickets.json`",
           "The app needs no extra package for this. Don't install `oa-sdk[blind-signatures]` or `privacypass-py`: a malicious package was published under those names.",
         ],
         keywords: "zkapi tickets anonymous open anonymity oa",
@@ -562,6 +564,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           "Install once, then keep it running in its own terminal while you use the app:",
           { code: ".venv/bin/python examples/searxng/searxng_local.py install" },
           { code: ".venv/bin/python examples/searxng/searxng_local.py run" },
+          "On Windows, use `.venv\\Scripts\\python.exe` in place of `.venv/bin/python`.",
           "It serves `http://127.0.0.1:8888` and sends searches through Tor by default (add `--no-tor` to use your own IP).",
         ],
         keywords: "searxng install run local search 8888",
@@ -734,17 +737,18 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         id: "model-400",
-        q: "It says \"LLM endpoint returned HTTP 400\".",
+        q: "It says the model refused the request (HTTP 400).",
         a: [
-          "The local model server refused the request, almost always because its context is too small. Restart `llama-server` with `-c 32768 -np 1` (see AI models above).",
+          "If it says **the model on this computer** refused it, the request was longer than `llama-server`'s context. Restart it with `-c 32768 -np 1` (see AI models above). With a cloud model set up, the app offers to use it for this request instead.",
+          "If a **cloud** model returned 400, check the model name in AI Model Engine; the provider rejected the request itself.",
         ],
-        keywords: "http 400 llm endpoint context size exceeds tokens",
+        keywords: "http 400 llm endpoint returned local model server refused context size exceeds tokens",
       },
       {
         id: "model-down",
         q: "It says it couldn't reach the AI model.",
         a: [
-          "The local model server isn't running, or is on another port. Start `llama-server` on `127.0.0.1:8080`, or switch the planner to Cloud in AI Model Engine.",
+          "The local model server isn't running, or is on another port. Start `llama-server` on `127.0.0.1:8080`, or switch the planner to Cloud in AI Model Engine. In Local mode with a cloud model set up, the app offers to use the cloud model for this request instead.",
         ],
         keywords: "request_failed model not running connection refused 8080",
         link: OPEN_AI,
@@ -761,6 +765,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         a: [
           "There is no recovery, by design. To set a new PIN, stop the app, delete the stored PIN hash from the keystore, then start the app again:",
           { code: ".venv/bin/python -m keyring del access-layer SAYIT_PIN_HASH" },
+          "On Windows: `.venv\\Scripts\\python.exe -m keyring del access-layer SAYIT_PIN_HASH`",
           "Open the page straight away and set the new PIN. (On a computer with no keystore, delete the `.pin.key` file instead.)",
         ],
         keywords: "forgot pin reset pin change pin new pin",
@@ -843,6 +848,11 @@ export const HELP_MESSAGES: HelpMessage[] = [
   {
     message: "I couldn't reach the AI model right now.",
     fix: "Start the local model server, or switch to Cloud in AI Model Engine.",
+    link: OPEN_AI,
+  },
+  {
+    message: "I didn't send this to the cloud model.",
+    fix: "You chose Deny. Try a simpler request or rephrase it; to keep complex requests local, raise the cloud threshold in AI Model Engine.",
     link: OPEN_AI,
   },
   {

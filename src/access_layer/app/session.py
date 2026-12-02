@@ -6375,6 +6375,15 @@ class AppSession:
                     "The model on this computer is not running (nothing answered at its address; "
                     "start llama.cpp to stay local)"
                 )
+            elif reason == "local_timeout":
+                why = "The model on this computer took too long to answer"
+            elif reason == "local_context":
+                why = (
+                    "The model on this computer refused the request (HTTP 400), most often because the "
+                    "request is longer than its context size (restart llama-server with -c 32768 to stay local)"
+                )
+            elif reason == "local_error":
+                why = "The model on this computer returned an error"
             else:
                 why = "The model on this computer could not plan this request"
             q_text = (
