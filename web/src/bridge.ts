@@ -590,6 +590,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     }
   }
 
+  /** A connect you started is in progress: the after-reload wallet tidy-up must not undo it. */
+  let userConnectInFlight = 0;
+
   /** One wallet at a time: drop every connection the wallet library holds except `keepUid`. */
   async function dropOtherWallets(keepUid: string) {
     for (const other of getConnections(config)) {
@@ -2042,6 +2045,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         return false;
       }
       dispatch({ type: "SET_WALLET_ERROR", error: null });
+      userConnectInFlight += 1;
       try {
         let accounts: string[];
         let chainId: number;
@@ -2099,10 +2103,13 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         dispatch({ type: "SET_WALLET_ERROR", error: msg });
         logLine(`connect failed: ${msg}`);
         return false;
+      } finally {
+        userConnectInFlight -= 1;
       }
     },
 
     async settleRestoredWallets(preferredId: string | null) {
+      if (userConnectInFlight > 0) return;
       const connections = getConnections(config);
       if (connections.length === 0) return;
       const currentUid = getAccount(config).connector?.uid ?? null;

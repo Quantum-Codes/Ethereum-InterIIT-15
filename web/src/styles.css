@@ -2676,6 +2676,10 @@ pre {
   color: #9ca3af;
 }
 
+.sayit-composer-limits .inline-count-over {
+  font-size: inherit;
+}
+
 .sayit-composer-bottom-row {
   display: flex;
   align-items: flex-end;
@@ -4127,6 +4131,19 @@ pre {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sayit-doc-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  flex-shrink: 0;
+}
+
+.sayit-doc-remove-btn:hover {
+  color: var(--danger-text);
+  border-color: var(--danger-border);
 }
 
 .send-preview {
@@ -5859,6 +5876,13 @@ pre {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.what-left-table-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 2px 2px 0;
 }
 
 .what-left-expand-btn {
@@ -7837,13 +7861,4 @@ pre {
 
 /* Wallet chooser (Settings -> Providers & Toolchain): same look as the Planner / Chain switches, but
    any number of wallets, wrapping onto more rows when needed. */
-.wallet-chooser-field {
-  margin-bottom: 10px;
-}
 
-.wallet-chooser-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  flex-shrink: 0;
-}

@@ -35,13 +35,13 @@ export const SETTINGS_CATEGORIES: Array<{
   label: string;
   shortLabel: string;
 }> = [
+  { id: "wallet", label: "Wallet & Bridge", shortLabel: "Wallet" },
   { id: "providers", label: "Providers & Toolchain", shortLabel: "Providers" },
   { id: "tokens", label: "Per-Token Caps", shortLabel: "Token Caps" },
   { id: "signing", label: "Signing & Approvals", shortLabel: "Signing" },
   { id: "address_book", label: "Address book", shortLabel: "Address book" },
   { id: "ai", label: "AI Model Engine", shortLabel: "AI Model" },
   { id: "search", label: "Web Search", shortLabel: "Web Search" },
-  { id: "wallet", label: "Wallet & Bridge", shortLabel: "Wallet" },
   { id: "help", label: "Help", shortLabel: "Help" },
 ];
 
