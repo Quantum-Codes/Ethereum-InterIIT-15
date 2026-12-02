@@ -26,6 +26,8 @@ export interface ResultPanelProps {
   onOpenAiSettings?: () => void;
   onOpenSearchSettings?: () => void;
   onRelogin?: () => void;
+  /** Run the same request again (shown for wallet_changed); leave undefined while the composer is blocked. */
+  onRetry?: () => void;
 }
 
 const FRIENDLY_ROW_TOOLS: Record<string, string> = {
@@ -187,6 +189,7 @@ export function ResultPanel({
   onOpenAiSettings,
   onOpenSearchSettings,
   onRelogin,
+  onRetry,
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
@@ -358,8 +361,7 @@ export function ResultPanel({
                           Open AI Model Settings
                         </button>
                       ) : null}
-                      {(error.code === "pin_required" || error.code === "wallet_changed") &&
-                      onRelogin ? (
+                      {error.code === "pin_required" && onRelogin ? (
                         <button
                           type="button"
                           className="btn btn-primary"
@@ -369,6 +371,20 @@ export function ResultPanel({
                           }}
                         >
                           Re-login
+                        </button>
+                      ) : null}
+                      {/* The wallet's account or network changed mid-run: nothing to do with the app PIN, so
+                          offer to run the same request again once the wallet is ready. */}
+                      {error.code === "wallet_changed" && onRetry ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setErrorOverlayOpen(false);
+                            onRetry();
+                          }}
+                        >
+                          Try again
                         </button>
                       ) : null}
                       <button

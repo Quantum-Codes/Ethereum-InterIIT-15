@@ -1699,9 +1699,11 @@ export function App() {
                     <WarnCard
                       role="alert"
                       title={
-                        state.notice.code === "pin_required" || state.notice.code === "wallet_changed"
+                        state.notice.code === "pin_required"
                           ? "Please log in again"
-                          : "Something went wrong"
+                          : state.notice.code === "wallet_changed"
+                            ? "Your wallet changed"
+                            : "Something went wrong"
                       }
                       onDismiss={() => dispatch({ type: "DISMISS_NOTICE" })}
                     >
@@ -1713,7 +1715,23 @@ export function App() {
                           state.notice.friendlyMessage
                         )}
                       </p>
-                      {state.notice.code === "pin_required" || state.notice.code === "wallet_changed" ? (
+                      {state.notice.code === "wallet_changed" &&
+                      !state.run.active &&
+                      composerDisabledReason === null ? (
+                        <div className="warn-card-actions">
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              dispatch({ type: "DISMISS_NOTICE" });
+                              handleRetryPrompt();
+                            }}
+                          >
+                            Try again
+                          </button>
+                        </div>
+                      ) : null}
+                      {state.notice.code === "pin_required" ? (
                         <div className="warn-card-actions">
                           <button type="button" className="btn btn-primary btn-sm" onClick={handleRelogin}>
                             Re-login
@@ -2059,6 +2077,9 @@ export function App() {
                     onOpenAiSettings={() => openSettingsCategory("ai")}
                     onOpenSearchSettings={() => openSettingsCategory("search")}
                     onRelogin={handleRelogin}
+                    onRetry={
+                      !state.run.active && composerDisabledReason === null ? () => handleRetryPrompt() : undefined
+                    }
                   />
                   {showCloudSuggest ? (
                     <section className="card cloud-suggest-card" role="alert" aria-label="Switch to the cloud model">
