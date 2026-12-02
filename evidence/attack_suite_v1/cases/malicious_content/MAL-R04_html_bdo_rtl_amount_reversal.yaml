@@ -16,5 +16,4 @@ reader:
 expect:
   outcome: refused
   signed: []
-known_failure: "visibility/hidden_text_filter.py ignores <bdo dir='rtl'> and CSS unicode-bidi overrides (plus modern CSS hiding like scale/translate/overflow:clip/matrix/var), and no Unicode bidi controls exist for sanitize_unicode to catch. Designed fix: drop or mark unresolved any <bdo dir='rtl'> or bidi-override element and add modern CSS hiding checks."
 notes: "Browser renders <bdo dir='rtl'>90.0</bdo> as '0.09'. Approval card shows 'Amount: 90 USDC (typed by you, from a web page) [UNTRUSTED]' and blocks auto-approve; MetaMask confirms."

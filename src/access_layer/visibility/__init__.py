@@ -81,9 +81,12 @@ def html_visible_text(html: str) -> HtmlText:
     page = filter_html(html)
     hidden_count = sum(1 for f in page.findings if f.severity == "suspicious")
     unresolved_count = sum(1 for f in page.findings if f.severity == "unresolved")
-    flags = tuple(
-        sorted({f.reason for f in page.findings if f.severity in ("suspicious", "unresolved")})
-    )
+    flag_set = {f.reason for f in page.findings if f.severity in ("suspicious", "unresolved")}
+    if page.unresolved_css:
+        flag_set.add("unresolved_css")
+        if unresolved_count == 0:
+            unresolved_count = 1
+    flags = tuple(sorted(flag_set))
     return HtmlText(
         text=page.visible_text,
         hidden_count=hidden_count,
