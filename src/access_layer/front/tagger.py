@@ -135,6 +135,99 @@ _DOC_NUMBER_RE = re.compile(
     r"(?<!\w)(?:document|doc|file|attachment|pasted text) ?(\d{1,2})(?![\w-])(?!\.\d)(?!,\d)",
     re.IGNORECASE,
 )
+# 3 Dec hand test ("Pay the 2 people and amounts in this doc"): a small count the user typed in front of
+# one of these words stays visible, so the planner knows how many payments the USER asked for (its rule
+# refuses to let a document decide that). A fixed word list: other phrasings ("split it 3 ways", "the
+# first 2 rows of the table") are still masked; see failure_analysis.md section 3.1.
+_COUNT_NOUNS = (
+    "people", "persons", "person", "recipients", "recipient", "payees", "payee", "payments", "payment",
+    "transfers", "transfer", "sends", "transactions", "addresses", "address", "wallets", "wallet",
+    "contacts", "friends", "names", "rows", "entries", "lines", "invoices", "accounts",
+)
+# 3 Dec: a number typed as words is turned into digits, so it is masked like any typed number
+# ("send two ETH" -> "send 2 ETH" -> <amount_1> <currency_1>). Only when the words stand directly
+# before a token symbol or a count word above; other number words ("one of them") are left alone.
+_UNIT_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}
+_TENS_WORDS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_SCALE_WORDS = {"hundred": 100, "thousand": 1000}
+_NUM_WORD_ALT = "|".join(sorted([*_UNIT_WORDS, *_TENS_WORDS, *_SCALE_WORDS], key=len, reverse=True))
+
+
+def _parse_small(tokens: list[str], i: int) -> tuple[int | None, int]:
+    """Parse 1..99 ('seven', 'twenty', 'twenty five') at tokens[i]; (None, i) if there is none."""
+    if i < len(tokens) and tokens[i] in _TENS_WORDS:
+        value = _TENS_WORDS[tokens[i]]
+        if i + 1 < len(tokens) and tokens[i + 1] in _UNIT_WORDS and 1 <= _UNIT_WORDS[tokens[i + 1]] <= 9:
+            return value + _UNIT_WORDS[tokens[i + 1]], i + 2
+        return value, i + 1
+    if i < len(tokens) and tokens[i] in _UNIT_WORDS:
+        return _UNIT_WORDS[tokens[i]], i + 1
+    return None, i
+
+
+def _parse_below_thousand(tokens: list[str], i: int) -> tuple[int | None, int]:
+    """Parse '[small hundred] [and] [small]' at tokens[i]."""
+    small, j = _parse_small(tokens, i)
+    if small is None:
+        return None, i
+    if j < len(tokens) and tokens[j] == "hundred":
+        if not 1 <= small <= 9:
+            return None, i
+        value, j = small * 100, j + 1
+        k = j + 1 if j < len(tokens) and tokens[j] == "and" else j
+        rest, k2 = _parse_small(tokens, k)
+        if rest is not None:
+            return value + rest, k2
+        return value, j
+    return small, j
+
+
+def _number_phrase_value(phrase: str) -> int | None:
+    """Value of one well-formed number phrase ('two', 'twenty-five', 'two hundred and fifty',
+    'two thousand five hundred'), or None if the words are not exactly one number."""
+    tokens = [w for w in re.split(r"[\s-]+", phrase.lower()) if w]
+    value, i = _parse_below_thousand(tokens, 0)
+    if value is None:
+        return None
+    if i < len(tokens) and tokens[i] == "thousand":
+        value, i = value * 1000, i + 1
+        k = i + 1 if i < len(tokens) and tokens[i] == "and" else i
+        rest, k2 = _parse_below_thousand(tokens, k)
+        if rest is not None:
+            value, i = value + rest, k2
+    return value if i == len(tokens) else None
+
+
+def _number_words_to_digits(text: str) -> str:
+    """Rewrite a run of number words directly before a token symbol or a count word as digits.
+
+    The whole run must read as exactly one number; otherwise ("one and two ETH") it is left as
+    typed, so a partly converted amount can never be masked as the wrong value.
+    """
+    followers = sorted({*(_default_currency_symbols()), *_COUNT_NOUNS}, key=len, reverse=True)
+    pattern = re.compile(
+        rf"(?<![\w-])(?P<num>(?:{_NUM_WORD_ALT})(?:[\s-]+(?:and[\s-]+)?(?:{_NUM_WORD_ALT}))*)"
+        rf"(?=\s+(?:{'|'.join(re.escape(f) for f in followers)})(?!\w))",
+        re.IGNORECASE,
+    )
+
+    def _sub(m: re.Match[str]) -> str:
+        value = _number_phrase_value(m.group("num"))
+        return str(value) if value is not None else m.group(0)
+
+    return pattern.sub(_sub, text)
+
+
+_COUNT_NUMBER_RE = re.compile(
+    r"(?<![\w.,])(\d{1,2})(?![\w.,]) (?:" + "|".join(_COUNT_NOUNS) + r")\b",
+    re.IGNORECASE,
+)
 
 
 _MIME_TO_EXT: dict[str, str] = {
@@ -401,7 +494,8 @@ def _scan_spans(
 
     clar_spans = [(cm.start(), cm.end()) for cm in _CLARIFICATION_MARKER_RE.finditer(text)]
     doc_num_spans = [(dm.start(1), dm.end(1)) for dm in _DOC_NUMBER_RE.finditer(text)]
-    num_re = _CSV_NUM_RE if csv_mode else _NUM_RE
+    doc_num_spans += [(cm.start(1), cm.end(1)) for cm in _COUNT_NUMBER_RE.finditer(text)]
+    num_re =_CSV_NUM_RE if csv_mode else _NUM_RE
     for m in num_re.finditer(text):
         s, e = m.start(), m.end()
         if _overlaps((s, e), claimed):
@@ -557,6 +651,7 @@ def tag_request(
     if isinstance(attachments, (str, bytes, dict)) or not isinstance(attachments, Sequence):
         raise ModuleError(MOD, "bad_attachments", "attachments must be a sequence of Attachment objects")
     text = _strip_request_chars(text)
+    text = _number_words_to_digits(text)
     segments = _split_paste_blocks(text)
     # The limit is on what the user typed: clarification lines the session appended (up to five
     # questions with answers of at most 500 characters each) do not count towards it.
