@@ -23,6 +23,10 @@ export interface HeaderBarProps {
   onReconnectBridge: () => void;
   /** Kept for callers; Settings has its own close button, so the panel does not draw one. */
   onClose?: () => void;
+  /** True while the browser is offline and the user chose "Continue offline". */
+  offline?: boolean;
+  /** Reopens the offline explanation overlay when the user clicks the Offline indicator. */
+  onShowOfflineInfo?: () => void;
 }
 
 type Tone = "ok" | "wait" | "bad" | "off";
@@ -69,6 +73,8 @@ export function HeaderBar({
   onDisconnectWallet,
   onSelectAccount,
   onReconnectBridge,
+  offline = false,
+  onShowOfflineInfo,
 }: HeaderBarProps) {
   const [copied, setCopied] = useState(false);
 
@@ -100,6 +106,44 @@ export function HeaderBar({
 
   return (
     <section className="card wb-card" aria-label="Wallet and bridge">
+      {offline ? (
+        <div className="wb-offline-bar">
+          <button
+            type="button"
+            className="wb-offline-indicator"
+            onClick={onShowOfflineInfo}
+            title="You are offline. Local models, Anvil, and your wallet still work. Click for details."
+            aria-label="Offline — click for offline details"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M2 2l20 20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path
+                d="M8.53 16.11a6 6 0 0 1 6.95 0"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M14.2 10.22a10.94 10.94 0 0 1 4.8 2.33"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="12" cy="20" r="1.2" fill="currentColor" />
+            </svg>
+            <span>Offline</span>
+          </button>
+        </div>
+      ) : null}
       <div className="wb-status">
         <StatusRow label="Bridge" tone={bridgeTone} value={bridgeText} detail={`127.0.0.1:${port}`} />
         <StatusRow

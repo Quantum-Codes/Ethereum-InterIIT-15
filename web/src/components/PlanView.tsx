@@ -12,6 +12,7 @@ import {
   extractToolName,
   formatOutputSourceBadge,
   formatSigningOutputSummary,
+  isSigningTool,
   mergePlanSteps,
   normalizeNodeStatus,
   renderTimeMarkers,
@@ -161,10 +162,16 @@ function hoverResult(
   }
   const output = step.progress?.output;
   if (output === undefined || output === "") return null;
-  const signing = formatSigningOutputSummary(output);
+  const tool = extractToolName(step.call);
+  const canParseTx = Boolean(tool && isSigningTool(tool) && !step.progress?.source);
+  const signing = canParseTx ? formatSigningOutputSummary(output) : null;
   const text = signing
     ? annotateAddressesWithNames(signing.headline, displayNames)
-    : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0, Date.now()), displayNames);
+    : describeResult(
+        renderTimeMarkers(output, step.progress?.receivedAt ?? 0, Date.now()),
+        displayNames,
+        canParseTx ? tool ?? undefined : undefined
+      );
   const source = formatOutputSourceBadge(step.progress?.source);
   return { text, source: source || null, isError: false };
 }
@@ -185,13 +192,16 @@ function cardLiveSubtitle(
         if (trimmed.toLowerCase() === "false") return "Condition not met";
         if (trimmed.toLowerCase() === "true") return "Condition met";
       }
-      const signing = formatSigningOutputSummary(output);
+      const tool = extractToolName(step.call);
+      const canParseTx = Boolean(tool && isSigningTool(tool) && !step.progress?.source);
+      const signing = canParseTx ? formatSigningOutputSummary(output) : null;
       if (signing) {
         return annotateAddressesWithNames(signing.headline, displayNames);
       }
       return describeResult(
         renderTimeMarkers(output, step.progress?.receivedAt ?? 0, Date.now()),
-        displayNames
+        displayNames,
+        canParseTx ? tool ?? undefined : undefined
       );
     }
     if (semantic === "failed") return "Failed";

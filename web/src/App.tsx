@@ -529,6 +529,12 @@ export function App() {
       plannerMode,
     }) ?? false;
 
+  // Offline overlay dismissal (resets automatically when the browser comes back online).
+  const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+  const [offlineDismissed, setOfflineDismissed] = useState(false);
+
   // Local model timed out: offer the cloud planner next to the error (dismissable, per error).
   const [cloudSuggestDismissed, setCloudSuggestDismissed] = useState<RunError | null>(null);
   const [cloudSwitchNote, setCloudSwitchNote] = useState<string | null>(null);
@@ -605,9 +611,17 @@ export function App() {
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
     for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
-      const res = section.current?.collect();
+      const res = section.current?.collect() as
+        | { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string }
+        | undefined;
       if (!res) continue;
-      res.changes.forEach(plain);
+      const askTurnedOff = res.loosened === true || res.setup?.askBeforeEverySigning === false;
+      for (const label of res.changes) {
+        const isLoosened = askTurnedOff && label.toLowerCase().includes("ask before every signing");
+        changes.push({ label, loosened: isLoosened });
+        if (isLoosened) hasLoosening = true;
+      }
+      if (res.loosened) hasLoosening = true;
       if (res.error) errors.push(res.error);
       if (res.setup) Object.assign(sectionSetup, res.setup);
     }
@@ -1407,12 +1421,22 @@ export function App() {
       }}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={requestCloseSettings}
+      offline={browserOffline && offlineDismissed}
+      onShowOfflineInfo={() => setOfflineDismissed(false)}
     />
   );
 
   return (
     <>
-      <NoInternetOverlay />
+      <NoInternetOverlay
+        dismissed={offlineDismissed}
+        onOfflineChange={(isOffline) => {
+          setBrowserOffline(isOffline);
+          if (!isOffline) setOfflineDismissed(false);
+        }}
+        onContinueOffline={() => setOfflineDismissed(true)}
+        onReopen={() => setOfflineDismissed(false)}
+      />
 
       <WalletOverlay
         open={showWalletOverlay}

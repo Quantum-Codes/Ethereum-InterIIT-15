@@ -1,5 +1,7 @@
-import { extractTxFromText, formatSigningOutputSummary } from "./state";
+import { extractTxFromText, isSigningTool } from "./state";
 import type { DoneRow, RunError } from "./types";
+
+export { isSigningTool };
 
 export interface ResultHeadline {
   /** Plain-language summary of what actually happened (sentence case). */
@@ -7,22 +9,6 @@ export interface ResultHeadline {
   /** True when the run or any step failed, reverted, was rejected, or was refused. */
   isProblem: boolean;
 }
-
-const SIGNING_TOOLS = new Set([
-  "send",
-  "swap",
-  "swap_and_send",
-  "approve",
-  "approve (reset allowance to zero)",
-  "permit",
-  "approve_permit2",
-  "sign_permit2_permit",
-  "transferfrom",
-  "revoke_allowance",
-  "reset_allowance",
-  "set_permit2_allowance",
-  "permit2_transferfrom",
-]);
 
 const SIGNATURE_ONLY_TOOLS = new Set(["permit", "sign_permit2_permit"]);
 
@@ -75,11 +61,6 @@ const REFUSAL_ERROR_CODES = new Set([
   "cancelled",
 ]);
 
-export function isSigningTool(tool: string): boolean {
-  const norm = tool.trim().toLowerCase();
-  return SIGNING_TOOLS.has(norm) || norm.startsWith("approve (");
-}
-
 function isSignatureOnlyTool(tool: string): boolean {
   return SIGNATURE_ONLY_TOOLS.has(tool.trim().toLowerCase());
 }
@@ -102,7 +83,7 @@ type SigningOutcome =
 
 function classifySigningRow(row: DoneRow, runPreview: boolean): SigningOutcome {
   const st = row.status.trim().toLowerCase();
-  const tx = row.tx ?? extractTxFromText(row.output) ?? undefined;
+  const tx = row.tx ?? (!row.source ? extractTxFromText(row.output) ?? undefined : undefined);
   const hash = tx?.hash ?? row.txHash;
 
   if (runPreview || st === "preview") {
@@ -179,14 +160,7 @@ export function deriveResultHeadline({
     return st !== "stray" && st !== "skipped" && !st.startsWith("skipped");
   });
 
-  const signingRows = activeRows.filter(
-    (row) =>
-      isSigningTool(row.tool) ||
-      row.tx !== undefined ||
-      row.txHash !== undefined ||
-      extractTxFromText(row.output) !== null ||
-      (row.output !== undefined && formatSigningOutputSummary(row.output)?.isSigning === true)
-  );
+  const signingRows = activeRows.filter((row) => isSigningTool(row.tool));
 
   const errorKind = error ? classifyErrorKind(error) : null;
 

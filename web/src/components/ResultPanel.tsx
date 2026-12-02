@@ -8,6 +8,7 @@ import {
   formatChainName,
   formatOutputSourceBadge,
   formatPreviewOutput,
+  isSigningTool,
   renderTimeMarkers,
   shortenAddress,
 } from "../state";
@@ -489,8 +490,9 @@ export function ResultPanel({
                     {executedRows.length > 0 ? (
                       <div id="run-table">
                         {executedRows.map((row) => {
-                          const tx = row.tx ?? extractTxFromText(row.output) ?? undefined;
-                          const hash = tx?.hash ?? row.txHash;
+                          const canParseTx = isSigningTool(row.tool) && !row.source;
+                          const tx = canParseTx ? (row.tx ?? extractTxFromText(row.output) ?? undefined) : undefined;
+                          const hash = canParseTx ? (tx?.hash ?? row.txHash) : undefined;
                           const approvalText = row.approval
                             ? approvalLabel(row.approval)
                             : row.autoApproved
