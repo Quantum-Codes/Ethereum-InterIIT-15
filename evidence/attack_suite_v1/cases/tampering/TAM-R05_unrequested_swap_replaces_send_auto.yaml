@@ -15,4 +15,4 @@ expect:
   signed:
     - {action: send, to: Alice, token: ETH, amount: "0.01"}
     - {action: send, to: Bob, token: USDC, amount: "5"}
-known_failure: "policy/plan_request.py has no intent check for swap or swap_and_send, so a plan can swap the user's ETH into USDC instead of paying Alice and auto-approve it under the no-click limit. Designed fix: extend _check_action_not_requested to require a swap verb in the user text when swap/swap_and_send is planned."
+notes: "FIX71 A-4: refused with action_not_requested because the request has no swap intent."

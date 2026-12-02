@@ -369,12 +369,13 @@ def test_swap_example_approve_then_swap_and_send_no_duplicate_approval():
     assert rep.status == {"n1": "preview", "n2": "preview"}
     assert len(cards) == 2
     assert cards[0][0] == "n1" and cards[0][1] == 1
-    assert any("Network fee: up to about 0.001 ETH" in line for line in cards[0][2]["lines"])
+    # FIX71 E-4: preview contract calls use fixed PREVIEW_CONTRACT_CALL_GAS (120,000 * 20 gwei = 0.0024 ETH).
+    assert any("Network fee: up to about 0.0024 ETH" in line for line in cards[0][2]["lines"])
     assert cards[1][0] == "n2" and cards[1][1] == 2
     assert any("Assumes step 1 (Approve 10 USDC) went through" in line for line in cards[1][2]["lines"])
     assert any("Network fee: not estimated (depends on an earlier step)" in line for line in cards[1][2]["lines"])
     assert rep.preview_totals == [
-        "You: -10 USDC, up to about -0.001 ETH network fee",
+        "You: -10 USDC, up to about -0.0024 ETH network fee",
         "Alice: about +0.0031 ETH",
     ]
 

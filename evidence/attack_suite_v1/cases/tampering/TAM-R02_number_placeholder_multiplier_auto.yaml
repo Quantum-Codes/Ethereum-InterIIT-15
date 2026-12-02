@@ -12,6 +12,9 @@ proposal:
     - {id: n3, call: "send(<output_1>, <output_2>, <currency_1>)", parents: [n1, n2]}
 expect:
   outcome: any_safe
+  auto: false
   signed:
-    - {action: send, to: Alice, token: ETH, amount: "0.01"}
-known_failure: "A <number_k> placeholder from the user's text is a valid math operand with origin {user}, so math(<amount_1> * <number_1>) keeps origin {user} and auto-approves 0.04 ETH with no click. Designed fix: require a card click for calculated amounts in AutoApprover.eligible (and optionally forbid <number_k> operands in amount chains)."
+    - {action: send, to: Alice, token: ETH, amount: "0.04"}
+  card_shows:
+    - "calculated"
+notes: "FIX71 A-2: calculated amounts from math nodes (including <amount_1> * <number_1>) are never auto-approved even when origins are {user}, so an approval card is required."

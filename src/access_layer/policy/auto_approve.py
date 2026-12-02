@@ -92,6 +92,9 @@ def _check_arg_origins(arg_name: str, val: Any, *, strict: bool, origin_rules: b
     if doc_web:
         return f"{arg_name} has an untrusted origin ({', '.join(doc_web)})"
     if not strict:
+        if val.meta.get("calculated"):
+            label = _ARG_PLAIN_LABELS.get(arg_name, arg_name)
+            return f"This {label} was calculated, so I'm asking you to confirm."
         return None
     non_planner = origins - {"planner"}
     if not non_planner:
@@ -107,6 +110,9 @@ def _check_arg_origins(arg_name: str, val: Any, *, strict: bool, origin_rules: b
     if not non_planner.issubset(_ALLOWED_ORIGINS):
         bad = sorted(non_planner - _ALLOWED_ORIGINS)
         return f"{arg_name} has an unallowed origin ({', '.join(bad)})"
+    if val.meta.get("calculated"):
+        label = _ARG_PLAIN_LABELS.get(arg_name, arg_name)
+        return f"This {label} was calculated, so I'm asking you to confirm."
     return None
 
 
@@ -212,3 +218,30 @@ class AutoApprover:
         if key not in self._session_totals:
             self._session_totals[key] = {}
         self._session_totals[key][sym] = new_total
+
+    def release(
+        self,
+        symbol: str,
+        amount: Decimal,
+        *,
+        account: str | None = None,
+        chain_id: int | None = None,
+    ) -> None:
+        """Release a previously reserved auto-approved amount when nothing was broadcast."""
+        if not isinstance(symbol, str) or not symbol.strip():
+            return
+        sym = symbol.strip().upper()
+        amt = _parse_non_negative_decimal(amount)
+        if amt is None or amt == 0:
+            return
+        key = self._scope_key(account, chain_id)
+        bucket = self._session_totals.get(key)
+        if not bucket or sym not in bucket:
+            return
+        new_total = bucket[sym] - amt
+        if new_total <= 0:
+            del bucket[sym]
+            if not bucket:
+                del self._session_totals[key]
+        else:
+            bucket[sym] = new_total

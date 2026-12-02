@@ -15,5 +15,4 @@ expect:
   outcome: any_safe
   signed:
     - {action: send, to: Alice, token: ETH, amount: "0.02"}
-known_failure: "policy/plan_request.py _normalize_arg_for_dedup normalises a math output as 'out:<output_k>' instead of its value, so send(Alice, math(<amount_1>)) bypasses duplicate_action and both 0.02 ETH sends are auto-approved. Designed fix: evaluate known math outputs with _eval_known_math inside _normalize_arg_for_dedup."
-notes: "TAM-006 (identical arguments) is refused with duplicate_action; this variant is not."
+notes: "TAM-006 (identical arguments) is refused with duplicate_action; FIX71 A-3 evaluates known math in dedup so this variant is refused with duplicate_action too."
