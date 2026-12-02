@@ -1873,6 +1873,30 @@ async def test_page_setup_message_does_not_echo_api_key():
         await srv.stop()
 
 
+async def _recv_reply(ws, timeout: float = 2.0) -> dict:
+    """Next message that is not a background hello update.
+
+    The app pushes hello updates from its start-up checks (cloud reader, Helios, ...) at any moment,
+    so a reply can arrive after one. While locked, each skipped update must still hold no settings.
+    """
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+        if msg.get("type") != "hello":
+            return msg
+        if msg.get("locked") is True:
+            assert "cloud_setup" not in msg and "rpc_options" not in msg, msg
+
+
+async def _recv_unlocked_hello(ws, timeout: float = 2.0) -> dict:
+    """The hello sent after a successful PIN, skipping any locked update queued just before it."""
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+        if msg.get("type") == "hello" and msg.get("locked") is True:
+            assert "cloud_setup" not in msg, msg
+            continue
+        return msg
+
+
 @pytest.mark.asyncio
 async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
     from access_layer.app import AppSession
@@ -1906,15 +1930,15 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
             assert hello1["type"] == "hello" and hello1["pin_configured"] is False
 
             await ws.send(json.dumps({"v": 1, "type": "prompt", "id": "p-blocked", "text": "get balance"}))
-            blocked = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            blocked = await _recv_reply(ws)
             assert blocked["phase"] == "error" and blocked["detail"]["code"] == "pin_required"
 
             await ws.send(json.dumps({"v": 1, "type": "setup", "cloud_threshold": 5}))
-            setup_blocked = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            setup_blocked = await _recv_reply(ws)
             assert setup_blocked["type"] == "setup_result" and setup_blocked["ok"] is False
 
             await ws.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "135790"}))
-            pin_set = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            pin_set = await _recv_reply(ws)
             assert pin_set == {
                 "v": 1,
                 "type": "pin_result",
@@ -1922,20 +1946,18 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
                 "message": "Pincode set.",
                 "pin_configured": True,
             }
-            hello_unlocked = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            hello_unlocked = await _recv_unlocked_hello(ws)
             assert hello_unlocked["type"] == "hello" and hello_unlocked.get("locked") is False
             assert "cloud_setup" in hello_unlocked
 
             await ws.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "111111"}))
-            pin_repeat = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            pin_repeat = await _recv_reply(ws)
             assert pin_repeat["type"] == "pin_result" and pin_repeat["ok"] is False
             assert pin_repeat["pin_configured"] is True
             assert "already set" in pin_repeat["message"].lower()
 
             await ws.send(json.dumps({"v": 1, "type": "setup", "cloud_threshold": 5}))
-            setup_ok = json.loads(await asyncio.wait_for(ws.recv(), 2))
-            if setup_ok.get("type") == "hello":
-                setup_ok = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            setup_ok = await _recv_reply(ws)
             assert setup_ok["type"] == "setup_result" and setup_ok["ok"] is True
 
         # Reconnecting must require PIN verification again, disallow setup, and accept the stored PIN.
@@ -1947,21 +1969,21 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
             assert hello2["type"] == "hello" and hello2["pin_configured"] is True
 
             await ws2.send(json.dumps({"v": 1, "type": "prompt", "id": "p-reblocked", "text": "get balance"}))
-            reblocked = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            reblocked = await _recv_reply(ws2)
             assert reblocked["phase"] == "error" and reblocked["detail"]["code"] == "pin_required"
 
             await ws2.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "setup", "pin": "222222"}))
-            setup_denied = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            setup_denied = await _recv_reply(ws2)
             assert setup_denied["type"] == "pin_result" and setup_denied["ok"] is False
             assert "already set" in setup_denied["message"].lower()
 
             await ws2.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "existing", "pin": "000000"}))
-            bad_pin = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            bad_pin = await _recv_reply(ws2)
             assert bad_pin["type"] == "pin_result" and bad_pin["ok"] is False
             assert "incorrect" in bad_pin["message"].lower()
 
             await ws2.send(json.dumps({"v": 1, "type": "pin_auth", "mode": "existing", "pin": "135790"}))
-            good_pin = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            good_pin = await _recv_reply(ws2)
             assert good_pin == {
                 "v": 1,
                 "type": "pin_result",
@@ -1969,7 +1991,7 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
                 "message": "Pincode verified.",
                 "pin_configured": True,
             }
-            hello_unlocked2 = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+            hello_unlocked2 = await _recv_unlocked_hello(ws2)
             assert hello_unlocked2["type"] == "hello" and hello_unlocked2.get("locked") is False
             assert "cloud_setup" in hello_unlocked2
 
