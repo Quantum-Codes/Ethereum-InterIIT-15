@@ -773,8 +773,11 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         id: "pin-locked",
         q: "I typed the wrong PIN too many times.",
-        a: ["After 5 wrong tries the PIN is locked for 30 seconds. Wait, then try again."],
-        keywords: "pin locked lockout wrong pin attempts",
+        a: [
+          "The 5th wrong PIN in a row locks it for 30 seconds, and every further wrong PIN doubles the wait (1 min, 2 min, 4 min, ...) up to 1 hour. A correct PIN resets it. The login screen and Reset Password share the same count.",
+          "The wait is kept by the app, not the page: restarting the app or changing the computer's clock doesn't shorten it, and the wait still to serve is saved in an encrypted file. If that file is edited or deleted, the PIN locks for the full hour.",
+        ],
+        keywords: "pin locked lockout wrong pin attempts backoff wait hour restart",
       },
       {
         id: "pin-forgot",

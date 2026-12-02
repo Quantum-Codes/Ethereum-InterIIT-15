@@ -31,6 +31,8 @@ docs/WORK_SPLIT.md
 
 # Local record of approvals and permits given through the app (docs/approvals_record.md)
 approvals_record.json
+pin_attempts.json
+pin_attempts.json.*
 .approvals_record.*
 # Pincode PBKDF2 hash
 .pin.key

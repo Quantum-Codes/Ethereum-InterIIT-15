@@ -138,6 +138,7 @@ from ..core.approval_record import RECORD_FILENAME as APPROVAL_RECORD_FILENAME, 
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 from . import secrets_store
+from .pin_attempts import ATTEMPTS_FILENAME, PinAttemptLimiter
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
@@ -548,8 +549,24 @@ _PIN_ENV_NAME = "SAYIT_PIN_HASH"
 _PIN_KEY_FILENAME = ".pin.key"
 _PIN_RE = re.compile(r"^[0-9]{6}$")
 _PIN_PBKDF2_ITERATIONS = 200_000
-_PIN_MAX_FAILURES = 5
-_PIN_LOCKOUT_SECONDS = 30.0
+# Wrong-PIN limits (5th wrong PIN locks 30 s, then doubling up to 1 h) live in app/pin_attempts.py.
+
+
+def _format_wait(seconds: int) -> str:
+    """"45s", "2 min", "1 min 30s": how long the PIN stays locked."""
+    if seconds < 60:
+        return f"{seconds}s"
+    mins, secs = divmod(seconds, 60)
+    return f"{mins} min" if secs == 0 else f"{mins} min {secs}s"
+
+
+def _pin_wait_message(seconds: int, *, tampered: bool) -> str:
+    if tampered:
+        return (
+            "The record of wrong pincode attempts was changed or removed, so the pincode is locked. "
+            f"Try again in {_format_wait(seconds)}."
+        )
+    return f"Too many incorrect attempts. Try again in {_format_wait(seconds)}."
 ALLOWED_PROTECTIONS_OFF = frozenset(
     {
         "static_checks",
@@ -3186,8 +3203,11 @@ class AppSession:
                         log.warning("Could not migrate legacy pincode hash")
                     os.environ.pop(_PIN_ENV_NAME, None)
         self._pin_lock = threading.Lock()
-        self._pin_failures: int = 0
-        self._pin_locked_until: float = 0.0
+        # Wrong-PIN backoff, kept by the backend in an encrypted record next to .env so that a restart,
+        # a clock change or an edit to the file cannot reset it (see app/pin_attempts.py).
+        self._pin_attempts = PinAttemptLimiter(
+            self._pin_key_path.parent / ATTEMPTS_FILENAME if self._pin_key_path is not None else None
+        )
         if hasattr(self.bridge, "set_pin_handler"):
             self.bridge.set_pin_handler(self.apply_pin_auth)
         if hasattr(self.bridge, "set_pin_configured"):
@@ -4621,12 +4641,11 @@ class AppSession:
                 )
             if not isinstance(msg, dict):
                 return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
-            now = time.monotonic()
-            if now < self._pin_locked_until:
-                wait_s = max(1, math.ceil(self._pin_locked_until - now))
+            wait_s = self._pin_attempts.wait_seconds()
+            if wait_s > 0:
                 return (
                     False,
-                    f"Too many incorrect attempts. Try again in {wait_s}s.",
+                    _pin_wait_message(wait_s, tampered=self._pin_attempts.tampered),
                     self._pin_hash is not None,
                 )
             mode = msg.get("mode")
@@ -4643,14 +4662,11 @@ class AppSession:
                 ):
                     return False, "Passwords must be 6 digits.", True
                 if not _verify_pin_hash(old_pin, self._pin_hash):
-                    self._pin_failures += 1
-                    if self._pin_failures >= _PIN_MAX_FAILURES:
-                        self._pin_locked_until = now + _PIN_LOCKOUT_SECONDS
-                        self._pin_failures = 0
-                        log.warning("Pincode locked out for %ds after repeated failures", int(_PIN_LOCKOUT_SECONDS))
+                    lock_s = self._pin_attempts.record_failure()
+                    if lock_s > 0:
                         return (
                             False,
-                            f"Incorrect current password. Too many attempts — try again in {int(_PIN_LOCKOUT_SECONDS)}s.",
+                            f"Incorrect current password. Too many attempts — try again in {_format_wait(lock_s)}.",
                             True,
                         )
                     return False, "Incorrect current password.", True
@@ -4662,8 +4678,7 @@ class AppSession:
                         log.warning("Password could not be saved")
                         return False, "Password could not be saved.", True
                 self._pin_hash = hashed
-                self._pin_failures = 0
-                self._pin_locked_until = 0.0
+                self._pin_attempts.record_success()
                 if hasattr(self.bridge, "set_pin_configured"):
                     self.bridge.set_pin_configured(True)
                 log.info("Pincode changed")
@@ -4687,8 +4702,7 @@ class AppSession:
                         log.warning("Pincode could not be saved")
                         return False, "Pincode could not be saved.", False
                 self._pin_hash = hashed
-                self._pin_failures = 0
-                self._pin_locked_until = 0.0
+                self._pin_attempts.record_success()
                 if hasattr(self.bridge, "set_pin_configured"):
                     self.bridge.set_pin_configured(True)
                 log.info("Pincode configured for the first time")
@@ -4700,18 +4714,14 @@ class AppSession:
                     False,
                 )
             if _verify_pin_hash(pin, self._pin_hash):
-                self._pin_failures = 0
-                self._pin_locked_until = 0.0
+                self._pin_attempts.record_success()
                 log.info("Pincode verified")
                 return True, "Pincode verified.", True
-            self._pin_failures += 1
-            if self._pin_failures >= _PIN_MAX_FAILURES:
-                self._pin_locked_until = now + _PIN_LOCKOUT_SECONDS
-                self._pin_failures = 0
-                log.warning("Pincode locked out for %ds after repeated failures", int(_PIN_LOCKOUT_SECONDS))
+            lock_s = self._pin_attempts.record_failure()
+            if lock_s > 0:
                 return (
                     False,
-                    f"Incorrect pincode. Too many attempts — try again in {int(_PIN_LOCKOUT_SECONDS)}s.",
+                    f"Incorrect pincode. Too many attempts — try again in {_format_wait(lock_s)}.",
                     True,
                 )
             log.warning("Rejected pincode login: incorrect pincode")
@@ -5432,6 +5442,7 @@ class AppSession:
         return "RPC: " + ("; ".join(parts) if parts else "none answering yet")
 
     def stop(self) -> None:
+        self._pin_attempts.close()
         self._helios.stop()
         self.bridge.stop()
 
