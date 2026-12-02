@@ -77,3 +77,9 @@ def test_plan_check_recomputes_a_power_node():
     by_id = {n.id: n for n in nodes}
     calls = {n.id: parse_call(n.call) for n in nodes}
     assert pr._eval_known_math("n1", by_id, calls, {}, {}, set()) == Decimal(8)
+
+
+def test_zero_to_the_power_zero_is_reported_as_undefined():
+    with pytest.raises(ModuleError) as exc_info:
+        evaluate("0", "^", "0")
+    assert exc_info.value.code == "bad_operand" and "not defined" in exc_info.value.message

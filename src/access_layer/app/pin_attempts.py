@@ -15,10 +15,16 @@ Time is the backend's, never the page's:
 
 Edits are detected:
     - The record (``pin_attempts.json`` next to the app's ``.env``) is encrypted and authenticated with
-      AES-256-GCM using a random 256-bit key kept in the OS keystore (``SAYIT_PIN_ATTEMPTS_KEY``). A
-      changed byte fails the authentication tag.
-    - Once the key exists, a missing record, a plain-text record or one that fails authentication counts
-      as tampering: the PIN is locked for the full hour and the count stays at the backoff threshold.
+      AES-256-GCM using a random 256-bit key kept in the OS keystore. A changed byte fails the
+      authentication tag.
+    - The keystore holds one key per project folder (``SAYIT_PIN_ATTEMPTS_KEY_<hash of the folder>``), so
+      a fresh clone or a second checkout on the same computer starts with a clean count instead of
+      looking like a deleted record. (Records written before this used one shared key, which is still
+      read once and then replaced.)
+    - Once this folder's key exists, a missing record, a plain-text record or one that fails
+      authentication counts as tampering: the PIN is locked for the full hour and the count stays at the
+      backoff threshold. A record whose key is gone (the folder was moved, or the keystore entry removed)
+      starts clean, with a warning: removing keystore entries is the same-user boundary below.
 
 Limits (stated, not hidden):
     - Someone running as the same OS user can also read the keystore, so they could delete both the key
@@ -29,6 +35,7 @@ Limits (stated, not hidden):
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -42,7 +49,13 @@ from . import secrets_store
 log = logging.getLogger(__name__)
 
 ATTEMPTS_FILENAME = "pin_attempts.json"
-ATTEMPTS_KEY_NAME = "SAYIT_PIN_ATTEMPTS_KEY"
+ATTEMPTS_KEY_NAME = "SAYIT_PIN_ATTEMPTS_KEY"  # the shared key of older records; now a per-folder prefix
+
+
+def key_name_for(record_path: Path) -> str:
+    """The keystore entry for the record in this folder (a fresh clone gets its own, empty one)."""
+    folder = str(Path(record_path).expanduser().resolve().parent)
+    return f"{ATTEMPTS_KEY_NAME}_{hashlib.sha256(folder.encode('utf-8')).hexdigest()[:16]}"
 FREE_ATTEMPTS = 4  # wrong PINs before the first lock (the 5th wrong PIN locks)
 BASE_LOCK_SECONDS = 30.0
 MAX_LOCK_SECONDS = 3600.0
@@ -67,12 +80,12 @@ class PinAttemptLimiter:
         record_path: Optional[Path],
         *,
         clock: Optional[Callable[[], float]] = None,
-        key_name: str = ATTEMPTS_KEY_NAME,
+        key_name: Optional[str] = None,
     ) -> None:
         self._path = record_path
         # Looked up on each call (not bound at import), so the monotonic clock in use is always current.
         self._clock: Callable[[], float] = clock if clock is not None else (lambda: time.monotonic())
-        self._key_name = key_name
+        self._key_name = key_name or (key_name_for(record_path) if record_path is not None else ATTEMPTS_KEY_NAME)
         self._lock = threading.Lock()
         self._failures = 0
         self._locked_until = 0.0  # on self._clock
@@ -121,6 +134,12 @@ class PinAttemptLimiter:
             return None
         return secrets_store.get_file_key(self._key_name)
 
+    def _legacy_key(self) -> Optional[bytes]:
+        """The shared key older records were written with (read once, then the record is rewritten)."""
+        if not secrets_store.available() or self._key_name == ATTEMPTS_KEY_NAME:
+            return None
+        return secrets_store.get_file_key(ATTEMPTS_KEY_NAME)
+
     def _load(self) -> None:
         if self._path is None:
             return
@@ -137,14 +156,21 @@ class PinAttemptLimiter:
             if key is not None:
                 self._apply_tamper("unreadable")
             return
+        migrated = False
         try:
+            if key is None and secrets_store.is_encrypted_bytes(raw):
+                legacy = self._legacy_key()
+                if legacy is None:
+                    # Encrypted under a key this folder does not have (moved folder, or keystore entry
+                    # removed): nothing to check it against, so start clean.
+                    log.warning("PIN attempt record has no key for this folder: starting a new count")
+                    return
+                key, migrated = legacy, True
             if key is not None:
                 if not secrets_store.is_encrypted_bytes(raw):
                     raise ValueError("plain record where an encrypted one is required")
                 data = json.loads(secrets_store.decrypt_bytes(raw, key).decode("utf-8"))
             else:
-                if secrets_store.is_encrypted_bytes(raw):
-                    raise ValueError("encrypted record but its key is missing")
                 data = json.loads(raw.decode("utf-8"))
             failures, remaining = self._parse(data)
         except (ValueError, KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
@@ -154,6 +180,8 @@ class PinAttemptLimiter:
         if remaining > 0:
             self._locked_until = self._clock() + remaining
             self._schedule_expiry_save(remaining)
+        if migrated:
+            self._save_locked()  # rewrite under this folder's own key
 
     @staticmethod
     def _parse(data: object) -> tuple[int, float]:

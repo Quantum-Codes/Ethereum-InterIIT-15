@@ -78,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     secrets: tuple[str, ...] = ()
     session: AppSession | None = None
+    gate: SettingsLockGate | None = None
+    bridge: BridgeSession | None = None
     try:
         settings_path = Path(args.settings).expanduser().resolve()
         env_path = (
@@ -181,7 +183,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         if session is not None:
-            session.stop()
+            session.stop()  # also stops the bridge and the PIN attempt record
+        else:
+            # Stopped before the app was built (Ctrl+C at the PIN screen, or settings that failed to
+            # load): close what did start, so the attempt record is saved and the bridge port is freed.
+            if gate is not None:
+                gate.close()
+            if bridge is not None:
+                bridge.stop()
 
 
 if __name__ == "__main__":

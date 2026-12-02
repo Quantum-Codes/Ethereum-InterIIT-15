@@ -4,7 +4,7 @@ Limits (why they exist):
     - |exponent| at most 1,000: enough for compounding ("1.05 ^ 12", "2 ^ 10"), and a planner or a
       document cannot ask for a power that takes a long time or a huge amount of memory.
     - A negative base needs a whole-number exponent (a fractional power of a negative number is not real).
-    - 0 to a negative power is a division by zero.
+    - 0 to a negative power is a division by zero, and 0 ^ 0 is not defined (Decimal treats it so).
     - Results above 10^78 are refused: no token amount is that large (uint256 tops out near 1.16 * 10^77),
       so such a value can only be a mistake.
 A whole-number exponent is computed exactly by repeated multiplication (Decimal's own power); a fractional
@@ -34,6 +34,8 @@ def safe_power(base: Decimal, exponent: Decimal, *, module: str = "core.decimal_
         raise ModuleError(module, "bad_operand", "a negative number can only be raised to a whole-number power")
     if base == 0 and exponent < 0:
         raise ModuleError(module, "division_by_zero", "0 cannot be raised to a negative power")
+    if base == 0 and exponent == 0:
+        raise ModuleError(module, "bad_operand", "0 to the power 0 is not defined")
     try:
         result = base ** (exponent.to_integral_value() if whole else exponent)
     except decimal.DecimalException:

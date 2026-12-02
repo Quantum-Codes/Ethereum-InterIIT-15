@@ -78,7 +78,10 @@ class SettingsLockGate:
                 return False, "A pincode is already set. Switch to Existing Pincode to log in.", True
             if not s._verify_pin_hash(pin, self._pin_hash):
                 return self._wrong("Incorrect pincode.")
-            return self._open_with(pin, verified_message="Pincode verified.")
+            vault = self._open_or_create(pin)
+            if not isinstance(vault, SettingsVault):
+                return vault
+            return self._finish(vault, "Pincode verified.")
 
     def _wrong(self, message: str) -> tuple[bool, str, bool]:
         lock_s = self._attempts.record_failure()
@@ -100,17 +103,26 @@ class SettingsLockGate:
                 return False, self._vault_problem(exc), True
             self._store_hash(pin)
             return self._finish(vault, "Pincode restored. Your settings are unlocked.")
-        result = self._open_with(pin, verified_message="Pincode set.")
-        if result[0]:
-            self._store_hash(pin)  # only once the vault exists, so the two never disagree
-        return result
+        vault = self._open_or_create(pin)
+        if not isinstance(vault, SettingsVault):
+            return vault
+        # Store the PIN BEFORE signalling "unlocked": the main thread builds AppSession as soon as it is
+        # signalled, and AppSession must find this PIN (else it would offer first-time setup again).
+        # Stored only after the vault exists, so the two never disagree.
+        try:
+            self._store_hash(pin)
+        except OSError:
+            log.warning("Pincode could not be saved")
+            return False, "Pincode could not be saved.", False
+        return self._finish(vault, "Pincode set.")
 
     def _store_hash(self, pin: str) -> None:
         hashed = self._s._hash_pin(pin)
         self._s.save_pin_hash(self._pin_key_path, hashed)
         self._pin_hash = hashed
 
-    def _open_with(self, pin: str, *, verified_message: str) -> tuple[bool, str, bool]:
+    def _open_or_create(self, pin: str) -> "SettingsVault | tuple[bool, str, bool]":
+        """The vault opened (or first created) with ``pin``, or the error reply for the page."""
         try:
             if self.vault_path.is_file():
                 vault = SettingsVault.open(self.vault_path, pin)
@@ -122,7 +134,7 @@ class SettingsLockGate:
         except (OSError, ValueError) as exc:
             log.warning("Settings vault could not be created: %s", exc)
             return False, "Your settings could not be encrypted. Check the settings file and restart the app.", True
-        return self._finish(vault, verified_message)
+        return vault
 
     def _finish(self, vault: SettingsVault, message: str) -> tuple[bool, str, bool]:
         self.vault = vault

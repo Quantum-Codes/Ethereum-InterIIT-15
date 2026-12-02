@@ -189,10 +189,12 @@ class SettingsVault:
         with self._lock:
             # The in-memory files are the newest (every save already went to disk with the old key).
             device_key = _device_key(create=True)
-            self._salt = secrets.token_bytes(16)
-            self._uses_device_key = device_key is not None
-            self._key = _derive_key(new_pin, self._salt, device_key)
-            self._save_locked()
+            salt = secrets.token_bytes(16)
+            key = _derive_key(new_pin, salt, device_key)
+            # Write first, switch after: if the write fails (OSError), memory and disk both keep the
+            # old PIN, so later saves cannot leave a vault the stored PIN no longer opens.
+            self._write(key, salt, device_key is not None)
+            self._key, self._salt, self._uses_device_key = key, salt, device_key is not None
         log.info("Settings vault re-encrypted with the new PIN")
 
     # ------------------------------------------------------------------ storage
@@ -210,13 +212,16 @@ class SettingsVault:
         return header, body[:_NONCE_LEN], body[_NONCE_LEN : _NONCE_LEN + _TAG_LEN], body[_NONCE_LEN + _TAG_LEN :]
 
     def _save_locked(self) -> None:
+        self._write(self._key, self._salt, self._uses_device_key)
+
+    def _write(self, key: bytes, salt: bytes, uses_device_key: bool) -> None:
         header = json.dumps(
-            {"v": _VERSION, "salt": self._salt.hex(), "device_key": self._uses_device_key},
+            {"v": _VERSION, "salt": salt.hex(), "device_key": uses_device_key},
             separators=(",", ":"),
         ).encode("utf-8")
         payload = json.dumps({"files": {str(p): t for p, t in self._files.items()}}).encode("utf-8")
         nonce = secrets.token_bytes(_NONCE_LEN)
-        cipher = AES.new(self._key, AES.MODE_GCM, nonce=nonce)
+        cipher = AES.new(key, AES.MODE_GCM, nonce=nonce)
         cipher.update(_MAGIC + header)
         ciphertext, tag = cipher.encrypt_and_digest(payload)
         secrets_store._atomic_write_bytes(self.path, _MAGIC + header + b"\n" + nonce + tag + ciphertext)

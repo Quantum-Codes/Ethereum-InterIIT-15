@@ -280,3 +280,44 @@ async def test_locked_start_up_over_the_bridge(settings_copy: Path):
             assert msg["cloud_setup"]["address_book"] == settings.address_book
     finally:
         bridge.stop()
+
+
+# ---------------------------------------------------------------------------- review fixes
+
+
+def test_first_pin_is_stored_before_unlock_is_signalled(settings_copy: Path):
+    """__main__ builds AppSession the moment the gate signals; the PIN must already be stored then."""
+    from access_layer.app.session import load_pin_hash
+
+    gate = _gate(settings_copy)
+    seen: list[object] = []
+    real_set = gate._unlocked.set
+
+    def _set() -> None:
+        seen.append(load_pin_hash(settings_copy.parent / ".pin.key")[0])
+        real_set()
+
+    gate._unlocked.set = _set  # type: ignore[method-assign]
+    assert gate.apply_pin_auth({"mode": "setup", "pin": PIN})[0] is True
+    assert seen and seen[0] is not None
+
+
+def test_failed_write_during_pin_change_keeps_the_old_pin(settings_copy: Path, monkeypatch: pytest.MonkeyPatch):
+    import access_layer.app.settings_vault as sv
+
+    path = vault_path_for(settings_copy)
+    vault = SettingsVault.create(path, PIN, collect_settings_files(settings_copy))
+
+    def _disk_full(*_a, **_k):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(sv.secrets_store, "_atomic_write_bytes", _disk_full)
+    with pytest.raises(OSError):
+        vault.rekey(PIN, NEW_PIN)
+    monkeypatch.undo()
+
+    # A later save still uses the old PIN, so the vault and the stored PIN never part ways.
+    vault.write(settings_copy, settings_copy.read_text() + " ")
+    assert SettingsVault.open(path, PIN).read(settings_copy).endswith(" ")
+    with pytest.raises(ModuleError):
+        SettingsVault.open(path, NEW_PIN)

@@ -376,7 +376,7 @@ def _collect_settings_secret_envs(settings_path: Path) -> tuple[set[str], set[st
     """Return (api_key_env_names, tickets_env_names) referenced in ``settings_path``."""
     api_envs: set[str] = set()
     ticket_envs: set[str] = {"ZKAPI_TICKETS_FILE"}
-    if not settings_path.is_file():
+    if not file_overlay.exists(settings_path):  # the vault's copy counts once it is open
         return api_envs, ticket_envs
     try:
         data = json.loads(file_overlay.read_text(settings_path))
@@ -4745,8 +4745,9 @@ class AppSession:
                     try:
                         vault.rekey(old_pin, new_pin)
                         rekeyed = True
-                    except ModuleError as exc:
-                        log.warning("Settings vault could not be re-encrypted: %s", exc.code)
+                    except (ModuleError, OSError) as exc:
+                        # rekey() writes before it switches keys, so the vault still opens with the old PIN.
+                        log.warning("Settings vault could not be re-encrypted: %s", getattr(exc, "code", type(exc).__name__))
                         return False, "Your settings could not be re-encrypted, so the password was not changed.", True
                 hashed = _hash_pin(new_pin)
                 if self._pin_key_path is not None:
@@ -4756,7 +4757,16 @@ class AppSession:
                         log.warning("Password could not be saved")
                         if rekeyed:
                             # Keep the vault and the stored PIN in step: back to the old PIN.
-                            vault.rekey(new_pin, old_pin)
+                            try:
+                                vault.rekey(new_pin, old_pin)
+                            except (ModuleError, OSError):
+                                log.error("Settings vault is on the new password but the password could not be stored")
+                                return (
+                                    False,
+                                    "The password could not be saved, and your settings now open only with the new "
+                                    "password. Try changing it again.",
+                                    True,
+                                )
                         return False, "Password could not be saved.", True
                 self._pin_hash = hashed
                 self._pin_attempts.record_success()

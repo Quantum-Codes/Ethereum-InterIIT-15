@@ -12,6 +12,7 @@ from access_layer.app.pin_attempts import (
     ATTEMPTS_KEY_NAME,
     MAX_LOCK_SECONDS,
     PinAttemptLimiter,
+    key_name_for,
     lock_seconds_for,
 )
 
@@ -80,7 +81,7 @@ def test_record_is_encrypted_and_never_holds_a_date(tmp_path: Path):
         lim.record_failure()
     raw = path.read_bytes()
     assert secrets_store.is_encrypted_bytes(raw)
-    data = json.loads(secrets_store.decrypt_bytes(raw, secrets_store.get_file_key(ATTEMPTS_KEY_NAME)))
+    data = json.loads(secrets_store.decrypt_bytes(raw, secrets_store.get_file_key(key_name_for(path))))
     assert data == {"v": 1, "failures": 5, "remaining": 30}
 
 
@@ -182,3 +183,41 @@ def test_session_lock_survives_a_restart(tmp_path: Path, monkeypatch: pytest.Mon
     # Reset Password shares the same lock.
     ok_c, msg_c, _ = second.apply_pin_auth({"mode": "change", "old_pin": "123456", "new_pin": "654321"})
     assert ok_c is False and "too many incorrect attempts" in msg_c.lower()
+
+
+def test_fresh_clone_on_the_same_computer_starts_clean(tmp_path: Path):
+    # One folder has a record (so the keystore has a key); a second checkout must not look tampered.
+    first = tmp_path / "checkout_a" / ATTEMPTS_FILENAME
+    first.parent.mkdir()
+    lim = _limiter(first, Clock())
+    lim.record_failure()
+    lim.close()
+
+    second = tmp_path / "checkout_b" / ATTEMPTS_FILENAME
+    second.parent.mkdir()
+    fresh = _limiter(second, Clock())
+    assert fresh.tampered is False and fresh.wait_seconds() == 0 and fresh.failures == 0
+
+
+def test_deleting_this_folders_record_still_counts_as_tampering(tmp_path: Path):
+    path = _locked_record(tmp_path)
+    path.unlink()
+    assert _limiter(path, Clock()).tampered is True
+
+
+def test_record_from_the_old_shared_key_is_read_and_moved_to_the_folder_key(tmp_path: Path):
+    path = tmp_path / ATTEMPTS_FILENAME
+    legacy = secrets_store.get_or_create_file_key(ATTEMPTS_KEY_NAME)
+    path.write_bytes(secrets_store.encrypt_bytes(json.dumps({"v": 1, "failures": 5, "remaining": 30}).encode(), legacy))
+
+    lim = _limiter(path, Clock())
+    assert lim.tampered is False and lim.failures == 5 and lim.wait_seconds() == 30
+    data = json.loads(secrets_store.decrypt_bytes(path.read_bytes(), secrets_store.get_file_key(key_name_for(path))))
+    assert data["failures"] == 5
+
+
+def test_record_whose_key_is_gone_starts_clean(tmp_path: Path):
+    path = _locked_record(tmp_path)
+    secrets_store.delete(key_name_for(path))  # e.g. the folder was moved
+    lim = _limiter(path, Clock())
+    assert lim.tampered is False and lim.failures == 0
