@@ -146,6 +146,22 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function openDocInNewTab(doc: DocAttachment) {
+  try {
+    const binary = atob(doc.dataB64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: doc.mime || "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch {
+    // Ignore malformed base64
+  }
+}
+
 export function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactNode[] {
   const ordered = [...pastes].sort((a, b) => a.start - b.start);
   const parts: ReactNode[] = [];
@@ -541,53 +557,10 @@ export function ComposerPanel({
         Request
       </h2>
 
-      {!isSettingsMode && docs.length > 0 ? (
-        <>
-          <ul className="chip-list" aria-label="Attached files">
-            {docs.map((d) => (
-              <li key={d.id} className="chip">
-                <div className="chip-content">
-                  <span className="chip-tag">{d.label}</span>
-                  <span className="chip-preview">
-                    {d.localName} ({formatBytes(d.sizeBytes)})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm sayit-doc-remove-btn"
-                  aria-label={`Remove ${d.label}`}
-                  title={`Remove ${d.label}`}
-                  onClick={() => onRemoveDoc(d.id)}
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M10 11v6M14 11v6"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="composer-note">
-            Tell the assistant what each document is, for example: Document 1 is an invoice from my supplier, pay it.
-          </p>
-        </>
+      {!isSettingsMode && docs.length > 0 && !runActive ? (
+        <p className="composer-note">
+          Tell the assistant what each document is, for example: Document 1 is an invoice from my supplier, pay it.
+        </p>
       ) : null}
 
       {!isSettingsMode && disabledReason ? (
@@ -983,12 +956,66 @@ export function ComposerPanel({
                 </svg>
               </button>
             ) : null}
-            <button
-              type="button"
-              className="sayit-circle-black-btn"
-              aria-label="Attach file"
-              title="Attach .txt, .csv, .pdf, .png, or .jpg"
-              disabled={composerDisabled || totalAttachments >= MAX_ATTACHMENTS}
+            <div className="sayit-attach-popover-wrap">
+              {docs.length > 0 ? (
+                <div className="sayit-attach-popover" role="region" aria-label="Attached files">
+                  <ul className="chip-list" aria-label="Attached files">
+                    {docs.map((d) => (
+                      <li key={d.id} className="chip">
+                        <div className="chip-content">
+                          <span className="chip-tag">{d.label}</span>
+                          <a
+                            href="#open-document"
+                            className="chip-preview chip-preview-link"
+                            title={`Open ${d.localName} in a new tab`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              openDocInNewTab(d);
+                            }}
+                          >
+                            {d.localName} ({formatBytes(d.sizeBytes)})
+                          </a>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm sayit-doc-remove-btn"
+                          aria-label={`Remove ${d.label}`}
+                          title={`Remove ${d.label}`}
+                          onClick={() => onRemoveDoc(d.id)}
+                        >
+                          <svg
+                            width="15"
+                            height="15"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <path
+                              d="M10 11v6M14 11v6"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                className="sayit-circle-black-btn"
+                aria-label="Attach file"
+                title="Attach .txt, .csv, .pdf, .png, or .jpg"
+                disabled={composerDisabled || totalAttachments >= MAX_ATTACHMENTS}
               onClick={() => fileInputRef.current?.click()}
             >
               <svg
@@ -1007,6 +1034,7 @@ export function ComposerPanel({
                 />
               </svg>
             </button>
+            </div>
             <button
               id="run-btn"
               type="button"
