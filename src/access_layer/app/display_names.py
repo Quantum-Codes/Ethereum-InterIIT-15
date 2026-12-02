@@ -219,7 +219,8 @@ class DisplayNames:
             if not isinstance(router, str) or not isinstance(label, str):
                 continue
             if chain_id is not None and opt_chain is not None and opt_chain != chain_id:
-                continue
+                if not (opt_chain == 1 and chain_id == 31337):
+                    continue
             cleaned = router.strip()
             if _ADDR_RE.fullmatch(cleaned) and label.strip():
                 contracts.setdefault(cleaned.lower(), label.strip())
@@ -381,6 +382,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "search_name_declined": "I didn't search or send anything because the search would have included your contact's name.",
     "cloud_declined": "I didn't send this to the cloud model. You can raise the cloud threshold in Settings or turn off the cloud model to keep it local.",
     "approval_timeout": "You didn't approve or decline in time, so nothing was sent. Try again when you're ready.",
+    "clarification_cancelled": "Cancelled. Nothing was done.",
     "clarification_timeout": "You didn't answer the question in time, so I stopped. Send your request again when you're ready.",
     "timeout": "That took too long and timed out before finishing. Try again in a moment.",
 
@@ -459,6 +461,13 @@ ERROR_MESSAGES: dict[str, str] = {
     # Web search & document extraction
     "not_in_page": "I searched the web, but the results didn't answer your question. Nothing was sent—try rewording it or picking another search engine in Settings.",
     "not_in_source": "I read the document, but it didn't contain what you asked for. Nothing was sent.",
+    "rendered_mismatch": "The document's text didn't match what its page actually shows, so I stopped and nothing was sent. Check the document or type the value yourself.",
+    "rendered_unavailable": "I couldn't check what that PDF page actually shows with OCR, so I stopped and nothing was sent. Try another file or type the value yourself.",
+    "image_address_unverified": "That address was read from an image, where OCR can misread characters, and it didn't have a valid checksum or match a contact. Nothing was sent—type or paste the address yourself.",
+    "image_needs_ocr": "I couldn't read that image because OCR isn't available right now, so nothing was sent. Install the OCR package or type the details yourself.",
+    "image_has_transparency": "That image has transparency, so what it shows depends on the background. Nothing was sent—save it with a solid background or type the details yourself.",
+    "image_unreadable": "I couldn't read that image file, so nothing was sent. Try another PNG or JPEG, or type the details yourself.",
+    "image_no_text": "I couldn't find any readable text in that image, so nothing was sent. Check the image or type the details yourself.",
     "no_evidence": "I couldn't find enough clear evidence in the document or web page to answer that safely.",
     "search_blocked": "The search engine asked for a bot check instead of returning results. Try again later or switch search engines in Settings.",
     "search_unavailable": "I couldn't reach the selected search engine right now. Pick another one in Settings and try again.",
@@ -534,6 +543,8 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
         return "The AI model took too long to answer. Try again, raise its timeout, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "request_failed":
         return "The local AI model isn't running right now. Start it, or switch to a cloud model in Settings."
+    if module == "front.llm" and cleaned_code == "http_error" and "rejected the api key" in cleaned_raw.lower():
+        return "Your cloud AI provider rejected the API key. Check or replace your key in Settings -> AI Model Engine and try again."
 
     mapped = ERROR_MESSAGES.get(cleaned_code)
     if mapped is not None:

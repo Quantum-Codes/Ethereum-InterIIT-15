@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ActivityLog } from "./ActivityLog";
 import "./SettingsCenter.css";
 
-export type SettingsCategory = "providers" | "tokens" | "signing" | "address_book" | "ai" | "search" | "wallet";
+export type SettingsCategory = "providers" | "tokens" | "signing" | "address_book" | "ai" | "search" | "wallet" | "help";
 
 type EditableCapField =
   | "perTxCap"
@@ -35,13 +35,14 @@ export const SETTINGS_CATEGORIES: Array<{
   label: string;
   shortLabel: string;
 }> = [
+  { id: "wallet", label: "Wallet & Bridge", shortLabel: "Wallet" },
   { id: "providers", label: "Providers & Toolchain", shortLabel: "Providers" },
   { id: "tokens", label: "Per-Token Caps", shortLabel: "Token Caps" },
   { id: "signing", label: "Signing & Approvals", shortLabel: "Signing" },
   { id: "address_book", label: "Address book", shortLabel: "Address book" },
   { id: "ai", label: "AI Model Engine", shortLabel: "AI Model" },
   { id: "search", label: "Web Search", shortLabel: "Web Search" },
-  { id: "wallet", label: "Wallet & Bridge", shortLabel: "Wallet" },
+  { id: "help", label: "Help", shortLabel: "Help" },
 ];
 
 export const INITIAL_TOKENS: TokenCapPolicy[] = [
@@ -85,6 +86,7 @@ export interface SettingsCenterProps {
   llamaSlot?: ReactNode;
   webSearchSlot?: ReactNode;
   walletSlot: ReactNode;
+  helpSlot?: ReactNode;
   providersSlot?: ReactNode;
   addressBookSlot?: ReactNode;
   hideCategoryTabs?: boolean;
@@ -108,6 +110,7 @@ export function SettingsCenter({
   llamaSlot,
   webSearchSlot,
   walletSlot,
+  helpSlot,
   providersSlot,
   addressBookSlot,
   hideCategoryTabs = false,
@@ -295,6 +298,14 @@ export function SettingsCenter({
           hidden={!showModule("wallet")}
         >
           <div className="sayit-embedded-slot">{walletSlot}</div>
+        </section>
+
+        <section
+          className="sayit-module-card"
+          aria-label="Help"
+          hidden={!showModule("help")}
+        >
+          {helpSlot ? <div className="sayit-embedded-slot">{helpSlot}</div> : null}
         </section>
 
         <section

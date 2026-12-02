@@ -8,6 +8,7 @@ import {
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 import { EthDiamond } from "./EthDiamond";
 import "./LoginGate.css";
+import { pickWallet } from "../walletChoice";
 
 export interface LoginGateProps {
   unlocked: boolean;
@@ -18,8 +19,11 @@ export interface LoginGateProps {
   chainId: number | null;
   connectError: string | null;
   onConnectWallet: (connectorId: string) => void;
+  /** The wallet chosen in Settings (saved in the settings file), if any. */
+  preferredWalletId?: string | null;
+  /** The app's settings (with the saved wallet choice) have arrived after the PIN. */
+  settingsReady?: boolean;
   onDisconnectWallet?: () => void;
-  onRefreshWallets: () => void;
   bridgeStatus: BridgeConnectionState;
   onReconnectBridge: () => void;
   onCancelSession?: () => void;
@@ -82,7 +86,8 @@ export function LoginGate({
   address,
   connectError,
   onConnectWallet,
-  onRefreshWallets,
+  preferredWalletId = null,
+  settingsReady = true,
   bridgeStatus,
   onReconnectBridge,
   pinConfigured,
@@ -110,8 +115,8 @@ export function LoginGate({
   const onConnectWalletRef = useRef(onConnectWallet);
   onConnectWalletRef.current = onConnectWallet;
 
-  const primaryConnector: DiscoveredWallet | null =
-    connectors.find((c) => c.id !== "injected") ?? connectors[0] ?? null;
+  // The wallet chosen in Settings -> Wallet & Bridge (if installed), else the first one found.
+  const primaryConnector: DiscoveredWallet | null = pickWallet(connectors, preferredWalletId);
 
   useEffect(() => {
     if (!unlocked) {
@@ -156,6 +161,8 @@ export function LoginGate({
   useEffect(() => {
     if (unlocked || step !== "connecting" || connectPhase !== "auto") return;
     if (!pinVerified || bridgeStatus === "disconnected" || address !== null) return;
+    // Wait for the settings (they carry the saved wallet choice) so the right wallet is used.
+    if (!settingsReady) return;
     if (autoAttemptedRef.current) return;
 
     autoAttemptedRef.current = true;
@@ -175,6 +182,7 @@ export function LoginGate({
     address,
     primaryConnector,
     connectError,
+    settingsReady,
   ]);
 
   // Switch to the manual fallback immediately if the automatic attempt errors or is rejected.
@@ -251,6 +259,18 @@ export function LoginGate({
       setPinError(pinResult.message);
     }
   }, [pinResult, step]);
+
+  useEffect(() => {
+    if (step !== "pincode" || !pinError || pinPending) return;
+    const timer = window.setTimeout(() => {
+      const lastInput = pinInputRefs.current[5];
+      if (!lastInput || lastInput.disabled) return;
+      lastInput.focus();
+      const len = lastInput.value.length;
+      lastInput.setSelectionRange(len, len);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [step, pinError, pinPending]);
 
   if (unlocked) {
     return null;
@@ -527,29 +547,6 @@ export function LoginGate({
                         {connectError}
                       </p>
                     ) : null}
-
-                    <div className="sayit-wallet-connect-list">
-                      {primaryConnector === null ? (
-                        <p className="sayit-wallet-empty-note">
-                          No EIP-6963 browser wallets detected yet.
-                        </p>
-                      ) : (
-                        <button
-                          type="button"
-                          className="sayit-wallet-connect-btn"
-                          onClick={() => onConnectWallet(primaryConnector.id)}
-                        >
-                          Connect wallet
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="sayit-modal-link-btn"
-                        onClick={onRefreshWallets}
-                      >
-                        Refresh wallets
-                      </button>
-                    </div>
                   </>
                 ) : null}
               </>

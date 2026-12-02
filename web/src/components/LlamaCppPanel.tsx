@@ -123,8 +123,10 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
   );
 
   return (
-    <details className="card setup-card llama-card">
-      <summary>Local model server (llama.cpp)</summary>
+    <section className="card setup-card llama-card" aria-labelledby="llama-server-title">
+      <h2 id="llama-server-title" className="sayit-static-card-title">
+        Local model server (llama.cpp)
+      </h2>
       {!selected ? (
         <p className="setup-note">
           {setup ? "No local model is configured in the settings file." : "Waiting for the bridge to report the local model."}
@@ -190,6 +192,6 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
           </p>
         </>
       )}
-    </details>
+    </section>
   );
 });

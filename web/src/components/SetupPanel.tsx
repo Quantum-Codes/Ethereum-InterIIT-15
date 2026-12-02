@@ -397,38 +397,30 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   }));
 
   return (
-    <details className="card setup-card">
-      <summary>Cloud model setup</summary>
-      <p className="setup-note">
-        Add or change a cloud model and its key. Keys and tickets are kept on this computer only.
-      </p>
+    <section className="card setup-card" aria-labelledby="cloud-model-setup-title">
+      <h2 id="cloud-model-setup-title" className="sayit-static-card-title">
+        Cloud model setup
+      </h2>
 
       {setup ? (
-        <div className="settings-switch-block">
-          <h4 id="setup-api-type-title" className="settings-subhead">API type</h4>
-          <div className="planner-mode-row">
-            <div id="setup-api-type-select" className="planner-mode-switch" role="radiogroup" aria-labelledby="setup-api-type-title">
-              {(["normal", "zkapi"] as const).map((type) => {
-                const active = (type === "zkapi") === isZkapi;
-                return (
-                  <button
-                    key={type}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={active ? "planner-mode-btn is-active" : "planner-mode-btn"}
-                    onClick={() => chooseApiType(type)}
-                  >
-                    {type === "zkapi" ? "zkAPI" : "Normal API"}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="setup-note planner-mode-note">
-              {isZkapi
-                ? "OpenRouter through Open Anonymity tickets: requests cannot be linked to you."
-                : "The provider's own endpoint with your API key."}
-            </p>
+        <div className="settings-switch-block settings-switch-inline">
+          <h4 id="setup-api-type-title" className="planner-mode-title">API type:</h4>
+          <div id="setup-api-type-select" className="planner-mode-switch" role="radiogroup" aria-labelledby="setup-api-type-title">
+            {(["normal", "zkapi"] as const).map((type) => {
+              const active = (type === "zkapi") === isZkapi;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={active ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                  onClick={() => chooseApiType(type)}
+                >
+                  {type === "zkapi" ? "zkAPI" : "Normal API"}
+                </button>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -678,8 +670,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         />
       </label>
       <p className="setup-note">
-        With the Planner on Local, a request whose score reaches this number goes to the cloud model
-        (&ldquo;Send 1 ETH to Alice&rdquo; scores 3; &ldquo;hello&rdquo; scores 0). Usual value: 5. Not used when the Planner is Cloud.
+        Usual value: 5. Not used when the Planner is Cloud.
       </p>
 
       <label className="check" htmlFor="setup-ask-cloud-checkbox">
@@ -700,7 +691,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       ) : null}
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
       {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}
-    </details>
+    </section>
   );
 });
 
@@ -750,12 +741,11 @@ export interface SigningPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
-  onOpenTokenCaps?: () => void;
 }
 
 /** Signing confirmation and permit expiry settings. A draft until the Save at the bottom of Settings. */
 export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>(function SigningPanel(
-  { bridgeReady, runActive, setup, onOpenTokenCaps },
+  { bridgeReady, runActive, setup },
   ref
 ) {
   const [askEvery, setAskEvery] = useState(false);
@@ -771,7 +761,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     setSeeded(true);
   }, [setup, seeded]);
 
-  const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; error?: string } => {
+  const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string } => {
     if (!setup || !seeded) return { changes: [] };
     const changes: string[] = [];
     const maxExpiry = setup.maxPermitDeadlineSeconds ?? 86400;
@@ -779,6 +769,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     const expirySeconds = Math.round(parsedExpiryMinutes * 60);
 
     const askChanged = askEvery !== setup.askBeforeEverySigning;
+    const askLoosened = askChanged && !askEvery;
     if (askChanged) {
       changes.push(`Ask before every signing action: ${askEvery ? "on" : "off"}`);
     }
@@ -792,6 +783,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
       return {
         changes,
+        loosened: askLoosened,
         error: `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`,
       };
     }
@@ -800,7 +792,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
       ...(askChanged ? { askBeforeEverySigning: askEvery } : {}),
       ...(expiryChanged ? { permitExpirySeconds: expirySeconds } : {}),
     };
-    return { setup: payload, changes };
+    return { setup: payload, changes, loosened: askLoosened };
   };
 
   useImperativeHandle(ref, () => ({
@@ -824,24 +816,9 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
         <span>Ask before every signing action</span>
       </label>
       <p className="setup-note">
-        On: every transaction waits for your Approve click on our card before MetaMask. Off: small
+        On: every transaction waits for your Approve click on our card before your wallet. Off: small
         transactions under your auto-approve limit are approved automatically (the card still shows them,
-        and MetaMask still asks you to sign).
-      </p>
-      <p className="setup-note">
-        Per-token auto-approve limits are set in{" "}
-        {onOpenTokenCaps ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onOpenTokenCaps}
-          >
-            Per-Token Caps
-          </button>
-        ) : (
-          "Per-Token Caps"
-        )}
-        .
+        and your wallet still asks you to sign).
       </p>
 
       <h4 className="settings-subhead settings-subhead-divided">Permits</h4>

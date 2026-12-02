@@ -95,7 +95,7 @@ def wait_for_block(
                 (
                     f"The app's RPC node is behind your wallet (RPC node is at block {node_desc}, "
                     f"wallet reported block {min_block}) and did not catch up within {wait_timeout:g}s. "
-                    "Choose another RPC node in Settings or use the same RPC node that MetaMask uses."
+                    "Choose another RPC node in Settings or use the same RPC node that your wallet uses."
                 ),
                 {
                     "rpc_block": last_node_block,
@@ -219,11 +219,10 @@ class SyncedRpcClient:
 
 class HttpRpcClient:
     def __init__(self, url: str = DEFAULT_RPC_URL, timeout: float = 10.0):
-        self.url, self.timeout, self._id = url, timeout, 0
+        self.url, self.timeout = url, timeout
 
     def call(self, method: str, params: list[Any]) -> Any:
-        self._id += 1
-        body = json.dumps({"jsonrpc": "2.0", "id": self._id, "method": method, "params": params}).encode()
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
         req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
         try:
             with transport.urlopen(req, timeout=self.timeout, purpose="RPC") as r:

@@ -28,13 +28,16 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from ..core import ModuleError
+from ..front.llm import _is_api_key_error
 from ..net import transport
+from ..webfetch.fetch import DEFAULT_USER_AGENT
 from .model_directory import DEPRECATED, effort_levels
 
 MODULE = "app.model_catalog"
 MAX_MODELS = 1000
 _ID_RE = re.compile(r"^[A-Za-z0-9~][A-Za-z0-9._:/@~+-]{0,199}$")
-_USER_AGENT = "access-layer/1"
+# The same generic browser User-Agent as every page fetch: never the app's name (C14, FIX61).
+_USER_AGENT = DEFAULT_USER_AGENT
 
 OA_MODEL_TICKETS_URL = "https://org.openanonymity.ai/chat/model-tickets"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
@@ -91,7 +94,15 @@ def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, A
     except ModuleError:
         raise
     except urllib.error.HTTPError as exc:
-        status, raw = exc.code, b""
+        status = exc.code
+        try:
+            raw = exc.read(16_384) or b""
+        except Exception:
+            raw = b""
+        try:
+            exc.close()
+        except Exception:
+            pass
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         # The reason only; never the request (it may carry a key in a header).
         raise _err("models_unavailable", f"could not reach the model list ({type(exc).__name__})") from None
@@ -153,7 +164,11 @@ def list_provider_models(provider: str, api_key: Optional[str], *, http: HttpFn 
         "anthropic": {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
     }[ep["auth"]]
     status, data = http(ep["url"], headers, timeout)
-    if status in (401, 403):
+    if status in (401, 403) or (
+        status == 400
+        and data is not None
+        and _is_api_key_error(status, json.dumps(data).encode("utf-8"))
+    ):
         raise _err("models_unavailable", "The provider refused the API key.")
     if status != 200 or not isinstance(data, dict):
         raise _err("models_unavailable", f"The provider's model list answered HTTP {status}.")

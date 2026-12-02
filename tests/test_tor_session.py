@@ -455,8 +455,6 @@ def test_no_module_opens_connections_outside_the_network_layer() -> None:
     pattern = re.compile(r"urllib\.request\.urlopen\(|urllib\.request\.build_opener\(|HTTPS?Connection\(|socket\.create_connection\(|\.urlopen\(")
     allowed = {
         "net/transport.py",
-        # Loopback only: llama-server /props (checked loopback before the call).
-        "app/session.py",
     }
     offenders = []
     for path in root.rglob("*.py"):
@@ -469,14 +467,14 @@ def test_no_module_opens_connections_outside_the_network_layer() -> None:
                 offenders.append(f"{rel}:{i}: {line.strip()}")
     assert offenders == [], offenders
     session = (root / "app" / "session.py").read_text(encoding="utf-8")
-    assert session.count("urllib.request.urlopen(") == 1  # the loopback llama-server /props read only
+    assert session.count("urllib.request.urlopen(") == 0  # even loopback /props now goes through transport (D-2)
 
 
 def test_page_has_the_network_switch_and_route_badges() -> None:
     web = Path(__file__).resolve().parents[1] / "web" / "src"
     panel = (web / "components" / "NetworkPanel.tsx").read_text(encoding="utf-8")
     assert "Send everything through Tor" in panel and "Use my own IP" in panel
-    assert "When a site blocks Tor" in panel and "MetaMask is not routed by this app" in panel
+    assert "When a site blocks Tor" in panel and "Your wallet is not routed by this app" in panel
     app = (web / "App.tsx").read_text(encoding="utf-8")
     providers = app[app.index("providersSlot={") :]
     assert providers.index("<PlannerModeSwitch") < providers.index("<NetworkPanel")  # Execution, then Network

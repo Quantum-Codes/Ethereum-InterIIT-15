@@ -328,14 +328,16 @@ def test_never_and_no_run_do_not_ask(socks_srv: FakeSocks, monkeypatch: pytest.M
 
 
 def test_runs_and_keys_get_separate_circuits(tor: FakeSocks) -> None:
-    t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
-    t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
+    with t.run_scope(None, None):
+        t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
+        t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
     t.new_run_isolation()
-    t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
-    t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
-    t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
+    with t.run_scope(None, None):
+        t.urlopen("http://a.example.test/", timeout=5, purpose="x").read()
+        t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
+        t.urlopen("http://station.example.test/", timeout=5, purpose="zk", isolation=t.fresh_isolation()).read()
     users = [c.username for c in tor.connects]
-    assert users[0] == users[1]  # same run: same circuit
+    assert users[0] == users[1]  # same run, same host: same circuit
     assert len({users[1], users[2], users[3], users[4]}) == 4  # new run, and each key, get their own
 
 
@@ -497,48 +499,3 @@ def test_probe_socks_against_fake_socks_succeeds(tor: FakeSocks) -> None:
     ok, detail = t.probe_socks(timeout=2.0)
     assert ok is True
     assert detail == f"running at 127.0.0.1:{tor.port}"
-
-
-def test_check_internet_direct_and_tor(tor: FakeSocks, monkeypatch: pytest.MonkeyPatch) -> None:
-    _guard_direct(monkeypatch)
-    # In Tor mode, check_internet must go through Tor (never direct) and fail cleanly when remote fails.
-    tor.reply = b""
-    assert t.check_internet(timeout=1.0) is False
-    assert tor.connects, "check_internet in Tor mode did not use Tor"
-
-    # When local Tor SOCKS port is unreachable, check_internet returns True (do not lock user out of Settings).
-    t.configure(t.NetworkSettings(mode="tor", socks="socks5h://127.0.0.1:1"))
-    assert t.check_internet(timeout=1.0) is True
-
-    # In direct mode, returns True when a probe succeeds and False when all fail.
-    t.configure(t.NetworkSettings(mode="direct"))
-
-    class _OkResp:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-    class _OkOpener:
-        def open(self, req, timeout=None):
-            return _OkResp()
-
-    class _FailOpener:
-        def open(self, req, timeout=None):
-            raise OSError("network unreachable")
-
-    monkeypatch.setattr(t, "_direct_opener", lambda handlers=(): _OkOpener())
-    assert t.check_internet(timeout=1.0) is True
-
-    monkeypatch.setattr(t, "_direct_opener", lambda handlers=(): _FailOpener())
-    assert t.check_internet(timeout=1.0) is False
-
-
-def test_check_internet_without_pysocks_does_not_lock_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(t, "socks", None)
-    t.configure(t.NetworkSettings(mode="tor"))
-    try:
-        assert t.check_internet(timeout=1.0) is True  # Settings shows the PySocks error instead
-    finally:
-        t.configure(t.NetworkSettings(mode="direct"))

@@ -391,7 +391,10 @@ class HeliosManager:
         while True:
             if cancelled is not None and cancelled():
                 raise HeliosWaitCancelled()
-            rc = self._proc.poll()
+            proc = self._proc
+            if proc is None:
+                raise HeliosWaitCancelled()
+            rc = proc.poll()
             if rc is not None:
                 tail = self._read_stderr_tail(secrets)
                 self.stop()

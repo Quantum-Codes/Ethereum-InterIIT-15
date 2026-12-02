@@ -188,7 +188,7 @@ def test_fix33_doc_origin_recipient_and_rule6_branch_need_click_with_reason():
     )
     assert rep_branch.status["n3"] == "ok"
     assert rep_branch.auto_approved == []
-    assert any(line.startswith("Needs your click:") and "branch" in line for line in approve_branch[0]["lines"])
+    assert any("document or web" in line.lower() and "rule 6" not in line.lower() for line in approve_branch[0]["lines"])
 
 
 def test_fix33_typed_contact_passes_rule2_and_chain_math_passes():

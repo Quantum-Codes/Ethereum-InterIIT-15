@@ -6,11 +6,12 @@ Purpose:
     tool and every filter uses the same format.
 
 Inputs / Outputs:
-    - MARKER_KINDS: ("days_until", "date_from_now")
-    - MARKER_RE: `^<:(days_until|date_from_now):(-?[0-9]{1,15})>$`
+    - MARKER_KINDS: ("days_until", "date_from_now", "ago")
+    - MARKER_RE: `^<:(days_until|date_from_now|ago):(-?[0-9]{1,15})>$`
     - build_marker(kind: str, left: int) -> str
     - parse_marker(text: object) -> tuple[str, int] | None
-    LEFT is a signed whole number of seconds (expiration minus now), in plain decimal digits.
+    LEFT is a signed whole number of seconds (expiration minus now for days_until/date_from_now,
+    or now minus event time for ago), in plain decimal digits.
 
 Failure codes:
     - ModuleError("core.markers", "bad_marker_kind" | "bad_marker_value", ...): unknown kind, or LEFT is
@@ -23,8 +24,8 @@ from typing import Optional
 from .errors import ModuleError
 
 MODULE = "core.markers"
-MARKER_KINDS = ("days_until", "date_from_now")
-MARKER_RE = re.compile(r"^<:(days_until|date_from_now):(-?[0-9]{1,15})>$")
+MARKER_KINDS = ("days_until", "date_from_now", "ago")
+MARKER_RE = re.compile(r"^<:(days_until|date_from_now|ago):(-?[0-9]{1,15})>$")
 
 
 def build_marker(kind: str, left: int) -> str:

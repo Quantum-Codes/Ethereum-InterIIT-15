@@ -1,16 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { describeKind, describeParents, describeResult, describeStep } from "../dagDescribe";
+import {
+  describeKind,
+  describeNodeSummary,
+  describeParents,
+  describeResult,
+  describeStep,
+} from "../dagDescribe";
 import {
   annotateAddressesWithNames,
   extractToolName,
   formatOutputSourceBadge,
   formatSigningOutputSummary,
+  isSigningTool,
   mergePlanSteps,
   normalizeNodeStatus,
   renderTimeMarkers,
 } from "../state";
-import type { NodeProgress, PlannedNode, StepKind } from "../types";
+import type { NodeProgress, PlannedNode } from "../types";
 
 export interface PlanViewProps {
   plannedNodes: PlannedNode[];
@@ -19,14 +26,6 @@ export interface PlanViewProps {
   runFinished?: boolean;
   displayNames?: Record<string, string>;
 }
-
-const KIND_LABELS: Record<StepKind, string> = {
-  read: "read",
-  compute: "compute",
-  condition: "condition",
-  sign: "sign",
-  tool: "tool",
-};
 
 const FRIENDLY_TOOL_LABELS: Record<string, string> = {
   get_bal: "Get balance",
@@ -80,6 +79,9 @@ function placeNear(el: HTMLElement): { top: number; left: number } {
   return { top, left };
 }
 
+type SemanticCategory = "waiting" | "running" | "done" | "failed" | "skipped";
+type MergedStep = ReturnType<typeof mergePlanSteps>[number];
+
 type NodeBox = { x: number; y: number; w: number; h: number };
 
 type EdgeEnds = {
@@ -92,33 +94,54 @@ type EdgeEnds = {
   y2: number;
 };
 
-const EDGE_IDLE = "#6b7280";
-const EDGE_LIVE = "#4ade80";
-const EDGE_DONE = "#047857";
-const EDGE_FAIL = "#ef4444";
-const EDGE_SKIP = "#4b5563";
+const EDGE_IDLE = "#3f4754";
+const EDGE_SKIP = "#3f4754";
 
-function edgeStroke(parentCategory: string, childCategory: string): string {
-  if (childCategory === "skipped") return EDGE_SKIP;
-  if (parentCategory === "failed" || childCategory === "failed") return EDGE_FAIL;
-  if (parentCategory === "running" || childCategory === "running") return EDGE_LIVE;
-  if (parentCategory === "done" && childCategory === "waiting") return EDGE_LIVE;
-  if (parentCategory === "done") return EDGE_DONE;
-  return EDGE_IDLE;
+function getSemanticCategory(step: MergedStep): SemanticCategory {
+  const base = normalizeNodeStatus(step.progress?.status).category;
+  if (base === "done" && (step.type === "cond" || step.kind === "condition")) {
+    const out = step.progress?.output;
+    if (typeof out === "string" && out.trim().toLowerCase() === "false") {
+      return "failed";
+    }
+  }
+  return base;
 }
 
-function rimPoint(box: NodeBox, side: "left" | "right", index: number, count: number): { x: number; y: number } {
-  const cx = box.x + box.w / 2;
-  const cy = box.y + box.h / 2;
-  const radius = Math.min(box.w, box.h) / 2;
-  const spread = count <= 1 ? 0 : ((index - (count - 1) / 2) / ((count - 1) / 2)) * 0.65;
-  const angle = side === "right" ? spread : Math.PI - spread;
-  return { x: cx + Math.cos(angle) * radius, y: cy + Math.sin(angle) * radius };
+function edgeStroke(
+  parentCategory: SemanticCategory,
+  childCategory: SemanticCategory
+): { baseColor: string; dimmed: boolean; animated: boolean } {
+  if (childCategory === "skipped" || parentCategory === "skipped") {
+    return { baseColor: EDGE_SKIP, dimmed: true, animated: false };
+  }
+  if (parentCategory === "done") {
+    return { baseColor: EDGE_IDLE, dimmed: false, animated: true };
+  }
+  return { baseColor: EDGE_IDLE, dimmed: false, animated: false };
 }
 
-function edgePath(x1: number, y1: number, x2: number, y2: number): { d: string; head: string } {
-  const dir = x2 >= x1 ? 1 : -1;
+function anchorPoint(
+  box: NodeBox,
+  side: "left" | "right",
+  index: number,
+  count: number
+): { x: number; y: number } {
+  const spread = count <= 1 ? 0 : (index - (count - 1) / 2) * 14;
+  if (side === "right") {
+    return { x: box.x + box.w, y: box.y + box.h / 2 + spread };
+  }
+  return { x: box.x, y: box.y + box.h / 2 + spread };
+}
+
+function edgePath(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): { d: string; head: string } {
   const headLen = 8;
+  const dir = x2 >= x1 ? 1 : -1;
   const lineX = x2 - dir * headLen;
   const span = Math.max(24, Math.abs(x2 - x1) * 0.45);
   const d = `M ${x1} ${y1} C ${x1 + dir * span} ${y1}, ${lineX - dir * span} ${y2}, ${lineX} ${y2}`;
@@ -127,7 +150,7 @@ function edgePath(x1: number, y1: number, x2: number, y2: number): { d: string; 
 }
 
 function hoverResult(
-  step: ReturnType<typeof mergePlanSteps>[number],
+  step: MergedStep,
   displayNames?: Record<string, string>
 ): { text: string; source: string | null; isError: boolean } | null {
   if (step.progress?.error) {
@@ -139,17 +162,57 @@ function hoverResult(
   }
   const output = step.progress?.output;
   if (output === undefined || output === "") return null;
-  const signing = formatSigningOutputSummary(output);
+  const tool = extractToolName(step.call);
+  const canParseTx = Boolean(tool && isSigningTool(tool) && !step.progress?.source);
+  const signing = canParseTx ? formatSigningOutputSummary(output) : null;
   const text = signing
     ? annotateAddressesWithNames(signing.headline, displayNames)
-    : describeResult(renderTimeMarkers(output, step.progress?.receivedAt ?? 0), displayNames);
+    : describeResult(
+        renderTimeMarkers(output, step.progress?.receivedAt ?? 0, Date.now()),
+        displayNames,
+        canParseTx ? tool ?? undefined : undefined
+      );
   const source = formatOutputSourceBadge(step.progress?.source);
   return { text, source: source || null, isError: false };
 }
 
-function buildLayeredColumns(
-  steps: ReturnType<typeof mergePlanSteps>
-): { maxLayer: number; columns: Map<number, typeof steps> } {
+function cardLiveSubtitle(
+  step: MergedStep,
+  semantic: SemanticCategory,
+  displayNames?: Record<string, string>
+): string {
+  if (step.progress?.error) {
+    return annotateAddressesWithNames(step.progress.error, displayNames);
+  }
+  if (semantic === "done" || semantic === "failed") {
+    const output = step.progress?.output;
+    if (output !== undefined && output !== "") {
+      const trimmed = output.trim();
+      if (step.type === "cond" || step.kind === "condition") {
+        if (trimmed.toLowerCase() === "false") return "Condition not met";
+        if (trimmed.toLowerCase() === "true") return "Condition met";
+      }
+      const tool = extractToolName(step.call);
+      const canParseTx = Boolean(tool && isSigningTool(tool) && !step.progress?.source);
+      const signing = canParseTx ? formatSigningOutputSummary(output) : null;
+      if (signing) {
+        return annotateAddressesWithNames(signing.headline, displayNames);
+      }
+      return describeResult(
+        renderTimeMarkers(output, step.progress?.receivedAt ?? 0, Date.now()),
+        displayNames,
+        canParseTx ? tool ?? undefined : undefined
+      );
+    }
+    if (semantic === "failed") return "Failed";
+  }
+  return describeNodeSummary(step.type, step.call, displayNames);
+}
+
+function buildLayeredColumns(steps: MergedStep[]): {
+  maxLayer: number;
+  columns: Map<number, MergedStep[]>;
+} {
   const layerMap = new Map<string, number>();
   for (const step of steps) {
     let maxParentLayer = -1;
@@ -162,7 +225,7 @@ function buildLayeredColumns(
     layerMap.set(step.id, maxParentLayer + 1);
   }
 
-  const columns = new Map<number, typeof steps>();
+  const columns = new Map<number, MergedStep[]>();
   let maxLayer = 0;
   for (const step of steps) {
     const layer = layerMap.get(step.id) ?? 0;
@@ -175,7 +238,7 @@ function buildLayeredColumns(
   return { maxLayer, columns };
 }
 
-const GRAPH_STEP_MS = 560;
+const GRAPH_STEP_MS = 700;
 
 export function PlanView({
   plannedNodes,
@@ -185,31 +248,38 @@ export function PlanView({
   displayNames,
 }: PlanViewProps) {
   const [minimized, setMinimized] = useState(false);
-  const [zoomPct, setZoomPct] = useState(100);
+  const [userZoomPct, setUserZoomPct] = useState<number | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
-  const [graphHeight, setGraphHeight] = useState(140);
+  const [graphHeight, setGraphHeight] = useState(172);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoverBox, setHoverBox] = useState<{ top: number; left: number } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
   const panDragRef = useRef<{
     startX: number;
     startY: number;
     origX: number;
     origY: number;
+    moved: boolean;
   } | null>(null);
+  const suppressClickRef = useRef(false);
   const resizeDragRef = useRef<{ startY: number; origH: number } | null>(null);
   const hoverElRef = useRef<HTMLElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const flowRef = useRef<HTMLDivElement | null>(null);
   const nodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const edgeSigRef = useRef("");
   const [edgeEnds, setEdgeEnds] = useState<EdgeEnds[]>([]);
   const [flowSize, setFlowSize] = useState({ w: 0, h: 0 });
-  const [shownCount, setShownCount] = useState(0);
+  const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 });
+  const [shownCount, setShownCount] = useState(() => (runFinished ? graphEvents.length : 0));
   const [reduceMotion, setReduceMotion] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+
   const planSignature = plannedNodes.map((node) => `${node.id}:${node.call}`).join("|");
-  const visibleCount = reduceMotion || runFinished ? graphEvents.length : shownCount;
+  const visibleCount = reduceMotion ? graphEvents.length : shownCount;
   const shownStatuses: Record<string, NodeProgress> = {};
   for (const event of graphEvents.slice(0, visibleCount)) {
     shownStatuses[event.id] = event;
@@ -231,16 +301,19 @@ export function PlanView({
   }, [planSignature]);
 
   useEffect(() => {
-    if (reduceMotion || runFinished || shownCount >= graphEvents.length) return;
+    if (reduceMotion || shownCount >= graphEvents.length) return;
     const timer = window.setTimeout(() => {
       setShownCount((count) => Math.min(count + 1, graphEvents.length));
     }, GRAPH_STEP_MS);
     return () => window.clearTimeout(timer);
-  }, [reduceMotion, runFinished, shownCount, graphEvents.length, planSignature]);
+  }, [reduceMotion, shownCount, graphEvents.length, planSignature]);
 
   useEffect(() => {
     if (planSignature && planSignature !== prevPlanSignatureRef.current) {
       setMinimized(false);
+      setPan({ x: 0, y: 0 });
+      setUserZoomPct(null);
+      setSelectedId(null);
       sectionRef.current?.scrollIntoView({ block: "nearest" });
     }
     prevPlanSignatureRef.current = planSignature;
@@ -249,6 +322,30 @@ export function PlanView({
   useEffect(() => {
     if (compactForSigning) setMinimized(true);
   }, [compactForSigning]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId]);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || minimized) return;
+    const updateCanvas = () => {
+      const next = { w: canvas.clientWidth, h: canvas.clientHeight };
+      setCanvasSize((prev) => (prev.w === next.w && prev.h === next.h ? prev : next));
+    };
+    updateCanvas();
+    const obs = new ResizeObserver(updateCanvas);
+    obs.observe(canvas);
+    return () => obs.disconnect();
+  }, [minimized, graphHeight]);
+
+  const { maxLayer, columns } = buildLayeredColumns(steps);
 
   useLayoutEffect(() => {
     const root = flowRef.current;
@@ -268,6 +365,7 @@ export function PlanView({
           h: rect.height / scale,
         });
       }
+
       const incoming = new Map<string, string[]>();
       const outgoing = new Map<string, string[]>();
       for (const step of steps) {
@@ -280,6 +378,7 @@ export function PlanView({
           outgoing.set(parentId, children);
         }
       }
+
       const next: EdgeEnds[] = [];
       for (const [childId, parents] of incoming) {
         const child = boxes.get(childId);
@@ -288,8 +387,13 @@ export function PlanView({
           const parent = boxes.get(parentId);
           if (!parent) return;
           const siblings = outgoing.get(parentId) ?? [childId];
-          const start = rimPoint(parent, "right", Math.max(0, siblings.indexOf(childId)), siblings.length);
-          const end = rimPoint(child, "left", index, parents.length);
+          const start = anchorPoint(
+            parent,
+            "right",
+            Math.max(0, siblings.indexOf(childId)),
+            siblings.length
+          );
+          const end = anchorPoint(child, "left", index, parents.length);
           next.push({
             key: `${parentId}->${childId}`,
             parentId,
@@ -315,7 +419,16 @@ export function PlanView({
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
-  }, [planSignature, minimized, steps]);
+  }, [planSignature, minimized, steps.length]);
+
+  const availW = Math.max(120, canvasSize.w - 48);
+  const availH = Math.max(70, canvasSize.h - 44);
+  const rawFit =
+    flowSize.w > 0 && flowSize.h > 0 && canvasSize.w > 0 && canvasSize.h > 0
+      ? Math.min(1, availW / flowSize.w, availH / flowSize.h)
+      : 1;
+  const fitZoomPct = Math.max(50, Math.min(100, Math.floor(rawFit * 100)));
+  const effectiveZoomPct = userZoomPct ?? fitZoomPct;
 
   useEffect(() => {
     if (!hoveredId) return;
@@ -329,7 +442,7 @@ export function PlanView({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [hoveredId, pan.x, pan.y, zoomPct, graphHeight]);
+  }, [hoveredId, pan.x, pan.y, effectiveZoomPct, graphHeight]);
 
   const handleCanvasPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -339,6 +452,7 @@ export function PlanView({
       startY: e.clientY,
       origX: pan.x,
       origY: pan.y,
+      moved: false,
     };
     setIsPanning(true);
   };
@@ -346,14 +460,25 @@ export function PlanView({
   const handleCanvasPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const drag = panDragRef.current;
     if (!drag) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      drag.moved = true;
+    }
     setPan({
-      x: drag.origX + (e.clientX - drag.startX),
-      y: drag.origY + (e.clientY - drag.startY),
+      x: drag.origX + dx,
+      y: drag.origY + dy,
     });
   };
 
   const handleCanvasPointerEnd = (e: PointerEvent<HTMLDivElement>) => {
     if (!panDragRef.current) return;
+    if (panDragRef.current.moved) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    }
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -373,7 +498,7 @@ export function PlanView({
   const handleResizerPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const drag = resizeDragRef.current;
     if (!drag) return;
-    const nextHeight = Math.max(110, Math.min(420, drag.origH + (e.clientY - drag.startY)));
+    const nextHeight = Math.max(120, Math.min(460, drag.origH + (e.clientY - drag.startY)));
     setGraphHeight(nextHeight);
   };
 
@@ -389,12 +514,13 @@ export function PlanView({
     return null;
   }
 
-  const { maxLayer, columns } = buildLayeredColumns(steps);
   const layers = Array.from({ length: maxLayer + 1 }, (_, i) => i);
   const stepIndexMap = new Map<string, number>();
   steps.forEach((s, idx) => stepIndexMap.set(s.id, idx));
   const hovered = hoveredId ? steps.find((step) => step.id === hoveredId) ?? null : null;
   const hoveredResult = hovered ? hoverResult(hovered, displayNames) : null;
+  const selected = selectedId ? steps.find((step) => step.id === selectedId) ?? null : null;
+  const selectedResult = selected ? hoverResult(selected, displayNames) : null;
 
   return (
     <section
@@ -406,24 +532,23 @@ export function PlanView({
         <h2 id="plan-heading" className="sayit-graph-title">
           The Graph Explorer
         </h2>
-        {minimized ? (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            aria-expanded={false}
-            aria-label="Maximize Graph Explorer"
-            title="Maximize Graph Explorer"
-            onClick={() => setMinimized(false)}
-          >
-            ↓
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className="btn btn-primary btn-sm sayit-graph-minimize-btn"
+          aria-expanded={!minimized}
+          aria-label={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
+          title={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
+          onClick={() => setMinimized((prev) => !prev)}
+        >
+          {minimized ? "↓" : "↑"}
+        </button>
       </div>
 
       {!minimized ? (
         <>
           <div className="sayit-graph-body">
             <div
+              ref={canvasRef}
               className={
                 isPanning
                   ? "sayit-graph-canvas bg-grid-pattern is-panning"
@@ -436,13 +561,18 @@ export function PlanView({
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerEnd}
               onPointerCancel={handleCanvasPointerEnd}
+              onClick={() => {
+                if (!suppressClickRef.current && selectedId) {
+                  setSelectedId(null);
+                }
+              }}
             >
               <div
                 ref={flowRef}
                 className="scs-graph-flow sayit-graph-flow"
                 style={{
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoomPct / 100})`,
-                  transformOrigin: "left center",
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${effectiveZoomPct / 100})`,
+                  transformOrigin: "center center",
                 }}
               >
                 {flowSize.w > 0 ? (
@@ -456,19 +586,41 @@ export function PlanView({
                       const parent = steps.find((step) => step.id === edge.parentId);
                       const child = steps.find((step) => step.id === edge.childId);
                       const path = edgePath(edge.x1, edge.y1, edge.x2, edge.y2);
-                      const color = edgeStroke(
-                        normalizeNodeStatus(parent?.progress?.status).category,
-                        normalizeNodeStatus(child?.progress?.status).category,
+                      const style = edgeStroke(
+                        parent ? getSemanticCategory(parent) : "waiting",
+                        child ? getSemanticCategory(child) : "waiting"
                       );
                       return (
-                        <g key={edge.key} stroke={color} fill={color}>
+                        <g
+                          key={edge.key}
+                          className={
+                            style.dimmed
+                              ? "sayit-dag-edge-group is-dimmed"
+                              : style.animated
+                                ? "sayit-dag-edge-group is-lit"
+                                : "sayit-dag-edge-group"
+                          }
+                          stroke={style.baseColor}
+                          fill={style.baseColor}
+                        >
                           <path d={path.d} fill="none" strokeWidth="2" />
-                          <path d={path.head} stroke="none" />
+                          {style.animated ? (
+                            <path
+                              className="sayit-dag-edge-flow"
+                              d={path.d}
+                              fill="none"
+                              stroke="#10b981"
+                              strokeWidth="2.4"
+                              pathLength={1}
+                            />
+                          ) : null}
+                          <path className="sayit-dag-edge-head" d={path.head} stroke="none" />
                         </g>
                       );
                     })}
                   </svg>
                 ) : null}
+
                 {layers.map((layerIdx) => {
                   const colSteps = columns.get(layerIdx) ?? [];
 
@@ -476,16 +628,13 @@ export function PlanView({
                     <div key={layerIdx} className="scs-graph-stage">
                       <div className="scs-graph-layer">
                         {colSteps.map((step) => {
-                          const status = normalizeNodeStatus(step.progress?.status);
+                          const semantic = getSemanticCategory(step);
                           const toolName = extractToolName(step.call);
                           const nodeLabel = friendlyToolLabel(toolName, step.type, step.id);
                           const ordinal = (stepIndexMap.get(step.id) ?? 0) + 1;
-                          const badgeText =
-                            status.category === "done"
-                              ? "✓"
-                              : status.category === "failed"
-                                ? "✕"
-                                : String(ordinal).padStart(2, "0");
+                          const badgeText = String(ordinal).padStart(2, "0");
+                          const subtitleText = cardLiveSubtitle(step, semantic, displayNames);
+                          const isSelected = selectedId === step.id;
 
                           return (
                             <div
@@ -493,7 +642,26 @@ export function PlanView({
                               ref={(el) => {
                                 nodeRefs.current[step.id] = el;
                               }}
-                              className={`sayit-dag-node dag-${status.category}`}
+                              role="button"
+                              tabIndex={0}
+                              aria-pressed={isSelected}
+                              className={
+                                isSelected
+                                  ? `sayit-dag-node dag-${semantic} is-selected`
+                                  : `sayit-dag-node dag-${semantic}`
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (suppressClickRef.current) return;
+                                setSelectedId((prev) => (prev === step.id ? null : step.id));
+                                setHoveredId(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  setSelectedId((prev) => (prev === step.id ? null : step.id));
+                                }
+                              }}
                               onMouseEnter={(event) => {
                                 hoverElRef.current = event.currentTarget;
                                 setHoveredId(step.id);
@@ -504,15 +672,13 @@ export function PlanView({
                                 setHoveredId((current) => (current === step.id ? null : current));
                               }}
                             >
-                              <span className="sayit-dag-badge" aria-hidden="true">
-                                {badgeText}
-                              </span>
-                              <div className="sayit-dag-node-text">
-                                <span className="sayit-dag-node-title">{nodeLabel}</span>
-                                <span className="sayit-dag-node-sub">
-                                  {step.id} ({KIND_LABELS[step.kind]})
+                              <div className="sayit-dag-node-head">
+                                <span className="sayit-dag-badge" aria-hidden="true">
+                                  {badgeText}
                                 </span>
+                                <span className="sayit-dag-node-title">{nodeLabel}</span>
                               </div>
+                              <span className="sayit-dag-node-sub">{subtitleText}</span>
                             </div>
                           );
                         })}
@@ -521,58 +687,140 @@ export function PlanView({
                   );
                 })}
               </div>
-            </div>
 
-            <div className="sayit-graph-side-controls" aria-label="Graph controls">
-              <div className="sayit-graph-zoom-row">
+              <div
+                className="sayit-graph-overlay-controls"
+                aria-label="Graph controls"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
                 <button
                   type="button"
-                  className="sayit-zoom-btn"
+                  className="sayit-graph-tool-btn"
                   aria-label="Zoom out"
                   title="Zoom out"
-                  disabled={zoomPct <= 50}
-                  onClick={() => setZoomPct((prev) => Math.max(50, prev - 10))}
+                  disabled={effectiveZoomPct <= 50}
+                  onClick={() => setUserZoomPct(Math.max(50, effectiveZoomPct - 10))}
                 >
                   -
                 </button>
-                <span className="scs-zoom-pct">{zoomPct}%</span>
                 <button
                   type="button"
-                  className="sayit-zoom-btn"
+                  className="sayit-graph-tool-btn"
                   aria-label="Zoom in"
                   title="Zoom in"
-                  disabled={zoomPct >= 150}
-                  onClick={() => setZoomPct((prev) => Math.min(150, prev + 10))}
+                  disabled={effectiveZoomPct >= 150}
+                  onClick={() => setUserZoomPct(Math.min(150, effectiveZoomPct + 10))}
                 >
                   +
                 </button>
-              </div>
-              {pan.x !== 0 || pan.y !== 0 || zoomPct !== 100 ? (
-                <div className="sayit-graph-side-actions">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    aria-label="Reset view"
-                    title="Reset view"
-                    onClick={() => {
-                      setPan({ x: 0, y: 0 });
-                      setZoomPct(100);
-                    }}
+                <button
+                  type="button"
+                  className="sayit-graph-tool-btn sayit-graph-reset-btn"
+                  aria-label="Reset view"
+                  title="Reset view"
+                  onClick={() => {
+                    setPan({ x: 0, y: 0 });
+                    setUserZoomPct(null);
+                  }}
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
                   >
-                    Reset
-                  </button>
-                </div>
+                    <path d="M19.8 16.5A9 9 0 1 1 19.4 6.8" />
+                    <path d="M19.4 3.5v3.3h-3.3" />
+                    <path d="M6.5 12C8 9.5 10 8.5 12 8.5s4 1 5.5 3.5c-1.5 2.5-3.5 3.5-5.5 3.5S8 14.5 6.5 12Z" />
+                    <circle cx="12" cy="12" r="1.7" />
+                  </svg>
+                </button>
+              </div>
+
+              {selected ? (
+                <aside
+                  className="sayit-dag-drawer"
+                  aria-label="Node inspector"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {(() => {
+                    const selSemantic = getSemanticCategory(selected);
+                    const selStatus = normalizeNodeStatus(selected.progress?.status);
+                    const depsText =
+                      selected.parents.length > 0 ? describeParents(selected.parents) : "None";
+                    return (
+                      <>
+                        <div className="sayit-dag-drawer-head">
+                          <div className="sayit-dag-drawer-title-wrap">
+                            <span className="sayit-dag-drawer-title">
+                              {friendlyToolLabel(extractToolName(selected.call), selected.type, selected.id)}
+                            </span>
+                            <span className={`sayit-dag-tip-status status-${selSemantic}`}>
+                              {selStatus.label}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="sayit-dag-drawer-close"
+                            aria-label="Close inspector"
+                            onClick={() => setSelectedId(null)}
+                          >
+                            ✕
+                          </button>
+                        </div>
+
+                        <p className="sayit-dag-drawer-desc">
+                          {describeStep(selected.type, selected.call, displayNames)}
+                        </p>
+
+                        <dl className="sayit-dag-tip-grid">
+                          <div className="sayit-dag-tip-row">
+                            <dt>Node ID</dt>
+                            <dd><code>{selected.id}</code></dd>
+                          </div>
+                          <div className="sayit-dag-tip-row">
+                            <dt>Type</dt>
+                            <dd>{describeKind(selected.kind)}</dd>
+                          </div>
+                          <div className="sayit-dag-tip-row">
+                            <dt>Depends on</dt>
+                            <dd>{depsText}</dd>
+                          </div>
+                          <div className="sayit-dag-tip-row">
+                            <dt>Call</dt>
+                            <dd><code className="sayit-dag-drawer-code">{selected.call}</code></dd>
+                          </div>
+                        </dl>
+
+                        {selectedResult ? (
+                          <div
+                            className={
+                              selectedResult.isError
+                                ? "sayit-dag-tip-output sayit-dag-tip-output-err"
+                                : "sayit-dag-tip-output"
+                            }
+                          >
+                            <div className="sayit-dag-tip-output-head">
+                              <span>{selectedResult.isError ? "Error" : "Output"}</span>
+                              {selectedResult.source ? (
+                                <span className="sayit-dag-tip-source">{selectedResult.source}</span>
+                              ) : null}
+                            </div>
+                            <p className="sayit-dag-drawer-result">{selectedResult.text}</p>
+                          </div>
+                        ) : null}
+                      </>
+                    );
+                  })()}
+                </aside>
               ) : null}
-              <button
-                type="button"
-                className="btn btn-primary btn-sm sayit-graph-minimize-btn"
-                aria-expanded={true}
-                aria-label="Minimize Graph Explorer"
-                title="Minimize Graph Explorer"
-                onClick={() => setMinimized(true)}
-              >
-                ↑
-              </button>
             </div>
           </div>
 
@@ -590,9 +838,11 @@ export function PlanView({
           </div>
         </>
       ) : null}
-      {hovered && hoverBox
+
+      {hovered && hoverBox && !selected
         ? createPortal(
             (() => {
+              const hoveredSemantic = getSemanticCategory(hovered);
               const hoveredStatus = normalizeNodeStatus(hovered.progress?.status);
               const depsText =
                 hovered.parents.length > 0
@@ -609,7 +859,7 @@ export function PlanView({
                     <span className="sayit-dag-tip-title">
                       {friendlyToolLabel(extractToolName(hovered.call), hovered.type, hovered.id)}
                     </span>
-                    <span className={`sayit-dag-tip-status status-${hoveredStatus.category}`}>
+                    <span className={`sayit-dag-tip-status status-${hoveredSemantic}`}>
                       {hoveredStatus.label}
                     </span>
                   </div>
@@ -619,10 +869,6 @@ export function PlanView({
                   </p>
 
                   <dl className="sayit-dag-tip-grid">
-                    <div className="sayit-dag-tip-row">
-                      <dt>Step</dt>
-                      <dd>{hovered.id}</dd>
-                    </div>
                     <div className="sayit-dag-tip-row">
                       <dt>Type</dt>
                       <dd>{describeKind(hovered.kind)}</dd>

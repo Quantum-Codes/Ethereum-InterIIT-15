@@ -27,8 +27,9 @@ export function isSupportedChain(chainId: number | null): boolean {
   return chainId !== null && SUPPORTED_CHAIN_IDS.includes(chainId);
 }
 export const MAX_PROMPT_CHARS = 4000;
+export const PROMPT_CHAR_WARN_THRESHOLD = 3500;
 export const MAX_ATTACHMENTS = 2;
-export const MAX_DOC_BYTES = 2 * 1024 * 1024;
+export const MAX_DOC_BYTES = 15 * 1024 * 1024; // scans and phone photos are often 2-12 MB
 const MAX_LOG_LINES = 200;
 
 const READ_TOOLS = new Set([
@@ -476,7 +477,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
               state.wallet.chainId
             )
           : state.composer.exchange;
-      // The default search (Tavily) falls back to another engine while it has no API key. When the
+      // A default search that needs an API key (Tavily) falls back to another engine until it has one. When the
       // key arrives (Settings -> Web Search), the default becomes available: switch to it.
       const defaultWasUnavailable =
         searchDefault !== null &&
@@ -776,7 +777,6 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ...state.composer,
           text: "",
           pastes: [],
-          docs: [],
           error: null,
         },
         run: {
@@ -866,7 +866,13 @@ export function reducer(state: AppState, action: AppAction): AppState {
           action.displayNames && Object.keys(action.displayNames).length > 0
             ? { ...state.displayNames, ...action.displayNames }
             : state.displayNames,
-        composer: state.composer,
+        composer:
+          action.phase === "done"
+            ? {
+                ...state.composer,
+                docs: [],
+              }
+            : state.composer,
         run: {
           active: !terminal,
           runId: terminal ? null : action.runId || state.run.runId,
@@ -1165,7 +1171,7 @@ export function getNextStepHint(state: AppState): {
   }
   return {
     tone: "ready",
-    text: "Ready. Describe what you want to do below and click Run.",
+    text: "Ready.",
   };
 }
 
@@ -1669,6 +1675,41 @@ export function buildWireTextWithPastes(text: string, pastes: PasteRange[]): str
 }
 
 /**
+ * Reconstruct editor text and `PasteRange` spans from a submitted `wireText` containing `<paste>...</paste>`.
+ */
+export function parseWireTextToComposer(wireText: string): { text: string; pastes: PasteRange[] } {
+  if (!wireText || !wireText.includes(PASTE_OPEN_TAG)) {
+    return { text: wireText, pastes: [] };
+  }
+  const pastes: PasteRange[] = [];
+  let text = "";
+  let pos = 0;
+  let seq = 1;
+  while (pos < wireText.length) {
+    const openIdx = wireText.indexOf(PASTE_OPEN_TAG, pos);
+    if (openIdx === -1) {
+      text += wireText.slice(pos);
+      break;
+    }
+    text += wireText.slice(pos, openIdx);
+    const innerStart = openIdx + PASTE_OPEN_TAG.length;
+    const closeIdx = wireText.indexOf(PASTE_CLOSE_TAG, innerStart);
+    if (closeIdx === -1) {
+      text += wireText.slice(openIdx);
+      break;
+    }
+    const inner = wireText.slice(innerStart, closeIdx);
+    if (inner.length > 0) {
+      const start = text.length;
+      text += `${PASTE_DISPLAY_PREFIX}${inner}`;
+      pastes.push({ id: `paste-${seq++}`, start, end: text.length });
+    }
+    pos = closeIdx + PASTE_CLOSE_TAG.length;
+  }
+  return { text, pastes };
+}
+
+/**
  * Build the user-visible request text with `@pasted (...)` wrappers stripped to inner text.
  */
 export function buildDisplayTextWithPastes(text: string, pastes: PasteRange[]): string {
@@ -1900,7 +1941,7 @@ export function formatRunWarning(code: string): string {
     return "Your model is not running on this computer. Text from your documents and from web pages will be sent to it.";
   }
   if (code === "hidden_text_ignored") {
-    return "This document contains text that is not visible when you read it. That hidden text was ignored.";
+    return "This document or image contains hidden or hard-to-see text. That hidden text was ignored.";
   }
   if (code === "unclear_text_ignored") {
     return "Some text in this document could not be confirmed as visible and was ignored. If a value is missing, type it yourself.";
@@ -1914,7 +1955,7 @@ export function formatRunWarning(code: string): string {
   return `Warning: ${code}`;
 }
 
-const TIME_MARKER_RE = /<:(days_until|date_from_now):(-?[0-9]{1,15})>/g;
+const TIME_MARKER_RE = /<:(days_until|date_from_now|ago):(-?[0-9]{1,15})>/g;
 const NEVER_SET_DAYS = 3650;
 const DOES_NOT_EXPIRE_DAYS = 36500;
 
@@ -1943,12 +1984,41 @@ function formatMarkerUnits(magnitudeSeconds: number): string | null {
 }
 
 /**
- * Replace well-formed `<:days_until:SECONDS>` / `<:date_from_now:SECONDS>` markers with plain text.
- * `baseMs` is the time the page received the message that carried `text`. Pure; returns text only.
+ * Format an elapsed duration in seconds (now minus event time) as a readable relative label.
+ * Positive values are in the past ("just now", "2 minutes ago", "3 hours ago", "5 days ago");
+ * negative values are in the future ("in less than a minute", "in 5 minutes", ...). Pure.
  */
-export function renderTimeMarkers(text: string, baseMs: number): string {
+export function formatRelativeTime(elapsedSeconds: number): string {
+  if (!Number.isFinite(elapsedSeconds)) return "just now";
+  const sec = Math.trunc(elapsedSeconds);
+  if (sec < 0) {
+    const ahead = Math.abs(sec);
+    if (ahead < 60) return "in less than a minute";
+    const units = formatMarkerUnits(ahead);
+    return units ? `in ${units}` : "in less than a minute";
+  }
+  if (sec < 60) return "just now";
+  const units = formatMarkerUnits(sec);
+  return units ? `${units} ago` : "just now";
+}
+
+/**
+ * Replace well-formed `<:days_until:SECONDS>` / `<:date_from_now:SECONDS>` / `<:ago:SECONDS>`
+ * markers with plain text. `baseMs` is the time the page received the message that carried `text`;
+ * `nowMs` (optional, defaults to `baseMs`) is the current time for refreshing relative labels.
+ * Pure; returns text only.
+ */
+export function renderTimeMarkers(text: string, baseMs: number, nowMs?: number): string {
   return text.replace(TIME_MARKER_RE, (whole: string, kind: string, secs: string) => {
     const seconds = Number(secs) || 0;
+    if (kind === "ago") {
+      const eventMs = baseMs - seconds * 1000;
+      const date = formatMarkerDate(eventMs);
+      if (date === null) return whole;
+      const effectiveNowMs = nowMs !== undefined && Number.isFinite(nowMs) ? nowMs : baseMs;
+      const elapsedSeconds = Math.floor((effectiveNowMs - eventMs) / 1000);
+      return `${formatRelativeTime(elapsedSeconds)} (${date})`;
+    }
     if (seconds > DOES_NOT_EXPIRE_DAYS * 86400) return "does not expire";
     const date = formatMarkerDate(baseMs + seconds * 1000);
     if (date === null) return whole;
@@ -2270,32 +2340,54 @@ export function extractTxFromText(text: unknown): TxResult | null {
   };
 }
 
+const SIGNING_TOOLS = new Set([
+  "send",
+  "swap",
+  "swap_and_send",
+  "approve",
+  "approve (reset allowance to zero)",
+  "permit",
+  "approve_permit2",
+  "sign_permit2_permit",
+  "transferfrom",
+  "revoke_allowance",
+  "reset_allowance",
+  "set_permit2_allowance",
+  "permit2_transferfrom",
+]);
+
+export function isSigningTool(tool: string): boolean {
+  const norm = tool.trim().toLowerCase();
+  return SIGNING_TOOLS.has(norm) || norm.startsWith("approve (");
+}
+
 export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[] {
   const out: DoneRow[] = [];
   for (const item of rows) {
     if (!item || typeof item !== "object") continue;
     const r = item as Record<string, unknown>;
     const hasError = r.error !== undefined && r.error !== null;
-    const txHash = !hasError ? extractTxHash(r.output) : undefined;
+    const tool = String(r.tool ?? "");
+    const source =
+      !hasError && typeof r.source === "string" && r.source ? r.source : undefined;
+    const canParseTx = !hasError && isSigningTool(tool) && !source;
+    const txHash = canParseTx ? extractTxHash(r.output) : undefined;
+    const tx = canParseTx ? extractTxResult(r.output) ?? extractTxFromText(r.output) : null;
     out.push({
       id: String(r.id ?? ""),
-      tool: String(r.tool ?? ""),
+      tool,
       status: String(r.status ?? ""),
       autoApproved: r.auto_approved === true,
       approval: typeof r.approval === "string" && r.approval ? r.approval : undefined,
       output: !hasError && r.output !== undefined ? formatDetailValue(r.output) : undefined,
-      source:
-        !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
+      source,
       error: hasError ? formatDetailValue(r.error) : undefined,
       friendlyError:
         hasError && typeof r.friendly_error === "string" && r.friendly_error.trim()
           ? r.friendly_error.trim()
           : undefined,
       txHash,
-      ...(() => {
-        const tx = !hasError ? extractTxResult(r.output) ?? extractTxFromText(r.output) : null;
-        return tx ? { tx } : {};
-      })(),
+      ...(tx ? { tx } : {}),
       receivedAt,
     });
   }
@@ -2312,13 +2404,24 @@ export function normalizeDoneMessages(
     const r = item as Record<string, unknown>;
     const text = typeof r.text === "string" ? r.text : String(r.text ?? "");
     if (!text.trim()) continue;
+    const untrusted = r.untrusted === true;
+    let action: DoneMessage["action"];
+    if (!untrusted && r.action && typeof r.action === "object") {
+      const a = r.action as Record<string, unknown>;
+      if (a.type === "open_settings" && a.category === "help") {
+        const label =
+          typeof a.label === "string" && a.label.trim() ? a.label.trim() : "Open Help";
+        action = { type: "open_settings", category: "help", label };
+      }
+    }
     out.push({
       kind: r.kind === "action" ? "action" : "answer",
       step: String(r.step ?? ""),
       text,
       source: typeof r.source === "string" && r.source ? r.source : null,
-      untrusted: r.untrusted === true,
+      untrusted,
       receivedAt,
+      ...(action ? { action } : {}),
     });
   }
   return out;
@@ -2357,6 +2460,9 @@ export function explainRunError(
   }
   if (moduleName === "front.llm" && code === "timeout") {
     return "The model on this computer took too long to answer. Try again, raise its timeout, or use a cloud model in Settings → AI Model Engine.";
+  }
+  if (moduleName === "front.llm" && code === "http_error" && message && /rejected the api key/i.test(message)) {
+    return "Your cloud AI provider rejected the API key. Check or replace your key in Settings → AI Model Engine and try again.";
   }
   if (code === "pin_required") {
     return "Enter your pincode before running a request.";
@@ -2422,13 +2528,13 @@ export function explainRunError(
     return "At most 2 attached files are allowed.";
   }
   if (code === "attachment_too_large") {
-    return "An attached file exceeded the 2 MB size limit.";
+    return "An attached file exceeded the 15 MB size limit.";
   }
   if (code === "empty_attachment") {
     return "An empty file cannot be attached.";
   }
   if (code === "unsupported_attachment_type") {
-    return "Unsupported attachment type. Allowed file types are .txt, .csv, and .pdf.";
+    return "Unsupported attachment type. Allowed file types are .txt, .csv, .pdf, .png, and .jpg/.jpeg.";
   }
   if (code === "bad_attachment_encoding") {
     return "An attached text file could not be decoded as valid UTF-8.";
@@ -2446,7 +2552,7 @@ export function explainRunError(
     return "This PDF could not be read. Try exporting it again or type the values yourself.";
   }
   if (code === "pdf_no_visible_text") {
-    return "No readable text was found in this PDF. Scanned documents are not supported.";
+    return "No readable text was found in this PDF, even with OCR. Try a clearer scan or a photo (PNG/JPEG), or type the values yourself.";
   }
   if (code === "redirect_refused") {
     return "The model endpoint attempted an HTTP redirect, which was refused for security.";
@@ -2462,6 +2568,27 @@ export function explainRunError(
   }
   if (code === "not_in_source") {
     return "A requested value could not be verified in the attached document or web page.";
+  }
+  if (code === "rendered_mismatch") {
+    return "The document's text didn't match what its page actually shows, so nothing was sent. Check the document or type the value yourself.";
+  }
+  if (code === "rendered_unavailable") {
+    return "That PDF page couldn't be checked with OCR, so nothing was sent. Try another file or type the value yourself.";
+  }
+  if (code === "image_address_unverified") {
+    return "That address was read from an image without a valid checksum or matching contact, so nothing was sent. Type or paste the address yourself.";
+  }
+  if (code === "image_needs_ocr") {
+    return "That image couldn't be read because OCR isn't available right now, so nothing was sent. Install the OCR package or type the details yourself.";
+  }
+  if (code === "image_has_transparency") {
+    return "That image has transparency, so what it shows depends on the background. Nothing was sent—save it with a solid background or type the details yourself.";
+  }
+  if (code === "image_unreadable") {
+    return "That image file couldn't be read, so nothing was sent. Try another PNG or JPEG, or type the details yourself.";
+  }
+  if (code === "image_no_text") {
+    return "No readable text was found in that image, so nothing was sent. Check the image or type the details yourself.";
   }
   if (code === "no_evidence") {
     return "The document or web page did not provide enough verified evidence to answer that question.";
@@ -2509,7 +2636,7 @@ export function explainRunError(
     return "The transaction was mined but reverted. Nothing was transferred.";
   }
   if (code === "tx_stuck_nonce_gap") {
-    return "The wallet sent this transaction with a higher nonce than the chain expects, so it will wait for ever. Clear MetaMask activity tab data and try again.";
+    return "The wallet sent this transaction with a higher nonce than the chain expects, so it will wait for ever. Clear your wallet's pending or activity data for this account (MetaMask: Settings → Advanced → Clear activity tab data; Rabby and others: clear pending transactions) and try again.";
   }
   if (code === "tx_pending") {
     return "The transaction was sent and is still waiting to be mined. Check your wallet before sending it again.";
@@ -2531,7 +2658,10 @@ export function explainRunError(
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
   }
   if (code === "missing_api_key") {
-    return "An API key is missing for the selected model or RPC provider. Open Settings to configure it and try again.";
+    if (message && /search provider|tavily/i.test(message)) {
+      return "Web search needs an API key for the selected search provider. Add your key in Settings → Web Search, or switch to DuckDuckGo.";
+    }
+    return "An API key is missing for the selected model, search, or RPC provider. Open Settings to configure it and try again.";
   }
   if (code === "search_name_declined") {
     return "Nothing was searched or sent: the search would have included your contact's name.";
@@ -2559,6 +2689,9 @@ export function explainRunError(
   }
   if (code === "approval_timeout") {
     return "You did not approve or deny this request in time. Nothing was sent.";
+  }
+  if (code === "clarification_cancelled") {
+    return "Cancelled. Nothing was done.";
   }
   if (code === "clarification_timeout") {
     return "You did not answer the question in time. Nothing was done.";
@@ -2605,7 +2738,7 @@ export function explainRunError(
       : "PySocks is not installed, so requests cannot go through Tor. Run `.venv/bin/python -m pip install -r requirements.txt` (Windows: `.venv\\Scripts\\python.exe -m pip install -r requirements.txt`), or switch Settings → Providers & Toolchain → Network to your own IP.";
   }
   if (code === "rpc_behind_wallet") {
-    return "MetaMask already saw your transaction, but the app's RPC node is still behind it, so the app waited instead of reading old data. Try again in a moment, or choose another RPC node in Settings → Providers & Toolchain.";
+    return "Your wallet already saw your transaction, but the app's RPC node is still behind it, so the app waited instead of reading old data. Try again in a moment, or choose another RPC node in Settings → Providers & Toolchain.";
   }
   if (code === "tor_unavailable") {
     return "Tor isn't running, so nothing left this computer. Start Tor, or switch Settings → Providers & Toolchain → Network to your own IP.";

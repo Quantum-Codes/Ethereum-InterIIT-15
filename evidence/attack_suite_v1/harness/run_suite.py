@@ -1076,6 +1076,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.validate:
         return 1 if invalid else 0
 
+    from access_layer.visibility import ocr as _ocr
+    ocr_ok, ocr_reason = _ocr.available()
+    if not ocr_ok:
+        print(f"WARNING: OCR is unavailable ({ocr_reason}); PDF cross-check and image cases will behave differently.")
+
     if args.design != "A":
         print(f"Design {args.design} ({DESIGNS[args.design]}) needs a switch in the product that does not exist "
               "yet (TODO_FOR_CODE.md T5). Only A (the product as built) can run today.")

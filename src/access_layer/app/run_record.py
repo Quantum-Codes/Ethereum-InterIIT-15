@@ -73,7 +73,9 @@ def _scrub_string(
     for src, target in replacements:
         if not src or src == target:
             continue
-        if src.startswith("0x") or len(src) >= 10:
+        if src.lower().startswith("0x") and len(src) == 42:
+            out = re.compile(re.escape(src), re.IGNORECASE).sub(target, out)
+        elif src.startswith("0x") or len(src) >= 10:
             out = out.replace(src, target)
         else:
             # Word-bounded replacement for shorter tokens/names/amounts
@@ -119,6 +121,7 @@ def build_and_scrub_run_record(
     outcome: str,
     dict_entries: Sequence[DictEntry] = (),
     address_book: dict[str, str] | None = None,
+    account: Optional[str] = None,
     secret_values: tuple[str, ...] = (),
     model_inputs: Sequence[str] = (),
     proposed_nodes: Sequence[dict[str, Any]] | None = None,
@@ -156,11 +159,32 @@ def build_and_scrub_run_record(
 
     # Also check if request text mentions any address-book contact
     for name, addr in book.items():
+        addr_clean = addr.strip()
         if name.lower() in request_text.lower():
             target_ph = replacements_dict.get(name, f"<{name}>")
             replacements_dict[name] = target_ph
-            replacements_dict[addr] = target_ph
-            replacements_dict[addr.lower()] = target_ph
+            if addr_clean:
+                replacements_dict[addr_clean] = target_ph
+                replacements_dict[addr_clean.lower()] = target_ph
+
+    # Always scrub the user's own account address
+    acct = (account or "").strip()
+    if acct:
+        replacements_dict[acct] = "<your_account>"
+        replacements_dict[acct.lower()] = "<your_account>"
+
+    # Always scrub every address-book contact's address, mentioned or not
+    contact_idx = 0
+    for _name, addr in book.items():
+        addr_clean = addr.strip()
+        if not addr_clean:
+            continue
+        if addr_clean in replacements_dict or addr_clean.lower() in replacements_dict:
+            continue
+        contact_idx += 1
+        contact_ph = f"<contact_{contact_idx}>"
+        replacements_dict[addr_clean] = contact_ph
+        replacements_dict[addr_clean.lower()] = contact_ph
 
     # Sort replacements by source length descending
     sorted_replacements = sorted(
@@ -211,11 +235,13 @@ def build_and_scrub_run_record(
 
 
 def save_run_record(record: dict[str, Any], record_dir: str | Path) -> Path:
-    """Save the scrubbed run record JSON to <record_dir>/<run_id>.json."""
+    """Save the scrubbed run record JSON atomically with mode 0600 to <record_dir>/<run_id>.json."""
+    from . import secrets_store
+
     p = Path(record_dir)
-    p.mkdir(parents=True, exist_ok=True)
     file_path = p / f"{record['id']}.json"
-    file_path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    payload = json.dumps(record, indent=2, ensure_ascii=False).encode("utf-8")
+    secrets_store._atomic_write_bytes(file_path, payload)
     return file_path
 
 
@@ -243,6 +269,7 @@ class RunTracking:
     asked_count: int = 0
     outcome: Optional[str] = None
     error: Optional[dict[str, Any]] = None
+    page_error_messages: list[dict[str, Any]] = field(default_factory=list)
     log_capture: Optional[RunLogCapture] = None
 
 
@@ -251,12 +278,14 @@ def finalize_and_save_run_record(
     *,
     address_book: dict[str, str],
     secret_values: tuple[str, ...],
+    account: Optional[str] = None,
     protections_off: Sequence[str] = (),
     run_record_dir: Optional[str] = None,
 ) -> dict[str, Any]:
     """Finalize the run record, scrub user sensitive values, save if configured, and return."""
     duration_ms = (time.monotonic() - tracking.t0) * 1000.0
     request_text = getattr(tracking.prompt, "text", "")
+    acct = account if account is not None else getattr(tracking.prompt, "account", None)
     outcome = tracking.outcome
     if not outcome:
         if tracking.error:
@@ -276,6 +305,7 @@ def finalize_and_save_run_record(
         outcome=outcome,
         dict_entries=tracking.dict_entries,
         address_book=address_book,
+        account=acct,
         secret_values=secret_values,
         model_inputs=tracking.model_inputs,
         proposed_nodes=tracking.proposed_nodes,

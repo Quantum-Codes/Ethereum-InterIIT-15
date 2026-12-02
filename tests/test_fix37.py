@@ -460,9 +460,9 @@ def test_web_composer_and_state_refuse_md_attachments():
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
 
-    assert ".txt, .csv, and .pdf" in state_ts
+    assert ".txt, .csv, .pdf, .png, and .jpg/.jpeg" in state_ts  # FIX64 images; .md still refused
     assert ".md" not in state_ts or "unsupported attachment type" not in state_ts.lower()
 
-    assert 'accept=".txt,.csv,.pdf"' in composer_tsx
+    assert 'accept=".txt,.csv,.pdf,.png,.jpg,.jpeg"' in composer_tsx
     assert '[".md"' not in composer_tsx
-    assert "Allowed types are .txt (text/plain), .csv (text/csv), and .pdf (application/pdf)." in composer_tsx
+    assert "Allowed types are .txt (text/plain), .csv (text/csv), .pdf (application/pdf), .png (image/png), and .jpg/.jpeg (image/jpeg)." in composer_tsx

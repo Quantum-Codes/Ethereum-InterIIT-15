@@ -10,6 +10,7 @@ import {
 import {
   MAX_ATTACHMENTS,
   MAX_PROMPT_CHARS,
+  PROMPT_CHAR_WARN_THRESHOLD,
   PASTE_DISPLAY_PREFIX,
   applyComposerTextEdit,
   buildDisplayTextWithPastes,
@@ -25,9 +26,9 @@ import { PasteConfirmDialog } from "./PasteConfirmDialog";
 
 export interface InlinePromptEditorProps {
   initialText: string;
+  initialPastes?: PasteRange[];
   attachmentsCount: number;
   disabledReason: string | null;
-  tavilyMissingKeyLabel: string | null;
   onCancel: () => void;
   onSend: (wireText: string, displayText: string) => boolean;
 }
@@ -40,15 +41,15 @@ interface PendingPaste {
 
 export function InlinePromptEditor({
   initialText,
+  initialPastes = [],
   attachmentsCount,
   disabledReason,
-  tavilyMissingKeyLabel,
   onCancel,
   onSend,
 }: InlinePromptEditorProps) {
   const [text, setText] = useState(initialText);
-  const [pastes, setPastes] = useState<PasteRange[]>([]);
-  const nextPasteNumRef = useRef(1);
+  const [pastes, setPastes] = useState<PasteRange[]>(initialPastes);
+  const nextPasteNumRef = useRef(initialPastes.length + 1);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -221,12 +222,6 @@ export function InlinePromptEditor({
       setError(`At most ${MAX_ATTACHMENTS} attached files are allowed.`);
       return;
     }
-    if (tavilyMissingKeyLabel) {
-      setError(
-        `No API key is set up for ${tavilyMissingKeyLabel}. Add your API key in Settings → Web Search before running your prompt.`
-      );
-      return;
-    }
     setError(null);
     const displayText = buildDisplayTextWithPastes(text, pastes).trim() || wireText.trim();
     onSend(wireText, displayText);
@@ -344,16 +339,13 @@ export function InlinePromptEditor({
       ) : null}
 
       <div className="sayit-user-edit-footer">
-        <div className="sayit-composer-limits" aria-live="polite">
-          <span className={isOverLimit ? "inline-count-over" : "sayit-composer-limit-line"}>
-            {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
-          </span>
-          {attachmentsCount > 0 ? (
-            <span className="sayit-composer-limit-line">
-              {attachmentsCount} / {MAX_ATTACHMENTS} files
+        {charCount >= PROMPT_CHAR_WARN_THRESHOLD ? (
+          <div className="sayit-composer-limits" aria-live="polite">
+            <span className="inline-count-over">
+              {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
             </span>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         <div className="sayit-user-edit-actions">
           <button type="button" className="sayit-user-edit-btn" onClick={onCancel}>
             Cancel

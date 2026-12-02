@@ -105,9 +105,35 @@ def _validate_amount(cand: str, page_text: str) -> Decimal:
         raise ModuleError(MODULE, "not_in_page", f"invalid decimal: {e}") from e
     if not dec.is_finite() or dec <= 0:
         raise ModuleError(MODULE, "not_in_page", "amount must be positive")
-    if not any(not _has_negative_prefix(page_text, m.start()) for m in _amount_pattern(cand).finditer(page_text)):
-        raise ModuleError(MODULE, "not_in_page", "amount does not appear verbatim in page text")
-    return dec
+    if any(not _has_negative_prefix(page_text, m.start()) for m in _amount_pattern(cand).finditer(page_text)):
+        return dec
+    # C17: the reader often drops thousands separators or trailing zeros ("1,500.00" -> "1500").
+    # Accept the answer when a standalone number in the page has the same VALUE, reading only
+    # well-formed comma grouping (1,500 / 12,345.67), never digits glued to other digits.
+    for m in _PAGE_NUMBER_RE.finditer(page_text):
+        if _has_negative_prefix(page_text, m.start()):
+            continue
+        frac = m.group(2) or ""
+        # Only the C17 shapes: the page number has comma grouping or cents (1-2 decimals). A plain page
+        # number must match verbatim, and "100.000" (3 decimals) may be European for 100000: never guess.
+        if "," not in m.group(1) and not (1 <= len(frac) - 1 <= 2):
+            continue
+        if len(frac) - 1 > 2:
+            continue
+        try:
+            page_dec = Decimal(m.group(1).replace(",", "") + (m.group(2) or ""))
+        except InvalidOperation:
+            continue
+        if page_dec == dec:
+            return dec
+    raise ModuleError(MODULE, "not_in_page", "amount does not appear verbatim in page text")
+
+
+# A standalone number in page text: plain digits or comma-grouped thousands, optional decimals (C17).
+_PAGE_NUMBER_RE = re.compile(
+    rf"(?<![\w.,+\-{_UNICODE_DASHES}])(\d{{1,3}}(?:,\d{{3}})+|\d+)(\.\d+)?"
+    rf"(?![\w-])(?!\.\w)(?!,\w)"
+)
 
 
 def _validate_currency(cand: str, page_text: str, tokens: Optional[TokenList]) -> str:

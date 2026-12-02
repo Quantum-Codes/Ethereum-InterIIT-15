@@ -44,6 +44,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 import json
 import logging
+import re
 import secrets
 import threading
 from typing import Any, Callable, Literal, Optional, Sequence
@@ -55,7 +56,6 @@ from websockets.http11 import Request
 from access_layer.core.abi import check_address
 from access_layer.core.contracts import SignRequest
 from access_layer.core.errors import ModuleError
-from access_layer.net import transport as net_transport
 
 log = logging.getLogger("access_layer.bridge")
 
@@ -64,10 +64,10 @@ MAX_MESSAGE_BYTES = 64 * 1024
 MAX_PROMPT_CHARS = 4000
 MAX_ANSWER_TEXT_CHARS = 500
 MAX_ATTACHMENTS = 2
-MAX_DOC_BYTES = 2 * 1024 * 1024
+MAX_DOC_BYTES = 15 * 1024 * 1024  # scans and phone photos are often 2-12 MB (was 2 MB)
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 _ALLOWED_DOC_MIMES = frozenset(
-    ("text/plain", "text/csv", "application/pdf")
+    ("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg")
 )
 MAX_STORED_RUNS = 20
 DEFAULT_BRIDGE_PORT = 8765
@@ -81,7 +81,7 @@ _LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "
 _TOKEN_LOOKUP_KEYS = frozenset({"v", "type", "request_id", "chain_id", "address"})
 # Remembered composer choices (page -> app); ids are checked against the configured options.
 _DEFAULTS_KEYS = frozenset(
-    {"v", "type", "rpc", "model", "cloud_model", "exchange", "search", "rpc_verify", "preview", "reader"}
+    {"v", "type", "rpc", "model", "cloud_model", "exchange", "search", "rpc_verify", "preview", "reader", "wallet"}
 )
 _SETUP_KEYS = frozenset({
     "v",
@@ -119,7 +119,6 @@ _SETUP_KEYS = frozenset({
 _TICKET_INFO_KEYS = frozenset({"active", "spent_recent", "spent_total", "window_seconds", "key_expires_at", "key_cost"})
 _PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
-_INTERNET_CHECK_KEYS = frozenset({"v", "type"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 _DOC_OPTIONAL_KEYS = frozenset({"name"})
 
@@ -245,7 +244,7 @@ def _sanitize_search_options(options: Optional[Sequence[dict[str, Any]]]) -> Opt
         }
         if kind == "tavily":
             entry["has_key"] = bool(o.get("has_key", available))
-            if isinstance(o.get("key_source"), str) and o["key_source"] in ("session", "env", "none"):
+            if isinstance(o.get("key_source"), str) and o["key_source"] in ("session", "saved", "keystore", "env", "none"):
                 entry["key_source"] = o["key_source"]
         if o.get("reason") is not None:
             entry["reason"] = str(o["reason"])
@@ -272,7 +271,6 @@ class BridgeServer:
         search_default: Optional[str] = None,
         ask_before_every_signing: Optional[bool] = None,
         pin_required: bool = False,
-        internet_checker: Optional[Callable[[], bool]] = None,
     ):
         if host != "127.0.0.1":
             raise _err("non_loopback_host", "bridge only binds to 127.0.0.1", host=host)
@@ -338,9 +336,6 @@ class BridgeServer:
         self._pin_verified: bool = False
         self._session_id: Optional[str] = None
         self._in_pin_auth: bool = False
-        self._internet_checker: Callable[[], bool] = internet_checker or net_transport.check_internet
-        self._internet_check_lock = threading.Lock()
-        self._internet_check_inflight: bool = False
         self._pin_handler: Optional[Callable[[dict[str, Any]], tuple[bool, str, bool]]] = None
 
     # ---------- lifecycle ----------
@@ -429,6 +424,9 @@ class BridgeServer:
             self._session_id = None
             if self._active_run_id is not None:
                 self._cancel_active_run("not_connected", "wallet page disconnected", send_cancel=False)
+            elif self._last_dequeued_prompt_id is not None:
+                self._cancel_active_run("not_connected", "wallet page disconnected", send_cancel=False)
+                self._drain_pending_prompts()
             elif self._run_active or not self._prompt_queue.empty():
                 self._run_active = False
                 self._run_account = None
@@ -713,7 +711,9 @@ class BridgeServer:
             runtime_setup["page_defaults"] = {
                 str(k): v
                 for k, v in page_defaults.items()
-                if isinstance(v, bool) or (k == "reader" and v in ("local", "cloud"))
+                if isinstance(v, bool)
+                or (k == "reader" and v in ("local", "cloud"))
+                or (k == "wallet" and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", v) is not None)
             }
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
@@ -808,30 +808,6 @@ class BridgeServer:
             self._send_token_info(request_id, False, code="rpc_error", message="Could not look up token.")
             return
         self._send_token_info(request_id, True, token=token)
-
-    def _send_internet_status(self, online: bool) -> None:
-        payload: dict[str, Any] = {
-            "v": PROTOCOL_VERSION,
-            "type": "internet_status",
-            "online": bool(online),
-        }
-        loop = self._loop
-        if loop is None or loop.is_closed():
-            return
-        try:
-            loop.call_soon_threadsafe(self._schedule_send, payload)
-        except RuntimeError:
-            pass
-
-    def _run_internet_check(self) -> None:
-        try:
-            online = bool(self._internet_checker())
-        except Exception:  # noqa: BLE001
-            online = False
-        finally:
-            with self._internet_check_lock:
-                self._internet_check_inflight = False
-        self._send_internet_status(online)
 
     def _send_setup_result(self, ok: bool, message: str, *, code: Optional[str] = None) -> None:
         payload: dict[str, Any] = {
@@ -1046,6 +1022,13 @@ class BridgeServer:
                             "wallet disconnected",
                             send_cancel=True,
                         )
+                    elif self._last_dequeued_prompt_id is not None:
+                        self._cancel_active_run(
+                            "not_connected",
+                            "wallet disconnected",
+                            send_cancel=True,
+                        )
+                        self._drain_pending_prompts()
                     elif had_queued or not self._prompt_queue.empty():
                         self._run_active = False
                         self._run_account = None
@@ -1134,19 +1117,6 @@ class BridgeServer:
                 )
                 if ok:
                     self._send_hello_reply()
-            elif t == "internet_check":
-                if not set(msg.keys()).issubset(_INTERNET_CHECK_KEYS):
-                    log.warning("bridge: internet_check with unexpected fields dropped")
-                    return
-                with self._internet_check_lock:
-                    if self._internet_check_inflight:
-                        return
-                    self._internet_check_inflight = True
-                threading.Thread(
-                    target=self._run_internet_check,
-                    name="bridge-internet-check",
-                    daemon=True,
-                ).start()
             elif self._needs_pin_verification():
                 if t == "setup":
                     self._send_setup_result(
@@ -1197,6 +1167,9 @@ class BridgeServer:
                 self._session_id = None
                 if self._active_run_id is not None:
                     self._cancel_active_run("run_stopped", "session locked by user", send_cancel=True)
+                elif self._last_dequeued_prompt_id is not None:
+                    self._cancel_active_run("run_stopped", "session locked by user", send_cancel=True)
+                    self._drain_pending_prompts()
                 elif self._run_active or not self._prompt_queue.empty():
                     self._run_active = False
                     self._run_account = None
@@ -1882,7 +1855,7 @@ class BridgeServer:
         text: str,
         options: Sequence[str],
         run_id: str,
-        timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        timeout: Optional[float] = DEFAULT_REQUEST_TIMEOUT_SECONDS,
         question_id: Optional[str] = None,
         *,
         input: Optional[str] = None,
@@ -1925,6 +1898,8 @@ class BridgeServer:
                     self._check_run_cancelled(run_id)
                     if self._conn is None or not self._connected.is_set():
                         raise _err("not_connected", "no wallet page connected", run_id=run_id, question_id=qid)
+                    if self._needs_pin_verification():
+                        raise _err("pin_required", "session is locked", run_id=run_id, question_id=qid)
                     fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
                     self._pending_questions[wire_id] = (tuple(clean_opts), input == "text", fut)
                     self._active_question_key = (run_id, wire_id)
@@ -1975,6 +1950,9 @@ class BridgeServer:
             "display": sign_request.display,
             "auto": auto_flag,
         }
+        run_account = self._run_account if self._run_account is not None else self.account
+        if run_account is not None:
+            payload["account"] = run_account
         if sign_request.kind == "transaction":
             if not sign_request.tx:
                 raise _err("bad_request", "transaction request without tx", run_id=run_id, node_id=node_id)
@@ -2033,6 +2011,8 @@ class BridgeServer:
                         return cached
                     if self._conn is None or not self._connected.is_set():
                         raise _err("not_connected", "no wallet page connected", run_id=run_id, node_id=node_id)
+                    if self._needs_pin_verification():
+                        raise _err("pin_required", "session is locked", run_id=run_id, node_id=node_id)
 
                     fut: asyncio.Future[BridgeResult] = asyncio.get_running_loop().create_future()
                     self._pending[wire_id] = fut

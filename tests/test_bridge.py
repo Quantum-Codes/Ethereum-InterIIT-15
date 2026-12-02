@@ -1506,7 +1506,7 @@ async def test_fix16_bridge_attachment_limit_2_and_mime_allowlist(server):
 
     assert MAX_ATTACHMENTS == 2
     assert MAX_PROMPT_MESSAGE_BYTES > 0
-    assert _ALLOWED_DOC_MIMES == frozenset(("text/plain", "text/csv", "application/pdf"))
+    assert _ALLOWED_DOC_MIMES == frozenset(("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg"))
 
     ws = await page(server)
 
@@ -1980,31 +1980,6 @@ async def test_pin_auth_bridge_flow_and_gating(tmp_path: Path):
         bridge.stop()
 
 
-@pytest.mark.asyncio
-async def test_internet_check_works_before_and_after_pin():
-    status = {"online": False}
-    srv = BridgeServer(
-        port=0,
-        pin_required=True,
-        internet_checker=lambda: status["online"],
-    )
-    await srv.start()
-    try:
-        async with connect(url(srv), origin=ORIGIN) as ws:
-            # Works even before PIN verification (on LoginGate).
-            await ws.send(json.dumps({"v": 1, "type": "internet_check"}))
-            reply1 = json.loads(await asyncio.wait_for(ws.recv(), 2))
-            assert reply1 == {"v": 1, "type": "internet_status", "online": False}
-
-            # Flips back to online once internet returns.
-            status["online"] = True
-            await ws.send(json.dumps({"v": 1, "type": "internet_check"}))
-            reply2 = json.loads(await asyncio.wait_for(ws.recv(), 2))
-            assert reply2 == {"v": 1, "type": "internet_status", "online": True}
-    finally:
-        await srv.stop()
-
-
 
 
 
@@ -2080,3 +2055,27 @@ def test_runtime_setup_passes_ticket_counts_only():
     model = s._runtime_setup["models"][0]
     assert model["tickets"] == {"active": 7, "spent_recent": 2, "window_seconds": 1200, "key_expires_at": 99}
     assert s._runtime_setup["page_defaults"] == {"rpc_verify": False}
+
+
+def test_runtime_setup_keeps_remembered_wallet_and_drops_bad_ids():
+    """The real bridge (not a test double) must accept the chosen wallet id; a crash here once made
+    every wallet choice fail to save."""
+    s = BridgeServer(port=0)
+    s.set_runtime_setup(
+        cloud_threshold=5,
+        cloud_planner_ask=True,
+        allow_remote_extractor=False,
+        ask_before_every_signing=False,
+        models=[],
+        page_defaults={"rpc_verify": True, "wallet": "com.okex.wallet"},
+    )
+    assert s._runtime_setup["page_defaults"] == {"rpc_verify": True, "wallet": "com.okex.wallet"}
+    s.set_runtime_setup(
+        cloud_threshold=5,
+        cloud_planner_ask=True,
+        allow_remote_extractor=False,
+        ask_before_every_signing=False,
+        models=[],
+        page_defaults={"wallet": "<script>"},
+    )
+    assert s._runtime_setup["page_defaults"] == {}

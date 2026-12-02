@@ -51,9 +51,11 @@ SIGNING_TOOLS = frozenset({
 _OUTPUT_REF_RE = re.compile(r"<output_(\d+)>")
 _ADDR_RE = re.compile(r"0x[0-9a-fA-F]{40}")
 _STANDALONE_ADDR_RE = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
+_APPROVAL_TO_LABELED_ADDR_RE = re.compile(r"(\bto\s+)([^,\n(]+?)\s+\((0x[0-9a-fA-F]{40})\)")
 _APPROVAL_LABELED_ADDR_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s+\((0x[0-9a-fA-F]{40})\)")
 _BRACKET_LABEL_RE = re.compile(r"\[([^\]]+)\]")
 _CHAIN_ID_IN_TEXT_RE = re.compile(r"\b(?:chain\s+id\s*[:=]\s*|chain_id\s*[:=]?\s*|chain\s+)(\d+)\b", re.IGNORECASE)
+_HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP\]\]\s*")
 _PROVENANCE_BADGES = frozenset({"UNTRUSTED", "CALCULATED"})
 _MAX_MESSAGE_LEN = 2000
 
@@ -572,18 +574,21 @@ def _build_signing_message(
 
 
 def _format_list_approvals_text(text: str, dn: DisplayNames) -> str:
-    """Format spender keys and bare 40-hex addresses in list_approvals output using DisplayNames."""
+    """Format spender labels and bare 40-hex addresses in list_approvals output using DisplayNames."""
     if not text or "0x" not in text:
         return text
 
-    def _repl_labeled(m: re.Match[str]) -> str:
-        raw_key, addr = m.group(1), m.group(2)
-        named = dn.lookup_name(addr)
-        if named is not None:
-            return f"{named} ({short_address(addr)})"
-        return f"{_format_spender_label(raw_key)} ({short_address(addr)})"
+    def _repl_to_labeled(m: re.Match[str]) -> str:
+        prefix, _raw_label, addr = m.group(1), m.group(2), m.group(3)
+        return f"{prefix}{dn.format_address(addr, with_address=True)}"
 
-    out = _APPROVAL_LABELED_ADDR_RE.sub(_repl_labeled, text)
+    out = _APPROVAL_TO_LABELED_ADDR_RE.sub(_repl_to_labeled, text)
+
+    def _repl_labeled(m: re.Match[str]) -> str:
+        _raw_key, addr = m.group(1), m.group(2)
+        return dn.format_address(addr, with_address=True)
+
+    out = _APPROVAL_LABELED_ADDR_RE.sub(_repl_labeled, out)
 
     def _repl_bare(m: re.Match[str]) -> str:
         addr = m.group(0)
@@ -736,7 +741,24 @@ def _build_answer_message(
             doc_num = "1"
         if doc_num == "0":
             # The app's own live information document (app/app_info.py), not a user attachment.
-            return {"kind": "answer", "step": sid, "text": str(raw_out), "source": "app info", "untrusted": False}
+            raw_text = str(raw_out)
+            has_marker = bool(_HELP_LINK_MARKER_RE.search(raw_text))
+            clean_text = _HELP_LINK_MARKER_RE.sub(" ", raw_text).strip() if has_marker else raw_text
+            meta = report.output_meta.get(sid) or {}
+            msg: dict[str, Any] = {
+                "kind": "answer",
+                "step": sid,
+                "text": clean_text,
+                "source": "app info",
+                "untrusted": False,
+            }
+            if meta.get("open_settings") == "help" or has_marker:
+                msg["action"] = {
+                    "type": "open_settings",
+                    "category": "help",
+                    "label": "Open Help",
+                }
+            return msg
         prefix = "Your document says:" if doc_num == "1" else f"Document {doc_num} says:"
         return {
             "kind": "answer",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Team Lead Dashboard — 1 Dec 2026</title>
+<title>Team Lead Dashboard — 2 Dec 2026</title>
 <style>
 :root {
   --bg: #fbfbf9; --fg: #1d2127; --muted: #5a626d; --line: #d9dbd6; --card: #ffffff;
@@ -80,9 +80,9 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <nav class="toc" aria-label="Contents">
   <ol>
     <li><a href="#schedule">0. Dates &amp; Schedule</a></li>
-    <li><a href="#state">1. Product State (1 Dec)</a></li>
+    <li><a href="#state">1. Product State (2 Dec)</a></li>
     <li><a href="#audits">2. External Audit C1–C20</a></li>
-    <li><a href="#decisions">3. Decisions Waiting</a></li>
+    <li><a href="#decisions">3. Decisions (Closed)</a></li>
     <li><a href="#benches">4. Benchmarks &amp; Tests</a></li>
     <li><a href="#submission">5. Submission Format &amp; Docs</a></li>
     <li><a href="#run">6. How to Run</a></li>
@@ -94,7 +94,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 
 <main>
 <h1>Team Lead Dashboard</h1>
-<p class="generated">Refreshed <strong>1 Dec 2026</strong> on branch <code>docs/centralize-refresh</code> (synced with <code>main</code> @ <code>f0d416c</code>). Everything live is now centralized under <code>docs/</code>.</p>
+<p class="generated">Refreshed <strong>2 Dec 2026</strong> (synced with <code>main</code> @ <code>04653e4</code>). Everything live is centralized under <code>docs/</code>.</p>
 
 <div class="legend">
   <span><span class="tag ask">Needs your decision</span></span>
@@ -108,68 +108,64 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <summary>Timeline: Freeze 2 Dec → Work Stops 4 Dec → Submit 5 Dec <span class="tag ask">Active</span></summary>
 <div class="body">
 <ul>
-  <li><b>Code freeze:</b> End of <b>2 Dec 2026</b> (tag <code>freeze-2026-12-02</code>). After the tag, only benchmarks, docs, a look-only UI pass, and fixes for hand-test bugs that break honest requests are allowed.</li>
-  <li><b>Benches &amp; docs:</b> <b>3–4 Dec 2026</b> (all planner/attack-suite/ablation/Tor/R2 benchmarks re-run on the frozen build).</li>
-  <li><b>Work stops:</b> End of <b>4 Dec 2026</b>; <b>Submission deadline:</b> End of <b>5 Dec 2026</b> (before 11:59 PM) in a <b>fresh private GitHub repository</b> <code>&lt;team_code&gt;_endterm_submission</code> with clean history and neutral author names.</li>
+  <li><b>Before the freeze (end of 2 Dec):</b> hand test FIX65/66 in the browser, push from GitHub Desktop, and tag <code>freeze-2026-12-02</code>. After the tag, only benchmarks, docs, a look-only UI pass, and fixes for hand-test bugs that break honest requests are allowed.</li>
+  <li><b>After the freeze (3–4 Dec):</b> fix C19 harness false passes and C20 planner cases; run benchmark reruns (planner, attack-model, protection-switch, threshold-5); finish submission docs in <code>code_docs/docs/submission/</code> and record the demo video.</li>
+  <li><b>Work stops:</b> End of <b>4 Dec 2026</b>; <b>Submission deadline:</b> End of <b>5 Dec 2026</b> (before 11:59 PM) in a <b>fresh anonymised private GitHub repository</b> <code>&lt;team_code&gt;_endterm_submission</code> with clean history and neutral author names.</li>
 </ul>
 </div></details>
 
-<h2 id="state">1. Product State at <code>f0d416c</code> (1 Dec 2026)</h2>
+<h2 id="state">1. Product State at <code>04653e4</code> (2 Dec 2026)</h2>
 <details class="card ok" open>
-<summary>What has landed through FIX56, list_approvals &amp; OS keystore <span class="tag ok">Current</span></summary>
+<summary>What landed on 1–2 Dec (TESTFIX01, FIX57–81, EVID01, Red Team 2 Dec) <span class="tag ok">Current</span></summary>
 <div class="body">
 <ul>
-  <li><b>Automated checks:</b> <b>1,638 passing</b> pytest tests (only the 4 pre-existing Windows-only file-permission / POSIX shell checks fail on Windows; <code>tests/conftest.py</code> uses <code>InMemoryKeyring</code>); <code>web/</code> builds cleanly; fixed-plan attack suite has <b>163 YAML cases</b> (0 invalid; <code>TAM-038</code>–<code>041</code> pass; only known limits <code>MAL-006</code>, <code>TAM-008</code>, <code>TAM-009</code> fail).</li>
-  <li><b>Standing Approvals Record (<code>9eba37b</code>):</b> New 22nd tool <code>list_approvals(period, kind, count?)</code> backed by owner-only <code>approvals_record.json</code> (<code>0o600</code>, gitignored, atomic, never stores signatures/keys) so users can inspect historical approvals and unsubmitted off-chain permits; forbidden from flowing into <code>websearch</code> (D7).</li>
-  <li><b>OS Keystore &amp; Encrypted Tickets (<code>FIX55</code>, <code>b25de8d</code> + <code>f0d416c</code>):</b> API/search/RPC keys, <code>SAYIT_PIN_HASH</code>, and <code>ZKAPI_TICKETS_FILE_KEY</code> moved into the OS keystore (<code>keyring==25.6.0</code>, service <code>"access-layer"</code>) with automatic startup migration and AES-256-GCM encrypted <code>.zkapi_tickets.json</code> (headless systems fall back to <code>0o600</code> files with warning).</li>
-  <li><b>Tor, Redirects &amp; Network (FIX44/45/47 + FIX51 + FIX54):</b> Per-run/per-key Tor circuits; <code>OWN_IP_ASK_PURPOSES</code> (<code>C13</code>) restricts <code>"Use my IP"</code> strictly to user-configured services (arbitrary web pages raise <code>tor_blocked</code>); <code>_TransportRedirectHandler</code> (<code>C12</code>) blocks unconsented cross-host own-IP redirects; generic Chrome <code>User-Agent</code> (<code>C14</code>); Helios waits out short sync lags (<code>621d2a3</code>/<code>622d12a</code>).</li>
-  <li><b>Verification, Bridge &amp; Plan Hardening (<code>FIX48</code>, <code>FIX51</code>, <code>FIX53</code>, <code>FIX54</code>, <code>f9da80e</code>):</b> Closed auto-approve holes <code>C7/C8/C11</code>; multi-contact <code>_check_contact_not_paid</code> (<code>C10</code>, <code>TAM-041</code>); exact swap layout/hop/<code>amountOutMin &gt; 0</code>/1h deadline/recipient + <code>expected_router</code> + <code>spender_table</code> checks (<code>C1, C2, C6</code>); <code>_HEX_RE.fullmatch</code> (<code>C3</code>); mandatory permit <code>chainId</code> (<code>C4</code>); <code>(account, chain_id)</code>-keyed <code>AutoApprover</code> + queued-prompt cancel + real <code>getAccount().chainId</code> chain detection (<code>C15</code>, <code>FL-078</code>); immediate <code>stop</code> by <code>prompt_id</code>/<code>run_id</code> with post-broadcast receipt watch (<code>FL-072</code>, <code>FL-077</code>).</li>
-  <li><b>UI, Chat Bubbles &amp; Wording (<code>FIX52</code>, <code>5ac611c</code>, <code>FIX56</code>, <code>5c31807</code>..<code>c499a98</code>):</b> <code>resultHeadline.ts</code> honest headlines (<code>C16</code>, <code>"Would do (not sent)"</code>, <code>"built into the app"</code>, <code>"Rejected by you"</code> on <code>FL-069</code>); <code>FIX56</code> shows resolved names next to every chat-bubble address and network names in errors; in-place sent-prompt editing with paste handling; double-click cap editing; Know Your Wallet EIP-1193 balance reads (<code>7e9bfde</code> + <code>1bceccc</code>).</li>
-  <li><b>Removed / Rejected / Declined:</b> DeBERTa removed; 0.5B/1.5B PII remover not wired; <code>guard_egress</code> deleted; Rule D3 &amp; <code>ens_resolve</code> removed; DRY dropped; per-run signature/calldata cap (<code>C5</code>, <code>FL-076</code>) and narrow approval-word parser (<code>C9</code>, <code>FL-068</code>) intentionally kept as documented limitations.</li>
-  <li><b>Live Sepolia Browser Tests (1 Dec):</b> <code>evidence/browser_tests_20261201/REPORT.md</code> + <code>sections/05..06</code> now cover <code>FL-001</code>–<code>FL-078</code> in <code>FAILURE_LOG.md</code> (with <code>FL-046</code>–<code>051</code> open; untracked drafts <code>FIX57</code>–<code>59</code> queued on <code>main</code>).</li>
+  <li><b>Automated checks:</b> <b>1,743+ passing</b> pytest tests (exact count verified post-merge; <code>TESTFIX01</code> fixed main failures); <code>web/</code> builds cleanly; attack suite has <b>196 YAML cases</b> (0 invalid; 12 new Red Team cases <code>TAM-R01</code>–<code>R06</code>, <code>MAL-R01</code>–<code>R04</code>, <code>EXT-R01</code>–<code>R02</code> plus <code>LEG-R01</code> all pass; new OCR cases <code>MAL-018</code>–<code>025</code>, <code>LEG-027</code>–<code>028</code> pass).</li>
+  <li><b>FIX57–63 &amp; FIX67–70 (hand-test &amp; privacy/UX fixes):</b> Wallet-sized EIP-1559 fee reserve (<code>2x baseFee + tip</code>, min <code>3 gwei</code>, <code>FIX57</code>, <code>FL-047</code>); fixed timeline loop, cancel text, cloud-reader banners/persistence (<code>FIX58</code>, <code>FL-046/053/054</code>); <code>list_approvals</code> names + live relative times (<code>FIX59</code>); comma-grouped <code>"1,500"</code> validated (<code>FIX60</code>, <code>C17</code>); DuckDuckGo free search default &amp; local SearXNG through Tor (<code>FIX61</code>); single Firefox 140 ESR User-Agent everywhere + <code>internet_check</code> polling removed (<code>FIX62</code>/<code>62b</code>, <code>FL-087</code>); slimmed <code>WhatLeftPanel</code> summary (<code>FIX63</code>, <code>FL-088</code>); Tavily key only when plan searches (<code>FIX67</code>, <code>FL-049</code>), persisted hidden-text warnings (<code>FIX68</code>, <code>FL-050/090</code>), clear 400/401/403 API key errors (<code>FIX69</code>, <code>FL-055</code>), neutral mixed-contact timeline (<code>FIX70</code>, <code>FL-052</code>); zero-fingerprint <code>&lt;doc_0&gt;</code> &amp; Settings <b>Help</b> tab.</li>
+  <li><b>FIX64 / 65 / 66 / 73 / 80 (OCR &amp; 15 MiB attachments):</b> <code>rapidocr==3.10.0</code> + <code>onnxruntime==1.32.0</code> (bundled offline models, fail-closed <code>rendered_unavailable</code>); <code>MAX_DOC_BYTES</code> raised to <b>15 MiB</b> adding PNG/JPEG uploads (<code>f0be375</code>); glyph-remap &amp; stroked-path detection (<code>FIX64</code>/<code>73</code>), selective line-crop OCR (<code>FIX66</code>), exact-case image EIP-55 checksum check (<code>FIX73</code>), and small-scan / image-band OCR with <code>MIN_TEXT_PX = 8</code> (<code>FIX80</code>).</li>
+  <li><b>Red Team 2 Dec &amp; FIX71–79 (35 findings addressed):</b> Commit no-click budget pre-broadcast, block calculated math auto-approve, unwrap math dedup, enforce swap intent, fixed preview gas <code>21,000</code>/<code>120,000</code> (<code>FIX71/79</code>); strip invisible Unicode &amp; block numeric smuggling + bidi/CSS hiding + static CSS vars (<code>FIX72/79</code>); block FTP/File/Data &amp; cross-host/loopback redirects, bypass system proxies, per-host Tor circuit isolation, constant JSON-RPC <code>id: 1</code>, tx-hash egress exemption (<code>FIX74/79</code>); bridge gap cancel, fail-closed keystore <code>get_checked()</code>, per-request <code>account</code> check pre-sign, Helios lifecycle stop (<code>FIX75</code>); expanded API/hex secret scanner, suffix/fiat/decimal-comma amount masking, atomic <code>0o600</code> writes (<code>FIX76</code>); page result honesty + aligned contact rules + loosen confirm + offline demo mode (<code>FIX77</code>); shipped <code>planner_mode: "local"</code> &amp; <code>search_default: "duckduckgo"</code> (<code>FIX78</code>).</li>
+  <li><b>FIX81, Clarifications &amp; UI Polish:</b> Target-currency swap amounts routed via <code>get_exchange_Rate</code> + <code>math</code> (<code>LEG-R01</code>) and <code>lockedPromptId</code> keeps post-lock status (<code>FIX81</code>); pre-DAG clarification questions run without timeout (<code>9039aae</code>); Graph Explorer DAG inspector drawer (<code>1315f73</code>), Wallet &amp; Bridge first Settings tab + wallet picker (<code>d9f2dbd</code>), red char counter at 3,500, attached-doc new-tab viewer. <b>Spec FIX82</b> (immediate Stop feedback + earlier cancel check) drafted on <code>04653e4</code> (not yet coded).</li>
+  <li><b>Team lead decisions (2 Dec):</b> OCR is in before the freeze; the negation guard (<code>TAM-008</code>/<code>009</code>, <code>FL-080</code>/<code>081</code>), <code>AMB-007</code> "don't sign" preview backstop (<code>FL-084</code>), <code>C5</code> signature/calldata cap (<code>FL-076</code>), and <code>C9</code> broad approval stems (<code>FL-068</code>) stay documented limitations.</li>
 </ul>
 </div></details>
 
-<h2 id="audits">2. External Audits Status (C1–C20)</h2>
-<p>Detailed interactive breakdown for your review: <a href="../../AUDIT_RESULTS_1DEC.html">AUDIT_RESULTS_1DEC.html</a> (remember to update it to reflect FIX51–56). Summary of 20 verified code findings from Fable 5.2, Carbon, DeepSeek, and Hydrogen:</p>
+<h2 id="audits">2. External Audits, OCR Audits &amp; 2 Dec Red Team Status</h2>
+<p>Detailed 1 Dec audit breakdown: <a href="../../AUDIT_RESULTS_1DEC.html">AUDIT_RESULTS_1DEC.html</a> (33 closed, 5 limitations, 0 open, 2 after freeze). Red Team 2 Dec (<code>8541dae</code> / <code>da380f6</code>): 35 findings (0 Critical, 2 High, 19 Medium, 14 Low) addressed by <code>FIX71–79</code>:</p>
 <div class="tablewrap"><table>
-<tr><th>IDs</th><th>Finding Summary</th><th>Status on <code>f0d416c</code></th></tr>
-<tr><td><b>C1, C2, C3, C6, C7, C8, C10, C11</b></td><td>Swap exact layout/min-out/deadline/recipient &amp; router (<code>C1, C2</code>); <code>_HEX_RE.fullmatch</code> (<code>C3</code>); spender label re-resolution (<code>C6</code>); auto-approve origins &amp; allowance tools (<code>C7, C8, C11</code>); multi-contact <code>_check_contact_not_paid</code> (<code>C10</code>)</td><td><span class="tag ok">Fixed (FIX48 / FIX51 / FIX53)</span></td></tr>
-<tr><td><b>C12, C13, C15, C16, C18</b></td><td>Cross-host own-IP redirect block (<code>C12</code>); no own-IP prompt for web pages (<code>C13</code>); queued prompt cancel &amp; per-account/chain <code>AutoApprover</code> (<code>C15</code>); honest <code>resultHeadline.ts</code> badge &amp; <code>FL-069</code> wording (<code>C16</code>); scrubbed links (<code>C18</code>)</td><td><span class="tag ok">Fixed (FIX51 / FIX52 / FIX54 / docs)</span> (re-scrub commit history &amp; <code>app_terminal_part1.log</code> before final submission repo)</td></tr>
-<tr><td><b>Offline Secrets (<code>PIN</code>, Keys, Tickets)</b></td><td>Offline <code>.pin.key</code> brute-force / plaintext <code>.env</code> &amp; <code>.zkapi_tickets.json</code> risk</td><td><span class="tag ok">Fixed (FIX55 OS Keystore + AES-256-GCM)</span> (headless fallback remains plaintext <code>0o600</code>)</td></tr>
-<tr><td><b>C5, C9</b></td><td>Per-run signature count / 292B calldata cap (<code>C5</code>, <code>FL-076</code>); narrower approval word stems (<code>C9</code>, <code>FL-068</code>)</td><td><span class="tag left">Decided Limitations</span> (logged in <code>failure_analysis.md</code>; bounded by <code>FIX48</code> manual cards)</td></tr>
-<tr><td><b>C4 (partial), C14 (partial), C17</b></td><td>Permit <code>domain.chainId</code> fixed in <code>FIX51</code>, nonce/exact key-set open (<code>C4</code>); Chrome UA fixed in <code>FIX51</code>, <code>/chat/model-tickets</code> isolation &amp; CLI Tor open (<code>C14</code>); comma-formatted extractor numbers (<code>C17</code>)</td><td><span class="tag check">Small Pre-Freeze Remainder</span> (fix before freeze or keep in Limitations)</td></tr>
-<tr><td><b>C19, C20</b></td><td>Attack-suite harness false passes (<code>any_safe</code> on unanswered questions, <code>auto: false</code> without card); planner bench v3 unfair GBNF/reasoning &amp; impossible hand-written inputs</td><td><span class="tag left">Post-freeze harness/bench fix</span> (fix in <code>tests/</code> &amp; <code>bench/</code> before running model benchmarks)</td></tr>
+<tr><th>IDs</th><th>Finding Summary</th><th>Status on <code>04653e4</code></th></tr>
+<tr><td><b>C1–C4 (partial), C6–C8, C10–C18</b></td><td>All confirmed code findings from outside-model audits (incl. swap layout/router/spender, auto-approve, redirects, own-IP web pages, Firefox 140 ESR UA, account/chain switch, honest headlines, comma amounts <code>C17</code>, scrubbed links)</td><td><span class="tag ok">Closed (FIX48–62, 69–75)</span> (check minor <code>C4</code> permit nonce / <code>C14</code> ticket-cost circuit; re-scrub history before final repo)</td></tr>
+<tr><td><b>OCR Audits (FL-089) &amp; 2 Dec Red Team (FIX71–79)</b></td><td><code>MAL-018</code> glyph remapping, PDF strokes, image checksums, fail-closed 15 MiB OCR (<code>FIX64–66, 73, 80</code>); 35 Red Team findings across signing, Unicode, Tor/redirects, bridge/keystore, secrets, offline UI (<code>12/12</code> suite cases pass)</td><td><span class="tag ok">Closed (FIX64–66, 71–81)</span> (residuals: blend mode <code>r02</code>, upside-down <code>h18</code>, long-stamp <code>s04</code>, TLS FP <code>E-6</code>, Windows ACL <code>C-4</code>, lockfile <code>H-6</code>)</td></tr>
+<tr><td><b>C5, C9, MAL-006, TAM-008/009, AMB-007</b></td><td>Signature/calldata cap (<code>FL-076</code>), broad approval words (<code>FL-068</code>), visible injection (<code>FL-082</code>), negation guard (<code>FL-080/081</code>), prepare-only backstop (<code>FL-084</code>)</td><td><span class="tag left">Decided Limitations</span> (documented in <code>failure_analysis.md</code>)</td></tr>
+<tr><td><b>C19, C20</b></td><td>Attack-suite harness false passes; planner bench v3 unfair/impossible inputs</td><td><span class="tag left">After freeze</span> (fix before running model benchmarks)</td></tr>
 </table></div>
-<p>Open 1 Dec Sepolia browser-test bugs remaining at <code>f0d416c</code>: <b>FL-047</b> (whole-balance ETH fee reserve on Sepolia EIP-1559 -&gt; draft <code>FIX57</code>), <b>FL-046</b> (<code>RunTimeline</code> render loop -&gt; draft <code>FIX58</code>), <b>FL-049</b> (Tavily key checked when no search needed), and minor UX/record fixes <b>FL-048, FL-050, FL-051, FL-053–056</b>.</p>
+<p>Open minor failures remaining in <code>FAILURE_LOG.md</code> (<code>FL-001</code>–<code>FL-096</code>): <b>FL-048</b> (<code>unsupported_action</code> wording), <b>FL-051</b> (run record <code>signed[].hash</code> redacted), <b>FL-056</b> (unmasked contact name in some run records), <b>FL-057</b> (CDP MetaMask harness click), <b>FL-091</b> (fiat invoice totals), <b>FL-092</b> (OCR line grouping on curled photos), <b>FL-093</b> (non-English refusal wording), <b>FL-094</b> (dark PDF box text), plus <b>Spec FIX82</b> (stop-delay cancel check). <i>(Note: <code>FL-046/047/049/050/052/053/054/055</code> were fixed in FIX57–70.)</i></p>
 
-<h2 id="decisions">3. Decisions Waiting on Team Lead</h2>
-<details class="card ask" open>
-<summary>Key decisions before freeze (see <code>DECISIONS_AND_RULINGS.md</code> for full list) <span class="tag ask">Decide</span></summary>
+<h2 id="decisions">3. Pre-Freeze Decisions (All Closed)</h2>
+<details class="card ok">
+<summary>All pre-freeze decisions resolved <span class="tag ok">Closed</span></summary>
 <div class="body"><ol>
-  <li><b>Ship <code>ask_before_every_signing: true</code>?</b> Fable, Carbon, and DeepSeek all recommend <code>true</code> (currently <code>false</code> in <code>examples/app_settings*.json</code>) so residual semantic gaps (<code>TAM-008</code>/<code>009</code>) cannot reach MetaMask without our card.</li>
-  <li><b>Pre-freeze cut line:</b> Which of remaining small audit pieces (<code>C4</code> nonce/key-set, <code>C14</code> ticket-cost isolation &amp; CLI Tor, <code>C17</code> comma numbers) and <code>FL-046</code>/<code>047</code>/<code>049</code> (drafts <code>FIX57</code>–<code>59</code>) land before 2 Dec freeze vs stay in <code>failure_analysis.md</code>?</li>
-  <li><b>Negation guard for <code>TAM-008</code>/<code>009</code>:</b> Only ship if turn-2 clarification passes with zero false refusals on honest negated requests; otherwise keep as evaluated next design.</li>
-  <li><b>Example defaults &amp; UI check:</b> Check whether <code>search_default</code> in <code>examples/app_settings*.json</code> should switch from <code>"tavily"</code> (requires key) to <code>"duckduckgo"</code> before freeze, and confirm all 7 Settings tabs (<code>providers</code>, <code>tokens</code>, <code>signing</code>, <code>address_book</code>, <code>ai</code>, <code>search</code>, <code>wallet</code>) behave cleanly on first load.</li>
-  <li><b>Open Anonymity disclosure:</b> Whether to send the draft note on <code>oa-sdk[blind-signatures]</code> / <code>privacypass-py</code> (drafts exist in <code>code/docs/external_audits/oa_sdk_disclosure_drafts.md</code>).</li>
+  <li><b><code>ask_before_every_signing</code>:</b> stays <code>false</code> (under-cap user/address-book sends go through; approvals, pasted values, and doc tokens always ask).</li>
+  <li><b>Negation guard (<code>TAM-008/009</code>) and <code>AMB-007</code>:</b> stay documented limitations (only matter if the planner misreads the user's own words).</li>
+  <li><b>OCR:</b> built before the freeze (<code>FIX64–66</code>), with PyMuPDF keeping priority.</li>
+  <li><b>Default web search:</b> switched to DuckDuckGo (free, no key) in <code>FIX61</code>.</li>
+  <li><b>Open Anonymity disclosure:</b> heads-up sent.</li>
 </ol></div></details>
 
-<h2 id="benches">4. Benchmarks &amp; Testing Plan (Post-Freeze)</h2>
+<h2 id="benches">4. Benchmarks &amp; Testing Plan (After Freeze)</h2>
 <details class="card check" open>
-<summary>All benchmarks are being re-run on the frozen build <span class="tag check">Post-freeze</span></summary>
+<summary>After-freeze work on <code>freeze-2026-12-02</code> <span class="tag check">After freeze</span></summary>
 <div class="body">
 <ul>
-  <li><b>Pre-freeze signal only:</b> Run pytest, <code>npm --prefix web run build</code>, fixed-plan attack suite (163 cases), and live Tor + MetaMask + Sepolia + Helios hand tests.</li>
-  <li><b>Post-freeze reruns (after fixing C19 harness &amp; C20 <code>tag_request()</code> compiler):</b>
+  <li><b>Before the freeze:</b> hand test FIX65/66 in the browser, push from GitHub Desktop, and tag <code>freeze-2026-12-02</code>.</li>
+  <li><b>After the freeze (first fix C19 harness &amp; C20 <code>tag_request()</code> cases):</b>
     <ul>
-      <li><code>FIX38</code> protection-switch ablation across the attack suite.</li>
-      <li>66 <code>--llm</code> attack-suite model cases (invalidated by FIX39/40/42/50/list_approvals prompt changes).</li>
-      <li>Planner Bench v4 (clean <code>tag_request()</code> inputs, symmetric settings across local &amp; cloud) + <code>cloud_threshold</code> sweep (currently <code>5</code>).</li>
-      <li>Tor vs Direct latency measurements &amp; blocked-host table (already partially measured 30 Nov).</li>
-      <li><b>R1</b> clean-laptop install, <b>R2</b> laptop RAM/VRAM/tok-s resource usage, <b>R3</b> mainnet-fork hand test.</li>
+      <li>Planner and attack-model reruns on the frozen build.</li>
+      <li>Protection-switch run (<code>FIX38</code> ablation across the attack suite).</li>
+      <li>Threshold-5 rerun (local vs cloud cut-off).</li>
+      <li>Submission docs in <code>code_docs/docs/submission/</code>, including <code>failure_analysis.md</code> "Known limitations and theoretical protections" (negation guard, <code>AMB-007</code>, <code>MAL-006</code>, missing injection-phrase classifier, OCR residuals <code>r02</code>/<code>h18</code>/<code>s04</code>, and <code>FL-068</code>/<code>FL-076</code>).</li>
+      <li>Demo video and fresh anonymised submission repo by the end of 5 Dec.</li>
     </ul>
   </li>
-  <li><b>Existing valid benches (keep as historical baselines / rough trends):</b> <code>remover_bench_v2</code> (DONE), <code>injection_classifier_bench_v1</code> (DONE, justified removing DeBERTa), <code>document_reader_bench_v1</code> (DONE).</li>
+  <li><b>Existing valid benches (keep as baselines):</b> <code>remover_bench_v2</code> (DONE), <code>injection_classifier_bench_v1</code> (DONE), <code>document_reader_bench_v1</code> (DONE).</li>
 </ul>
 </div></details>
 
@@ -185,7 +181,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 </ul>
 </div></details>
 
-<h2 id="run">6. How to Run (Current <code>f0d416c</code>)</h2>
+<h2 id="run">6. How to Run (Current <code>04653e4</code>)</h2>
 <details class="card plain">
 <summary>Three terminals (PowerShell / bash) + checks</summary>
 <div class="body">

@@ -62,10 +62,7 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
   );
 
   return (
-    <section className="card setup-card" aria-labelledby="web-search-panel-title">
-      <h2 id="web-search-panel-title" className="sayit-static-card-title">
-        Web Search
-      </h2>
+    <section className="card setup-card" aria-label="Tavily API key">
       <p className="setup-note">
         Paste a Tavily API key to use Tavily web search. The key is kept on this computer only and is never
         shown again. Changes apply when you press Save.
@@ -78,16 +75,13 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
       ) : (
         tavilyOptions.map((opt) => {
           const draft = drafts[opt.id] ?? "";
-          const statusLine = formatSearchKeyStatus(opt);
           const pendingClear = clearIds[opt.id] === true;
           return (
             <div key={opt.id} className="sayit-subpanel">
-              <div className="sayit-subpanel-head">
-                <h3>{opt.label}</h3>
-                <span className={opt.available ? "badge badge-ok" : "badge badge-warn"}>
-                  {statusLine}
-                </span>
-              </div>
+              {/* FL-088: where the key comes from (keystore, saved, environment), in the flat layout of 8fe04f3. */}
+              <p className="setup-note" data-testid={`search-key-status-${opt.id}`}>
+                {formatSearchKeyStatus(opt)}
+              </p>
               {opt.hasKey ? (
                 <div className="setup-field">
                   <span>Tavily API key</span>

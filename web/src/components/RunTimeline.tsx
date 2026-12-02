@@ -12,6 +12,7 @@ export interface RunTimelineProps {
   /** What the current stage is waiting for (for example Helios syncing), shown under it. */
   stageNote?: string | null;
   waitingForAnswer?: boolean;
+  neutralError?: boolean;
   requestText?: string;
   clarifications?: ClarificationTurn[];
   displayNames?: Record<string, string>;
@@ -33,15 +34,25 @@ interface StageDisplay {
   isError: boolean;
 }
 
+export function isSameStage(a: StageDisplay | null, b: StageDisplay | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.key === b.key && a.label === b.label && a.isError === b.isError;
+}
+
 function resolveTargetStage(
   phase: RunPhase,
   lastActivePhase: RunPhase | null,
-  waitingForAnswer: boolean
+  waitingForAnswer: boolean,
+  neutralError = false
 ): StageDisplay | null {
   if (phase === "idle" || phase === "done") {
     return null;
   }
   if (phase === "error") {
+    if (neutralError) {
+      return null;
+    }
     const failedPhase =
       lastActivePhase && STAGE_LABELS[lastActivePhase] ? lastActivePhase : "tagging";
     return {
@@ -121,11 +132,11 @@ export function RunTimeline({
   complexity,
   stageNote = null,
   waitingForAnswer = false,
-  requestText = "",
+  neutralError = false,
   clarifications = [],
   displayNames,
 }: RunTimelineProps) {
-  const targetStage = resolveTargetStage(phase, lastActivePhase, waitingForAnswer);
+  const targetStage = resolveTargetStage(phase, lastActivePhase, waitingForAnswer, neutralError);
   const [displayedStage, setDisplayedStage] = useState<StageDisplay | null>(targetStage);
   const [fadingOut, setFadingOut] = useState(false);
 
@@ -138,6 +149,11 @@ export function RunTimeline({
     const next: StageDisplay | null =
       targetKey && targetLabel ? { key: targetKey, label: targetLabel, isError: targetIsError } : null;
 
+    if (isSameStage(displayedStage, next)) {
+      setFadingOut(false);
+      return;
+    }
+
     if (next?.isError) {
       setFadingOut(false);
       setDisplayedStage(next);
@@ -149,16 +165,6 @@ export function RunTimeline({
       if (next) {
         setDisplayedStage(next);
       }
-      return;
-    }
-
-    if (
-      next &&
-      next.key === displayedStage.key &&
-      next.label === displayedStage.label &&
-      !displayedStage.isError
-    ) {
-      setFadingOut(false);
       return;
     }
 
@@ -177,31 +183,18 @@ export function RunTimeline({
 
   return (
     <section id="run-panel" className="sayit-timeline-feed scs-timeline-feed" aria-label="Run progress">
-      {displayedStage ? (
-        <div
-          key={displayedStage.key}
-          className={`scs-feed-row sayit-stage-line sayit-stage-line-enter${
-            fadingOut ? " sayit-stage-line-fading" : ""
-          }`}
-        >
-          <div
-            className={
-              displayedStage.isError
-                ? "sayit-status-circle scs-status-error"
-                : "sayit-status-circle scs-status-active"
-            }
-            aria-hidden="true"
-          >
-            {displayedStage.isError ? <ErrorCrossIcon /> : <ThreeDots />}
+      {manifest.length > 0 ? (
+        <div className="scs-feed-row">
+          <div className="sayit-status-circle scs-status-done" aria-hidden="true">
+            <ComputerIcon />
           </div>
-          <div className="sayit-feed-pill">
-            <span className="sayit-feed-pill-label">{displayedStage.label}</span>
-            {stageNote && !displayedStage.isError ? (
-              <span className="sayit-feed-pill-note">{stageNote}</span>
-            ) : null}
-            {displayedStage.isError ? (
-              <span className="sayit-feed-pill-meta sayit-meta-error">stopped</span>
-            ) : null}
+          <div className="sayit-feed-pill sayit-feed-pill-block">
+            <h3>Attachment manifest</h3>
+            <ul className="manifest-list">
+              {manifest.map((line, i) => (
+                <li key={`${i}-${line.slice(0, 20)}`}>{line}</li>
+              ))}
+            </ul>
           </div>
         </div>
       ) : null}
@@ -212,11 +205,6 @@ export function RunTimeline({
             <ComputerIcon />
           </div>
           <div id="run-clarifications" className="sayit-feed-pill sayit-feed-pill-block">
-            {requestText ? (
-              <p className="clarification-request-line">
-                {annotateAddressesWithNames(unescapeAngleBrackets(requestText), displayNames)}
-              </p>
-            ) : null}
             <ul className="clarification-list">
               {clarifications.map((item, idx) => (
                 <li key={`${idx}-${item.answer.slice(0, 16)}`} className="clarification-line">
@@ -251,18 +239,28 @@ export function RunTimeline({
         </div>
       ) : null}
 
-      {manifest.length > 0 ? (
-        <div className="scs-feed-row">
-          <div className="sayit-status-circle scs-status-done" aria-hidden="true">
-            <ComputerIcon />
+      {displayedStage ? (
+        <div
+          key={displayedStage.key}
+          className={`scs-feed-row sayit-stage-line sayit-stage-line-enter${
+            fadingOut ? " sayit-stage-line-fading" : ""
+          }`}
+        >
+          <div
+            className={
+              displayedStage.isError
+                ? "sayit-status-circle scs-status-error"
+                : "sayit-status-circle scs-status-active"
+            }
+            aria-hidden="true"
+          >
+            {displayedStage.isError ? <ErrorCrossIcon /> : <ThreeDots />}
           </div>
-          <div className="sayit-feed-pill sayit-feed-pill-block">
-            <h3>Attachment manifest</h3>
-            <ul className="manifest-list">
-              {manifest.map((line, i) => (
-                <li key={`${i}-${line.slice(0, 20)}`}>{line}</li>
-              ))}
-            </ul>
+          <div className="sayit-feed-pill">
+            <span className="sayit-feed-pill-label">{displayedStage.label}</span>
+            {stageNote && !displayedStage.isError ? (
+              <span className="sayit-feed-pill-note">{stageNote}</span>
+            ) : null}
           </div>
         </div>
       ) : null}

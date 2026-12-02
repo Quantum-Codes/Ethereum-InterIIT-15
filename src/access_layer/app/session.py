@@ -101,7 +101,17 @@ from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling,
 from ..net import transport as net_transport
 from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
 from .model_directory import documented_models, effort_levels
-from .app_info import APP_INFO_ID, APP_INFO_NAME, MANIFEST_LINE, AppInfoInputs, build_app_info, caps_view
+from .app_info import (
+    APP_INFO_ID,
+    APP_INFO_NAME,
+    HELP_SECTION_GUIDANCE,
+    MANIFEST_LINE,
+    AppInfoInputs,
+    build_app_info,
+    build_app_info_slots,
+    build_static_app_info,
+    caps_view,
+)
 from ..policy import AutoApprover, check_plan_against_request
 from ..runner import (
     check_rpc_chain_id,
@@ -111,7 +121,8 @@ from ..runner import (
 )
 from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
-from ..visibility import PdfRejected, PdfTooManyPages, pdf_visible_text
+from ..visibility import PageLine, PdfRejected, PdfTooManyPages, pdf_visible_text
+from ..visibility import ocr
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
 from .display_names import (
     DisplayNames,
@@ -168,6 +179,8 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
 PAGE_DEFAULT_SWITCHES = ("rpc_verify", "preview")
 # Who reads documents and web pages (the composer's reader), also kept in "page_defaults".
 PAGE_DEFAULT_READERS = ("local", "cloud")
+# The browser wallet chosen in Settings: the id it announces to the page (EIP-6963 rdns, e.g. io.rabby).
+_PAGE_WALLET_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 _SETTINGS_KEYS = _REQUIRED_SETTINGS_KEYS | _OPTIONAL_SETTINGS_KEYS
 _CUSTOM_TOKEN_ENTRY_KEYS = frozenset({"address", "symbol", "decimals", "name"})
 _ERC20_SEL_SYMBOL = "0x95d89b41"
@@ -228,6 +241,7 @@ _PROOF_ERROR_MARKERS = (
 
 _SUMMARY_ADDR_RE = re.compile(r"(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
 _SUMMARY_BRACKET_RE = re.compile(r"\s*\[([^\]]+)\]")
+_SUMMARY_TRUST_BADGES = frozenset({"UNTRUSTED", "CALCULATED"})  # policy/summaries.py badges
 _SUMMARY_UNIX_RE = re.compile(r"^(Expiration|Deadline):\s*(\d{9,12})(.*)$")
 _SUMMARY_CHAIN_RE = re.compile(r"^Chain ID:\s*(\d+)\s*$")
 _SUMMARY_PARTY_PREFIXES = ("Recipient:", "From:", "To:", "Spender:", "Router:")
@@ -285,15 +299,18 @@ def _enrich_summary_lines(lines: list[Any], dn: DisplayNames) -> list[Any]:
                 name = dn.lookup_name(addr)
                 if name is None:
                     bm = _SUMMARY_BRACKET_RE.search(val_s)
-                    if bm:
+                    if bm and bm.group(1).strip().upper() not in _SUMMARY_TRUST_BADGES:
                         name = format_spender_key(bm.group(1).strip())
-                if name and name.lower() not in val_s.lower():
+                # Drop a spender-key bracket (now shown as the name) but keep trust badges such as
+                # [UNTRUSTED]: they are never a name and must stay on the line.
+                cleaned_val = _SUMMARY_BRACKET_RE.sub(
+                    lambda m: m.group(0) if m.group(1).strip().upper() in _SUMMARY_TRUST_BADGES else "", val_s
+                ).strip()
+                if name and cleaned_val.startswith(addr):
                     # Preserve full address and any trailing provenance/notes, just add friendly name next to it.
-                    cleaned_val = _SUMMARY_BRACKET_RE.sub("", val_s).strip()
-                    if cleaned_val.startswith(addr):
-                        rest = cleaned_val[len(addr):]
-                        out.append(f"{key}: {name} ({addr}){rest}")
-                        continue
+                    rest = cleaned_val[len(addr):]
+                    out.append(f"{key}: {name} ({addr}){rest}")
+                    continue
             out.append(line)
             continue
         out.append(line)
@@ -550,6 +567,16 @@ def _err(code: str, message: str, **details: Any) -> ModuleError:
     return ModuleError(MOD, code, message, details)
 
 
+def _ask_without_timeout(fn: Any, *args: Any) -> Any:
+    """Invoke a bridge question/text callback with `timeout=None` when supported."""
+    try:
+        if "timeout" in inspect.signature(fn).parameters:
+            return fn(*args, timeout=None)
+    except (TypeError, ValueError):
+        pass
+    return fn(*args)
+
+
 def _hash_pin(pin: str, *, iterations: int = _PIN_PBKDF2_ITERATIONS) -> str:
     salt_hex = secrets.token_hex(16)
     digest_hex = hashlib.pbkdf2_hmac(
@@ -619,11 +646,18 @@ def _validate_policy_deadline(policy: PolicyConfig) -> None:
         )
 
 
-def _scrub(text: str, secrets: tuple[str, ...]) -> str:
+def _scrub(text: str, secrets: tuple[str, ...], *, scan_secrets: bool = True) -> str:
+    from ..screening import secret_scanner
+
     out = text
     for secret in secrets:
         if secret:
             out = out.replace(secret, "[REDACTED]")
+    if scan_secrets:
+        try:
+            out = secret_scanner.scan_and_redact(out, "[REDACTED:{kind}]").clean_text
+        except Exception:  # noqa: BLE001
+            pass
     return out
 
 
@@ -719,6 +753,17 @@ class _PdfVisibleText(str):
     hidden_count: int
     unresolved_count: int
     flags: tuple[str, ...]
+    # FIX64/FIX65/FIX66: rendered OCR metadata. Standard-font PDF lines are checked by glyph
+    # cmap without OCR; unverifiable lines use lazy line-crop OCR at doc_search time; scanned
+    # pages, large images inside text pages (>=10% area), and image uploads are OCR'd at upload.
+    rendered_text: Optional[str]
+    rendered_complete: bool
+    from_image: bool
+    pdf_bytes: Optional[bytes]
+    page_lines: tuple[tuple[str, ...], ...]
+    page_line_info: tuple[tuple[PageLine, ...], ...]
+    from_image_pages: frozenset[int]
+    page_ocr: dict[int, ocr.RenderedPage]
 
     def __new__(
         cls,
@@ -727,12 +772,102 @@ class _PdfVisibleText(str):
         hidden_count: int = 0,
         unresolved_count: int = 0,
         flags: tuple[str, ...] = (),
+        rendered_text: Optional[str] = None,
+        rendered_complete: bool = True,
+        from_image: bool = False,
+        pdf_bytes: Optional[bytes] = None,
+        page_lines: tuple[tuple[str, ...], ...] = (),
+        page_line_info: tuple[tuple[PageLine, ...], ...] = (),
+        from_image_pages: frozenset[int] = frozenset(),
+        page_ocr: Optional[dict[int, ocr.RenderedPage]] = None,
     ) -> _PdfVisibleText:
         obj = super().__new__(cls, text)
         obj.hidden_count = hidden_count
         obj.unresolved_count = unresolved_count
         obj.flags = flags
+        obj.rendered_text = rendered_text
+        obj.rendered_complete = rendered_complete
+        obj.from_image = from_image
+        obj.pdf_bytes = pdf_bytes
+        obj.page_lines = page_lines
+        obj.page_line_info = page_line_info
+        obj.from_image_pages = frozenset(from_image_pages)
+        obj.page_ocr = dict(page_ocr) if page_ocr else {}
         return obj
+
+
+def doc_view_for(extracted: Any, *, is_pdf: bool = False) -> dict[str, Any]:
+    """Build the in-memory attachment_views entry for doc_search (never logged or sent)."""
+    rendered_text = getattr(extracted, "rendered_text", None)
+    return {
+        "rendered_text": _strip_doc_chars(rendered_text) if isinstance(rendered_text, str) else None,
+        "rendered_complete": bool(getattr(extracted, "rendered_complete", True)),
+        "from_image": bool(getattr(extracted, "from_image", False)),
+        "is_pdf": is_pdf,
+        "pdf_bytes": getattr(extracted, "pdf_bytes", None),
+        "page_lines": tuple(getattr(extracted, "page_lines", ()) or ()),
+        "page_line_info": tuple(getattr(extracted, "page_line_info", ()) or ()),
+        "from_image_pages": set(getattr(extracted, "from_image_pages", ()) or ()),
+        "page_ocr": dict(getattr(extracted, "page_ocr", None) or {}),
+        "crop_ocr": {},
+    }
+
+
+_IMAGE_DOC_MIMES = frozenset({"image/png", "image/jpeg"})
+
+
+def _image_doc_text(data: bytes) -> _PdfVisibleText:
+    """FIX64/FIX65: a PNG/JPEG upload, read by OCR (refused when OCR is not available)."""
+    ok, reason = ocr.available()
+    if not ok:
+        raise _err(
+            "image_needs_ocr",
+            "Reading an image needs the OCR package (pip install -r requirements.txt): " + reason,
+        )
+    try:
+        res = ocr.image_text(bytes(data))
+    except ocr.ImageHasTransparency as exc:
+        raise _err(
+            "image_has_transparency",
+            "The image has transparency, so what it shows depends on the background. "
+            "Save it with a solid background or type the details yourself.",
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - bad or oversized image
+        raise _err("image_unreadable", "The image could not be read", exception=type(exc).__name__) from exc
+    cleaned = _strip_doc_chars(res.text)
+    if not cleaned.strip():
+        raise _err("image_no_text", "No readable text was found in the image")
+    if res.dropped:
+        log.warning("Image OCR dropped %d line(s) a person would not notice: %s", len(res.dropped), ",".join(sorted(set(res.dropped))))
+    cleaned_lines = tuple(_strip_doc_chars(ln) for ln in res.lines)
+    page_lines = (tuple(ln for ln in cleaned.splitlines() if ln.strip()),)
+    page_line_info = (
+        tuple(
+            PageLine(text=ln, font_class="image", from_image=True, ocr_score=sc)
+            for ln, sc in zip(cleaned_lines, res.line_scores)
+            if ln.strip()
+        ),
+    )
+    page_ocr = {
+        0: ocr.RenderedPage(
+            text=cleaned,
+            lines=cleaned_lines,
+            line_scores=res.line_scores,
+            dropped=res.dropped,
+        )
+    }
+    return _PdfVisibleText(
+        cleaned,
+        hidden_count=len(res.dropped),
+        flags=tuple(sorted(set(res.dropped))),
+        rendered_text=cleaned,
+        rendered_complete=True,
+        from_image=True,
+        page_lines=page_lines,
+        page_line_info=page_line_info,
+        from_image_pages=frozenset({0}),
+        page_ocr=page_ocr,
+    )
 
 
 def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) -> str:
@@ -787,15 +922,131 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                 pdf_res.unresolved_count,
                 ",".join(pdf_res.flags) if pdf_res.flags else "none",
             )
-        cleaned = _strip_doc_chars(pdf_res.text)
+        # FIX65/FIX66: at upload, OCR only scanned pages and large images (>= 10% of page area)
+        # inside text pages. Text-layer lines are verified lazily at doc_search time via glyph
+        # check (standard fonts: no OCR) or line-crop OCR (embedded/unverifiable fonts).
+        raw_pdf_bytes = bytes(data)
+        page_texts = list(pdf_res.page_texts) if pdf_res.page_texts else [pdf_res.text]
+        page_line_infos: list[list[PageLine]] = []
+        for idx in range(len(page_texts)):
+            raw_pls = pdf_res.page_line_info[idx] if idx < len(pdf_res.page_line_info) else ()
+            page_line_infos.append([
+                PageLine(
+                    text=_strip_doc_chars(pl.text),
+                    bbox=pl.bbox,
+                    font_class=pl.font_class,
+                    from_image=pl.from_image,
+                    ocr_score=pl.ocr_score,
+                )
+                for pl in raw_pls
+                if _strip_doc_chars(pl.text).strip()
+            ])
+        scan_pages = set(pdf_res.scan_pages)
+        large_images = pdf_res.large_images
+        page_ocr: dict[int, ocr.RenderedPage] = {}
+        from_image_pages: set[int] = set()
+        ocr_dropped: list[str] = []
+        has_large_images = any(
+            bool(rects) for pno, rects in enumerate(large_images) if pno not in scan_pages
+        )
+        if scan_pages or has_large_images:
+            ocr_ok, ocr_reason = ocr.available()
+            if ocr_ok:
+                for pno in sorted(scan_pages):
+                    try:
+                        rp = ocr.pdf_page_ocr(raw_pdf_bytes, pno)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("PDF scan page %d OCR failed (%s)", pno + 1, type(exc).__name__)
+                        continue
+                    if rp.text.strip():
+                        cleaned_scan = _strip_doc_chars(rp.text)
+                        cleaned_lines = tuple(_strip_doc_chars(ln) for ln in rp.lines)
+                        if pno < len(page_texts):
+                            page_texts[pno] = cleaned_scan
+                            page_line_infos[pno] = [
+                                PageLine(text=ln, font_class="image", from_image=True, ocr_score=sc)
+                                for ln, sc in zip(cleaned_lines, rp.line_scores)
+                                if ln.strip()
+                            ]
+                        from_image_pages.add(pno)
+                        page_ocr[pno] = ocr.RenderedPage(
+                            text=cleaned_scan,
+                            lines=cleaned_lines,
+                            line_scores=rp.line_scores,
+                            dropped=rp.dropped,
+                        )
+                        ocr_dropped.extend(rp.dropped)
+                for pno, img_rects in enumerate(large_images):
+                    if pno in scan_pages or not img_rects or pno >= len(page_texts):
+                        continue
+                    for img_bbox in img_rects:
+                        try:
+                            rp = ocr.pdf_region_ocr(raw_pdf_bytes, pno, img_bbox, pad_ratio=0.0)
+                        except Exception as exc:  # noqa: BLE001
+                            log.warning("PDF page %d image region OCR failed (%s)", pno + 1, type(exc).__name__)
+                            continue
+                        ocr_dropped.extend(rp.dropped)
+                        if not rp.text.strip():
+                            continue
+                        img_lines = [
+                            (_strip_doc_chars(ln), sc)
+                            for ln, sc in zip(rp.lines, rp.line_scores)
+                            if _strip_doc_chars(ln).strip()
+                        ]
+                        if not img_lines:
+                            continue
+                        added_text = "\n".join(ln for ln, _sc in img_lines)
+                        page_texts[pno] = (
+                            f"{page_texts[pno]}\n{added_text}" if page_texts[pno].strip() else added_text
+                        )
+                        for ln, sc in img_lines:
+                            page_line_infos[pno].append(
+                                PageLine(
+                                    text=ln,
+                                    bbox=img_bbox,
+                                    font_class="image",
+                                    from_image=True,
+                                    ocr_score=sc,
+                                )
+                            )
+            else:
+                log.info("PDF image/scan OCR skipped: %s", ocr_reason)
+
+        cleaned_pages = [_strip_doc_chars(pt) for pt in page_texts]
+        cleaned = "\n\n".join(pt for pt in cleaned_pages if pt.strip())
         if not cleaned.strip():
             raise _err("pdf_no_visible_text", "PDF document contains no visible text")
+
+        page_lines = tuple(tuple(ln for ln in pt.splitlines() if ln.strip()) for pt in cleaned_pages)
+        non_empty_pages = {i for i, pt in enumerate(cleaned_pages) if pt.strip()}
+        all_from_image = bool(from_image_pages) and non_empty_pages.issubset(from_image_pages)
+        all_scans_read = bool(scan_pages) and scan_pages.issubset(from_image_pages)
+        flags = (
+            tuple(f for f in pdf_res.flags if f != "image_only_page")
+            if all_scans_read
+            else tuple(pdf_res.flags)
+        ) + tuple(sorted(set(ocr_dropped)))
+        unresolved_count = (
+            0 if (all_scans_read and set(pdf_res.flags or ()) <= {"image_only_page"}) else pdf_res.unresolved_count
+        )
         return _PdfVisibleText(
             cleaned,
-            hidden_count=pdf_res.hidden_count,
-            unresolved_count=pdf_res.unresolved_count,
-            flags=pdf_res.flags,
+            hidden_count=pdf_res.hidden_count + len(ocr_dropped),
+            unresolved_count=unresolved_count,
+            flags=flags,
+            rendered_text=cleaned if all_from_image else None,
+            rendered_complete=True,
+            from_image=all_from_image,
+            pdf_bytes=raw_pdf_bytes,
+            page_lines=page_lines,
+            page_line_info=tuple(tuple(pls) for pls in page_line_infos),
+            from_image_pages=frozenset(from_image_pages),
+            page_ocr=page_ocr,
         )
+    if base_mime in _IMAGE_DOC_MIMES:
+        if not visibility_filter:
+            raise _err("image_needs_ocr", "images can only be read with the visibility filter on")
+        return _image_doc_text(bytes(data))
     raise _err("unsupported_attachment_type", f"unsupported attachment type: {base_mime or 'unknown'}")
 
 
@@ -943,16 +1194,43 @@ def _validate_address_book_no_duplicates(
 
 def _parse_address_book_setup(raw: Any) -> dict[str, str]:
     """Validate an updated address book submitted from the Settings tab."""
+    import unicodedata
+    from .display_names import SPENDER_KEY_LABELS
+    from ..core.tokens import BUILTIN_TOKEN_NAMES
+
     _validate_address_book_no_duplicates(raw, code="bad_setup")
+    reserved: set[str] = {
+        "you",
+        "your wallet",
+        "me",
+        "myself",
+        "permit2",
+        "uniswap",
+    }
+    for k, v in SPENDER_KEY_LABELS.items():
+        reserved.add(k.strip().lower())
+        reserved.add(v.strip().lower())
+    for sym in BUILTIN_TOKEN_NAMES:
+        reserved.add(sym.strip().lower())
+    hex_re = re.compile(r"0x[0-9a-fA-F]+", re.IGNORECASE)
     cleaned: dict[str, str] = {}
+    seen_nfkc: set[str] = set()
     for raw_name, raw_addr in raw.items():
         name = raw_name.strip()
-        if any(ch in name for ch in ("\r", "\n", "\x00")) or len(name) > 100:
-            raise _err("bad_setup", "contact name must be a single line up to 100 characters")
-        if name.lower().startswith("0x"):
-            raise _err("bad_setup", f"contact name {name!r} cannot be a 0x address")
+        if any(ch in name for ch in ("\r", "\n", "\x00")) or len(name) > 40:
+            raise _err("bad_setup", "contact name must be a single line up to 40 characters")
+        if any(unicodedata.category(ch) in ("Cf", "Cc") for ch in name):
+            raise _err("bad_setup", f"contact name {name!r} cannot contain control or invisible characters")
+        if name.lower().startswith("0x") or hex_re.search(name):
+            raise _err("bad_setup", f"contact name {name!r} cannot contain a 0x hex string")
         if name.lower().endswith(".eth") or _ENS_RE.fullmatch(name):
             raise _err("bad_setup", f"contact name {name!r} cannot be an ENS name")
+        norm = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+        if norm in reserved:
+            raise _err("bad_setup", f"contact name {name!r} is a reserved label")
+        if norm in seen_nfkc:
+            raise _err("bad_setup", f"duplicate address_book contact {name!r}", name=name)
+        seen_nfkc.add(norm)
         if not isinstance(raw_addr, str) or not raw_addr.strip():
             raise _err("bad_setup", f"address for {name!r} must be a 0x wallet address")
         try:
@@ -1224,6 +1502,24 @@ def _exchange_matches_chain(opt_chain_id: Optional[int], run_chain_id: int) -> b
         return True
     # Chain 31337 (Anvil) is a mainnet fork, so mainnet (1) deployments apply.
     return opt_chain_id == 1 and run_chain_id == 31337
+
+
+def _resolve_exchange_router(
+    exchange_opt: Any,
+    chain_id: int,
+    spender_map: Optional[dict[str, str]] = None,
+) -> Optional[str]:
+    if exchange_opt is None:
+        return None
+    if (
+        getattr(exchange_opt, "chain_id", None) is None
+        and getattr(exchange_opt, "id", None) == "uniswap_v2"
+        and chain_id not in (1, 31337)
+    ):
+        spenders = spender_map if spender_map is not None else default_spenders_for_chain(chain_id)
+        return spenders.get("uniswap_v2_router")
+    router = getattr(exchange_opt, "router", None)
+    return router if isinstance(router, str) else None
 
 
 def _parse_exchange_options(
@@ -1663,6 +1959,11 @@ def _parse_page_defaults(raw: Any) -> dict[str, Any]:
                 raise _err("bad_settings", "page_defaults.reader must be 'local' or 'cloud'")
             out[key] = val
             continue
+        if key == "wallet":
+            if not isinstance(val, str) or _PAGE_WALLET_ID_RE.fullmatch(val) is None:
+                raise _err("bad_settings", "page_defaults.wallet must be a wallet id such as 'io.metamask'")
+            out[key] = val
+            continue
         if key not in PAGE_DEFAULT_SWITCHES:
             raise _err("bad_settings", f"page_defaults has an unknown key {key!r}")
         if not isinstance(val, bool):
@@ -2098,6 +2399,33 @@ def _node_tools(nodes: list[Node]) -> dict[str, str]:
     return out
 
 
+def _plan_uses_web_search(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> bool:
+    """Return True when any planned websearch node performs a search query rather than a direct URL fetch."""
+    entry_by_ph = {
+        e.placeholder: str(e.value)
+        for e in entries
+        if getattr(e, "placeholder", None)
+    }
+    for node in nodes:
+        if node.type != "tool":
+            continue
+        try:
+            pc = parse_call(node.call)
+        except ModuleError:
+            continue
+        if pc.tool != "websearch" or not pc.args:
+            continue
+        first = pc.args[0]
+        if first.kind == "placeholder" and first.ptype == "url":
+            continue
+        raw = entry_by_ph.get(first.raw, first.raw) if first.kind == "placeholder" else first.raw
+        scheme = urlsplit(str(raw).strip()).scheme.lower()
+        if scheme in ("http", "https"):
+            continue
+        return True
+    return False
+
+
 def _map_errors_by_step(report: RunReport) -> dict[str, dict[str, Any]]:
     by_step: dict[str, dict[str, Any]] = {}
     unassigned: list[dict[str, Any]] = []
@@ -2259,7 +2587,7 @@ def _read_llama_context_size(base_url: str, timeout: float = _PROPS_TIMEOUT_SECO
         import urllib.request
 
         req = urllib.request.Request(root + "/props", headers={"Accept": "application/json"}, method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - loopback only, checked above
+        with net_transport.urlopen(req, timeout=timeout, purpose="local model") as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception:  # noqa: BLE001 - server down or not llama.cpp
         return None
@@ -2817,7 +3145,9 @@ class AppSession:
         self._page_defaults: dict[str, Any] = {
             k: v
             for k, v in (page_defaults or {}).items()
-            if (k in PAGE_DEFAULT_SWITCHES and isinstance(v, bool)) or (k == "reader" and v in PAGE_DEFAULT_READERS)
+            if (k in PAGE_DEFAULT_SWITCHES and isinstance(v, bool))
+            or (k == "reader" and v in PAGE_DEFAULT_READERS)
+            or (k == "wallet" and isinstance(v, str) and _PAGE_WALLET_ID_RE.fullmatch(v) is not None)
         }
 
         if hasattr(self.bridge, "set_setup_handler"):
@@ -2829,6 +3159,7 @@ class AppSession:
         if hasattr(self.bridge, "set_token_lookup_handler"):
             self.bridge.set_token_lookup_handler(self.lookup_token_for_page)
         self._pin_hash: Optional[str] = None
+        self._pin_store_unreadable: bool = False
         if pin_hash is not None:
             cleaned_pin_hash = pin_hash.strip() if isinstance(pin_hash, str) else ""
             if cleaned_pin_hash and _is_valid_pin_hash(cleaned_pin_hash):
@@ -2837,7 +3168,7 @@ class AppSession:
             stored_hash = self._load_pin_hash()
             if stored_hash is not None:
                 self._pin_hash = stored_hash
-            else:
+            elif not self._pin_store_unreadable:
                 env_secret = self._read_env_secret(_PIN_ENV_NAME)
                 legacy_raw = env_secret if env_secret is not None else os.environ.get(_PIN_ENV_NAME)
                 legacy_cleaned = legacy_raw.strip() if isinstance(legacy_raw, str) else ""
@@ -2860,7 +3191,7 @@ class AppSession:
         if hasattr(self.bridge, "set_pin_handler"):
             self.bridge.set_pin_handler(self.apply_pin_auth)
         if hasattr(self.bridge, "set_pin_configured"):
-            self.bridge.set_pin_configured(self._pin_hash is not None)
+            self.bridge.set_pin_configured(self._pin_hash is not None or self._pin_store_unreadable)
         self._local_n_ctx_cache: dict[str, Optional[int]] = {}
         if network is not None or self._tor_impossible_hosts():
             self._sync_tor_impossible_hosts()
@@ -3138,7 +3469,7 @@ class AppSession:
         else:
             self.address_book = dict(book)
 
-    def _app_info_for_run(
+    def _app_info_bundle_for_run(
         self,
         *,
         account: str,
@@ -3151,8 +3482,12 @@ class AppSession:
         cloud_opt: Any,
         reader: str,
         ask_before_every_signing: Optional[bool] = None,
-    ) -> str:
-        """The live app information document for this run (read by doc_search as <doc_0>)."""
+    ) -> tuple[str, dict[str, str], str]:
+        """Return (doc_0_text, local_slots, static_doc_0_text) for this run.
+
+        When reader == 'cloud', doc_0_text is the zero-fingerprint static template
+        so no user/session/wallet/contact data leaves the machine.
+        """
         enabled = self.policy.enabled_tools
         tools: list[tuple[str, str, str]] = []
         for name in TOOLS.names():
@@ -3161,10 +3496,13 @@ class AppSession:
             spec = TOOLS.get(name).spec
             tools.append((name, spec.exec_class, spec.description))
         all_tokens = default_token_list().all()
-        on_chain = [t.symbol for t in all_tokens if t.chain_id == chain_id]
-        if not on_chain and chain_id == 31337:
-            on_chain = [t.symbol for t in all_tokens if t.chain_id == 1]  # Anvil forks mainnet
-        on_chain = list(dict.fromkeys(["ETH", *on_chain]))
+        chain_tokens = [t for t in all_tokens if t.chain_id == chain_id]
+        if not chain_tokens and chain_id == 31337:
+            chain_tokens = [t for t in all_tokens if t.chain_id == 1]  # Anvil forks mainnet
+        on_chain = list(dict.fromkeys(["ETH", *[t.symbol for t in chain_tokens]]))
+        token_addresses = {t.symbol: t.address for t in chain_tokens if t.address}
+        spender_map = default_spenders_for_chain(chain_id)
+        effective_exchange_router = _resolve_exchange_router(exchange_opt, chain_id, spender_map)
 
         def _model(o: Any) -> Optional[str]:
             return f"{o.label} (model id {o.model})" if o is not None else None
@@ -3180,7 +3518,12 @@ class AppSession:
                 f"{o.label} (chain id {o.chain_id})" if o.chain_id is not None else o.label for o in self._rpc_options
             ],
             exchange_label=getattr(exchange_opt, "label", None),
+            exchange_router=effective_exchange_router,
             search_label=getattr(search_opt, "label", None),
+            planner_mode=self.planner_mode,
+            receipt_source=self.receipt_source,
+            network_mode=getattr(self.network, "mode", None),
+            own_ip_fallback=getattr(self.network, "own_ip_fallback", None),
             local_model=_model(local_opt),
             cloud_model=_model(cloud_opt),
             cloud_kind=(
@@ -3204,13 +3547,47 @@ class AppSession:
             auto_approve={str(k): format_amount(v) for k, v in (self.policy.auto_approve_limit or {}).items()},
             tools=tools,
             tokens=on_chain,
-            contacts=sorted(str(n) for n in (self.address_book or {})),
-            spenders=sorted(default_spenders_for_chain(chain_id).keys()),
+            token_addresses=token_addresses,
+            contacts=[],
+            spenders=sorted(spender_map.keys()),
+            spender_addresses=dict(sorted(spender_map.items())),
             exchanges=[
                 o.label for o in self._exchange_options if _exchange_matches_chain(o.chain_id, chain_id)
             ],
         )
-        return build_app_info(info)
+        slots = build_app_info_slots(info)
+        static_doc = build_static_app_info()
+        doc_text = static_doc if reader == "cloud" else build_app_info(info)
+        return doc_text, slots, static_doc
+
+    def _app_info_for_run(
+        self,
+        *,
+        account: str,
+        chain_id: int,
+        rpc_opt: Any,
+        rpc_verified: Optional[bool],
+        exchange_opt: Any,
+        search_opt: Any,
+        local_opt: Any,
+        cloud_opt: Any,
+        reader: str,
+        ask_before_every_signing: Optional[bool] = None,
+    ) -> str:
+        """The app information document for this run (read by doc_search as <doc_0>)."""
+        doc_text, _slots, _static_doc = self._app_info_bundle_for_run(
+            account=account,
+            chain_id=chain_id,
+            rpc_opt=rpc_opt,
+            rpc_verified=rpc_verified,
+            exchange_opt=exchange_opt,
+            search_opt=search_opt,
+            local_opt=local_opt,
+            cloud_opt=cloud_opt,
+            reader=reader,
+            ask_before_every_signing=ask_before_every_signing,
+        )
+        return doc_text
 
     def list_models_for_page(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
         """Models a provider offers now, from its own endpoint (see model_catalog).
@@ -3797,6 +4174,7 @@ class AppSession:
         if "receipt_source" in msg and msg.get("receipt_source") is not None:
             self.receipt_source = str(msg["receipt_source"])
         recheck_tor = False
+        stop_helios = False
         if new_network is not None and new_network != self.network:
             mode_or_socks_changed = (
                 new_network.mode != self.network.mode
@@ -3809,6 +4187,9 @@ class AppSession:
                     self._tor_check_seq += 1
                     self.tor_status = None
                     recheck_tor = new_network.mode == "tor"
+                    stop_helios = new_network.mode == "tor"
+        if stop_helios:
+            self._helios.stop()
         if "allow_remote_extractor" in msg:
             self.allow_remote_extractor = bool(msg["allow_remote_extractor"])
         if "ask_before_every_signing" in msg:
@@ -3859,6 +4240,7 @@ class AppSession:
             )
 
         env_failed = False
+        api_key_cleared = False
         zkapi_redeem_note = ""
         if new_opt is not None and target is not None:
             if clear_tickets and target.kind == "zkapi":
@@ -3909,6 +4291,7 @@ class AppSession:
             env_name = new_opt.api_key_env
             if env_name and (new_secret is not None or clear_secret):
                 if clear_secret:
+                    api_key_cleared = bool(target.api_key)
                     os.environ.pop(env_name, None)
                 elif new_secret is not None:
                     os.environ[env_name] = new_secret
@@ -3948,6 +4331,7 @@ class AppSession:
             local_persist_ok, local_persist_note = self._persist_public_setup(local_opt_new)
 
         search_key_updated = False
+        search_key_cleared = False
         if search_target is not None and (new_search_secret is not None or clear_search_secret):
             # Same path as a pasted model key: the process environment plus the gitignored .env
             # file, so the key survives a restart. Never the settings file.
@@ -3960,6 +4344,7 @@ class AppSession:
                 if search_env:
                     os.environ[search_env] = new_search_secret
             else:
+                search_key_cleared = bool(search_target.api_key)
                 self._pasted_search_keys.pop(search_target.id, None)
                 effective_search_key = None
                 if search_env:
@@ -4133,9 +4518,9 @@ class AppSession:
             return persist_note or local_persist_note or "Settings could not be saved."
         if token_change_note:
             return token_change_note
-        if clear_secret:
+        if api_key_cleared:
             return "Settings saved. Saved API key cleared."
-        if clear_search_secret:
+        if search_key_cleared:
             return "Settings saved. Search API key cleared."
         if zkapi_redeem_note:
             return zkapi_redeem_note
@@ -4228,6 +4613,12 @@ class AppSession:
     def apply_pin_auth(self, msg: dict[str, Any]) -> tuple[bool, str, bool]:
         """Set a first-time 6-digit PIN or verify an existing PIN (never logging raw digits)."""
         with self._pin_lock:
+            if self._pin_store_unreadable:
+                return (
+                    False,
+                    "Your system keystore could not be read. Unlock it and restart the app.",
+                    True,
+                )
             if not isinstance(msg, dict):
                 return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
             now = time.monotonic()
@@ -4289,10 +4680,15 @@ class AppSession:
             return False, "Incorrect pincode.", True
 
     def _load_pin_hash(self) -> Optional[str]:
+        self._pin_store_unreadable = False
         if self._pin_key_path is not None and secrets_store.available():
             if self._pin_key_path.is_file():
                 secrets_store.migrate_pin_file(self._pin_key_path, _is_valid_pin_hash)
-            ks_hash = secrets_store.get(_PIN_ENV_NAME)
+            ks_hash, read_ok = secrets_store.get_checked(_PIN_ENV_NAME)
+            if not read_ok:
+                self._pin_store_unreadable = True
+                log.warning("System keystore could not be read when loading pincode hash")
+                return None
             cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
             if cleaned and _is_valid_pin_hash(cleaned):
                 return cleaned
@@ -4416,12 +4812,7 @@ class AppSession:
                 continue
             escaped = secret.replace("\\", "\\\\").replace('"', '\\"')
             lines.append(f'{key}="{escaped}"')
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        secrets_store._atomic_write_bytes(path, ("\n".join(lines) + "\n").encode("utf-8"))
 
     def _redeem_zkapi_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> tuple[Path, Any]:
         from . import oa_tickets
@@ -4687,6 +5078,10 @@ class AppSession:
             if msg["reader"] not in PAGE_DEFAULT_READERS:
                 raise _err("bad_defaults", "reader must be 'local' or 'cloud'")
             switches["reader"] = msg["reader"]
+        if msg.get("wallet") is not None:
+            if not isinstance(msg["wallet"], str) or _PAGE_WALLET_ID_RE.fullmatch(msg["wallet"]) is None:
+                raise _err("bad_defaults", "wallet must be a wallet id such as 'io.metamask'")
+            switches["wallet"] = msg["wallet"]
 
         with self._setup_lock:
             if rpc is not None:
@@ -4837,7 +5232,8 @@ class AppSession:
         targets = rpc_host + (f" and {beacon}" if beacon else "")
         if self.network.own_ip_fallback == "ask":
             self._check_cancelled(run_id)
-            answer = self.bridge.ask_question(
+            answer = _ask_without_timeout(
+                self.bridge.ask_question,
                 run_id,
                 f"Helios cannot use Tor; it will contact {targets} from your own IP address. Continue with Helios?",
                 [OWN_IP_YES, OWN_IP_NO],
@@ -4845,6 +5241,7 @@ class AppSession:
             self._check_cancelled(run_id)
             if answer == OWN_IP_YES:
                 return
+        self._helios.stop()
         raise _err(
             "helios_no_tor",
             (
@@ -5108,6 +5505,91 @@ class AppSession:
     def _protection_off_warnings(self) -> list[str]:
         return [f"protection_off:{name}" for name in sorted(self._protections_off)]
 
+    def _known_contact_answers_for_unknown(
+        self,
+        prompt_text: str,
+        tagged: Any,
+        exc: ModuleError,
+    ) -> list[dict[str, Any]]:
+        """Build ordered contact-book answers when a pure contact question mixes known and unknown names."""
+        if exc.code != "unknown_contact" or not isinstance(prompt_text, str):
+            return []
+        typed = re.sub(r"<paste>.*?</paste>", " ", prompt_text, flags=re.IGNORECASE | re.DOTALL)
+        if re.search(
+            r"\b(send|sending|pay|paying|transfer|transferring|swap|swapping|trade|trading|"
+            r"exchange|convert|approve|approving|permit|revoke|revoking|allowance|balance|"
+            r"buy|buying|sell|selling|stake|staking|bridge|bridging|mint|minting|deposit|withdraw)\b",
+            typed,
+            re.IGNORECASE,
+        ):
+            return []
+        if not re.search(
+            r"\b(contacts?|address\s+book|address(?:es)?|saved|registry)\b|"
+            r"^\s*(?:is|are|do\s+i\s+have|check\s+(?:if|whether))\b",
+            typed,
+            re.IGNORECASE,
+        ):
+            return []
+
+        exact_book = {
+            k.strip().lower(): (k, v)
+            for k, v in self.address_book.items()
+            if isinstance(k, str) and k.strip()
+        }
+        if not exact_book:
+            return []
+
+        def _find_pos(needle: str) -> int:
+            cleaned = needle.strip()
+            if not cleaned:
+                return len(typed)
+            m = re.search(rf"(?<![A-Za-z0-9_]){re.escape(cleaned)}(?![A-Za-z0-9_])", typed, re.IGNORECASE)
+            if m is not None:
+                return m.start()
+            idx = typed.lower().find(cleaned.lower())
+            return idx if idx >= 0 else len(typed)
+
+        known_items: list[tuple[int, int, str]] = []
+        seen_names: set[str] = set()
+        for entry in getattr(tagged, "entries", None) or ():
+            ph = str(getattr(entry, "placeholder", "") or "")
+            origins = getattr(entry, "origins", ()) or ()
+            raw_val = str(getattr(entry, "value", "") or "").strip()
+            if not ph.startswith("<name_") or "user" not in origins or not raw_val:
+                continue
+            hit = exact_book.get(raw_val.lower())
+            if hit is None:
+                continue
+            canonical_name, addr = hit
+            canon_key = canonical_name.lower()
+            if canon_key in seen_names:
+                continue
+            seen_names.add(canon_key)
+            pos = min(_find_pos(raw_val), _find_pos(canonical_name))
+            known_items.append((pos, len(known_items) + 1, f"{canonical_name} is in your address book ({addr})."))
+
+        if not known_items:
+            return []
+
+        details = exc.details if isinstance(exc.details, dict) else {}
+        unknown_name = str(details.get("name") or "").strip()
+        unknown_text = _scrub(exc.message, self._secret_values).strip()
+        unknown_pos = _find_pos(unknown_name) if unknown_name else len(typed)
+
+        ordered = [(unknown_pos, 0, unknown_text), *known_items]
+        ordered.sort(key=lambda item: (item[0], item[1]))
+        return [
+            {
+                "kind": "answer",
+                "step": "contact",
+                "text": text,
+                "source": None,
+                "untrusted": False,
+            }
+            for _pos, _tie, text in ordered
+            if text
+        ]
+
     def _build_done_detail(
         self,
         run_id: str,
@@ -5250,7 +5732,8 @@ class AppSession:
             # The user decides, never the model. Covers this host for the rest of this prompt only.
             self._check_cancelled(run_id)
             display_host = format_host_name(host)
-            answer = self.bridge.ask_question(
+            answer = _ask_without_timeout(
+                self.bridge.ask_question,
                 run_id,
                 (
                     f"{display_host} ({purpose}) doesn't work over Tor. "
@@ -5320,7 +5803,7 @@ class AppSession:
                 }
                 tx_hash = _extract_tx_hash(exc.details)
                 if tx_hash is not None:
-                    detail["hash"] = _scrub(tx_hash, self._secret_values)
+                    detail["hash"] = _scrub(tx_hash, self._secret_values, scan_secrets=False)
                 if self._suggest_cloud_after(exc):
                     detail["suggest_cloud"] = True
                 if reason is not None:
@@ -5328,7 +5811,7 @@ class AppSession:
                     tracking.outcome = "denied" if "denied" in code else "cancelled"
                 elif exc.code == "denied":
                     tracking.outcome = "denied"
-                elif exc.code in ("run_cancelled", "cancelled", "stopped", "run_stopped"):
+                elif exc.code in ("run_cancelled", "cancelled", "stopped", "run_stopped", "clarification_cancelled"):
                     tracking.outcome = "cancelled"
                 else:
                     tracking.outcome = "error"
@@ -5336,6 +5819,9 @@ class AppSession:
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
+            for pw in prot_warnings:
+                if pw not in tracking.warnings:
+                    tracking.warnings.append(pw)
             if prot_warnings:
                 detail["warnings"] = prot_warnings
             tracking.error = detail
@@ -5343,6 +5829,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )
@@ -5350,7 +5837,10 @@ class AppSession:
             send_rec = getattr(self.bridge, "send_run_record", None)
             if callable(send_rec):
                 send_rec(run_id, run_rec)
-            self.bridge.send_status(run_id, "error", detail)
+            wire_detail = dict(detail)
+            if tracking.page_error_messages:
+                wire_detail["messages"] = list(tracking.page_error_messages)
+            self.bridge.send_status(run_id, "error", wire_detail)
         except Exception as exc:  # noqa: BLE001
             reason = self.bridge.cancel_reason(run_id)
             if reason is not None:
@@ -5382,6 +5872,9 @@ class AppSession:
                 detail["egress"] = recorder.to_dict()
                 self._log_egress_summary(run_id, "error", recorder)
             prot_warnings = self._protection_off_warnings()
+            for pw in prot_warnings:
+                if pw not in tracking.warnings:
+                    tracking.warnings.append(pw)
             if prot_warnings:
                 detail["warnings"] = prot_warnings
             tracking.error = detail
@@ -5389,6 +5882,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )
@@ -5396,8 +5890,13 @@ class AppSession:
             send_rec = getattr(self.bridge, "send_run_record", None)
             if callable(send_rec):
                 send_rec(run_id, run_rec)
-            self.bridge.send_status(run_id, "error", detail)
+            wire_detail = dict(detail)
+            if tracking.page_error_messages:
+                wire_detail["messages"] = list(tracking.page_error_messages)
+            self.bridge.send_status(run_id, "error", wire_detail)
         finally:
+            if self.network.mode == "tor":
+                self._helios.stop()
             try:
                 log_logger.removeHandler(capture)
             except Exception:
@@ -5504,6 +6003,8 @@ class AppSession:
                         cancelled=(lambda: cancel_reason(run_id) is not None) if callable(cancel_reason) else None,
                     )
                 except HeliosWaitCancelled:
+                    if self.network.mode == "tor":
+                        self._helios.stop()
                     self._check_cancelled(run_id)
                     raise _err("run_stopped", "run stopped by user", run_id=run_id)
                 selected_rpc_client = _HeliosProofErrors(
@@ -5648,14 +6149,6 @@ class AppSession:
                 raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
             else:
                 selected_search_opt = self._search_by_id[raw_search_id.strip()]
-            if not selected_search_opt.available:
-                env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
-                raise _err(
-                    "missing_api_key",
-                    f"Search provider {selected_search_opt.label!r} requires environment variable {env_name}.",
-                    search=selected_search_opt.id,
-                    api_key_env=env_name,
-                )
         elif raw_search_id is not None:
             raise _err("bad_prompt", f"unknown or invalid search option: {raw_search_id!r}")
         recorder.search_label = selected_search_opt.label if selected_search_opt is not None else None
@@ -5711,6 +6204,8 @@ class AppSession:
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
+        # FIX64: per "<doc_k>", what OCR read from the rendered pages (doc_search cross-checks with it).
+        doc_views: dict[str, dict[str, Any]] = {}
         doc_warnings: list[str] = []
         for att in raw_attachments:
             if isinstance(att, Attachment):
@@ -5739,6 +6234,10 @@ class AppSession:
                         doc_warnings.append("hidden_text_ignored")
                     if getattr(extracted, "unresolved_count", 0) > 0 and "unclear_text_ignored" not in doc_warnings:
                         doc_warnings.append("unclear_text_ignored")
+                    doc_views[f"<doc_{len(front_attachments) + 1}>"] = doc_view_for(
+                        extracted,
+                        is_pdf=mime.split(";", 1)[0].strip().lower() == "application/pdf",
+                    )
                     front_attachments.append(
                         Attachment(kind="doc", text=_strip_doc_chars(extracted), mime=mime)
                     )
@@ -5750,11 +6249,7 @@ class AppSession:
         warned_remote_extractor = False
         tagging_detail: dict[str, Any] = {}
         run_warnings = list(doc_warnings)
-        if reader == "cloud":
-            if "reader_cloud" not in run_warnings:
-                log.warning("Run %s warning: reader_cloud", run_id)
-                run_warnings.append("reader_cloud")
-        elif raw_attachments and not selected_local_is_local and not self.allow_remote_extractor:
+        if reader != "cloud" and raw_attachments and not selected_local_is_local and not self.allow_remote_extractor:
             warned_remote_extractor = True
             log.warning("Run %s warning: extractor_not_local", run_id)
             run_warnings.append("extractor_not_local")
@@ -5763,6 +6258,13 @@ class AppSession:
                 log.warning("Run %s warning: %s", run_id, pw)
                 run_warnings.append(pw)
         emitted_warnings: set[str] = set(run_warnings)
+
+        def _record_warning(code: str) -> None:
+            if tracking is not None and code and code not in tracking.warnings:
+                tracking.warnings.append(code)
+
+        for w in run_warnings:
+            _record_warning(w)
         run_display_names = DisplayNames.build(
             address_book=self.address_book,
             wallet_address=account,
@@ -5795,6 +6297,7 @@ class AppSession:
                 w = str(raw_w)
                 if w and w not in emitted_warnings:
                     emitted_warnings.add(w)
+                    _record_warning(w)
                     new_tag_warnings.append(w)
                     log.warning("Run %s warning: %s", run_id, w)
             manifest = [str(item) for item in (getattr(tagged_res, "manifest", None) or ())]
@@ -5810,7 +6313,7 @@ class AppSession:
             self._check_cancelled(run_id)
             if tracking is not None:
                 tracking.asked_count += 1
-            ans = self.bridge.ask_question(run_id, question, options)
+            ans = _ask_without_timeout(self.bridge.ask_question, run_id, question, options)
             self._check_cancelled(run_id)
             return ans
 
@@ -5838,7 +6341,7 @@ class AppSession:
             )
             if tracking is not None:
                 tracking.asked_count += 1
-            ans = self.bridge.ask_question(run_id, q_text, ["Approve", "Deny"])
+            ans = _ask_without_timeout(self.bridge.ask_question, run_id, q_text, ["Approve", "Deny"])
             self._check_cancelled(run_id)
             if ans == "Approve":
                 cloud_approved_for_run = True
@@ -5882,7 +6385,7 @@ class AppSession:
                 provider=provider_name,
             )
 
-        app_info_text = self._app_info_for_run(
+        app_info_text, app_info_slots, static_app_info_text = self._app_info_bundle_for_run(
             account=account,
             chain_id=prompt.chain_id,
             rpc_opt=selected_rpc_opt,
@@ -5957,6 +6460,10 @@ class AppSession:
                     and exc.details.get("error") == "ambiguous_prompt"
                 )
                 if not is_ambiguous:
+                    if exc.code == "unknown_contact" and tracking is not None:
+                        tracking.page_error_messages = self._known_contact_answers_for_unknown(
+                            prompt.text, tagged, exc
+                        )
                     raise
                 missing_raw = exc.details.get("missing", "")
                 current_entries = list(getattr(tagged, "entries", None) or ())
@@ -5981,9 +6488,11 @@ class AppSession:
                 self._check_cancelled(run_id)
                 ask_text_fn = getattr(self.bridge, "ask_text", None)
                 if callable(ask_text_fn):
-                    raw_ans = ask_text_fn(run_id, question_text)
+                    raw_ans = _ask_without_timeout(ask_text_fn, run_id, question_text)
                 else:
-                    raw_ans = self.bridge.ask_question(run_id, question_text, ["Cancel request"])
+                    raw_ans = _ask_without_timeout(
+                        self.bridge.ask_question, run_id, question_text, ["Cancel request"]
+                    )
                 self._check_cancelled(run_id)
                 if raw_ans is None:
                     raise _err(
@@ -5991,7 +6500,10 @@ class AppSession:
                         "You did not answer the question in time. Nothing was done.",
                     ) from None
                 if raw_ans == "" or raw_ans == "Cancel request":
-                    raise
+                    raise _err(
+                        "clarification_cancelled",
+                        "Cancelled. Nothing was done.",
+                    ) from None
                 if not isinstance(raw_ans, str):
                     raise _err(
                         "bad_clarification",
@@ -6030,7 +6542,9 @@ class AppSession:
                     )
                     if inj_res.suspicious_removed and "suspicious_text_removed" not in emitted_warnings:
                         emitted_warnings.add("suspicious_text_removed")
+                        _record_warning("suspicious_text_removed")
                         log.warning("Run %s warning: suspicious_text_removed", run_id)
+                        self.bridge.send_status(run_id, "planning", {"warnings": ["suspicious_text_removed"]})
                     final_ans = inj_res.clean_text
                 else:
                     final_ans = ans_after_sec
@@ -6094,6 +6608,12 @@ class AppSession:
         tagged_attachment_names = dict(getattr(tagged, "attachment_names", None) or {})
         if tracking is not None:
             tracking.statuses.append("checking")
+        # The "What left" panel names the exchange only when this plan quotes or swaps.
+        recorder.exchange_used = any(
+            str(getattr(n, "call", "") or "").split("(", 1)[0].strip()
+            in ("swap", "swap_and_send", "get_exchange_rate")
+            for n in plan_res.nodes
+        )
         self.bridge.send_status(run_id, "checking", {})
         if "static_checks" not in self._protections_off:
             check_dag(
@@ -6128,7 +6648,9 @@ class AppSession:
             if tracking is not None:
                 tracking.asked_count += 1
             try:
-                ans = self.bridge.ask_question(run_id, q_text, ["Search anyway", "Don't search"])
+                ans = _ask_without_timeout(
+                    self.bridge.ask_question, run_id, q_text, ["Search anyway", "Don't search"]
+                )
             except ModuleError as exc:
                 if exc.code == "timeout":
                     ans = None
@@ -6142,6 +6664,21 @@ class AppSession:
                 )
         tool_by_id = _node_tools(plan_res.nodes)
         if (
+            selected_search_opt is not None
+            and not selected_search_opt.available
+            and _plan_uses_web_search(plan_res.nodes, plan_res.entries)
+        ):
+            env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
+            raise _err(
+                "missing_api_key",
+                (
+                    f"Search provider {selected_search_opt.label!r} requires an API key ({env_name}). "
+                    "Add your key in Settings -> Web Search, or switch to DuckDuckGo."
+                ),
+                search=selected_search_opt.id,
+                api_key_env=env_name,
+            )
+        if (
             reader == "local"
             and not warned_remote_extractor
             and not selected_local_is_local
@@ -6149,6 +6686,8 @@ class AppSession:
             and any(tool in _EXTRACTOR_TOOLS for tool in tool_by_id.values())
         ):
             warned_remote_extractor = True
+            emitted_warnings.add("extractor_not_local")
+            _record_warning("extractor_not_local")
             log.warning("Run %s warning: extractor_not_local", run_id)
             self.bridge.send_status(run_id, "checking", {"warnings": ["extractor_not_local"]})
         self._check_cancelled(run_id)
@@ -6173,7 +6712,7 @@ class AppSession:
             prompt_text = (
                 f"Select contact for {name!r}:" if candidates else f"No match for {name!r}; choose a contact:"
             )
-            picked = self.bridge.ask_question(run_id, prompt_text, options)
+            picked = _ask_without_timeout(self.bridge.ask_question, run_id, prompt_text, options)
             self._check_cancelled(run_id)
             return opt_map.get(picked) if picked is not None else None
 
@@ -6281,8 +6820,7 @@ class AppSession:
             if code and code not in emitted_warnings:
                 emitted_warnings.add(code)
                 log.warning("Run %s warning: %s", run_id, code)
-                if tracking is not None:
-                    tracking.warnings.append(code)
+                _record_warning(code)
                 self.bridge.send_status(run_id, "running", {"warnings": [code]})
 
         pending_extract_purpose: list[Optional[str]] = [None]
@@ -6301,12 +6839,25 @@ class AppSession:
         )
         inner_extract_cb = self._extractor_factory(recorded_extractor_llm)
 
+        app_info_stripped = app_info_text.strip()
+
         def _recorded_extract(*args: Any, **kwargs: Any) -> Any:
+            if reader == "cloud":
+                _on_runtime_warning("reader_cloud")
             purpose = pending_extract_purpose[0] or "reading a document"
             pending_extract_purpose[0] = None
             active_extract_purpose[0] = purpose
             if tracking is not None and args:
-                tracking.reader_inputs.append(str(args[0]))
+                raw_input = str(args[0])
+                raw_stripped = raw_input.strip()
+                is_live_app_info = bool(app_info_stripped) and (
+                    raw_input == app_info_text
+                    or raw_stripped == app_info_stripped
+                    or (len(app_info_stripped) > 20_000 and raw_stripped and app_info_stripped.startswith(raw_stripped))
+                )
+                tracking.reader_inputs.append(
+                    static_app_info_text if is_live_app_info else raw_input
+                )
             try:
                 return inner_extract_cb(*args, **kwargs)
             finally:
@@ -6343,6 +6894,17 @@ class AppSession:
             search_label = selected_search_opt.label if selected_search_opt is not None else None
 
             def _recorded_search(query: str) -> str:
+                if selected_search_opt is not None and not selected_search_opt.available:
+                    env_name = selected_search_opt.api_key_env or "TAVILY_API_KEY"
+                    raise _err(
+                        "missing_api_key",
+                        (
+                            f"Search provider {selected_search_opt.label!r} requires an API key ({env_name}). "
+                            "Add your key in Settings -> Web Search, or switch to DuckDuckGo."
+                        ),
+                        search=selected_search_opt.id,
+                        api_key_env=env_name,
+                    )
                 recorder.record_search(url=search_endpoint, query=query, label=search_label)
                 if tracking is not None:
                     tracking.searches.append(query)
@@ -6350,16 +6912,7 @@ class AppSession:
                 return active_search_fn(query)
             search_cb = _recorded_search
 
-        effective_exchange_router: Optional[str] = None
-        if selected_exchange_opt is not None:
-            if (
-                selected_exchange_opt.chain_id is None
-                and selected_exchange_opt.id == "uniswap_v2"
-                and prompt.chain_id not in (1, 31337)
-            ):
-                effective_exchange_router = default_spenders_for_chain(prompt.chain_id).get("uniswap_v2_router")
-            else:
-                effective_exchange_router = selected_exchange_opt.router
+        effective_exchange_router = _resolve_exchange_router(selected_exchange_opt, prompt.chain_id)
 
         ctx = ToolContext(
             rpc=rpc,
@@ -6372,6 +6925,7 @@ class AppSession:
             policy=self.policy,
             attachments=tagged_attachments,
             attachment_names=tagged_attachment_names,
+            attachment_views=doc_views,
             extract=_recorded_extract,
             fetch_url=fetch_url_cb,
             search=search_cb,
@@ -6385,6 +6939,8 @@ class AppSession:
                 "exchange_router": effective_exchange_router,
                 "protections_off": self._protections_off,
                 "approval_record": self._approval_record,
+                "app_info_slots": app_info_slots,
+                "app_info_not_found_reply": HELP_SECTION_GUIDANCE,
             },
         )
         def _show_preview(
@@ -6505,6 +7061,7 @@ class AppSession:
                 tracking,
                 address_book=self.address_book,
                 secret_values=self._secret_values,
+                account=prompt.account,
                 protections_off=list(self._protections_off),
                 run_record_dir=self.run_record_dir,
             )

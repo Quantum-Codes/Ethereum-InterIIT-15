@@ -330,6 +330,12 @@ def _entropy(s: str) -> float:
 
 _HEX64_RE = re.compile(r"(?<![0-9A-Za-z])(?:0[xX])?([0-9A-Fa-f]{64})(?![0-9A-Za-z])")
 _HEX128_RE = re.compile(r"(?<![0-9A-Za-z])(?:0[xX])?([0-9A-Fa-f]{128})(?![0-9A-Za-z])")
+_HEX_GROUP_RE = re.compile(r"(?<![0-9A-Za-z])(0[xX])?([0-9A-Fa-f]{2,32})(?![0-9A-Za-z])")
+_API_KEY_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])"
+    r"(?:sk-(?:or-v1-|proj-|ant-)[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|tvly-[A-Za-z0-9_-]{16,})"
+    r"(?![A-Za-z0-9_-])"
+)
 _B64_KEY32_RE = re.compile(r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])")
 _WIF_RE = re.compile(rf"(?<![{_B58_CLASS}])[59cKL][{_B58_CLASS}]{{50,51}}(?![{_B58_CLASS}])")
 _XPRV_RE = re.compile(rf"(?<![A-Za-z0-9])[xyztuv]prv[{_B58_CLASS}]{{100,115}}(?![{_B58_CLASS}])")
@@ -345,8 +351,49 @@ _LABEL_RE = re.compile(
 _KEYSTORE_MARKER_RE = re.compile(r'"ciphertext"\s*:', re.IGNORECASE)
 
 
+def _spaced_hex64_findings(masked: str) -> list[Finding]:
+    """Detect 64-hex private keys split across space/tab-separated hex groups."""
+    groups: list[tuple[int, int, bool, str]] = [
+        (m.start(), m.end(), bool(m.group(1)), m.group(2))
+        for m in _HEX_GROUP_RE.finditer(masked)
+    ]
+    if len(groups) < 2:
+        return []
+    # Partition into maximal runs separated only by spaces or tabs.
+    runs: list[list[tuple[int, int, bool, str]]] = []
+    cur: list[tuple[int, int, bool, str]] = [groups[0]]
+    for grp in groups[1:]:
+        gap = masked[cur[-1][1]:grp[0]]
+        if gap and all(ch in (" ", "\t") for ch in gap) and not grp[2]:
+            cur.append(grp)
+        else:
+            if len(cur) >= 2:
+                runs.append(cur)
+            cur = [grp]
+    if len(cur) >= 2:
+        runs.append(cur)
+
+    out: list[Finding] = []
+    for run in runs:
+        i = 0
+        total = 0
+        for j, grp in enumerate(run):
+            total += len(grp[3])
+            while total > 64 and i <= j:
+                total -= len(run[i][3])
+                i += 1
+            if total == 64 and j > i:
+                joined = "".join(g[3] for g in run[i : j + 1])
+                if _entropy(joined.lower()) >= HEX64_MIN_ENTROPY:
+                    out.append(Finding("hex_private_key", run[i][0], run[j][1], "medium"))
+    return out
+
+
 def _key_findings(masked: str) -> list[Finding]:
     out: list[Finding] = []
+
+    for m in _API_KEY_RE.finditer(masked):
+        out.append(Finding("api_key", m.start(), m.end(), "high"))
 
     if HEX64_ENABLED:
         for m in _HEX64_RE.finditer(masked):
@@ -355,6 +402,7 @@ def _key_findings(masked: str) -> list[Finding]:
         for m in _HEX128_RE.finditer(masked):
             if _entropy(m.group(1).lower()) >= HEX64_MIN_ENTROPY:
                 out.append(Finding("bip39_seed_hex", m.start(), m.end(), "medium"))
+        out.extend(_spaced_hex64_findings(masked))
 
     for m in _B64_KEY32_RE.finditer(masked):
         tok = m.group(1)

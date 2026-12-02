@@ -75,10 +75,10 @@ export function NetworkPanel({ setup, disabled, onChange }: NetworkPanelProps) {
         </>
       ) : null}
       <p className="setup-note">
-        MetaMask is not routed by this app: signing, broadcasting and, with transaction tracking
-        set to MetaMask, receipts go through MetaMask&apos;s own node (Infura by default) from
-        your browser. For full IP privacy, point MetaMask at a custom RPC that goes through Tor,
-        or use a Tor-routed browser profile. The local model and Anvil stay on this computer and
+        Your wallet is not routed by this app: signing, broadcasting and, with transaction tracking
+        set to your wallet, receipts go through your wallet&apos;s own node (for MetaMask, Infura by
+        default) from your browser. For full IP privacy, point your wallet at a custom RPC that goes
+        through Tor, or use a Tor-routed browser profile. The local model and Anvil stay on this computer and
         never use Tor. Tor adds a few seconds to each cloud, search and RPC request.
       </p>
     </section>

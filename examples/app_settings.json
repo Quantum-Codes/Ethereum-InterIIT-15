@@ -169,12 +169,12 @@
       "api_key_env": "TAVILY_API_KEY"
     }
   ],
-  "search_default": "tavily",
+  "search_default": "duckduckgo",
   "allow_remote_extractor": false,
   "ask_before_every_signing": false,
   "cloud_threshold": 5,
   "cloud_planner_ask": true,
-  "planner_mode": "cloud",
+  "planner_mode": "local",
   "receipt_source": "wallet",
   "custom_tokens": {}
 }

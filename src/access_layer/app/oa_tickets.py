@@ -32,6 +32,7 @@ import argparse
 import base64
 import contextvars
 import datetime as _dt
+import functools
 import hashlib
 import json
 import math
@@ -94,9 +95,7 @@ _OID_RSASSA_PSS = "1.2.840.113549.1.1.10"
 
 # A common browser User-Agent: naming our app would mark our requests and shrink the
 # anonymity set (C14, FIX51).
-_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-)
+_USER_AGENT = transport.GENERIC_USER_AGENT  # the same one as every other request (FIX62)
 
 
 class TicketRedeemError(Exception):
@@ -627,7 +626,12 @@ def redeem_ticket_code(
 
     if record is None or "response" not in record:
         notify_station_call(f"{org}/api/alpha-register", "redeeming a zk-API ticket code")
-        public_key_b64, key = _fetch_issuer(org, http, timeout)
+        call_http: HttpFn = (
+            functools.partial(_http_json, isolation=transport.fresh_isolation())
+            if http is _http_json
+            else http
+        )
+        public_key_b64, key = _fetch_issuer(org, call_http, timeout)
         if record is None or record.get("key_id") != key.key_id_hex:
             # A key rotation invalidates old blinded requests; the code itself is still unspent.
             record = _prepare(code, public_key_b64, key, pending)
@@ -636,7 +640,7 @@ def redeem_ticket_code(
             "blinded_requests": [[r["index"], r["blinded_request"]] for r in record["requests"]],
             "expected_key_id": record["key_id"],
         }
-        status, data = http(
+        status, data = call_http(
             "POST", f"{org}/api/alpha-register", body, max(120.0, len(record["requests"]) * 0.05)
         )
         if not (200 <= status < 300) or not isinstance(data, dict):
@@ -765,8 +769,13 @@ def fetch_model_ticket_cost(
     Returns None when the list cannot be read; raises ``model_not_available`` when OA does not
     offer the model at all (a key would be refused or useless for it).
     """
+    call_http: HttpFn = (
+        functools.partial(_http_json, isolation=transport.fresh_isolation())
+        if http is _http_json
+        else http
+    )
     try:
-        status, data = http("GET", f"{org_api_base.rstrip('/')}/chat/model-tickets", None, timeout)
+        status, data = call_http("GET", f"{org_api_base.rstrip('/')}/chat/model-tickets", None, timeout)
     except TicketRedeemError:
         return None
     if status != 200 or not isinstance(data, dict):

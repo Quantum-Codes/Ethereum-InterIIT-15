@@ -230,7 +230,8 @@ def _raise_if_nonce_gap(
             (
                 f"The wallet sent this transaction with nonce {tx_nonce} but the chain expects "
                 f"{acct_nonce}, so it will wait for ever. This usually means the local chain was "
-                "restarted. In MetaMask: Settings, Advanced, Clear activity tab data, then try again."
+                "restarted. Clear your wallet's pending or activity data for this account (MetaMask: Settings, Advanced, "
+                "Clear activity tab data; Rabby and others: clear pending transactions), then try again."
             ),
             {
                 "node_id": step_id,
@@ -720,14 +721,6 @@ def _maybe_reserve_native_eth_gas(
     if not isinstance(bal, Decimal) or not bal.is_finite() or bal <= 0:
         return step_sr, spend_amt, extra_lines
     _gas_line, fee_eth = estimate_first_tx_gas(ctx.rpc, ctx.account, step_sr)
-    # A node often refuses eth_estimateGas when value equals the balance (the fee
-    # would not fit). Retry with a zero value so a whole-balance send still keeps
-    # a fee instead of going to the wallet unchanged.
-    if (fee_eth is None or fee_eth < 0) and spend_amt == bal and step_sr.tx is not None:
-        probe = step_sr.model_copy(deep=True)
-        if probe.tx is not None:
-            probe.tx["value"] = "0x0"
-            _gas_line, fee_eth = estimate_first_tx_gas(ctx.rpc, ctx.account, probe)
     if fee_eth is None or fee_eth < 0:
         if spend_amt == bal:
             raise ModuleError(
@@ -790,6 +783,25 @@ def _maybe_reserve_native_eth_gas(
 
 # Approvals a later swap through the same spender uses up (policy.caps.CapLedger.record_approval).
 _CAP_CREDIT_TOOLS = frozenset({"approve", "permit"})
+
+
+# Errors from submit() that prove nothing reached the wallet or was broadcast.
+_PRE_BROADCAST_SUBMIT_ERROR_CODES = frozenset(
+    {"not_connected", "request_changed", "bad_run_id", "bad_node_id", "pin_required"}
+)
+
+
+def _release_auto_reservation(
+    auto_approver: Any,
+    sym: str,
+    spend_amt: Decimal,
+    *,
+    account: Optional[str],
+    chain_id: Optional[int],
+) -> None:
+    release_fn = getattr(auto_approver, "release", None)
+    if callable(release_fn):
+        release_fn(sym, spend_amt, account=account, chain_id=chain_id)
 
 
 def _run_signing_step(
@@ -1042,9 +1054,17 @@ def _run_signing_step(
         if callable(check_cancelled):
             check_cancelled()
 
+    if is_auto:
+        auto_approver.commit(sym, spend_amt, account=ctx.account, chain_id=ctx.chain_id)
+
     try:
         receipt = submit(step_id, step_sr_copy)
-    except ModuleError:
+    except ModuleError as exc:
+        if is_auto and (
+            exc.code in _PRE_BROADCAST_SUBMIT_ERROR_CODES
+            or (exc.code == "timeout" and exc.details.get("wallet_pending") is False)
+        ):
+            _release_auto_reservation(auto_approver, sym, spend_amt, account=ctx.account, chain_id=ctx.chain_id)
         raise
     except Exception as exc:
         raise ModuleError(MOD, "submit_error", repr(exc), {"node_id": step_id}) from exc
@@ -1059,9 +1079,21 @@ def _run_signing_step(
 
     if not isinstance(receipt, dict) or receipt.get("status") != "success":
         rep.outputs[step_id] = receipt
-        mined_receipt = _classify_non_success_tx(
-            step_id, receipt, ctx, check_cancelled=check_cancelled
-        )
+        try:
+            mined_receipt = _classify_non_success_tx(
+                step_id, receipt, ctx, check_cancelled=check_cancelled
+            )
+        except _StepDenied:
+            if is_auto:
+                _release_auto_reservation(auto_approver, sym, spend_amt, account=ctx.account, chain_id=ctx.chain_id)
+            raise
+        except ModuleError as exc:
+            if is_auto and (
+                exc.code == "approval_timeout"
+                or (exc.code == "tx_failed" and not exc.details.get("hash"))
+            ):
+                _release_auto_reservation(auto_approver, sym, spend_amt, account=ctx.account, chain_id=ctx.chain_id)
+            raise
         if isinstance(receipt, dict):
             receipt = {**receipt, "status": "success", "receipt": mined_receipt}
 
@@ -1078,8 +1110,6 @@ def _run_signing_step(
     cap_ledger.commit(sym, spend_amt, spend_rec, via=cap_via)
     if step_tool_name in _CAP_CREDIT_TOOLS:
         cap_ledger.record_approval(sym, spend_amt, spend_rec)
-    if is_auto:
-        auto_approver.commit(sym, spend_amt, account=ctx.account, chain_id=ctx.chain_id)
     rep.outputs[step_id] = receipt
     rep.status[step_id] = "ok"
     return receipt

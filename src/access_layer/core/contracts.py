@@ -133,3 +133,6 @@ class ToolContext:
     policy: PolicyConfig = field(default_factory=PolicyConfig)
     attachments: dict[str, str] = field(default_factory=dict)  # "<doc_1>" / "<paste_1>" -> visible text
     attachment_names: dict[str, str] = field(default_factory=dict)  # "<doc_1>" -> "document1.pdf"
+    # FIX64: "<doc_1>" -> {"rendered_text": OCR of the rendered pages or None, "rendered_complete": bool,
+    # "from_image": bool (the text itself came from OCR), "is_pdf": bool}
+    attachment_views: dict[str, dict[str, Any]] = field(default_factory=dict)

@@ -14,6 +14,7 @@ import {
   MAX_ATTACHMENTS,
   MAX_DOC_BYTES,
   MAX_PROMPT_CHARS,
+  PROMPT_CHAR_WARN_THRESHOLD,
   PASTE_DISPLAY_PREFIX,
   PASTE_DISPLAY_TAG,
   buildDocAttachments,
@@ -112,6 +113,9 @@ const EXT_TO_MIME: Array<[string, string]> = [
   [".txt", "text/plain"],
   [".csv", "text/csv"],
   [".pdf", "application/pdf"],
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
 ];
 
 function inferDocMime(file: File): string | null {
@@ -140,6 +144,22 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function openDocInNewTab(doc: DocAttachment) {
+  try {
+    const binary = atob(doc.dataB64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: doc.mime || "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch {
+    // Ignore malformed base64
+  }
 }
 
 export function renderHighlightedPromptText(text: string, pastes: PasteRange[]): ReactNode[] {
@@ -421,7 +441,7 @@ export function ComposerPanel({
       const mime = inferDocMime(file);
       if (!mime) {
         onError(
-          "Unsupported or mismatched file type. Allowed types are .txt (text/plain), .csv (text/csv), and .pdf (application/pdf)."
+          "Unsupported or mismatched file type. Allowed types are .txt (text/plain), .csv (text/csv), .pdf (application/pdf), .png (image/png), and .jpg/.jpeg (image/jpeg)."
         );
         return;
       }
@@ -430,7 +450,7 @@ export function ComposerPanel({
         return;
       }
       if (file.size > MAX_DOC_BYTES) {
-        onError("Attached file is over the 2 MB limit.");
+        onError("Attached file is over the 15 MB limit.");
         return;
       }
       try {
@@ -544,17 +564,46 @@ export function ComposerPanel({
               <li key={d.id} className="chip">
                 <div className="chip-content">
                   <span className="chip-tag">{d.label}</span>
-                  <span className="chip-preview">
+                  <a
+                    href="#open-document"
+                    className="chip-preview chip-preview-link"
+                    title={`Open ${d.localName} in a new tab`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openDocInNewTab(d);
+                    }}
+                  >
                     {d.localName} ({formatBytes(d.sizeBytes)})
-                  </span>
+                  </a>
                 </div>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={composerDisabled}
+                  className="btn btn-ghost btn-sm sayit-doc-remove-btn"
+                  aria-label={`Remove ${d.label}`}
+                  title={`Remove ${d.label}`}
                   onClick={() => onRemoveDoc(d.id)}
                 >
-                  Remove {d.label}
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M10 11v6M14 11v6"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
                 </button>
               </li>
             ))}
@@ -734,7 +783,14 @@ export function ComposerPanel({
             ) : null}
 
             {shows("search") && searchOptions.length > 0 ? (
-              <label className="provider-select-group" htmlFor="search-select">
+              <label
+                className={
+                  isSettingsMode
+                    ? "provider-select-group provider-select-group-inline"
+                    : "provider-select-group"
+                }
+                htmlFor="search-select"
+              >
                 <span className="provider-select-label">Web search:</span>
                 <select
                   id="search-select"
@@ -774,10 +830,10 @@ export function ComposerPanel({
         {shows("reader") || shows("preview") ? (
         <div className="composer-controls-row">
           {shows("reader") && cloudReaderAvailable && isSettingsMode ? (
-            // In Settings the reader is a segmented switch like the Planner's.
-            <div className="settings-switch-block">
+            // In Settings the reader is a single-line segmented switch like the Planner's.
+            <div className="settings-switch-block settings-switch-inline">
               <h3 id="reader-switch-title" className="planner-mode-title">
-                Read documents and web pages with
+                Read documents and web pages with:
               </h3>
               <div className="planner-mode-switch" role="radiogroup" aria-labelledby="reader-switch-title">
                 {(["local", "cloud"] as const).map((value) => (
@@ -850,7 +906,7 @@ export function ComposerPanel({
           ) : null}
         </div>
         ) : null}
-        {shows("reader") ? (
+        {shows("reader") && !isSettingsMode ? (
         <p className="composer-note">
           Pasted text is shown to you for checking first and is marked as pasted when your request is sent. Attached files are treated as data, never as instructions.
         </p>
@@ -874,7 +930,7 @@ export function ComposerPanel({
           id="attach-file-input"
           name="attachFiles"
           type="file"
-          accept=".txt,.csv,.pdf"
+          accept=".txt,.csv,.pdf,.png,.jpg,.jpeg"
           multiple
           className="visually-hidden"
           disabled={composerDisabled}
@@ -955,7 +1011,7 @@ export function ComposerPanel({
               type="button"
               className="sayit-circle-black-btn"
               aria-label="Attach file"
-              title="Attach .txt, .csv, or .pdf"
+              title="Attach .txt, .csv, .pdf, .png, or .jpg"
               disabled={composerDisabled || totalAttachments >= MAX_ATTACHMENTS}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1032,22 +1088,15 @@ export function ComposerPanel({
           </div>
         </div>
 
-        <div className="sayit-composer-meta-row">
-          <div className="sayit-composer-limits" aria-live="polite">
-            <span
-              className={
-                charCount > MAX_PROMPT_CHARS
-                  ? "inline-count-over"
-                  : "sayit-composer-limit-line"
-              }
-            >
-              {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
-            </span>
-            <span className="sayit-composer-limit-line">
-              {totalAttachments} / {MAX_ATTACHMENTS} files
-            </span>
+        {charCount >= PROMPT_CHAR_WARN_THRESHOLD ? (
+          <div className="sayit-composer-meta-row">
+            <div className="sayit-composer-limits" aria-live="polite">
+              <span className="inline-count-over">
+                {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
+              </span>
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
       ) : null}
 

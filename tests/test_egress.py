@@ -151,11 +151,18 @@ def test_recorder_all_kinds_loopback_and_host_formats() -> None:
         purpose="reading a document",
         messages=[{"role": "user", "content": "doc"}],
     )
-    rec.record_search(url="http://127.0.0.1:9999/search", query="local search")
     rec.record_web_page(url="http://localhost:8000/page")
     rec.record_rpc(url="http://127.0.0.1:8545", method="eth_chainId")
     assert rec.records == []
     assert rec.local_model_calls == 2
+
+    # FL-085: a local search server (SearXNG) still sends the query on, so it IS recorded, with no DNS line.
+    rec.record_search(url="http://127.0.0.1:9999/search", query="local search")
+    assert len(rec.records) == 1
+    local = rec.records[0]
+    assert local["kind"] == "search" and "public search engines" in local["host"]
+    assert "Search query" in local["disclosed"] and "User IP address" not in local["disclosed"]
+    rec.records.clear()
 
     # Non-loopback entries for each kind.
     rec.record_model(
@@ -517,12 +524,8 @@ def test_web_what_left_panel_contract_and_plain_text_rendering() -> None:
     assert "Available when the run finishes." in state_src
     assert "Nothing left this computer. Planning ran on this computer's model" in state_src
     assert "Sent to:" in state_src
-    assert (
-        "This is exactly what was sent. Addresses, amounts and names appear as placeholders\n                because that is how they were sent."
-        in panel_src
-        or "This is exactly what was sent. Addresses, amounts and names appear as placeholders"
-        in panel_src
-    )
+    # 051fe1f/5a851a5 (teammate): the panel is an outbound-log table; each row shows the exact text sent.
+    assert "<th>Payload / Sent</th>" in panel_src and "Exact text sent to" in panel_src
     assert "This includes the text of your document or the web page." in panel_src
     assert "useState(false)" in panel_src
 

@@ -110,6 +110,12 @@ export interface TxResult {
   gasUsed?: number;
 }
 
+export interface DoneMessageAction {
+  type: "open_settings";
+  category: "help";
+  label: string;
+}
+
 export interface DoneMessage {
   kind: "action" | "answer";
   step: string;
@@ -117,6 +123,7 @@ export interface DoneMessage {
   source: "web" | "document" | string | null;
   untrusted: boolean;
   receivedAt: number;
+  action?: DoneMessageAction;
 }
 
 export interface RunError {
@@ -415,7 +422,7 @@ export interface CloudSetupState {
   /** Whether the Helios binary can run on this computer (checked by the app at start-up). */
   helios?: { ok: boolean; detail: string };
   /** Remembered composer switches from the settings file (page_defaults). */
-  pageDefaults?: { rpcVerify?: boolean; preview?: boolean; reader?: "local" | "cloud" };
+  pageDefaults?: { rpcVerify?: boolean; preview?: boolean; reader?: "local" | "cloud"; wallet?: string };
   allowRemoteExtractor: boolean;
   askBeforeEverySigning: boolean;
   models: CloudSetupModel[];

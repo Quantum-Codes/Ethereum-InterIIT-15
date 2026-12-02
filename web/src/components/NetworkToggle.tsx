@@ -36,10 +36,10 @@ export function NetworkToggle({ chainId, walletConnected, disabled, onSwitch }: 
   return (
     <section className="card setup-card planner-mode-card" aria-labelledby="chain-toggle-title">
       <div className="planner-mode-group">
-        <h3 id="chain-toggle-title" className="planner-mode-title">
-          Chain
-        </h3>
-        <div className="planner-mode-row">
+        <div className="planner-mode-group-inline">
+          <h3 id="chain-toggle-title" className="planner-mode-title">
+            Chain:
+          </h3>
           <div className="planner-mode-switch" role="radiogroup" aria-labelledby="chain-toggle-title">
             {NETWORKS.map((n) => {
               const active = chainId === n.chainId;
@@ -59,13 +59,6 @@ export function NetworkToggle({ chainId, walletConnected, disabled, onSwitch }: 
               );
             })}
           </div>
-          <p className="setup-note planner-mode-note">
-            {!walletConnected
-              ? "Connect your wallet to switch chains."
-              : disabled
-                ? "Wait for the current request to finish."
-                : "Switches your wallet's network right away (not part of Save). The RPC node and exchange below follow it."}
-          </p>
         </div>
         {error ? (
           <WarnCard role="status" title="Could not switch the chain" onDismiss={() => setError(null)}>

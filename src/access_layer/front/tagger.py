@@ -114,8 +114,13 @@ _ANY_ENS_RE = re.compile(
 _NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _GROUPED_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w-])(?!\.\d)(?!,\d)")
 _LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])(?<!\d,)\.\d+(?![\w-])(?!\.\d)(?!,\d)")
+_EXTRA_AMOUNT_RE = re.compile(
+    r"(?<![\w.-])(?<!\d,)(?P<fiat>[$€£₹])?\d(?:[\d.,]*\d)?(?:[kKmM]|bn)?(?![\w-])"
+)
+_LEFTOVER_DIGIT_RE = re.compile(r"(?<![\w.-])(?<!\d,)[$€£₹]?\d(?:[\w.,:/-]*[\w])?")
 _CSV_NUM_RE = re.compile(r"(?<![\w.-])\d+(?:\.\d+)?(?![\w-])(?!\.\d)")
 _CSV_LEADING_DOT_NUM_RE = re.compile(r"(?<![\w.-])\.\d+(?![\w-])(?!\.\d)")
+_CSV_LEFTOVER_DIGIT_RE = re.compile(r"(?<![\w.-])[$€£₹]?\d(?:[\w.:/-]*[\w])?")
 _CLARIFICATION_MARKER_RE = re.compile(r"\[clarification [12]\]")
 _CLARIFICATION_LINE_RE = re.compile(
     r'(?m)^\[clarification [12]\] The assistant asked: "(?P<q>[^"]*)" The user answered: "(?P<a>[^"]*)"$'
@@ -137,6 +142,8 @@ _MIME_TO_EXT: dict[str, str] = {
     "text/plain": ".txt",
     "text/markdown": ".md",
     "text/csv": ".csv",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
 }
 
 
@@ -263,7 +270,7 @@ def _canon_key(ptype: str, raw: str) -> tuple[str, str]:
     if ptype == "ens":
         return raw.lower(), raw
     if ptype == "amount":
-        normalized = raw.replace(",", "")
+        normalized = raw.replace(",", "") if _GROUPED_NUM_RE.fullmatch(raw) else raw
         if normalized.startswith("."):
             normalized = "0" + normalized
         return normalized, normalized
@@ -315,6 +322,7 @@ def _scan_spans(
     *,
     reject_glued_addresses: bool = False,
     csv_mode: bool = False,
+    mask_leftover_digits: bool = True,
     bare_amount_spans: Sequence[tuple[int, int]] = (),
     question_spans: Sequence[tuple[int, int]] = (),
 ) -> list[tuple[int, int, str, str]]:
@@ -331,8 +339,8 @@ def _scan_spans(
     for m in _EMAIL_RE.finditer(text):
         claim(m.start(), m.end(), "email", m.group(0))
 
+    tx_hash_spans = [(tm.start(), tm.end()) for tm in _TX_HASH_RE.finditer(text)]
     if reject_glued_addresses:
-        tx_hash_spans = [(tm.start(), tm.end()) for tm in _TX_HASH_RE.finditer(text)]
         for m in _RAW_ADDR_PREFIX_RE.finditer(text):
             s, e = m.start(), m.end()
             if _overlaps((s, e), claimed):
@@ -416,6 +424,38 @@ def _scan_spans(
             elif _in_question(s, e) and _is_adjacent_currency(s, e):
                 claim(s, e, "number", m.group(0))
 
+    if mask_leftover_digits:
+        if not csv_mode:
+            for m in _EXTRA_AMOUNT_RE.finditer(text):
+                s, e = m.start(), m.end()
+                if _overlaps((s, e), claimed):
+                    continue
+                if any(s < te and ts < e for ts, te in tx_hash_spans):
+                    continue
+                if any(s >= cs and e <= ce for cs, ce in clar_spans):
+                    continue
+                if not _is_adjacent_currency(s, e) and any(s < de and ds < e for ds, de in doc_num_spans):
+                    continue
+                is_amt = (
+                    m.group("fiat") is None
+                    and (not _in_question(s, e))
+                    and ((s, e) in bare_set or _is_adjacent_currency(s, e))
+                )
+                claim(s, e, "amount" if is_amt else "number", m.group(0))
+
+        leftover_re = _CSV_LEFTOVER_DIGIT_RE if csv_mode else _LEFTOVER_DIGIT_RE
+        for m in leftover_re.finditer(text):
+            s, e = m.start(), m.end()
+            if _overlaps((s, e), claimed):
+                continue
+            if any(s < te and ts < e for ts, te in tx_hash_spans):
+                continue
+            if any(s >= cs and e <= ce for cs, ce in clar_spans):
+                continue
+            if not _is_adjacent_currency(s, e) and any(s < de and ds < e for ds, de in doc_num_spans):
+                continue
+            claim(s, e, "number", m.group(0))
+
     claimed.sort(key=lambda item: (item[0], item[1]))
     return claimed
 
@@ -445,7 +485,7 @@ def _manifest_line(
     *,
     csv_mode: bool = False,
 ) -> str:
-    spans = _scan_spans(att_text, currency_re, name_re, csv_mode=csv_mode)
+    spans = _scan_spans(att_text, currency_re, name_re, csv_mode=csv_mode, mask_leftover_digits=False)
     distinct: dict[str, set[str]] = {t: set() for t in MANIFEST_TYPE_ORDER}
     for _s, _e, ptype, raw in spans:
         ckey, _ = _canon_key(ptype, raw)

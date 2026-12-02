@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import json
 import time
+from access_layer.dag.preview_state import MIN_MAX_FEE_PER_GAS_WEI  # FL-047 fee floor
 import pytest
 
 from access_layer.core import (
@@ -1512,8 +1513,10 @@ def test_executor_submit_reverted_and_error_stay_tx_failed(bad_status, monkeypat
     ]
     cap_commits = []
     aa_commits = []
+    aa_releases = []
     monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits.append(a))
     monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits.append(a))
+    monkeypatch.setattr(AutoApprover, "release", lambda *a, **kw: aa_releases.append(a))
 
     submitted = []
     rep = run_dag(
@@ -1528,7 +1531,8 @@ def test_executor_submit_reverted_and_error_stay_tx_failed(bad_status, monkeypat
     assert rep.status == {"n1": "failed", "n2": "stray"}
     assert rep.cancelled is True and rep.cancel_reason == "tx_failed"
     assert any(e["module"] == "dag.executor" and e["code"] == "tx_failed" for e in rep.errors)
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: reserved before submit, released when tx_failed has no hash (nothing broadcast).
+    assert cap_commits == [] and len(aa_commits) == 1 and len(aa_releases) == 1
 
 
 # ---- WP7 tests: attachments, doc_search, websearch description, allowance tools ----
@@ -2853,16 +2857,18 @@ def _half_run(addr_origin: str, amt_origin: str, limit: int = 3, dag: str = _SEN
 
 def test_fix6_half_of_amount_behaves_as_before():
     # FIX16 A2 updated Level-2 [CALCULATED] provenance wording replaces earlier FIX6 plain/UNTRUSTED math lines.
+    # FIX71 A-2: calculated values from math nodes are never eligible for no-click signing.
     typed = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
     usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
     rep, calls = _half_run("address_book", "user")
-    assert rep.status == {"n1": "ok", "n2": "ok"} and rep.auto_approved == ["n2"] and calls == []
+    assert rep.status == {"n1": "ok", "n2": "ok"} and rep.auto_approved == [] and len(calls) == 1
     assert rep.summaries["n2"]["title"] == "Send 2.5 USDC"
     assert rep.summaries["n2"]["lines"] == [
         "Amount: 2.5 USDC (calculated from your request (5 / 2)) [CALCULATED]",
         f"Token: USDC ({usdc}) (typed by you)",
         f"Recipient: {typed} (from your address book)",
         "Chain ID: 31337",
+        "This amount was calculated, so I'm asking you to confirm.",
     ]
     assert rep.summaries["n2"]["sources"] == {
         "to": "from your address book",
@@ -2871,7 +2877,7 @@ def test_fix6_half_of_amount_behaves_as_before():
     }
 
     rep, calls = _half_run("user", "user")
-    assert rep.auto_approved == ["n2"] and len(calls) == 0
+    assert rep.auto_approved == [] and len(calls) == 1
     assert rep.summaries["n2"]["lines"][2] == f"Recipient: {typed} (typed by you)"
 
     rep, calls = _half_run("address_book", "doc")
@@ -3238,13 +3244,16 @@ def test_fix15_non_success_tx_with_hash_classification(monkeypatch):
         assert rep.errors[0]["code"] == expected_code
         assert expected_substr in rep.errors[0]["message"]
         assert rep.errors[0]["details"]["hash"] == tx_hash
-        assert cap_commits == [] and aa_commits == []
+        # FIX71 A-1: reserved before submit and kept once a hash was broadcast.
+        assert cap_commits == [] and len(aa_commits) == 1
 
     # 5: error without hash gives tx_failed and keeps wallet error text out of headline message
     cap_commits_5 = []
     aa_commits_5 = []
+    aa_releases_5 = []
     monkeypatch.setattr(CapLedger, "commit", lambda *a, **kw: cap_commits_5.append(a))
     monkeypatch.setattr(AutoApprover, "commit", lambda *a, **kw: aa_commits_5.append(a))
+    monkeypatch.setattr(AutoApprover, "release", lambda *a, **kw: aa_releases_5.append(a))
     rep_no_hash = run_dag(
         nodes,
         auto_dict,
@@ -3259,7 +3268,8 @@ def test_fix15_non_success_tx_with_hash_classification(monkeypatch):
     assert "INTERNAL_WALLET_RPC_DETAIL" not in rep_no_hash.errors[0]["message"]
     assert "hash" not in rep_no_hash.errors[0]["details"]
     assert rep_no_hash.status == {"n1": "failed", "n2": "stray"}
-    assert cap_commits_5 == [] and aa_commits_5 == []
+    # FIX71 A-1: reserved before submit, released when tx_failed has no hash.
+    assert cap_commits_5 == [] and len(aa_commits_5) == 1 and len(aa_releases_5) == 1
 
     # 6: pending result whose receipt already succeeded (status == 1) proceeds as success and finishes n2
     cap_commits_6 = []
@@ -3338,7 +3348,8 @@ def test_fix15b_server_timeout_classifies_or_reports_wallet_no_answer(monkeypatc
     )
     assert "hash" not in rep_timeout.errors[0]["details"]
     assert rep_timeout.status == {"n1": "failed", "n2": "stray"}
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: unanswered wallet request keeps the no-click reservation.
+    assert cap_commits == [] and len(aa_commits) == 1
 
     # Case 2: timeout carrying a hash classifies via FIX15 A RPC lookup (e.g. tx_pending or mined ok)
     tx_hash = "0x" + "dd" * 32
@@ -3369,7 +3380,7 @@ def test_fix15b_server_timeout_classifies_or_reports_wallet_no_answer(monkeypatc
     assert rep_timeout_hash.errors[0]["code"] == "tx_pending"
     assert rep_timeout_hash.errors[0]["details"]["hash"] == tx_hash
     assert rep_timeout_hash.status == {"n1": "failed", "n2": "stray"}
-    assert cap_commits_2 == [] and aa_commits_2 == []
+    assert cap_commits_2 == [] and len(aa_commits_2) == 1
 
 
 def test_fix16_doc_web_yes_no_branch_cause_provenance_and_auto_approve_disabled():
@@ -4022,10 +4033,10 @@ def test_f10_whole_eth_send_reserves_gas_so_amount_plus_fee_fits() -> None:
     )
     assert not rep.cancelled
     assert len(submitted) == 1
-    fee = Decimal(gas * gas_price) / Decimal(10**18)
+    fee = Decimal(gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI)) / Decimal(10**18)
     expected = Decimal("0.5") - fee
     value = int(submitted[0].tx["value"], 16)
-    assert value + gas * gas_price <= bal_wei
+    assert value + gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI) <= bal_wei
     assert submitted[0].display["amount"] == format_amount(expected)
     lines = " ".join(submitted[0].display["summary"]["lines"])
     assert "network fee" in lines.lower()
@@ -4082,9 +4093,9 @@ def test_f10_whole_eth_send_reserves_gas_when_full_value_estimate_fails() -> Non
     )
     assert not rep.cancelled
     assert len(submitted) == 1
-    fee = Decimal(gas * gas_price) / Decimal(10**18)
+    fee = Decimal(gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI)) / Decimal(10**18)
     value = int(submitted[0].tx["value"], 16)
-    assert value + gas * gas_price <= bal_wei
+    assert value + gas * max(2 * gas_price, MIN_MAX_FEE_PER_GAS_WEI) <= bal_wei
     assert submitted[0].display["amount"] == format_amount(Decimal("0.5") - fee)
 
 
@@ -4097,10 +4108,8 @@ def test_f10_whole_eth_send_refuses_when_fee_cannot_be_estimated() -> None:
             return hex(31337)
         if method == "eth_getBalance":
             return hex(bal_wei)
-        if method == "eth_estimateGas":
-            raise RuntimeError("estimate failed")
-        if method == "eth_gasPrice":
-            return hex(10**9)
+        if method in ("eth_gasPrice", "eth_feeHistory", "eth_getBlockByNumber", "eth_maxPriorityFeePerGas"):
+            raise RuntimeError("fee lookup failed")
         raise AssertionError(method)
 
     entries = [
@@ -4420,7 +4429,8 @@ def test_new06_pending_tx_polls_and_raises_tx_reverted(monkeypatch):
     assert rep.cancel_reason == "tx_reverted"
     assert rep.errors[0]["code"] == "tx_reverted"
     assert receipt_calls == 2
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: no-click spend is reserved before submit and kept after broadcast.
+    assert cap_commits == [] and len(aa_commits) == 1
 
 
 def test_new06_pending_tx_poll_timeout_raises_tx_pending(monkeypatch):
@@ -4471,7 +4481,8 @@ def test_new06_pending_tx_poll_timeout_raises_tx_pending(monkeypatch):
     assert rep.cancelled is True
     assert rep.cancel_reason == "tx_pending"
     assert rep.errors[0]["code"] == "tx_pending"
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: pending broadcast keeps its no-click reservation.
+    assert cap_commits == [] and len(aa_commits) == 1
 
 
 def test_stop_after_a_broadcast_stops_before_the_next_step():
@@ -4575,7 +4586,8 @@ def test_new06_pending_tx_poll_respects_cancellation(monkeypatch):
     assert err["code"] == "tx_pending"
     assert tx_hash in json.dumps(err)
     assert "stopped" in json.dumps(err)
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: stopped after broadcast keeps its no-click reservation.
+    assert cap_commits == [] and len(aa_commits) == 1
 
 
 def test_new06_rpc_error_while_polling_still_reports_tx_pending_with_hash(monkeypatch):
@@ -4630,7 +4642,8 @@ def test_new06_rpc_error_while_polling_still_reports_tx_pending_with_hash(monkey
     assert err["code"] == "tx_pending"
     assert tx_hash in json.dumps(err)
     assert "rpc_unreachable" in json.dumps(err)
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: pending broadcast keeps its no-click reservation.
+    assert cap_commits == [] and len(aa_commits) == 1
 
 
 @pytest.mark.parametrize("fail_method", ["eth_getTransactionReceipt", "eth_getTransactionByHash", "eth_getTransactionCount"])
@@ -4682,7 +4695,8 @@ def test_new06_early_rpc_error_after_broadcast_reports_tx_pending_with_hash(monk
     assert err["code"] == "tx_pending"
     assert err["details"]["hash"] == tx_hash
     assert err["details"]["poll_interrupted"] == "rpc_unreachable"
-    assert cap_commits == [] and aa_commits == []
+    # FIX71 A-1: pending broadcast keeps its no-click reservation.
+    assert cap_commits == [] and len(aa_commits) == 1
 
 
 def test_send_to_me_dag_check_and_run():

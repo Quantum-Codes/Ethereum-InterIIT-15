@@ -8,6 +8,7 @@ import {
   formatChainName,
   formatOutputSourceBadge,
   formatPreviewOutput,
+  isSigningTool,
   renderTimeMarkers,
   shortenAddress,
 } from "../state";
@@ -23,7 +24,10 @@ export interface ResultPanelProps {
   displayNames?: Record<string, string>;
   onOpenCapSettings?: () => void;
   onOpenAiSettings?: () => void;
+  onOpenSearchSettings?: () => void;
   onRelogin?: () => void;
+  /** Run the same request again (shown for wallet_changed); leave undefined while the composer is blocked. */
+  onRetry?: () => void;
 }
 
 const FRIENDLY_ROW_TOOLS: Record<string, string> = {
@@ -183,12 +187,15 @@ export function ResultPanel({
   displayNames,
   onOpenCapSettings,
   onOpenAiSettings,
+  onOpenSearchSettings,
   onRelogin,
+  onRetry,
 }: ResultPanelProps) {
   const [copiedHashKey, setCopiedHashKey] = useState<string | null>(null);
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   // The result is a small block; opening it shows every value in full in an overlay.
   const [resultOpen, setResultOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [showErrorDetails, setShowErrorDetails] = useState(false);
   const [errorOverlayOpen, setErrorOverlayOpen] = useState(false);
 
@@ -217,6 +224,8 @@ export function ResultPanel({
 
   useEffect(() => {
     if (!resultOpen) return;
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => setNowMs(Date.now()), 30_000);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -224,7 +233,10 @@ export function ResultPanel({
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [resultOpen]);
 
   if (phase !== "done" && phase !== "error" && executedRows.length === 0 && error === null) {
@@ -256,16 +268,23 @@ export function ResultPanel({
             <div className="sayit-status-circle scs-status-error" aria-hidden="true">
               <ErrorCrossIcon />
             </div>
-            <div
-              id="run-error"
-              className="sayit-chat-error-rect"
-              role="alert"
-              onClick={() => setErrorOverlayOpen(true)}
-              title="Click to open error warning"
-            >
+            <div id="run-error" className="sayit-chat-error-rect" role="alert">
               <p className="sayit-chat-error-rect-text">{errorExplanation}</p>
             </div>
           </div>
+          <a
+            href="#error-details"
+            className="result-mini"
+            aria-haspopup="dialog"
+            aria-expanded={errorOverlayOpen}
+            onClick={(event) => {
+              event.preventDefault();
+              setErrorOverlayOpen(true);
+            }}
+            title="Show error details"
+          >
+            Show more details
+          </a>
 
           {errorOverlayOpen && typeof document !== "undefined"
             ? createPortal(
@@ -309,11 +328,27 @@ export function ResultPanel({
                           Adjust Caps in Settings
                         </button>
                       ) : null}
-                      {(error.code === "cloud_unconfigured" ||
+                      {error.code === "missing_api_key" &&
+                      /search provider|tavily/i.test(error.message || error.friendlyMessage || "") &&
+                      onOpenSearchSettings ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            setErrorOverlayOpen(false);
+                            onOpenSearchSettings();
+                          }}
+                        >
+                          Open Web Search Settings
+                        </button>
+                      ) : (error.code === "cloud_unconfigured" ||
                         error.code === "missing_api_key" ||
                         error.code.startsWith("zkapi_") ||
                         (error.module === "front.llm" &&
-                          (error.code === "request_failed" || error.code === "timeout"))) &&
+                          (error.code === "request_failed" ||
+                            error.code === "timeout" ||
+                            (error.code === "http_error" &&
+                              /api key/i.test(error.message || error.friendlyMessage || ""))))) &&
                       onOpenAiSettings ? (
                         <button
                           type="button"
@@ -326,8 +361,7 @@ export function ResultPanel({
                           Open AI Model Settings
                         </button>
                       ) : null}
-                      {(error.code === "pin_required" || error.code === "wallet_changed") &&
-                      onRelogin ? (
+                      {error.code === "pin_required" && onRelogin ? (
                         <button
                           type="button"
                           className="btn btn-primary"
@@ -337,6 +371,20 @@ export function ResultPanel({
                           }}
                         >
                           Re-login
+                        </button>
+                      ) : null}
+                      {/* The wallet's account or network changed mid-run: nothing to do with the app PIN, so
+                          offer to run the same request again once the wallet is ready. */}
+                      {error.code === "wallet_changed" && onRetry ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setErrorOverlayOpen(false);
+                            onRetry();
+                          }}
+                        >
+                          Try again
                         </button>
                       ) : null}
                       <button
@@ -406,7 +454,7 @@ export function ResultPanel({
         </>
       ) : null}
 
-      {executedRows.length > 0 || (phase === "done" && !error) ? (
+      {!error && (executedRows.length > 0 || phase === "done") ? (
         <>
           {/* Folded: a small block. Clicking it opens the full result as an overlay; the cross,
               Esc or a click outside closes it again. */}
@@ -458,8 +506,9 @@ export function ResultPanel({
                     {executedRows.length > 0 ? (
                       <div id="run-table">
                         {executedRows.map((row) => {
-                          const tx = row.tx ?? extractTxFromText(row.output) ?? undefined;
-                          const hash = tx?.hash ?? row.txHash;
+                          const canParseTx = isSigningTool(row.tool) && !row.source;
+                          const tx = canParseTx ? (row.tx ?? extractTxFromText(row.output) ?? undefined) : undefined;
+                          const hash = canParseTx ? (tx?.hash ?? row.txHash) : undefined;
                           const approvalText = row.approval
                             ? approvalLabel(row.approval)
                             : row.autoApproved
@@ -580,7 +629,7 @@ export function ResultPanel({
                                   </span>
                                   <span className="rx-value rx-value-text result-full-text">
                                     {annotateAddressesWithNames(
-                                      previewText ?? renderTimeMarkers(row.output, row.receivedAt),
+                                      previewText ?? renderTimeMarkers(row.output, row.receivedAt, nowMs),
                                       displayNames
                                     )}
                                   </span>

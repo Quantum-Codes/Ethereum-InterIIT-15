@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import stat
 from pathlib import Path
 from typing import Any, Optional
@@ -160,7 +161,8 @@ def test_redeem_end_to_end_writes_oa_sdk_ticket_file(tmp_path: Path, rsa_key: RS
         token = ot.b64url_decode(t["finalized_ticket"])
         pss.new(rsa_key.publickey(), salt_bytes=48).verify(SHA384.new(token[:98]), token[98:])
         assert t["status"] == "active"
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    if os.name == "posix":  # Windows has no owner-only mode bits; S_IMODE reads 0o666 there
+        assert stat.S_IMODE(out.stat().st_mode) == 0o600
     assert not ot.pending_path_for(out).exists()
 
 
@@ -180,7 +182,9 @@ def test_crash_after_server_signs_resumes_without_reusing_the_code(tmp_path: Pat
     with pytest.raises(ot.TicketRedeemError):
         ot.redeem_ticket_code(CODE_3, out, http=issuer)
     pending = ot.pending_path_for(out)
-    assert pending.exists() and stat.S_IMODE(pending.stat().st_mode) == 0o600
+    assert pending.exists()
+    if os.name == "posix":  # Windows has no owner-only mode bits; S_IMODE reads 0o666 there
+        assert stat.S_IMODE(pending.stat().st_mode) == 0o600
 
     result = ot.redeem_ticket_code(CODE_3, out, http=issuer)
     assert result.resumed and result.tickets_issued == 3

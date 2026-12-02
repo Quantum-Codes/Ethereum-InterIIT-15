@@ -40,7 +40,6 @@ import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
   buildDisplayTextWithPastes,
-  PASTE_OPEN_TAG,
   createInitialState,
   explainRunError,
   explainTokenError,
@@ -48,6 +47,7 @@ import {
   formatRunWarning,
   getComposerDisabledReason,
   getNextStepHint,
+  parseWireTextToComposer,
   reducer,
   renderTimeMarkers,
   shortenAddress,
@@ -57,6 +57,7 @@ import {
   PLAN_APPROVAL_RUN,
   type CloudSetupState,
   type DoneMessage,
+  type PasteRange,
   type ReaderChoice,
   type RunError,
   type WireAttachment,
@@ -308,7 +309,7 @@ export function App() {
   const [showUnsavedSettingsDialog, setShowUnsavedSettingsDialog] = useState(false);
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
-  const [activeCategory, setActiveCategory] = useState<SettingsCategory>("providers");
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>("wallet");
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
@@ -408,14 +409,6 @@ export function App() {
   }, [state.connection.cloudSetup, state.wallet.chainId]);
 
   useEffect(() => {
-    if (state.run.warnings.length === 0) return;
-    const timer = window.setTimeout(() => {
-      dispatch({ type: "CLEAR_RUN_WARNINGS" });
-    }, 5000);
-    return () => window.clearTimeout(timer);
-  }, [state.run.warnings]);
-
-  useEffect(() => {
     if (!state.notice) return;
     const timer = window.setTimeout(() => {
       dispatch({ type: "DISMISS_NOTICE" });
@@ -425,6 +418,13 @@ export function App() {
 
   const ctrl = controllerRef.current;
   const [openBubbles, setOpenBubbles] = useState<Record<string, boolean>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (state.run.doneMessages.length === 0) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [state.run.doneMessages]);
   const nextStep = getNextStepHint(state);
   const listModels = useCallback(
     (target: string, apiKey?: string) => controllerRef.current!.listModels(target, apiKey),
@@ -437,14 +437,6 @@ export function App() {
   const watchWalletAsset = useCallback(
     (asset: { address: string; symbol: string; decimals: number }) =>
       controllerRef.current!.watchWalletAsset(asset),
-    []
-  );
-  const checkInternet = useCallback(
-    () => controllerRef.current!.checkInternet(),
-    []
-  );
-  const onInternetStatus = useCallback(
-    (listener: (online: boolean) => void) => controllerRef.current!.onInternetStatus(listener),
     []
   );
   const composerDisabledReason = getComposerDisabledReason(state);
@@ -489,27 +481,44 @@ export function App() {
     dispatch({ type: "SET_COMPOSER_SEARCH", search });
     rememberChoice({ search });
   };
+  const pickReader = (reader: ReaderChoice) => {
+    dispatch({ type: "SET_COMPOSER_READER", reader });
+    rememberChoice({ reader });
+  };
 
   // Restore the remembered switches once per unlock (the pickers come back through the defaults).
   const pageDefaultsAppliedRef = useRef(false);
+  const readerDefaultAppliedRef = useRef(false);
   const pageDefaults = cloudSetup?.pageDefaults;
+  const cloudReaderAvailable = state.connection.cloudReaderAvailable;
   useEffect(() => {
     if (!pinVerified) {
       pageDefaultsAppliedRef.current = false;
+      readerDefaultAppliedRef.current = false;
       return;
     }
-    if (pageDefaultsAppliedRef.current || !cloudSetup) return;
-    pageDefaultsAppliedRef.current = true;
-    if (typeof pageDefaults?.rpcVerify === "boolean") {
-      dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify: pageDefaults.rpcVerify });
+    if (!cloudSetup) return;
+    if (!pageDefaultsAppliedRef.current) {
+      pageDefaultsAppliedRef.current = true;
+      if (typeof pageDefaults?.rpcVerify === "boolean") {
+        dispatch({ type: "SET_COMPOSER_RPC_VERIFY", rpcVerify: pageDefaults.rpcVerify });
+      }
+      if (typeof pageDefaults?.preview === "boolean") {
+        dispatch({ type: "SET_COMPOSER_PREVIEW", preview: pageDefaults.preview });
+      }
     }
-    if (typeof pageDefaults?.preview === "boolean") {
-      dispatch({ type: "SET_COMPOSER_PREVIEW", preview: pageDefaults.preview });
+    if (!readerDefaultAppliedRef.current && pageDefaults?.reader) {
+      if (pageDefaults.reader === "cloud") {
+        if (cloudReaderAvailable) {
+          readerDefaultAppliedRef.current = true;
+          dispatch({ type: "SET_COMPOSER_READER", reader: "cloud" });
+        }
+      } else {
+        readerDefaultAppliedRef.current = true;
+        dispatch({ type: "SET_COMPOSER_READER", reader: "local" });
+      }
     }
-    if (pageDefaults?.reader === "cloud" && state.connection.cloudReaderAvailable) {
-      dispatch({ type: "SET_COMPOSER_READER", reader: "cloud" });
-    }
-  }, [pinVerified, cloudSetup, pageDefaults]);
+  }, [pinVerified, cloudSetup, pageDefaults, cloudReaderAvailable]);
 
   const setPlannerMode = (plannerMode: "local" | "cloud") =>
     controllerRef.current?.sendSetup({
@@ -519,6 +528,12 @@ export function App() {
       askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
       plannerMode,
     }) ?? false;
+
+  // Offline overlay dismissal (resets automatically when the browser comes back online).
+  const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+  const [offlineDismissed, setOfflineDismissed] = useState(false);
 
   // Local model timed out: offer the cloud planner next to the error (dismissable, per error).
   const [cloudSuggestDismissed, setCloudSuggestDismissed] = useState<RunError | null>(null);
@@ -596,9 +611,17 @@ export function App() {
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
     for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
-      const res = section.current?.collect();
+      const res = section.current?.collect() as
+        | { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string }
+        | undefined;
       if (!res) continue;
-      res.changes.forEach(plain);
+      const askTurnedOff = res.loosened === true || res.setup?.askBeforeEverySigning === false;
+      for (const label of res.changes) {
+        const isLoosened = askTurnedOff && label.toLowerCase().includes("ask before every signing");
+        changes.push({ label, loosened: isLoosened });
+        if (isLoosened) hasLoosening = true;
+      }
+      if (res.loosened) hasLoosening = true;
       if (res.error) errors.push(res.error);
       if (res.setup) Object.assign(sectionSetup, res.setup);
     }
@@ -620,7 +643,7 @@ export function App() {
     }
     if (sd.receiptSource && sd.receiptSource !== (cloudSetup?.receiptSource ?? "wallet")) {
       extra.receiptSource = sd.receiptSource;
-      plain(`Transaction tracking: ${sd.receiptSource === "public" ? "public RPC" : "MetaMask"}`);
+      plain(`Transaction tracking: ${sd.receiptSource === "public" ? "public RPC" : "your wallet"}`);
     }
 
     // Pickers and switches remembered as composer defaults.
@@ -699,6 +722,34 @@ export function App() {
       setWorkspaceMode("chat");
     }
   };
+
+  // Wallet choice (Settings -> Wallet & Bridge): switch to the chosen wallet now and remember it
+  // in this browser, so the page connects to it after the PIN next time.
+  // The choice is saved in the settings file (page_defaults.wallet) like the other remembered picks.
+  const [walletChoiceOverride, setWalletChoiceOverride] = useState<string | null>(null);
+  const preferredWallet = walletChoiceOverride ?? state.connection.cloudSetup?.pageDefaults?.wallet ?? null;
+  // Any wallet you connect yourself (chooser, header, login) becomes the remembered one, but only once
+  // it has actually connected: a locked, rejected or timed-out wallet never replaces a working choice.
+  const connectAndRemember = async (connectorId: string) => {
+    const ok = await ctrl.connectWallet(connectorId);
+    if (ok && connectorId !== preferredWallet) {
+      setWalletChoiceOverride(connectorId);
+      ctrl.sendDefaults({ wallet: connectorId });
+    }
+    return ok;
+  };
+
+  // A page reload restores every wallet that has approved this site; once the saved choice is known,
+  // use that wallet (no popup, it is already approved) and keep only one wallet connected.
+  // Only once per page load: afterwards every change is one you made, and must not be undone.
+  const savedWalletForRestore = state.connection.cloudSetup ? preferredWallet : undefined;
+  const restoreSettledRef = useRef(false);
+  useEffect(() => {
+    if (restoreSettledRef.current) return;
+    if (savedWalletForRestore === undefined || !state.wallet.address) return;
+    restoreSettledRef.current = true;
+    void ctrl.settleRestoredWallets(savedWalletForRestore);
+  }, [ctrl, savedWalletForRestore, state.wallet.address]);
 
   const handleCopyStaleHash = (hash: string) => {
     if (!navigator.clipboard) return;
@@ -836,11 +887,6 @@ export function App() {
       search,
       displayText,
     };
-    const chosenSearchOpt =
-      state.connection.searchOptions.find((o) => o.id === (search ?? state.composer.search)) ?? null;
-    if (chosenSearchOpt?.kind === "tavily" && !chosenSearchOpt.available) {
-      return;
-    }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return;
@@ -871,30 +917,40 @@ export function App() {
   // edited text as a new request with the same settings and attachments.
   const [editingPrompt, setEditingPrompt] = useState(false);
   const [promptEditDraft, setPromptEditDraft] = useState("");
+  const [promptEditPastes, setPromptEditPastes] = useState<PasteRange[]>([]);
   useEffect(() => {
     if (state.run.active || !state.run.requestText) {
       setEditingPrompt(false);
     }
   }, [state.run.active, state.run.requestText]);
-  // Pasted text is marked as pasted (never trusted like typed text). Editing would turn it into typed
-  // text, so a prompt with pasted text cannot be edited in place.
-  const sentPromptHasPaste = (lastSubmittedRef.current?.wireText ?? "").includes(PASTE_OPEN_TAG);
   const handleEditPrompt = () => {
-    if (state.run.active || sentPromptHasPaste) return;
+    if (state.run.active) return;
+    const wire = lastSubmittedRef.current?.wireText;
+    if (wire) {
+      const parsed = parseWireTextToComposer(wire);
+      if (!parsed.text) return;
+      setPromptEditDraft(parsed.text);
+      setPromptEditPastes(parsed.pastes);
+      setEditingPrompt(true);
+      return;
+    }
     const text = sentPromptText();
     if (!text) return;
     setPromptEditDraft(text);
+    setPromptEditPastes([]);
     setEditingPrompt(true);
   };
   const cancelPromptEdit = () => {
     setEditingPrompt(false);
     setPromptEditDraft("");
+    setPromptEditPastes([]);
   };
   const sendPromptEdit = (wireText: string, displayText: string): boolean => {
     const ok = handleRetryPrompt(wireText, displayText);
     if (ok) {
       setEditingPrompt(false);
       setPromptEditDraft("");
+      setPromptEditPastes([]);
     }
     return ok;
   };
@@ -932,9 +988,6 @@ export function App() {
       search: state.composer.search,
       displayText,
     };
-    if (tavilyMissingKey) {
-      return false;
-    }
     if (!hasConfiguredApiKey(effectiveCloudModel)) {
       setMissingApiKeyPrompt(sub);
       return true;
@@ -1252,7 +1305,6 @@ export function App() {
       bridgeReady={bridgeReady}
       runActive={state.run.active}
       setup={settingsView}
-      onOpenTokenCaps={() => setActiveCategory("tokens")}
     />
   );
   const llamaElement = (
@@ -1328,6 +1380,7 @@ export function App() {
       bridgeReady={bridgeReady}
       runActive={state.run.active}
       walletConnected={Boolean(state.wallet.address)}
+      walletName={state.wallet.walletName}
       chainId={state.wallet.chainId}
       setupNotice={state.connection.setupNotice}
       onLookupToken={lookupToken}
@@ -1355,19 +1408,23 @@ export function App() {
   );
   const headerElement = (
     <HeaderBar
+      // A new panel each time Settings opens or this tab is shown again, so a wallet picked but not
+      // connected is forgotten and the dropdown shows the connected one.
+      key={`wallet-panel-${workspaceMode}-${activeCategory}`}
       port={state.connection.port}
       bridgeStatus={state.connection.bridgeStatus}
       statusMessage={state.connection.statusMessage}
       connectors={state.wallet.connectors}
+      preferredWalletId={preferredWallet}
       walletName={state.wallet.walletName}
+      activeConnectorId={state.wallet.activeConnectorId}
+      walletLocked={state.run.active}
       address={state.wallet.address}
       accounts={state.wallet.accounts}
       chainId={state.wallet.chainId}
       connectError={state.wallet.connectError}
       nextStep={nextStep}
-      onConnectWallet={(id) => {
-        void ctrl.connectWallet(id);
-      }}
+      onConnectWallet={(id) => connectAndRemember(id)}
       onDisconnectWallet={() => {
         void ctrl.disconnectWallet();
       }}
@@ -1375,18 +1432,23 @@ export function App() {
         ctrl.selectAccount(addr);
         handleResetRun();
       }}
-      onRefreshWallets={() => ctrl.refreshWallets()}
       onReconnectBridge={() => ctrl.reconnectSocket()}
       onClose={requestCloseSettings}
+      offline={browserOffline && offlineDismissed}
+      onShowOfflineInfo={() => setOfflineDismissed(false)}
     />
   );
 
   return (
     <>
       <NoInternetOverlay
-        bridgeStatus={state.connection.bridgeStatus}
-        checkInternet={checkInternet}
-        onInternetStatus={onInternetStatus}
+        dismissed={offlineDismissed}
+        onOfflineChange={(isOffline) => {
+          setBrowserOffline(isOffline);
+          if (!isOffline) setOfflineDismissed(false);
+        }}
+        onContinueOffline={() => setOfflineDismissed(true)}
+        onReopen={() => setOfflineDismissed(false)}
       />
 
       <WalletOverlay
@@ -1408,17 +1470,18 @@ export function App() {
           }
         }}
         connectors={state.wallet.connectors}
+        preferredWalletId={preferredWallet}
+        settingsReady={state.connection.cloudSetup !== null}
         walletName={state.wallet.walletName}
         address={state.wallet.address}
         chainId={state.wallet.chainId}
         connectError={state.wallet.connectError}
         onConnectWallet={(id) => {
-          void ctrl.connectWallet(id);
+          void connectAndRemember(id);
         }}
         onDisconnectWallet={() => {
           void ctrl.disconnectWallet();
         }}
-        onRefreshWallets={() => ctrl.refreshWallets()}
         bridgeStatus={state.connection.bridgeStatus}
         onReconnectBridge={() => ctrl.reconnectSocket()}
         onCancelSession={() => ctrl.sendLock()}
@@ -1431,18 +1494,6 @@ export function App() {
 
       {isUnlocked ? (
         <div className="sayit-shell">
-          <header className="sayit-top-strip" aria-label="SAYit">
-            <div className="sayit-top-strip-brand">
-              <div className="sayit-brand-badge sayit-brand-badge-xs">
-                <EthDiamond className="sayit-eth-icon" color="#090A0F" />
-              </div>
-              <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
-                <span>SAY</span>
-                <span className="sayit-brand-accent">it.</span>
-              </span>
-            </div>
-          </header>
-
           <div className="sayit-workspace">
             <aside
               className={
@@ -1454,28 +1505,15 @@ export function App() {
             >
               <div className="sayit-sidebar-inner">
                 <div className="sayit-sidebar-header">
-                  <button
-                    type="button"
-                    className="sayit-sidebar-wallet-btn"
-                    aria-label="Know your wallet"
-                    data-tooltip="Know your wallet"
-                    onClick={() => setShowWalletOverlay(true)}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path
-                        d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinejoin="round"
-                      />
-                      <path
-                        d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </button>
+                  <div className="sayit-sidebar-brand" aria-label="SAYit">
+                    <div className="sayit-brand-badge sayit-brand-badge-xs">
+                      <EthDiamond className="sayit-eth-icon" color="#090A0F" />
+                    </div>
+                    <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
+                      <span>SAY</span>
+                      <span className="sayit-brand-accent">it.</span>
+                    </span>
+                  </div>
                   <button
                     type="button"
                     className="sayit-sidebar-toggle"
@@ -1503,22 +1541,6 @@ export function App() {
               </div>
 
               <div className="sayit-sidebar-footer">
-                <button
-                  type="button"
-                  className={
-                    workspaceMode === "settings"
-                      ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
-                      : "sayit-nav-btn sayit-settings-footer-btn"
-                  }
-                  data-tooltip="Settings"
-                  aria-label="Settings"
-                  onClick={() => openSettingsCategory("providers")}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
-                  </svg>
-                  <span className="sayit-nav-label">SETTINGS</span>
-                </button>
                 <div className="sayit-sidebar-footer-actions">
                   {state.wallet.address ? (
                     <button
@@ -1574,6 +1596,51 @@ export function App() {
                       />
                     </svg>
                     <span className="sayit-nav-label">Lock</span>
+                  </button>
+                </div>
+                <div className="sayit-sidebar-footer-actions">
+                  <button
+                    type="button"
+                    className={
+                      workspaceMode === "settings"
+                        ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
+                        : "sayit-nav-btn sayit-settings-footer-btn"
+                    }
+                    data-tooltip="Settings"
+                    aria-label="Settings"
+                    onClick={() => openSettingsCategory("wallet")}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
+                    </svg>
+                    <span className="sayit-nav-label">SETTINGS</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      showWalletOverlay
+                        ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
+                        : "sayit-nav-btn sayit-settings-footer-btn"
+                    }
+                    data-tooltip="Your Wallet"
+                    aria-label="Your Wallet"
+                    onClick={() => setShowWalletOverlay(true)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <span className="sayit-nav-label">Your Wallet</span>
                   </button>
                 </div>
               </div>
@@ -1632,9 +1699,11 @@ export function App() {
                     <WarnCard
                       role="alert"
                       title={
-                        state.notice.code === "pin_required" || state.notice.code === "wallet_changed"
+                        state.notice.code === "pin_required"
                           ? "Please log in again"
-                          : "Something went wrong"
+                          : state.notice.code === "wallet_changed"
+                            ? "Your wallet changed"
+                            : "Something went wrong"
                       }
                       onDismiss={() => dispatch({ type: "DISMISS_NOTICE" })}
                     >
@@ -1646,7 +1715,23 @@ export function App() {
                           state.notice.friendlyMessage
                         )}
                       </p>
-                      {state.notice.code === "pin_required" || state.notice.code === "wallet_changed" ? (
+                      {state.notice.code === "wallet_changed" &&
+                      !state.run.active &&
+                      composerDisabledReason === null ? (
+                        <div className="warn-card-actions">
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              dispatch({ type: "DISMISS_NOTICE" });
+                              handleRetryPrompt();
+                            }}
+                          >
+                            Try again
+                          </button>
+                        </div>
+                      ) : null}
+                      {state.notice.code === "pin_required" ? (
                         <div className="warn-card-actions">
                           <button type="button" className="btn btn-primary btn-sm" onClick={handleRelogin}>
                             Re-login
@@ -1666,7 +1751,11 @@ export function App() {
                   ) : null}
 
                   {state.run.warnings.length > 0 ? (
-                    <WarnCard role="status" title={state.run.warnings.length === 1 ? "Heads up" : "A few things to check"}>
+                    <WarnCard
+                      role="status"
+                      title={state.run.warnings.length === 1 ? "Heads up" : "A few things to check"}
+                      onDismiss={() => dispatch({ type: "CLEAR_RUN_WARNINGS" })}
+                    >
                       {state.run.warnings.length === 1 ? (
                         <p>{formatRunWarning(state.run.warnings[0])}</p>
                       ) : (
@@ -1721,48 +1810,50 @@ export function App() {
 
                   {state.run.requestText || state.run.phase !== "idle" ? (
                     <div className="sayit-user-msg-row">
-                      {!state.run.active && state.run.requestText ? (
-                        <button
-                          type="button"
-                          className="sayit-prompt-retry-btn"
-                          data-tooltip="Start over"
-                          aria-label="Start over"
-                          disabled={composerDisabledReason !== null}
-                          onClick={() => handleRetryPrompt()}
-                        >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                            <path
-                              d="M3 12a9 9 0 1 0 3-6.7L3 8"
-                              stroke="currentColor"
-                              strokeWidth="2.2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                            <path
-                              d="M3 3v5h5"
-                              stroke="currentColor"
-                              strokeWidth="2.2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        </button>
-                      ) : null}
                       <div className="sayit-user-msg-stack">
-                        {editingPrompt ? (
-                          <InlinePromptEditor
-                            initialText={promptEditDraft}
-                            attachmentsCount={lastSubmittedRef.current?.attachments.length ?? 0}
-                            disabledReason={composerDisabledReason}
-                            tavilyMissingKeyLabel={tavilyMissingKey?.label ?? null}
-                            onCancel={cancelPromptEdit}
-                            onSend={sendPromptEdit}
-                          />
-                        ) : (
-                          <div className="sayit-user-bubble">
-                            {state.run.requestText || "Current request"}
-                          </div>
-                        )}
+                        <div className="sayit-user-bubble-row">
+                          {!state.run.active && state.run.requestText && !editingPrompt ? (
+                            <button
+                              type="button"
+                              className="sayit-prompt-retry-btn"
+                              data-tooltip="Start over"
+                              aria-label="Start over"
+                              disabled={composerDisabledReason !== null}
+                              onClick={() => handleRetryPrompt()}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path
+                                  d="M3 12a9 9 0 1 0 3-6.7L3 8"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                                <path
+                                  d="M3 3v5h5"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            </button>
+                          ) : null}
+                          {editingPrompt ? (
+                            <InlinePromptEditor
+                              initialText={promptEditDraft}
+                              initialPastes={promptEditPastes}
+                              attachmentsCount={lastSubmittedRef.current?.attachments.length ?? 0}
+                              disabledReason={composerDisabledReason}
+                              onCancel={cancelPromptEdit}
+                              onSend={sendPromptEdit}
+                            />
+                          ) : (
+                            <div className="sayit-user-bubble">
+                              {state.run.requestText || "Current request"}
+                            </div>
+                          )}
+                        </div>
                         {state.run.requestText && !editingPrompt ? (
                           <div className="sayit-user-msg-actions">
                             <button
@@ -1790,11 +1881,9 @@ export function App() {
                               data-tooltip={
                                 state.run.active
                                   ? "Wait for this request to finish"
-                                  : sentPromptHasPaste
-                                    ? "Has pasted text: paste it again in a new prompt instead"
-                                    : "Edit"
+                                  : "Edit"
                               }
-                              disabled={state.run.active || sentPromptHasPaste}
+                              disabled={state.run.active}
                               onClick={handleEditPrompt}
                             >
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1834,7 +1923,7 @@ export function App() {
                     waitingForAnswer={Boolean(
                       state.pending.question && state.pending.question.input === "text"
                     )}
-                    requestText={state.run.requestText}
+                    neutralError={state.run.error?.code === "unknown_contact"}
                     clarifications={state.run.clarifications}
                     displayNames={state.displayNames}
                   />
@@ -1904,7 +1993,7 @@ export function App() {
                         const sourceLabel = msg.untrusted
                           ? formatAssistantSourceLabel(msg)
                           : null;
-                        const bubbleText = renderTimeMarkers(msg.text, msg.receivedAt);
+                        const bubbleText = renderTimeMarkers(msg.text, msg.receivedAt, nowMs);
                         const bubbleKey = `${msg.step || "msg"}-${idx}-${msg.receivedAt}`;
                         const foldable = isLongAnswer(bubbleText);
                         const bubbleOpen = Boolean(openBubbles[bubbleKey]);
@@ -1948,10 +2037,22 @@ export function App() {
                                 {bubbleOpen ? "Show less ▲" : "Show full answer ▼"}
                               </button>
                             ) : null}
+                            {msg.action?.type === "open_settings" && !msg.untrusted ? (
+                              <div className="sayit-bubble-actions">
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => openSettingsCategory(msg.action!.category)}
+                                >
+                                  {msg.action.label}
+                                </button>
+                              </div>
+                            ) : null}
                           </div>
                         );
                       })}
-                      {state.run.error?.code === "unknown_contact" ? (
+                      {state.run.error?.code === "unknown_contact" &&
+                      state.run.doneMessages.length === 0 ? (
                         <div className="sayit-assistant-bubble">
                           <div className="sayit-assistant-bubble-text">
                             {explainRunError(
@@ -1974,7 +2075,11 @@ export function App() {
                     displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
+                    onOpenSearchSettings={() => openSettingsCategory("search")}
                     onRelogin={handleRelogin}
+                    onRetry={
+                      !state.run.active && composerDisabledReason === null ? () => handleRetryPrompt() : undefined
+                    }
                   />
                   {showCloudSuggest ? (
                     <section className="card cloud-suggest-card" role="alert" aria-label="Switch to the cloud model">
@@ -2058,10 +2163,10 @@ export function App() {
                     })()
                   ) : null}
                   {tavilyMissingKey ? (
-                    <WarnCard role="alert" title="Web search needs an API key">
+                    <WarnCard role="status" title="Web search needs an API key">
                       <p>
-                        No API key is set up for {tavilyMissingKey.label}. Add your API key in Settings → Web Search
-                        before running your prompt.
+                        No API key is set up for {tavilyMissingKey.label}. Requests that don&apos;t search the
+                        web still run; add your key in Settings → Web Search to use web search.
                       </p>
                       <div className="warn-card-actions">
                         <button
@@ -2109,9 +2214,7 @@ export function App() {
                     onRemovePaste={(id) =>
                       dispatch({ type: "REMOVE_PASTE", id })
                     }
-                    onReaderChange={(reader) =>
-                      dispatch({ type: "SET_COMPOSER_READER", reader })
-                    }
+                    onReaderChange={pickReader}
                     onPreviewChange={pickPreview}
                     onRpcChange={pickRpc}
                     onRpcVerifyChange={pickRpcVerify}
@@ -2232,11 +2335,14 @@ export function App() {
                             preview={simpleDraft.preview ?? state.composer.preview}
                             onPreviewChange={(preview) => editDraft({ preview })}
                           />
+                          <section className="card setup-card settings-reader-card" aria-label="Document model">
+                            {renderSettingsPickers(["reader"])}
+                          </section>
                           <section className="card setup-card settings-models-card" aria-labelledby="settings-models-title">
                             <h3 id="settings-models-title" className="planner-mode-title">
                               Models
                             </h3>
-                            {renderSettingsPickers(["models", "reader"])}
+                            {renderSettingsPickers(["models"])}
                           </section>
                         </>
                       }

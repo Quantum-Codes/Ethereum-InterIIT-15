@@ -191,7 +191,6 @@ function resolveArgDisplayValue(
   return null;
 }
 
-const SOURCE_DESC_CAP = 55;
 const WALLET_EXPLANATION_CAP = 60;
 
 export function ApprovalCard({ request, onApprove, onDeny, displayNames }: ApprovalCardProps) {
@@ -229,14 +228,13 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
       aria-live="assertive"
     >
       <div className="approval-header">
-        <div>
-          <span className="approval-kicker">
-            {request.autoApproved
-              ? "Session policy auto-approval"
-              : "Wallet signing request"}
-          </span>
-          <h2 id="approval-heading">
-            {request.phase === "mined"
+        <h2 id="approval-heading" className="approval-main-heading">
+          {`${
+            request.autoApproved
+              ? "Session Policy Auto-Approval"
+              : "Wallet Signing Request"
+          } - ${
+            request.phase === "mined"
               ? request.kind === "typed_data"
                 ? "Signed"
                 : "Mined"
@@ -246,9 +244,9 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
                   ? "Sent"
                   : request.autoApproved || request.phase === "awaiting_wallet"
                     ? "Waiting for wallet"
-                    : "Approval required"}
-          </h2>
-        </div>
+                    : "Approval Required"
+          }`}
+        </h2>
 
         {request.autoApproved ? (
           <span className="auto-approved">Auto-approved by session policy</span>
@@ -257,122 +255,9 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
 
       {summary ? (
         <div id="req-summary-box" className="summary-box">
-          <h3 className="summary-title">{summary.title}</h3>
-
-          {summary.lines.length > 0 ? (
-            <ul className="summary-lines">
-              {summary.lines.map((line, idx) => {
-                const { isUntrusted, badges } = getLineProvenanceBadges(line);
-                const displayLine = stripLineProvenanceBrackets(line);
-                const mathSteps = summary.lineMath?.[String(idx)];
-                return (
-                  <li
-                    key={`${idx}-${line.slice(0, 24)}`}
-                    className={isUntrusted ? "summary-line untrusted" : "summary-line"}
-                  >
-                    <span className="summary-line-main">
-                      <span className="summary-line-text">{displayLine}</span>
-                      {mathSteps && mathSteps.length > 0 ? (
-                        <MathNodeControl
-                          steps={mathSteps}
-                          resetKey={`${request.id}:${idx}`}
-                        />
-                      ) : null}
-                    </span>
-                    {badges.length > 0 ? (
-                      <span className="provenance-badges">
-                        {badges.map((b) => (
-                          <span
-                            key={b}
-                            className={
-                              b === "UNTRUSTED"
-                                ? "provenance-badge provenance-badge-danger"
-                                : b === "calculated"
-                                  ? "provenance-badge provenance-badge-neutral"
-                                  : "provenance-badge"
-                            }
-                          >
-                            {b}
-                          </span>
-                        ))}
-                      </span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-
-          {summary.authorises ? (
-            <div className="authorises-box">
-              <strong className="authorises-label">What signing authorises</strong>
-              <p className="authorises-text">{summary.authorises}</p>
-            </div>
-          ) : null}
-
-          {sourceEntries.length > 0 ? (
-            <div className="sources-section">
-              <h4>Value sources</h4>
-              <dl className="kv-grid">
-                {sourceEntries.map(([arg, src]) => {
-                  const { isUntrusted, badges } = getLineProvenanceBadges(src);
-                  const argValue = resolveArgDisplayValue(arg, request);
-                  const badgeClass = isUntrusted
-                    ? "provenance-badge provenance-badge-danger"
-                    : badges.includes("from ENS") || badges.includes("from chain")
-                      ? "provenance-badge"
-                      : "provenance-badge provenance-badge-neutral";
-                  const descKey = `src:${arg}`;
-                  const isLong = src.length > SOURCE_DESC_CAP;
-                  const isExpanded = Boolean(expandedDescs[descKey]);
-                  const displaySrc =
-                    isLong && !isExpanded
-                      ? src.slice(0, SOURCE_DESC_CAP).trimEnd()
-                      : src;
-                  return (
-                    <div key={arg} className="kv-row">
-                      <dt>{arg}</dt>
-                      <dd className="source-arg-val-cell">
-                        {argValue !== null ? (
-                          <span className="source-arg-value">
-                            {formatAddressWithName(argValue, names, { full: true })}
-                          </span>
-                        ) : (
-                          <span className="source-arg-empty">—</span>
-                        )}
-                      </dd>
-                      <dd
-                        className={
-                          isUntrusted
-                            ? "source-desc-cell untrusted-inline"
-                            : "source-desc-cell"
-                        }
-                      >
-                        <span className={`${badgeClass} source-desc-badge`}>
-                          {displaySrc}
-                        </span>
-                        {isLong ? (
-                          <button
-                            type="button"
-                            className="desc-expand-btn"
-                            aria-expanded={isExpanded}
-                            title={
-                              isExpanded
-                                ? "Collapse description"
-                                : "Expand full description"
-                            }
-                            onClick={() => toggleDesc(descKey)}
-                          >
-                            {isExpanded ? "▲" : "..."}
-                          </button>
-                        ) : null}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            </div>
-          ) : null}
+          <h3 className="summary-title">
+            {annotateAddressesWithNames(summary.authorises || summary.title, names, { full: true })}
+          </h3>
         </div>
       ) : (
         <div id="req-summary-box" className="summary-box">
@@ -381,22 +266,11 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
           </p>
           {request.fallbackSummary ? (
             <p id="req-summary" className="fallback-summary">
-              {request.fallbackSummary}
+              {annotateAddressesWithNames(request.fallbackSummary, names, { full: true })}
             </p>
           ) : null}
         </div>
       )}
-
-      {visibleExtraDisplay.length > 0 ? (
-        <dl id="req-display" className="kv-grid extra-display">
-          {visibleExtraDisplay.map(([k, v]) => (
-            <div key={k} className="kv-row">
-              <dt>{k}</dt>
-              <dd>{annotateAddressesWithNames(v, names, { full: true })}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
 
       <div className="wallet-preview-box" aria-labelledby="wallet-preview-heading">
         <h3 id="wallet-preview-heading" className="wallet-preview-title">
@@ -407,89 +281,155 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
           above. If any of them differs from what you see in the wallet, reject
           it there.
         </p>
-        {request.walletPreview.length > 0 ? (
-          <dl className="kv-grid wallet-preview-list">
-            {request.walletPreview.map((row, idx) => {
-              if (row.isTxData) {
-                const canExpand = row.rawValue.length > 10;
-                const displayed =
-                  canExpand && !showAllData ? row.rawValue.slice(0, 10) : row.rawValue;
-                const bytes = row.byteLength ?? 0;
-                const byteLabel = `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+        {(() => {
+          const extraParams = sourceEntries
+            .map(([arg]) => ({ arg, val: resolveArgDisplayValue(arg, request) }))
+            .filter((item): item is { arg: string; val: string } => {
+              if (item.val === null) return false;
+              return !request.walletPreview.some(
+                (row) =>
+                  row.field.toLowerCase() === item.arg.toLowerCase() &&
+                  row.rawValue.toLowerCase() === item.val!.toLowerCase()
+              );
+            });
+          const seenKeys = new Set<string>([
+            ...extraParams.map((p) => p.arg.toLowerCase()),
+            ...request.walletPreview.map((r) => r.field.toLowerCase()),
+          ]);
+          const summaryExtraParams: Array<{ arg: string; val: string }> = [];
+          for (const rawLine of summary?.lines ?? []) {
+            const clean = stripLineProvenanceBrackets(rawLine).trim();
+            if (!clean) continue;
+            const colonIdx = clean.indexOf(":");
+            if (colonIdx > 0 && colonIdx < 32) {
+              const key = clean.slice(0, colonIdx).trim();
+              const val = clean.slice(colonIdx + 1).trim();
+              const normKey = key.toLowerCase();
+              if (
+                normKey === "recipient" &&
+                (seenKeys.has("to") || seenKeys.has("recipient"))
+              ) {
+                continue;
+              }
+              if (
+                normKey === "amount" ||
+                normKey === "token" ||
+                normKey === "needs your click"
+              ) {
+                continue;
+              }
+              if (seenKeys.has(normKey) || !val) continue;
+              seenKeys.add(normKey);
+              summaryExtraParams.push({ arg: normKey, val });
+            } else if (/^chain data from /i.test(clean) && !seenKeys.has("chain data")) {
+              seenKeys.add("chain data");
+              summaryExtraParams.push({ arg: "chain data", val: clean });
+            }
+          }
+          const extraDisplayParams: Array<{ arg: string; val: string }> = [];
+          for (const [k, v] of visibleExtraDisplay) {
+            const normKey = k.toLowerCase();
+            if (seenKeys.has(normKey) || !v) continue;
+            seenKeys.add(normKey);
+            extraDisplayParams.push({ arg: k, val: v });
+          }
+          const combinedExtras = [...extraParams, ...extraDisplayParams, ...summaryExtraParams];
+          return request.walletPreview.length > 0 || combinedExtras.length > 0 ? (
+            <dl className="kv-grid wallet-preview-list">
+              {combinedExtras.map(({ arg, val }) => (
+                <div key={`param-${arg}`} className="kv-row wallet-preview-row">
+                  <dt className="wallet-preview-key">
+                    <code>{arg}</code>
+                  </dt>
+                  <dd className="wallet-preview-val">
+                    <span className="source-arg-value">
+                      {formatAddressWithName(val, names, { full: true })}
+                    </span>
+                  </dd>
+                </div>
+              ))}
+              {request.walletPreview.map((row, idx) => {
+                if (row.isTxData) {
+                  const canExpand = row.rawValue.length > 10;
+                  const displayed =
+                    canExpand && !showAllData ? row.rawValue.slice(0, 10) : row.rawValue;
+                  const bytes = row.byteLength ?? 0;
+                  const byteLabel = `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+                  return (
+                    <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
+                      <dt className="wallet-preview-key">
+                        <code>{row.field}</code>
+                      </dt>
+                      <dd className="wallet-preview-val">
+                        <code className="wallet-preview-raw">{displayed}</code>
+                        <span className="wallet-preview-note"> ({byteLabel})</span>
+                        {canExpand ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm wallet-preview-toggle"
+                            aria-expanded={showAllData}
+                            onClick={() => setShowAllData((prev) => !prev)}
+                          >
+                            {showAllData ? "Show less" : "Show all"}
+                          </button>
+                        ) : null}
+                      </dd>
+                    </div>
+                  );
+                }
+                const explanation = row.explanation;
+                const expKey = `wp:${idx}:${row.field}`;
+                const expLong = Boolean(
+                  explanation && explanation.length > WALLET_EXPLANATION_CAP
+                );
+                const expExpanded = Boolean(expandedDescs[expKey]);
+                const displayExp =
+                  explanation && expLong && !expExpanded
+                    ? explanation.slice(0, WALLET_EXPLANATION_CAP).trimEnd()
+                    : explanation;
+                const mappedName =
+                  /^0x[0-9a-fA-F]{40}$/.test(row.rawValue) && names
+                    ? names[row.rawValue.toLowerCase()]
+                    : undefined;
                 return (
                   <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
                     <dt className="wallet-preview-key">
                       <code>{row.field}</code>
                     </dt>
                     <dd className="wallet-preview-val">
-                      <code className="wallet-preview-raw">{displayed}</code>
-                      <span className="wallet-preview-note"> ({byteLabel})</span>
-                      {canExpand ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm wallet-preview-toggle"
-                          aria-expanded={showAllData}
-                          onClick={() => setShowAllData((prev) => !prev)}
-                        >
-                          {showAllData ? "Show less" : "Show all"}
-                        </button>
+                      {mappedName ? <span>{mappedName} — </span> : null}
+                      <code className="wallet-preview-raw">{row.rawValue}</code>
+                      {displayExp ? (
+                        expLong ? (
+                          <span className="wallet-preview-desc-wrap">
+                            <span className="wallet-preview-note"> — {displayExp}</span>
+                            <button
+                              type="button"
+                              className="desc-expand-btn"
+                              aria-expanded={expExpanded}
+                              title={
+                                expExpanded
+                                  ? "Collapse description"
+                                  : "Expand full description"
+                              }
+                              onClick={() => toggleDesc(expKey)}
+                            >
+                              {expExpanded ? "▲" : "..."}
+                            </button>
+                          </span>
+                        ) : (
+                          <span className="wallet-preview-note"> — {displayExp}</span>
+                        )
                       ) : null}
                     </dd>
                   </div>
                 );
-              }
-              const explanation = row.explanation;
-              const expKey = `wp:${idx}:${row.field}`;
-              const expLong = Boolean(
-                explanation && explanation.length > WALLET_EXPLANATION_CAP
-              );
-              const expExpanded = Boolean(expandedDescs[expKey]);
-              const displayExp =
-                explanation && expLong && !expExpanded
-                  ? explanation.slice(0, WALLET_EXPLANATION_CAP).trimEnd()
-                  : explanation;
-              const mappedName =
-                /^0x[0-9a-fA-F]{40}$/.test(row.rawValue) && names
-                  ? names[row.rawValue.toLowerCase()]
-                  : undefined;
-              return (
-                <div key={`${idx}-${row.field}`} className="kv-row wallet-preview-row">
-                  <dt className="wallet-preview-key">
-                    <code>{row.field}</code>
-                  </dt>
-                  <dd className="wallet-preview-val">
-                    {mappedName ? <span>{mappedName} — </span> : null}
-                    <code className="wallet-preview-raw">{row.rawValue}</code>
-                    {displayExp ? (
-                      expLong ? (
-                        <span className="wallet-preview-desc-wrap">
-                          <span className="wallet-preview-note"> — {displayExp}</span>
-                          <button
-                            type="button"
-                            className="desc-expand-btn"
-                            aria-expanded={expExpanded}
-                            title={
-                              expExpanded
-                                ? "Collapse description"
-                                : "Expand full description"
-                            }
-                            onClick={() => toggleDesc(expKey)}
-                          >
-                            {expExpanded ? "▲" : "..."}
-                          </button>
-                        </span>
-                      ) : (
-                        <span className="wallet-preview-note"> — {displayExp}</span>
-                      )
-                    ) : null}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-        ) : (
-          <p className="muted-text">No raw fields supplied in request.</p>
-        )}
+              })}
+            </dl>
+          ) : (
+            <p className="muted-text">No raw fields supplied in request.</p>
+          );
+        })()}
       </div>
 
       <div className="raw-toggle-row">

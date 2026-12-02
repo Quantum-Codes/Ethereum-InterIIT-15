@@ -209,6 +209,9 @@ class BridgeSubmitter:
         self._runner.stop()
 
 
+_UNSET = object()
+
+
 class BridgeSession:
     """Multi-run synchronous bridge adapter for the interactive app loop."""
 
@@ -386,11 +389,19 @@ class BridgeSession:
                 return None
             raise
 
-    def ask_question(self, run_id: str, text: str, options: Sequence[str]) -> Optional[str]:
+    def ask_question(
+        self,
+        run_id: str,
+        text: str,
+        options: Sequence[str],
+        *,
+        timeout: Any = _UNSET,
+    ) -> Optional[str]:
         loop = self._runner.get_loop({"run_id": run_id})
+        eff_timeout = self.timeout if timeout is _UNSET else timeout
         try:
             return asyncio.run_coroutine_threadsafe(
-                self.server.question(text, options, run_id, timeout=self.timeout),
+                self.server.question(text, options, run_id, timeout=eff_timeout),
                 loop,
             ).result()
         except ModuleError as exc:
@@ -398,16 +409,17 @@ class BridgeSession:
                 return None
             raise
 
-    def ask_text(self, run_id: str, text: str) -> Optional[str]:
+    def ask_text(self, run_id: str, text: str, *, timeout: Any = _UNSET) -> Optional[str]:
         """Ask a free-text clarification question; returns typed text, ``""`` on cancel, or ``None`` on timeout."""
         loop = self._runner.get_loop({"run_id": run_id})
+        eff_timeout = self.timeout if timeout is _UNSET else timeout
         try:
             return asyncio.run_coroutine_threadsafe(
                 self.server.question(
                     text,
                     ["Cancel request"],
                     run_id,
-                    timeout=self.timeout,
+                    timeout=eff_timeout,
                     input="text",
                 ),
                 loop,

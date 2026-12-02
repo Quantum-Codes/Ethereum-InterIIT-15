@@ -44,8 +44,10 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import hmac
 import http.client
 import io
+import ipaddress
 import json
 import logging
 import secrets
@@ -55,6 +57,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator, Optional
 
@@ -92,11 +95,10 @@ OWN_IP_ASK_PURPOSES: frozenset[str] = frozenset({
     "watching transaction receipt",
 })
 DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
+# The one User-Agent every outbound request sends (FIX61/FIX62): Firefox 140 ESR on Windows, the
+# base of Tor Browser 15 and a common desktop browser. Never the app's name or Python's version.
+GENERIC_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 TOR_CHECK_URL = "https://check.torproject.org/api/ip"
-INTERNET_CHECK_URLS = (
-    "https://connectivitycheck.gstatic.com/generate_204",
-    "https://1.1.1.1/cdn-cgi/trace",
-)
 # Tor's default IsolateSOCKSAuth isolates by the username/password pair; the password is constant.
 _SOCKS_PASSWORD = "access-layer"
 _BLOCK_BODY_MARKERS = (
@@ -122,6 +124,27 @@ def _is_loopback_host(host: str) -> bool:
     from ..app.egress import is_loopback_host  # local import: app.egress imports nothing from net
 
     return is_loopback_host(host)
+
+
+def _is_local_redirect_target(host: str) -> bool:
+    """True for loopback hosts and *.localhost (never allowed as a redirect target from a remote host, D-6)."""
+    cleaned = (host or "").strip().lower().strip("[]").rstrip(".")
+    if not cleaned:
+        return False
+    if _is_loopback_host(cleaned) or cleaned.endswith(".localhost"):
+        return True
+    try:
+        addr = ipaddress.ip_address(cleaned)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            return addr.ipv4_mapped.is_loopback
+    except ValueError:
+        pass
+    return False
+
+
+def _host_credential(base: str, host: str) -> str:
+    """Derive a per-destination-host SOCKS credential so distinct hosts get distinct Tor circuits (E-1)."""
+    return hmac.new(base.encode("utf-8"), host.encode("utf-8"), "sha256").hexdigest()[:32]
 
 
 @dataclass(frozen=True)
@@ -258,6 +281,12 @@ def new_run_isolation() -> None:
         _STATE.run_learned_impossible.clear()
 
 
+def own_ip_allowed(host: str) -> bool:
+    """Did the user allow their own IP for this host for the current prompt? (Then a new circuit changes nothing.)"""
+    with _STATE.lock:
+        return (host or "").strip().lower().rstrip(".") in _STATE.run_allowed_hosts
+
+
 def fresh_isolation() -> str:
     """A credential used once (e.g. one zk-API key mint) so it gets a circuit of its own."""
     return secrets.token_hex(16)
@@ -379,6 +408,17 @@ def _notify(host: str, route: str) -> None:
             log.warning("route listener failed for %s", host)
 
 
+def _notify_redirect(old_host: str, new_host: str, new_url: str, purpose: str) -> None:
+    listener = _STATE.listener
+    owner = getattr(listener, "__self__", None)
+    record_redirect = getattr(owner, "record_redirect", None)
+    if callable(record_redirect):
+        try:
+            record_redirect(from_host=old_host, to_host=new_host, url=new_url, purpose=purpose)
+        except Exception:  # noqa: BLE001 - reporting must never break a request
+            log.warning("redirect listener failed for %s -> %s", old_host, new_host)
+
+
 class _RedirectParentProxy:
     def __init__(self, handler: "_TransportRedirectHandler", orig_req: urllib.request.Request, real_parent: Any) -> None:
         self._handler = handler
@@ -414,6 +454,36 @@ class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
         self._settings = settings
         self._notified_hosts = notified_hosts
 
+    def _note_origin_host(self, old_host: str) -> None:
+        if self._route in ("tor", "own_ip") and old_host and not _is_loopback_host(old_host):
+            if old_host not in self._notified_hosts:
+                self._notified_hosts.add(old_host)
+                _notify(old_host, self._route)
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Optional[urllib.request.Request]:
+        scheme = (urllib.parse.urlsplit(newurl).scheme or "").lower()
+        if scheme not in ("http", "https"):
+            old_host = _host_of(req)
+            new_host = (urllib.parse.urlsplit(newurl).hostname or "").lower()
+            self._note_origin_host(old_host)
+            raise _err(
+                "tor_blocked",
+                f"{old_host} redirected to a {scheme or 'non-http'}:// URL; refused",
+                host=new_host,
+                from_host=old_host,
+                scheme=scheme,
+                purpose=self._purpose,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
     def _follow_redirect(
         self,
         orig_req: urllib.request.Request,
@@ -423,14 +493,31 @@ class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
     ) -> Any:
         old_host = _host_of(orig_req)
         new_host = _host_of(new_req)
+        new_scheme = (urllib.parse.urlsplit(new_req.full_url).scheme or new_req.type or "").lower()
+        if new_scheme not in ("http", "https"):
+            self._note_origin_host(old_host)
+            raise _err(
+                "tor_blocked",
+                f"{old_host} redirected to a {new_scheme or 'non-http'}:// URL; refused",
+                host=new_host,
+                from_host=old_host,
+                scheme=new_scheme,
+                purpose=self._purpose,
+            )
+        if not _is_loopback_host(old_host) and _is_local_redirect_target(new_host):
+            self._note_origin_host(old_host)
+            raise _err(
+                "tor_blocked",
+                f"{old_host} redirected to a local address ({new_host}); refused",
+                host=new_host,
+                from_host=old_host,
+                purpose=self._purpose,
+            )
         if new_host == old_host:
             return real_parent.open(new_req, timeout=timeout)
 
         # Cross-host redirect: record that old_host was contacted before leaving it.
-        if self._route in ("tor", "own_ip") and old_host and not _is_loopback_host(old_host):
-            if old_host not in self._notified_hosts:
-                self._notified_hosts.add(old_host)
-                _notify(old_host, self._route)
+        self._note_origin_host(old_host)
 
         # On an own-IP path in Tor mode, never silently follow a redirect to another non-loopback host
         # unless that target host is itself already allowed for own IP in this prompt.
@@ -453,6 +540,9 @@ class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
                     from_host=old_host,
                     purpose=self._purpose,
                 )
+
+        if new_host and not _is_loopback_host(new_host):
+            _notify_redirect(old_host, new_host, new_req.full_url, self._purpose)
 
         effective_timeout = timeout
         if effective_timeout is socket._GLOBAL_DEFAULT_TIMEOUT:  # type: ignore[attr-defined]
@@ -490,6 +580,22 @@ class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
                 if res is not None:
                     return res
             return None
+        raw_loc = (headers.get("location") or headers.get("uri")) if headers is not None else None
+        if isinstance(raw_loc, str) and raw_loc.strip():
+            resolved = urllib.parse.urljoin(req.full_url, raw_loc.strip())
+            scheme = (urllib.parse.urlsplit(resolved).scheme or "").lower()
+            if scheme not in ("http", "https"):
+                old_host = _host_of(req)
+                new_host = (urllib.parse.urlsplit(resolved).hostname or "").lower()
+                self._note_origin_host(old_host)
+                raise _err(
+                    "tor_blocked",
+                    f"{old_host} redirected to a {scheme or 'non-http'}:// URL; refused",
+                    host=new_host,
+                    from_host=old_host,
+                    scheme=scheme,
+                    purpose=self._purpose,
+                )
         self.parent = proxy
         try:
             return getattr(super(), code_method)(req, fp, code, msg, headers)
@@ -542,6 +648,50 @@ def _with_redirect_guard(
     return (*other, guard)
 
 
+_DISALLOWED_HANDLERS = (
+    urllib.request.FTPHandler,
+    urllib.request.FileHandler,
+    urllib.request.DataHandler,
+)
+
+
+def _build_http_opener(*handlers: Any) -> urllib.request.OpenerDirector:
+    """Build an OpenerDirector for HTTP(S) only — never FTPHandler, FileHandler, or DataHandler (D-1)."""
+    opener = urllib.request.OpenerDirector()
+    default_classes: list[type[Any]] = [
+        urllib.request.ProxyHandler,
+        urllib.request.UnknownHandler,
+        urllib.request.HTTPHandler,
+        urllib.request.HTTPDefaultErrorHandler,
+        urllib.request.HTTPRedirectHandler,
+        urllib.request.HTTPErrorProcessor,
+    ]
+    if hasattr(http.client, "HTTPSConnection"):
+        default_classes.append(urllib.request.HTTPSHandler)
+    safe_handlers = [
+        h
+        for h in handlers
+        if not (
+            (isinstance(h, type) and issubclass(h, _DISALLOWED_HANDLERS))
+            or isinstance(h, _DISALLOWED_HANDLERS)
+        )
+    ]
+    skip: set[type[Any]] = set()
+    for klass in default_classes:
+        for check in safe_handlers:
+            if isinstance(check, type):
+                if issubclass(check, klass):
+                    skip.add(klass)
+            elif isinstance(check, klass):
+                skip.add(klass)
+    for klass in default_classes:
+        if klass not in skip:
+            opener.add_handler(klass())
+    for h in safe_handlers:
+        opener.add_handler(h() if isinstance(h, type) else h)
+    return opener
+
+
 def _direct_opener(handlers: tuple[Any, ...]) -> urllib.request.OpenerDirector:
     guarded = _with_redirect_guard(
         handlers,
@@ -551,7 +701,11 @@ def _direct_opener(handlers: tuple[Any, ...]) -> urllib.request.OpenerDirector:
         settings=current_settings(),
         notified_hosts=set(),
     )
-    return urllib.request.build_opener(*guarded)
+    # ProxyHandler({}) stops HTTP(S)_PROXY env vars and the Windows system proxy from
+    # capturing loopback or direct requests (D-2), while preserving an explicit caller ProxyHandler.
+    if any(isinstance(h, urllib.request.ProxyHandler) for h in guarded):
+        return _build_http_opener(*guarded)
+    return _build_http_opener(urllib.request.ProxyHandler({}), *guarded)
 
 
 def _tor_safe_handlers(handlers: tuple[Any, ...]) -> tuple[Any, ...]:
@@ -559,13 +713,21 @@ def _tor_safe_handlers(handlers: tuple[Any, ...]) -> tuple[Any, ...]:
 
     A plain HTTPHandler / HTTPSHandler passed by a caller would compete with the SOCKS handler (urllib
     may pick it and connect directly), and a ProxyHandler could send the request to another proxy.
-    Redirect, cookie and error handlers are kept.
+    FTP/File/Data handlers are always dropped. Redirect, cookie and error handlers are kept.
     """
     kept = []
     for h in handlers:
         if isinstance(h, _SocksHandler):
             continue
-        if isinstance(h, (urllib.request.HTTPHandler, urllib.request.HTTPSHandler, urllib.request.ProxyHandler)):
+        if isinstance(
+            h,
+            (
+                urllib.request.HTTPHandler,
+                urllib.request.HTTPSHandler,
+                urllib.request.ProxyHandler,
+                *_DISALLOWED_HANDLERS,
+            ),
+        ):
             continue
         kept.append(h)
     return tuple(kept)
@@ -582,7 +744,7 @@ def _tor_opener(handlers: tuple[Any, ...], credential: str, settings: NetworkSet
         notified_hosts=set(),
     )
     # ProxyHandler({}) stops HTTP(S)_PROXY environment variables from rerouting the request.
-    return urllib.request.build_opener(
+    return _build_http_opener(
         urllib.request.ProxyHandler({}), *guarded, _SocksHandler(socks_kw)
     )
 
@@ -600,8 +762,14 @@ def _looks_blocked(exc: BaseException, body: bytes = b"") -> bool:
         if exc.code in (403, 429):
             return True
         if exc.code == 503:
-            text = body[:20000].decode("utf-8", "replace").lower()
             headers = {k.lower(): str(v).lower() for k, v in (exc.headers or {}).items()}
+            if headers.get("content-encoding", "").strip() in ("gzip", "x-gzip", "deflate"):
+                # Requests ask for gzip (FIX61): unpack at most 20 kB so the markers below are seen.
+                try:
+                    body = zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(body, 20000)
+                except zlib.error:
+                    body = b""
+            text = body[:20000].decode("utf-8", "replace").lower()
             return (
                 any(m in text for m in _BLOCK_BODY_MARKERS)
                 or "cf-ray" in headers
@@ -632,7 +800,20 @@ def _open(
     handlers: tuple[Any, ...],
     isolation: Optional[str],
 ) -> Any:
+    scheme = (urllib.parse.urlsplit(req.full_url).scheme or req.type or "").lower()
     host = _host_of(req)
+    if scheme not in ("http", "https"):
+        raise _err(
+            "tor_blocked",
+            f"non-HTTP scheme {scheme or 'unknown'}:// refused",
+            host=host,
+            scheme=scheme,
+            purpose=purpose,
+        )
+    if not req.has_header("User-agent"):
+        # Without this, urllib sends "Python-urllib/3.x" (the Python version). Every request gets
+        # the same common browser User-Agent instead (FIX62).
+        req.add_header("User-Agent", GENERIC_USER_AGENT)
     settings = current_settings()
     if not host or _is_loopback_host(host):
         guarded = _with_redirect_guard(
@@ -659,6 +840,7 @@ def _open(
             _notify(host, "own_ip")
         return resp
     if socks is None:
+        _notify(host, "not_sent")
         raise _err("pysocks_missing", PYSOCKS_MISSING_MESSAGE)
 
     can_ask_own_ip = purpose in OWN_IP_ASK_PURPOSES
@@ -676,7 +858,12 @@ def _open(
             or host in _STATE.run_learned_impossible
         )
         asker = _STATE.asker
-        credential = isolation or _STATE.run_credential
+        if isolation:
+            credential = isolation
+        elif _STATE.in_run_scope:
+            credential = _host_credential(_STATE.run_credential, host)
+        else:
+            credential = fresh_isolation()
 
     if can_ask_own_ip and already_allowed:
         notified = set()
@@ -693,6 +880,7 @@ def _open(
             _notify(host, "own_ip")
         return resp
     if already_denied:
+        _notify(host, "not_sent")
         raise _err(
             "tor_blocked",
             (
@@ -708,6 +896,7 @@ def _open(
     if known_impossible:
         # Never try Tor for a host known not to work with Tor.
         if not can_ask_own_ip:
+            _notify(host, "not_sent")
             raise _err(
                 "tor_blocked",
                 page_blocked_msg,
@@ -715,6 +904,7 @@ def _open(
                 purpose=purpose,
             )
         if asker is None:
+            _notify(host, "not_sent")
             raise _err(
                 "tor_impossible",
                 f"{host} ({purpose}) doesn't work over Tor; you'll be asked when a prompt needs it.",
@@ -728,7 +918,7 @@ def _open(
                 handlers,
                 route="tor",
                 purpose=purpose,
-                isolation=credential,
+                isolation=isolation,
                 settings=settings,
                 notified_hosts=notified,
             )
@@ -746,6 +936,7 @@ def _open(
                 last = fresh
             except (urllib.error.URLError, OSError) as exc:
                 if _proxy_unreachable(exc):
+                    _notify(host, "not_sent")
                     raise _err(
                         "tor_unavailable",
                         (
@@ -781,6 +972,7 @@ def _open(
                 try:
                     allowed = bool(asker(host, purpose))
                 except ModuleError:
+                    _notify(host, "not_sent")
                     raise
                 except Exception:  # noqa: BLE001
                     allowed = False
@@ -811,6 +1003,7 @@ def _open(
         msg = f"{host} ({purpose}) refused the request through Tor ({detail}); it was not sent from your own IP."
     else:
         msg = f"{host} ({purpose}) doesn't work over Tor; it was not sent from your own IP."
+    _notify(host, "not_sent")
     raise _err(
         "tor_blocked",
         msg,
@@ -836,17 +1029,21 @@ def urlopen(
 
 
 class _Opener:
-    def __init__(self, handlers: tuple[Any, ...], purpose: str) -> None:
+    def __init__(self, handlers: tuple[Any, ...], purpose: str, isolation: Optional[str] = None) -> None:
         self._handlers = handlers
         self._purpose = purpose
+        self._isolation = isolation
 
     def open(self, url: Any, data: Optional[bytes] = None, timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT) -> Any:  # type: ignore[attr-defined]
-        return urlopen(url, data, timeout, purpose=self._purpose, handlers=self._handlers)
+        return urlopen(url, data, timeout, purpose=self._purpose, handlers=self._handlers, isolation=self._isolation)
 
 
-def build_opener(*handlers: Any, purpose: str) -> _Opener:
-    """urllib.request.build_opener through the network layer; keeps the caller's handlers."""
-    return _Opener(tuple(handlers), purpose)
+def build_opener(*handlers: Any, purpose: str, isolation: Optional[str] = None) -> _Opener:
+    """urllib.request.build_opener through the network layer; keeps the caller's handlers.
+
+    isolation: a credential from fresh_isolation() to use a Tor circuit of its own (default: this run's).
+    """
+    return _Opener(tuple(handlers), purpose, isolation)
 
 
 def probe_socks(timeout: float = 2.0) -> tuple[bool, str]:
@@ -884,7 +1081,8 @@ def check_tor(timeout: float = 20.0) -> tuple[bool, str]:
     where = f"{settings.socks_host}:{settings.socks_port}"
     try:
         opener = _tor_opener((), fresh_isolation(), settings)
-        with opener.open(TOR_CHECK_URL, timeout=timeout) as resp:
+        req = urllib.request.Request(TOR_CHECK_URL, headers={"User-Agent": GENERIC_USER_AGENT})
+        with opener.open(req, timeout=timeout) as resp:
             data = json.loads(resp.read(10000).decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001
         if _proxy_unreachable(exc):
@@ -894,30 +1092,3 @@ def check_tor(timeout: float = 20.0) -> tuple[bool, str]:
         return True, "connected (exit IP is a Tor exit)"
     return False, f"reached {where}, but the exit is not a Tor exit"
 
-
-def check_internet(timeout: float = 4.0) -> bool:
-    """Return True if the internet is reachable through the active network layer.
-
-    In Tor mode every probe goes through Tor (never from the user's own IP). If the local
-    Tor SOCKS port itself is not running (_proxy_unreachable), return True so the page is not
-    locked behind a "no internet" screen before the user can start Tor or switch network mode.
-    """
-    settings = current_settings()
-    use_tor = settings.mode == "tor"
-    if use_tor and socks is None:
-        return True  # cannot test without PySocks; the Network panel shows pysocks_missing
-    effective_timeout = max(timeout, 6.0) if use_tor else timeout
-    for url in INTERNET_CHECK_URLS:
-        req = urllib.request.Request(url, method="HEAD")
-        opener = _tor_opener((), fresh_isolation(), settings) if use_tor else _direct_opener(())
-        try:
-            with opener.open(req, timeout=effective_timeout):
-                return True
-        except urllib.error.HTTPError:
-            # Any HTTP status from the remote server proves the internet is reachable.
-            return True
-        except Exception as exc:  # noqa: BLE001
-            if use_tor and _proxy_unreachable(exc):
-                return True
-            continue
-    return False
