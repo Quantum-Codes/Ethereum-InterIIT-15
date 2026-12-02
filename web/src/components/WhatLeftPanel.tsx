@@ -114,12 +114,6 @@ export function WhatLeftPanel({
             <p className="muted">Outbound records will appear here when the run finishes.</p>
           ) : (
             <>
-              {hasCloudReader ? (
-                <p className="what-left-reader-note">
-                  This includes the text of your document or the web page.
-                </p>
-              ) : null}
-
               {records.length === 0 ? (
                 <p className="muted">No outbound requests left this computer during this run.</p>
               ) : (
@@ -231,7 +225,7 @@ export function WhatLeftPanel({
                               {rec.route === "tor" ? (
                                 <>
                                   {" "}
-                                  <span className="provenance-badge">via Tor</span>
+                                  <strong>(via Tor)</strong>
                                 </>
                               ) : rec.route === "own_ip" ? (
                                 <>
@@ -244,12 +238,12 @@ export function WhatLeftPanel({
                             "—"
                           )}
                           {isCloudReaderRecord(rec) ? (
-                            <p className="what-left-reader-note">
+                            <p className="what-left-overlay-note">
                               This includes the text of your document or the web page.
                             </p>
                           ) : null}
                           {rec.unlinkable ? (
-                            <p className="what-left-reader-note">
+                            <p className="what-left-overlay-note">
                               Sent unlinkably via {rec.provider ?? "Open Anonymity (zk-API)"}.
                             </p>
                           ) : null}
