@@ -9,6 +9,10 @@ export interface PlannerModeSwitchProps {
   onPreviewChange: (preview: boolean) => void;
   /** Which switches to show (default both): the Planner lives in AI Model Engine, Execution in Providers. */
   sections?: Array<"planner" | "execution">;
+  cloudThreshold?: string;
+  onCloudThresholdChange?: (value: string) => void;
+  cloudPlannerAsk?: boolean;
+  onCloudPlannerAskChange?: (ask: boolean) => void;
 }
 
 /** Local | Cloud planner switch + Live | Simulation execution switch in one card. */
@@ -20,6 +24,10 @@ export function PlannerModeSwitch({
   previewDisabled = false,
   onPreviewChange,
   sections = ["planner", "execution"],
+  cloudThreshold,
+  onCloudThresholdChange,
+  cloudPlannerAsk,
+  onCloudPlannerAskChange,
 }: PlannerModeSwitchProps) {
   const mode = setup?.plannerMode === "cloud" ? "cloud" : "local";
   const hasCloud = (setup?.models ?? []).some((m) => m.kind === "cloud" || m.kind === "zkapi");
@@ -38,6 +46,7 @@ export function PlannerModeSwitch({
       aria-label={sections.length === 1 ? (sections[0] === "planner" ? "Planner" : "Execution mode") : "Planner and execution mode"}
     >
       {sections.includes("planner") ? (
+      <>
       <div className="planner-mode-group planner-mode-group-inline">
         <h3 id="planner-mode-title" className="planner-mode-title">
           Planner:
@@ -60,6 +69,43 @@ export function PlannerModeSwitch({
           ))}
         </div>
       </div>
+
+      {mode === "local" ? (
+        <div className="planner-complexity-section">
+          <h4 className="settings-subhead settings-subhead-divided">When to use the cloud model</h4>
+          <label className="setup-field" htmlFor="setup-threshold-input">
+            <span>Complexity score threshold</span>
+            <input
+              id="setup-threshold-input"
+              name="setupCloudThreshold"
+              type="number"
+              min={1}
+              max={10000}
+              step={1}
+              placeholder="5"
+              disabled={disabled || !setup}
+              value={cloudThreshold ?? String(setup?.cloudThreshold ?? 5)}
+              onChange={(event) => onCloudThresholdChange?.(event.target.value)}
+            />
+          </label>
+          <p className="setup-note">
+            Usual value: 5. Requests scoring this or higher use the cloud model.
+          </p>
+
+          <label className="check" htmlFor="setup-ask-cloud-checkbox">
+            <input
+              id="setup-ask-cloud-checkbox"
+              name="setupAskBeforeCloud"
+              type="checkbox"
+              disabled={disabled || !setup}
+              checked={cloudPlannerAsk ?? (setup?.cloudPlannerAsk ?? true)}
+              onChange={(event) => onCloudPlannerAskChange?.(event.target.checked)}
+            />
+            <span>Ask before sending a request to the cloud model</span>
+          </label>
+        </div>
+      ) : null}
+      </>
       ) : null}
 
       {sections.includes("execution") ? (
