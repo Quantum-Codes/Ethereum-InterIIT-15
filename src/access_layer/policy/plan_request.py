@@ -12,6 +12,8 @@ Inputs / Outputs:
 Failure codes (ModuleError with module="policy.plan_request"):
     - contact_not_paid: request names a contact, no signing step pays that
       contact's address, and a signing step pays a document/web address.
+    - protocol_not_used: request names a protocol (Uniswap, SushiSwap, Aave, Permit2), no step uses
+      it by name, and an approval or permit's spender comes from a document or web page.
     - over_request_cap_total: sum of known planned signing amounts exceeds
       per_request or per_recipient cap before the first card.
     - no_cap_set: known planned signing token has no cap entry in policy.caps.
@@ -359,6 +361,94 @@ def _check_contact_not_paid(
             ),
             contact=contact_name,
             source=untrusted_source,
+        )
+
+
+# Named-protocol check (3 Dec, after d2371df let documents and web pages choose a spender): the
+# same idea as contact_not_paid. If the user names a protocol, a document or web page may not supply
+# the address it is approved under; the app already knows each protocol's address (tools/base.py).
+_PROTOCOL_WORDS: dict[str, re.Pattern[str]] = {
+    "uniswap": re.compile(r"\buni\s?swap\b|\buniversal\s+router\b", re.IGNORECASE),
+    "sushiswap": re.compile(r"\bsushi\s?swap\b|\bsushi\b", re.IGNORECASE),
+    "aave": re.compile(r"\baave\b", re.IGNORECASE),
+    "permit2": re.compile(r"\bpermit\s?2\b", re.IGNORECASE),
+}
+_PROTOCOL_KEYS: dict[str, frozenset[str]] = {
+    "uniswap": frozenset({"uniswap", "uniswap_v2_router", "uniswap_universal_router"}),
+    "sushiswap": frozenset({"sushiswap"}),
+    "aave": frozenset({"aave"}),
+    "permit2": frozenset({"permit2"}),
+}
+_PROTOCOL_LABEL = {"uniswap": "Uniswap", "sushiswap": "SushiSwap", "aave": "Aave", "permit2": "Permit2"}
+# Spender argument index of the signing tools that grant a right to spend.
+_SPENDER_ARG_INDEX = {"approve": 1, "permit": 1, "sign_permit2_permit": 1, "set_permit2_allowance": 1}
+_PERMIT2_TOOLS = frozenset({"approve_permit2", "sign_permit2_permit", "set_permit2_allowance", "permit2_transferfrom"})
+
+
+def _known_protocol_addresses(protocol: str) -> set[str]:
+    from ..tools.base import DEFAULT_SPENDERS_BY_CHAIN  # noqa: PLC0415 (tools import policy)
+
+    keys = _PROTOCOL_KEYS[protocol]
+    return {
+        addr.lower()
+        for table in DEFAULT_SPENDERS_BY_CHAIN.values()
+        for key, addr in table.items()
+        if key in keys
+    }
+
+
+def _check_protocol_not_used(
+    nodes: Sequence[Node],
+    entries: Sequence[DictEntry],
+    by_id: dict[str, Node],
+    calls: dict[str, ParsedCall],
+    user_text: str,
+) -> None:
+    named = [p for p, rx in _PROTOCOL_WORDS.items() if rx.search(user_text or "")]
+    if not named:
+        return
+    entries_by_ph = _entry_map(entries)
+
+    used: set[str] = set()
+    for n in nodes:
+        pc = calls[n.id]
+        if pc.tool in _PERMIT2_TOOLS:
+            used.add("permit2")
+        for arg in pc.args:
+            if arg.kind == "string":
+                word = arg.raw.strip().strip("'\"").lower()
+                for p, keys in _PROTOCOL_KEYS.items():
+                    if word in keys:
+                        used.add(p)
+
+    unused = [p for p in named if p not in used]
+    if not unused:
+        return
+    for n in nodes:
+        pc = calls[n.id]
+        idx = _SPENDER_ARG_INDEX.get(pc.tool)
+        if idx is None or len(pc.args) <= idx:
+            continue
+        spender = pc.args[idx]
+        source = _untrusted_address_source(spender, entries_by_ph, by_id, calls)
+        if source is None:
+            continue
+        if spender.kind == "placeholder":
+            entry = entries_by_ph.get(spender.raw)
+            value = entry.value.strip().lower() if entry is not None and isinstance(entry.value, str) else ""
+            if any(value in _known_protocol_addresses(p) for p in unused):
+                continue
+        label = _PROTOCOL_LABEL[unused[0]]
+        raise _err(
+            "protocol_not_used",
+            (
+                f"You named {label}, but this plan gives spending rights to an address read from {source} "
+                f"instead of {label}'s own address. Nothing was signed. The app already knows {label}'s "
+                f"address: ask again naming {label} without the document or web page. If you really mean "
+                f"another address, type or paste it yourself."
+            ),
+            protocol=label,
+            source=source,
         )
 
 
@@ -982,6 +1072,7 @@ def check_plan_against_request(
     by_id, calls = _node_map_and_calls(nodes)
     if origin_rules:
         _check_contact_not_paid(nodes, entries, by_id, calls, address_book)
+        _check_protocol_not_used(nodes, entries, by_id, calls, user_text)
     _check_action_not_requested(nodes, calls, user_text)
     _check_token_not_requested(nodes, calls, user_text)
     anc, pairs = _complementary_cond_pairs_and_ancestors(nodes, calls)
