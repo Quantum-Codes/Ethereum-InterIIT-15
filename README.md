@@ -31,6 +31,8 @@ npm --prefix web ci
 
 *(Alternative with `uv`: `uv venv .venv --python 3.13` and `uv pip install -p .venv -r requirements.txt`.)*
 
+Use `requirements.txt` for a normal install (pinned top-level packages), or `requirements.lock.txt` (`pip install -r requirements.lock.txt`) for an exact copy of the tested Python 3.13 environment including all transitive dependencies.
+
 To verify the install with the test suite:
 - Windows: `.venv\Scripts\python.exe -m pytest -q`
 - macOS / Linux: `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider`

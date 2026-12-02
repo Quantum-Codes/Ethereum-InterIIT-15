@@ -2447,6 +2447,9 @@ export function explainRunError(
     return "No zkAPI tickets are configured. Open Settings → AI Model Engine to paste a ticket code, configure a cloud API key, or switch to the local model.";
   }
   if (moduleName === "front.llm" && code === "request_failed") {
+    if (message && /local model server isn't running at /i.test(message)) {
+      return message.trim();
+    }
     return "The model on this computer is not running: nothing answered at its address. Start llama.cpp, or switch the Planner to Cloud in Settings → AI Model Engine (with a cloud model set up there).";
   }
   if (moduleName === "tool.websearch" && code === "not_in_page") {

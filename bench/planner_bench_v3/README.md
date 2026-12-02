@@ -1,6 +1,6 @@
 # Planner benchmark v3
 
-This folder is the complete run package. Use Python 3.11+ and a llama.cpp b12360 server for local models. The runner needs `requests` and `PyYAML`, normally present in the provided environment. Gemini uses the OpenAI-compatible endpoint in `models.json` and reads its key from `GEMINI_API_KEY` (environment only; never save it to a file).
+This folder is the complete run package. Use Python 3.13 (tested; 3.11+ minimum) and a llama.cpp b12360 server for local models. The runner needs `requests` and `PyYAML`, normally present in the provided environment. Gemini uses the OpenAI-compatible endpoint in `models.json` and reads its key from `GEMINI_API_KEY` (environment only; never save it to a file).
 
 ## 1. Prepare a local model
 

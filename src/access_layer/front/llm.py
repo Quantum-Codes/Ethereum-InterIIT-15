@@ -27,6 +27,7 @@ Failure codes (ModuleError with module="front.llm"):
 from __future__ import annotations
 
 import contextvars
+import errno
 import http.client
 import ipaddress
 import json
@@ -169,6 +170,33 @@ def _is_api_key_error(status: int, raw_body: bytes) -> bool:
             if key in ("message", "error", "detail", "reason", "code", "type") and _API_KEY_ERROR_RE.search(val):
                 return True
     return bool(_API_KEY_ERROR_RE.search(text))
+
+
+_CONN_REFUSED_RE = re.compile(r"winerror\s+10061|econnrefused|connection refused", re.IGNORECASE)
+
+
+def _is_connection_refused(err: Any) -> bool:
+    """Return True when an exception or URLError reason indicates connection refused."""
+    if isinstance(err, ConnectionRefusedError):
+        return True
+    err_no = getattr(err, "errno", None)
+    if err_no in (errno.ECONNREFUSED, 10061):
+        return True
+    if getattr(err, "winerror", None) == 10061:
+        return True
+    if _CONN_REFUSED_RE.search(str(err)):
+        return True
+    reason = getattr(err, "reason", None)
+    if reason is not None and reason is not err:
+        return _is_connection_refused(reason)
+    return False
+
+
+def _local_server_hint(url: str) -> str:
+    return (
+        f"The local model server isn't running at {url}. "
+        "Start llama-server (see README, step 1), or switch the planner to a cloud model in Settings."
+    )
 
 
 def _validate_messages(messages: list[dict[str, str]]) -> None:
@@ -361,9 +389,23 @@ def make_llm(
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
                 raise ModuleError(MOD, "timeout", "LLM request timed out", {"local": _is_loopback(host)}) from None
+            if _is_loopback(host) and _is_connection_refused(exc.reason):
+                raise ModuleError(
+                    MOD,
+                    "request_failed",
+                    _local_server_hint(trimmed),
+                    {"local": True, "url": trimmed, "connection_refused": True},
+                ) from None
             reason = _redact(str(exc.reason), api_key)
             raise ModuleError(MOD, "request_failed", f"LLM request failed: {reason}") from None
         except (OSError, http.client.HTTPException) as exc:
+            if _is_loopback(host) and _is_connection_refused(exc):
+                raise ModuleError(
+                    MOD,
+                    "request_failed",
+                    _local_server_hint(trimmed),
+                    {"local": True, "url": trimmed, "connection_refused": True},
+                ) from None
             msg = _redact(str(exc), api_key)
             raise ModuleError(MOD, "request_failed", f"LLM request failed: {msg}") from None
 
