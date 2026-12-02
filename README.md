@@ -82,3 +82,13 @@ Contract addresses added for **Uniswap V2**, **SushiSwap V2**, and **Sepolia** w
 ## Run
 
 See [`docs/submission/README.md`](docs/submission/README.md) for complete setup, Tor, Helios, zk-API, and test commands.
+
+### Prerequisites & Quick Checks
+- **Python 3.13**
+- **Node.js 18+**
+
+```powershell
+pytest
+npm --prefix web run build
+cd evidence/attack_suite_v1 && python harness/run_suite.py --validate && python harness/run_suite.py --out results/mine
+```

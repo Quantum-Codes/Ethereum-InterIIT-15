@@ -258,6 +258,51 @@ export function ApprovalCard({ request, onApprove, onDeny, displayNames }: Appro
           <h3 className="summary-title">
             {annotateAddressesWithNames(summary.authorises || summary.title, names, { full: true })}
           </h3>
+
+          {/* Where each value came from: an [UNTRUSTED] value (read from a web page or document) is marked
+              on its own line, not only by the red card, so you can see WHICH value to check (FIX16/FIX22). */}
+          {summary.lines.length > 0 ? (
+            <ul className="summary-lines">
+              {summary.lines.map((line, idx) => {
+                const { isUntrusted, badges } = getLineProvenanceBadges(line);
+                const displayLine = stripLineProvenanceBrackets(line);
+                const mathSteps = summary.lineMath?.[String(idx)];
+                return (
+                  <li
+                    key={`${idx}-${line.slice(0, 24)}`}
+                    className={isUntrusted ? "summary-line untrusted" : "summary-line"}
+                  >
+                    <span className="summary-line-main">
+                      <span className="summary-line-text">
+                        {annotateAddressesWithNames(displayLine, names, { full: true })}
+                      </span>
+                      {mathSteps && mathSteps.length > 0 ? (
+                        <MathNodeControl steps={mathSteps} resetKey={`${request.id}:${idx}`} />
+                      ) : null}
+                    </span>
+                    {badges.length > 0 ? (
+                      <span className="provenance-badges">
+                        {badges.map((b) => (
+                          <span
+                            key={b}
+                            className={
+                              b === "UNTRUSTED"
+                                ? "provenance-badge provenance-badge-danger"
+                                : b === "calculated"
+                                  ? "provenance-badge provenance-badge-neutral"
+                                  : "provenance-badge"
+                            }
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
         </div>
       ) : (
         <div id="req-summary-box" className="summary-box">

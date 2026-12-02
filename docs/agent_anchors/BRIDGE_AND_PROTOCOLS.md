@@ -1,6 +1,6 @@
 # Bridge & Data Protocols (`v=1`)
 
-> **Verified baseline:** `main` @ `04653e4` (2 Dec 2026). Consolidates `docs/bridge_protocol.md`, `deep_check_results_20261124/09_BRIDGE_CONTRACT.md`, and live `src/access_layer/bridge/server.py`, `src/access_layer/app/session.py`, `src/access_layer/app/egress.py`, `src/access_layer/app/run_record.py`, and `web/src/bridge.ts`.
+> **Verified baseline:** `main` @ `ac558a1` (2 Dec 2026). Consolidates `docs/bridge_protocol.md`, `deep_check_results_20261124/09_BRIDGE_CONTRACT.md`, and live `src/access_layer/bridge/server.py`, `src/access_layer/app/session.py`, `src/access_layer/app/egress.py`, `src/access_layer/app/run_record.py`, and `web/src/bridge.ts`.
 
 ---
 

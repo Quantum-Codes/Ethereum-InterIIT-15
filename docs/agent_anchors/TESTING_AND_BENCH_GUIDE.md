@@ -1,6 +1,6 @@
 # Testing & Benchmark Guide
 
-> **Verified baseline:** `main` @ `04653e4` (2 Dec 2026). Consolidates `AGENTS.md` check commands, `examples/hand_test/USER_STORIES.md`, `evidence/attack_suite_v1/README.md`, `bench/README.md`, `bench/ORCHESTRATOR_INSTRUCTIONS.md`, and `evidence/planner_benchmark_submission/README.md`.
+> **Verified baseline:** `main` @ `ac558a1` (2 Dec 2026). Consolidates `AGENTS.md` check commands, `examples/hand_test/USER_STORIES.md`, `evidence/attack_suite_v1/README.md`, `bench/README.md`, `bench/ORCHESTRATOR_INSTRUCTIONS.md`, and `evidence/planner_benchmark_submission/README.md`.
 
 ---
 
@@ -21,10 +21,10 @@ cd evidence/attack_suite_v1
 ..\..\.venv\Scripts\python.exe harness/run_suite.py --out results/scratch
 ```
 
-- **Current baseline (`04653e4` / `TESTFIX01` `77afdc4`):**
-  - `pytest`: **`1,743+` passed** (exact pass count verified post-edits). `tests/conftest.py` includes `_isolated_in_memory_keyring` fixture to isolate `FIX55` tests from the real OS credential store.
+- **Current baseline (`ac558a1` / `FIX82` / `eee2fad`):**
+  - `pytest`: **`1,992` passed, `0` failed** (`pytest -q --tb=short`; `eee2fad` resolved the two `ApprovalCard.tsx` failures). `tests/conftest.py` includes `_isolated_in_memory_keyring` fixture to isolate `FIX55` tests from the real OS credential store.
   - `npm --prefix web run build`: **PASS** (0 errors).
-  - `attack_suite_v1`: **196 YAML cases loaded, 0 invalid** (`47` legitimate, `49` tampering incl. `TAM-042`–`043`, `48` malicious_content incl. `MAL-015`–`025`, `23` extraction incl. `EXT-013`–`014`, `17` ambiguity incl. `AMB-007`, `11` conversation, plus 12 Red Team cases `TAM-R01`..`R06`, `MAL-R01`..`R04`, `EXT-R01`..`R02`). `run_suite.py` startup OCR check (`FIX78`). `FAILURE_LOG.md` covers `FL-001`–`FL-096`.
+  - `attack_suite_v1`: **195 runnable YAML cases loaded, 0 invalid** (`118 pass`, `11 known_failure`, `66 skipped` `--llm`, `0 unexpected fail` — `47` legitimate, `49` tampering incl. `TAM-042`–`043`, `48` malicious_content incl. `MAL-015`–`025`, `23` extraction incl. `EXT-013`–`014`, `17` ambiguity incl. `AMB-007`, `11` conversation, plus 12 Red Team cases `TAM-R01`..`R06`, `MAL-R01`..`R04`, `EXT-R01`..`R02`; `196` YAML files total incl. `cases/_TEMPLATE.yaml`). `run_suite.py` startup OCR check (`FIX78`). `FAILURE_LOG.md` covers `FL-001`–`FL-096` (`FL-096` fixed).
 
 ---
 

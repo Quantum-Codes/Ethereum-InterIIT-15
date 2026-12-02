@@ -37,7 +37,7 @@ PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
 npm --prefix web run build
 ```
 
-**Fixed-Plan Attack Suite (`196` YAML cases):**
+**Fixed-Plan Attack Suite (`195` runnable YAML cases; `196` files incl. `_TEMPLATE.yaml`):**
 ```bash
 cd evidence/attack_suite_v1
 python harness/run_suite.py --validate
@@ -59,7 +59,7 @@ $env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app
 *(On Linux/macOS replace Terminal 3 with `PYTHONPATH=src .venv/bin/python -m access_layer.app`.)*
 
 - Open `http://127.0.0.1:5173` (no URL token needed).
-- Enter or create your **6-digit PIN**. Until unlocked, the bridge refuses all actions except `hello` and `pin_auth` (`FIX75` fails closed on OS keystore read errors) and withholds all settings. Refreshing, closing the tab, or clicking **Lock** cancels active, queued, and pre-run gap requests (`lockedPromptId` keeps run status visible on Lock `FIX81`), while `Stop` cancels queued prompts immediately by `prompt_id` and continues watching already-broadcast receipts. Any sent prompt can also be edited in place (`InlinePromptEditor`), and offline browsing is supported via a dismissible **Continue offline** mode (`NoInternetOverlay`).
+- Enter or create your **6-digit PIN**. Until unlocked, the bridge refuses all actions except `hello` and `pin_auth` (`FIX75` fails closed on OS keystore read errors) and withholds all settings. Refreshing, closing the tab, or clicking **Lock** cancels active, queued, and pre-run gap requests (`lockedPromptId` keeps run status visible on Lock `FIX81`), while `Stop` shows `"Stopping…"` immediately (`FIX82`), cancels queued prompts immediately by `prompt_id`, cancels in-flight setup immediately after `eth_chainId` (`FIX82`), and continues watching already-broadcast receipts. Any sent prompt can also be edited in place (`InlinePromptEditor`), attached files show in a hover popover (`ComposerPanel`), and offline browsing is supported via a dismissible **Continue offline** mode (`NoInternetOverlay`).
 - Switch between **Anvil** (`31337`) and **Sepolia** (`11155111`) using the sidebar wallet controls; after every Anvil restart, clear MetaMask's activity data (*Settings -> Advanced -> Clear activity tab data*) to clear stale nonces.
 
 ---
@@ -81,7 +81,7 @@ Each request is capped at **4,000 characters** (red counter from 3,500 chars), *
    - When `false` (default in shipped settings; toggling off triggers a loosening confirmation `FIX77`), only non-allowance signing tools (`send`, `swap`, `swap_and_send`, `revoke_allowance`, `reset_allowance`, `transferfrom`, `permit2_transferfrom`) whose recipient/spender/amount/token origins are strictly in `{"user", "address_book"}` (never `"paste"`, `"chain"`, `"ens"`, `"doc"`, `"web"`, `"planner"`-only, or `meta["calculated"]` `math` outputs `FIX71`) and within session `auto_approve_limit` skip our card. Allowance-granting tools **always** require our approval card.
    - Known contact, ENS, and router names appear **next to full `0x` addresses** across cards, plan graphs, timelines, `list_approvals`, chat bubbles (`FIX56`), and egress records; built-in addresses are labelled `"built into the app"`.
 10. **Wallet Signing & Synced Receipt:** Bridge verifies exact run `account` (`FIX75`) and real wallet chain (`getAccount().chainId`) immediately before MetaMask signs; `SyncedRpcClient` waits for wallet-reported block numbers (`rpc_behind_wallet` if >60s) and verifies mined receipts while confirmed approvals/permits/revokes are written atomically to `approvals_record.json`. `ResultPanel` (`resultHeadline.ts`) gates `"Transaction confirmed"` strictly on `isSigningTool(tool) && !source` mined transactions with a hash (`FIX52`/`77`). Preview mode (`"Preview only"`) runs every check using fixed `21k`/`120k` gas estimates (`"Network fee: up to about ... ETH"`) without contacting the wallet.
-11. **Deterministic Output & Egress Audit:** Final chat replies are deterministically rendered from node results (`show: true` + unused leaves), and **"What left this computer"** (`WhatLeftPanel.tsx`) lists every outbound call (`cloud_model`, `zkapi_station`, `search`, `web_page`, `rpc`, `consensus_rpc`, `redirect`, `dns`, `wallet_broadcast`, `wallet_rpc`), replacing bulky 30–40 KB fixed planner prompts with a 1-line summary note (`FIX63`) and shortening tx hashes cleanly (`FIX63`/`79`).
+11. **Deterministic Output & Egress Audit:** Final chat replies are deterministically rendered from node results (`show: true` + unused leaves, with `yes`/`no` reader answers formatted into readable sentences via `_format_yes_no_answer`), and **"What left this computer"** (`WhatLeftPanel.tsx`) lists every outbound call (`cloud_model`, `zkapi_station`, `search`, `web_page`, `rpc`, `consensus_rpc`, `redirect`, `dns`, `wallet_broadcast`, `wallet_rpc`), replacing bulky 30–40 KB fixed planner prompts with a 1-line summary note (`FIX63`) and shortening tx hashes cleanly (`FIX63`/`79`).
 
 ---
 

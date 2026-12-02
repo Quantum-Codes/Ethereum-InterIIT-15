@@ -1,6 +1,6 @@
 # zk-API & Open Anonymity Technical Reference
 
-> **Verified baseline:** `main` @ `04653e4` (2 Dec 2026). Consolidates `ZKAPI_FINDINGS.md`, `ZKAPI_NOTES.md`, live `src/access_layer/app/oa_tickets.py`, `src/access_layer/app/secrets_store.py`, `src/access_layer/app/session.py` (`ZkApiLlm`), and the 1 Dec zkAPI linkability audit (`ADVICE_LOG_30nov_1dec.md` §5). All personal paths, usernames, and institutional identifiers have been scrubbed.
+> **Verified baseline:** `main` @ `ac558a1` (2 Dec 2026). Consolidates `ZKAPI_FINDINGS.md`, `ZKAPI_NOTES.md`, live `src/access_layer/app/oa_tickets.py`, `src/access_layer/app/secrets_store.py`, `src/access_layer/app/session.py` (`ZkApiLlm`), and the 1 Dec zkAPI linkability audit (`ADVICE_LOG_30nov_1dec.md` §5). All personal paths, usernames, and institutional identifiers have been scrubbed.
 
 ---
 

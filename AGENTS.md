@@ -1,4 +1,4 @@
-# AGENTS.md — Repository Guide (Updated 2 Dec 2026, synced through `04653e4`, `FIX57`–`FIX81`)
+# AGENTS.md — Repository Guide (Updated 2 Dec 2026, synced through `ac558a1`, `FIX57`–`FIX82`, Sepolia 11/11 hand test `HANDTEST_FIX71_79.md`, `FL-096` resolved, and 195 runnable attack-suite cases)
 
 An access layer between an AI model and an EIP-6963 Ethereum extension wallet.
 

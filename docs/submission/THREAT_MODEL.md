@@ -1,6 +1,6 @@
 # Threat Model
 
-> **Baseline:** `main` @ `04653e4` (2 Dec 2026). All rules and residual gaps below reflect the actual shipped code (all unbuilt early-draft claims excluded).
+> **Baseline:** `main` @ `ac558a1` (2 Dec 2026). All rules and residual gaps below reflect the actual shipped code (all unbuilt early-draft claims excluded).
 
 ---
 

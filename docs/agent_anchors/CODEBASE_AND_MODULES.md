@@ -1,6 +1,6 @@
 # Codebase & Modules Reference (`src/access_layer/` & `web/`)
 
-> **Verified baseline:** `main` @ `04653e4` (2 Dec 2026). Consolidates the 12 legacy module docs (`docs/modules/*.md`), `web/README.md`, and live code under `src/access_layer/` and `web/src/`.
+> **Verified baseline:** `main` @ `ac558a1` (2 Dec 2026). Consolidates the 12 legacy module docs (`docs/modules/*.md`), `web/README.md`, and live code under `src/access_layer/` and `web/src/`.
 
 ---
 

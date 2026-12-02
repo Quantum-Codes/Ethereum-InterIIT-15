@@ -1,6 +1,6 @@
 # Centralized Documentation Index (`docs/`)
 
-> **Verified baseline:** `main` @ `04653e4` (2 Dec 2026). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
+> **Verified baseline:** `main` @ `ac558a1` (2 Dec 2026). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
 
 ---
 
@@ -8,7 +8,7 @@
 *Zero institutional names, teammate usernames, or local user paths. Prepared to fold directly into the final private submission repository's `docs/` folder.*
 - **[submission/README.md](submission/README.md)** — Setup, dependencies (Tor, Helios WASM, RapidOCR/ONNX, zk-API, OS keystore, local/cloud models), 11-stage flow (incl. 15 MB PDF/PNG/JPEG OCR), supported chains/DEXs/tokens, disk storage, and resource/latency baseline.
 - **[submission/components.md](submission/components.md)** — Reused vs. team-built components, signing custody boundary, 22-tool authority table (incl. `list_approvals`), "Who sees what" & "If a provider fails/turns bad" matrices.
-- **[submission/failure_analysis.md](submission/failure_analysis.md)** — Paired design/fix comparisons (Planner v1–v3, Retry vs. DRY, Remover v2, DeBERTa removal, Visibility Filter + OCR, Tor vs. Direct), reproduced failures (`FL-001`–`FL-096`, `196`-case attack suite + 2 Dec Red Team audit, live Sepolia tests), and remaining weaknesses / theoretical protections.
+- **[submission/failure_analysis.md](submission/failure_analysis.md)** — Paired design/fix comparisons (Planner v1–v3, Retry vs. DRY, Remover v2, DeBERTa removal, Visibility Filter + OCR, Tor vs. Direct), reproduced failures (`FL-001`–`FL-096`, `195`-case runnable attack suite + 2 Dec Red Team audit + Sepolia hand test), and remaining weaknesses / theoretical protections.
 - **[submission/THREAT_MODEL.md](submission/THREAT_MODEL.md)** — Current shipped rules, assets, trust boundaries, adversary classes, and residual risks.
 - **[submission/PDF_REPORT_MASTER.md](submission/PDF_REPORT_MASTER.md)** — Long-form narrative manuscript for generating the optional storytelling PDF inside `docs/`.
 
@@ -29,7 +29,7 @@
 - **[agent_anchors/BRIDGE_AND_PROTOCOLS.md](agent_anchors/BRIDGE_AND_PROTOCOLS.md)** — Loopback WebSocket protocol (`v=1`), OS keystore / `.pin.key` session auth, `setup`/`defaults`/`token_lookup`/`hello` schemas, egress, `approvals_record.json`, & `run_record/1` schemas.
 - **[agent_anchors/ARCHITECTURE_DRIFT.md](agent_anchors/ARCHITECTURE_DRIFT.md)** — Exact deltas between early November designs and the shipped architecture (plus checklist for `diagram/<team>_architecture.svg`).
 - **[agent_anchors/DEEPCHECK_REFERENCE.md](agent_anchors/DEEPCHECK_REFERENCE.md)** — Hardcoded constants/limits, network tiers (Anvil/Fork/Sepolia/Mainnet), and resolution of 24 Nov deep-check findings.
-- **[agent_anchors/TESTING_AND_BENCH_GUIDE.md](agent_anchors/TESTING_AND_BENCH_GUIDE.md)** — Automated checks, `196`-case attack suite (incl. 12 Red Team cases), `FIX38` ablation switches, hand-test stories, and post-freeze C19/C20 benchmark plan.
+- **[agent_anchors/TESTING_AND_BENCH_GUIDE.md](agent_anchors/TESTING_AND_BENCH_GUIDE.md)** — Automated checks, `195`-case runnable attack suite (incl. 12 Red Team cases), `FIX38` ablation switches, hand-test stories, and post-freeze C19/C20 benchmark plan.
 
 ---
 

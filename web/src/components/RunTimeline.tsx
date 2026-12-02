@@ -13,6 +13,7 @@ export interface RunTimelineProps {
   stageNote?: string | null;
   waitingForAnswer?: boolean;
   neutralError?: boolean;
+  stopRequested?: boolean;
   requestText?: string;
   clarifications?: ClarificationTurn[];
   displayNames?: Record<string, string>;
@@ -44,7 +45,8 @@ function resolveTargetStage(
   phase: RunPhase,
   lastActivePhase: RunPhase | null,
   waitingForAnswer: boolean,
-  neutralError = false
+  neutralError = false,
+  stopRequested = false
 ): StageDisplay | null {
   if (phase === "idle" || phase === "done") {
     return null;
@@ -59,6 +61,13 @@ function resolveTargetStage(
       key: `error:${failedPhase}`,
       label: STAGE_LABELS[failedPhase] ?? "Tagging inputs",
       isError: true,
+    };
+  }
+  if (stopRequested) {
+    return {
+      key: "stopping",
+      label: "Stopping…",
+      isError: false,
     };
   }
   if (phase === "planning" && waitingForAnswer) {
@@ -133,16 +142,27 @@ export function RunTimeline({
   stageNote = null,
   waitingForAnswer = false,
   neutralError = false,
+  stopRequested = false,
   clarifications = [],
   displayNames,
 }: RunTimelineProps) {
-  const targetStage = resolveTargetStage(phase, lastActivePhase, waitingForAnswer, neutralError);
+  const targetStage = resolveTargetStage(
+    phase,
+    lastActivePhase,
+    waitingForAnswer,
+    neutralError,
+    stopRequested
+  );
   const [displayedStage, setDisplayedStage] = useState<StageDisplay | null>(targetStage);
   const [fadingOut, setFadingOut] = useState(false);
 
   const targetKey = targetStage?.key ?? null;
   // While a note explains a wait (Helios syncing), the stage reads "Getting ready", not "Tagging inputs".
-  const targetLabel = targetStage ? (stageNote && !targetStage.isError ? "Getting ready" : targetStage.label) : null;
+  const targetLabel = targetStage
+    ? stageNote && !targetStage.isError && targetStage.key !== "stopping"
+      ? "Getting ready"
+      : targetStage.label
+    : null;
   const targetIsError = targetStage?.isError ?? false;
 
   useEffect(() => {
@@ -154,7 +174,7 @@ export function RunTimeline({
       return;
     }
 
-    if (next?.isError) {
+    if (next?.isError || next?.key === "stopping") {
       setFadingOut(false);
       setDisplayedStage(next);
       return;
@@ -258,7 +278,7 @@ export function RunTimeline({
           </div>
           <div className="sayit-feed-pill">
             <span className="sayit-feed-pill-label">{displayedStage.label}</span>
-            {stageNote && !displayedStage.isError ? (
+            {stageNote && !displayedStage.isError && displayedStage.key !== "stopping" ? (
               <span className="sayit-feed-pill-note">{stageNote}</span>
             ) : null}
           </div>
