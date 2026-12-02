@@ -27,6 +27,7 @@ export function isSupportedChain(chainId: number | null): boolean {
   return chainId !== null && SUPPORTED_CHAIN_IDS.includes(chainId);
 }
 export const MAX_PROMPT_CHARS = 4000;
+export const PROMPT_CHAR_WARN_THRESHOLD = 3500;
 export const MAX_ATTACHMENTS = 2;
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
 const MAX_LOG_LINES = 200;

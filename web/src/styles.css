@@ -2676,6 +2676,10 @@ pre {
   color: #9ca3af;
 }
 
+.sayit-composer-limits .inline-count-over {
+  font-size: inherit;
+}
+
 .sayit-composer-bottom-row {
   display: flex;
   align-items: flex-end;

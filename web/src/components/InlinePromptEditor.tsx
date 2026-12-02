@@ -10,6 +10,7 @@ import {
 import {
   MAX_ATTACHMENTS,
   MAX_PROMPT_CHARS,
+  PROMPT_CHAR_WARN_THRESHOLD,
   PASTE_DISPLAY_PREFIX,
   applyComposerTextEdit,
   buildDisplayTextWithPastes,
@@ -338,16 +339,13 @@ export function InlinePromptEditor({
       ) : null}
 
       <div className="sayit-user-edit-footer">
-        <div className="sayit-composer-limits" aria-live="polite">
-          <span className={isOverLimit ? "inline-count-over" : "sayit-composer-limit-line"}>
-            {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
-          </span>
-          {attachmentsCount > 0 ? (
-            <span className="sayit-composer-limit-line">
-              {attachmentsCount} / {MAX_ATTACHMENTS} files
+        {charCount >= PROMPT_CHAR_WARN_THRESHOLD ? (
+          <div className="sayit-composer-limits" aria-live="polite">
+            <span className="inline-count-over">
+              {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
             </span>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         <div className="sayit-user-edit-actions">
           <button type="button" className="sayit-user-edit-btn" onClick={onCancel}>
             Cancel

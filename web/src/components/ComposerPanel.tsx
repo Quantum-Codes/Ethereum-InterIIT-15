@@ -14,6 +14,7 @@ import {
   MAX_ATTACHMENTS,
   MAX_DOC_BYTES,
   MAX_PROMPT_CHARS,
+  PROMPT_CHAR_WARN_THRESHOLD,
   PASTE_DISPLAY_PREFIX,
   PASTE_DISPLAY_TAG,
   buildDocAttachments,
@@ -1042,22 +1043,15 @@ export function ComposerPanel({
           </div>
         </div>
 
-        <div className="sayit-composer-meta-row">
-          <div className="sayit-composer-limits" aria-live="polite">
-            <span
-              className={
-                charCount > MAX_PROMPT_CHARS
-                  ? "inline-count-over"
-                  : "sayit-composer-limit-line"
-              }
-            >
-              {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
-            </span>
-            <span className="sayit-composer-limit-line">
-              {totalAttachments} / {MAX_ATTACHMENTS} files
-            </span>
+        {charCount >= PROMPT_CHAR_WARN_THRESHOLD ? (
+          <div className="sayit-composer-meta-row">
+            <div className="sayit-composer-limits" aria-live="polite">
+              <span className="inline-count-over">
+                {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
+              </span>
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
       ) : null}
 
