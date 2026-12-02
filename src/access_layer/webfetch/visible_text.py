@@ -36,7 +36,7 @@ _BLOCK_TAGS = frozenset({
     "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table",
     "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
 })
-_SPACE_LIKE = frozenset({0x200B, 0x2028, 0x2029})
+_SPACE_LIKE = frozenset({0x2028, 0x2029})
 _OFFSCREEN_NEG_PX = -500.0
 _OFFSCREEN_POS_PX = 5000.0
 _PX_UNITS = {"px": 1.0, "": 1.0, "pt": 1.333, "em": 16.0, "rem": 16.0, "vw": 10.0, "vh": 10.0, "%": 10.0}

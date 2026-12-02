@@ -413,7 +413,8 @@ def test_visible_text_allows_visibility_visible_child_and_strips_zwsp():
     out = visible_text(html)
     assert "HIDDEN" not in out
     assert "SHOWN" in out
-    assert "a b" in out
+    assert "ab" in out
+    assert "\u200b" not in out
 
 
 # ---- fetch.py: SSRF blocking, redirects, limits, proxy ----
