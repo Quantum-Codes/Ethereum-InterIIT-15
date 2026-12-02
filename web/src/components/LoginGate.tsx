@@ -366,7 +366,12 @@ export function LoginGate({
           </div>
           <div className="sayit-brand-copy">
             <span className="sayit-brand-wordmark">
-              <span>Kibo</span>
+              <span>K</span>
+              <span className="kibo-i">
+                <span className="kibo-i-dot" aria-hidden="true" />
+                {"\u0131"}
+              </span>
+              <span>bo</span>
             </span>
           </div>
         </div>
