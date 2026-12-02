@@ -18,6 +18,8 @@ import re
 from decimal import Decimal
 from typing import Any, Mapping, Optional, Sequence
 
+from ..core.help_topics import HELP_TOPIC_IDS
+
 from ..core import ModuleError, build_marker, parse_marker
 from ..core.tokens import TokenList, format_amount
 from ..dag.executor import RunReport
@@ -55,7 +57,7 @@ _APPROVAL_TO_LABELED_ADDR_RE = re.compile(r"(\bto\s+)([^,\n(]+?)\s+\((0x[0-9a-fA
 _APPROVAL_LABELED_ADDR_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s+\((0x[0-9a-fA-F]{40})\)")
 _BRACKET_LABEL_RE = re.compile(r"\[([^\]]+)\]")
 _CHAIN_ID_IN_TEXT_RE = re.compile(r"\b(?:chain\s+id\s*[:=]\s*|chain_id\s*[:=]?\s*|chain\s+)(\d+)\b", re.IGNORECASE)
-_HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP\]\]\s*")
+_HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP(?::([a-z0-9-]{1,40}))?\]\]\s*")
 _PROVENANCE_BADGES = frozenset({"UNTRUSTED", "CALCULATED"})
 _MAX_MESSAGE_LEN = 2000
 
@@ -873,6 +875,16 @@ def _build_answer_message(
                     "category": "help",
                     "label": "Open Help",
                 }
+                # Open Help at the exact section or answer the info document linked (only a real topic id).
+                target = meta.get("open_help_target")
+                if not isinstance(target, str) or target not in HELP_TOPIC_IDS:
+                    target = next(
+                        (m.group(1) for m in _HELP_LINK_MARKER_RE.finditer(raw_text) if m.group(1) in HELP_TOPIC_IDS),
+                        None,
+                    )
+                if target is not None:
+                    msg["action"]["target"] = target
+                    msg["action"]["label"] = "Show in Help"
             return msg
         qtype = _resolve_arg_text(args[1], entry_by_ph, report).strip().lower() if len(args) >= 2 else ""
         if qtype == "yes_no" or str(raw_out).strip().lower() in ("yes", "no"):

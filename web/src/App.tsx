@@ -314,6 +314,8 @@ export function App() {
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("wallet");
+  // Help section or answer to open when Help is shown from an answer's "Show in Help" button.
+  const [helpFocus, setHelpFocus] = useState<string | null>(null);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
@@ -2142,7 +2144,10 @@ export function App() {
                                 <button
                                   type="button"
                                   className="btn btn-primary btn-sm"
-                                  onClick={() => openSettingsCategory(msg.action!.category)}
+                                  onClick={() => {
+                                    setHelpFocus(msg.action!.target ?? null);
+                                    openSettingsCategory(msg.action!.category);
+                                  }}
                                 >
                                   {msg.action.label}
                                 </button>
@@ -2433,6 +2438,8 @@ export function App() {
                         <HelpCenter
                           onOpenCategory={setActiveCategory}
                           active={workspaceMode === "settings" && activeCategory === "help"}
+                          focusId={helpFocus}
+                          onFocused={() => setHelpFocus(null)}
                         />
                       }
                       llamaSlot={

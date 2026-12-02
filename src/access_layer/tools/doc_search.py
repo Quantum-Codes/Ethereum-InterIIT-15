@@ -36,6 +36,7 @@ from typing import Any
 from .. import screening
 from ..core.tokens import to_checksum_address
 from ..visibility import PageLine, ocr
+from ..core.help_topics import HELP_TOPIC_IDS
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
 from ..webfetch.validate import (
     TEXT_TRUNCATED_NOTE,
@@ -59,7 +60,16 @@ VALID_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 _SLOT_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
 _APP_INFO_HELP_ONLY_RE = re.compile(r"\b(address[\s_-]*book|contacts?)\b", re.IGNORECASE)
 _APP_INFO_TOOL_QUERY_RE = re.compile(r"\b(tools?|check_registry)\b", re.IGNORECASE)
-_HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP\]\]\s*")
+# [[OPEN_HELP]] opens Settings -> Help; [[OPEN_HELP:<id>]] opens it at one section or answer.
+_HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP(?::([a-z0-9-]{1,40}))?\]\]\s*")
+
+
+def _help_target(text: str) -> str | None:
+    """The first Help topic id named by a marker in ``text``, if it is a real topic."""
+    for m in _HELP_LINK_MARKER_RE.finditer(text):
+        if m.group(1) and m.group(1) in HELP_TOPIC_IDS:
+            return m.group(1)
+    return None
 _HELP_SETTINGS_MENTION_RE = re.compile(r"\bSettings\s*(?:->|→)\s*Help\b", re.IGNORECASE)
 _DEFAULT_APP_INFO_NOT_FOUND_REPLY = "You can check Help in Settings (Settings -> Help) for this."
 
@@ -189,6 +199,7 @@ class DocSearchTool(Tool):
                     "description": desc,
                     "help_redirect": True,
                     "open_settings": "help",
+                    "open_help_target": "contacts",
                 },
             )
 
@@ -268,6 +279,7 @@ class DocSearchTool(Tool):
         quote: str | None = None
         resolved_ens: str | None = None
         open_settings: str | None = None
+        help_target: str | None = None
         try:
             if qtype == "yes_no":
                 validated, quote = validate_yes_no_with_quote(raw_answer, cleaned)
@@ -290,6 +302,7 @@ class DocSearchTool(Tool):
                         )
                     has_help_marker = bool(_HELP_LINK_MARKER_RE.search(validated))
                     if has_help_marker:
+                        help_target = _help_target(validated)
                         validated = _HELP_LINK_MARKER_RE.sub(" ", validated).strip()
                         if not validated:
                             validated = _app_info_help_reply(ctx)
@@ -341,6 +354,8 @@ class DocSearchTool(Tool):
             meta["retried_with"] = retried_with
         if open_settings is not None:
             meta["open_settings"] = open_settings
+        if help_target is not None:
+            meta["open_help_target"] = help_target
         if quote is not None:
             meta["quote"] = quote
         if resolved_ens is not None:

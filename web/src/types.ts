@@ -114,6 +114,8 @@ export interface DoneMessageAction {
   type: "open_settings";
   category: "help";
   label: string;
+  /** Help section or answer to open (ids from helpContent.ts), if the answer linked one. */
+  target?: string;
 }
 
 export interface DoneMessage {
