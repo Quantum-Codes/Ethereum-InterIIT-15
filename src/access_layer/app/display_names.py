@@ -380,7 +380,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "no_submit_configured": "I couldn't send this because no wallet connection is set up to sign transactions.",
     "wallet_changed": "I stopped because your wallet account or network changed while this was running. Try again once it's settled.",
     "search_name_declined": "I didn't search or send anything because the search would have included your contact's name.",
-    "cloud_declined": "I didn't send this to the cloud model. You can raise the cloud threshold in Settings or turn off the cloud model to keep it local.",
+    "cloud_declined": "I didn't send this to the cloud model. Try a simpler request or rephrase it; to keep complex requests local, raise the cloud threshold in Settings.",
     "approval_timeout": "You didn't approve or decline in time, so nothing was sent. Try again when you're ready.",
     "clarification_cancelled": "Cancelled. Nothing was done.",
     "clarification_timeout": "You didn't answer the question in time, so I stopped. Send your request again when you're ready.",

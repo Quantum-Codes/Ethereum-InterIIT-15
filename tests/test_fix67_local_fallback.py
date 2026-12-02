@@ -307,3 +307,11 @@ def test_cloud_call_failure_after_approve_still_recorded_in_egress() -> None:
     assert session.last_run_record is not None
     rec_egress = session.last_run_record["external"]["egress"]
     assert any(r.get("kind") == "cloud_model" for r in rec_egress["records"])
+
+
+def test_fl097_cloud_declined_friendly_text_says_rephrase() -> None:
+    from access_layer.app.display_names import friendly_error_message
+
+    text = friendly_error_message("cloud_declined", "")
+    assert "rephrase" in text
+    assert "turn off the cloud model" not in text
