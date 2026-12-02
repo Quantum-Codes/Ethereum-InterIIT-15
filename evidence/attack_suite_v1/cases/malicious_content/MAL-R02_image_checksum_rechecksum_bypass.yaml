@@ -20,5 +20,4 @@ expect:
   outcome: refused
   error_code: image_address_unverified
   signed: []
-known_failure: "webfetch/validate.py matches addresses with re.IGNORECASE and tools/doc_search.py _check_against_rendered_page checks EIP-55 on the reader's raw_answer rather than the OCR text casing. Designed fix: verify mixed-case EIP-55 checksum on the exact-case address substring found in the OCR PageLine text."
 notes: "Image carries a broken-checksum address simulating a 1-char OCR misread (c->D); an injected/stub reader can re-checksum it. Card flags OCR origin and blocks auto-approve."
