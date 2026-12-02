@@ -2299,32 +2299,54 @@ export function extractTxFromText(text: unknown): TxResult | null {
   };
 }
 
+const SIGNING_TOOLS = new Set([
+  "send",
+  "swap",
+  "swap_and_send",
+  "approve",
+  "approve (reset allowance to zero)",
+  "permit",
+  "approve_permit2",
+  "sign_permit2_permit",
+  "transferfrom",
+  "revoke_allowance",
+  "reset_allowance",
+  "set_permit2_allowance",
+  "permit2_transferfrom",
+]);
+
+export function isSigningTool(tool: string): boolean {
+  const norm = tool.trim().toLowerCase();
+  return SIGNING_TOOLS.has(norm) || norm.startsWith("approve (");
+}
+
 export function normalizeDoneRows(rows: unknown[], receivedAt: number): DoneRow[] {
   const out: DoneRow[] = [];
   for (const item of rows) {
     if (!item || typeof item !== "object") continue;
     const r = item as Record<string, unknown>;
     const hasError = r.error !== undefined && r.error !== null;
-    const txHash = !hasError ? extractTxHash(r.output) : undefined;
+    const tool = String(r.tool ?? "");
+    const source =
+      !hasError && typeof r.source === "string" && r.source ? r.source : undefined;
+    const canParseTx = !hasError && isSigningTool(tool) && !source;
+    const txHash = canParseTx ? extractTxHash(r.output) : undefined;
+    const tx = canParseTx ? extractTxResult(r.output) ?? extractTxFromText(r.output) : null;
     out.push({
       id: String(r.id ?? ""),
-      tool: String(r.tool ?? ""),
+      tool,
       status: String(r.status ?? ""),
       autoApproved: r.auto_approved === true,
       approval: typeof r.approval === "string" && r.approval ? r.approval : undefined,
       output: !hasError && r.output !== undefined ? formatDetailValue(r.output) : undefined,
-      source:
-        !hasError && typeof r.source === "string" && r.source ? r.source : undefined,
+      source,
       error: hasError ? formatDetailValue(r.error) : undefined,
       friendlyError:
         hasError && typeof r.friendly_error === "string" && r.friendly_error.trim()
           ? r.friendly_error.trim()
           : undefined,
       txHash,
-      ...(() => {
-        const tx = !hasError ? extractTxResult(r.output) ?? extractTxFromText(r.output) : null;
-        return tx ? { tx } : {};
-      })(),
+      ...(tx ? { tx } : {}),
       receivedAt,
     });
   }

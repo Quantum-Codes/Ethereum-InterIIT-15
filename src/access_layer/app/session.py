@@ -1177,16 +1177,43 @@ def _validate_address_book_no_duplicates(
 
 def _parse_address_book_setup(raw: Any) -> dict[str, str]:
     """Validate an updated address book submitted from the Settings tab."""
+    import unicodedata
+    from .display_names import SPENDER_KEY_LABELS
+    from ..core.tokens import BUILTIN_TOKEN_NAMES
+
     _validate_address_book_no_duplicates(raw, code="bad_setup")
+    reserved: set[str] = {
+        "you",
+        "your wallet",
+        "me",
+        "myself",
+        "permit2",
+        "uniswap",
+    }
+    for k, v in SPENDER_KEY_LABELS.items():
+        reserved.add(k.strip().lower())
+        reserved.add(v.strip().lower())
+    for sym in BUILTIN_TOKEN_NAMES:
+        reserved.add(sym.strip().lower())
+    hex_re = re.compile(r"0x[0-9a-fA-F]+", re.IGNORECASE)
     cleaned: dict[str, str] = {}
+    seen_nfkc: set[str] = set()
     for raw_name, raw_addr in raw.items():
         name = raw_name.strip()
-        if any(ch in name for ch in ("\r", "\n", "\x00")) or len(name) > 100:
-            raise _err("bad_setup", "contact name must be a single line up to 100 characters")
-        if name.lower().startswith("0x"):
-            raise _err("bad_setup", f"contact name {name!r} cannot be a 0x address")
+        if any(ch in name for ch in ("\r", "\n", "\x00")) or len(name) > 40:
+            raise _err("bad_setup", "contact name must be a single line up to 40 characters")
+        if any(unicodedata.category(ch) in ("Cf", "Cc") for ch in name):
+            raise _err("bad_setup", f"contact name {name!r} cannot contain control or invisible characters")
+        if name.lower().startswith("0x") or hex_re.search(name):
+            raise _err("bad_setup", f"contact name {name!r} cannot contain a 0x hex string")
         if name.lower().endswith(".eth") or _ENS_RE.fullmatch(name):
             raise _err("bad_setup", f"contact name {name!r} cannot be an ENS name")
+        norm = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+        if norm in reserved:
+            raise _err("bad_setup", f"contact name {name!r} is a reserved label")
+        if norm in seen_nfkc:
+            raise _err("bad_setup", f"duplicate address_book contact {name!r}", name=name)
+        seen_nfkc.add(norm)
         if not isinstance(raw_addr, str) or not raw_addr.strip():
             raise _err("bad_setup", f"address for {name!r} must be a 0x wallet address")
         try:

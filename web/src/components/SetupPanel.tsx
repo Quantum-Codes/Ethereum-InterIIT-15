@@ -761,7 +761,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     setSeeded(true);
   }, [setup, seeded]);
 
-  const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; error?: string } => {
+  const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string } => {
     if (!setup || !seeded) return { changes: [] };
     const changes: string[] = [];
     const maxExpiry = setup.maxPermitDeadlineSeconds ?? 86400;
@@ -769,6 +769,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     const expirySeconds = Math.round(parsedExpiryMinutes * 60);
 
     const askChanged = askEvery !== setup.askBeforeEverySigning;
+    const askLoosened = askChanged && !askEvery;
     if (askChanged) {
       changes.push(`Ask before every signing action: ${askEvery ? "on" : "off"}`);
     }
@@ -782,6 +783,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
       return {
         changes,
+        loosened: askLoosened,
         error: `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`,
       };
     }
@@ -790,7 +792,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
       ...(askChanged ? { askBeforeEverySigning: askEvery } : {}),
       ...(expiryChanged ? { permitExpirySeconds: expirySeconds } : {}),
     };
-    return { setup: payload, changes };
+    return { setup: payload, changes, loosened: askLoosened };
   };
 
   useImperativeHandle(ref, () => ({
