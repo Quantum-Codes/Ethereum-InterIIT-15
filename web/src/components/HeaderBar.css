@@ -176,7 +176,55 @@
   flex-shrink: 0;
 }
 
+/* Browser wallet: the dropdown and its Connect button sit side by side, same size, both as buttons. */
+.wb-wallet-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.wb-card .wb-wallet-row .wb-wallet-select,
+.wb-card .wb-wallet-row .wb-wallet-connect {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.wb-card .wb-wallet-row .wb-wallet-select {
+  flex: none;
+  padding: 0 36px 0 14px;
+  border: 1px solid var(--border-strong, #3f3f46);
+  background-color: var(--surface-elevated, #111);
+  color: var(--text, #f3f4f6);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.wb-card .wb-wallet-row .wb-wallet-select:hover:not(:disabled) {
+  border-color: var(--primary, #00c060);
+}
+
+.wb-card .wb-wallet-row .wb-wallet-select:disabled,
+.wb-card .wb-wallet-row .wb-wallet-connect:disabled {
+  cursor: not-allowed;
+}
+
+.wb-card .wb-wallet-row .wb-wallet-connect {
+  padding: 0 14px;
+}
+
 @media (max-width: 560px) {
+  .wb-wallet-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .wb-row {
     grid-template-columns: 1fr auto;
   }

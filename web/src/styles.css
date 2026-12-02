@@ -7837,13 +7837,4 @@ pre {
 
 /* Wallet chooser (Settings -> Providers & Toolchain): same look as the Planner / Chain switches, but
    any number of wallets, wrapping onto more rows when needed. */
-.wallet-chooser-field {
-  margin-bottom: 10px;
-}
 
-.wallet-chooser-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  flex-shrink: 0;
-}

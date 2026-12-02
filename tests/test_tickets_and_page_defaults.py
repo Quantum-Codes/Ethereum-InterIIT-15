@@ -130,7 +130,7 @@ def test_one_save_applies_and_persists_every_kind_of_setting(tmp_path: Path) -> 
     with pytest.raises(ModuleError):
         session.apply_page_defaults({"reader": "somewhere"})
 
-    # The chosen browser wallet (Settings -> Providers & Toolchain -> Wallet) is remembered the same way.
+    # The chosen browser wallet (Settings -> Wallet & Bridge) is remembered the same way.
     session.apply_page_defaults({"wallet": "io.rabby"})
     assert load_settings(sp).page_defaults["wallet"] == "io.rabby"
     assert bridge.runtime["page_defaults"]["wallet"] == "io.rabby"
