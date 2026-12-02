@@ -434,7 +434,7 @@ export function ComposerPanel({
         return;
       }
       if (file.size > MAX_DOC_BYTES) {
-        onError("Attached file is over the 2 MB limit.");
+        onError("Attached file is over the 15 MB limit.");
         return;
       }
       try {

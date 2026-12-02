@@ -64,7 +64,7 @@ MAX_MESSAGE_BYTES = 64 * 1024
 MAX_PROMPT_CHARS = 4000
 MAX_ANSWER_TEXT_CHARS = 500
 MAX_ATTACHMENTS = 2
-MAX_DOC_BYTES = 2 * 1024 * 1024
+MAX_DOC_BYTES = 15 * 1024 * 1024  # scans and phone photos are often 2-12 MB (was 2 MB)
 MAX_PROMPT_MESSAGE_BYTES = MAX_ATTACHMENTS * (((MAX_DOC_BYTES + 2) // 3) * 4) + MAX_MESSAGE_BYTES
 _ALLOWED_DOC_MIMES = frozenset(
     ("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg")

@@ -29,7 +29,7 @@ export function isSupportedChain(chainId: number | null): boolean {
 export const MAX_PROMPT_CHARS = 4000;
 export const PROMPT_CHAR_WARN_THRESHOLD = 3500;
 export const MAX_ATTACHMENTS = 2;
-export const MAX_DOC_BYTES = 2 * 1024 * 1024;
+export const MAX_DOC_BYTES = 15 * 1024 * 1024; // scans and phone photos are often 2-12 MB
 const MAX_LOG_LINES = 200;
 
 const READ_TOOLS = new Set([
@@ -2528,7 +2528,7 @@ export function explainRunError(
     return "At most 2 attached files are allowed.";
   }
   if (code === "attachment_too_large") {
-    return "An attached file exceeded the 2 MB size limit.";
+    return "An attached file exceeded the 15 MB size limit.";
   }
   if (code === "empty_attachment") {
     return "An empty file cannot be attached.";
