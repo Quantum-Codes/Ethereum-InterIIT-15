@@ -499,6 +499,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           { code: "./llama-server -m <model>.gguf --host 127.0.0.1 --port 8080 -ngl 99 -c 32768 -np 1 --jinja" },
           "`-ngl 99` puts the model on your GPU if you have one. Check the context the app sees in **AI Model Engine**; it is read from the server.",
           "On a laptop processor a plan takes about 30–40 seconds; on a GPU a few seconds. A local model request gives up after 180 seconds.",
+          "Each reply from the local model is limited to **4,096 tokens** unless you set **max tokens** in the llama.cpp panel. A normal plan is a few hundred tokens; the limit stops a model that gets stuck repeating itself.",
         ],
         keywords: "llama.cpp llama-server gemma gpu context 8080 local model setup",
         link: OPEN_AI,
@@ -742,6 +743,16 @@ export const HELP_SECTIONS: HelpSection[] = [
         keywords: "http 400 llm endpoint returned local model server refused context size exceeds tokens",
       },
       {
+        id: "model-runaway",
+        q: "It says the model kept writing without finishing.",
+        a: [
+          "The local model got stuck (it happens now and then, especially with short or unusual requests such as a greeting) and was stopped at its reply limit. Nothing was sent. Try again in different words. With a cloud model set up, the app offers to use it for this request instead.",
+          "If it keeps happening, lower **max tokens** in AI Model Engine so a stuck reply is cut off sooner.",
+        ],
+        keywords: "planning steps slow stuck forever long time runaway reply limit max tokens output_limit loop",
+        link: OPEN_AI,
+      },
+      {
         id: "model-down",
         q: "It says it couldn't reach the AI model.",
         a: [
@@ -749,6 +760,15 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
         keywords: "request_failed model not running connection refused 8080",
         link: OPEN_AI,
+      },
+      {
+        id: "pin-change",
+        q: "How do I change my PIN?",
+        a: [
+          "Open **Settings → Reset Password**, type your **Old password** (your current 6-digit PIN), then the **New password** twice, and confirm. Wrong old PINs count towards the same lockout as the login screen.",
+        ],
+        keywords: "change pin new pin password update pincode reset password",
+        link: { category: "password", label: "Open Reset Password" },
       },
       {
         id: "pin-locked",
@@ -760,7 +780,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "pin-forgot",
         q: "I forgot my PIN.",
         a: [
-          "There is no recovery, by design. To set a new PIN, stop the app, delete the stored PIN hash from the keystore, then start the app again:",
+          "If you still know it, change it in **Settings → Reset Password** instead. If you forgot it, there is no recovery, by design. To set a new PIN, stop the app, delete the stored PIN hash from the keystore, then start the app again:",
           { code: ".venv/bin/python -m keyring del access-layer SAYIT_PIN_HASH" },
           "On Windows: `.venv\\Scripts\\python.exe -m keyring del access-layer SAYIT_PIN_HASH`",
           "Open the page straight away and set the new PIN. (On a computer with no keystore, delete the `.pin.key` file instead.)",

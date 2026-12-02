@@ -2467,6 +2467,9 @@ export function explainRunError(
   if (moduleName === "front.llm" && code === "http_error" && message && /rejected the api key/i.test(message)) {
     return "Your cloud AI provider rejected the API key. Check or replace your key in Settings → AI Model Engine and try again.";
   }
+  if (moduleName === "front.llm" && code === "output_limit") {
+    return "The model on this computer kept writing without finishing, so it was stopped at its reply limit. Try the request again in different words, or use a cloud model.";
+  }
   if (moduleName === "front.llm" && code === "http_error" && message && /^Local model server returned HTTP 400\b/.test(message)) {
     return "The model on this computer refused the request (HTTP 400). This usually means the request is longer than its context size: restart llama-server with -c 32768.";
   }

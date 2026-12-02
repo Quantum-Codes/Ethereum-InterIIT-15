@@ -547,6 +547,11 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
         return "The local AI model isn't running right now. Start it, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "http_error" and "rejected the api key" in cleaned_raw.lower():
         return "Your cloud AI provider rejected the API key. Check or replace your key in Settings -> AI Model Engine and try again."
+    if module == "front.llm" and cleaned_code == "output_limit":
+        return (
+            "The model on this computer kept writing without finishing, so it was stopped at its reply limit. "
+            "Try the request again in different words, or use a cloud model."
+        )
     if module == "front.llm" and cleaned_code == "http_error" and "local model server returned http 400" in cleaned_raw.lower():
         return (
             "The model on this computer refused the request (HTTP 400). This usually means the request is "
