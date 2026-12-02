@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { capFloor, capRuleError, validateAutoApprove } from "../capRules";
 import { ActivityLog } from "./ActivityLog";
 import "./SettingsCenter.css";
@@ -136,6 +136,13 @@ export function SettingsCenter({
   const [sliderErrors, setSliderErrors] = useState<Record<string, string>>({});
   const [autoDrafts, setAutoDrafts] = useState<Record<string, string>>({});
   const [autoErrors, setAutoErrors] = useState<Record<string, string>>({});
+  // A save error is shown only in the banner at the top, so bring it into view when it appears.
+  const saveBannerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (saveBanner?.startsWith("Not saved")) {
+      saveBannerRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [saveBanner]);
 
   const clearSliderError = (symbol: string, field: "perTxCap" | "dailyCap") => {
     const key = `${symbol}:${field}`;
@@ -385,6 +392,7 @@ export function SettingsCenter({
 
       {saveBanner ? (
         <div
+          ref={saveBannerRef}
           className={
             saveBanner.startsWith("Not saved")
               ? "sayit-save-banner sayit-save-banner-error"

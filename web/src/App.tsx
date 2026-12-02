@@ -769,6 +769,8 @@ export function App() {
       );
       setShowUnsavedSettingsDialog(true);
     } else {
+      // A "Not saved" banner stays until the next Save; leaving Settings clears it.
+      setSaveBanner(null);
       setWorkspaceMode("chat");
     }
   };
@@ -1093,7 +1095,7 @@ export function App() {
     const { bundle, error } = gatherSettings();
     if (error) {
       setPolicySaveStatus({ phase: "error", message: error });
-      showSaveBanner(`Not saved: ${error}`, 8000);
+      showSaveBanner(`Not saved: ${error}`, 0);
       return;
     }
     if (bundle.changes.length === 0) {
@@ -1159,7 +1161,7 @@ export function App() {
       pendingPinChangeRef.current = false;
       closeAfterPolicySaveRef.current = false;
       setPolicySaveStatus({ phase: "error", message });
-      showSaveBanner(`Not saved: ${message}`, 8000);
+      showSaveBanner(`Not saved: ${message}`, 0);
     },
     [showSaveBanner]
   );
@@ -2541,11 +2543,7 @@ export function App() {
                     />
                   </div>
                   <div className="sayit-settings-save-footer">
-                    {policySaveStatus?.phase === "error" && !showUnsavedSettingsDialog ? (
-                      <p className="sayit-policy-save-status sayit-policy-save-error" role="alert">
-                        Not saved: {policySaveStatus.message}
-                      </p>
-                    ) : null}
+                    {/* A save error shows once, in the banner at the top of Settings (not here as well). */}
                     <button
                       type="button"
                       className="btn btn-primary sayit-settings-save-btn"
