@@ -179,8 +179,9 @@ export function LoginGate({
   const [fallbackSeconds, setFallbackSeconds] = useState<number>(
     FALLBACK_COUNTDOWN_SECONDS
   );
-  const [pinMode, setPinMode] = useState<PinMode>("existing");
-  const [userChoseTab, setUserChoseTab] = useState(false);
+  // No tabs: the bridge says whether a pincode is set. Setting one up is offered only the first time;
+  // after that the screen only asks for the existing pincode.
+  const pinMode: PinMode = pinConfigured === false ? "setup" : "existing";
   const [pinDigits, setPinDigits] = useState<string[]>(EMPTY_PIN);
   const [pinError, setPinError] = useState<string | null>(null);
   const pinInputRefs = useRef<Array<HTMLInputElement | null>>([]);
@@ -202,17 +203,10 @@ export function LoginGate({
       setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
       autoAttemptedRef.current = false;
       waitingForErrorClearRef.current = false;
-      setUserChoseTab(false);
       setPinDigits(EMPTY_PIN);
       setPinError(null);
     }
   }, [unlocked]);
-
-  useEffect(() => {
-    if (pinConfigured !== null && !userChoseTab) {
-      setPinMode(pinConfigured ? "existing" : "setup");
-    }
-  }, [pinConfigured, userChoseTab]);
 
   // Guard connecting state and enter the app at once as soon as a wallet is connected.
   useEffect(() => {
@@ -317,7 +311,6 @@ export function LoginGate({
       if (step === "pincode") {
         setPinDigits(EMPTY_PIN);
         setPinError(null);
-        setUserChoseTab(false);
         autoAttemptedRef.current = false;
         waitingForErrorClearRef.current = false;
         setConnectPhase("auto");
@@ -476,7 +469,7 @@ export function LoginGate({
               <>
                 <div className="kibo-modal-top-row">
                   <div id="kibo-pincode-title" className="kibo-modal-title-left">
-                    ENTER YOUR PINCODE
+                    {pinMode === "setup" ? "SET YOUR PINCODE" : "ENTER YOUR PINCODE"}
                   </div>
                   <button
                     type="button"
@@ -484,7 +477,6 @@ export function LoginGate({
                     aria-label="Close"
                     onClick={() => {
                       setPinError(null);
-                      setUserChoseTab(false);
                       setStep("landing");
                     }}
                   >
@@ -492,44 +484,9 @@ export function LoginGate({
                   </button>
                 </div>
 
-                <div className="kibo-pin-tabs" role="tablist" aria-label="Pincode mode">
-                  <button
-                    type="button"
-                    role="tab"
-                    disabled={pinPending}
-                    aria-selected={pinMode === "existing"}
-                    className={
-                      pinMode === "existing"
-                        ? "kibo-pin-tab kibo-pin-tab-active"
-                        : "kibo-pin-tab"
-                    }
-                    onClick={() => {
-                      setUserChoseTab(true);
-                      setPinMode("existing");
-                      setPinError(null);
-                    }}
-                  >
-                    Existing Pincode
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    disabled={pinPending}
-                    aria-selected={pinMode === "setup"}
-                    className={
-                      pinMode === "setup"
-                        ? "kibo-pin-tab kibo-pin-tab-active"
-                        : "kibo-pin-tab"
-                    }
-                    onClick={() => {
-                      setUserChoseTab(true);
-                      setPinMode("setup");
-                      setPinError(null);
-                    }}
-                  >
-                    First-Time Setup
-                  </button>
-                </div>
+                {pinMode === "setup" ? (
+                  <p className="kibo-pin-hint">First time here: choose a 6-digit pincode. You will enter it each time you open Kibo.</p>
+                ) : null}
 
                 <div className="kibo-pin-grid">
                   {pinDigits.map((digit, idx) => (

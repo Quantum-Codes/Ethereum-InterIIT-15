@@ -2405,3 +2405,10 @@ def test_fl055_rejected_api_key_reported_clearly_without_leaking_secret():
         srv.shutdown()
         srv.server_close()
         thread.join(timeout=2)
+
+
+def test_pin_screen_offers_setup_only_the_first_time():
+    gate = (Path(__file__).resolve().parents[1] / "source" / "web" / "src" / "components" / "LoginGate.tsx").read_text(encoding="utf-8")
+    # The mode comes from the bridge's pin_configured flag; no tabs to switch to setup once a pincode exists.
+    assert 'const pinMode: PinMode = pinConfigured === false ? "setup" : "existing";' in gate
+    assert "kibo-pin-tabs" not in gate and "First-Time Setup" not in gate and "setPinMode" not in gate

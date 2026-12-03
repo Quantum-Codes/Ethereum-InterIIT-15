@@ -88,7 +88,7 @@ class SettingsLockGate:
             if self._pin_hash is None:
                 return self._first_pin(pin)
             if mode == "setup":
-                return False, "A pincode is already set. Switch to Existing Pincode to log in.", True
+                return False, "A pincode is already set. Reload the page and enter it to log in.", True
             if not s._verify_pin_hash(pin, self._pin_hash):
                 return self._wrong("Incorrect pincode.")
             vault = self._open_or_create(pin)
