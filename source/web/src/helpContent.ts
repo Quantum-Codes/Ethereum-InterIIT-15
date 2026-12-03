@@ -179,7 +179,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         a: [
           {
             list: [
-              "Up to **4,000 characters** of text, and up to **10 pasted blocks**.",
+              "Up to **4,000 characters** of text, with as many pasted blocks as fit in that.",
               "Up to **2 attached files**, each up to **15 MB**.",
               "File types: `.txt`, `.csv`, `.pdf`, `.png`, `.jpg`/`.jpeg`. Markdown (`.md`) files are refused.",
               "PDFs of at most **30 pages**.",

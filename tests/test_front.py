@@ -1520,6 +1520,12 @@ def test_fix7a_prompt_and_extractor_drop_amount_sum_and_description_placeholders
     assert "doc_search (description)" not in rules.split("Placeholders inside quoted strings are allowed only in", 1)[1].split("\n\n", 1)[0]
 
 
+def test_more_than_ten_paste_blocks_are_allowed():
+    # The 10-block cap is gone; the 4,000-character request limit still bounds a request.
+    tagged = tag_request(" and ".join(f"<paste>item {i}</paste>" for i in range(25)), {})
+    assert tagged is not None
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -1528,7 +1534,6 @@ def test_fix7a_prompt_and_extractor_drop_amount_sum_and_description_placeholders
         "<paste>outer <paste>inner</paste></paste>",
         "<paste></paste>",
         "<paste>  \n\t </paste>",
-        "".join(f"<paste>item {i}</paste>" for i in range(11)),
         "<paste>   </paste> and normal text",
         "<paste>x" + "a" * 5000,
         "<paste><angle></paste",
@@ -2402,3 +2407,10 @@ def test_fl055_rejected_api_key_reported_clearly_without_leaking_secret():
         srv.shutdown()
         srv.server_close()
         thread.join(timeout=2)
+
+
+def test_pin_screen_offers_setup_only_the_first_time():
+    gate = (Path(__file__).resolve().parents[1] / "source" / "web" / "src" / "components" / "LoginGate.tsx").read_text(encoding="utf-8")
+    # The mode comes from the bridge's pin_configured flag; no tabs to switch to setup once a pincode exists.
+    assert 'const pinMode: PinMode = pinConfigured === false ? "setup" : "existing";' in gate
+    assert "kibo-pin-tabs" not in gate and "First-Time Setup" not in gate and "setPinMode" not in gate

@@ -5067,7 +5067,7 @@ class AppSession:
                     log.warning("Rejected first-time pincode setup: pincode is already configured")
                     return (
                         False,
-                        "A pincode is already set. Switch to Existing Pincode to log in.",
+                        "A pincode is already set. Reload the page and enter it to log in.",
                         True,
                     )
                 hashed = _hash_pin(pin)
@@ -5086,7 +5086,7 @@ class AppSession:
             if self._pin_hash is None:
                 return (
                     False,
-                    "No pincode is set yet. Switch to First-Time Setup to set your pincode.",
+                    "No pincode is set yet. Reload the page to set your pincode (First-Time Setup).",
                     False,
                 )
             if _verify_pin_hash(pin, self._pin_hash):
