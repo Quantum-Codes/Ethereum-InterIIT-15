@@ -226,11 +226,15 @@ def check_dag(
     for n in nodes:
         pc = parsed[n.id]
         for pos, a in enumerate(pc.args):
-            if n.type == "tool" and pc.tool in ("doc_search", "websearch") and pos == 2:
+            if n.type == "tool" and (
+                (pc.tool in ("doc_search", "websearch") and pos == 2)
+                or (pc.tool == "product_info" and pos == 0)
+            ):
                 for ptype, _idx, raw in _refs(a):
                     raise _err(
                         "placeholder_in_description",
-                        f"placeholder {raw} is not allowed in {pc.tool} description; use plain words",
+                        f"placeholder {raw} is not allowed in {pc.tool} "
+                        f"{'question' if pc.tool == 'product_info' else 'description'}; use plain words",
                         n.id,
                         arg=raw,
                         ptype=ptype,
@@ -252,7 +256,7 @@ def check_dag(
                         if qtype != "text":
                             raise _err(
                                 "app_info_text_only",
-                                "the app info document <doc_0> can only be read with doc_search type 'text'",
+                                'the app info document <doc_0> can only be read as text; use product_info("...")',
                                 n.id,
                                 arg=raw,
                             )
@@ -313,6 +317,8 @@ def check_dag(
                 f"{pc.tool} takes {req_count}..{len(spec.args)} args, got {len(pc.args)}",
                 n.id,
             )
+        if pc.tool == "product_info":
+            text_output_ids.add(n.id)
         if pc.tool in extract_type_rules and len(spec.args) >= 2:
             valid_types, bad_code = extract_type_rules[pc.tool]
             type_arg = pc.args[1]
@@ -435,7 +441,9 @@ def check_dag(
                             n.id,
                             arg=a.raw,
                         )
-                if pc.tool in ("doc_search", "websearch") and aspec.name == "description":
+                if (pc.tool in ("doc_search", "websearch") and aspec.name == "description") or (
+                    pc.tool == "product_info" and aspec.name == "question"
+                ):
                     desc = a.raw.strip()
                     if not desc:
                         raise _err("bad_description", "description must not be empty", n.id)
@@ -643,19 +651,20 @@ def check_dag(
                         n.id,
                         arg=pc.args[2].raw,
                     )
-        elif pc.tool == "doc_search":
+        elif pc.tool in ("doc_search", "product_info"):
+            field_label = "question" if pc.tool == "product_info" else "description"
             for a in pc.args:
                 if a.kind == "string" and _ADDR_RE.search(a.raw):
                     raise _err(
                         "wallet_data_in_query",
-                        "literal address not allowed in doc_search description",
+                        f"literal address not allowed in {pc.tool} {field_label}",
                         n.id,
                         arg=a.raw,
                     )
             if n.parents:
                 raise _err(
                     "doc_search_has_parents",
-                    f"doc_search node {n.id} must have no parents",
+                    f"{pc.tool} node {n.id} must have no parents",
                     n.id,
                     parents=list(n.parents),
                 )

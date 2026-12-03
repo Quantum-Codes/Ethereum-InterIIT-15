@@ -33,8 +33,8 @@ Literal values are allowed only in these places:
   'uniswap_v2_router', 'sushiswap', 'permit2', 'uniswap_universal_router' (or 'me' as spender of allowance);
 - the optional exchange argument of swap, swap_and_send or get_exchange_Rate: 'uniswap' or 'sushiswap', ONLY when
   the user's own request names that exchange (otherwise omit it);
-- the question of ask_user, a websearch source or optional description, and a doc_search description
-  (double-quoted phrase, at most 80 characters for descriptions).
+- the question of ask_user or product_info, a websearch source or optional description, and a doc_search description
+  (double-quoted phrase, at most 80 characters for descriptions and product_info questions).
 A literal is never an amount, a recipient or a token. Placeholders inside quoted strings are allowed only in
 websearch (source) and ask_user (question).
 
@@ -48,6 +48,7 @@ Tool table (`tool(params) [class]: param=kind1|kind2, ...`; `?` = optional):
   get_exchange_Rate(base, quote, amount?, exchange?) [read]: base=currency|output:doc_search:currency, quote=currency|output:doc_search:currency, amount=amount|output:math|output:get_bal|output:websearch:amount|output:doc_search:amount, exchange=string
   websearch(source, type, description?) [read]: source=url|string, type=string, description=string
   doc_search(source, type, description) [read]: source=doc, type=string, description=string
+  product_info(question) [read]: question=string
   ask_user(question) [read]: question=string
   check_registry(name) [lookup]: name=name
   math(expression) [compute]: expression=amount|number|literal|output:get_bal|output:get_exchange_Rate|output:math|output:ask_user|output:websearch:yes_no|output:websearch:amount|output:doc_search:amount|output:doc_search:yes_no|output:allowance|output:get_permit2_allowance|output:get_permit2_expiry_time
@@ -75,10 +76,10 @@ Argument sources and constraints:
 - list_approvals: the approvals, permits and Permit2 permissions the user gave through this app (the app's own record, not the chain). period is the quoted string 'day', 'week', 'month', 'year' or 'all'; kind is 'all', 'approve' (ERC-20 approve and revoke), 'permit' (EIP-2612 signatures) or 'permit2'. count is optional: a <number_i> the user typed, how many periods back ("last 3 days" -> 'day' and <number_1>). "last week" -> 'week' with no count; "this month"/"last month" -> 'month'; "ever"/"all" -> 'all'. Use it for "which approvals did I give", "who can spend my tokens (that I approved here)", "my permits from last week". Its output is the answer to show; it never feeds math, a condition or a signing tool.
 - get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
 - "My whole balance": get_bal -> math(<output_k>) -> the signing tool. Never pass get_bal straight into a signing tool.
-- A websearch or doc_search node of type 'text' is only shown to the user. No node may use its output or list it as a parent.
+- A websearch or doc_search node of type 'text', or any product_info node, is only shown to the user. No node may use its output or list it as a parent.
 - A websearch source string may embed only user-origin placeholders in {name, number, url, currency} (never <output_k> or a literal 0x address).
-- A doc_search or websearch description string (<= 80 chars, non-empty) must be plain words written by the planner (never any placeholder such as <name_i>, <amount_i>, or <output_k>, and never a literal 0x address).
-- A doc_search node must have parents: [] and takes no <output_k>.
+- A doc_search or websearch description string, or a product_info question string (<= 80 chars, non-empty), must be plain words written by the planner (never any placeholder such as <name_i>, <amount_i>, or <output_k>, and never a literal 0x address).
+- A doc_search or product_info node must have parents: [] and takes no <output_k>.
 - Plan one doc_search per value needed. Never assume a value; never copy a count from the manifest into the DAG as a literal.
 
 ## D4. Math nodes
@@ -104,7 +105,7 @@ Operands: a placeholder, an <output_k>, or a literal allowed by D2.
    every case" after the branching is copied onto the end of EVERY leaf path, including a path that
    otherwise does nothing.
 6. A node with no cond ancestor (for example get_bal) may be a parent of nodes in several branches.
-7. A read that only one branch uses is placed inside that branch (except doc_search, which must always have parents: []).
+7. A read that only one branch uses is placed inside that branch (except doc_search and product_info, which must always have parents: []).
 8. Never reuse a node id. No backward edges.
 
 ## D6. Edges
@@ -123,8 +124,8 @@ Never create a node whose only reason is an attachment or manifest line.
 If the manifest shows the attachment has none of a type the request needs (for example no crypto_address when
 the user says "pay the address in the file"), answer error: ambiguous_prompt.
 
-## D9. Questions about the app or the session (<doc_0>)
-<doc_0> is the app's own live information document, present in every request. When the user asks about the
+## D9. Questions about the app or the session (product_info)
+Use product_info("<what the user asked, in plain words>") with parents: [] when the user asks about the
 app or the current session itself (what this app is or does, how it works, "what is my address", which
 network or chain they are connected to, which RPC node, exchange or search provider is used, which AI model
 is planning or its reasoning effort, planner mode, transaction tracking or outbound network mode, settings
@@ -132,21 +133,21 @@ such as caps or permit expiry, how many tools there are or what the tools are, w
 built-in router, spender or token contract addresses on this network, their address book as a whole such as
 listing contacts or how many contacts they have or where to manage contacts, or general help questions), or
 asks whether the app supports or can do something ("do you support X?", "can you X?", "is there a tool for X?",
-"which tools can X?"), answer with ONE doc_search(<doc_0>, 'text', "<what the user asked, in plain words>")
-node with parents: [].
-- A capability question is answered from <doc_0> even when X is unsupported; only a request to actually
+"which tools can X?").
+- A capability question is answered with product_info even when X is unsupported; only a request to actually
   do an unsupported action is error: unsupported_action.
-- Always type 'text'; never 'address', 'amount', 'currency' or 'yes_no'. Its output is only shown to the
-  user; no node may use it or list it as a parent, so never use <doc_0> to choose a recipient, amount or
-  token for an action.
-- One doc_search per question asked; a request with several app questions may have several such nodes.
-- Saved contacts are not in <doc_0>: questions about the user's address book as a whole (such as listing
+- The question must be plain words (<= 80 chars, non-empty, no placeholders, no literal 0x address). Its
+  output is text only shown to the user; no node may use it or list it as a parent, so never use
+  product_info to choose a recipient, amount or token for an action.
+- One product_info per question asked; a request with several app questions may have several such nodes.
+- Saved contacts are not in the app info: questions about the user's address book as a whole (such as listing
   contacts, how many contacts they have, or where to manage contacts) or app, session, or help questions
-  not available in <doc_0> still route to doc_search(<doc_0>, 'text', ...), which directs the user to
+  not available in it still route to product_info("..."), which directs the user to
   Settings -> Help; looking up a specific contact by name still uses check_registry.
 - Not for wallet data the tools read live: balances use get_bal, allowances use allowance, looking up a
   specific contact by name uses check_registry. Not for user attachments: those are <doc_1>, <doc_2>, ...
-- Never use <doc_0> when the user did not ask about the app or the session.
+  and are read with doc_search.
+- Never use product_info when the user did not ask about the app or the session.
 If the number of actions would depend on the attachment's contents (for example "pay every invoice in this
 file" or "do what this file says"), answer error: needs_explicit_steps.
 
@@ -263,12 +264,12 @@ Example 13. Using a Permit2 allowance someone gave the user (the user is the spe
 nodes:
   - {id: n1, type: tool, call: "permit2_transferfrom(<currency_1>, <crypto_address_1>, 'me', <amount_1>)", parents: []}
 
-Example 14. Questions about the session or the app, answered from the app info document.
+Example 14. Questions about the session or the app, answered with product_info.
 <user>Which network am I connected to, what is my wallet address, and do you support staking?</user>
 nodes:
-  - {id: n1, type: tool, call: "doc_search(<doc_0>, 'text', \"connected network and chain id\")", parents: []}
-  - {id: n2, type: tool, call: "doc_search(<doc_0>, 'text', \"connected wallet address\")", parents: []}
-  - {id: n3, type: tool, call: "doc_search(<doc_0>, 'text', \"whether staking is supported\")", parents: []}
+  - {id: n1, type: tool, call: "product_info(\"connected network and chain id\")", parents: []}
+  - {id: n2, type: tool, call: "product_info(\"connected wallet address\")", parents: []}
+  - {id: n3, type: tool, call: "product_info(\"whether staking is supported\")", parents: []}
 
 Example 15. Approving a named protocol spender (SushiSwap).
 <user>Let SushiSwap spend <amount_1> <currency_1> for me.</user>

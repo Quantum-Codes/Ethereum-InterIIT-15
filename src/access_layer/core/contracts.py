@@ -33,7 +33,7 @@ ALLOWED_ORIGINS: frozenset[str] = frozenset(
 #                     -> placeholder types <currency_i>, <number_i>, <url_i>, <doc_i> etc.
 #   "output:<tool>"   -> an <output_k> produced by that tool ("output:math" = a type: math node)
 #   "output:<tool>:<type>" -> typed output from websearch or doc_search (e.g. "output:doc_search:amount")
-#   "string"          -> quoted free string (websearch / doc_search / ask_user / protocol name)
+#   "string"          -> quoted free string (websearch / doc_search / product_info / ask_user / protocol name)
 #   "literal"         -> bare literal (math only)
 
 

@@ -43,6 +43,7 @@ const READ_TOOLS = new Set([
   "get_exchange_rate",
   "check_registry",
   "doc_search",
+  "product_info",
   "websearch",
 ]);
 
@@ -2457,7 +2458,7 @@ export function explainRunError(
   if (moduleName === "tool.websearch" && code === "not_in_page") {
     return "The web search ran, but the results did not answer the question. Nothing was signed or sent. Try rewording it, or pick another search engine in Settings → Web Search.";
   }
-  if (moduleName === "tool.doc_search" && code === "not_in_source") {
+  if ((moduleName === "tool.doc_search" || moduleName === "tool.product_info") && code === "not_in_source") {
     return "The document was read, but it does not contain what was asked for. Nothing was signed or sent.";
   }
   if (moduleName === "webfetch.search" && code === "search_unavailable") {

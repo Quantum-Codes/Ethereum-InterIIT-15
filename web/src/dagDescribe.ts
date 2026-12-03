@@ -205,6 +205,10 @@ export function describeStep(
       }
       return `Read ${a(0)} to find ${kind}${desc ? `: ${desc}` : ""}`;
     }
+    case "product_info": {
+      const desc = unquote(args[0] ?? "");
+      return `Look up in the app's own info${desc ? `: ${desc}` : ""}`;
+    }
     case "send":
       return `Send ${a(1)} of ${a(2)} to ${a(0, "who")}`;
     case "swap":
@@ -372,6 +376,8 @@ export function describeNodeSummary(
       return a(2) || a(0) || "Web search";
     case "doc_search":
       return a(2) || ((args[0] ?? "").trim() === "<doc_0>" ? "App info" : a(0) || "Document");
+    case "product_info":
+      return a(0) || "App info";
     case "send":
       return `${a(1)} ${a(2)} → ${a(0)}`.trim();
     case "swap":

@@ -621,7 +621,7 @@ def _with_calc_provenance(
         sym = result_meta.get("symbol") or raw_args.get("token")
         if isinstance(sym, str) and sym.strip():
             meta["balance_tokens"] = (sym.strip().upper(),)
-    elif node_type == "tool" and pc.tool in ("doc_search", "websearch"):
+    elif node_type == "tool" and pc.tool in ("doc_search", "product_info", "websearch"):
         sname = result_meta.get("source_name") or str(result_meta.get("source", ""))
         cause: dict[str, Any] = {
             "source_name": sname,
@@ -1295,7 +1295,10 @@ def run_dag(
                     d,
                     output_values,
                     tag_untrusted=(pc.tool == "ask_user"),
-                    allow_placeholders=not (pc.tool in ("doc_search", "websearch") and pos == 2),
+                    allow_placeholders=not (
+                        (pc.tool in ("doc_search", "websearch") and pos == 2)
+                        or (pc.tool == "product_info" and pos == 0)
+                    ),
                 )
                 for pos, a in enumerate(pc.args)
             ]

@@ -1,6 +1,6 @@
 """Help topics the app info document can link to: Settings -> Help sections and answers.
 
-A doc_search answer from the app info document may carry ``[[OPEN_HELP:<id>]]``; the page then opens
+A product_info (or legacy doc_search on <doc_0>) answer from the app info document may carry ``[[OPEN_HELP:<id>]]``; the page then opens
 Help at that section or answer. The ids and questions mirror ``web/src/helpContent.ts`` (kept in sync by
 tests/test_help_links.py): update both together. Lives in core so tools and the app share it.
 """

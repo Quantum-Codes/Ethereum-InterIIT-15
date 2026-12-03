@@ -1,10 +1,10 @@
-"""The app's own live information document, read by doc_search as <doc_0>.
+"""The app's own live information document, read by product_info (and legacy doc_search on <doc_0>).
 
 Purpose:
     Questions about the app and the current session ("tell me about this app", "what is my address",
     "which network am I on", "how many tools are there", "which model is planning") are answered
-    without a dedicated tool: every run carries this document as the reserved attachment <doc_0>,
-    and the planner reads it with doc_search(<doc_0>, 'text', "...").
+    from this document: every run carries it as the reserved attachment <doc_0>, and the planner
+    reads it with product_info("...") (legacy doc_search(<doc_0>, 'text', "...") stays accepted).
 
     In local-reader mode, the document is rebuilt for every run from the live session, so it
     shows the current wallet, network, node, models, settings, tools and token caps. In
@@ -13,8 +13,9 @@ Purpose:
     computer. Saved contacts and address book entries are never included in <doc_0>.
 
 Safety:
-    - Read only through doc_search of type 'text' (enforced in doc_search and dag.static_checks),
-      whose answer is only shown to the user; no action can take a value from it.
+    - Read only as type 'text' through product_info or doc_search(<doc_0>, 'text', ...) (enforced
+      in doc_search and dag.static_checks), whose answer is only shown to the user; no action can
+      take a value from it.
     - No secrets: API keys, ticket codes and the pincode are never included (only whether set).
     - No contacts: contact names, counts, and addresses are never included (check_registry answers
       contact lookups; Settings -> Help guides users to their Address Book and missing details).
@@ -38,7 +39,7 @@ def help_link(topic_id: str) -> str:
     """Marker that opens Settings -> Help at one section or answer (ids in app/help_topics.py)."""
     return f"[[OPEN_HELP:{topic_id}]]"
 MANIFEST_LINE = (
-    f"[app info: {APP_INFO_ID} is this app's own live information document: about the app, "
+    '[app info: use product_info("...") for questions about this app or the current session: about the app, '
     "the connected wallet address, network, RPC node, exchange, web search provider, AI models, "
     "settings, planner mode, transaction tracking, outbound network mode, the tools and their count, "
     "token caps, supported tokens and their contract addresses, built-in router and spender addresses, "
@@ -170,7 +171,7 @@ TOOL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("Balances (reads the chain)", ("get_bal",)),
     ("Your approvals record (this app's own list)", ("list_approvals",)),
-    ("Helpers (no blockchain call)", ("math", "ask_user", "check_registry", "doc_search", "websearch", "ens_resolve")),
+    ("Helpers (no blockchain call)", ("math", "ask_user", "check_registry", "doc_search", "product_info", "websearch", "ens_resolve")),
 )
 # Tools that call a smart contract or build a call/signature for one.
 SMART_CONTRACT_TOOLS = frozenset(

@@ -46,7 +46,7 @@ from ..webfetch.validate import (
     validate_answer,
     validate_yes_no_with_quote,
 )
-from .base import TOOLS, Tool
+from .base import APP_INFO_SOURCE, TOOLS, Tool
 
 log = logging.getLogger("access_layer.tools.doc_search")
 
@@ -54,7 +54,6 @@ _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 _ADDR_EXACT_RE = re.compile(r"(?<![0-9a-fA-F])0[xX][0-9a-fA-F]{40}(?![0-9a-fA-F])")
 # <doc_0> is the app's own live information document (app/app_info.py); user documents are <doc_1>...
 _SOURCE_RE = re.compile(r"^<doc_(?:0|[1-9][0-9]*)>\Z")
-APP_INFO_SOURCE = "<doc_0>"
 MAX_DESCRIPTION = 80
 VALID_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 _SLOT_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
@@ -180,7 +179,10 @@ class DocSearchTool(Tool):
 
         if source == APP_INFO_SOURCE and qtype != "text":
             # App info answers are only shown to the user; no action may take a value from them.
-            raise self.error("app_info_text_only", "the app info document <doc_0> can only be read with type 'text'")
+            raise self.error(
+                "app_info_text_only",
+                'the app info document <doc_0> can only be read as text; use product_info("...")',
+            )
 
         raw_text = ctx.attachments[source]
         if not isinstance(raw_text, str) or not raw_text.strip():

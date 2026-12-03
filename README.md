@@ -314,16 +314,7 @@ Tool inventory (one entry per registered tool):
 - `ask_user`: asks a bounded question through the page.
 - `websearch`: searches or fetches a page and validates one typed answer.
 - `doc_search`: extracts and validates one typed answer from an attached document.
-- Questions about the app or the session ("tell me about this app", "what is my address", "which network am I
-  connected to", "how many tools are there and what are they", "which model is planning", "what are my caps")
-  have no tool of their own. Every run carries the app's own live information document as the reserved
-  attachment `<doc_0>` (`src/access_layer/app/app_info.py`): about the app, the connected wallet address,
-  network and chain id, RPC node, exchange, search provider, AI models and reasoning effort, settings, the
-  enabled tools and their count, token caps, supported tokens and contact names (never contact addresses or
-  any key). It is rebuilt from the live session for each run. The planner answers with
-  `doc_search(<doc_0>, 'text', "...")`; `<doc_0>` is readable only as type `'text'` (enforced in `doc_search`
-  and the static checks), so its answers are only shown and can never feed an action. Like any document it
-  is read by the local model unless you choose the cloud reader for that request.
+- `product_info`: answers questions about the app or the current session ("tell me about this app", "what is my address", "which network am I connected to", "how many tools are there and what are they", "which model is planning", "what are my caps"). It is a one-argument alias of `doc_search(<doc_0>, 'text', "...")` reading the app's own live information document (`src/access_layer/app/app_info.py`, attached as `<doc_0>`): about the app, the connected wallet address, network and chain id, RPC node, exchange, search provider, AI models and reasoning effort, settings, the enabled tools and their count, token caps, supported tokens, and built-in contract addresses (never contact names or addresses or any key). It is rebuilt from the live session for each run; its answers are text-only and can never feed an action (legacy `doc_search(<doc_0>, 'text', "...")` stays accepted; any other type on `<doc_0>` is rejected with `app_info_text_only`). Like any document it is read by the local model unless you choose the cloud reader for that request (cloud-reader mode uses a zero-fingerprint static template expanded locally).
 - `send`: asks the wallet to authorize one native or ERC-20 transfer.
 - `swap`: asks the wallet to authorize a token swap (on the page's default exchange or a named exchange offered in settings) and any required allowance transaction.
 - `swap_and_send`: asks the wallet to authorize an exchange and transfer of its output to the named recipient.
@@ -385,6 +376,7 @@ reference_experiments/   the team's earlier prototypes (read-only reference)
 | `ask_user(question)` | read | Bounded page question |
 | `websearch(source, type, description?)` | read | Search, fetch and validate one typed answer |
 | `doc_search(source, type, description)` | read | Extract and validate one typed attachment answer |
+| `product_info(question)` | read | Answer a question about this app, wallet, network, settings, or tools (alias of `doc_search(<doc_0>, 'text', question)`) |
 | `send(to, amount, token)` | sign | Unsigned native or ERC-20 transfer request |
 | `swap(from, to, amount, slippage?, exchange?)` | sign | Unsigned swap on active or named exchange; may include required approval |
 | `swap_and_send(from, to, amount, to_address, slippage?, exchange?)` | sign | Unsigned swap and output transfer to the recipient |

@@ -271,6 +271,8 @@ def _untrusted_address_source(
             if pc.args and pc.args[0].kind == "placeholder" and pc.args[0].ptype == "doc" and pc.args[0].index is not None:
                 return f"document {pc.args[0].index}"
             return "a document"
+        if pc.tool == "product_info":
+            return "a document"
         if pc.tool in ("websearch", "fetch_url"):
             return "a web page"
     return None

@@ -1,0 +1,1 @@
+Read docs/specs/FIX89_product_info_tool.md in this folder and do exactly what it says, following its Rules section. Another agent is working in bench/prompt_variants_v2/ at the same time: do not touch it. Never start a model server or call a real model. Finish by writing docs/surfaced/FIX89.md.

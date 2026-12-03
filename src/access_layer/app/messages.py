@@ -850,12 +850,15 @@ def _build_answer_message(
             "untrusted": True,
         }
 
-    if tool == "doc_search":
-        src_raw = args[0].raw if args else ""
-        if src_raw.startswith("<doc_") and src_raw.endswith(">"):
-            doc_num = src_raw.removeprefix("<doc_").removesuffix(">")
+    if tool in ("doc_search", "product_info"):
+        if tool == "product_info":
+            doc_num = "0"
         else:
-            doc_num = "1"
+            src_raw = args[0].raw if args else ""
+            if src_raw.startswith("<doc_") and src_raw.endswith(">"):
+                doc_num = src_raw.removeprefix("<doc_").removesuffix(">")
+            else:
+                doc_num = "1"
         if doc_num == "0":
             # The app's own live information document (app/app_info.py), not a user attachment.
             raw_text = str(raw_out)

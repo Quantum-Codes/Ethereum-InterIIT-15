@@ -498,7 +498,7 @@ def _host_of(url: str) -> str:
     except ValueError:
         return ""
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
-_EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
+_EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search", "product_info"})
 MAX_CLARIFICATION_ROUNDS = 5
 # Planner mode (settings "planner_mode"): "local" plans on the local model and uses the cloud model
 # only when the complexity score reaches cloud_threshold; "cloud" plans every request in the cloud.
@@ -2941,7 +2941,7 @@ def _node_output_sources(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> 
             continue
         if pc.tool == "websearch":
             sources[node.id] = "web"
-        elif pc.tool == "doc_search":
+        elif pc.tool in ("doc_search", "product_info"):
             sources[node.id] = "document"
     return sources
 
@@ -3043,6 +3043,7 @@ _TOOL_EXPLANATIONS: dict[str, str] = {
     "list_approvals": "Lists the token approvals, permits, and Permit2 permissions you have granted through this app.",
     "check_registry": "Looks up a saved contact name in your address book to find their wallet address.",
     "doc_search": "Reads an attached file or the app's built-in guide to extract specific details or answer a question.",
+    "product_info": "Answers questions about this app, your connected wallet, network, settings, and available tools.",
     "websearch": "Looks up public information online or reads a webpage you reference.",
     "math": "Performs arithmetic or comparisons locally, such as splitting amounts or checking balances against thresholds.",
     "ask_user": "Pauses and asks you a clarifying question before continuing when a request needs your input.",
@@ -3743,7 +3744,7 @@ class AppSession:
         reader: str,
         ask_before_every_signing: Optional[bool] = None,
     ) -> str:
-        """The app information document for this run (read by doc_search as <doc_0>)."""
+        """The app information document for this run (read by product_info and legacy doc_search on <doc_0>)."""
         doc_text, _slots, _static_doc = self._app_info_bundle_for_run(
             account=account,
             chain_id=chain_id,

@@ -165,9 +165,10 @@ def test_a_run_answers_from_the_live_document(monkeypatch: pytest.MonkeyPatch) -
 
 def test_prompt_teaches_doc_0() -> None:
     prompt = (REPO / "prompts" / "one_model.txt").read_text(encoding="utf-8")
-    assert "## D9. Questions about the app or the session (<doc_0>)" in prompt
-    assert "doc_search(<doc_0>, 'text'" in prompt
-    assert "[app info: <doc_0>" in prompt
+    assert "## D9. Questions about the app or the session (product_info)" in prompt
+    assert 'product_info("<what the user asked, in plain words>")' in prompt
+    assert '[app info: use product_info("...")' in prompt
+    assert "<doc_0>" not in prompt
 
 
 def test_document_says_what_is_and_is_not_supported() -> None:

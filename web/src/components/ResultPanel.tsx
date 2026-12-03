@@ -41,6 +41,7 @@ const FRIENDLY_ROW_TOOLS: Record<string, string> = {
   get_exchange_Rate: "Check exchange rate",
   websearch: "Search the web",
   doc_search: "Read document",
+  product_info: "Read app info",
   send: "Send",
   swap: "Swap",
   swap_and_send: "Swap and send",
@@ -148,7 +149,10 @@ function classifyRunError(error: RunError): {
       REFUSAL_ERROR_CODES.has(error.code));
   // A web search or document read that found nothing is not a transaction failure.
   const isLookup =
-    mod === "tool.websearch" || mod === "tool.doc_search" || mod.startsWith("webfetch");
+    mod === "tool.websearch" ||
+    mod === "tool.doc_search" ||
+    mod === "tool.product_info" ||
+    mod.startsWith("webfetch");
   const isTxError =
     error.code === "tx_failed" ||
     error.code === "tx_not_found" ||
