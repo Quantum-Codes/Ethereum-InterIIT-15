@@ -29,7 +29,7 @@ Failure codes (ModuleError with module="front.tagger"):
     - bad_request: input text is not a string.
     - bad_address_book: address_book is not a dict or has non-string/blank keys.
     - bad_attachments: attachments is not a sequence of Attachment objects.
-    - bad_paste_block: invalid, nested, empty, or >10 <paste>...</paste> blocks.
+    - bad_paste_block: invalid, nested or empty <paste>...</paste> blocks (no limit on how many).
     - empty_request: input text is empty or whitespace-only (when no attachments).
     - document_needs_explanation: attachments are present but the request text (typed and pasted together, marks removed) is empty/whitespace-only.
     - request_too_long: input text exceeds 4000 characters.
@@ -55,7 +55,6 @@ from ..dag import DictEntry
 
 MOD = "front.tagger"
 MAX_REQUEST_CHARS = 4000
-MAX_PASTE_BLOCKS = 10
 MAX_ATTACHMENTS = 2
 MAX_ATTACHMENT_CHARS = 200_000
 MAX_MANIFEST_COUNT = 20
@@ -686,7 +685,6 @@ def _split_paste_blocks(text: str) -> list[tuple[bool, str]]:
     segments: list[tuple[bool, str]] = []
     cursor = 0
     in_paste = False
-    paste_count = 0
     for m in _PASTE_TAG_RE.finditer(text):
         tag = m.group(0)
         if tag == "<paste>":
@@ -702,14 +700,6 @@ def _split_paste_blocks(text: str) -> list[tuple[bool, str]]:
             block = text[cursor:m.start()]
             if not block.strip():
                 raise ModuleError(MOD, "bad_paste_block", "paste block must not be empty")
-            paste_count += 1
-            if paste_count > MAX_PASTE_BLOCKS:
-                raise ModuleError(
-                    MOD,
-                    "bad_paste_block",
-                    f"at most {MAX_PASTE_BLOCKS} paste blocks allowed",
-                    {"max_paste_blocks": MAX_PASTE_BLOCKS},
-                )
             segments.append((True, block))
             in_paste = False
             cursor = m.end()

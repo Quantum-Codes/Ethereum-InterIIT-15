@@ -1519,6 +1519,12 @@ def test_fix7a_prompt_and_extractor_drop_amount_sum_and_description_placeholders
     assert "doc_search (description)" not in rules.split("Placeholders inside quoted strings are allowed only in", 1)[1].split("\n\n", 1)[0]
 
 
+def test_more_than_ten_paste_blocks_are_allowed():
+    # The 10-block cap is gone; the 4,000-character request limit still bounds a request.
+    tagged = tag_request(" and ".join(f"<paste>item {i}</paste>" for i in range(25)), {})
+    assert tagged is not None
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -1527,7 +1533,6 @@ def test_fix7a_prompt_and_extractor_drop_amount_sum_and_description_placeholders
         "<paste>outer <paste>inner</paste></paste>",
         "<paste></paste>",
         "<paste>  \n\t </paste>",
-        "".join(f"<paste>item {i}</paste>" for i in range(11)),
         "<paste>   </paste> and normal text",
         "<paste>x" + "a" * 5000,
         "<paste><angle></paste",

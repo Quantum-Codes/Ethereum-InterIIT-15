@@ -2525,7 +2525,7 @@ export function explainRunError(
     return "Typed instructions cannot contain < or > characters.";
   }
   if (code === "bad_paste_block") {
-    return "A <paste> mark in the request is broken, empty, nested, or exceeds the 10-block limit.";
+    return "A <paste> mark in the request is broken, empty or nested.";
   }
   if (code === "empty_request") {
     return "Please enter a non-empty request before running.";
