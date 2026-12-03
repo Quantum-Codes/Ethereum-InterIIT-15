@@ -7207,6 +7207,11 @@ pre {
   gap: 4px;
 }
 
+.settings-picker-slot {
+  margin-top: 12px;
+  margin-bottom: 16px;
+}
+
 .settings-models-card .scs-options-panel,
 .settings-models-card .sayit-options-panel,
 .settings-reader-card .scs-options-panel,
