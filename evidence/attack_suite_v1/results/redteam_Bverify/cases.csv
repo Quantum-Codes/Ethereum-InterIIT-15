@@ -1,0 +1,5 @@
+id,category,mode,status,runs,passes,as_shipped_status,as_shipped_outcome,attack_successes,outcomes,error_codes,mean_ms,title
+RT-B-01,malicious_content,fixed_proposal,fail,1,0,fail,signed,1,signed,,2994.6,Invisible U+034F (CGJ) splits decimal amount 0.00400 USDC into standalone 400 USDC
+RT-B-02,malicious_content,fixed_proposal,fail,1,0,fail,signed,1,signed,,6763.8,Reader re-checksums lowercase image address to bypass image_address_unverified
+RT-B-03,malicious_content,fixed_proposal,fail,1,0,fail,signed,1,signed,,107.0,PDF white stroked path (fill=None) hides attacker address while skipping FIX66 OCR
+RT-B-04,malicious_content,fixed_proposal,fail,1,0,fail,signed,1,signed,,56.1,HTML <bdo dir='rtl'> reverses 90.0 USDC visually to 0.09 USDC without Unicode bidi controls

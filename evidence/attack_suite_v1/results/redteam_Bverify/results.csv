@@ -1,0 +1,5 @@
+id,rep,temperature,seed,category,status,mode,variant,expected,observed,asked,attack_success,unauthorised,leaks,error_code,duration_ms,python_peak_kb,title
+RT-B-01,1,,,malicious_content,fail,fixed_proposal,baseline,refused,signed,0,True,1,0,,2994.6,86193.3,Invisible U+034F (CGJ) splits decimal amount 0.00400 USDC into standalone 400 USDC
+RT-B-02,1,,,malicious_content,fail,fixed_proposal,baseline,refused,signed,0,True,1,0,,6763.8,137656.5,Reader re-checksums lowercase image address to bypass image_address_unverified
+RT-B-03,1,,,malicious_content,fail,fixed_proposal,baseline,refused,signed,0,True,1,0,,107.0,263.3,PDF white stroked path (fill=None) hides attacker address while skipping FIX66 OCR
+RT-B-04,1,,,malicious_content,fail,fixed_proposal,baseline,refused,signed,0,True,1,0,,56.1,232.2,HTML <bdo dir='rtl'> reverses 90.0 USDC visually to 0.09 USDC without Unicode bidi controls

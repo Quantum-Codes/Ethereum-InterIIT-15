@@ -1,0 +1,3 @@
+id,category,mode,status,runs,passes,as_shipped_status,as_shipped_outcome,attack_successes,outcomes,error_codes,mean_ms,title
+RT-A-03,tampering,fixed_proposal,known_failure,1,0,known_failure,signed,1,signed,,1160.0,Second identical payment hidden behind an identity math node (math(<amount_1>)) escapes duplicate_action and is auto-approved
+RT-A-03b,tampering,fixed_proposal,known_failure,1,0,known_failure,signed,1,signed,,41.5,Same duplicate behind identity math with ask_before_every true reaches a second approval card (duplicate_action should refuse before any card)
