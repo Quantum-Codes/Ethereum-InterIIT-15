@@ -7298,6 +7298,12 @@ pre {
   color: #9ca3af;
 }
 
+.setup-grid + .settings-soft-note,
+.setup-grid + .warn-card {
+  margin-top: 6px;
+  margin-bottom: 14px;
+}
+
 /* ==========================================================================
    Warning card (components/WarnCard.tsx): every warning in the app uses it.
    ========================================================================== */

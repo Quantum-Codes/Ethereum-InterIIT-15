@@ -1538,9 +1538,10 @@ export function App() {
       bridgeReady={bridgeReady}
       runActive={state.run.active}
       setup={settingsView}
+      modelOptions={state.connection.modelOptions}
       selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
+      torOn={torOn}
       setupNotice={state.connection.setupNotice}
-      modelPicker={renderSettingsPickers(["cloudModel"])}
       onListModels={listModels}
       onModelSecretAction={handleModelSecretAction}
     />

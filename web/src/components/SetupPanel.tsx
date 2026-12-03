@@ -1,12 +1,12 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
-import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ZkTicketInfo } from "../types";
+import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ModelOption, ZkTicketInfo } from "../types";
 import { WarnCard } from "./WarnCard";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
  * Models are not listed here: they come from each provider's own models endpoint. */
-const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; timeout: number }[] = [
-  { provider: "gemini", id: "gemini-flash", label: "Google (Gemini)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", timeout: 120 },
+const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; timeout: number; tor?: boolean }[] = [
+  { provider: "gemini", id: "gemini-flash", label: "Google (Gemini)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", timeout: 120, tor: false },
   { provider: "openai", id: "openai", label: "OpenAI (GPT)", baseUrl: "https://api.openai.com/v1", timeout: 120 },
   { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", timeout: 120 },
   { provider: "anthropic", id: "anthropic-claude", label: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", timeout: 180 },
@@ -80,9 +80,10 @@ export interface SetupPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
+  modelOptions?: ModelOption[];
   selectedCloudModel?: string | null;
+  torOn?: boolean;
   setupNotice: { ok: boolean; message: string; code?: string } | null;
-  modelPicker?: ReactNode;
   /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
   onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
   onModelSecretAction: (
@@ -94,7 +95,7 @@ export interface SetupPanelProps {
 
 /** Cloud model, keys and complexity threshold. Other fields are drafts until Save; key Save/Delete apply immediately. */
 export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(function SetupPanel(
-  { bridgeReady, runActive, setup, selectedCloudModel, setupNotice, modelPicker, onListModels, onModelSecretAction },
+  { bridgeReady, runActive, setup, modelOptions = [], selectedCloudModel, torOn = false, setupNotice, onListModels, onModelSecretAction },
   ref
 ) {
   const [providerKey, setProviderKey] = useState<ProviderKey>("");
@@ -185,6 +186,12 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         : undefined
     : undefined;
   const keySet = existing?.keySet === true;
+  const matchedModelOption = existing ? modelOptions.find((m) => m.id === existing.id) : undefined;
+  const blocksTor =
+    existing?.tor === false ||
+    matchedModelOption?.tor === false ||
+    (!isZkapi && direct?.tor === false);
+  const effectiveTorOn = setup?.network ? setup.network.mode === "tor" : torOn;
   const activeTickets = typeof existing?.activeTickets === "number" ? existing.activeTickets : null;
 
   const zkVendors = useMemo(() => {
@@ -493,7 +500,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       <h2 id="cloud-model-setup-title" className="sayit-static-card-title">
         Cloud model setup
       </h2>
-      {modelPicker ? <div className="settings-picker-slot">{modelPicker}</div> : null}
 
       {setup ? (
         <div className="settings-switch-block settings-switch-inline">
@@ -595,10 +601,16 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         <p className="setup-note">Waiting for the bridge to report the configured cloud model.</p>
       )}
 
-      {existing?.tor === false && (!modelPicker || existing.id !== selectedCloudModel) ? (
-        <p className="settings-soft-note" role="note">
-          This provider blocks Tor: while Network is set to Tor, each request asks before using your own IP.
-        </p>
+      {blocksTor ? (
+        effectiveTorOn ? (
+          <WarnCard title="This provider blocks Tor">
+            While Network is set to Tor, each request to it asks before using your own IP.
+          </WarnCard>
+        ) : (
+          <p className="settings-soft-note" role="note">
+            This provider blocks Tor. That&apos;s fine now: Network is set to your own IP.
+          </p>
+        )
       ) : null}
 
       {setup && direct ? (
