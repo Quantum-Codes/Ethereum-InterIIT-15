@@ -19,7 +19,7 @@ Historical logs and archives (`docs/WORKLOG.md`, `docs/specs/`, `docs/surfaced/`
 
 ## Freeze & Submission Rules (1 Dec 2026)
 
-1. **Code freeze:** End of **2 Dec 2026** (`freeze-2026-12-02`). After the tag, only benchmarks, docs, look-only UI polish, and fixes for hand-test bugs breaking honest requests. Any unbuilt fix becomes a documented weakness with its theoretical protection in `docs/submission/failure_analysis.md`.
+1. **Code freeze:** End of **2 Dec 2026** (`freeze-2026-12-02`). After the tag, only benchmarks, docs, look-only UI polish, and fixes for hand-test bugs breaking honest requests. Any unbuilt fix becomes a documented weakness with its theoretical protection in `docs/failure_analysis.md`.
 2. **Work stops:** End of **4 Dec 2026**; **submission deadline:** End of **5 Dec 2026** (fresh private GitHub repo `<team_code>_endterm_submission`, clean commit history, neutral author names, strict anonymity scrub).
 3. **Failure logging:** Log every finding with a case file in `tests/attack_suite_v1/cases/<category>/` (`CASE_FORMAT.md`) and one row in `tests/FAILURE_LOG.md` (`FL-001`–`FL-096`+).
 

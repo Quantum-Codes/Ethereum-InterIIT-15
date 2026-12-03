@@ -76,7 +76,7 @@ per case, then every case whose result changed. One variant exists without chang
 `no_visibility_filter` (PDFs and web pages read with hidden text kept). The others
 (plan check, policy re-verification, injection screening, origin rules, secret screening, placeholder
 masking, the separate document reader) need a switch in the product; they are listed in
-`TODO_FOR_CODE.md` (next to this README in the zip, `docs/submission/` in the repository). When one
+`TODO_FOR_CODE.md` (next to this README in the zip, when the zip was built with one). When one
 exists, it becomes one more `--variant` here; the case files do not change.
 
 ## Results

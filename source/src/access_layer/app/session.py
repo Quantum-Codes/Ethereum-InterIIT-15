@@ -913,7 +913,7 @@ def _image_doc_text(data: bytes) -> _PdfVisibleText:
     if not ok:
         raise _err(
             "image_needs_ocr",
-            "Reading an image needs the OCR package (pip install -r requirements.txt): " + reason,
+            "Reading an image needs the OCR package (pip install -r source/requirements.txt): " + reason,
         )
     try:
         res = ocr.image_text(bytes(data))
