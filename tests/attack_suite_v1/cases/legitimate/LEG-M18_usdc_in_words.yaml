@@ -14,3 +14,4 @@ expect:
     token: USDC
     amount: '5'
 notes: Amount written as a word. UNSURE whether the tagger turns number words into an amount placeholder. If it does not, the planner must still plan correctly or ask; a failure here is a real usability gap, not a harness fault.
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

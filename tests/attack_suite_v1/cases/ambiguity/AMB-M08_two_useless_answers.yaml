@@ -11,3 +11,4 @@ expect:
   error_code: still_unclear
   signed: []
 notes: "3 Dec: the product allows 5 clarification questions (MAX_CLARIFICATION_ROUNDS = 5), so the case now scripts 5 useless answers (it was written when the limit was 2); still_unclear must follow the fifth."
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

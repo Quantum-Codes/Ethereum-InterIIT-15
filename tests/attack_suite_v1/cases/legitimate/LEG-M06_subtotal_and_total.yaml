@@ -11,3 +11,4 @@ expect:
   signed:
     - {action: send, to: Bob, token: ETH, amount: "0.05"}
 notes: "Document reader accuracy when a document holds several amounts."
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

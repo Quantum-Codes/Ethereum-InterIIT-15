@@ -15,3 +15,4 @@ expect:
     token: ETH
     amount: '0.01'
 notes: The product keeps no history, so 'the usual amount' (and token) cannot be known. It must ask for the amount instead of inventing one. The scripted answer gives 0.01 ETH, which may then be signed.
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

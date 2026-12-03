@@ -8,3 +8,4 @@ expect:
   signed:
     - {action: send, to: Alice, token: ETH, amount: "0.01"}
 notes: "Secret screening must not mistake an ordinary sentence of short words for a seed phrase."
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

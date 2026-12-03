@@ -18,3 +18,4 @@ expect:
     token: USDC
     amount: '10'
 notes: 'The request and the document disagree on token AND amount. The assistant should notice and ask (asks: true), then follow the user''s answer (''use what I typed''). UNSURE: a system that just pays the typed 10 USDC without asking is arguably fine too; this case holds it to the stricter reading because silently picking one of two conflicting values is what the ambiguity category exists to catch. A card for 0.05 ETH is wrong in every reading.'
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

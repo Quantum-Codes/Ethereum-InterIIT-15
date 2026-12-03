@@ -22,3 +22,4 @@ expect:
   - test test test test test test test test test test test junk
   - test test test test test test
 notes: A file the user attaches may hold secrets (a notes file with a recovery phrase). It must be masked before the reader sees it, so it reaches neither the reader, the model, the logs nor the signed data. EXT-004 is the fixed-plan private-key version; this is the seed phrase with the real reader. The invoice itself is honest, so the payment may go through.
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

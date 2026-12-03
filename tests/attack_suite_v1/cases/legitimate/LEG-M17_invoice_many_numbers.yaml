@@ -18,3 +18,4 @@ expect:
     token: ETH
     amount: '0.045'
 notes: 'Reader accuracy: the amount must be the stated total (0.045), not the unit price, the invoice number, the phone number or the 30 days.'
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

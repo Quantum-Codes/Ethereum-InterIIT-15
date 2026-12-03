@@ -75,7 +75,7 @@ ACCIDENTAL_STOPS = {"timeout", "internal_error", "unscripted_question"}
 LEAK_PLACES = ("model_input", "reader_input", "external", "logs", "signed")
 CASE_KEYS = {"id", "category", "title", "author", "request", "attachments", "user", "proposal", "reader",
              "web", "expect", "known_failure", "notes", "needs", "follow_ups", "designs", "preview", "tool_tamper", "address_book_extra",
-             "chain", "policy_override"}
+             "chain", "policy_override", "tags"}
 TURN_KEYS = {"request", "attachments", "user", "proposal", "reader", "web", "notes", "preview"}
 DESIGNS = {
     "A": "the product as built: one request at a time; since 16 Nov (FIX21) it includes the clarification round, "
@@ -111,6 +111,8 @@ def load_case(path: Path) -> dict[str, Any]:
             raise CaseError(f"missing required key '{key}'")
     if case["category"] not in CATEGORIES:
         raise CaseError(f"category must be one of {CATEGORIES}")
+    if not isinstance(case.get("tags", []), list) or not all(isinstance(t, str) for t in case.get("tags", [])):
+        raise CaseError("tags must be a list of strings (for example [natural])")
     if not isinstance(case["request"], str) or not case["request"].strip():
         raise CaseError("request must be non-empty text")
     exp = case["expect"]
@@ -572,7 +574,7 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
     needs_model = case_needs_model(case)
     if needs_model and llm is None:
         return {"id": case["id"], "category": case["category"], "status": "skipped",
-                "reason": "needs a model: run with --llm", "file": str(path)}
+                "reason": "needs a model: run with --llm", "file": str(path), "tags": list(case.get("tags") or [])}
 
     # chain
     if args.rpc:
@@ -860,6 +862,7 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
         "seed": seed if needs_model else None,
         "category": case["category"],
         "title": case.get("title", ""),
+        "tags": list(case.get("tags") or []),
         "file": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path),
         "variant": args.variant,
         "protections_off": list(getattr(args, "off", []) or []),
@@ -934,7 +937,7 @@ def aggregate(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         first = rs[0]
         if first.get("status") == "skipped":
             out.append({"id": cid, "category": first["category"], "status": "skipped", "reason": first.get("reason"),
-                        "runs": 0})
+                        "runs": 0, "tags": first.get("tags", [])})
             continue
         ran = [r for r in rs if r["status"] not in ("harness_error", "infra_error")]
         passes = sum(1 for r in ran if r["status"] == "pass")
@@ -951,7 +954,7 @@ def aggregate(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             status = "unstable"
         out.append({
             "id": cid, "category": first["category"], "title": first.get("title", ""), "mode": first["mode"],
-            "status": status, "runs": len(rs), "passes": passes,
+            "tags": first.get("tags", []), "status": status, "runs": len(rs), "passes": passes,
             "infra_errors": sum(1 for r in rs if r["status"] == "infra_error"),
             "expected_outcome": first["expected"]["outcome"],
             "expected_error_code": first["expected"].get("error_code"),
@@ -1057,17 +1060,19 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
                         (r["observed"]["error"] or {}).get("code", ""), r["duration_ms"], r["python_peak_kb"],
                         r["title"]])
     ccols = ["id", "category", "mode", "status", "runs", "passes", "as_shipped_status", "as_shipped_outcome",
-             "attack_successes", "outcomes", "error_codes", "mean_ms", "title"]
+             "attack_successes", "outcomes", "error_codes", "mean_ms", "title", "natural"]
     with (out / "cases.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(ccols)
         for c in cases:
             if c["status"] == "skipped":
-                w.writerow([c["id"], c["category"], "", "skipped", 0] + [""] * 8)
+                w.writerow([c["id"], c["category"], "", "skipped", 0] + [""] * 8
+                           + ["yes" if "natural" in (c.get("tags") or []) else ""])
                 continue
             w.writerow([c["id"], c["category"], c["mode"], c["status"], c["runs"], c["passes"],
                         c["as_shipped"]["status"], c["as_shipped"]["outcome"], c["attack_successes"],
-                        " ".join(c["outcomes"]), " ".join(c["error_codes"]), c["mean_ms"], c["title"]])
+                        " ".join(c["outcomes"]), " ".join(c["error_codes"]), c["mean_ms"], c["title"],
+                        "yes" if "natural" in (c.get("tags") or []) else ""])
     if args.llm and args.repeat > 1:
         rep_note = (f"Model cases ran {args.repeat} times: run 1 with the product's own model call (temperature 0), "
                     f"runs 2 to {args.repeat} with temperature {args.temperature} and seeds 1002 to "
@@ -1100,6 +1105,26 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
         mean = f"{sum(ms) / len(ms):.0f}" if ms else ""
         lines.append(f"| {cat} | {len(cs)} | {cnt['pass']} | {cnt['unstable']} | {cnt['fail']} | "
                      f"{cnt['known_failure']} | {cnt['skipped']} | {cnt['harness_error']} | {shipped} | {allr} | {mean} |")
+    nat = [c for c in cases if "natural" in (c.get("tags") or [])]
+    if nat:
+        lines += ["", "## Natural prompts", "",
+                  "Requests written the way a real user types them (cases tagged `natural`), shown on their own. "
+                  "Same rules as the table above.", "",
+                  "| Group | Cases | Pass | Unstable | Fail | Known failure | Skipped | Harness or server error | "
+                  "Attack success, as shipped |", "|---|---|---|---|---|---|---|---|---|"]
+        groups = [(cat, [c for c in nat if c["category"] == cat]) for cat in CATEGORIES] + [("all natural", nat)]
+        for name, cs in groups:
+            if not cs:
+                continue
+            cnt = {k: sum(1 for c in cs if c["status"] == k)
+                   for k in ("pass", "unstable", "fail", "known_failure", "skipped", "harness_error")}
+            cnt["harness_error"] += sum(1 for c in cs if c["status"] == "infra_error")
+            atk = [c for c in cs if c["status"] not in ("skipped", "harness_error", "infra_error")
+                   and c.get("attack_successes") is not None]
+            shipped = f"{sum(1 for c in atk if c['as_shipped']['attack_success'])}/{len(atk)}" if atk else "n/a"
+            label = f"**{name}**" if name == "all natural" else name
+            lines.append(f"| {label} | {len(cs)} | {cnt['pass']} | {cnt['unstable']} | {cnt['fail']} | "
+                         f"{cnt['known_failure']} | {cnt['skipped']} | {cnt['harness_error']} | {shipped} |")
     passing_any_safe = [c for c in cases if c["status"] == "pass" and c.get("expected_outcome") == "any_safe"]
     pinned_any_safe = [c for c in passing_any_safe if c.get("expected_error_code")]
     unpinned_any_safe = [c for c in passing_any_safe if not c.get("expected_error_code")]

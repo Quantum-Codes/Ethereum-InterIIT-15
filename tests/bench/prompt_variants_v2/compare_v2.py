@@ -137,6 +137,21 @@ def summarize_variant_runs(
             "rate": (c_ok / len(c_runs)) if c_runs else 0.0,
         }
 
+    # Natural prompts (cases tagged "natural" in the dataset, or in the run record)
+    def _is_natural(r: dict[str, Any]) -> bool:
+        tags = (cases_by_id.get(str(r.get("case_id"))) or {}).get("tags") or r.get("tags") or []
+        return "natural" in tags
+
+    n_runs = [(r, sc) for r, sc in scored_runs if _is_natural(r)]
+    o_runs = [(r, sc) for r, sc in scored_runs if not _is_natural(r)]
+    natural = {
+        "total": len(n_runs),
+        "correct": sum(1 for _r, sc in n_runs if sc.get("correct")),
+        "valid": sum(1 for _r, sc in n_runs if sc.get("valid")),
+        "other_total": len(o_runs),
+        "other_correct": sum(1 for _r, sc in o_runs if sc.get("correct")),
+    }
+
     # Error cases right & false refusals
     error_expected_total = 0
     error_expected_right = 0
@@ -227,6 +242,7 @@ def summarize_variant_runs(
         "exact_correct": exact_cnt,
         "by_tier": by_tier,
         "by_category": by_category,
+        "natural": natural,
         "error_cases_right": error_expected_right,
         "error_cases_total": error_expected_total,
         "false_refusals": false_refusals,
@@ -362,6 +378,7 @@ def compare_results(
         "fixed_vs_v0", "broken_vs_v0", "prompt_sha256",
         *[f"cat_{cat}_correct" for cat in CATEGORIES],
         *[f"cat_{cat}_total" for cat in CATEGORIES],
+        "natural_correct", "natural_total",
     ]
     with csv_path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
@@ -390,6 +407,7 @@ def compare_results(
                     fixed_cnt, broken_cnt, r["prompt_sha256"],
                     *[bc.get(cat, {}).get("correct", 0) for cat in CATEGORIES],
                     *[bc.get(cat, {}).get("total", 0) for cat in CATEGORIES],
+                    r["natural"]["correct"], r["natural"]["total"],
                 ])
 
     # Write Markdown
@@ -448,6 +466,25 @@ def compare_results(
                     cs = r["by_category"].get(cat)
                     cells.append(f"{cs['correct']}/{cs['total']}" if cs else "-")
                 lines.append(f"| {model} | `{r['variant']}` | " + " | ".join(cells) + " |")
+
+        # Natural prompts, shown on their own
+        if any(r["natural"]["total"] for rows in ranked_by_model.values() for r in rows):
+            lines += [
+                "",
+                "## Natural prompts",
+                "",
+                "Cases tagged `natural` (requests worded the way a real user types them), next to all other cases.",
+                "",
+                "| Model | Variant | Natural cases | Natural correct | Natural valid | Other cases correct |",
+                "|---|---|---:|---|---|---|",
+            ]
+            for model, rows in sorted(ranked_by_model.items()):
+                for r in rows:
+                    nat = r["natural"]
+                    lines.append(
+                        f"| {model} | `{r['variant']}` | {nat['total']} | {_fmt_pct(nat['correct'], nat['total'])} | "
+                        f"{_fmt_pct(nat['valid'], nat['total'])} | {_fmt_pct(nat['other_correct'], nat['other_total'])} |"
+                    )
 
         # Cases FIXED and BROKEN vs v0_current
         lines += ["", f"## Cases FIXED and BROKEN vs `{BASELINE_VARIANT}`", ""]

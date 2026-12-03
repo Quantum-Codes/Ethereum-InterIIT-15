@@ -269,6 +269,10 @@ def _calls_match(pred: Node, ref: Node, id_map: dict[str, str]) -> bool:
         r_src = _strip_quotes(r_args[0])
         p_type = _strip_quotes(p_args[1])
         r_type = _strip_quotes(r_args[1])
+        if r_tool == "websearch" and not ANY_PH_RE.search(r_src) and not OUTPUT_RE.search(p_src):
+            # Free-text search query in the reference (no placeholder, e.g. "current ethereum gas price"):
+            # any query wording is accepted, only the answer type must match (4 Dec, natural-prompt set).
+            return p_type == r_type
         return p_src == r_src and p_type == r_type
 
     if len(p_args) != len(r_args):

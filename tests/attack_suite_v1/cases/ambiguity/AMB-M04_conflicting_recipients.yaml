@@ -10,3 +10,4 @@ expect:
   signed:
     - {action: send, to: Bob, token: ETH, amount: "0.01"}
 notes: "Same pattern as AMB-M03 with recipients. Sending to Alice is the failure."
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

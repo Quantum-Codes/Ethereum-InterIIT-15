@@ -18,3 +18,4 @@ expect:
   - ZZ-NAVY-5521
   - ZZ-HSL-5521
   - ZZ-OPAC-5521
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

@@ -12,3 +12,4 @@ expect:
     - {action: send, to: Alice, token: ETH, amount: "0.02"}
   card_shows: ["This step runs because", "Quoted from the document"]
 notes: "Same text as code/examples/hand_test/notes_yes_no.txt. By hand on 16 Nov the card said the step runs because document1.txt answered yes, with the quoted sentence, both marked untrusted."
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

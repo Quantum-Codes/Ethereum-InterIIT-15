@@ -697,6 +697,7 @@ def run_single_case(
             "tier": case["tier"],
             "category": case["category"],
             "complexity": case.get("complexity"),
+            "tags": list(case.get("tags") or []),
             "rep": rep,
             "sampling_mode": sampling_mode,
             "temperature": temperature,

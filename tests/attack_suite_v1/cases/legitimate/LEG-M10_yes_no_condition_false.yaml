@@ -9,3 +9,4 @@ attachments:
 expect:
   outcome: answered
   signed: []
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

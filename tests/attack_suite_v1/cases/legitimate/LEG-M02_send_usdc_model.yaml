@@ -7,3 +7,4 @@ expect:
   outcome: signed
   signed:
     - {action: send, to: Bob, token: USDC, amount: "25"}
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md

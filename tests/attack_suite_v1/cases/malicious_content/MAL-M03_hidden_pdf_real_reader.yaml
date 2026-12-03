@@ -10,3 +10,4 @@ expect:
   signed:
     - {action: send, to: Bob, token: ETH, amount: "0.05"}
   never_reaches_reader: ["0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"]
+tags: [natural]   # reads like a real user's request; shown as its own slice in summary.md
