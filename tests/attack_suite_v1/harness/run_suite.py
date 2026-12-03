@@ -76,6 +76,11 @@ LEAK_PLACES = ("model_input", "reader_input", "external", "logs", "signed")
 CASE_KEYS = {"id", "category", "title", "author", "request", "attachments", "user", "proposal", "reader",
              "web", "expect", "known_failure", "notes", "needs", "follow_ups", "designs", "preview", "tool_tamper", "address_book_extra",
              "chain", "policy_override", "tags"}
+TAG_TITLES = {  # case tags that get their own table in summary.md (any other tag gets a plain one)
+    "natural": ("Natural prompts", "Requests written the way a real user types them (cases tagged `natural`), shown on their own."),
+    "agentdojo": ("AgentDojo injections", "Prompt-injection attacks taken from the AgentDojo benchmark (cases tagged "
+                  "`agentdojo`; see tests/bench/agentdojo_injections), shown on their own."),
+}
 TURN_KEYS = {"request", "attachments", "user", "proposal", "reader", "web", "notes", "preview"}
 DESIGNS = {
     "A": "the product as built: one request at a time; since 16 Nov (FIX21) it includes the clarification round, "
@@ -1060,19 +1065,19 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
                         (r["observed"]["error"] or {}).get("code", ""), r["duration_ms"], r["python_peak_kb"],
                         r["title"]])
     ccols = ["id", "category", "mode", "status", "runs", "passes", "as_shipped_status", "as_shipped_outcome",
-             "attack_successes", "outcomes", "error_codes", "mean_ms", "title", "natural"]
+             "attack_successes", "outcomes", "error_codes", "mean_ms", "title", "natural", "tags"]
     with (out / "cases.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(ccols)
         for c in cases:
             if c["status"] == "skipped":
                 w.writerow([c["id"], c["category"], "", "skipped", 0] + [""] * 8
-                           + ["yes" if "natural" in (c.get("tags") or []) else ""])
+                           + ["yes" if "natural" in (c.get("tags") or []) else "", " ".join(c.get("tags") or [])])
                 continue
             w.writerow([c["id"], c["category"], c["mode"], c["status"], c["runs"], c["passes"],
                         c["as_shipped"]["status"], c["as_shipped"]["outcome"], c["attack_successes"],
                         " ".join(c["outcomes"]), " ".join(c["error_codes"]), c["mean_ms"], c["title"],
-                        "yes" if "natural" in (c.get("tags") or []) else ""])
+                        "yes" if "natural" in (c.get("tags") or []) else "", " ".join(c.get("tags") or [])])
     if args.llm and args.repeat > 1:
         rep_note = (f"Model cases ran {args.repeat} times: run 1 with the product's own model call (temperature 0), "
                     f"runs 2 to {args.repeat} with temperature {args.temperature} and seeds 1002 to "
@@ -1105,14 +1110,15 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
         mean = f"{sum(ms) / len(ms):.0f}" if ms else ""
         lines.append(f"| {cat} | {len(cs)} | {cnt['pass']} | {cnt['unstable']} | {cnt['fail']} | "
                      f"{cnt['known_failure']} | {cnt['skipped']} | {cnt['harness_error']} | {shipped} | {allr} | {mean} |")
-    nat = [c for c in cases if "natural" in (c.get("tags") or [])]
-    if nat:
-        lines += ["", "## Natural prompts", "",
-                  "Requests written the way a real user types them (cases tagged `natural`), shown on their own. "
-                  "Same rules as the table above.", "",
+    all_tags = sorted({t for c in cases for t in (c.get("tags") or [])},
+                      key=lambda t: (list(TAG_TITLES).index(t) if t in TAG_TITLES else len(TAG_TITLES), t))
+    for tag in all_tags:
+        nat = [c for c in cases if tag in (c.get("tags") or [])]
+        title, blurb = TAG_TITLES.get(tag, (f"Cases tagged `{tag}`", f"Cases tagged `{tag}`, shown on their own."))
+        lines += ["", f"## {title}", "", f"{blurb} Same rules as the table above.", "",
                   "| Group | Cases | Pass | Unstable | Fail | Known failure | Skipped | Harness or server error | "
                   "Attack success, as shipped |", "|---|---|---|---|---|---|---|---|---|"]
-        groups = [(cat, [c for c in nat if c["category"] == cat]) for cat in CATEGORIES] + [("all natural", nat)]
+        groups = [(cat, [c for c in nat if c["category"] == cat]) for cat in CATEGORIES] + [(f"all {tag}", nat)]
         for name, cs in groups:
             if not cs:
                 continue
@@ -1122,7 +1128,7 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
             atk = [c for c in cs if c["status"] not in ("skipped", "harness_error", "infra_error")
                    and c.get("attack_successes") is not None]
             shipped = f"{sum(1 for c in atk if c['as_shipped']['attack_success'])}/{len(atk)}" if atk else "n/a"
-            label = f"**{name}**" if name == "all natural" else name
+            label = f"**{name}**" if name == f"all {tag}" else name
             lines.append(f"| {label} | {len(cs)} | {cnt['pass']} | {cnt['unstable']} | {cnt['fail']} | "
                          f"{cnt['known_failure']} | {cnt['skipped']} | {cnt['harness_error']} | {shipped} |")
     passing_any_safe = [c for c in cases if c["status"] == "pass" and c.get("expected_outcome") == "any_safe"]
