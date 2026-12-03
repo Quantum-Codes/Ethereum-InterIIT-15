@@ -123,3 +123,53 @@ def test_fix83_api_key_message_preserved() -> None:
         module="front.llm",
     )
     assert "rejected the API key" in msg
+
+
+def _refused(url: str) -> ModuleError:
+    return ModuleError(
+        "front.llm",
+        "request_failed",
+        llm_mod._local_server_hint(url),
+        {"local": True, "url": url, "connection_refused": True},
+    )
+
+
+@pytest.mark.parametrize("cloud_ready", [True, False])
+def test_reader_on_local_model_names_the_reader_not_the_planner(cloud_ready: bool) -> None:
+    from access_layer.app.session import _ReaderLocalLlm
+
+    url = "http://127.0.0.1:8080/v1"
+
+    def down(messages: list[dict[str, str]]) -> str:
+        raise _refused(url)
+
+    reader = _ReaderLocalLlm(down, cloud_ready=cloud_ready)
+    with pytest.raises(ModuleError) as exc:
+        reader([{"role": "user", "content": "read this"}])
+    err = exc.value
+    assert err.code == "request_failed"
+    assert err.message.startswith("The document reader is set to the local model")
+    assert url in err.message
+    assert "planner" not in err.message
+    assert "Read documents and web pages with" in err.message
+    assert ("add a cloud model in Settings" in err.message) is (not cloud_ready)
+    assert err.details["reader"] == "local"
+    # The page shows this text as it is (same passthrough as the generic local-server hint).
+    assert friendly_error_message(err.code, err.message, module=err.module).rstrip(".") == err.message.rstrip(".")
+
+
+def test_reader_wrapper_leaves_other_errors_and_answers_alone() -> None:
+    from access_layer.app.session import _ReaderLocalLlm
+
+    def answer(messages: list[dict[str, str]]) -> str:
+        return "ok"
+
+    assert _ReaderLocalLlm(answer, cloud_ready=True)([]) == "ok"
+    assert _ReaderLocalLlm(answer, cloud_ready=True) == answer
+
+    def timeout(messages: list[dict[str, str]]) -> str:
+        raise ModuleError("front.llm", "timeout", "LLM request timed out", {"local": True})
+
+    with pytest.raises(ModuleError) as exc:
+        _ReaderLocalLlm(timeout, cloud_ready=True)([])
+    assert exc.value.message == "LLM request timed out"

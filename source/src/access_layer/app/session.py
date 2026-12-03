@@ -3005,6 +3005,52 @@ class ZkApiLlm:
                 raise
 
 
+class _ReaderLocalLlm:
+    """The local model used as the document reader.
+
+    When its server is not running, the error says the reader asked for the local model; the
+    generic text tells the user to switch the planner, which is wrong when the planner is on cloud.
+    """
+
+    def __init__(self, inner: Any, *, cloud_ready: bool) -> None:
+        self._inner = inner
+        self._cloud_ready = cloud_ready
+
+    def __call__(self, messages: list[dict[str, str]]) -> str:
+        try:
+            return self._inner(messages)
+        except ModuleError as exc:
+            details = exc.details if isinstance(exc.details, dict) else {}
+            if exc.code != "request_failed" or not details.get("connection_refused"):
+                raise
+            url = details.get("url") or "its address"
+            switch = (
+                'choose Cloud under "Read documents and web pages with"'
+                if self._cloud_ready
+                else 'add a cloud model in Settings, then choose Cloud under "Read documents and web pages with"'
+            )
+            raise ModuleError(
+                exc.module,
+                exc.code,
+                (
+                    "The document reader is set to the local model, but the local model server isn't running "
+                    f"at {url}. Start llama-server (see README, step 1), or {switch}."
+                ),
+                {**details, "reader": "local"},
+            ) from exc
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _ReaderLocalLlm):
+            return self._inner == other._inner
+        return self._inner == other
+
+    def __hash__(self) -> int:
+        return hash(self._inner)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
 class _RecordedRpc:
     """Delegates RpcClient calls while recording non-loopback JSON-RPC egress."""
 
@@ -7221,7 +7267,11 @@ class AppSession:
 
         pending_extract_purpose: list[Optional[str]] = [None]
         active_extract_purpose: list[Optional[str]] = [None]
-        raw_extractor_llm = selected_cloud_llm if reader == "cloud" else selected_local_llm
+        raw_extractor_llm = (
+            selected_cloud_llm
+            if reader == "cloud"
+            else _ReaderLocalLlm(selected_local_llm, cloud_ready=selected_cloud_llm is not None)
+        )
         is_cloud_zkapi = bool(reader == "cloud" and selected_cloud_opt and selected_cloud_opt.kind == "zkapi")
         recorded_extractor_llm = _RecordedLlm(
             raw_extractor_llm,
