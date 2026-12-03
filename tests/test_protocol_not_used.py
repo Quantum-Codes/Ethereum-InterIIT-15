@@ -111,3 +111,64 @@ def test_revoke_is_not_checked():
 def test_page_message():
     msg = friendly_error_message("protocol_not_used", "You named Uniswap, but this plan gives spending rights ...")
     assert "Uniswap" in msg
+
+
+@pytest.mark.parametrize(
+    ("user_text", "nodes"),
+    [
+        (
+            "Search the web for Uniswap and approve Uniswap to spend 1 USDC.",
+            [
+                Node(id="n1", type="tool", call="websearch('uniswap', 'address', 'Uniswap router')", parents=[]),
+                Node(id="n2", type="tool", call="approve(<currency_1>, <output_1>, <amount_1>)", parents=["n1"]),
+            ],
+        ),
+        (
+            "Check document 1 for Uniswap and approve Uniswap to spend 1 USDC.",
+            [
+                Node(id="n1", type="tool", call="doc_search(<doc_1>, 'address', 'uniswap')", parents=[]),
+                Node(id="n2", type="tool", call="approve(<currency_1>, <output_1>, <amount_1>)", parents=["n1"]),
+            ],
+        ),
+        (
+            "Check my Uniswap allowance and approve Uniswap from document 1 for 1 USDC.",
+            [
+                Node(id="n1", type="tool", call="allowance(<currency_1>, 'me', 'uniswap')", parents=[]),
+                Node(id="n2", type="tool", call="doc_search(<doc_1>, 'address', 'router')", parents=[]),
+                Node(id="n3", type="tool", call="approve(<currency_1>, <output_2>, <amount_1>)", parents=["n2"]),
+            ],
+        ),
+        (
+            "Check the Uniswap rate and approve Uniswap from document 1 for 1 USDC.",
+            [
+                Node(id="n1", type="tool", call="get_exchange_Rate('ETH', <currency_1>, <amount_1>, 'uniswap')", parents=[]),
+                Node(id="n2", type="tool", call="doc_search(<doc_1>, 'address', 'router')", parents=[]),
+                Node(id="n3", type="tool", call="approve(<currency_1>, <output_2>, <amount_1>)", parents=["n2"]),
+            ],
+        ),
+        (
+            "Search the web for Permit2 and approve Permit2 to spend 1 USDC.",
+            [
+                Node(id="n1", type="tool", call="websearch('permit2', 'address', 'Permit2 contract')", parents=[]),
+                Node(id="n2", type="tool", call="approve(<currency_1>, <output_1>, <amount_1>)", parents=["n1"]),
+            ],
+        ),
+        (
+            "Check Permit2 allowance for Uniswap and set a Permit2 allowance for the Uniswap address in document 1.",
+            [
+                Node(id="n1", type="tool", call="get_permit2_allowance(<currency_1>, 'me', 'uniswap')", parents=[]),
+                Node(id="n2", type="tool", call="doc_search(<doc_1>, 'address', 'router')", parents=[]),
+                Node(
+                    id="n3",
+                    type="tool",
+                    call="set_permit2_allowance(<currency_1>, <output_2>, <amount_1>)",
+                    parents=["n2"],
+                ),
+            ],
+        ),
+    ],
+)
+def test_non_signing_protocol_args_do_not_bypass_protocol_not_used(user_text, nodes):
+    with pytest.raises(ModuleError) as exc:
+        _check(user_text, nodes)
+    assert exc.value.code == "protocol_not_used"
