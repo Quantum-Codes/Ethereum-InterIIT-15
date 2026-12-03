@@ -20,7 +20,7 @@ Failure codes (ModuleError with module="front.llm"):
     - bad_messages: messages argument is not a non-empty list of role/content dicts.
     - redirect_refused: endpoint responded with a 3xx HTTP redirect.
     - http_error: endpoint returned a non-2xx HTTP status (details includes `status`, no headers).
-    - timeout: request timed out.
+    - timeout: request timed out (`timeout` limits the whole reply, not each socket wait; FL-154).
     - request_failed: network/transport error.
     - bad_response: response body is not valid JSON or lacks choices[0].message.content.
 """
@@ -34,6 +34,7 @@ import json
 import math
 import re
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -103,6 +104,43 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 _NO_REDIRECT_OPENER = transport.build_opener(_NoRedirectHandler(), purpose="cloud model")
+
+_READ_CHUNK = 65536
+
+
+def _response_socket(resp: Any) -> socket.socket | None:
+    """The socket under an http.client response, or None (test fakes, unusual wrappers)."""
+    raw = getattr(getattr(resp, "fp", None), "raw", None)
+    sock = getattr(raw, "_sock", None)
+    return sock if isinstance(sock, socket.socket) else None
+
+
+def _read_before(resp: Any, deadline: float) -> bytes:
+    """Read the whole reply, raising TimeoutError once `deadline` (time.monotonic()) has passed.
+
+    `urlopen(timeout=...)` limits each socket wait, not the request: a server that keeps sending a
+    byte now and then (keep-alive padding while a model thinks) never trips it (FL-154). Reading in
+    pieces and shrinking the socket timeout to the time left makes `timeout_seconds` a limit on the
+    whole reply.
+    """
+    read1 = getattr(resp, "read1", None)
+    if not callable(read1):
+        return resp.read()  # test fakes answer at once
+    sock = _response_socket(resp)
+    parts: list[bytes] = []
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("LLM reply took longer than the timeout")
+        if sock is not None:
+            try:
+                sock.settimeout(left)
+            except OSError:
+                sock = None
+        chunk = read1(_READ_CHUNK)
+        if not chunk:
+            return b"".join(parts)
+        parts.append(chunk)
 
 
 def _is_loopback(host: str) -> bool:
@@ -392,10 +430,11 @@ def make_llm(
             headers["Authorization"] = f"Bearer {api_key}"
         req = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
 
+        deadline = time.monotonic() + timeout_s
         try:
             with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
                 status = getattr(resp, "status", 200)
-                raw_bytes = resp.read()
+                raw_bytes = _read_before(resp, deadline)
         except urllib.error.HTTPError as exc:
             status = exc.code
             try:
