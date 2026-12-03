@@ -3273,6 +3273,17 @@ pre {
   padding: 8px 12px;
 }
 
+.sayit-key-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sayit-key-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
 .sayit-masked-key-dots {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 1rem;

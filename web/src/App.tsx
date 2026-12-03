@@ -329,6 +329,8 @@ export function App() {
   const savingBundleRef = useRef<SettingsBundle | null>(null);
   const pendingPolicySaveRef = useRef(false);
   const pendingRemoveTokenRef = useRef<string | null>(null);
+  const pendingSearchKeyActionRef = useRef<{ action: "save" | "delete"; label: string } | null>(null);
+  const pendingModelSecretActionRef = useRef<{ action: "save" | "delete"; label: string } | null>(null);
   const closeAfterPolicySaveRef = useRef(false);
   const saveBannerTimerRef = useRef<number | null>(null);
   const chatStreamRef = useRef<HTMLElement | null>(null);
@@ -1338,6 +1340,72 @@ export function App() {
   };
 
   useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !pendingSearchKeyActionRef.current) return;
+    const { action, label } = pendingSearchKeyActionRef.current;
+    pendingSearchKeyActionRef.current = null;
+    showSaveBanner(
+      notice.ok ? `${action === "save" ? "Saved" : "Deleted"} ${label} API key.` : notice.message,
+      notice.ok ? 2600 : 4000
+    );
+  }, [state.connection.setupNotice, showSaveBanner]);
+
+  const handleSearchKeyAction = (
+    action: "save" | "delete",
+    searchId: string,
+    label: string,
+    searchApiKey?: string
+  ): boolean => {
+    const sent = ctrl.sendSetup({
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+      allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+      askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+      search: searchId,
+      ...(action === "save" ? { searchApiKey } : { clearSearchApiKey: true }),
+    });
+    if (sent) {
+      pendingSearchKeyActionRef.current = { action, label };
+      showSaveBanner(`${action === "save" ? "Saving" : "Deleting"} ${label} API key...`, 10000);
+      return true;
+    }
+    showSaveBanner("The access layer is not connected. Start it (or reconnect), then try again.", 3200);
+    return false;
+  };
+
+  useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !pendingModelSecretActionRef.current) return;
+    const { action, label } = pendingModelSecretActionRef.current;
+    pendingModelSecretActionRef.current = null;
+    showSaveBanner(
+      notice.ok ? `${action === "save" ? "Saved" : "Deleted"} ${label}.` : notice.message,
+      notice.ok ? 2600 : 4000
+    );
+  }, [state.connection.setupNotice, showSaveBanner]);
+
+  const handleModelSecretAction = (
+    action: "save" | "delete",
+    payload: Partial<SetupPayload>,
+    label: string
+  ): boolean => {
+    const sent = ctrl.sendSetup({
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+      allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+      askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+      ...payload,
+    });
+    if (sent) {
+      pendingModelSecretActionRef.current = { action, label };
+      showSaveBanner(`${action === "save" ? "Saving" : "Deleting"} ${label}...`, 10000);
+      return true;
+    }
+    showSaveBanner("The access layer is not connected. Start it (or reconnect), then try again.", 3200);
+    return false;
+  };
+
+  useEffect(() => {
     if (workspaceMode !== "settings") return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -1404,7 +1472,9 @@ export function App() {
       runActive={state.run.active}
       setup={settingsView}
       selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
+      setupNotice={state.connection.setupNotice}
       onListModels={listModels}
+      onModelSecretAction={handleModelSecretAction}
     />
   );
   const signingElement = (
@@ -1424,6 +1494,8 @@ export function App() {
       bridgeReady={bridgeReady}
       runActive={state.run.active}
       searchOptions={state.connection.searchOptions}
+      setupNotice={state.connection.setupNotice}
+      onSearchKeyAction={handleSearchKeyAction}
     />
   );
   const renderSettingsPickers = (sections: ComposerSection[]) => (
