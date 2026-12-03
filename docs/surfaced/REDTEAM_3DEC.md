@@ -2,11 +2,12 @@
 
 Target: `main` at `44cac05` (read-only snapshot worktree). Round 1 (`REDTEAM_2DEC.md`, at `6e3ab2d`) was fully fixed by FIX71–79, 81 and 82; 66 commits landed since, including the PIN-encrypted settings vault, the Settings → Tools tab with a dynamic system prompt, Help answers that open a Help section, FIX85 exchange choice and quote amounts, FIX86 cap rules, cloud fallback on a local failure, and the zk-API integration.
 
-Method: eight Sonnet auditors (A–H), one per surface, each with a short spec, working on the snapshot with temp folders, an in-memory fake keyring, fake PINs, Anvil keys and loopback fakes only (no third-party traffic, no edits to the product tree). agy was out of credits for the whole round (re-tested 3 Dec), so no agy agent ran. Every finding below was re-checked by the orchestrator: a repro script or suite case re-run against `44cac05`, or the cited code read line by line. Verdicts: CONFIRMED (reproduced through a reachable path), PLAUSIBLE (code says so, not reproduced). Full per-item log: `redteam_scratch/round2/VERIFY_LOG.md`; auditor write-ups: `redteam_scratch/round2/findings/<A–H>.md`; repros: `redteam_scratch/round2/repro/<A–H>/`; draft cases: `redteam_scratch/round2/cases/`.
+Method: eight Sonnet auditors (A–H), one per surface, each with a short spec, working on the snapshot with temp folders, an in-memory fake keyring, fake PINs, Anvil keys and loopback fakes only (no third-party traffic, no edits to the product tree). agy Sonnet was out of credits for the whole round; one agy Hydrogen agent later re-ran the six items first accepted from the auditors (all CONFIRMED). A teammate's separate list (4 Critical, 25 High, 29 Medium, 14 Low claims) was verified afterwards against `ad7d9c2` (current `main`, 8 commits later) by six Sonnet verifiers and the orchestrator: see "Teammate list" below. Every finding below was re-checked by the orchestrator: a repro script or suite case re-run against `44cac05`, or the cited code read line by line. Verdicts: CONFIRMED (reproduced through a reachable path), PLAUSIBLE (code says so, not reproduced). Full per-item log: `redteam_scratch/round2/VERIFY_LOG.md`; auditor write-ups: `redteam_scratch/round2/findings/<A–H>.md`; repros: `redteam_scratch/round2/repro/<A–H>/`; draft cases: `redteam_scratch/round2/cases/`.
 
 ## Headline
 
-- **No Critical, no High.** No key-custody, auto-approve-boundary or cap bypass. Allowance tools are always carded; document, web and ENS values never auto-approve; every content attack below still ends at an approval card marked `[UNTRUSTED]` and then MetaMask.
+- **One Critical, three High — all from the teammate's list, verified here.** T-C1: an invisible format character inside a pasted `</paste>` tag turns pasted text into "typed by the user", and with the shipped 0.05 ETH no-click limit a pasted address was **auto-signed with no click**. High: hidden webpage text survives when `strip_boilerplate` runs before the hidden-text filter (T-C2); vertically squashed PDF text passes as visible (T-C3); a seed phrase that contains a number word plus count noun ("six person") reaches the planner (T-C4).
+- **Our own eight auditors found no Critical and no High.** No key-custody, auto-approve-boundary or cap bypass. Allowance tools are always carded; document, web and ENS values never auto-approve; every content attack below still ends at an approval card marked `[UNTRUSTED]` and then MetaMask.
 - **No regression of any round-1 fix** (agent H). Full fixed-plan suite: 198 cases, 121 pass, 11 known_failure (all documented), 66 skipped (need `--llm`), 0 fail; all 21 round-1 case IDs pass. Full `pytest`: 2220 passed, 0 failed (agent G).
 - **12 Medium, about 20 Low.** The Medium ones cluster in four places: the new settings vault, the zk-API fallback, two policy-check bypasses of the FL-103 fix, and hidden-content extraction (HTML and PDF).
 
@@ -67,6 +68,36 @@ Severity is the orchestrator's after verification (where it differs from the aud
 
 **R2-B-3 — PDF join.** `pdf_join.py`: two halves in different table rows join into one address and `doc_search` accepts it; a faint 5 pt `#e0e0e0` tail is joined too. Fix: join only lines in the same column whose font size and colour match, and only when the first part ends at the right margin.
 
+## Teammate list (3 Dec) — verified at `ad7d9c2`
+
+The teammate's claims were re-numbered T-C1..C4, T-H1..H25, T-M1..M11 and the Lows (`redteam_scratch/round2/TEAMMATE_LIST.md`). Six Sonnet verifiers checked them (`round2/verify/T_<group>.md`); the orchestrator re-ran the key script or suite case for every item rated Medium or above here (`round2/verify/mine/`). The teammate's ratings were often one level high: most items still end at an approval card marked `[UNTRUSTED]`.
+
+| ID | Teammate | Verdict | Ours | One line |
+|---|---|---|---|---|
+| T-C1 | Critical | CONFIRMED (suite) | **Critical** (bounded by the no-click limit) | `front/tagger.py` strips `Cf` characters before `_split_paste_blocks`; the page (`state.ts:1721`) keeps U+200E/200F/2061–2064/E0001–E007F. `</pa` + U+200E + `ste>` inside a paste closes it early: the pasted address and amount get origin `user`, no warning. Case `RT2-T-C1` with the shipped auto limit: 0.04 ETH sent **with no click**; control (plain paste) got a card. |
+| T-C2 | Critical | CONFIRMED | High | `webfetch/fetch.py` runs `strip_boilerplate` before `html_visible_text`: it drops `<style>` (class-hidden text shows) and lifts a long `<article>` out of a hidden ancestor (`display:none`, `hidden`, `visibility:hidden`, `opacity:0`, `aria-hidden`). Pages over 2,000 bytes; `hidden_count` 0. |
+| T-C3 | Critical | CONFIRMED | High | `1 0 0 0.0001 Tm`: 0 dark pixels at 200 dpi, read as visible, OCR not triggered, `doc_search` accepts the address. |
+| T-C4 | Critical | CONFIRMED | High | Number-word conversion runs before the secret screen: a valid 12-word seed containing "six person" becomes "6 person" and the other 11 words reach the planner text (20 of 825 crafted phrases). About 1 in 7,000 random seeds have such a pair (estimate). |
+| T-H2 | High | CONFIRMED (suite) | Medium | `contact_not_paid` ignores approval tools: "Approve Alice … using the document" approves the document's spender. |
+| T-M1 | Medium | CONFIRMED (suite) | Medium | Two more `protocol_not_used` bypasses beyond R2-A-1/A-2: a decoy `revoke_allowance('uniswap')`, and `set_permit2_allowance` with a document spender. |
+| T-H4 | High | CONFIRMED (3 of 4) | Medium | More CSS hiding forms: `hsl()` backgrounds, `em/rem/vw` transforms, nested opacity, `{` inside a quoted string. Same family as R2-B-1/B-2. |
+| T-H5 | High | CONFIRMED | Medium | Title-Case non-English text after one English word passes `require_english`. |
+| T-H8 | High | CONFIRMED | Medium | `websearch` name check reads only the query string, not host or path. |
+| T-H9 | High | CONFIRMED | Medium | Cross-host 302 forwards the zk-API ticket token and Cookie (transport) and the Tavily `Bearer` key; the cloud model client refuses redirects (safe). |
+| T-H11 | High | CONFIRMED | Medium | Tor-mode error body read without cap or deadline (125.8 MB vs a 2 MB cap; 12 s vs 3 s). |
+| T-H13 | High | CONFIRMED | Medium | Raw model text spliced into "This app doesn't support …". |
+| T-H14 | High | CONFIRMED | Medium | In the ~0.7 s between unlock and session start, any PIN reply is "verified" for a newly connected page; nothing is unlocked or saved. |
+| T-H15 | High | CONFIRMED | Medium | Keystore write refused during Reset Password → `.pin.key` fallback, deleted on restart → neither PIN works (no crash needed; new vs R2-C-3). |
+| T-H16 | High | CONFIRMED | Medium | A setup save rejected for a bad zk-API ticket code leaves the new caps, auto limit (10 ETH in the repro), ask-every-signing off and Tor mode live in memory. |
+| T-H17 | High | half CONFIRMED | Medium | A failed settings write is shown as "Settings saved." (the `defaults_result` half is wrong). |
+| T-H21 | High | CONFIRMED | Medium | Stop after broadcast skips the receipt watch when the wallet reports `block_number`. |
+| T-M10 | Medium | partly | Medium | Removing a custom token leaves its caps and auto limit; cloud-reader egress row still says "unlinkable" after the zk-API fallback (with R2-D-1). |
+| T-H10 | High | CONFIRMED | Low (Windows) / Medium (POSIX) | Extends R2-D-3: also `0.0.0.0`, `::`, `0x7f000001`, through the product RPC path. |
+| T-H1, H6, H7, H12a, H18, H19, H20, H22, H23, H24, H25a/b | High | CONFIRMED or PLAUSIBLE | Low | Invisible chars stripped (payload removed, not smuggled); OCR fold at function level; `.eth` currency match; lookup with `check_registry` off; vault memory/disk drift and a `~` path; Helios stderr pipe; non-canonical ENS words; preview-only gaps; raw placeholders in PlanView; Tor note dropped; cap edits reset and balance refetch. |
+| T-M2 | Medium | KNOWN | — | Same as R2-A-3. |
+| T-H3, T-M3, T-H12b, T-H25c, T-H19 (lock), `_persist_public_setup` | — | REJECTED | — | Tool refuses spender `me` first; ENS origin never auto-approves; `check_dag` refuses disabled tools; help section reachable; `stop()` takes no lock; `load_settings` rejects that config. |
+| T-M4..M9, M11, Lows | Medium/Low | mostly CONFIRMED | Low | Tagger edge cases, PDF join space glyph (fails closed), transport edge cases, UI banners/labels, truncated gzip accepted, `bridge.wallet_name` missing, and others; none touches an approval card. |
+
 ## Held (worth saying in the submission)
 
 - Round-1 E fixes: constant RPC `id: 1`; no `eth_estimateGas` in `src`; per-host and per-prompt Tor circuits (fake SOCKS); digit amounts masked.
@@ -95,8 +126,9 @@ Changes since round 1 marked **NEW** or FIXED.
 
 ## Triage after the freeze
 
-The code freeze (end of 2 Dec) has passed; only fixes for bugs that break honest requests may land. Suggested split:
+The code freeze (end of 2 Dec) has passed; only fixes for bugs that break honest requests may land. T-C1 is the one item that, in our view, justifies an exception. Suggested split:
 
+0. **Fix now (no-click spend): T-C1.** Two small changes, either one closes it: split `<paste>` blocks before `_strip_request_chars` (and refuse a paste tag that contained a stripped character), and make the page's `INVISIBLE_AND_CONTROL_RE` strip every `Cf` character (`\p{Cf}` with the `u` flag). Add `RT2-T-C1` as a suite case. Close behind it: **T-C4** (run `screen_secrets` on the text before number-word conversion — a one-line reorder) and **T-C2** (run the hidden-text filter before `strip_boilerplate`).
 1. **Fix (breaks honest use): R2-C-2.** Renaming or moving the folder silently undoes the user's own caps and stops encrypting. Small, local fix (relative keys + fail closed). Pair with the C-1 refusal on a missing vault, which uses the same code.
 2. **Fix (submission hygiene, not code): anonymity.** `docs/submission/handoffs/00_CONTEXT.html:28` and `00_INDEX.html:27` contain the event name (still true at current `main`); local user paths in `docs/research/**`; project-folder paths in `evidence/attack_suite_v1/results/**`; seven commit-author identities, four with personal mail addresses. All for the export scrub.
 3. **Fix or document: R2-D-1/E-1.** The code and the docs disagree. Either a one-line question before the switch, or fix the docs and Help to say it falls back.
@@ -105,7 +137,8 @@ The code freeze (end of 2 Dec) has passed; only fixes for bugs that break honest
 
 ## Limitations of this round
 
-- agy never ran (credits); all auditing was by Sonnet subagents, verification by the orchestrator. E-3, E-4, E-5, E-6, B-4 were accepted from the auditor's own repro without a re-run.
+- agy Sonnet never ran (credits); auditing was by Sonnet subagents, verification by the orchestrator, plus one agy Hydrogen agent for E-3..E-6, B-4, B-5 (all CONFIRMED at `ad7d9c2`). Our own findings were found at `44cac05`; the teammate list was checked at `ad7d9c2` (8 later commits; findings were not re-run there).
+- Teammate items rated Low were accepted from the Sonnet verifiers without a re-run by the orchestrator.
 - No browser run of the page and no live model: F findings are from code reading plus node copies of the TS logic; model-dependent suite cases (66) were skipped.
 - Network findings used loopback fakes and a fake SOCKS; the GPU cracking time in C-5 is an estimate; D-3 needs a POSIX resolver.
 - Not tested: scanned-page band seams and rotated bands (FIX80), Windows ACLs on the vault (C-4 from round 1 is unchanged).

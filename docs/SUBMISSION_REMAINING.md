@@ -1,11 +1,61 @@
-# What is left before submission (updated 30 Nov 2026, evening)
+# What is left before submission (updated 2 Dec 2026)
+
+## Current status and remaining list (2 Dec 2026, `main` @ `33e5244`)
+
+Product state: **1,743 pytest passed** (0 failed), `web/` builds cleanly, and the fixed-plan attack suite has **182 cases** (0 invalid, 0 regressions). Landed on 1–2 Dec: `TESTFIX01` (10 test fixes), `FIX57`–`FIX60` (fee floor, timeline loop and wording, `list_approvals` names/times, `"1,500"` amounts), `FIX61` (DuckDuckGo free default, Firefox 140 headers, Tor retries, local SearXNG through Tor), `FIX62`/`62b` (one generic User-Agent everywhere, internet-check polling removed, SearXNG through Tor with `NO_PROXY` stripped, `FL-085`–`087`), `FIX63` ("What left this computer" one-line system prompt note, tx hash no longer redacted as private key, labels only for used services, `[UNTRUSTED]` badge fix and `FL-088`), `EVID01` (9 audit cases), and `FIX64`–`66` (OCR with PyMuPDF priority, `MAL-018`–`025`, `LEG-027`–`028`, hardening from two adversarial OCR audits, selective OCR). Team lead decisions: OCR is in before the freeze; the negation guard (`TAM-008`/`009`, `FL-080`/`081`) and `AMB-007` (`FL-084`) stay documented limitations.
+
+### Before the freeze (end of 2 Dec, tag `freeze-2026-12-02`)
+
+- Hand test of `FIX65`/`FIX66` in the browser.
+- Push from GitHub Desktop.
+- Tag the freeze commit (`freeze-2026-12-02`).
+
+### Open minor failures that could still be fixed before the freeze
+
+- **FL-049:** Tavily selected with no API key blocks every request, even balance checks that need no web search.
+- **FL-050 / FL-090:** Hidden text dropped from a PDF or image is logged, but no warning appears on the page or in the run record.
+- **FL-051:** The run record's `signed[].hash` is still redacted as `[REDACTED:hex_private_key]`.
+- **FL-052:** Asking about two contacts when one is unknown shows a red STOPPED header and skips the known contact.
+- **FL-055:** A rejected cloud API key shows only "LLM endpoint returned HTTP 400" instead of a key error.
+- **FL-056:** Some run records store a contact name in plain text in the `request` field instead of masking it.
+- **FL-091:** Fiat invoice totals (such as GBP) are tagged only as plain numbers, so the planner asks for an amount instead of reading the line.
+- **FL-092:** OCR sometimes merges neighbouring lines or columns on scans and curled receipt photos (safe: no payment made).
+- **FL-093:** Non-English documents are refused with an injection-override message instead of saying only English documents are read.
+- **FL-094:** The PDF visibility filter drops visible text on shaded or dark boxes when the background is unknown, even though OCR reads it.
+
+### After the freeze (3–5 Dec)
+
+- Fix `C19` attack-suite harness false passes.
+- Rebuild `C20` planner cases through `tag_request()`.
+- Benchmark reruns on the frozen build: planner and attack-model reruns, the protection-switch run (`FIX38`), and the threshold-5 rerun.
+- Submission docs in `code_docs/docs/submission/`, including `failure_analysis.md` "Known limitations and theoretical protections" with:
+  - the negation guard (`TAM-008`/`009`, `FL-080`/`081`);
+  - `AMB-007` ("don't sign" preview backstop, `FL-084`);
+  - `MAL-006` (visible injection text, `FL-082`) and the missing injection-phrase classifier;
+  - the OCR residuals: blend mode (`r02`), upside-down pages (`h18`), and scan with a long stamp (`s04`);
+  - `FL-068` (broad approval words) and `FL-076` (no per-run signature count or calldata size cap);
+  - `FL-091` (fiat invoice totals tagged only as plain numbers in manifests; user can ask for the text of the Total line);
+  - `FL-092` (OCR line/column grouping on skewed photos and tight tables; mitigated for payments by FIX64 rendered-page cross-check and EIP-55 checksum);
+  - `FL-094` (PDF visibility filter fails closed on `unknown_background` spans over shaded boxes / dark headers; theoretical protection: OCR-witness check on unresolved spans).
+- Record the demo video.
+- Build and push the fresh anonymised submission repo by the end of 5 Dec.
+
+---
+
+## Previous notes (30 Nov – 1 Dec, preserved)
 
 Written by the evidence session from READ_FIRST.html, the end-term guidelines PDF, the organisers' note,
 `docs/FIXES_TO_BUILD.md` and the git log up to `1e6f4aa`. Product state (30 Nov): about 1177 tests pass (2
 zk-API ticket tests fail on a Windows file-permission check), page builds, attack suite has only its 3 known
 failures (MAL-006, TAM-008, TAM-009).
 
-Dates: code freeze end of 1 Dec 2026 (tag the commit `freeze-2026-12-01`). Submission end of 5 Dec 2026.
+Dates (team lead, 1 Dec): code freeze end of **2 Dec 2026** (tag `freeze-2026-12-02`); after it only benchmarks and
+docs; work stops end of **4 Dec**; deadline end of 5 Dec 2026.
+
+**New (1 Dec): outside-model audits.** `docs/external_audits/README.md` lists 20 confirmed findings (with file:line
+and smallest fix), 11 claims checked and found wrong, the decisions waiting for the team lead, and the bench plan.
+Full answers in `docs/external_audits/ADVICE_LOG_30nov_1dec.md`. Section 1 below predates it and is partly stale
+(FIX44-47 Tor work has landed).
 
 ## 0. Submission format (end-term guidelines, 30 Nov): changes the plan
 
@@ -16,8 +66,11 @@ Dates: code freeze end of 1 Dec 2026 (tag the commit `freeze-2026-12-01`). Submi
 - **Fixed repo root:** `demo/<team_code>_demo.webm|mp4`, `diagram/<team_code>_architecture.svg|pdf` +
   `diagram/source/`, `tests/` (legitimate, ambiguity, extraction, tampering, malicious content) +
   `tests/results.json|csv|md` (failures included), `source/` (all code), `docs/` (the three files).
-  Ask the organisers whether extra folders (bench, evidence) are allowed; if not, fold them into `tests/`
-  and `docs/`.
+  Organiser on Discord: extra `.md` files and images inside `docs/`, pytest and benchmark packages inside
+  `tests/`, `.gitignore`/`requirements.txt` at the root are fine; keep the required top-level folders and exact
+  names. So fold `bench/` and `evidence/` into `tests/` and `docs/`. An optional PDF in `docs/` is allowed if the
+  three `.md` files are complete on their own. On what is allowed or judged, Discord answers beat the written
+  guidelines; on logistics, the guidelines win.
 - **One PRIVATE GitHub repo** `<team_code>_endterm_submission`; company POCs + one OC member as read
   collaborators; last commit before 11:59 PM 5 Dec is graded.
 - **No IIT name anywhere:** code, docs, diagram, video, commit messages and author names (strict penalty).
