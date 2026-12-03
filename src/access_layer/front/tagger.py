@@ -221,7 +221,9 @@ _NUM_RUN_RE = re.compile(
 )
 
 
-def _continues_a_number(text: str, end: int, *, allow_and: bool = True) -> bool:
+def _continues_a_number(
+    text: str, end: int, *, allow_and: bool = True, digit_names: tuple[str, ...] = ()
+) -> bool:
     """True if the word before `end` is part of a number: a number word, a digit, or a decimal word.
 
     "one point five ETH" or "1 point five ETH" must not become "one point 5 ETH" (a masked amount
@@ -235,21 +237,34 @@ def _continues_a_number(text: str, end: int, *, allow_and: bool = True) -> bool:
         return False
     if prev in _UNIT_WORDS or prev in _TENS_WORDS or prev in _SCALE_WORDS or prev in _DECIMAL_WORDS:
         return True
-    if prev[-1].isdigit():
-        return True
+    # Only a whole number ("1", "0.5", "1,") continues the number; a name that ends in a digit
+    # ("Permit2", "v3", "uniswapv3") does not (3 Dec hand test: "swap on uniswap v3 two ETH").
+    if _NUMERIC_TOKEN_RE.fullmatch(prev):
+        # ...unless that digit ends a contact name ("Bob 2" in "pay Bob 2 two USDC")...
+        head = text[: before.end(1)].lower()
+        if any(head.endswith(n) and (len(head) == len(n) or not head[-len(n) - 1].isalnum()) for n in digit_names):
+            return False
+        # ...or a protocol name ("Uniswap v 3 two ETH").
+        window_start = max(0, before.start(1) - 20)
+        return not any(
+            pm.end(1) == before.end(1)
+            for pm in _PROTOCOL_NUMBER_RE.finditer(text, window_start, before.end(1) + 1)
+        )
     # "one hundred and five" is one run already; "five and two ETH" is not one number.
     if prev == "and" and allow_and:
-        return _continues_a_number(text, before.start(), allow_and=False)
+        return _continues_a_number(text, before.start(), allow_and=False, digit_names=digit_names)
     return False
 
 
-def _number_words_to_digits(text: str) -> str:
+def _number_words_to_digits(text: str, names: Sequence[str] = ()) -> str:
     """Rewrite a run of number words directly before a token symbol or a count word as digits.
 
     The whole run must read as exactly one number and must start the number; otherwise ("one and
     two ETH", "one point five ETH") it is left as typed, so a partly converted amount can never be
     masked as the wrong value.
     """
+    # Contact names that end in a digit ("Bob 2"): that digit is part of the name, not the number.
+    digit_names = tuple(n.strip().lower() for n in names if isinstance(n, str) and n.strip()[-1:].isdigit())
     followers = sorted({*(_default_currency_symbols()), *_COUNT_NOUNS}, key=len, reverse=True)
     follow_re = re.compile(
         r"\s+(?:" + "|".join(re.escape(f) for f in followers) + r")(?!\w)",
@@ -260,7 +275,7 @@ def _number_words_to_digits(text: str) -> str:
     for m in _NUM_RUN_RE.finditer(text):
         if follow_re.match(text, m.end()) is None:
             continue
-        if _continues_a_number(text, m.start()):
+        if _continues_a_number(text, m.start(), digit_names=digit_names):
             continue
         value = _number_phrase_value(m.group("num"))
         if value is None:
@@ -270,6 +285,15 @@ def _number_words_to_digits(text: str) -> str:
         last = m.end()
     out.append(text[last:])
     return "".join(out)
+
+
+# 3 Dec hand test: the digit in a protocol name typed with a space ("Permit 2", "Uniswap v 3") is part
+# of the name, not a number. Next to a token symbol it is still an amount ("permit 2 USDC").
+_PROTOCOL_NUMBER_RE = re.compile(
+    r"(?<!\w)(?:permit|(?:uni|sushi) ?swap ?v) ?(\d)(?![\w.,])",
+    re.IGNORECASE,
+)
+_NUMERIC_TOKEN_RE = re.compile(r"\d[\d.,]*")
 
 
 _COUNT_NUMBER_RE = re.compile(
@@ -543,6 +567,7 @@ def _scan_spans(
     clar_spans = [(cm.start(), cm.end()) for cm in _CLARIFICATION_MARKER_RE.finditer(text)]
     doc_num_spans = [(dm.start(1), dm.end(1)) for dm in _DOC_NUMBER_RE.finditer(text)]
     doc_num_spans += [(cm.start(1), cm.end(1)) for cm in _COUNT_NUMBER_RE.finditer(text)]
+    doc_num_spans += [(pm.start(1), pm.end(1)) for pm in _PROTOCOL_NUMBER_RE.finditer(text)]
     num_re =_CSV_NUM_RE if csv_mode else _NUM_RE
     for m in num_re.finditer(text):
         s, e = m.start(), m.end()
@@ -699,7 +724,7 @@ def tag_request(
     if isinstance(attachments, (str, bytes, dict)) or not isinstance(attachments, Sequence):
         raise ModuleError(MOD, "bad_attachments", "attachments must be a sequence of Attachment objects")
     text = _strip_request_chars(text)
-    text = _number_words_to_digits(text)
+    text = _number_words_to_digits(text, list(address_book))
     segments = _split_paste_blocks(text)
     # The limit is on what the user typed: clarification lines the session appended (up to five
     # questions with answers of at most 500 characters each) do not count towards it.

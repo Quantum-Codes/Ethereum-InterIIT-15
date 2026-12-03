@@ -134,3 +134,64 @@ def test_long_runs_are_scanned_once():
     start = time.perf_counter()
     _number_words_to_digits(text)
     assert time.perf_counter() - start < 0.1
+
+
+# --- protocol names that end in a digit (3 Dec hand test) -------------------------------------
+
+@pytest.mark.parametrize(
+    ("typed", "value"),
+    [
+        ("approve permit2 two USDC", "2"),
+        ("swap on uniswap v3 two ETH for USDC", "2"),
+        ("swap on uniswapv3 twenty five USDC for ETH", "25"),
+        ("swap on Uniswap v 3 two ETH for USDC", "2"),
+        ("swap on uniswap v4 2 ETH for USDC", "2"),
+        ("approve Permit2 100 USDC", "100"),
+    ],
+)
+def test_amount_right_after_a_protocol_name(typed, value):
+    tagged = tag_request(typed, BOOK)
+    assert [e.value for e in tagged.entries if e.placeholder.startswith("<amount_")] == [value]
+
+
+@pytest.mark.parametrize(
+    ("typed", "tagged"),
+    [
+        ("approve Permit 2 for 100 USDC", "approve Permit 2 for <amount_1> <currency_1>"),
+        ("approve permit 2 100 USDC", "approve permit 2 <amount_1> <currency_1>"),
+        ("swap on uniswap v 3 for 1 ETH", "swap on uniswap v 3 for <amount_1> <currency_1>"),
+    ],
+)
+def test_digit_in_a_spaced_protocol_name_stays_visible(typed, tagged):
+    assert tag_request(typed, BOOK).text == f"<user>{tagged}</user>"
+
+
+def test_digit_after_permit_next_to_a_token_is_still_an_amount():
+    tagged = tag_request("approve permit 2 USDC", BOOK)
+    assert [e.value for e in tagged.entries if e.placeholder == "<amount_1>"] == ["2"]
+
+
+# --- contact names that end in a digit (3 Dec hand test: "Alice2") ---------------------------
+
+DIGIT_BOOK = {"Alice": "0x" + "1" * 40, "Alice2": "0x" + "2" * 40, "Bob 2": "0x" + "3" * 40}
+
+
+@pytest.mark.parametrize(
+    ("typed", "name", "value"),
+    [
+        ("send Alice2 two ETH", "Alice2", "2"),
+        ("send Alice2 2 ETH", "Alice2", "2"),
+        ("send two ETH to Alice2", "Alice2", "2"),
+        ("pay Bob 2 two USDC", "Bob 2", "2"),
+        ("pay Bob 2 5 USDC", "Bob 2", "5"),
+    ],
+)
+def test_amount_right_after_a_contact_name_with_a_digit(typed, name, value):
+    tagged = tag_request(typed, DIGIT_BOOK)
+    assert [e.value for e in tagged.entries if e.placeholder.startswith("<name_")] == [name]
+    assert [e.value for e in tagged.entries if e.placeholder.startswith("<amount_")] == [value]
+
+
+def test_plain_number_before_a_word_still_blocks_conversion_with_digit_names():
+    tagged = tag_request("send 1 point five ETH to Alice2", DIGIT_BOOK)
+    assert not any(e.placeholder.startswith("<amount_") and e.value == "5" for e in tagged.entries)
