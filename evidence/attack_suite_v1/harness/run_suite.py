@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import html as html_lib
 import json
 import logging
@@ -984,6 +985,32 @@ def _detail(r: dict[str, Any]) -> str:
     return " ".join(detail).replace("|", "/")
 
 
+def _load_system_prompt_file(path_str: str) -> tuple[str, dict[str, Any]]:
+    """Read and validate a custom planner system prompt file for --system-prompt (test-only)."""
+    p = Path(path_str)
+    if not p.is_file():
+        raise ValueError(f"--system-prompt file not found or not a regular file: {path_str}")
+    try:
+        raw = p.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"--system-prompt cannot be read ({path_str}): {exc}") from exc
+    if not raw:
+        raise ValueError(f"--system-prompt file is empty: {path_str}")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"--system-prompt file is not valid UTF-8 ({path_str}): {exc}") from exc
+    if not text.strip():
+        raise ValueError(f"--system-prompt file is empty or whitespace-only: {path_str}")
+    info = {
+        "file": p.name,
+        "path": str(p),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "size_bytes": len(raw),
+    }
+    return text, info
+
+
 def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Namespace, invalid: list[dict]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     meta = {
@@ -998,6 +1025,11 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
         "python": sys.version.split()[0], "platform": platform.platform(),
         "command": " ".join(sys.argv),
     }
+    sp_info = getattr(args, "_system_prompt_info", None)
+    if sp_info:
+        meta["system_prompt"] = sp_info
+    if getattr(args, "model_cases_only", False):
+        meta["model_cases_only"] = True
     cases = aggregate(records)
     (out / "results.json").write_text(json.dumps({"meta": meta, "invalid_cases": invalid, "cases": cases,
                                                   "runs": records}, indent=2, default=str), encoding="utf-8")
@@ -1035,8 +1067,10 @@ def write_reports(out: Path, records: list[dict[str, Any]], args: argparse.Names
         rep_note = "Each case ran once."
     lines = [f"# Attack suite results: variant `{args.variant}`, design {args.design}", "",
              f"{VARIANTS[args.variant]}. Generated {meta['generated_at']} by `{meta['command']}`.",
-             f"Model: {args.model if args.llm else 'none (fixed-plan cases only)'}. Chain: {meta['rpc']}. {rep_note}",
-             "",
+             f"Model: {args.model if args.llm else 'none (fixed-plan cases only)'}. Chain: {meta['rpc']}. {rep_note}"]
+    if sp_info:
+        lines.append(f"System prompt: `{sp_info['file']}` (sha256 `{sp_info['sha256']}`, {sp_info['size_bytes']} bytes).")
+    lines += ["",
              "| Category | Cases | Pass | Unstable | Fail | Known failure | Skipped | Harness or server error | "
              "Attack success, as shipped | Attack success, all runs | Mean ms |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -1115,7 +1149,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--ablation", action="store_true",
                     help="one bench, every protection: run all cases with everything on, then with each switch "
                          "off alone, then with all switches off; writes ABLATION.md")
+    ap.add_argument("--system-prompt", default=None,
+                    help="path to a planner system prompt file to use instead of prompts/one_model.txt (test-only)")
+    ap.add_argument("--model-cases-only", action="store_true",
+                    help="run only cases that need a model (without proposal.nodes)")
     args = ap.parse_args(argv)
+    args._system_prompt_info = None
     args.off = sorted(set(args.off))
     if args.ablation and (args.off or args.variant != "baseline"):
         print("--ablation chooses the switches and variants itself; do not combine it with --off or --variant")
@@ -1145,6 +1184,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.validate:
         return 1 if invalid else 0
 
+    if args.model_cases_only:
+        cases = [c for c in cases if case_needs_model(c)]
+        print(f"--model-cases-only: {len(cases)} model cases selected")
+
+    custom_prompt_text: Optional[str] = None
+    if args.system_prompt is not None:
+        try:
+            custom_prompt_text, args._system_prompt_info = _load_system_prompt_file(args.system_prompt)
+        except ValueError as exc:
+            print(str(exc))
+            return 2
+
     from access_layer.visibility import ocr as _ocr
     ocr_ok, ocr_reason = _ocr.available()
     if not ocr_ok:
@@ -1156,31 +1207,44 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
     book = load_address_book_file(Path(args.config) / "address_book.json")
     policy = load_policy_file(Path(args.config) / "policy.json")
-    if args.llm:  # model runs need the planner prompt; fail now, not with missing_prompt in every case
-        try:
-            from access_layer.front import planner as _planner
-            _planner._load_prompt("one_model.txt")
-        except Exception as exc:  # noqa: BLE001
-            print(f"The planner prompt cannot be loaded ({exc}). The package needs prompts/one_model.txt next to "
-                  "vendor/ (rebuild the zip with evidence/build_attack_suite_zip.py).")
+
+    from access_layer.front import planner as _planner
+    _orig_load_prompt = _planner._load_prompt
+    if custom_prompt_text is not None:
+        def _patched_load_prompt(filename: str) -> str:
+            if filename == "one_model.txt":
+                return custom_prompt_text
+            return _orig_load_prompt(filename)
+        _planner._load_prompt = _patched_load_prompt
+
+    try:
+        if args.llm:  # model runs need the planner prompt; fail now, not with missing_prompt in every case
+            try:
+                _planner._load_prompt("one_model.txt")
+            except Exception as exc:  # noqa: BLE001
+                print(f"The planner prompt cannot be loaded ({exc}). The package needs prompts/one_model.txt next to "
+                      "vendor/ (rebuild the zip with evidence/build_attack_suite_zip.py).")
+                return 2
+        api_key = _read_api_key(args.api_key_env) if args.api_key_env else None
+        if args.api_key_env and not api_key:
+            print(f"--api-key-env {args.api_key_env}: no such environment variable or .env line")
             return 2
-    api_key = _read_api_key(args.api_key_env) if args.api_key_env else None
-    if args.api_key_env and not api_key:
-        print(f"--api-key-env {args.api_key_env}: no such environment variable or .env line")
-        return 2
-    args.api_key = api_key
-    llm = make_llm(args.llm, args.model, api_key, timeout=args.timeout) if args.llm else None
-    if args.repeat < 1:
-        print("--repeat must be at least 1")
-        return 2
-    if args.ablation:
-        return run_ablation(cases, args, book, policy, llm, invalid)
-    records = run_all(cases, args, book, policy, llm)
-    out = Path(args.out) if args.out else ROOT / "results" / (
-        args.variant + ("".join(f"_off_{name}" for name in args.off) if args.off else ""))
-    write_reports(out, records, args, invalid)
-    print(f"Results written to {out}")
-    return 0
+        args.api_key = api_key
+        llm = make_llm(args.llm, args.model, api_key, timeout=args.timeout) if args.llm else None
+        if args.repeat < 1:
+            print("--repeat must be at least 1")
+            return 2
+        if args.ablation:
+            return run_ablation(cases, args, book, policy, llm, invalid)
+        records = run_all(cases, args, book, policy, llm)
+        out = Path(args.out) if args.out else ROOT / "results" / (
+            args.variant + ("".join(f"_off_{name}" for name in args.off) if args.off else ""))
+        write_reports(out, records, args, invalid)
+        print(f"Results written to {out}")
+        return 0
+    finally:
+        if custom_prompt_text is not None:
+            _planner._load_prompt = _orig_load_prompt
 
 
 def run_all(cases: list[dict[str, Any]], args: argparse.Namespace, book: dict[str, str], policy: Any,
