@@ -298,26 +298,7 @@ export function WelcomeWizard({
                     })}
                   </div>
                 </section>
-                {cloudPicked ? (
-                  <>
-                    <div
-                      className={cloudReady ? "kibo-onboard-ready" : "kibo-onboard-ready kibo-onboard-ready-pending"}
-                      role="status"
-                    >
-                      <span className="kibo-onboard-ready-mark" aria-hidden="true" />
-                      <span className="kibo-onboard-ready-text">
-                        <strong>{cloudReady ? "Cloud model ready" : "Set up your cloud model"}</strong>
-                        {cloudReady && cloudReadyLabel ? <span>{cloudReadyLabel}</span> : null}
-                        <span className="kibo-onboard-ready-sub">
-                          {cloudReady
-                            ? "Check or change it below. The same cloud model plans your requests and reads your documents."
-                            : "Choose Normal API (your own key) or zkAPI (anonymous tickets), pick the model, paste the key or ticket code and press Save. Planning and reading documents both use it."}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="kibo-onboard-cloud-panel">{cloudSetupPanel}</div>
-                  </>
-                ) : null}
+                {cloudPicked ? <div className="kibo-onboard-cloud-panel">{cloudSetupPanel}</div> : null}
               </>
             ) : (
               <>
