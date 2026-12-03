@@ -2725,7 +2725,7 @@ pre {
   max-height: 220px;
   font: inherit;
   line-height: 1.4;
-  color: #111827;
+  color: transparent;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: break-word;
@@ -2740,7 +2740,7 @@ pre {
 }
 
 .sayit-pasted-tag {
-  color: #2563eb;
+  color: transparent;
   background: rgba(37, 99, 235, 0.1);
   border-radius: 4px;
 }
@@ -2764,19 +2764,28 @@ pre {
   min-height: 64px;
   max-height: 220px;
   height: auto;
+  font: inherit;
   line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
   resize: none;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sayit-composer-dock #prompt-input::-webkit-scrollbar {
+  display: none;
 }
 
 .sayit-composer-dock #prompt-input.prompt-textarea-overlay {
-  color: transparent;
+  color: #111827;
   caret-color: #111827;
 }
 
 .sayit-composer-dock #prompt-input.prompt-textarea-overlay::selection {
   background: rgba(37, 99, 235, 0.25);
-  color: transparent;
+  color: #111827;
 }
 
 .sayit-paste-strip {
@@ -4492,7 +4501,7 @@ pre {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--code-bg);
@@ -4523,6 +4532,7 @@ pre {
   gap: 8px;
   flex-wrap: wrap;
   flex: 1 1 auto;
+  min-width: 0;
 }
 
 .math-node-wrap {
@@ -4581,6 +4591,7 @@ pre {
   display: inline-flex;
   gap: 6px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .provenance-badge {
@@ -8065,11 +8076,11 @@ pre {
 }
 
 .sayit-user-edit-backdrop {
-  color: #111827;
+  color: transparent;
 }
 
 .sayit-user-bubble-editing .sayit-pasted-tag {
-  color: #2563eb;
+  color: transparent;
   background: rgba(37, 99, 235, 0.12);
 }
 
@@ -8101,13 +8112,13 @@ pre {
 }
 
 .sayit-user-edit-input-overlay {
-  color: transparent;
+  color: #111827;
   caret-color: #111827;
 }
 
 .sayit-user-edit-input-overlay::selection {
   background: rgba(37, 99, 235, 0.25);
-  color: transparent;
+  color: #111827;
 }
 
 .sayit-user-edit-error,

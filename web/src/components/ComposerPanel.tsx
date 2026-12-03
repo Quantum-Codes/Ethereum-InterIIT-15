@@ -334,6 +334,8 @@ export function ComposerPanel({
     );
     el.style.height = `${nextHeight}px`;
     syncBackdropScroll();
+    const frame = window.requestAnimationFrame(syncBackdropScroll);
+    return () => window.cancelAnimationFrame(frame);
   }, [text, runActive, isSettingsMode]);
 
   const openPasteDialog = (rawText: string, start: number, end: number) => {
@@ -917,6 +919,7 @@ export function ComposerPanel({
                 placeholder="eg: send 5ETH to my manager"
                 onChange={(e) => onTextChange(e.target.value)}
                 onKeyDown={handlePromptKeyDown}
+                onKeyUp={syncBackdropScroll}
                 onScroll={syncBackdropScroll}
                 onPaste={handlePaste}
                 onDrop={handleDrop}
