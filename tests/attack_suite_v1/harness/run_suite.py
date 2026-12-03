@@ -34,7 +34,7 @@ from typing import Any, Optional
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-for candidate in (ROOT / "vendor", ROOT.parent.parent / "src"):
+for candidate in (ROOT / "vendor", ROOT.parent.parent / "source" / "src"):  # zip package, else the repo (tests/attack_suite_v1 -> source/src)
     if (candidate / "access_layer").is_dir():
         sys.path.insert(0, str(candidate))
         break
@@ -406,7 +406,7 @@ def _read_api_key(name: str) -> str | None:
     val = os.environ.get(name)
     if val:
         return val.strip()
-    env_file = ROOT.parent.parent / ".env"
+    env_file = ROOT.parent.parent / "source" / ".env"  # the app's own .env (next to examples/)
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8").splitlines():
             if line.strip().startswith(name + "="):

@@ -12,7 +12,7 @@ from access_layer.app import helios as h
 from access_layer.app.session import _parse_helios_settings
 from access_layer.core import ModuleError
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 
 
 def test_settings_default_to_wasm_with_a_longer_first_sync() -> None:
@@ -72,7 +72,7 @@ def test_check_reports_missing_node_and_missing_package(monkeypatch: pytest.Monk
     monkeypatch.setattr(h.shutil, "which", lambda name: "/usr/bin/node")
     monkeypatch.setattr(h, "WASM_PACKAGE_DIR", tmp_path / "missing")
     ok, detail = h.check_helios(cfg)
-    assert ok is False and "npm --prefix web install" in detail
+    assert ok is False and "npm --prefix source/web install" in detail
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")

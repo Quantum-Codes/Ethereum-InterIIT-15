@@ -1,6 +1,6 @@
-prompts/**/*.txt text eol=lf
-prompts/*.txt text eol=lf
-bench/prompts/**/*.txt text eol=lf
+source/prompts/**/*.txt text eol=lf
+source/prompts/*.txt text eol=lf
+tests/bench/prompts/**/*.txt text eol=lf
 
 # Binary evidence files: never convert line endings (a PDF without NUL bytes looks like text to git).
 *.pdf binary

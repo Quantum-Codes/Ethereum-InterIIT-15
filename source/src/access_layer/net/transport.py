@@ -74,8 +74,8 @@ log = logging.getLogger("access_layer.net")
 
 PYSOCKS_MISSING_MESSAGE = (
     "PySocks is not installed, so requests cannot go through Tor. "
-    "Run: .venv/bin/python -m pip install -r requirements.txt "
-    "(Windows: .venv\\Scripts\\python.exe -m pip install -r requirements.txt), "
+    "Run: .venv/bin/python -m pip install -r source/requirements.txt "
+    "(Windows: .venv\\Scripts\\python.exe -m pip install -r source/requirements.txt), "
     "or switch Settings > Network to Use my own IP."
 )
 

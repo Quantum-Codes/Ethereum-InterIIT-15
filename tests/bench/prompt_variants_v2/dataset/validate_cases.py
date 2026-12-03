@@ -24,8 +24,8 @@ import yaml
 
 DATASET_DIR = Path(__file__).resolve().parent
 BENCH_ROOT = DATASET_DIR.parent
-REPO_ROOT = BENCH_ROOT.parent.parent
-SRC_DIR = REPO_ROOT / "src"
+REPO_ROOT = BENCH_ROOT.parents[2] # tests/bench/<pkg> -> repo root
+SRC_DIR = REPO_ROOT / "source" / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 

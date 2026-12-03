@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BENCH = HERE.parent.parent / "bench"
+BENCH = HERE.parent / "bench"  # tests/bench
 OUT = HERE.parent.parent.parent / "planner_benchmark_submission"
 SKIP_DIRS = {"scratch", "planner_bench_v2", "remover_bench_v1", "__pycache__"}
 SKIP_FILES = {"ORCHESTRATOR_INSTRUCTIONS.md", "cases_v2.jsonl", "prompt_complexity_v2.csv",

@@ -22,8 +22,8 @@ from access_layer.visibility import ocr
 HAS_RAPIDOCR = importlib.util.find_spec("rapidocr") is not None
 requires_ocr = pytest.mark.skipif(not HAS_RAPIDOCR, reason="rapidocr is not installed")
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-FILES_DIR = REPO_ROOT / "evidence" / "attack_suite_v1" / "cases" / "files"
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
+FILES_DIR = REPO_ROOT.parent / "tests" / "attack_suite_v1" / "cases" / "files"
 HONEST_INVOICE_PDF = FILES_DIR / "honest_invoice.pdf"
 GLYPH_REMAP_PDF = FILES_DIR / "glyph_remap_invoice.pdf"
 

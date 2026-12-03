@@ -21,10 +21,12 @@ with tempfile.TemporaryDirectory() as tmp:
     for p in (stage / "results").iterdir():
         if p.name != ".keep":
             shutil.rmtree(p) if p.is_dir() else p.unlink()
-    shutil.copytree(CODE / "src" / "access_layer", stage / "vendor" / "access_layer", ignore=ignore)
+    shutil.copytree(CODE / "source" / "src" / "access_layer", stage / "vendor" / "access_layer", ignore=ignore)
     # the planner reads <package>/prompts/one_model.txt (front/planner.py: parents[3] / "prompts")
-    shutil.copytree(CODE / "prompts", stage / "prompts", ignore=ignore)
-    shutil.copy(CODE / "docs" / "submission" / "TODO_FOR_CODE.md", stage / "TODO_FOR_CODE.md")
+    shutil.copytree(CODE / "source" / "prompts", stage / "prompts", ignore=ignore)
+    todo = CODE / "docs" / "TODO_FOR_CODE.md"  # gone since the docs were centralized; copied only if present
+    if todo.is_file():
+        shutil.copy(todo, stage / "TODO_FOR_CODE.md")
     zip_path = shutil.make_archive(str(OUT), "zip", root_dir=tmp, base_dir="attack_suite_v1")
 print("wrote", zip_path)
 

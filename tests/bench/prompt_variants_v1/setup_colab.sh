@@ -3,11 +3,11 @@ set -euo pipefail
 
 # Idempotent setup for prompt_variants_v1 on Google Colab (or any CUDA Linux host).
 # Usage:
-#   bash bench/prompt_variants_v1/setup_colab.sh [--model gemma-4-e4b] [--model qwen3.5-4b]
-#   bash bench/prompt_variants_v1/setup_colab.sh --model all
+#   bash tests/bench/prompt_variants_v1/setup_colab.sh [--model gemma-4-e4b] [--model qwen3.5-4b]
+#   bash tests/bench/prompt_variants_v1/setup_colab.sh --model all
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"  # tests/bench/<pkg> -> repo root
 MODELS_JSON="$SCRIPT_DIR/models.json"
 MODELS_DIR="${MODELS_DIR:-$SCRIPT_DIR/models}"
 RESULTS_DIR="$SCRIPT_DIR/results"
@@ -67,7 +67,7 @@ echo "=== Recording environment to $RESULTS_DIR/env.txt ==="
 } | tee "$RESULTS_DIR/env.txt"
 
 echo "=== Installing pinned product requirements ==="
-"$PYTHON_BIN" -m pip install -q -r "$REPO_ROOT/requirements.txt"
+"$PYTHON_BIN" -m pip install -q -r "$REPO_ROOT/source/requirements.txt"
 "$PYTHON_BIN" -m pip install -q huggingface_hub
 
 echo "=== Checking llama-server (tag $LLAMA_TAG) ==="

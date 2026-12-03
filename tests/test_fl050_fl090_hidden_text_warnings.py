@@ -14,7 +14,7 @@ from access_layer.dag import DictEntry, Node
 from access_layer.front import PlanResult, tag_request
 from access_layer.visibility import ocr
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 ADDR = "0x" + "11" * 20
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"

@@ -62,7 +62,7 @@ def test_searxng_helper_uses_the_same_user_agent():
     import importlib.util
     from pathlib import Path
 
-    path = Path(__file__).resolve().parents[1] / "examples" / "searxng" / "searxng_local.py"
+    path = (Path(__file__).resolve().parents[1] / "source") / "examples" / "searxng" / "searxng_local.py"
     spec = importlib.util.spec_from_file_location("searxng_local", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -73,7 +73,7 @@ def test_searxng_helper_uses_the_same_user_agent():
 def test_helios_node_script_sets_the_same_user_agent():
     from pathlib import Path
 
-    text = (Path(__file__).resolve().parents[1] / "web" / "scripts" / "helios-rpc.mjs").read_text(encoding="utf-8")
+    text = ((Path(__file__).resolve().parents[1] / "source") / "web" / "scripts" / "helios-rpc.mjs").read_text(encoding="utf-8")
     assert f'"{transport.GENERIC_USER_AGENT}"' in text
     assert 'headers.set("user-agent", GENERIC_USER_AGENT)' in text
 
@@ -81,7 +81,7 @@ def test_helios_node_script_sets_the_same_user_agent():
 def test_page_no_longer_polls_the_internet_check_while_online():
     from pathlib import Path
 
-    text = (Path(__file__).resolve().parents[1] / "web" / "src" / "components" / "NoInternetOverlay.tsx").read_text(
+    text = ((Path(__file__).resolve().parents[1] / "source") / "web" / "src" / "components" / "NoInternetOverlay.tsx").read_text(
         encoding="utf-8"
     )
     # No outside server is ever asked: only the browser's own offline/online events (FL-087).
@@ -93,7 +93,7 @@ def test_internet_check_plumbing_is_gone():
     """FL-087: nothing in the app can ask an outside server whether the internet works."""
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[1]
+    root = (Path(__file__).resolve().parents[1] / "source")
     assert not hasattr(transport, "check_internet") and not hasattr(transport, "INTERNET_CHECK_URLS")
     for rel in ("src/access_layer/bridge/server.py", "web/src/bridge.ts", "web/src/App.tsx"):
         text = (root / rel).read_text(encoding="utf-8")
@@ -105,7 +105,7 @@ def test_searxng_never_inherits_proxy_variables(tmp_path, monkeypatch):
     import importlib.util
     from pathlib import Path
 
-    path = Path(__file__).resolve().parents[1] / "examples" / "searxng" / "searxng_local.py"
+    path = (Path(__file__).resolve().parents[1] / "source") / "examples" / "searxng" / "searxng_local.py"
     spec = importlib.util.spec_from_file_location("searxng_local_env", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

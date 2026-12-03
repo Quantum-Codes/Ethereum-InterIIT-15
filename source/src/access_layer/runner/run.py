@@ -539,7 +539,7 @@ def run_flow(
         bridge.start()
         url = _get_page_url(bridge)
         write_fn(f"Open wallet bridge page: {url}")
-        write_fn("Start the page with `npm run dev` in web/ and open that URL.")
+        write_fn("Start the page with `npm run dev` in source/web/ and open that URL.")
         write_fn(f"Waiting up to {connect_timeout:g}s for wallet hello...")
         try:
             account = bridge.wait_connected(timeout=connect_timeout)

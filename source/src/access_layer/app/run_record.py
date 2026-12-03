@@ -1,6 +1,6 @@
 """Per-run record generator and redaction for the access layer (Deliverable 4 / F4).
 
-Follows the schema specified in evidence/attack_suite_v1/RUN_RECORD.md.
+Follows the schema specified in tests/attack_suite_v1/RUN_RECORD.md.
 Scrubs all user-typed sensitive information (contact names, addresses, amounts)
 and secrets so only placeholders appear in the saved or downloaded record.
 """

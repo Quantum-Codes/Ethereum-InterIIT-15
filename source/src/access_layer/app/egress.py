@@ -309,7 +309,7 @@ class EgressRecorder:
                 "source": "access_layer",
                 "disclosed": (
                     "Search query, sent on by your local search server to the search engines it uses "
-                    "(through Tor if SearXNG was started by examples/searxng without --no-tor; the app cannot check this)"
+                    "(through Tor if SearXNG was started by source/examples/searxng without --no-tor; the app cannot check this)"
                 ),
             }
             resolved = label or self.search_label

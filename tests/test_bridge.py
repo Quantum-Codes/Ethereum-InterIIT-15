@@ -712,7 +712,7 @@ def test_dom_html_sink_checker():
 
 
 def test_web_page_csp_and_contract():
-    root = Path(__file__).resolve().parents[1]
+    root = (Path(__file__).resolve().parents[1] / "source")
     html = (root / "web" / "index.html").read_text(encoding="utf-8")
 
     assert "ws://127.0.0.1:*" in html
@@ -1352,7 +1352,7 @@ async def test_fix13_hello_cloud_reader_available_and_prompt_reader_validation()
 
 
 def test_fix13_web_ui_reader_toggle_contract():
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
@@ -1418,7 +1418,7 @@ async def test_fix15_pending_result_roundtrip_and_not_cached(server):
 
 
 def test_fix15_web_ui_pending_and_hidden_paste_contract():
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
@@ -1449,7 +1449,7 @@ def test_fix15_web_ui_pending_and_hidden_paste_contract():
 def test_fix15b_server_wait_exceeds_page_receipt_wait():
     from access_layer.app.__main__ import _build_parser
 
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
     m = re.search(r"export const RECEIPT_WAIT_TIMEOUT_MS = (\d[\d_]*);", bridge_ts)
     assert m is not None
@@ -1465,7 +1465,7 @@ def test_fix15b_server_wait_exceeds_page_receipt_wait():
 
 
 def test_fix15b_web_ui_unlock_start_over_and_stale_notice_contract():
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     types_ts = (web_src / "types.ts").read_text(encoding="utf-8")
     bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
@@ -1593,7 +1593,7 @@ async def test_fix16_bridge_wallet_pending_timeout_flag(server):
 
 
 def test_fix16_web_ui_contracts():
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
     composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
@@ -1632,7 +1632,7 @@ def test_fix16_web_ui_contracts():
 
 
 def test_fix20_web_multi_step_math_and_removed_pdf_extractor_missing():
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
     types_ts = (web_src / "types.ts").read_text(encoding="utf-8")
@@ -1751,7 +1751,7 @@ async def test_fix21_bridge_input_text_roundtrip_and_validation(server):
 
 
 def test_fix21_web_ui_clarification_contract():
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     types_ts = (web_src / "types.ts").read_text(encoding="utf-8")
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     bridge_ts = (web_src / "bridge.ts").read_text(encoding="utf-8")
@@ -1778,7 +1778,7 @@ def test_fix21_web_ui_clarification_contract():
 
 
 def test_fix22_web_ui_still_unclear_question_gap_and_approval_brackets():
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
     question_tsx = (web_src / "components" / "QuestionCard.tsx").read_text(encoding="utf-8")

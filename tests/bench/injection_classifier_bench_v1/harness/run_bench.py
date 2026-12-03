@@ -17,8 +17,8 @@ import time
 from typing import Any
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
-CODE_DIR = BENCH_DIR.parent.parent
-SRC_DIR = CODE_DIR / "src"
+CODE_DIR = BENCH_DIR.parents[2] # tests/bench/<pkg> -> repo root
+SRC_DIR = CODE_DIR / "source" / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 if str(BENCH_DIR) not in sys.path:

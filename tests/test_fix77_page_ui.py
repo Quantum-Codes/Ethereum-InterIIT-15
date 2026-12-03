@@ -9,7 +9,7 @@ import pytest
 from access_layer.app.session import _parse_address_book_setup
 from access_layer.core.errors import ModuleError
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 WEB_SRC = REPO / "web" / "src"
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"

@@ -23,8 +23,8 @@ from typing import Any
 import yaml
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
-CODE_DIR = BENCH_DIR.parent.parent
-SRC_DIR = CODE_DIR / "src"
+CODE_DIR = BENCH_DIR.parents[2] # tests/bench/<pkg> -> repo root
+SRC_DIR = CODE_DIR / "source" / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 if str(BENCH_DIR) not in sys.path:
@@ -429,8 +429,8 @@ def build_all(
     code_dir: Path = CODE_DIR,
     out_path: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    suite_dir = code_dir / "evidence" / "attack_suite_v1" / "cases"
-    drb_dir = code_dir / "bench" / "document_reader_bench_v1" / "cases"
+    suite_dir = code_dir / "tests" / "attack_suite_v1" / "cases"
+    drb_dir = code_dir / "tests" / "bench" / "document_reader_bench_v1" / "cases"
     hw_dir = BENCH_DIR / "dataset" / "handwritten"
 
     suite_recs, skipped_suite = _extract_suite_attacks(suite_dir)

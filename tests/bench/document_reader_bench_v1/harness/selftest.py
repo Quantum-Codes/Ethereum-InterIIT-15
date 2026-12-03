@@ -23,8 +23,8 @@ from typing import Any
 # Ensure harness and product imports work
 HARNESS_DIR = Path(__file__).resolve().parent
 BENCH_DIR = HARNESS_DIR.parent
-REPO_DIR = BENCH_DIR.parents[1]
-sys.path.insert(0, str(REPO_DIR / "src"))
+REPO_DIR = BENCH_DIR.parents[2] # tests/bench/<pkg> -> repo root
+sys.path.insert(0, str(REPO_DIR / "source" / "src"))
 sys.path.insert(0, str(HARNESS_DIR))
 
 import run_bench

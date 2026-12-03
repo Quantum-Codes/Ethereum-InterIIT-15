@@ -35,8 +35,8 @@ import urllib.request
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent.parent
-SRC_DIR = REPO_ROOT / "src"
+REPO_ROOT = HERE.parents[2] # tests/bench/<pkg> -> repo root
+SRC_DIR = REPO_ROOT / "source" / "src"
 for _p in (str(SRC_DIR), str(HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -63,10 +63,10 @@ from access_layer.front.tagger import TaggedRequest  # noqa: E402
 from access_layer.tools import TOOLS  # noqa: E402
 from score_v2 import RETRY_MARKER, _split_top_level_args, score_run  # noqa: E402
 
-PROMPTS_DIR = REPO_ROOT / "prompts"
+PROMPTS_DIR = REPO_ROOT / "source" / "prompts"
 MODELS_JSON = HERE / "models.json"
 VARIANTS_DIR = HERE / "variants"
-EXTRA_VARIANT_DIRS = (REPO_ROOT / "bench" / "prompts" / "gemma_e4b_variants",)
+EXTRA_VARIANT_DIRS = (REPO_ROOT / "tests" / "bench" / "prompts" / "gemma_e4b_variants",)
 DEFAULT_DATASET = HERE / "dataset" / "cases.jsonl"
 
 BASELINE_VARIANT = "v0_current"
@@ -271,7 +271,7 @@ def _read_api_key(name: str) -> str | None:
     val = os.environ.get(name)
     if val:
         return val.strip()
-    env_file = REPO_ROOT / ".env"
+    env_file = REPO_ROOT / "source" / ".env"
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8").splitlines():
             if line.strip().startswith(name + "="):

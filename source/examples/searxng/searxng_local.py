@@ -2,8 +2,8 @@
 
 No Docker, git or WSL needed: Python 3.13 tested (3.11+ minimum for SearXNG's own venv; uses the same Python as the app).
 
-    python examples/searxng/searxng_local.py install    # once: download SearXNG and its packages
-    python examples/searxng/searxng_local.py run        # each time: serve http://127.0.0.1:8888
+    python source/examples/searxng/searxng_local.py install    # once: download SearXNG and its packages
+    python source/examples/searxng/searxng_local.py run        # each time: serve http://127.0.0.1:8888
 
 `install` downloads one pinned SearXNG commit from GitHub as a zip, unpacks it into a folder of
 its own (default below, or --dir), and installs its packages into a separate virtual environment

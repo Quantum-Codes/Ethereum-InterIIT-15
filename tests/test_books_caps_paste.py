@@ -16,7 +16,7 @@ from access_layer.front.llm import make_llm
 from access_layer.policy import CapLedger, check_plan_against_request
 from access_layer.dag.models import DictEntry
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 OTHER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"

@@ -1,6 +1,6 @@
 # SearXNG settings for the access layer's "SearXNG (local)" web search option.
 # Starts from SearXNG's own defaults and changes only what the app needs.
-# Used by examples/searxng/searxng_local.py run.
+# Used by source/examples/searxng/searxng_local.py run.
 use_default_settings: true
 
 server:

@@ -484,7 +484,7 @@ def test_default_settings_loads_with_empty_custom_tokens() -> None:
 
     # The committed example ships with no added tokens (a developer's own file may have some).
     committed = subprocess.run(
-        ["git", "show", "HEAD:examples/app_settings.json"], capture_output=True, text=True, cwd=DEFAULT_SETTINGS.parents[1]
+        ["git", "show", "HEAD:source/examples/app_settings.json"], capture_output=True, text=True, cwd=DEFAULT_SETTINGS.parents[1]
     )
     if committed.returncode == 0:
         assert json.loads(committed.stdout).get("custom_tokens", {}) == {}

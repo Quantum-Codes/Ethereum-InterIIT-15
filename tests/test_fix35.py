@@ -31,7 +31,7 @@ from access_layer.tools.base import (
     default_spenders_for_chain,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = (Path(__file__).resolve().parents[1] / "source")
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 SEPOLIA_WETH = "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14"
@@ -356,7 +356,7 @@ def test_fix35_web_and_readme_contracts() -> None:
     state_ts = (ROOT / "web" / "src" / "state.ts").read_text(encoding="utf-8")
     assert "opt.chain_id === 1 && walletChainId === 31337" in state_ts
 
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT.parent / "README.md").read_text(encoding="utf-8")
     assert "Supported chains, exchanges, and tokens" in readme
     assert "checked on chain" in readme
     assert SEPOLIA_UNISWAP_V2_ROUTER in readme

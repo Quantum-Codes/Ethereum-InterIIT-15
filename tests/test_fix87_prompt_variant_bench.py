@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-RUN_SUITE_PATH = REPO_ROOT / "evidence" / "attack_suite_v1" / "harness" / "run_suite.py"
-BENCH_DIR = REPO_ROOT / "bench" / "prompt_variants_v1"
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
+RUN_SUITE_PATH = REPO_ROOT.parent / "tests" / "attack_suite_v1" / "harness" / "run_suite.py"
+BENCH_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_v1"
 PROMPTS_DIR = REPO_ROOT / "prompts"
 
 
@@ -322,43 +322,43 @@ def test_make_package_excludes_env_and_refuses_planted_secret(
     tmp_path: Path, make_package_mod: Any
 ) -> None:
     repo = tmp_path / "fake_repo"
-    (repo / "src" / "access_layer").mkdir(parents=True)
-    (repo / "src" / "access_layer" / "__init__.py").write_text("x = 1\n", encoding="utf-8")
-    (repo / "src" / "access_layer" / "__pycache__").mkdir()
-    (repo / "src" / "access_layer" / "__pycache__" / "a.pyc").write_bytes(b"pyc")
-    (repo / "prompts").mkdir()
-    (repo / "prompts" / "one_model.txt").write_text("prompt text\n", encoding="utf-8")
-    (repo / "requirements.txt").write_text("pyyaml==6.0.3\n", encoding="utf-8")
+    (repo / "source" / "src" / "access_layer").mkdir(parents=True)
+    (repo / "source" / "src" / "access_layer" / "__init__.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "source" / "src" / "access_layer" / "__pycache__").mkdir()
+    (repo / "source" / "src" / "access_layer" / "__pycache__" / "a.pyc").write_bytes(b"pyc")
+    (repo / "source" / "prompts").mkdir()
+    (repo / "source" / "prompts" / "one_model.txt").write_text("prompt text\n", encoding="utf-8")
+    (repo / "source" / "requirements.txt").write_text("pyyaml==6.0.3\n", encoding="utf-8")
     (repo / ".env").write_text("GEMINI_API_KEY=not-included\n", encoding="utf-8")
-    (repo / "src" / ".env.local").write_text("SECRET=1\n", encoding="utf-8")
-    (repo / "src" / "wallet.pin.key").write_text("pin\n", encoding="utf-8")
-    (repo / "evidence" / "attack_suite_v1" / "cases").mkdir(parents=True)
-    (repo / "evidence" / "attack_suite_v1" / "cases" / "c1.yaml").write_text("id: C1\n", encoding="utf-8")
-    (repo / "evidence" / "attack_suite_v1" / "results").mkdir(parents=True)
-    (repo / "evidence" / "attack_suite_v1" / "results" / "old.json").write_text("{}\n", encoding="utf-8")
-    (repo / "bench" / "prompt_variants_v1").mkdir(parents=True)
-    (repo / "bench" / "prompt_variants_v1" / "README.md").write_text("hi\n", encoding="utf-8")
-    (repo / "bench" / "prompt_variants_v1" / "results").mkdir(parents=True)
-    (repo / "bench" / "prompt_variants_v1" / "results" / "r.json").write_text("{}\n", encoding="utf-8")
+    (repo / "source" / "src" / ".env.local").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / "source" / "src" / "wallet.pin.key").write_text("pin\n", encoding="utf-8")
+    (repo / "tests" / "attack_suite_v1" / "cases").mkdir(parents=True)
+    (repo / "tests" / "attack_suite_v1" / "cases" / "c1.yaml").write_text("id: C1\n", encoding="utf-8")
+    (repo / "tests" / "attack_suite_v1" / "results").mkdir(parents=True)
+    (repo / "tests" / "attack_suite_v1" / "results" / "old.json").write_text("{}\n", encoding="utf-8")
+    (repo / "tests" / "bench" / "prompt_variants_v1").mkdir(parents=True)
+    (repo / "tests" / "bench" / "prompt_variants_v1" / "README.md").write_text("hi\n", encoding="utf-8")
+    (repo / "tests" / "bench" / "prompt_variants_v1" / "results").mkdir(parents=True)
+    (repo / "tests" / "bench" / "prompt_variants_v1" / "results" / "r.json").write_text("{}\n", encoding="utf-8")
 
     out_zip = tmp_path / "clean.zip"
     zip_path, size, count = make_package_mod.build_package(repo, out_zip)
     assert zip_path.is_file() and size > 0 and count > 0
     with zipfile.ZipFile(zip_path) as zf:
         names = set(zf.namelist())
-    assert "src/access_layer/__init__.py" in names
-    assert "prompts/one_model.txt" in names
-    assert "evidence/attack_suite_v1/cases/c1.yaml" in names
-    assert "bench/prompt_variants_v1/README.md" in names
+    assert "source/src/access_layer/__init__.py" in names
+    assert "source/prompts/one_model.txt" in names
+    assert "tests/attack_suite_v1/cases/c1.yaml" in names
+    assert "tests/bench/prompt_variants_v1/README.md" in names
     assert ".env" not in names
-    assert "src/.env.local" not in names
-    assert "src/wallet.pin.key" not in names
+    assert "source/src/.env.local" not in names
+    assert "source/src/wallet.pin.key" not in names
     assert not any("__pycache__" in n for n in names)
     assert not any("/results/" in n for n in names)
 
     # Plant a fake Google-style key (assembled at runtime so the test file itself has no literal match)
     fake_key = "AIza" + "SyFakeTestKey0123456789abcdef"
-    (repo / "src" / "access_layer" / "leaked.py").write_text(f'KEY = "{fake_key}"\n', encoding="utf-8")
+    (repo / "source" / "src" / "access_layer" / "leaked.py").write_text(f'KEY = "{fake_key}"\n', encoding="utf-8")
     out_bad = tmp_path / "should_not_exist.zip"
     with pytest.raises(RuntimeError, match=r"src/access_layer/leaked\.py:1"):
         make_package_mod.build_package(repo, out_bad)

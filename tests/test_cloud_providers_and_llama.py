@@ -24,7 +24,7 @@ from access_layer.core.rpc import FakeRpc
 from access_layer.front import llm as llm_mod
 from access_layer.front.llm import default_temperature, make_llm
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
 
 
 # ---------- request capture for make_llm ----------

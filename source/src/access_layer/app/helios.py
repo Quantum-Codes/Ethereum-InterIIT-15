@@ -37,7 +37,7 @@ HELIOS_ENGINES = ("wasm", "native")
 # Linux. "native" is the `helios` program, which has no Windows build and needs glibc 2.38+ on Linux.
 WASM_SCRIPT = Path(__file__).resolve().parents[3] / "web" / "scripts" / "helios-rpc.mjs"
 WASM_PACKAGE_DIR = Path(__file__).resolve().parents[3] / "web" / "node_modules" / "@a16z" / "helios"
-NPM_INSTALL_HINT = "npm --prefix web install"
+NPM_INSTALL_HINT = "npm --prefix source/web install"
 
 _CHAIN_NETWORKS: dict[int, str] = {
     1: "mainnet",
@@ -144,7 +144,7 @@ def check_helios(cfg: "HeliosSettings", timeout: float = 20.0) -> tuple[bool, st
     if node is None:
         return False, "Node.js is not installed (needed to run Helios). Install Node.js 18 or newer from nodejs.org."
     if not WASM_SCRIPT.is_file():
-        return False, "The Helios start script (web/scripts/helios-rpc.mjs) is missing from this copy of the app."
+        return False, "The Helios start script (source/web/scripts/helios-rpc.mjs) is missing from this copy of the app."
     if not WASM_PACKAGE_DIR.is_dir():
         return False, f"The Helios package is not installed. Run: {NPM_INSTALL_HINT}"
     try:

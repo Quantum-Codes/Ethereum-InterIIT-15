@@ -26,7 +26,7 @@ from access_layer.policy.summaries import summarize
 from access_layer.tools import TOOLS
 from access_layer.tools.base import SUSHISWAP_V2_ROUTER, UNISWAP_V2_ROUTER
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = (Path(__file__).resolve().parents[1] / "source")
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
@@ -588,12 +588,12 @@ def test_fix34_web_dropdown_and_readme_contracts() -> None:
     # The panel became an outbound-log table (5a851a5); the run's exchange label stays in the egress record.
     assert "Exact text sent to" in what_left
     assert "exchange_label" in (ROOT / "src" / "access_layer" / "app" / "egress.py").read_text(encoding="utf-8")
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT.parent / "README.md").read_text(encoding="utf-8")
     assert "SushiSwap V2" in readme and "Uniswap V2" in readme
 
 
 def test_fix34_verify_onchain_script_with_fake_transport() -> None:
-    script_path = ROOT / "docs" / "agent_logs" / "verify_onchain.py"
+    script_path = ROOT.parent / "tests" / "fixtures" / "verify_onchain.py"
     spec = importlib.util.spec_from_file_location("verify_onchain", script_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

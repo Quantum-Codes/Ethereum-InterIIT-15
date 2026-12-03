@@ -540,7 +540,7 @@ def test_zkapi_session_run_records_station_host(
 
 
 def test_panel_shows_new_kinds_and_not_controlled_tag() -> None:
-    root = Path(__file__).resolve().parent.parent
+    root = (Path(__file__).resolve().parent.parent / "source")
     panel_src = (root / "web" / "src" / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")
     state_src = (root / "web" / "src" / "state.ts").read_text(encoding="utf-8")
     types_src = (root / "web" / "src" / "types.ts").read_text(encoding="utf-8")

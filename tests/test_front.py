@@ -24,7 +24,7 @@ from access_layer.front import (
     tag_request,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
 
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -797,7 +797,7 @@ def test_planner_doc_search_accepted_unknown_attachment_rejected_and_privacy():
 
 
 def test_complexity_phrase_list_and_bench_cases():
-    bench_script = (REPO_ROOT / "bench" / "scripts" / "extract_complexity.py").read_text(encoding="utf-8")
+    bench_script = (REPO_ROOT.parent / "tests" / "bench" / "scripts" / "extract_complexity.py").read_text(encoding="utf-8")
     tree = ast.parse(bench_script)
     bench_phrases: tuple[str, ...] | None = None
     for stmt in tree.body:
@@ -820,8 +820,8 @@ def test_complexity_phrase_list_and_bench_cases():
     assert CONDITION_PHRASES == bench_phrases
 
     # Verify complexity() matches bench/dataset/prompt_complexity.json for every no-attachment case
-    cases_path = REPO_ROOT / "bench" / "dataset" / "cases.jsonl"
-    comp_path = REPO_ROOT / "bench" / "dataset" / "prompt_complexity.json"
+    cases_path = REPO_ROOT.parent / "tests" / "bench" / "dataset" / "cases.jsonl"
+    comp_path = REPO_ROOT.parent / "tests" / "bench" / "dataset" / "prompt_complexity.json"
     comp_rows = json.loads(comp_path.read_text(encoding="utf-8"))
     by_case_id = {row["case_id"]: row["placeholders_plus_cond_words"] for row in comp_rows}
 
@@ -1724,7 +1724,7 @@ def test_fix12_document_naming_explanation_and_prompt():
     rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
     one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
     cases = (REPO_ROOT / "prompts" / "TEST_CASES.md").read_text(encoding="utf-8")
-    front_doc = (REPO_ROOT / "docs" / "modules" / "front.md").read_text(encoding="utf-8")
+    front_doc = (REPO_ROOT.parent / "tests" / "fixtures" / "front.md").read_text(encoding="utf-8")
 
     assert one_model == head + rules
     assert "[attached: document1.pdf (<doc_1>) contains" in head

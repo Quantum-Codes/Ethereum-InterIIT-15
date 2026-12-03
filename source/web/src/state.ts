@@ -2756,7 +2756,7 @@ export function explainRunError(
   if (code === "pysocks_missing") {
     return message && message.trim()
       ? message.trim()
-      : "PySocks is not installed, so requests cannot go through Tor. Run `.venv/bin/python -m pip install -r requirements.txt` (Windows: `.venv\\Scripts\\python.exe -m pip install -r requirements.txt`), or switch Settings → Providers & Toolchain → Network to your own IP.";
+      : "PySocks is not installed, so requests cannot go through Tor. Run `.venv/bin/python -m pip install -r source/requirements.txt` (Windows: `.venv\\Scripts\\python.exe -m pip install -r source/requirements.txt`), or switch Settings → Providers & Toolchain → Network to your own IP.";
   }
   if (code === "rpc_behind_wallet") {
     return "Your wallet already saw your transaction, but the app's RPC node is still behind it, so the app waited instead of reading old data. Try again in a moment, or choose another RPC node in Settings → Providers & Toolchain.";

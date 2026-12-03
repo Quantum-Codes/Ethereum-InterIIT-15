@@ -23,8 +23,8 @@ WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 ENS_RESOLVER = "0x231b0Ee14048e9dCcD1d247744d114a4EB5E8E63"
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-REFERENCE_DAG_PATH = REPO_ROOT / "docs" / "specs" / "reference_dag.yaml"
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
+REFERENCE_DAG_PATH = REPO_ROOT.parent / "tests" / "fixtures" / "reference_dag.yaml"
 
 IF_ELSE = """
 nodes:

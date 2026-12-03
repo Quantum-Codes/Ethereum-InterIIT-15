@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_REPO = HERE.parent.parent
+DEFAULT_REPO = HERE.parents[2] # tests/bench/<pkg> -> repo root
 
 NAMED_SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("Google API key (AIza...)", re.compile(r"AIza[0-9A-Za-z_-]{20,}")),
@@ -109,13 +109,13 @@ def collect_package_files(repo_root: Path) -> list[Path]:
             files.append(rel)
 
     # Current product source, prompts, and requirements files
-    add_tree(Path("src"))
-    add_tree(Path("prompts"))
+    add_tree(Path("source") / "src")
+    add_tree(Path("source") / "prompts")
     for top_file in ("requirements.txt", "requirements.lock.txt", "pyproject.toml"):
-        add_file(Path(top_file))
+        add_file(Path("source") / top_file)
 
-    # bench/prompt_variants_v2/ (excluding results/, models/, llama.cpp/, results*.zip)
-    bench_rel = Path("bench") / "prompt_variants_v2"
+    # tests/bench/prompt_variants_v2/ (excluding results/, models/, llama.cpp/, results*.zip)
+    bench_rel = Path("tests") / "bench" / "prompt_variants_v2"
     add_tree(bench_rel, extra_exclude_dirs={"models", "llama.cpp"})
     files = [
         f
@@ -124,14 +124,14 @@ def collect_package_files(repo_root: Path) -> list[Path]:
     ]
 
     # Shared prompt variants folder
-    add_tree(Path("bench") / "prompts" / "gemma_e4b_variants")
+    add_tree(Path("tests") / "bench" / "prompts" / "gemma_e4b_variants")
 
     return sorted(set(files))
 
 
 def _load_allowed_hex64(repo_root: Path) -> set[str]:
     allowed = set(KNOWN_PUBLIC_HEX64)
-    models_json = repo_root / "bench" / "prompt_variants_v2" / "models.json"
+    models_json = repo_root / "tests" / "bench" / "prompt_variants_v2" / "models.json"
     if models_json.is_file():
         try:
             cfg = json.loads(models_json.read_text(encoding="utf-8"))
@@ -159,7 +159,7 @@ def scan_file_for_secrets(path: Path, rel_label: str, allowed_hex64: set[str]) -
     findings: list[str] = []
     posix = Path(rel_label).as_posix()
     is_self = posix.endswith("bench/prompt_variants_v2/make_package.py")
-    is_secret_scanner = posix == "src/access_layer/screening/secret_scanner.py"
+    is_secret_scanner = posix == "source/src/access_layer/screening/secret_scanner.py"
     for lineno, line in enumerate(text.splitlines(), start=1):
         if is_self:
             continue

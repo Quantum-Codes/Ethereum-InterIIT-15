@@ -26,7 +26,7 @@ from access_layer.front import PlanResult, TaggedRequest
 from access_layer.policy import AutoApprover, Value
 from access_layer.tools import TOOLS
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
@@ -611,7 +611,7 @@ def test_fix33_examples_and_web_auto_false_guard(monkeypatch: pytest.MonkeyPatch
     import subprocess
 
     shipped = subprocess.run(
-        ["git", "show", "HEAD:examples/send_eth/policy.json"], capture_output=True, text=True, cwd=REPO_ROOT
+        ["git", "show", "HEAD:source/examples/send_eth/policy.json"], capture_output=True, text=True, cwd=REPO_ROOT
     )
     pol_text = (
         shipped.stdout

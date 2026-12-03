@@ -510,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--product-src",
         type=Path,
-        default=(PACKAGE_ROOT / "vendor") if (PACKAGE_ROOT / "vendor" / "access_layer").is_dir() else (PACKAGE_ROOT.parent.parent / "src"),
+        default=(PACKAGE_ROOT / "vendor") if (PACKAGE_ROOT / "vendor" / "access_layer").is_dir() else (PACKAGE_ROOT.parents[2] / "source" / "src"),
         help="Path to product src/ directory containing access_layer",
     )
     parser.add_argument("--pilot", action="store_true", help="Run all 3 prompt variants on dataset/pilot_12.json and record winner")

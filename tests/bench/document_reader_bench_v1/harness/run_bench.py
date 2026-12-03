@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = ROOT.parents[1]
+REPO = ROOT.parents[2] # tests/bench/<pkg> -> repo root
 MANIFEST = ROOT / "cases" / "cases.jsonl"
 RESULTS = ROOT / "results"
 EXPECTED_GGUF_SHA256 = "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
@@ -115,7 +115,7 @@ def validate_manifest(cases: list[dict[str, Any]]) -> list[str]:
 
 
 def import_product() -> tuple[Any, Any, Any, Any, Any, Any]:
-    source = str(REPO / "src")
+    source = str(REPO / "source" / "src")
     if source not in sys.path:
         sys.path.insert(0, source)
     from access_layer import tools
@@ -1053,7 +1053,7 @@ def main(argv: list[str] | None = None, llm_factory: Any = None) -> int:
         "cases_path": str(cases_path.resolve()),
         "cases_stem": cases_path.stem,
         "extractor_source_sha256": sha256(
-            (REPO / "src" / "access_layer" / "front" / "extractor.py").read_bytes()
+            (REPO / "source" / "src" / "access_layer" / "front" / "extractor.py").read_bytes()
         ),
     }
 

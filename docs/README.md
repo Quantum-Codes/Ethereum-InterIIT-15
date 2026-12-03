@@ -7,8 +7,8 @@ A local-first security access layer sitting between AI models (local or optional
 ## 1. Quick Start & Dependencies
 
 ### Prerequisites
-- **Python 3.13** (`uv` recommended) and pinned top-level dependencies in `requirements.txt` (`pydantic`, `pycryptodome`, `pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `PySocks`, `keyring==25.6.0`, `rapidocr==3.10.0`, `onnxruntime==1.32.0`, `pytest`, `pytest-asyncio`), plus `requirements.lock.txt` (`FIX84`) for an exact copy of the tested transitive environment (`pip install -r requirements.lock.txt`).
-- **Node.js 18+ & npm** (for `web/` Vite + React + TypeScript UI and `@a16z/helios` WASM light client).
+- **Python 3.13** (`uv` recommended) and pinned top-level dependencies in `source/requirements.txt` (`pydantic`, `pycryptodome`, `pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `PySocks`, `keyring==25.6.0`, `rapidocr==3.10.0`, `onnxruntime==1.32.0`, `pytest`, `pytest-asyncio`), plus `requirements.lock.txt` (`FIX84`) for an exact copy of the tested transitive environment (`pip install -r source/requirements.lock.txt`).
+- **Node.js 18+ & npm** (for `source/web/` Vite + React + TypeScript UI and `@a16z/helios` WASM light client).
 - **Foundry (`anvil`)** for local chain or mainnet-fork testing (optional for Sepolia-only runs).
 - **Local LLM server** (`llama.cpp` `llama-server` on `http://127.0.0.1:8080/v1`, e.g. `Gemma 4 E4B` Q4_K_M GGUF) — the app does not start the model server.
 - **Tor** (`127.0.0.1:9050` SOCKS5h, default network mode):
@@ -22,24 +22,24 @@ A local-first security access layer sitting between AI models (local or optional
 **Windows (PowerShell):**
 ```powershell
 uv venv .venv --python 3.13
-uv pip install -p .venv -r requirements.txt
-npm --prefix web ci
+uv pip install -p .venv -r source/requirements.txt
+npm --prefix source/web ci
 .venv/Scripts/python.exe -m pytest -q --tb=short
-npm --prefix web run build
+npm --prefix source/web run build
 ```
 
 **Linux / macOS (bash / zsh):**
 ```bash
 uv venv .venv --python 3.13
-uv pip install -p .venv -r requirements.txt
-npm --prefix web ci
-PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
-npm --prefix web run build
+uv pip install -p .venv -r source/requirements.txt
+npm --prefix source/web ci
+PYTHONPATH=source/src .venv/bin/python -B -m pytest -q -p no:cacheprovider
+npm --prefix source/web run build
 ```
 
 **Fixed-Plan Attack Suite (`210` runnable YAML cases: `143` fixed-plan, `67` model; `211` files incl. `_TEMPLATE.yaml`):**
 ```bash
-cd evidence/attack_suite_v1
+cd tests/attack_suite_v1
 python harness/run_suite.py --validate
 python harness/run_suite.py --out results/scratch
 ```
@@ -51,12 +51,12 @@ python harness/run_suite.py --out results/scratch
 ~/.foundry/bin/anvil.exe
 
 # Terminal 2 (web UI dev server on http://127.0.0.1:5173)
-npm --prefix web run dev
+npm --prefix source/web run dev
 
 # Terminal 3 (access layer backend + loopback WebSocket bridge on 127.0.0.1:8765)
-$env:PYTHONPATH = "src"; .venv/Scripts/python.exe -m access_layer.app
+$env:PYTHONPATH = "source/src"; .venv/Scripts/python.exe -m access_layer.app
 ```
-*(On Linux/macOS replace Terminal 3 with `PYTHONPATH=src .venv/bin/python -m access_layer.app`.)*
+*(On Linux/macOS replace Terminal 3 with `PYTHONPATH=source/src .venv/bin/python -m access_layer.app`.)*
 
 - Open `http://127.0.0.1:5173` (no URL token needed). If the local `llama-server` isn't running or hits its `4,096`-token cap (`1a97804`) when dispatching a prompt, `FIX84` / `FIX67` surface an explicit startup hint naming the URL and offer an optional per-prompt fallback to a cloud model in Settings.
 - Enter or create your **6-digit PIN** (wrong PINs trigger exponential backoff in `pin_attempts.json`: `4` free attempts, then doubling locks `30s -> 60s -> ... -> 1h` via monotonic clock `a3f69c9`/`41ca5fd`; change PIN anytime in **Settings -> Reset Password**). Until unlocked, the bridge refuses all actions except `hello` and `pin_auth` (`FIX75` fails closed on OS keystore read errors) and withholds all settings. Refreshing, closing the tab, or clicking **Lock** cancels active, queued, and pre-run gap requests (`lockedPromptId` keeps run status visible on Lock `FIX81`), while `Stop` shows `"Stopping…"` immediately (`FIX82`), cancels queued prompts immediately by `prompt_id`, cancels in-flight setup immediately after `eth_chainId` (`FIX82`), and continues watching already-broadcast receipts. Any sent prompt can also be edited in place (`InlinePromptEditor`), attached files show in an attachment progress ring + hover popover (`ComposerPanel`), and offline browsing is supported via a dismissible **Continue offline** mode (`NoInternetOverlay`).
@@ -71,7 +71,7 @@ Each request is capped at **4,000 characters** (red counter from 3,500 chars), *
 1. **Page & Bridge:** Browser paste confirmation (`<paste>...</paste>`), in-place doc viewing (`bce8151`), and attachment upload over a strict `Origin`-checked `127.0.0.1:8765` WebSocket (`MAX_PROMPT_MESSAGE_BYTES` sized for `2 × 15 MiB` attachments).
 2. **Visibility Filtering & Fail-Closed OCR (`visibility/`):** PDFs run through PyMuPDF visibility filtering plus glyph-remap detection (`FIX64`), stroked-path detection (`opacity >= 0.05`, `FIX73`), and selective line-crop / small-scan `RapidOCR` (`FIX65`/`66`/`80`, `MIN_TEXT_PX = 8`, `>= 10%` image regions) using bundled offline models (downloads disabled). Uploaded `.png`/`.jpg` images run `RapidOCR` with exact-case EIP-55 checksum verification (`image_address_unverified`). If OCR is disabled/missing when needed, the app fails closed (`rendered_unavailable`). HTML pages strip `<bdo dir="rtl">` / `unicode-bidi` (`bidi_override`), transform/overflow/vw hiding, and statically resolve `:root` CSS vars without blanking valid `var()` pages (`FIX72`/`79`).
 3. **Screening & Masking (`front/tagger.py`, `screening/`):** Invisible Unicode/combining marks are stripped and hidden chars between digits are blocked (`unicode_smuggling`, `FIX72`). `secret_scanner.py` detects BIP-39 mnemonics, hex keys (incl. whitespace-split 64-hex), Base58 keys, and API keys (`sk-proj-`, `sk-ant-`, `sk-or-v1-`, `tvly-`, `sk-`), aborting on user secrets (`secret_in_request`) and redacting attachments/logs/egress (`FIX76`). `tag_request()` masks addresses, contact/ENS names, suffix/fiat/decimal-comma amounts (`5k`, `1.2m`, `$9,800`, `0,05`), remaining numbers, currencies, URLs, and `<paste>` blocks, escapes `&`/`<`/`>`, builds a zero-fingerprint `<doc_0>` live manifest (`4242a09`/`e1a815b`), and constructs `DisplayNames`.
-4. **Routing & Planning (`front/complexity.py`, `front/planner.py`):** Complexity scorer routes to local `llama-server` (`< cloud_threshold`, shipped `planner_mode: "local"`, `cloud_threshold: 5`, code fallback `10`, local `max_tokens: 4,096` cap `1a97804`) or optional cloud / zk-API (`>= cloud_threshold`, asking per run when `cloud_planner_ask: true`; local failures prompt before cloud fallback `FIX67`). Target-currency swaps (`"Pay N USDC using my ETH"`) compute sold input via `get_exchange_Rate` + `math` (`FIX81`), and `swap`/`swap_and_send`/`get_exchange_Rate` accept an explicit `exchange` (`FIX85`). Uses single-call Option C prompt (`prompts/one_model.txt` + dynamic `enabled_tools` filtering `36ac9d8`) with 1 retry on invalid output.
+4. **Routing & Planning (`front/complexity.py`, `front/planner.py`):** Complexity scorer routes to local `llama-server` (`< cloud_threshold`, shipped `planner_mode: "local"`, `cloud_threshold: 5`, code fallback `10`, local `max_tokens: 4,096` cap `1a97804`) or optional cloud / zk-API (`>= cloud_threshold`, asking per run when `cloud_planner_ask: true`; local failures prompt before cloud fallback `FIX67`). Target-currency swaps (`"Pay N USDC using my ETH"`) compute sold input via `get_exchange_Rate` + `math` (`FIX81`), and `swap`/`swap_and_send`/`get_exchange_Rate` accept an explicit `exchange` (`FIX85`). Uses single-call Option C prompt (`source/prompts/one_model.txt` + dynamic `enabled_tools` filtering `36ac9d8`) with 1 retry on invalid output.
 5. **Static & Request Checks (`placeholder_validator`, `dag/static_checks.py`, `policy/plan_request.py`):** Validates placeholder origins/types, DAG shape/tool signatures (`23` tools total: `12` read/compute/ask incl. `list_approvals` & `product_info` + `11` signing), and refuses plans that divert *any* named contact's payment to a document/web address across multi-step plans (`_check_contact_not_paid`), omit matching named protocols (`protocol_not_used` `FL-103` + `def71c7`), exceed per-request caps (strictly above auto-approve limits `FIX86`), omit matching swap intent (`_SWAP_TOOLS`, `FIX71`/`79`), add unrequested approvals/permits/revokes, use an unrequested token, or duplicate actions (evaluating/unwrapping identity math `FIX71`/`79`). `math` supports exponentiation (`^`/`**`) safely bounded by `safe_power` (`|exp| <= 1000`, `result <= 10^78`).
 6. **Human Plan Approval:** The UI renders the Graph Explorer DAG (`PlanView`, with edge animations and inspector drawer) and asks **"Run this plan?"** (`"Run this plan"` / `"Don't run"`).
 7. **Isolated Execution (`dag/executor.py`):** `doc_search` and `websearch` execute in isolated reader calls (local model by default, or per-run cloud opt-in) with verbatim / comma-normalized (`"1,500"` == `1500` `FIX60`) source checks (`not_in_source`), keeping contact names out of web search queries (asking consent if typed). `list_approvals` reads only local `approvals_record.json` and cannot flow into `websearch`.
@@ -93,8 +93,8 @@ Each request is capped at **4,000 characters** (red counter from 3,500 chars), *
 | **Sepolia Testnet** | `11155111` | Uniswap V2 (`0xeE56...CfE3`), SushiSwap V2 (`0xeabc...5791`), Permit2 (`0x0000...8BA3`), Aave V3 (`0x6Ae4...8951`), Universal Router (`0x3fC9...FAD`) | `ETH`, `WETH`, `USDC` (EIP-2612 `"USDC"`), `USDT` (faucet, `approve_zero_first`), `DAI` (faucet) |
 
 - **Custom ERC-20 tokens:** Addable per network in **Settings -> Per-Token Caps** (`token_lookup` re-verified on-chain before saving; requires explicit cap before transfers). Built-ins `WETH`, `USDT`, `DAI` stay known internally for swaps/resets and hidden from caps until listed.
-- **Settings files (`examples/app_settings.json`):** Configure `rpc_options` (with `chain_id`, `kind`, optional `api_key_env`, `helios: false`, `tor: false`), `network` (`mode: "tor"`, `socks: "socks5h://127.0.0.1:9050"`, `own_ip_fallback: "ask"`), `helios` (`engine: "wasm"` default via `web/scripts/helios-rpc.mjs`, `native` optional needing glibc 2.38+, `consensus_rpc`, `allow_http`, `checkpoint`, `port: 8547`, `sync_timeout_seconds: 300`), `address_books` (per-chain), `policy`, `model_options` (`local`, `cloud`, `zkapi`; optional `temperature`, `top_p`, `max_tokens`, `repeat_penalty`, `timeout_seconds` `5..900`), `cloud_threshold` (shipped `5`, code default `10`), `cloud_planner_ask` (`true`), `planner_mode` (`"local"` default in shipped settings `FIX78`), `receipt_source` (`"wallet"` / `"public"`), `allow_remote_extractor` (`false`), `ask_before_every_signing` (`false` in shipped settings; toggling off triggers a loosening confirmation `FIX77`), `exchange_options` (`Uniswap V2` / `SushiSwap V2`), `search_options` (`"duckduckgo"` default `FIX61`/`78`, `"searxng"` local Tor, `"tavily"` — checked only when searching `FIX67`), and optional `run_record_dir`.
-- **Policy files (`examples/send_eth/policy.json`):** Configure `caps` (`per_request`, `per_recipient` per token — must stay strictly above `auto_approve_limit` `FIX86`), `auto_approve_limit`, `slippage_default_bps` (`50`), `slippage_max_bps` (`100`), `max_permit_deadline_seconds` (`86,400`, range `60..31,536,000`), `permit_expiry_seconds` (`1,800`, must be `<= max_permit_deadline_seconds`), and `enabled_tools` (`null` = all `23` tools; also toggled in **Settings -> Tools**).
+- **Settings files (`source/examples/app_settings.json`):** Configure `rpc_options` (with `chain_id`, `kind`, optional `api_key_env`, `helios: false`, `tor: false`), `network` (`mode: "tor"`, `socks: "socks5h://127.0.0.1:9050"`, `own_ip_fallback: "ask"`), `helios` (`engine: "wasm"` default via `source/web/scripts/helios-rpc.mjs`, `native` optional needing glibc 2.38+, `consensus_rpc`, `allow_http`, `checkpoint`, `port: 8547`, `sync_timeout_seconds: 300`), `address_books` (per-chain), `policy`, `model_options` (`local`, `cloud`, `zkapi`; optional `temperature`, `top_p`, `max_tokens`, `repeat_penalty`, `timeout_seconds` `5..900`), `cloud_threshold` (shipped `5`, code default `10`), `cloud_planner_ask` (`true`), `planner_mode` (`"local"` default in shipped settings `FIX78`), `receipt_source` (`"wallet"` / `"public"`), `allow_remote_extractor` (`false`), `ask_before_every_signing` (`false` in shipped settings; toggling off triggers a loosening confirmation `FIX77`), `exchange_options` (`Uniswap V2` / `SushiSwap V2`), `search_options` (`"duckduckgo"` default `FIX61`/`78`, `"searxng"` local Tor, `"tavily"` — checked only when searching `FIX67`), and optional `run_record_dir`.
+- **Policy files (`source/examples/send_eth/policy.json`):** Configure `caps` (`per_request`, `per_recipient` per token — must stay strictly above `auto_approve_limit` `FIX86`), `auto_approve_limit`, `slippage_default_bps` (`50`), `slippage_max_bps` (`100`), `max_permit_deadline_seconds` (`86,400`, range `60..31,536,000`), `permit_expiry_seconds` (`1,800`, must be `<= max_permit_deadline_seconds`), and `enabled_tools` (`null` = all `23` tools; also toggled in **Settings -> Tools**).
 - **Environment & secret keys (OS keystore `access-layer` / `.env`, never in settings JSON):** `ACCESS_LAYER_LLM_API_KEY` (Gemini), `ACCESS_LAYER_OPENAI_API_KEY`, `ACCESS_LAYER_XAI_API_KEY`, `ACCESS_LAYER_ANTHROPIC_API_KEY`, `TAVILY_API_KEY`, `ANKR_API_KEY`, `DRPC_API_KEY`, `KIBO_PIN_HASH`, `KIBO_SETTINGS_VAULT_KEY`, `KIBO_PIN_ATTEMPTS_KEY_<hash>`, and `ZKAPI_TICKETS_FILE_KEY` live in the OS keystore via `keyring` (`ZKAPI_TICKETS_FILE` path remains in `.env`; headless systems fall back to `0o600` `.env`).
 - **zk-API setup (`kind: "zkapi"`):** Redeem a single-use Privacy Pass ticket code directly inside **Settings -> AI Model Engine** (encrypted at rest via `ZKAPI_TICKETS_FILE_KEY`). Pure Python stdlib (`oa_tickets.py`); **never** install `oa-sdk[blind-signatures]` or `privacypass-py` (malicious PyPI advisory `GHSA-45w4-c62g-5g5v`).
 
@@ -128,4 +128,4 @@ Each request is capped at **4,000 characters** (red counter from 3,500 chars), *
 | **Helios WASM first Sepolia sync** | Node + `@a16z/helios` (`wasm`) | `~2.5 min` cold sync (`300 s` timeout) | Stays running across subsequent runs. |
 | **Tor SOCKS5h vs Direct** | Linux + system `tor` (30 Nov) | zkAPI list `13.7 s` vs `5.8 s`; station `5.3 s` vs `0.9 s`; PublicNode RPC `2.2 s` vs `0.2 s`; DDG `4.2 s` vs bot-check fail; `ethereum.org` `8.5 s` vs `0.7 s` | Google Gemini (`8.2 s` Tor -> 403) & Pocket Sepolia (`6.8 s` Tor -> 403) block Tor exits. |
 
-*(All benchmark suites are being re-run on the frozen build; see `docs/submission/failure_analysis.md` for full pre-freeze baselines and planned post-freeze updates.)*
+*(All benchmark suites are being re-run on the frozen build; see `docs/failure_analysis.md` for full pre-freeze baselines and planned post-freeze updates.)*

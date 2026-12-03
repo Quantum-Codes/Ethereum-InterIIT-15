@@ -33,8 +33,8 @@ import time
 from pathlib import Path
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
-CODE_DIR = BENCH_DIR.parent.parent
-for p in (CODE_DIR / "src", BENCH_DIR):
+CODE_DIR = BENCH_DIR.parents[2] # tests/bench/<pkg> -> repo root
+for p in (CODE_DIR / "source" / "src", BENCH_DIR):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 

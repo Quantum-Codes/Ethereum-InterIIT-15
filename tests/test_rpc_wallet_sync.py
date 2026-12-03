@@ -25,7 +25,7 @@ from access_layer.core import (
 from access_layer.dag import DictEntry, Node, run_dag
 from access_layer.dag.executor import _verify_mined_when_seen
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 ORIGIN = "http://127.0.0.1:5173"
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"

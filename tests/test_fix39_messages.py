@@ -21,7 +21,7 @@ ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 USDT_MAINNET = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
 UNISWAP_V2_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
 
 
 class _FakeBridge:
@@ -515,7 +515,7 @@ def test_prompt_does_not_call_address_book_questions_unsupported():
     the lookup rule and tool label must say address-book questions are supported."""
     from pathlib import Path
 
-    text = (Path(__file__).resolve().parents[1] / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    text = ((Path(__file__).resolve().parents[1] / "source") / "prompts" / "one_model.txt").read_text(encoding="utf-8")
     assert "[lookup-only]" not in text
     assert "names the user asks\nabout directly" in text
     assert "questions about the user's own address book" in text and "never unsupported_action" in text
@@ -526,9 +526,9 @@ def test_live_findings_29nov_prompt_and_retry_hints():
     contact-question + send skipped the lookup and got a misleading retry hint."""
     from pathlib import Path
 
-    text = (Path(__file__).resolve().parents[1] / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    text = ((Path(__file__).resolve().parents[1] / "source") / "prompts" / "one_model.txt").read_text(encoding="utf-8")
     assert "only the TOPIC of a question" in text and "never unknown_contact" in text
-    src = (Path(__file__).resolve().parents[1] / "src" / "access_layer" / "front" / "planner.py").read_text(encoding="utf-8")
+    src = ((Path(__file__).resolve().parents[1] / "source") / "src" / "access_layer" / "front" / "planner.py").read_text(encoding="utf-8")
     assert "first: reply with action: lookup" in src
     assert "exists only after a lookup" in src
 

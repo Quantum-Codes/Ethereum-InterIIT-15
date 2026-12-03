@@ -1,6 +1,6 @@
 # Access layer: LLM to Ethereum extension wallet
 
-> **Centralized docs:** See [`docs/INDEX.md`](docs/INDEX.md) and [`docs/submission/README.md`](docs/submission/README.md) for the full submission documentation (`README.md`, `components.md`, `failure_analysis.md`, `THREAT_MODEL.md`).
+> **Centralized docs:** See [`docs/INDEX.md`](docs/INDEX.md) and [`docs/README.md`](docs/README.md) for the full submission documentation (`README.md`, `components.md`, `failure_analysis.md`, `THREAT_MODEL.md`).
 
 ## Current limits and data flow
 
@@ -54,8 +54,8 @@ llama-server -m gemma-4-E4B-it-Q4_K_M.gguf -ngl 99 -c 32768 -np 1 --jinja
 
 - `rpc_options` (`id`, `label`, `url`, `kind`, `chain_id`, optional `api_key_env`, optional `helios: false`, optional `tor: false`).
 - `network`: `{"mode": "tor", "socks": "socks5h://127.0.0.1:9050", "own_ip_fallback": "ask"}`.
-- `helios`: `engine` (`"wasm"` default via `@a16z/helios` and `web/scripts/helios-rpc.mjs`, `"native"` optional), `consensus_rpc`, `allow_http`, `checkpoint`, `port` (`8547`), `sync_timeout_seconds` (`300` wasm / `120` native). Start-up checks Helios availability and greys out **Verify with Helios** if unavailable.
-- `model_options`: `kind` (`"local"`, `"cloud"`, or `"zkapi"` via pure-stdlib `src/access_layer/app/oa_tickets.py` — `oa-sdk` is **not** used; never install `privacypass-py` GHSA-45w4-c62g-5g5v), `timeout_seconds` (`5 to 900`, default `180` local / `60` cloud), optional sampling (`temperature`, `top_p`, `max_tokens`, `repeat_penalty`).
+- `helios`: `engine` (`"wasm"` default via `@a16z/helios` and `source/web/scripts/helios-rpc.mjs`, `"native"` optional), `consensus_rpc`, `allow_http`, `checkpoint`, `port` (`8547`), `sync_timeout_seconds` (`300` wasm / `120` native). Start-up checks Helios availability and greys out **Verify with Helios** if unavailable.
+- `model_options`: `kind` (`"local"`, `"cloud"`, or `"zkapi"` via pure-stdlib `source/src/access_layer/app/oa_tickets.py` — `oa-sdk` is **not** used; never install `privacypass-py` GHSA-45w4-c62g-5g5v), `timeout_seconds` (`5 to 900`, default `180` local / `60` cloud), optional sampling (`temperature`, `top_p`, `max_tokens`, `repeat_penalty`).
 - `cloud_threshold`: `5` in shipped settings (`10` code default); `cloud_planner_ask: true`; `planner_mode`: `"local"` (shipped default) or `"cloud"`; `search_default`: `"duckduckgo"`; `receipt_source`: `"wallet"` or `"public"`; `allow_remote_extractor: false`; `ask_before_every_signing: false` (edited in **Settings -> Signing & Approvals** alongside `permit_expiry_seconds`, default `1,800` s <= `max_permit_deadline_seconds` `86,400` s); single Firefox 140 ESR `User-Agent`, per-host Tor circuit isolation, cross-host/FTP/File/Data redirects blocked (`FIX74`), `internet_check` removed.
 - `search_options` (`duckduckgo`, `searxng`, `tavily`).
 
@@ -86,14 +86,15 @@ Contract addresses added for **Uniswap V2**, **SushiSwap V2**, and **Sepolia** w
 
 ## Run
 
-See [`docs/submission/README.md`](docs/submission/README.md) for complete setup, Tor, Helios, zk-API, and test commands.
+See [`docs/README.md`](docs/README.md) for complete setup, Tor, Helios, zk-API, and test commands.
 
 ### Prerequisites & Quick Checks
-- **Python 3.13** (`requirements.txt` pins top-level dependencies; `requirements.lock.txt` via `pip install -r requirements.lock.txt` provides the exact tested environment including transitive packages [`FIX84`]; see also `tests/test_fix83_open_rows.py` and `tests/test_fix84_fresh_machine.py`)
+- **Python 3.13** (`source/requirements.txt` pins top-level dependencies; `source/requirements.lock.txt` via `pip install -r source/requirements.lock.txt` provides the exact tested environment including transitive packages [`FIX84`]; see also `tests/test_fix83_open_rows.py` and `tests/test_fix84_fresh_machine.py`)
 - **Node.js 18+**
+- **Attack suite:** `tests/attack_suite_v1`, 210 cases (fixed-plan cases need no model or chain)
 
 ```powershell
 pytest
-npm --prefix web run build
-cd evidence/attack_suite_v1 && python harness/run_suite.py --validate && python harness/run_suite.py --out results/mine
+npm --prefix source/web run build
+cd tests/attack_suite_v1 && python harness/run_suite.py --validate && python harness/run_suite.py --out results/mine
 ```

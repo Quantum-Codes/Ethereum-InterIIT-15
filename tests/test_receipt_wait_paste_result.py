@@ -9,7 +9,7 @@ import pytest
 from access_layer.core import FakeRpc, ModuleError, SignRequest, ToolContext
 from access_layer.dag.executor import _verify_mined_when_seen
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 TO = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
 HASH = "0x6ae63a85b21e7ee3b0228296730a75dc8a02fc6f3ff790bf0e6d16e6ddbe0b9a"

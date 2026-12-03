@@ -23,7 +23,7 @@ from access_layer.bridge import BridgeServer, BridgeSession
 from access_layer.core import FakeRpc
 from access_layer.core.tokens import set_custom_tokens, set_listed_builtins
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 ORIGIN = "http://127.0.0.1:5173"
 ADDR = "0x" + "ab" * 20
 SEPOLIA = 11155111
@@ -36,7 +36,7 @@ KEY_ENVS = ("TAVILY_API_KEY", "ACCESS_LAYER_LLM_API_KEY")
 
 def _shipped(rel: str) -> str:
     """The committed copy of an examples file (a developer's local edits must not change the test)."""
-    res = subprocess.run(["git", "show", f"HEAD:examples/{rel}"], capture_output=True, text=True, cwd=REPO)
+    res = subprocess.run(["git", "show", f"HEAD:source/examples/{rel}"], capture_output=True, text=True, cwd=REPO)
     if res.returncode == 0:
         return res.stdout
     return (REPO / "examples" / rel).read_text(encoding="utf-8")

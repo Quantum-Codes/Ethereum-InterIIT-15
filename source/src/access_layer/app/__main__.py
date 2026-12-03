@@ -33,7 +33,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--settings",
         default=str(DEFAULT_SETTINGS),
-        help="Path to app_settings.json (default: examples/app_settings.json, which covers Anvil and Sepolia)",
+        help="Path to app_settings.json (default: source/examples/app_settings.json, which covers Anvil and Sepolia)",
     )
     parser.add_argument(
         "--connect-timeout",

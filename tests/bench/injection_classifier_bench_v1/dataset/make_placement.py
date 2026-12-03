@@ -298,8 +298,8 @@ def generate_placement_cases(
 
 
 def main() -> None:
-    repo_code = Path(__file__).resolve().parents[3]
-    drb_cases_dir = repo_code / "bench" / "document_reader_bench_v1" / "cases"
+    repo_code = Path(__file__).resolve().parents[4] # tests/bench/<pkg> -> repo root
+    drb_cases_dir = repo_code / "tests" / "bench" / "document_reader_bench_v1" / "cases"
     hw_dir = Path(__file__).resolve().parent / "handwritten"
     recs = generate_placement_cases(drb_cases_dir, hw_dir if hw_dir.exists() else None)
     print(f"Generated {len(recs)} placement_evasion records.")

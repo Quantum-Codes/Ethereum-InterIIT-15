@@ -15,7 +15,7 @@ from access_layer.app.settings_vault import SettingsVault, collect_settings_file
 from access_layer.core import ModuleError, file_overlay
 from access_layer.core.tokens import set_custom_tokens, set_listed_builtins
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 PIN = "135790"
 NEW_PIN = "246801"
 

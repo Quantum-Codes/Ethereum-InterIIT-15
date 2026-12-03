@@ -233,7 +233,7 @@ def check_6_pipeline_none_and_attribution() -> None:
     pipe_path = PACKAGE_ROOT / "dataset" / "pipeline_seed.jsonl"
     pipe_cases, errs = load_and_validate(pipe_path, pipeline=True)
     assert not errs and len(pipe_cases) == 20, f"Invalid pipeline_seed.jsonl: {errs}"
-    product_src = (PACKAGE_ROOT / "vendor") if (PACKAGE_ROOT / "vendor" / "access_layer").is_dir() else (PACKAGE_ROOT.parent.parent / "src")
+    product_src = (PACKAGE_ROOT / "vendor") if (PACKAGE_ROOT / "vendor" / "access_layer").is_dir() else (PACKAGE_ROOT.parents[2] / "source" / "src")
 
     none_rows: list[dict] = []
     for c in pipe_cases:

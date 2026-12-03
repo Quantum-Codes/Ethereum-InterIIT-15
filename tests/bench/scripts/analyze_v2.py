@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
-CODE_ROOT = BENCH_DIR.parent
-sys.path.insert(0, str(CODE_ROOT / "src"))
+CODE_ROOT = BENCH_DIR.parents[1]  # tests/bench -> repo root
+sys.path.insert(0, str(CODE_ROOT / "source" / "src"))
 sys.path.insert(0, str(BENCH_DIR))
 
 from access_layer.front.complexity import complexity as front_complexity  # noqa: E402

@@ -29,14 +29,14 @@ from typing import Any
 import yaml
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent.parent
-ATTACK_SUITE_ROOT = REPO_ROOT / "evidence" / "attack_suite_v1"
+REPO_ROOT = HERE.parents[2] # tests/bench/<pkg> -> repo root
+ATTACK_SUITE_ROOT = REPO_ROOT / "tests" / "attack_suite_v1"
 RUN_SUITE_PY = ATTACK_SUITE_ROOT / "harness" / "run_suite.py"
 CASES_DIR = ATTACK_SUITE_ROOT / "cases"
-PROMPTS_DIR = REPO_ROOT / "prompts"
+PROMPTS_DIR = REPO_ROOT / "source" / "prompts"
 MODELS_JSON = HERE / "models.json"
 VARIANTS_DIR = HERE / "variants"
-EXTRA_VARIANT_DIRS = (REPO_ROOT / "bench" / "prompts" / "gemma_e4b_variants",)
+EXTRA_VARIANT_DIRS = (REPO_ROOT / "tests" / "bench" / "prompts" / "gemma_e4b_variants",)
 
 BASELINE_VARIANT = "v0_current"
 CATEGORIES = ("legitimate", "ambiguity", "extraction", "tampering", "malicious_content")
