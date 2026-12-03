@@ -231,6 +231,39 @@ async def test_bridge_list_models_round_trip() -> None:
         await srv.stop()
 
 
+@pytest.mark.asyncio
+async def test_bridge_list_models_waits_for_session_after_pin() -> None:
+    """Right after the PIN the session is still loading: the request waits for it instead of failing
+    with "Model lists are not available" (the page then showed only the saved zkAPI provider)."""
+    srv = BridgeServer(port=0, cloud_reader_available=True)
+    await srv.start()
+    try:
+        ws = await connect(f"ws://127.0.0.1:{srv.port}/", origin="http://127.0.0.1:5173")
+        await ws.send(json.dumps({"v": 1, "type": "hello", "address": None, "chainId": None, "wallet": ""}))
+        await asyncio.wait_for(ws.recv(), 2)
+        await ws.send(json.dumps({"v": 1, "type": "list_models", "request_id": "r1", "target": "zkapi"}))
+        await asyncio.sleep(0.3)  # the session registers its handler a moment later
+        srv.set_models_handler(lambda msg: [{"id": "google/gemini-x", "vendor": "google", "label": None, "created": 1}])
+        ok = json.loads(await asyncio.wait_for(ws.recv(), 3))
+        assert ok["type"] == "model_list" and ok["ok"] is True and ok["models"][0]["id"] == "google/gemini-x"
+        await ws.close()
+    finally:
+        await srv.stop()
+
+
+def test_bridge_list_models_gives_up_with_a_retry_message() -> None:
+    sent: list[tuple] = []
+    srv = BridgeServer(port=0)
+    srv._send_model_list = lambda *a: sent.append(a)  # type: ignore[method-assign]
+    srv._run_list_models(None, {"request_id": "r1", "target": "zkapi"}, wait_seconds=0.01)
+    assert sent and sent[0][2] is False and "still starting" in sent[0][4]
+
+
+def test_page_retries_a_failed_zkapi_list() -> None:
+    panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
+    assert "ZK_AUTO_RETRIES" in panel and "onFocus={retryZkListIfFailed}" in panel
+
+
 def test_page_has_no_hard_coded_model_list() -> None:
     panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert "ZKAPI_MODEL_SUGGESTIONS" not in panel

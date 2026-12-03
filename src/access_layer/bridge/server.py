@@ -330,6 +330,8 @@ class BridgeServer:
         self._setup_handler: Optional[Callable[[dict[str, Any]], str]] = None
         self._defaults_handler: Optional[Callable[[dict[str, Any]], str]] = None
         self._models_handler: Optional[Callable[[dict[str, Any]], list[dict[str, Any]]]] = None
+        # Set once the app session registers its model-list handler (after the PIN unlocks the settings).
+        self._models_handler_ready = threading.Event()
         self._token_lookup_handler: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None
         self._runtime_setup: Optional[dict[str, Any]] = None
         self._pin_required: bool = bool(pin_required)
@@ -547,6 +549,7 @@ class BridgeServer:
     def set_models_handler(self, handler: Callable[[dict[str, Any]], list[dict[str, Any]]]) -> None:
         """Register the model-list handler (it fetches from the provider; runs off the event loop)."""
         self._models_handler = handler
+        self._models_handler_ready.set()
 
     def set_token_lookup_handler(self, handler: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
         """Register the ERC-20 token-lookup handler (reads RPC off the event loop)."""
@@ -762,8 +765,22 @@ class BridgeServer:
         except RuntimeError:
             pass
 
-    def _run_list_models(self, handler: Callable[[dict[str, Any]], list[dict[str, Any]]], msg: dict[str, Any]) -> None:
+    def _run_list_models(
+        self,
+        handler: Optional[Callable[[dict[str, Any]], list[dict[str, Any]]]],
+        msg: dict[str, Any],
+        *,
+        wait_seconds: float = 30.0,
+    ) -> None:
         request_id, target = msg["request_id"], msg["target"]
+        if handler is None:
+            self._models_handler_ready.wait(wait_seconds)
+            handler = self._models_handler
+            if handler is None:
+                self._send_model_list(
+                    request_id, target, False, [], "The app is still starting. Open this list again in a moment."
+                )
+                return
         try:
             models = handler(msg)
         except ModuleError as exc:
@@ -1511,13 +1528,10 @@ class BridgeServer:
                 if self._needs_pin_verification():
                     self._send_model_list(rid_raw, target_raw, False, [], "Enter your pincode first.")
                     return
-                models_handler = self._models_handler
-                if models_handler is None:
-                    self._send_model_list(rid_raw, target_raw, False, [], "Model lists are not available.")
-                    return
-                # Network call: keep it off the event loop.
+                # Network call: keep it off the event loop. Right after the PIN the app session may still
+                # be loading the settings; the worker waits for it instead of failing the request.
                 threading.Thread(
-                    target=self._run_list_models, args=(models_handler, dict(msg)), daemon=True, name="list-models"
+                    target=self._run_list_models, args=(None, dict(msg)), daemon=True, name="list-models"
                 ).start()
             elif t == "token_lookup":
                 rid_raw = msg.get("request_id")

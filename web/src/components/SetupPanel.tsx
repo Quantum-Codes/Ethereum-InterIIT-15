@@ -13,6 +13,10 @@ const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: 
 ];
 const ZKAPI_BASE_URL = "https://openrouter.ai/api/v1";
 
+/** zkAPI list: automatic retries after a failure, and the wait between them. */
+const ZK_AUTO_RETRIES = 3;
+const ZK_RETRY_MS = 4000;
+
 /** Provider dropdown value: "cloud:<provider>" or "zkapi:<vendor>". */
 type ProviderKey = string;
 
@@ -168,6 +172,8 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
 
   const [zkList, setZkList] = useState<ListedModel[] | null>(null);
   const [zkError, setZkError] = useState<string | null>(null);
+  // Bumped to ask for the zkAPI list again after a failure (automatic retries, or opening the provider list).
+  const [zkAttempt, setZkAttempt] = useState(0);
   const [providerLists, setProviderLists] = useState<Record<string, ListedModel[]>>({});
   const [listNote, setListNote] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(false);
@@ -234,9 +240,12 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   }, [modelChoices, modelName]);
 
   // zk-API: Open Anonymity's list is public, so load it once when the bridge is up.
+  // A failed load is tried again: right after the PIN the app may still be starting, and a single
+  // failure used to leave only the saved provider in the list until the page was reloaded.
   useEffect(() => {
     if (!bridgeReady || zkList !== null) return;
     let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     void onListModels("zkapi").then((res) => {
       if (!live) return;
       if (res.ok) {
@@ -244,12 +253,21 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         setZkError(null);
       } else {
         setZkError(res.message || "Could not load the zkAPI model list.");
+        if (zkAttempt < ZK_AUTO_RETRIES) retry = setTimeout(() => setZkAttempt((n) => n + 1), ZK_RETRY_MS);
       }
     });
     return () => {
       live = false;
+      if (retry) clearTimeout(retry);
     };
-  }, [bridgeReady, zkList, onListModels]);
+  }, [bridgeReady, zkList, onListModels, zkAttempt]);
+
+  const retryZkListIfFailed = () => {
+    if (isZkapi && zkList === null && zkError) {
+      setZkError(null);
+      setZkAttempt((n) => n + 1);
+    }
+  };
 
   useEffect(() => {
     if (!setupNotice || !pendingSecretRef.current) return;
@@ -532,6 +550,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
               id="setup-provider-select"
               name="setupProvider"
               value={providerKey}
+              onFocus={retryZkListIfFailed}
               onChange={(event) => chooseProvider(event.target.value)}
             >
               {isZkapi ? (

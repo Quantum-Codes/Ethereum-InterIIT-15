@@ -166,10 +166,11 @@ def test_each_setting_lives_in_one_settings_tab() -> None:
     # Providers & Toolchain: execution (Live/Simulation) switch, Tor network panel, RPC node, exchange.
     assert 'renderSettingsPickers(["rpc", "exchange"])' in app
     assert "onPreviewChange={pickPreview}" in app
-    # AI Model Engine: which local and cloud model runs use, and who reads documents.
-    # (8fe04f3 put them in two cards of that tab.)
+    # AI Model Engine: the local model picker sits in the local model card (6ec2c44); the cloud
+    # model is chosen in Cloud model setup's provider/model list (81169f9); who reads documents.
     assert 'renderSettingsPickers(["reader"])' in app
-    assert 'renderSettingsPickers(["models"])' in app
+    assert 'renderSettingsPickers(["localModel"])' in app
+    assert 'renderSettingsPickers(["models"])' not in app
     # Web Search: the search provider.
     assert 'renderSettingsPickers(["search"])' in app
     assert app.count("renderSettingsPickers([") == 4
