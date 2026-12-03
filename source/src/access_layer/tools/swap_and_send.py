@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core import ArgSpec, ToolContext, ToolResult, ToolSpec
-from .base import TOOLS, Tool
+from .base import TOOLS, Tool, resolve_account_or_address
 from .swap import build_swap
 
 
@@ -19,9 +19,9 @@ class SwapAndSendTool(Tool):
                     accepted=["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                     description="human-unit amount sold"),
             ArgSpec(name="to_address",
-                    accepted=["crypto_address", "output:check_registry",
+                    accepted=["string", "crypto_address", "output:check_registry",
                               "output:websearch:address", "output:doc_search:address"],
-                    description="recipient of the bought token"),
+                    description="recipient of the bought token, or 'me'"),
             ArgSpec(name="slippage", accepted=["number"], optional=True,
                     description="max slippage in percent (e.g. 0.5 = 0.5%)"),
             ArgSpec(name="exchange", accepted=["string"], optional=True,
@@ -32,7 +32,7 @@ class SwapAndSendTool(Tool):
     def run(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         self.check_args(args)
         self.require(ctx.account, "account")
-        return build_swap(self, args, ctx, args["to_address"])
+        return build_swap(self, args, ctx, resolve_account_or_address(self, args["to_address"], ctx, "recipient"))
 
 
 TOOLS.register("swap_and_send")(SwapAndSendTool())

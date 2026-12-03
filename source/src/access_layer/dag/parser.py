@@ -72,6 +72,16 @@ def _tokenize(text: str, call: str) -> list[tuple[str, Any, int, int]]:
     return out
 
 
+def _canonical_tool_name(name: str) -> str:
+    """4 Dec: tool names match in any case (get_exchange_rate -> get_exchange_Rate)."""
+    from ..tools import TOOLS  # lazy: tools import the dag models
+
+    if name in TOOLS.names():
+        return name
+    by_lower = {t.lower(): t for t in TOOLS.names()}
+    return by_lower.get(name.lower(), name)
+
+
 def _parse_call_with_drop(call: str) -> tuple[ParsedCall, str]:
     if not isinstance(call, str):
         raise _err("bad_call", "call must be a string", call=repr(call))
@@ -79,6 +89,7 @@ def _parse_call_with_drop(call: str) -> tuple[ParsedCall, str]:
     if not m:
         raise _err("bad_call", "call is not of the form name(args)", call=call)
     name, inside = m.group(1), m.group(2)
+    name = _canonical_tool_name(name)
     toks = _tokenize(inside, call)
     if name == "math":
         for kind, _val, start, _end in toks:

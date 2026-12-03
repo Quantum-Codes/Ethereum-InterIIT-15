@@ -630,6 +630,8 @@ def _extract_cap_tuple(
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[2], by_id, calls, entries_by_ph, math_cache, set())
         rec = _resolve_recipient_key(pc.args[3], entries_by_ph, calls, address_book)
+        if rec == "me":  # 4 Dec: swap into your own wallet counts like a plain swap
+            rec = _SWAP_ROUTER_KEY
     elif pc.tool in ("approve", "permit", "sign_permit2_permit", "set_permit2_allowance") and len(pc.args) >= 3:
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[2], by_id, calls, entries_by_ph, math_cache, set())

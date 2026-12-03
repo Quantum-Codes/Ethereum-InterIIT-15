@@ -1448,6 +1448,10 @@ def test_fix3a_prompt_tool_table_matches_tool_specs_and_parts():
             claimed = arg_kinds[arg_spec.name]
             assert claimed, f"empty kinds for {tname}.{arg_spec.name}"
             for kind in claimed:
+                if kind == "name" and tname != "check_registry":
+                    # 4 Dec: <name_i> is rewritten to its <crypto_address_j> before checks.
+                    assert "crypto_address" in arg_spec.accepted, f"{tname}.{arg_spec.name}"
+                    continue
                 assert kind in arg_spec.accepted, (
                     f"prompt claims {kind!r} for {tname}.{arg_spec.name}, "
                     f"not in {arg_spec.accepted}"

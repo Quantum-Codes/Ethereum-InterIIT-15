@@ -1104,10 +1104,14 @@ def _verify_swap(
     to_sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("to")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
     to_address: Optional[str] = None
+    raw_to_address = None
     if tool_name == "swap_and_send":
+        raw_to_address = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to_address")), "to_address")
+    # 4 Dec: 'me' sends the bought token to the connected account (checked below like a plain swap).
+    if raw_to_address is not None and raw_to_address.lower() != "me":
         to_address = _check_addr(
             module,
-            norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("to_address")), "to_address"),
+            raw_to_address,
             "to_address",
             code=arg_recip_code,
         )

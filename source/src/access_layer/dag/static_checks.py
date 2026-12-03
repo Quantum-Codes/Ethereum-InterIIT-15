@@ -470,7 +470,7 @@ def check_dag(
                         pass
                     elif not norm_sp or norm_sp not in spenders_lower:
                         raise _err("unknown_spender", f"unknown spender {a.raw!r}", n.id, spender=a.raw)
-                if aspec.name in ("owner", "to"):
+                if aspec.name in ("owner", "to", "to_address"):
                     if a.raw.strip().lower() != "me":
                         raise _err(
                             "bad_string_argument",

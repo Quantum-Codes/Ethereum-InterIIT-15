@@ -200,7 +200,7 @@ def test_deadline_default_30min_override_and_swap_10min():
         ("swap_and_send", "from", ["currency", "output:doc_search:currency"]),
         ("swap_and_send", "to", ["currency", "output:doc_search:currency"]),
         ("swap_and_send", "amount", ["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"]),
-        ("swap_and_send", "to_address", ["crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("swap_and_send", "to_address", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
         ("get_bal", "token", ["currency", "output:doc_search:currency"]),
         ("get_exchange_Rate", "base", ["currency", "output:doc_search:currency"]),
         ("get_exchange_Rate", "quote", ["currency", "output:doc_search:currency"]),
