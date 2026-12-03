@@ -6668,7 +6668,7 @@ pre {
   margin: 0;
 }
 
-/* Long model names stay inside the panel; the full name is in the tooltip. */
+/* Long model names stay inside the panel; the full name shows under the select. */
 .setup-field {
   min-width: 0;
 }
@@ -8171,3 +8171,10 @@ pre {
 /* Wallet chooser (Settings -> Providers & Toolchain): same look as the Planner / Chain switches, but
    any number of wallets, wrapping onto more rows when needed. */
 
+
+.setup-model-full {
+  font-weight: 400;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}

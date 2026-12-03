@@ -3791,6 +3791,11 @@ class AppSession:
         if self.network.mode == "tor" and ep_host and (
             ep_host in self._tor_impossible_hosts() or net_transport.is_tor_impossible(ep_host)
         ):
+            # The live list can't be fetched over Tor: show the documented list instead (no network),
+            # marked so the page can say why it is not the live list for this key.
+            docs = documented_models(target)
+            if docs:
+                return [{**m, "source": "docs_tor"} for m in docs]
             name = format_host_name(ep_host)
             raise ModuleError(
                 "net.transport",

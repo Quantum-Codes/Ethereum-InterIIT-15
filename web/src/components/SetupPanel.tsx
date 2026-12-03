@@ -269,10 +269,13 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       setListLoading(false);
       if (res.ok) {
         setProviderLists((prev) => ({ ...prev, [provider]: res.models }));
+        const src = res.models[0]?.source;
         setListNote(
-          res.models[0]?.source === "docs"
-            ? `${res.models.length} models from the provider's documentation. Paste your key and press Load models for the list your key can use.`
-            : `${res.models.length} models from the provider (live list for your key).`
+          src === "docs_tor"
+            ? `${res.models.length} models from the provider's documentation: this provider blocks Tor, so the live list for your key can't be loaded while Network is set to Tor.`
+            : src === "docs"
+              ? `${res.models.length} models from the provider's documentation. Paste your key and press Load models for the list your key can use.`
+              : `${res.models.length} models from the provider (live list for your key).`
         );
         setModelName((cur) => (cur.trim() ? cur : res.models[0]?.id ?? ""));
       } else {
@@ -558,10 +561,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
               id="setup-model-select"
               name="setupModel"
               value={modelName.trim()}
-              title={(() => {
-                const cur = modelChoices.find((m) => m.id === modelName.trim());
-                return cur ? modelText(cur) : modelName.trim();
-              })()}
               disabled={modelChoices.length === 0}
               onChange={(event) => setModelName(event.target.value)}
             >
@@ -581,6 +580,13 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                 ))
               )}
             </select>
+            {(() => {
+              // No title tooltip on this <select>: on Linux a tooltip over an open native dropdown
+              // closed it as soon as the mouse button was released. Long names show in full here.
+              const cur = modelChoices.find((m) => m.id === modelName.trim());
+              const full = cur ? modelText(cur) : "";
+              return full.length > 48 ? <small className="setup-model-full">{full}</small> : null;
+            })()}
           </label>
         </div>
       ) : (
