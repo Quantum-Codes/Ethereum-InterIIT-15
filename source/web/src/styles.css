@@ -1157,6 +1157,30 @@ pre {
   background: #0b1a12;
 }
 
+.kibo-onboard-ready-pending {
+  border-color: #f59e0b;
+  background: #1f1a0f;
+}
+
+.kibo-onboard-ready-pending .kibo-onboard-ready-mark {
+  background: #f59e0b;
+}
+
+.kibo-onboard-ready-pending .kibo-onboard-ready-mark::after {
+  content: "!";
+  width: auto;
+  height: auto;
+  border: 0;
+  transform: none;
+  color: #000000;
+  font-weight: 900;
+  font-size: 0.8rem;
+}
+
+.kibo-onboard-ready-pending .kibo-onboard-ready-text strong {
+  color: #fcd34d;
+}
+
 .kibo-onboard-ready-mark {
   width: 20px;
   height: 20px;
@@ -1194,10 +1218,6 @@ pre {
 .kibo-onboard-ready-sub {
   color: #9ca3af;
   font-size: 0.8rem;
-}
-
-.kibo-onboard-cloud-lead strong {
-  color: #f8fafc;
 }
 
 .kibo-onboard-cloud-panel > .card {

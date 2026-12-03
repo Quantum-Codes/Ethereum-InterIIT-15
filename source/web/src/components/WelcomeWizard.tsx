@@ -70,7 +70,6 @@ export function WelcomeWizard({
     planner: initial.planner === "cloud" && !cloudReady ? "local" : initial.planner,
     reader: initial.reader === "cloud" && !cloudReady ? "local" : initial.reader,
   }));
-  const [editCloud, setEditCloud] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -170,7 +169,6 @@ export function WelcomeWizard({
   const blockedOnCloud = cloudPicked && !cloudReady;
 
   const go = (next: number) => {
-    setEditCloud(false);
     setStep(next);
     setVisited((v) => Math.max(v, next));
     setError(null);
@@ -299,31 +297,24 @@ export function WelcomeWizard({
                       );
                     })}
                   </div>
-                  {cloudPicked && cloudReady ? (
-                    <div className="kibo-onboard-ready" role="status">
+                </section>
+                {cloudPicked ? (
+                  <>
+                    <div
+                      className={cloudReady ? "kibo-onboard-ready" : "kibo-onboard-ready kibo-onboard-ready-pending"}
+                      role="status"
+                    >
                       <span className="kibo-onboard-ready-mark" aria-hidden="true" />
                       <span className="kibo-onboard-ready-text">
-                        <strong>Cloud model ready</strong>
-                        {cloudReadyLabel ? <span>{cloudReadyLabel}</span> : null}
+                        <strong>{cloudReady ? "Cloud model ready" : "Set up your cloud model"}</strong>
+                        {cloudReady && cloudReadyLabel ? <span>{cloudReadyLabel}</span> : null}
                         <span className="kibo-onboard-ready-sub">
-                          The same cloud model plans your requests and reads your documents.
+                          {cloudReady
+                            ? "Check or change it below. The same cloud model plans your requests and reads your documents."
+                            : "Choose Normal API (your own key) or zkAPI (anonymous tickets), pick the model, paste the key or ticket code and press Save. Planning and reading documents both use it."}
                         </span>
                       </span>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditCloud((v) => !v)}>
-                        {editCloud ? "Hide setup" : "Change"}
-                      </button>
                     </div>
-                  ) : null}
-                </section>
-                {cloudPicked && (!cloudReady || editCloud) ? (
-                  <>
-                    {!cloudReady ? (
-                      <p className="setup-note kibo-onboard-lead kibo-onboard-cloud-lead">
-                        <strong>Set up your cloud model.</strong> Choose Normal API (your own key) or zkAPI (anonymous
-                        tickets), pick the model, paste the key or ticket code and press <strong>Save</strong>. Planning
-                        and reading documents both use it.
-                      </p>
-                    ) : null}
                     <div className="kibo-onboard-cloud-panel">{cloudSetupPanel}</div>
                   </>
                 ) : null}
