@@ -16,6 +16,7 @@ python source/launch.py setup --model    # optional: also the Gemma 4 E4B Q4_K_M
 python source/launch.py start            # Tor, backend and page; opens http://127.0.0.1:5173
 python source/launch.py start --llama --searxng --anvil   # add the local model, local search, test chain
 python source/launch.py status           # what is installed and running
+python source/launch.py fresh-start      # forget stored API keys and the PIN; next start is a first start
 ```
 
 - **Setup downloads directly, not through Tor** (nothing private is sent while installing). Every download is pinned and checked against its published SHA-256 before unpacking: Tor Expert Bundle `16.0.3`, llama.cpp `b9873` (the build the local-model tests used; `--llama-build vulkan` for a GPU on Windows/Linux, Metal on Apple Silicon), and `gemma-4-E4B-it-Q4_K_M.gguf` at a fixed Hugging Face revision. Windows, Linux and macOS (x86_64 and arm64) are covered; only Windows was run end to end.
