@@ -27,6 +27,29 @@
       ]
     },
     {
+      "id": "gemma-4-e2b",
+      "display_name": "Gemma 4 E2B",
+      "provider": "llama_cpp",
+      "params": "4.65B (E2B)",
+      "quant": "Q4_K_M",
+      "hf_repo": "unsloth/gemma-4-E2B-it-GGUF",
+      "filename": "gemma-4-E2B-it-Q4_K_M.gguf",
+      "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+      "llama_cpp_version": "b12360",
+      "server_flags": [
+        "-ngl",
+        "99",
+        "--parallel",
+        "1",
+        "--cache-reuse",
+        "256",
+        "--reasoning",
+        "off",
+        "--reasoning-budget",
+        "0"
+      ]
+    },
+    {
       "id": "qwen3.5-4b",
       "display_name": "Qwen3.5-4B",
       "provider": "llama_cpp",
@@ -101,6 +124,14 @@
       "provider": "openai_compatible",
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "model_name": "gemini-flash-latest",
+      "api_key_env": "GEMINI_API_KEY"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "display_name": "Gemini 3.8 Flash (Cloud)",
+      "provider": "openai_compatible",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model_name": "gemini-3.8-flash",
       "api_key_env": "GEMINI_API_KEY"
     }
   ]

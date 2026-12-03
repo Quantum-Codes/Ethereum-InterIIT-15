@@ -8,7 +8,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"  # tests/bench/<pkg> -> repo root
-MODELS_JSON="$SCRIPT_DIR/models.json"
+MODELS_JSON="${MODELS_JSON:-$SCRIPT_DIR/models.json}"  # override: the attack suite passes its own list
 MODELS_DIR="${MODELS_DIR:-$SCRIPT_DIR/models}"
 RESULTS_DIR="$SCRIPT_DIR/results"
 LLAMA_DIR="${LLAMA_DIR:-$SCRIPT_DIR/llama.cpp}"

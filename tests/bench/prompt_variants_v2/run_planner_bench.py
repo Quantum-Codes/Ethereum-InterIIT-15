@@ -1118,6 +1118,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Comparison written to {md_path} and {csv_path}")
     except Exception as exc:  # noqa: BLE001
         print(f"WARNING: compare_v2 failed: {exc}", file=sys.stderr)
+    try:
+        from complexity_threshold import write as write_complexity  # noqa: PLC0415
+
+        write_complexity([results_dir], "v0_current", None, results_dir)
+    except Exception as exc:  # noqa: BLE001
+        print(f"WARNING: complexity_threshold failed: {exc}", file=sys.stderr)
 
     zip_path = results_dir.parent / (f"results_shard{shard_i}of{shard_n}.zip" if shard_n > 1 else "results.zip")
     if results_dir.is_dir():
