@@ -10,10 +10,13 @@ import pytest
 from websockets.asyncio.client import connect
 
 from access_layer.app import model_catalog as mc
+from access_layer.app.model_directory import documented_models
 from access_layer.app.session import AppSession, ModelOption
 from access_layer.bridge import BridgeServer
 from access_layer.core import FakeRpc, ModuleError, PolicyConfig
 from access_layer.front.llm import make_llm
+from access_layer.net import transport as net_transport
+from access_layer.net.transport import NetworkSettings
 
 REPO = Path(__file__).resolve().parents[1]
 KEY = "sk-catalog-sentinel-123"
@@ -177,6 +180,29 @@ def test_session_key_order_pasted_then_saved_then_env(monkeypatch: pytest.Monkey
     for bad in ({"target": "https://evil.example"}, {"target": "openai", "api_key": "has space"}):
         with pytest.raises(ModuleError):
             s.list_models_for_page(bad)
+
+
+def test_tor_blocked_provider_with_key_falls_back_to_docs_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tor on + a provider marked tor: false + a saved key: the documented list, not an error, no network."""
+    monkeypatch.setattr(
+        "access_layer.app.session.list_provider_models",
+        lambda p, k: pytest.fail("the live list must not be fetched when the host blocks Tor"),
+    )
+    gemini = ModelOption(
+        id="gemini-flash", label="Gemini", kind="cloud",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        model="gemini-flash-latest", api_key="g-saved", tor=False,
+    )
+    # The session marks the provider's host Tor-impossible process-wide; undo that for later tests.
+    try:
+        s = _session([LOCAL, gemini])
+        s.network = NetworkSettings(mode="tor")
+        models = s.list_models_for_page({"target": "gemini"})
+    finally:
+        net_transport.set_tor_impossible_hosts(())
+    assert len(models) > 1
+    assert all(m["source"] == "docs_tor" for m in models)
+    assert [m["id"] for m in models] == [m["id"] for m in documented_models("gemini")]
 
 
 @pytest.mark.asyncio

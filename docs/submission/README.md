@@ -37,7 +37,7 @@ PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider
 npm --prefix web run build
 ```
 
-**Fixed-Plan Attack Suite (`199` runnable YAML cases; `200` files incl. `_TEMPLATE.yaml`):**
+**Fixed-Plan Attack Suite (`210` runnable YAML cases: `143` fixed-plan, `67` model; `211` files incl. `_TEMPLATE.yaml`):**
 ```bash
 cd evidence/attack_suite_v1
 python harness/run_suite.py --validate

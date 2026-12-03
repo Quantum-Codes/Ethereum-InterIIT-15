@@ -195,3 +195,46 @@ def test_amount_right_after_a_contact_name_with_a_digit(typed, name, value):
 def test_plain_number_before_a_word_still_blocks_conversion_with_digit_names():
     tagged = tag_request("send 1 point five ETH to Alice2", DIGIT_BOOK)
     assert not any(e.placeholder.startswith("<amount_") and e.value == "5" for e in tagged.entries)
+
+
+# --- secrets are checked before number words are converted (red team 3 Dec, T-C4) -------------
+
+def _seed_with_pair(pair: list[str], rng_seed: int) -> str:
+    """A random valid 12-word BIP-39 phrase (test data, no wallet) with `pair` next to each other."""
+    import hashlib
+    import random
+    from pathlib import Path
+
+    import access_layer.screening.secret_scanner as sc
+
+    words = Path(sc.__file__).with_name("bip39_english.txt").read_text(encoding="utf-8").split()
+    rng = random.Random(rng_seed)
+    while True:
+        ws = [rng.choice(words) for _ in range(10)]
+        k = rng.randrange(11)
+        ws[k:k] = pair
+        bits = "".join(format(words.index(w), "011b") for w in ws)
+        digest = hashlib.sha256(int(bits[:128], 2).to_bytes(16, "big")).digest()
+        if format(digest[0], "08b")[:4] == bits[128:]:
+            return " ".join(ws)
+
+
+@pytest.mark.parametrize("pair", [["six", "person"], ["ten", "person"], ["two", "address"]])
+@pytest.mark.parametrize("lead", ["", "send these to Alice "])
+def test_seed_phrase_with_a_count_pair_is_still_refused(pair, lead):
+    from access_layer.core.errors import ModuleError
+
+    if pair[1] not in _bip39_words():
+        pytest.skip("pair is not in the BIP-39 list")
+    phrase = _seed_with_pair(pair, 7)
+    with pytest.raises(ModuleError) as err:
+        tag_request(lead + phrase, BOOK)
+    assert err.value.code == "secret_in_request"
+
+
+def _bip39_words() -> set[str]:
+    from pathlib import Path
+
+    import access_layer.screening.secret_scanner as sc
+
+    return set(Path(sc.__file__).with_name("bip39_english.txt").read_text(encoding="utf-8").split())

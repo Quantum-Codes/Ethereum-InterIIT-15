@@ -1717,8 +1717,8 @@ export function buildDisplayTextWithPastes(text: string, pastes: PasteRange[]): 
   return replacePasteSpans(text, pastes, (inner) => inner);
 }
 
-const INVISIBLE_AND_CONTROL_RE =
-  /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u200B-\u200D\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFFFC]/g;
+// Every format (Cf) and control (Cc) character except tab and newline.
+const INVISIBLE_AND_CONTROL_RE = /(?![\t\n])[\p{Cf}\p{Cc}\uFFFC]/gu;
 const PASTE_TAG_RE = /<\s*\/?\s*paste(?:(?=\s|\/|>)[^>]*)?>/gi;
 
 export function cleanPastedText(raw: string): string {

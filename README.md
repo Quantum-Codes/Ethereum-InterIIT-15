@@ -21,6 +21,11 @@ Signing tools (11) produce unsigned requests for the browser wallet: `send`, `sw
 | Local Gemma 4 E4B on the reference laptop | Full `R2` sweep scheduled on frozen build | 33–42 seconds for an ordinary plan (`1.6–3.49 s` on cloud L4 GPU) |
 | Other supported models | Full `R2` sweep scheduled on frozen build | Scheduled on frozen build |
 
+Local inference command example:
+```powershell
+llama-server -m gemma-4-E4B-it-Q4_K_M.gguf -ngl 99 -c 32768 -np 1 --jinja
+```
+
 ## Known limits
 
 - DNS rebinding is not prevented because the fetcher checks DNS and the connection resolves the host again.
@@ -35,7 +40,7 @@ Signing tools (11) produce unsigned requests for the browser wallet: `send`, `sw
 - The whole-balance gas reserve applies to native ETH `send` (`LEG-023` for whole-ETH swaps remains a known limit; Sepolia EIP-1559 fee-reserve tuning is tracked under `FL-047`).
 - zk-API station calls (`zkapi_station`), `dns`, and `wallet_rpc` appear explicitly in `"What left this computer"` with their `route` (`"via Tor"` or `"from your own IP"`).
 - Token, router, Permit2, and Aave addresses stay in per-chain allowlists in code (`core/tokens.py`, `tools/base.py`), supplemented by custom ERC-20 tokens explicitly added and re-verified on chain in Settings.
-- Covers `196` evaluation test cases, enforcing exact swap verification (`C1, C2, C6`) and `OWN_IP_ASK_PURPOSES` (`C13`).
+- Covers `210` evaluation test cases (`143` fixed-plan, `67` model; incorporating Red-Team Round 2 fixes `7a03c4c`, `FL-107`–`FL-150`: relative-path/generation-pinned `app_settings.vault`, opt-in zk-API cloud fallback defaulting Deny, SSRF/IP range check, CSS `lab`/`oklch` + PDF matrix/row guards, paste breakout & secret-check ordering), enforcing exact swap verification (`C1, C2, C6`) and `OWN_IP_ASK_PURPOSES` (`C13`).
 
 ## What is stored on disk
 

@@ -50,6 +50,7 @@ import {
   formatRunWarning,
   getComposerDisabledReason,
   getNextStepHint,
+  isSigningTool,
   parseWireTextToComposer,
   reducer,
   renderTimeMarkers,
@@ -329,6 +330,8 @@ export function App() {
   const savingBundleRef = useRef<SettingsBundle | null>(null);
   const pendingPolicySaveRef = useRef(false);
   const pendingRemoveTokenRef = useRef<string | null>(null);
+  const pendingSearchKeyActionRef = useRef<{ action: "save" | "delete"; label: string } | null>(null);
+  const pendingModelSecretActionRef = useRef<{ action: "save" | "delete"; label: string } | null>(null);
   const closeAfterPolicySaveRef = useRef(false);
   const saveBannerTimerRef = useRef<number | null>(null);
   const chatStreamRef = useRef<HTMLElement | null>(null);
@@ -1007,8 +1010,18 @@ export function App() {
     return ok;
   };
 
+  // Steps of the last run that were already sent to the wallet. After "wallet changed" we must not
+  // replay the request: per-run caps would restart and a sent step could repeat.
+  const broadcastRows = state.run.doneRows.filter(
+    (r) => !r.error && (r.txHash || r.tx || (isSigningTool(r.tool) && r.status === "ok"))
+  );
+  const walletChangedRun =
+    state.notice?.code === "wallet_changed" || state.run.error?.code === "wallet_changed";
+  const retryBlockedByBroadcast = walletChangedRun && broadcastRows.length > 0;
+
   const handleRetryPrompt = (editedWireText?: string, editedDisplayText?: string): boolean => {
     if (state.run.active || composerDisabledReason !== null) return false;
+    if (retryBlockedByBroadcast) return false;
     const fallbackText = state.run.requestText.trim();
     const saved = lastSubmittedRef.current;
     const displayText = editedDisplayText ?? editedWireText ?? (saved?.displayText || fallbackText);
@@ -1338,6 +1351,72 @@ export function App() {
   };
 
   useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !pendingSearchKeyActionRef.current) return;
+    const { action, label } = pendingSearchKeyActionRef.current;
+    pendingSearchKeyActionRef.current = null;
+    showSaveBanner(
+      notice.ok ? `${action === "save" ? "Saved" : "Deleted"} ${label} API key.` : notice.message,
+      notice.ok ? 2600 : 4000
+    );
+  }, [state.connection.setupNotice, showSaveBanner]);
+
+  const handleSearchKeyAction = (
+    action: "save" | "delete",
+    searchId: string,
+    label: string,
+    searchApiKey?: string
+  ): boolean => {
+    const sent = ctrl.sendSetup({
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+      allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+      askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+      search: searchId,
+      ...(action === "save" ? { searchApiKey } : { clearSearchApiKey: true }),
+    });
+    if (sent) {
+      pendingSearchKeyActionRef.current = { action, label };
+      showSaveBanner(`${action === "save" ? "Saving" : "Deleting"} ${label} API key...`, 10000);
+      return true;
+    }
+    showSaveBanner("The access layer is not connected. Start it (or reconnect), then try again.", 3200);
+    return false;
+  };
+
+  useEffect(() => {
+    const notice = state.connection.setupNotice;
+    if (!notice || !pendingModelSecretActionRef.current) return;
+    const { action, label } = pendingModelSecretActionRef.current;
+    pendingModelSecretActionRef.current = null;
+    showSaveBanner(
+      notice.ok ? `${action === "save" ? "Saved" : "Deleted"} ${label}.` : notice.message,
+      notice.ok ? 2600 : 4000
+    );
+  }, [state.connection.setupNotice, showSaveBanner]);
+
+  const handleModelSecretAction = (
+    action: "save" | "delete",
+    payload: Partial<SetupPayload>,
+    label: string
+  ): boolean => {
+    const sent = ctrl.sendSetup({
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+      allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+      askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+      ...payload,
+    });
+    if (sent) {
+      pendingModelSecretActionRef.current = { action, label };
+      showSaveBanner(`${action === "save" ? "Saving" : "Deleting"} ${label}...`, 10000);
+      return true;
+    }
+    showSaveBanner("The access layer is not connected. Start it (or reconnect), then try again.", 3200);
+    return false;
+  };
+
+  useEffect(() => {
     if (workspaceMode !== "settings") return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -1397,35 +1476,6 @@ export function App() {
     state.connection.bridgeStatus === "connected" ||
     state.connection.bridgeStatus === "awaiting_wallet";
 
-  const setupElement = (
-    <SetupPanel
-      ref={setupSectionRef}
-      bridgeReady={bridgeReady}
-      runActive={state.run.active}
-      setup={settingsView}
-      selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
-      onListModels={listModels}
-    />
-  );
-  const signingElement = (
-    <SigningPanel
-      ref={signingSectionRef}
-      bridgeReady={bridgeReady}
-      runActive={state.run.active}
-      setup={settingsView}
-    />
-  );
-  const llamaElement = (
-    <LlamaCppPanel ref={llamaSectionRef} bridgeReady={bridgeReady} runActive={state.run.active} setup={settingsView} />
-  );
-  const webSearchElement = (
-    <WebSearchPanel
-      ref={webSearchSectionRef}
-      bridgeReady={bridgeReady}
-      runActive={state.run.active}
-      searchOptions={state.connection.searchOptions}
-    />
-  );
   const renderSettingsPickers = (sections: ComposerSection[]) => (
     <ComposerPanel
       mode="settings"
@@ -1479,6 +1529,48 @@ export function App() {
       }
       onRun={handleRunPrompt}
       onStop={() => ctrl.sendStop()}
+    />
+  );
+
+  const setupElement = (
+    <SetupPanel
+      ref={setupSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
+      modelOptions={state.connection.modelOptions}
+      selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
+      torOn={torOn}
+      setupNotice={state.connection.setupNotice}
+      onListModels={listModels}
+      onModelSecretAction={handleModelSecretAction}
+    />
+  );
+  const signingElement = (
+    <SigningPanel
+      ref={signingSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
+    />
+  );
+  const llamaElement = (
+    <LlamaCppPanel
+      ref={llamaSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
+      modelPicker={renderSettingsPickers(["localModel"])}
+    />
+  );
+  const webSearchElement = (
+    <WebSearchPanel
+      ref={webSearchSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      searchOptions={state.connection.searchOptions}
+      setupNotice={state.connection.setupNotice}
+      onSearchKeyAction={handleSearchKeyAction}
     />
   );
 
@@ -1834,7 +1926,15 @@ export function App() {
                           state.notice.friendlyMessage
                         )}
                       </p>
+                      {state.notice.code === "wallet_changed" && retryBlockedByBroadcast ? (
+                        <p>
+                          Some steps were already sent and will not be repeated:{" "}
+                          {broadcastRows.map((r) => `${r.id} ${r.tool}`).join(", ")}. Check your wallet
+                          before sending anything again.
+                        </p>
+                      ) : null}
                       {state.notice.code === "wallet_changed" &&
+                      !retryBlockedByBroadcast &&
                       !state.run.active &&
                       composerDisabledReason === null ? (
                         <div className="warn-card-actions">
@@ -2201,7 +2301,9 @@ export function App() {
                     onOpenSearchSettings={() => openSettingsCategory("search")}
                     onRelogin={handleRelogin}
                     onRetry={
-                      !state.run.active && composerDisabledReason === null ? () => handleRetryPrompt() : undefined
+                      !state.run.active && composerDisabledReason === null && !retryBlockedByBroadcast
+                        ? () => handleRetryPrompt()
+                        : undefined
                     }
                   />
                   {showCloudSuggest ? (
@@ -2480,12 +2582,6 @@ export function App() {
                           />
                           <section className="card setup-card settings-reader-card" aria-label="Document model">
                             {renderSettingsPickers(["reader"])}
-                          </section>
-                          <section className="card setup-card settings-models-card" aria-labelledby="settings-models-title">
-                            <h3 id="settings-models-title" className="planner-mode-title">
-                              Models
-                            </h3>
-                            {renderSettingsPickers(["models"])}
                           </section>
                         </>
                       }

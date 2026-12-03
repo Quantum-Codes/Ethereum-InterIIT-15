@@ -54,6 +54,7 @@ import secrets
 import socket
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -126,20 +127,45 @@ def _is_loopback_host(host: str) -> bool:
     return is_loopback_host(host)
 
 
+def _parse_ip_any_form(cleaned: str) -> Optional[ipaddress._BaseAddress]:
+    """Parse an IP the way a resolver would: normal forms, IPv6, and the short/decimal/hex/octal IPv4 forms."""
+    try:
+        return ipaddress.ip_address(cleaned)
+    except ValueError:
+        pass
+    if cleaned and not any(ch.isspace() for ch in cleaned) and all(c in "0123456789abcdefx." for c in cleaned):
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(cleaned))  # 127.1, 2130706433, 0x7f000001, 0177.0.0.1
+        except (OSError, ValueError):
+            pass
+    return None
+
+
 def _is_local_redirect_target(host: str) -> bool:
-    """True for loopback hosts and *.localhost (never allowed as a redirect target from a remote host, D-6)."""
+    """True for loopback, private, link-local and unspecified targets, in any spelling (never a redirect target from a remote host)."""
     cleaned = (host or "").strip().lower().strip("[]").rstrip(".")
     if not cleaned:
         return False
-    if _is_loopback_host(cleaned) or cleaned.endswith(".localhost"):
+    if _is_loopback_host(cleaned) or cleaned == "localhost" or cleaned.endswith(".localhost"):
         return True
-    try:
-        addr = ipaddress.ip_address(cleaned)
-        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-            return addr.ipv4_mapped.is_loopback
-    except ValueError:
-        pass
-    return False
+    addr = _parse_ip_any_form(cleaned.split("%", 1)[0])
+    if addr is None:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(addr.is_loopback or addr.is_private or addr.is_link_local or addr.is_unspecified)
+
+
+_SECRET_HEADER_PARTS = ("authorization", "cookie", "auth", "token", "ticket", "api-key", "apikey", "secret", "session")
+
+
+def drop_secret_headers(req: urllib.request.Request) -> None:
+    """Remove credentials from a request that is about to go to another host (Authorization, Cookie, custom auth headers)."""
+    for store in (req.headers, req.unredirected_hdrs):
+        for name in list(store):
+            low = str(name).lower()
+            if any(part in low for part in _SECRET_HEADER_PARTS):
+                del store[name]
 
 
 def _host_credential(base: str, host: str) -> str:
@@ -504,7 +530,7 @@ class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
                 scheme=new_scheme,
                 purpose=self._purpose,
             )
-        if not _is_loopback_host(old_host) and _is_local_redirect_target(new_host):
+        if not (_is_loopback_host(old_host) or _is_local_redirect_target(old_host)) and _is_local_redirect_target(new_host):
             self._note_origin_host(old_host)
             raise _err(
                 "tor_blocked",
@@ -513,6 +539,9 @@ class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
                 from_host=old_host,
                 purpose=self._purpose,
             )
+        old_scheme = (urllib.parse.urlsplit(orig_req.full_url).scheme or "").lower()
+        if new_host != old_host or (old_scheme == "https" and new_scheme == "http"):
+            drop_secret_headers(new_req)
         if new_host == old_host:
             return real_parent.open(new_req, timeout=timeout)
 
@@ -553,6 +582,7 @@ class _TransportRedirectHandler(urllib.request.HTTPRedirectHandler):
             self._purpose,
             self._original_handlers,
             self._isolation,
+            redirected=True,
         )
 
     def _handle_redirect(
@@ -783,12 +813,30 @@ def _looks_blocked(exc: BaseException, body: bytes = b"") -> bool:
     return isinstance(reason, block_types)
 
 
-def _replayable_http_error(exc: urllib.error.HTTPError) -> tuple[urllib.error.HTTPError, bytes]:
-    """Read the error body once and return an equivalent HTTPError whose body can still be read."""
+_ERROR_BODY_CAP = 65536
+
+
+def _replayable_http_error(exc: urllib.error.HTTPError, deadline: Optional[float] = None) -> tuple[urllib.error.HTTPError, bytes]:
+    """Read at most 64 kB of the error body, before the deadline, and return an HTTPError whose body can still be read."""
+    chunks: list[bytes] = []
+    total = 0
     try:
-        body = exc.read() or b""
+        while total < _ERROR_BODY_CAP:
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+            n = min(8192, _ERROR_BODY_CAP - total)
+            chunk = exc.read1(n) if hasattr(exc, "read1") else exc.read(n)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
     except Exception:  # noqa: BLE001
-        body = b""
+        pass
+    body = b"".join(chunks)
+    try:
+        exc.close()
+    except Exception:  # noqa: BLE001
+        pass
     fresh = urllib.error.HTTPError(exc.url, exc.code, exc.msg, exc.headers, io.BytesIO(body))
     return fresh, body
 
@@ -799,6 +847,7 @@ def _open(
     purpose: str,
     handlers: tuple[Any, ...],
     isolation: Optional[str],
+    redirected: bool = False,
 ) -> Any:
     scheme = (urllib.parse.urlsplit(req.full_url).scheme or req.type or "").lower()
     host = _host_of(req)
@@ -843,7 +892,8 @@ def _open(
         _notify(host, "not_sent")
         raise _err("pysocks_missing", PYSOCKS_MISSING_MESSAGE)
 
-    can_ask_own_ip = purpose in OWN_IP_ASK_PURPOSES
+    # A redirect target was not configured by the user: it never earns the own-IP question.
+    can_ask_own_ip = purpose in OWN_IP_ASK_PURPOSES and not redirected
     page_blocked_msg = (
         f"{host} doesn't allow Tor, so I skipped this page. "
         "If you need it, turn Tor off in Settings > Providers & Toolchain > Network and ask again."
@@ -928,7 +978,8 @@ def _open(
                     _notify(host, "tor")
                 return resp
             except urllib.error.HTTPError as exc:
-                fresh, body = _replayable_http_error(exc)
+                err_deadline = time.monotonic() + (timeout if isinstance(timeout, (int, float)) and timeout > 0 else 30.0)
+                fresh, body = _replayable_http_error(exc, err_deadline)
                 if not _looks_blocked(exc, body):
                     if host not in notified:
                         _notify(host, "tor")

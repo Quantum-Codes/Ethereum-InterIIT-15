@@ -40,7 +40,7 @@ import type {
 import { PasteConfirmDialog } from "./PasteConfirmDialog";
 import { WarnCard } from "./WarnCard";
 
-export type ComposerSection = "rpc" | "exchange" | "models" | "search" | "reader" | "preview";
+export type ComposerSection = "rpc" | "exchange" | "models" | "localModel" | "cloudModel" | "search" | "reader" | "preview";
 
 export interface ComposerPanelProps {
   text: string;
@@ -334,6 +334,8 @@ export function ComposerPanel({
     );
     el.style.height = `${nextHeight}px`;
     syncBackdropScroll();
+    const frame = window.requestAnimationFrame(syncBackdropScroll);
+    return () => window.cancelAnimationFrame(frame);
   }, [text, runActive, isSettingsMode]);
 
   const openPasteDialog = (rawText: string, start: number, end: number) => {
@@ -639,10 +641,10 @@ export function ComposerPanel({
               </div>
             ) : null}
 
-            {shows("models") && localModelOptions.length > 0 ? (
+            {(shows("models") || shows("localModel")) && localModelOptions.length > 0 ? (
               <label className="provider-select-group" htmlFor="model-select">
                 <span className="provider-select-label">
-                  {cloudModelOptions.length > 0 ? "Local model:" : "Model:"}
+                  {shows("localModel") || cloudModelOptions.length > 0 ? "Local model:" : "Model:"}
                 </span>
                 <select
                   id="model-select"
@@ -661,7 +663,7 @@ export function ComposerPanel({
               </label>
             ) : null}
 
-            {shows("models") && cloudModelOptions.length > 0 ? (
+            {(shows("models") || shows("cloudModel")) && cloudModelOptions.length > 0 ? (
               <label className="provider-select-group" htmlFor="cloud-model-select">
                 <span className="provider-select-label">Cloud model:</span>
                 <select
@@ -917,6 +919,7 @@ export function ComposerPanel({
                 placeholder="eg: send 5ETH to my manager"
                 onChange={(e) => onTextChange(e.target.value)}
                 onKeyDown={handlePromptKeyDown}
+                onKeyUp={syncBackdropScroll}
                 onScroll={syncBackdropScroll}
                 onPaste={handlePaste}
                 onDrop={handleDrop}

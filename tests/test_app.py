@@ -4571,8 +4571,10 @@ def test_hc11_page_setup_returns_clean_message(tmp_path: Path, monkeypatch: pyte
     assert secret not in msg
 
     settings.unlink()
-    err_msg = session.apply_page_setup({"cloud_threshold": 4})
-    assert err_msg == "Settings could not be saved."
+    with pytest.raises(ModuleError) as exc_info:  # a failed save is an error reply now (T-H17)
+        session.apply_page_setup({"cloud_threshold": 4})
+    err_msg = exc_info.value.message
+    assert err_msg.startswith("Settings could not be saved.")
     assert "settings file" not in err_msg.lower()
 
 

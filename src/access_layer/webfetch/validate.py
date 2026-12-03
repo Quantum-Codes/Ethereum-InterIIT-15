@@ -143,7 +143,7 @@ def _validate_currency(cand: str, page_text: str, tokens: Optional[TokenList]) -
     canonical = tlist.find_symbol(cand)
     if canonical is None:
         raise ModuleError(MODULE, "bad_answer", "currency is not in the token list")
-    pat = re.compile(rf"(?<!\w){re.escape(canonical)}(?!\w)(?!\.[A-Za-z])(?!-[A-Za-z0-9])", re.IGNORECASE)
+    pat = re.compile(rf"(?<![.\w-]){re.escape(canonical)}(?!\w)(?!\.[A-Za-z])(?!-[A-Za-z0-9])", re.IGNORECASE)
     if not pat.search(page_text):
         raise ModuleError(MODULE, "not_in_page", "currency does not appear verbatim in page text")
     return canonical

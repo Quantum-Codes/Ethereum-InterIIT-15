@@ -1,12 +1,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
-import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ZkTicketInfo } from "../types";
+import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ModelOption, ZkTicketInfo } from "../types";
 import { WarnCard } from "./WarnCard";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
  * Models are not listed here: they come from each provider's own models endpoint. */
-const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; timeout: number }[] = [
-  { provider: "gemini", id: "gemini-flash", label: "Google (Gemini)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", timeout: 120 },
+const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; timeout: number; tor?: boolean }[] = [
+  { provider: "gemini", id: "gemini-flash", label: "Google (Gemini)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", timeout: 120, tor: false },
   { provider: "openai", id: "openai", label: "OpenAI (GPT)", baseUrl: "https://api.openai.com/v1", timeout: 120 },
   { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", timeout: 120 },
   { provider: "anthropic", id: "anthropic-claude", label: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", timeout: 180 },
@@ -80,21 +80,30 @@ export interface SetupPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
+  modelOptions?: ModelOption[];
   selectedCloudModel?: string | null;
+  torOn?: boolean;
+  setupNotice: { ok: boolean; message: string; code?: string } | null;
   /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
   onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
+  onModelSecretAction: (
+    action: "save" | "delete",
+    payload: Partial<SetupPayload>,
+    label: string
+  ) => boolean;
 }
 
-/** Cloud model, keys and complexity threshold. A draft until the Save at the bottom of Settings. */
+/** Cloud model, keys and complexity threshold. Other fields are drafts until Save; key Save/Delete apply immediately. */
 export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(function SetupPanel(
-  { bridgeReady, runActive, setup, selectedCloudModel, onListModels },
+  { bridgeReady, runActive, setup, modelOptions = [], selectedCloudModel, torOn = false, setupNotice, onListModels, onModelSecretAction },
   ref
 ) {
   const [providerKey, setProviderKey] = useState<ProviderKey>("");
   const [apiKey, setApiKey] = useState("");
   const [ticketCode, setTicketCode] = useState("");
-  const [clearKey, setClearKey] = useState(false);
-  const [clearTickets, setClearTickets] = useState(false);
+  const [secretBusy, setSecretBusy] = useState<{ action: "save" | "delete"; kind: "apiKey" | "ticketCode" } | null>(null);
+  const [secretError, setSecretError] = useState<string | null>(null);
+  const pendingSecretRef = useRef<{ action: "save" | "delete"; kind: "apiKey" | "ticketCode" } | null>(null);
   const [modelName, setModelName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState("60");
@@ -177,6 +186,12 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         : undefined
     : undefined;
   const keySet = existing?.keySet === true;
+  const matchedModelOption = existing ? modelOptions.find((m) => m.id === existing.id) : undefined;
+  const blocksTor =
+    existing?.tor === false ||
+    matchedModelOption?.tor === false ||
+    (!isZkapi && direct?.tor === false);
+  const effectiveTorOn = setup?.network ? setup.network.mode === "tor" : torOn;
   const activeTickets = typeof existing?.activeTickets === "number" ? existing.activeTickets : null;
 
   const zkVendors = useMemo(() => {
@@ -236,6 +251,25 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     };
   }, [bridgeReady, zkList, onListModels]);
 
+  useEffect(() => {
+    if (!setupNotice || !pendingSecretRef.current) return;
+    const pending = pendingSecretRef.current;
+    pendingSecretRef.current = null;
+    setSecretBusy(null);
+    if (setupNotice.ok) {
+      setSecretError(null);
+      if (pending.action === "save") {
+        if (pending.kind === "apiKey") setApiKey("");
+        else setTicketCode("");
+      }
+    } else {
+      setSecretError(
+        setupNotice.message ||
+          `Could not ${pending.action === "save" ? "save" : "delete"} the ${pending.kind === "apiKey" ? "API key" : "ticket code"}.`
+      );
+    }
+  }, [setupNotice]);
+
   const loadProviderModels = (provider: string, key?: string) => {
     setListLoading(true);
     setListNote(null);
@@ -243,10 +277,13 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       setListLoading(false);
       if (res.ok) {
         setProviderLists((prev) => ({ ...prev, [provider]: res.models }));
+        const src = res.models[0]?.source;
         setListNote(
-          res.models[0]?.source === "docs"
-            ? `${res.models.length} models from the provider's documentation. Paste your key and press Load models for the list your key can use.`
-            : `${res.models.length} models from the provider (live list for your key).`
+          src === "docs_tor"
+            ? `${res.models.length} models from the provider's documentation: this provider blocks Tor, so the live list for your key can't be loaded while Network is set to Tor.`
+            : src === "docs"
+              ? `${res.models.length} models from the provider's documentation. Paste your key and press Load models for the list your key can use.`
+              : `${res.models.length} models from the provider (live list for your key).`
         );
         setModelName((cur) => (cur.trim() ? cur : res.models[0]?.id ?? ""));
       } else {
@@ -280,8 +317,9 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     setProviderKey(key);
     setApiKey("");
     setTicketCode("");
-    setClearKey(false);
-    setClearTickets(false);
+    pendingSecretRef.current = null;
+    setSecretBusy(null);
+    setSecretError(null);
     setListNote(null);
     if (key.startsWith("zkapi:")) {
       const vendor = key.slice("zkapi:".length);
@@ -321,16 +359,12 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     const switchedModel = Boolean(existing && existing.id !== baselineModelIdRef.current);
     const newKey = Boolean(direct && existing && apiKey.trim());
     const newTickets = Boolean(isZkapi && existing && ticketCode.trim());
-    const dropKey = Boolean(direct && existing && clearKey);
-    const dropTickets = Boolean(isZkapi && existing && clearTickets);
     const providerName = isZkapi ? "zkAPI" : direct?.label ?? "Cloud";
     if (addingDirect || addingZkapi) changes.push(`Cloud model: add ${providerName} ${model}`.trim());
     else if (switchedModel) changes.push(`Cloud model: ${providerName} ${model}`.trim());
     if (modelEdited) changes.push(`${providerName} model settings: ${model}`);
     if (newKey) changes.push(`${providerName} API key: new key`);
-    if (dropKey) changes.push(`${providerName} API key: delete`);
     if (newTickets) changes.push("zkAPI: redeem a ticket code");
-    if (dropTickets) changes.push("zkAPI: delete the bound tickets");
     if (changes.length === 0) return { changes };
 
     const touchesModel = addingDirect || addingZkapi || modelEdited || switchedModel || newKey || newTickets;
@@ -344,16 +378,12 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     const payload: Partial<SetupPayload> = {
       allowRemoteExtractor: allowRemote,
     };
-    if (existing && (touchesModel || dropKey || dropTickets)) {
+    if (existing && touchesModel) {
       Object.assign(payload, {
         cloudModel: existing.id,
-        ...(touchesModel
-          ? {
-              model,
-              baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
-              timeoutSeconds: parsedTimeout,
-            }
-          : {}),
+        model,
+        baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
+        timeoutSeconds: parsedTimeout,
       });
     }
     if (addingDirect && direct) {
@@ -370,10 +400,87 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     }
     if (direct && (modelEdited || addingDirect || newKey) ) payload.reasoningEffort = effort;
     if (direct && apiKey.trim()) payload.apiKey = apiKey;
-    if (dropKey) payload.clearApiKey = true;
     if (isZkapi && ticketCode.trim()) payload.ticketCode = ticketCode.trim();
-    if (dropTickets) payload.clearTicketCode = true;
     return { setup: payload, changes };
+  };
+
+  const handleDeleteSecret = (kind: "apiKey" | "ticketCode") => {
+    if (!bridgeReady || runActive || secretBusy !== null || !existing) return;
+    setSecretError(null);
+    if (kind === "apiKey") {
+      setApiKey("");
+    } else {
+      setTicketCode("");
+    }
+    const label = kind === "apiKey" ? `${direct?.label ?? "Cloud"} API key` : "zkAPI bound tickets";
+    const payload: Partial<SetupPayload> = {
+      cloudModel: existing.id,
+      ...(kind === "apiKey" ? { clearApiKey: true } : { clearTicketCode: true }),
+    };
+    const sent = onModelSecretAction("delete", payload, label);
+    if (sent) {
+      pendingSecretRef.current = { action: "delete", kind };
+      setSecretBusy({ action: "delete", kind });
+    } else {
+      setSecretError("The access layer is not connected. Start it (or reconnect), then try again.");
+    }
+  };
+
+  const handleSaveSecret = (kind: "apiKey" | "ticketCode") => {
+    if (!bridgeReady || runActive || secretBusy !== null || !setup) return;
+    const raw = (kind === "apiKey" ? apiKey : ticketCode).trim();
+    if (!raw) return;
+    const model = modelName.trim();
+    const parsedTimeout = Number(timeoutSeconds);
+    if (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900) {
+      setSecretError("Cloud model timeout must be a number from 5 to 900 seconds.");
+      return;
+    }
+    if (!model) {
+      setSecretError(kind === "ticketCode" ? "Choose a zkAPI model." : "Choose a cloud model from the list.");
+      return;
+    }
+    setSecretError(null);
+    const payload: Partial<SetupPayload> = {
+      allowRemoteExtractor: allowRemote,
+    };
+    if (existing) {
+      Object.assign(payload, {
+        cloudModel: existing.id,
+        model,
+        baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
+        timeoutSeconds: parsedTimeout,
+      });
+    } else if (kind === "apiKey" && direct) {
+      Object.assign(payload, {
+        cloudModel: direct.id,
+        provider: direct.provider,
+        model,
+        baseUrl: direct.baseUrl,
+        timeoutSeconds: parsedTimeout,
+      });
+    } else if (kind === "ticketCode") {
+      Object.assign(payload, {
+        cloudModel: zkapiIdFor(model),
+        model,
+        baseUrl: ZKAPI_BASE_URL,
+        timeoutSeconds: parsedTimeout,
+      });
+    }
+    if (kind === "apiKey") {
+      payload.reasoningEffort = effort;
+      payload.apiKey = raw;
+    } else {
+      payload.ticketCode = raw;
+    }
+    const label = kind === "apiKey" ? `${direct?.label ?? "Cloud"} API key` : "zkAPI ticket code";
+    const sent = onModelSecretAction("save", payload, label);
+    if (sent) {
+      pendingSecretRef.current = { action: "save", kind };
+      setSecretBusy({ action: "save", kind });
+    } else {
+      setSecretError("The access layer is not connected. Start it (or reconnect), then try again.");
+    }
   };
 
   useImperativeHandle(ref, () => ({
@@ -381,8 +488,9 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     reset: () => {
       setApiKey("");
       setTicketCode("");
-      setClearKey(false);
-      setClearTickets(false);
+      pendingSecretRef.current = null;
+      setSecretBusy(null);
+      setSecretError(null);
       setSeeded(false);
     },
   }));
@@ -461,10 +569,6 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
               id="setup-model-select"
               name="setupModel"
               value={modelName.trim()}
-              title={(() => {
-                const cur = modelChoices.find((m) => m.id === modelName.trim());
-                return cur ? modelText(cur) : modelName.trim();
-              })()}
               disabled={modelChoices.length === 0}
               onChange={(event) => setModelName(event.target.value)}
             >
@@ -484,16 +588,29 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                 ))
               )}
             </select>
+            {(() => {
+              // No title tooltip on this <select>: on Linux a tooltip over an open native dropdown
+              // closed it as soon as the mouse button was released. Long names show in full here.
+              const cur = modelChoices.find((m) => m.id === modelName.trim());
+              const full = cur ? modelText(cur) : "";
+              return full.length > 48 ? <small className="setup-model-full">{full}</small> : null;
+            })()}
           </label>
         </div>
       ) : (
         <p className="setup-note">Waiting for the bridge to report the configured cloud model.</p>
       )}
 
-      {existing?.tor === false ? (
-        <p className="settings-soft-note" role="note">
-          This provider blocks Tor: while Network is set to Tor, each request asks before using your own IP.
-        </p>
+      {blocksTor ? (
+        effectiveTorOn ? (
+          <WarnCard title="This provider blocks Tor">
+            While Network is set to Tor, each request to it asks before using your own IP.
+          </WarnCard>
+        ) : (
+          <p className="settings-soft-note" role="note">
+            This provider blocks Tor. That&apos;s fine now: Network is set to your own IP.
+          </p>
+        )
       ) : null}
 
       {setup && direct ? (
@@ -538,23 +655,36 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                 </span>
                 <button
                   type="button"
-                  className={clearKey ? "btn btn-ghost btn-sm" : "btn btn-danger btn-sm"}
-                  disabled={!bridgeReady || runActive}
-                  onClick={() => setClearKey((v) => !v)}
+                  className="btn btn-danger btn-sm"
+                  disabled={!bridgeReady || runActive || secretBusy !== null}
+                  title={`Delete the saved ${direct.label} API key`}
+                  onClick={() => handleDeleteSecret("apiKey")}
                 >
-                  {clearKey ? "Undo delete" : "Delete"}
+                  {secretBusy?.action === "delete" && secretBusy.kind === "apiKey" ? "Deleting..." : "Delete"}
                 </button>
               </div>
             ) : (
-              <input
-                id="setup-api-key-input"
-                name="setupApiKey"
-                type="password"
-                autoComplete="off"
-                placeholder={`Paste ${direct.label} API key`}
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-              />
+              <div className="sayit-key-input-row">
+                <input
+                  id="setup-api-key-input"
+                  name="setupApiKey"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={`Paste ${direct.label} API key`}
+                  value={apiKey}
+                  disabled={!bridgeReady || runActive || secretBusy !== null}
+                  onChange={(event) => setApiKey(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!bridgeReady || runActive || secretBusy !== null || !apiKey.trim()}
+                  title={`Save ${direct.label} API key`}
+                  onClick={() => handleSaveSecret("apiKey")}
+                >
+                  {secretBusy?.action === "save" && secretBusy.kind === "apiKey" ? "Saving..." : "Save"}
+                </button>
+              </div>
             )}
           </div>
           <div className="setup-inline-actions">
@@ -590,10 +720,11 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
               <button
                 type="button"
                 className="btn btn-danger btn-sm"
-                disabled={!bridgeReady || runActive}
-                onClick={() => setClearTickets((v) => !v)}
+                disabled={!bridgeReady || runActive || secretBusy !== null}
+                title="Delete the bound zkAPI tickets"
+                onClick={() => handleDeleteSecret("ticketCode")}
               >
-                {clearTickets ? "Undo delete" : "Delete"}
+                {secretBusy?.action === "delete" && secretBusy.kind === "ticketCode" ? "Deleting..." : "Delete"}
               </button>
             </div>
           ) : (
@@ -603,15 +734,27 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                   Paste a new Open Anonymity ticket code below, or switch to a cloud API key or the local model.
                 </WarnCard>
               ) : null}
-              <input
-                id="setup-ticket-code-input"
-                name="setupTicketCode"
-                type="password"
-                autoComplete="off"
-                placeholder="Paste Open Anonymity ticket code or link"
-                value={ticketCode}
-                onChange={(event) => setTicketCode(event.target.value)}
-              />
+              <div className="sayit-key-input-row">
+                <input
+                  id="setup-ticket-code-input"
+                  name="setupTicketCode"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Paste Open Anonymity ticket code or link"
+                  value={ticketCode}
+                  disabled={!bridgeReady || runActive || secretBusy !== null}
+                  onChange={(event) => setTicketCode(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!bridgeReady || runActive || secretBusy !== null || !ticketCode.trim()}
+                  title="Save zkAPI ticket code"
+                  onClick={() => handleSaveSecret("ticketCode")}
+                >
+                  {secretBusy?.action === "save" && secretBusy.kind === "ticketCode" ? "Saving..." : "Save"}
+                </button>
+              </div>
             </>
           )}
           {existing?.tickets ? <ZkTicketSummary info={existing.tickets} /> : null}
@@ -645,9 +788,9 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         </div>
       ) : null}
 
-      {clearKey || clearTickets ? (
-        <p className="setup-note">
-          {clearKey ? "The API key" : "The bound tickets"} will be deleted when you press Save.
+      {secretError ? (
+        <p className="setup-note" role="alert">
+          {secretError}
         </p>
       ) : null}
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}

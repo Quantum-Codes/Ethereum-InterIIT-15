@@ -614,6 +614,7 @@ class BridgeServer:
                         if isinstance(item.get("efforts"), (list, tuple))
                         else []
                     ),
+                    **({"tor": False} if item.get("tor") is False else {}),
                     # zk-API ticket counts and the live key lease's end time (numbers only, no ticket or key).
                     **(
                         {

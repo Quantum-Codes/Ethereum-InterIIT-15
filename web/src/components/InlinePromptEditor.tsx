@@ -93,6 +93,8 @@ export function InlinePromptEditor({
 
   useLayoutEffect(() => {
     syncBackdropScroll();
+    const frame = window.requestAnimationFrame(syncBackdropScroll);
+    return () => window.cancelAnimationFrame(frame);
   }, [text]);
 
   const handleTextChange = (nextRaw: string) => {
@@ -319,6 +321,7 @@ export function InlinePromptEditor({
             placeholder="Edit your request"
             onChange={(e) => handleTextChange(e.target.value)}
             onKeyDown={handleKeyDown}
+            onKeyUp={syncBackdropScroll}
             onScroll={syncBackdropScroll}
             onPaste={handlePaste}
             onDrop={handleDrop}

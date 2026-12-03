@@ -282,7 +282,7 @@ export function ApprovalCard({
           {summary.lines.length > 0 ? (
             <ul className="summary-lines">
               {summary.lines.map((line, idx) => {
-                const { isUntrusted, badges } = getLineProvenanceBadges(line);
+                const { badges } = getLineProvenanceBadges(line);
                 const rawDisplayLine = stripLineProvenanceBrackets(line);
                 const displayLine =
                   receivedAt !== undefined
@@ -292,7 +292,7 @@ export function ApprovalCard({
                 return (
                   <li
                     key={`${idx}-${line.slice(0, 24)}`}
-                    className={isUntrusted ? "summary-line untrusted" : "summary-line"}
+                    className="summary-line"
                   >
                     <span className="summary-line-main">
                       <span className="summary-line-text">

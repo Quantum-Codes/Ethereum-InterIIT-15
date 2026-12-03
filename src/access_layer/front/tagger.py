@@ -104,6 +104,11 @@ _PHONE_RE = re.compile(
     r"(?![A-Za-z0-9_])"
 )
 _ADDR_RE = re.compile(r"\b0[xX][0-9a-fA-F]{40}\b")
+# Hex without 0x (red team 3 Dec, R2-E-2): a run of 8+ with letters and digits, or spaced groups that join to 32+.
+_BARE_HEX_RE = re.compile(r"(?<![A-Za-z0-9_])(?=[0-9a-fA-F]*[a-fA-F])(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{8,}(?![A-Za-z0-9_])")
+_SPACED_HEX_RE = re.compile(
+    r"(?<![A-Za-z0-9_])[0-9a-fA-F]{2,}(?:[ \t]+[0-9a-fA-F]{2,})+(?![A-Za-z0-9_])"
+)
 _RAW_ADDR_PREFIX_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 _TX_HASH_RE = re.compile(r"(?<![A-Za-z0-9_])0[xX][0-9a-fA-F]{64}(?![A-Za-z0-9_])")
 _WORD_CHAR_RE = re.compile(r"\w")
@@ -430,7 +435,7 @@ def _overlaps(span: tuple[int, int], claimed: Iterable[tuple[int, int, str, str]
 
 def _canon_key(ptype: str, raw: str) -> tuple[str, str]:
     if ptype == "crypto_address":
-        normalized = "0x" + raw[2:] if raw.startswith(("0x", "0X")) else raw
+        normalized = "0x" + raw[2:] if raw.startswith(("0x", "0X")) else re.sub(r"\s+", "", raw)
         return normalized.lower(), normalized
     if ptype == "ens":
         return raw.lower(), raw
@@ -522,6 +527,13 @@ def _scan_spans(
                 )
 
     for m in _ADDR_RE.finditer(text):
+        claim(m.start(), m.end(), "crypto_address", m.group(0))
+
+    for m in _SPACED_HEX_RE.finditer(text):
+        joined = re.sub(r"\s+", "", m.group(0))
+        if len(joined) >= 32 and re.search(r"[a-fA-F]", joined) and re.search(r"\d", joined):
+            claim(m.start(), m.end(), "crypto_address", m.group(0))
+    for m in _BARE_HEX_RE.finditer(text):
         claim(m.start(), m.end(), "crypto_address", m.group(0))
 
     for m in _PHONE_RE.finditer(text):
@@ -723,9 +735,13 @@ def tag_request(
         raise ModuleError(MOD, "bad_address_book", "address_book must be a dict")
     if isinstance(attachments, (str, bytes, dict)) or not isinstance(attachments, Sequence):
         raise ModuleError(MOD, "bad_attachments", "attachments must be a sequence of Attachment objects")
-    text = _strip_request_chars(text)
-    text = _number_words_to_digits(text, list(address_book))
-    segments = _split_paste_blocks(text)
+    # Split on the raw text first, then strip inside each piece. A paste tag that only appears
+    # after stripping (red team 3 Dec, T-C1) stays plain text inside its block (escaped later),
+    # so it cannot end the paste block early.
+    segments = [(is_paste, _strip_request_chars(seg)) for is_paste, seg in _split_paste_blocks(text)]
+    text = "".join(
+        f"<paste>{seg}</paste>" if is_paste else seg for is_paste, seg in segments
+    )
     # The limit is on what the user typed: clarification lines the session appended (up to five
     # questions with answers of at most 500 characters each) do not count towards it.
     typed_len = len(_CLARIFICATION_LINE_RE.sub("", text).rstrip("\n"))
@@ -787,6 +803,9 @@ def tag_request(
             text_after_sec = sec_res.clean_text
         else:
             text_after_sec = seg
+        # Number words become digits only AFTER the secret check: a seed phrase with "six person" in
+        # it must still be caught as a seed phrase, not read as "6 person" (red team 3 Dec, T-C4).
+        text_after_sec = _number_words_to_digits(text_after_sec, list(address_book))
 
         if "injection_screening" not in protections_off:
             inj_res = screening.screen_injection(

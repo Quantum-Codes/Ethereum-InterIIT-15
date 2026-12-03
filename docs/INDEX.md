@@ -1,15 +1,15 @@
 # Centralized Documentation Index (`docs/`)
 
-> **Verified baseline:** `main` @ `ad7d9c2` (3 Dec 2026 — **Kibo**). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026 — **Kibo**). All live repository documentation is centralized here under three clear namespaces; nested module/bench docs link here, and historical logs/archives remain untouched for traceability and alternative-design comparisons.
 
 ---
 
 ## 1. Submission Documentation (`docs/submission/`) — Clean, Publication-Ready
 *Zero institutional names, teammate usernames, or local user paths. Prepared to fold directly into the final private submission repository's `docs/` folder.*
-- **[submission/README.md](submission/README.md)** — Setup (`requirements.lock.txt`), dependencies (Tor, Helios WASM, RapidOCR/ONNX, zk-API, OS keystore, PIN-encrypted `app_settings.vault`, exponential-backoff `pin_attempts.json`, local/cloud models), 11-stage flow (`23` tools, `<= 5` clarification rounds, 15 MB OCR), supported chains/DEXs/tokens, and resource/latency baseline.
+- **[submission/README.md](submission/README.md)** — Setup (`requirements.lock.txt`, Gemma 4 E4B `llama-server` flags), dependencies (Tor, Helios WASM, RapidOCR/ONNX, zk-API, OS keystore, relative-path/generation-pinned `app_settings.vault`, `pin_attempts.json`), 11-stage flow (`23` tools, `<= 5` clarification rounds, 15 MB OCR), `210`-case attack suite, supported chains/DEXs/tokens, and resource/latency baseline.
 - **[submission/components.md](submission/components.md)** — Reused vs. team-built components, signing custody boundary, 23-tool authority table (incl. `list_approvals` & `product_info`), "Who sees what" & "If a provider fails/turns bad" matrices.
-- **[submission/failure_analysis.md](submission/failure_analysis.md)** — Paired design/fix comparisons (Planner v1–v3, Prompt Variants v1–v2 `FIX87`–`90`, Retry vs. DRY, Remover v2, DeBERTa removal, Visibility Filter + OCR, Tor vs. Direct), reproduced failures (`FL-001`–`FL-106`, `199`-case attack suite with `C19` harness fix, Red-Team Round 1 & Round 2 `REDTEAM_3DEC.md`, live Gemini Flash 2 Dec suite & Sepolia hand tests), and remaining weaknesses.
-- **[submission/THREAT_MODEL.md](submission/THREAT_MODEL.md)** — Comprehensive, professor-ready threat model at `ad7d9c2`: security invariants, cryptographic vault/backoff assets, trust boundaries, 5 adversary surfaces (incl. Round-2 residuals & linkability matrix), and empirical audit results.
+- **[submission/failure_analysis.md](submission/failure_analysis.md)** — Paired design/fix comparisons (Planner v1–v3, Prompt Variants v1–v2 `FIX87`–`90`, Retry vs. DRY, Remover v2, DeBERTa removal, Visibility Filter + OCR, Tor vs. Direct), reproduced failures (`FL-001`–`FL-150`, `210`-case attack suite with `C19` harness fix & `11` `RT2-*` cases, Red-Team Round 1 & Round 2 fixes `7a03c4c`, live Gemini Flash 2 Dec suite & Sepolia hand tests), and remaining P2 weaknesses (`FL-137`–`FL-150`).
+- **[submission/THREAT_MODEL.md](submission/THREAT_MODEL.md)** — Comprehensive, professor-ready threat model at `7464b67`: security invariants, cryptographic vault/backoff assets, trust boundaries, 5 adversary surfaces (reflecting Round-2 fixes `b8048d0`/`7a03c4c` & remaining P2 limits), and empirical audit results.
 - **[submission/PDF_REPORT_MASTER.md](submission/PDF_REPORT_MASTER.md)** — Long-form narrative manuscript for generating the optional storytelling PDF inside `docs/`.
 
 ---

@@ -1,6 +1,6 @@
 # Decisions, Organiser Rulings & Requirements
 
-> **Verified baseline:** `main` @ `ad7d9c2` (3 Dec 2026). Consolidates `fable_delegate/context/00_requirements.md`, `06_problem_statement_verbatim.txt` (key rules), `09_endterm_guidelines_verbatim.txt` (key rules), `10_organiser_discord_rulings.md`, `QnA.txt`, `code/docs/DECISIONS_NEEDED.md`, `REDTEAM_2DEC.md`, `REDTEAM_3DEC.md`, `HANDTEST_FIX71_79.md`, `HANDTEST_FIX65_66_80_82.md`, and `PS_RECHECK_20261128.md`.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026). Consolidates `fable_delegate/context/00_requirements.md`, `06_problem_statement_verbatim.txt` (key rules), `09_endterm_guidelines_verbatim.txt` (key rules), `10_organiser_discord_rulings.md`, `QnA.txt`, `code/docs/DECISIONS_NEEDED.md`, `REDTEAM_2DEC.md`, `REDTEAM_3DEC.md`, `HANDTEST_FIX71_79.md`, `HANDTEST_FIX65_66_80_82.md`, and `PS_RECHECK_20261128.md`.
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## 2. Settled Architectural & Product Decisions
 
-| Topic | Decision & Current Behaviour (`ad7d9c2`) | Source / Rationale |
+| Topic | Decision & Current Behaviour (`7464b67`) | Source / Rationale |
 |---|---|---|
 | **Wallet Custody** | Existing EIP-6963 browser extensions (`MetaMask` via `wagmi`/`viem`) only; Python builds unsigned `SignRequest`s only. Bridge verifies exact run `account` immediately before signing (`FIX75` `C-3`) and drops late wallet responses after 60 s timeout (`0a67bec`). | Eligibility gate + account-switch race prevention. |
 | **Planner Split** | Single-call **Option C** (`prompts/one_model.txt`) + deterministic `tag_request()`; 1 retry on invalid output; DRY dropped; shipped `"planner_mode": "local"` (`FIX78`, `4096` max_tokens cap `1a97804`, local-failure cloud ask `FIX67`/`FL-097`), cloud escalation at `complexity >= cloud_threshold` (`5` shipped, `10` code fallback). Target-currency swaps scaled via `get_exchange_Rate` (`FIX81`); `FIX85` optional `exchange` & quote `amount`. | Planner v1–v3 & `FIX87`–`90` (`prompt_variants_v1`/`v2`). |

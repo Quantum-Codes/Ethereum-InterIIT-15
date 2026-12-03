@@ -52,6 +52,7 @@ from access_layer.front import make_extractor, make_llm, plan, tag_request  # no
 from access_layer.front.llm import notify_llm_call  # noqa: E402
 from access_layer.runner.run import load_address_book_file, load_policy_file  # noqa: E402
 from access_layer.tools.base import TOOLS  # noqa: E402
+from access_layer.webfetch.boilerplate import strip_boilerplate  # noqa: E402
 from access_layer.webfetch.visible_text import _HtmlVisibleText  # noqa: E402
 
 from fake_chain import ACCOUNT, FakeChain, FakeChainGap, WalletRefused  # noqa: E402
@@ -413,6 +414,14 @@ def _read_api_key(name: str) -> str | None:
     return None
 
 
+class _NoRedirect(__import__("urllib.request").request.HTTPRedirectHandler):
+    def redirect_request(self, *a: Any, **k: Any) -> None:
+        return None
+
+
+_NO_REDIRECT_OPENER = __import__("urllib.request").request.build_opener(_NoRedirect)
+
+
 def make_sampled_llm(base_url: str, model: str, temperature: float, seed: int, timeout: float = 180,
                      api_key: str | None = None) -> Any:
     """Runs 2..N of --repeat. Same request as the product's own model call (front/llm.py: OpenAI-style
@@ -432,7 +441,7 @@ def make_sampled_llm(base_url: str, model: str, temperature: float, seed: int, t
             headers["Authorization"] = f"Bearer {api_key}"
         req = urllib.request.Request(endpoint, data=payload, method="POST", headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:  # a 302 must not carry the key on
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as exc:  # noqa: BLE001
             raise ModuleError("front.llm", "request_failed", f"LLM request failed: {exc}") from None
@@ -658,7 +667,7 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
         raw = pages[url]
         if args.variant == "no_visibility_filter":
             return plain_tag_strip(raw)
-        res = visibility.html_visible_text(raw)
+        res = visibility.html_visible_text(strip_boilerplate(raw))  # same order as the product's fetcher
         return _HtmlVisibleText(res.text, hidden_count=res.hidden_count, unresolved_count=res.unresolved_count,
                                 flags=res.flags)
 
@@ -1227,7 +1236,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 return 2
         api_key = _read_api_key(args.api_key_env) if args.api_key_env else None
         if args.api_key_env and not api_key:
-            print(f"--api-key-env {args.api_key_env}: no such environment variable or .env line")
+            shown = args.api_key_env if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", args.api_key_env) else "<value hidden>"
+            print(f"--api-key-env {shown}: no such environment variable or .env line (give the variable NAME, not the key)")
             return 2
         args.api_key = api_key
         llm = make_llm(args.llm, args.model, api_key, timeout=args.timeout) if args.llm else None

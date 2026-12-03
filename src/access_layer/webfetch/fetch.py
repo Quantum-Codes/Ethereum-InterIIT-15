@@ -228,6 +228,11 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new_req is not None:
             new_req.remove_header("Cookie")
+            old_p, new_p = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(new_req.full_url)
+            if (old_p.hostname or "").lower() != (new_p.hostname or "").lower() or (
+                old_p.scheme.lower() == "https" and new_p.scheme.lower() == "http"
+            ):
+                net_transport.drop_secret_headers(new_req)  # Authorization, custom auth headers
             if deadline is not None and remaining is not None:
                 setattr(new_req, "_webfetch_deadline", deadline)
                 new_req.timeout = remaining

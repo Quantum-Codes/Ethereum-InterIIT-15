@@ -51,6 +51,8 @@ from .hidden_text_filter import (
     _strip_invisible,
 )
 
+SQUASH_MIN_PT = 2.0      # rendered glyph height below this is hidden (squashed text matrix)
+SQUASH_MAX_RATIO = 4.0   # horizontal vs vertical scale ratio above this is unresolved
 TINY_PT = 4.5            # effective font size at or below this is unreadable (~12 px at 200 dpi)
 FULL_COVER = 0.90        # later opaque fill or image covering >= 90 % of the text box -> hidden
 PARTIAL_COVER = 0.30     # 30-90 % -> unresolved
@@ -193,6 +195,8 @@ class _Span:
     kind: int            # PyMuPDF texttrace type: 0 fill, 1 stroke, 2 clip, 3 invisible
     chars: list          # [(char, x0, y0, x1, y1)]
     font_class: str = "unverifiable"  # "trusted" | "mismatch" | "unverifiable"
+    font: str = ""
+    glyph_h: Optional[float] = None   # rendered glyph height in pt (text matrix x CTM); None = unknown
 
     @property
     def text(self) -> str:
@@ -273,11 +277,18 @@ def _page_spans(page) -> list[_Span]:
         if not chars:
             continue
         fclass = _classify_span_font(sp, font_meta, has_small_clips)
+        glyph_h = None
+        dx, dy = (sp.get("dir") or (1.0, 0.0))[:2]
+        if abs(dy) < 1e-3:                            # horizontal run: char box height
+            glyph_h = max(c[4] - c[2] for c in chars)
+        elif abs(dx) < 1e-3:                          # vertical run: char box width
+            glyph_h = max(c[3] - c[1] for c in chars)
         out.append(_Span(
             seqno=int(sp.get("seqno", 0)), bbox=tuple(sp["bbox"]),
             color=_rgb255(sp.get("color")), alpha=float(sp.get("opacity", 1.0)),
             size=float(sp.get("size", 0.0)), kind=int(sp.get("type", 0)),
-            chars=chars, font_class=fclass))
+            chars=chars, font_class=fclass, glyph_h=glyph_h,
+            font=str(sp.get("font") or "")))
     return out
 
 
@@ -396,6 +407,12 @@ def _classify_span(sp: _Span, trust_ocr_layer: bool) -> Optional[tuple[str, str]
         return "hidden", "transparent_text"
     if sp.size <= TINY_PT:
         return "hidden", "tiny_font"
+    if sp.glyph_h is not None and sp.size > 0:
+        if sp.glyph_h < SQUASH_MIN_PT:
+            return "hidden", "squashed_text"
+        ratio = sp.glyph_h / sp.size
+        if ratio > SQUASH_MAX_RATIO or ratio < 1.0 / SQUASH_MAX_RATIO:
+            return "unresolved", "non_uniform_text_scale"
     return None
 
 
@@ -497,7 +514,7 @@ def _line_raw_text(cs: list) -> str:
     """Text of one rebuilt line: chars in x order, a space where the gap is over a quarter of the font size."""
     parts: list[str] = []
     prev_x1 = None
-    for _, x0, _y0, x1, _y1, size, ch, _fcls in sorted(cs, key=lambda c: c[1]):
+    for _, x0, _y0, x1, _y1, size, ch, *_rest in sorted(cs, key=lambda c: c[1]):
         if prev_x1 is not None and x0 - prev_x1 > 0.25 * size and ch != " " and (not parts or parts[-1] != " "):
             parts.append(" ")
         parts.append(ch)
@@ -573,18 +590,26 @@ def _join_one_wrapped_address(lines: list[list], i: int) -> bool:
                 break
             if any(b[1] - a[3] > 0.25 * size for a, b in zip(in_col, in_col[1:])):
                 break
+            if {c[8] for c in in_col} != {tok[0][8]} or {c[8] for c in tok} != {tok[0][8]}:
+                break                                   # different font, size or colour
             pieces.append((j, in_col))
             need -= len(piece)
             prev_cy = cy_j
             j += 1
         if need != 0 or not pieces:
             continue
+        # A wrapped cell fills its first line: the first part must reach the right edge of the
+        # full-width pieces below it (the last piece may be short), not end clearly short of them.
+        full_pieces = pieces[:-1]
+        if full_pieces and col_x1 < max(c[3] for _j, ic in full_pieces for c in ic) - 0.35 * max(size, 1.0):
+            continue
         new_parts = list(parts_i) or [_clean_line(_line_raw_text(cs_i))]
         end_x = tok[-1][3]
+        put_x = end_x - 1e-3                          # sorts before a space glyph that follows the token
         for j, in_col in pieces:
             new_parts.append("".join(c[6] for c in in_col))
             for c in in_col:
-                cs_i.append((cy_i, end_x, c[2], end_x, c[4], c[5], c[6], c[7]))
+                cs_i.append((cy_i, put_x, c[2], end_x, c[4], c[5], c[6], c[7], c[8]))
             moved = {id(c) for c in in_col}
             lines[j][1] = [c for c in lines[j][1] if id(c) not in moved]
         lines[i][2] = tuple(new_parts)
@@ -606,10 +631,11 @@ def _join_wrapped_addresses(lines: list[list]) -> None:
 
 def _assemble_page_lines(spans: list[_Span]) -> tuple[str, list[PageLine]]:
     """Rebuild reading-order text and per-line bbox/font-class metadata from visible chars."""
-    chars = []                                        # (cy, x0, y0, x1, y1, size, ch, font_class)
+    chars = []                                        # (cy, x0, y0, x1, y1, size, ch, font_class, style)
     for sp in spans:
         for ch, x0, y0, x1, y1 in sp.chars:
-            chars.append(((y0 + y1) / 2, x0, y0, x1, y1, sp.size or (y1 - y0), ch, sp.font_class))
+            style = (sp.font, round(sp.size, 1), tuple(sp.color), round(sp.alpha, 2))
+            chars.append(((y0 + y1) / 2, x0, y0, x1, y1, sp.size or (y1 - y0), ch, sp.font_class, style))
     chars.sort(key=lambda c: c[0])
     lines: list[list] = []                            # [cy, chars, original line texts if joined]
     for c in chars:
@@ -751,7 +777,7 @@ def filter_pdf(source: Union[bytes, bytearray], *, trust_ocr_layer: bool = False
                 if keep:
                     visible.append(_Span(
                         sp.seqno, sp.bbox, sp.color, sp.alpha, sp.size, sp.kind, keep,
-                        font_class=span_font_class,
+                        font_class=span_font_class, glyph_h=sp.glyph_h, font=sp.font,
                     ))
             assembled, line_infos = _assemble_page_lines(visible)
             page_texts.append(assembled)

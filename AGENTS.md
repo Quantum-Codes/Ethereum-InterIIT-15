@@ -1,4 +1,4 @@
-# AGENTS.md — Repository Guide (Updated 2 Dec 2026, synced through `50812cb`, `FIX57`–`FIX84`, `FIX83` (`FL-048`/`051`/`056`/`093` fixed, leaving only 4 open rows `FL-031(a)`, `FL-091`, `FL-092`, `FL-094` in `FAILURE_LOG.md`), `FIX84` (pinned `requirements.txt`, `requirements.lock.txt`, `H-6` closed, loopback `llama-server` connection-refused hint), `HANDTEST_FIX65_66_80_82.md`, `a9aa9aa` (`doc_search` leaf `yes_no` -> `'no'`), and 195 runnable attack-suite cases)
+# AGENTS.md — Repository Guide (Updated 3 Dec 2026, synced through `7464b67`, `b8048d0` (`FL-107`), `7a03c4c` (Red-Team Round 2 fixes `FL-108`–`FL-136`, remaining P2 limits `FL-137`–`FL-150`), UI polish through `7464b67`, and `210` runnable attack-suite YAML cases (`11` new `RT2-*` cases))
 
 An access layer between an AI model and an EIP-6963 Ethereum extension wallet.
 

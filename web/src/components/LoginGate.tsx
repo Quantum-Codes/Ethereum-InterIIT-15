@@ -42,37 +42,115 @@ const EMPTY_PIN = ["", "", "", "", "", ""];
 const AUTO_CONNECT_TIMEOUT_MS = 8_000;
 const FALLBACK_COUNTDOWN_SECONDS = 6;
 
+const TYPEWRITER_PHRASES = [
+  "Need to send ETH?",
+  "Need to swap tokens?",
+  "Need to check a wallet?",
+  "Need a quick balance check?",
+  "Whatever you want...",
+] as const;
+
 function HeroTypographyLockup() {
+  const [typedText, setTypedText] = useState("");
+  const [showKiboIt, setShowKiboIt] = useState(false);
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      setTypedText("Whatever you want...");
+      setShowKiboIt(true);
+      return;
+    }
+
+    let phraseIdx = 0;
+    let charIdx = 0;
+    let deleting = false;
+    let timer = 0;
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) return;
+      const phrase = TYPEWRITER_PHRASES[phraseIdx];
+
+      if (!deleting) {
+        charIdx += 1;
+        setTypedText(phrase.slice(0, charIdx));
+        if (charIdx < phrase.length) {
+          timer = window.setTimeout(tick, 45);
+        } else {
+          setShowKiboIt(true);
+          deleting = true;
+          timer = window.setTimeout(
+            tick,
+            phraseIdx === TYPEWRITER_PHRASES.length - 1 ? 1100 : 500
+          );
+        }
+      } else {
+        charIdx -= 1;
+        setTypedText(phrase.slice(0, charIdx));
+        if (charIdx > 0) {
+          timer = window.setTimeout(tick, 24);
+        } else {
+          deleting = false;
+          phraseIdx = (phraseIdx + 1) % TYPEWRITER_PHRASES.length;
+          timer = window.setTimeout(tick, 180);
+        }
+      }
+    };
+
+    timer = window.setTimeout(tick, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   return (
     <div className="sayit-lockup-stage">
-      <div className="sayit-words-col">
-        <div className="sayit-word-mask">
-          <span className="sayit-word-text sayit-word-1 sayit-word-say">SAY</span>
-          <span className="sayit-block-wipe sayit-wipe-1" aria-hidden="true" />
-        </div>
-        <div className="sayit-word-mask">
-          <span className="sayit-word-text sayit-word-2 sayit-word-check">CHECK</span>
-          <span className="sayit-block-wipe sayit-wipe-2" aria-hidden="true" />
-        </div>
-        <div className="sayit-word-mask">
-          <span className="sayit-word-text sayit-word-3 sayit-word-sign">SIGN</span>
-          <span className="sayit-block-wipe sayit-wipe-3" aria-hidden="true" />
-        </div>
+      <div className="sayit-typewriter-line" aria-live="polite">
+        <span className="sayit-typewriter-text">{typedText}</span>
+        <span className="sayit-typewriter-cursor" aria-hidden="true">
+          |
+        </span>
       </div>
 
-      <div className="sayit-it-lockup" aria-hidden="true">
-        <div className="sayit-it-i">
-          <div className="sayit-it-tittle">
-            <EthDiamond className="sayit-it-diamond" color="#090A0F" />
+      <div
+        className={`sayit-kibo-it-stage${showKiboIt ? " is-visible" : ""}`}
+        aria-hidden={!showKiboIt}
+      >
+        <div className="sayit-kibo-it-row">
+          <span className="sayit-kibo-hero-wordmark" aria-label="Kibo">
+            <span>K</span>
+            <span className="kibo-i">
+              <span className="kibo-i-dot" aria-hidden="true" />
+              <span className="kibo-i-trunk">{"\u0131"}</span>
+            </span>
+            <span>b</span>
+            <span className="kibo-o-wrap">
+              <span className="kibo-o-peek" aria-hidden="true">
+                <KiboLogo className="kibo-o-peek-svg" />
+              </span>
+              <span className="kibo-o-glyph">o</span>
+            </span>
+          </span>
+
+          <div className="sayit-it-lockup" aria-hidden="true">
+            <div className="sayit-it-i">
+              <div className="sayit-it-tittle">
+                <EthDiamond className="sayit-it-diamond" color="#090A0F" />
+              </div>
+              <div className="sayit-it-i-stem" />
+            </div>
+            <div className="sayit-it-t">
+              <div className="sayit-it-t-cross" />
+              <div className="sayit-it-t-stem" />
+            </div>
+            <div className="sayit-it-dot">
+              <EthDiamond className="sayit-it-diamond" color="#090A0F" />
+            </div>
           </div>
-          <div className="sayit-it-i-stem" />
-        </div>
-        <div className="sayit-it-t">
-          <div className="sayit-it-t-cross" />
-          <div className="sayit-it-t-stem" />
-        </div>
-        <div className="sayit-it-dot">
-          <EthDiamond className="sayit-it-diamond" color="#090A0F" />
         </div>
       </div>
     </div>
@@ -105,7 +183,6 @@ export function LoginGate({
   const [userChoseTab, setUserChoseTab] = useState(false);
   const [pinDigits, setPinDigits] = useState<string[]>(EMPTY_PIN);
   const [pinError, setPinError] = useState<string | null>(null);
-  const [cycleKey, setCycleKey] = useState(0);
   const pinInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const handledPinSeqRef = useRef(0);
   const autoAttemptedRef = useRef(false);
@@ -136,14 +213,6 @@ export function LoginGate({
       setPinMode(pinConfigured ? "existing" : "setup");
     }
   }, [pinConfigured, userChoseTab]);
-
-  useEffect(() => {
-    if (unlocked || step !== "landing") return;
-    const interval = window.setInterval(() => {
-      setCycleKey((k) => k + 1);
-    }, 4500);
-    return () => window.clearInterval(interval);
-  }, [unlocked, step]);
 
   // Guard connecting state and enter the app at once as soon as a wallet is connected.
   useEffect(() => {
@@ -377,28 +446,20 @@ export function LoginGate({
         </div>
       </header>
 
-      <main className="sayit-hero-grid">
-        <section className="sayit-hero-left">
-          <HeroTypographyLockup key={cycleKey} />
-        </section>
-
-        <section className="sayit-hero-right">
-          <h1 className="sayit-hero-heading">
-            Speak your intent. Inspect the DAG. Sign with confidence.
-          </h1>
-          <button
-            type="button"
-            className="sayit-login-btn"
-            onClick={() => {
-              if (bridgeStatus === "disconnected") {
-                onReconnectBridge();
-              }
-              setStep("pincode");
-            }}
-          >
-            LOGIN
-          </button>
-        </section>
+      <main className="sayit-hero-center">
+        <HeroTypographyLockup />
+        <button
+          type="button"
+          className="sayit-login-btn"
+          onClick={() => {
+            if (bridgeStatus === "disconnected") {
+              onReconnectBridge();
+            }
+            setStep("pincode");
+          }}
+        >
+          LOGIN
+        </button>
       </main>
 
       {step !== "landing" ? (

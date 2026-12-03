@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import collections
 import shutil
 import subprocess
 import threading
@@ -227,6 +228,32 @@ class HeliosManager:
     def rpc_url(self) -> Optional[str]:
         return self._rpc_url
 
+    def _start_stderr_drain(self) -> None:
+        """Read Helios stderr in a thread so a full pipe cannot stall the child (RT2 T-H19)."""
+        self._stderr_thread = None
+        self._stderr_lines = collections.deque(maxlen=50)
+        stderr = getattr(self._proc, "stderr", None)
+        if stderr is None or not hasattr(stderr, "readline"):
+            return
+        lines = self._stderr_lines
+
+        def _drain() -> None:
+            try:
+                while True:
+                    line = stderr.readline()
+                    # EOF is "" (text pipe) or b"" (bytes pipe); anything else that is not text ends it too.
+                    if not isinstance(line, (str, bytes)) or not line:
+                        return
+                    if isinstance(line, bytes):
+                        line = line.decode("utf-8", errors="replace")
+                    lines.append(line.rstrip("\n"))
+            except Exception:  # noqa: BLE001 - closed pipe at stop
+                pass
+
+        t = threading.Thread(target=_drain, name="helios-stderr", daemon=True)
+        t.start()
+        self._stderr_thread = t
+
     def _read_stderr_tail(self, secrets: tuple[str, ...], max_lines: int = 10) -> str:
         proc = self._proc
         if proc is None:
@@ -234,14 +261,20 @@ class HeliosManager:
         stderr = getattr(proc, "stderr", None)
         if stderr is None:
             return ""
-        try:
-            raw = stderr.read()
-        except Exception:  # noqa: BLE001
-            return ""
-        if isinstance(raw, bytes):
-            text = raw.decode("utf-8", errors="replace")
+        drain = getattr(self, "_stderr_thread", None)
+        if drain is not None:
+            # A reader thread keeps the pipe empty and holds the last lines.
+            drain.join(timeout=1.0)
+            text = "\n".join(self._stderr_lines)
         else:
-            text = str(raw or "")
+            try:
+                raw = stderr.read()
+            except Exception:  # noqa: BLE001
+                return ""
+            if isinstance(raw, bytes):
+                text = raw.decode("utf-8", errors="replace")
+            else:
+                text = str(raw or "")
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         tail = "\n".join(lines[-max_lines:])
         return _scrub(tail, secrets)
@@ -373,6 +406,7 @@ class HeliosManager:
                 binary=cfg.binary,
             ) from exc
 
+        self._start_stderr_drain()
         self._starting = key
         return self._wait_synced(cfg, chain_id, local_url, key, secrets, cancelled)
 

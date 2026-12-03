@@ -1,6 +1,6 @@
 # zk-API & Open Anonymity Technical Reference
 
-> **Verified baseline:** `main` @ `ad7d9c2` (3 Dec 2026). Consolidates `ZKAPI_FINDINGS.md`, `ZKAPI_NOTES.md`, live `src/access_layer/app/oa_tickets.py`, `src/access_layer/app/secrets_store.py`, `src/access_layer/app/session.py` (`ZkApiLlm`), Red-Team Round 1 (`REDTEAM_2DEC.md`) & Round 2 (`REDTEAM_3DEC.md` `R2-D-1`), and `ADVICE_LOG_30nov_1dec.md` §5. All personal paths, usernames, and institutional identifiers have been scrubbed.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026). Consolidates `ZKAPI_FINDINGS.md` (incl. `7a03c4c` opt-in cloud fallback defaulting Deny), `ZKAPI_NOTES.md`, live `src/access_layer/app/oa_tickets.py`, `src/access_layer/app/secrets_store.py`, `src/access_layer/app/session.py` (`ZkApiLlm`), Red-Team Round 1 (`REDTEAM_2DEC.md`) & Round 2 (`REDTEAM_3DEC.md` + `7a03c4c` `FL-132`), and `ADVICE_LOG_30nov_1dec.md` §5. All personal paths, usernames, and institutional identifiers have been scrubbed.
 
 ---
 

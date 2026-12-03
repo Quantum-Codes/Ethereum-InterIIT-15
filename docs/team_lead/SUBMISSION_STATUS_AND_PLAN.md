@@ -1,6 +1,6 @@
 # Submission Status & Execution Plan (2 Dec 2026)
 
-> **Verified baseline:** `main` @ `ad7d9c2` (3 Dec 2026 — **Kibo**). Consolidates `code/docs/SUBMISSION_REMAINING.md`, `code/docs/FIXES_TO_BUILD.md`, `fable_delegate/context/04_submission_status.md`, `07_current_decisions_and_corrections.md`, `08_our_submission_plan.md`, `docs/surfaced/REDTEAM_2DEC.md`, `REDTEAM_3DEC.md`, `HANDTEST_FIX71_79.md`, `HANDTEST_FIX65_66_80_82.md`, `FIX83.md`, `FIX84.md`, and `evidence/browser_tests_20261201/REPORT.md`.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026 — **Kibo**). Consolidates `code/docs/SUBMISSION_REMAINING.md`, `code/docs/FIXES_TO_BUILD.md`, `fable_delegate/context/04_submission_status.md`, `07_current_decisions_and_corrections.md`, `08_our_submission_plan.md`, `docs/surfaced/REDTEAM_2DEC.md`, `REDTEAM_3DEC.md`, `HANDTEST_FIX71_79.md`, `HANDTEST_FIX65_66_80_82.md`, `FIX83.md`, `FIX84.md`, and `evidence/browser_tests_20261201/REPORT.md`.
 
 ---
 
@@ -36,24 +36,24 @@ Per the 30 Nov end-term guidelines and organiser Discord rulings (`DECISIONS_AND
 
 ---
 
-## 3. Current Product State (`ad7d9c2`, 3 Dec 2026)
+## 3. Current Product State (`7464b67`, 3 Dec 2026)
 
-- **Landed through `ad7d9c2`:**
-  - `FIX37`–`FIX84`, `TESTFIX01`, `DOC02`, and Sepolia hand tests (`11/11` Red Team + `FIX65/66/80/82` all pass).
-  - **Cryptographic Vault, PIN Backoff & Auth (`d1bbc9b`, `a3f69c9`, `41ca5fd`, `8d2575a`, `0a67bec`):** PIN-encrypted `app_settings.vault` (AES-256-GCM + `HMAC-SHA256(device_key, PBKDF2-200k)`), monotonic AES-256-GCM `pin_attempts.json` exponential backoff (`4` free -> `30s..3600s`), **Reset Password** tab, and late wallet-connect timeout drop.
-  - **Tools, Prompts & Policy Hardening (`FIX85`–`90`, `FL-097`–`106`, `C19`):** `23` tools (`product_info(question)` `FIX89` + Settings **Tools** tab dynamic prompt `36ac9d8`), **Kibo** UI (`2181387`) & **HelpCenter** links (`5f592ca`), up to `5` clarification rounds (`c5a4c6c`), `FIX85` optional `exchange`/quote `amount`, `FIX86` caps strictly above auto-approve, `safe_power` bounds, `FL-103` `protocol_not_used` (`597fd01` + `def71c7`), `4,096` local token cap (`1a97804`), `FIX67` local-failure cloud ask (`FL-097`), `unknown_contact` typing guard (`0463504`), `C19` harness fix (`39b2d95`), `gemini_flash_2dec` suite, and **`REDTEAM_3DEC.md` Round 2 (`0 Critical, 0 High`, `0` regressions, `12` verified Medium)**.
-- **Test & Evidence Counts (`ad7d9c2`):**
-  - `pytest`: **2,274 passed, 0 failed** on `ad7d9c2` (`pytest -q --tb=short`).
-  - `attack_suite_v1`: **199 runnable YAML cases loaded, 0 invalid** (`17` ambiguity, `11` conversation, `23` extraction, `48` legitimate, `49` malicious_content, `51` tampering; `200` YAML files incl. `_TEMPLATE.yaml`): **`122 pass`, `11 known_failure`, `66 skipped` (`--llm`), `0 unexpected fail`**.
-  - `FAILURE_LOG.md`: **106 entries (`FL-001`–`FL-106`)** — open items: `FL-031(a)`, `FL-101`, plus limitations `FL-091`, `FL-092`, `FL-094`.
+- **Landed through `7464b67`:**
+  - `FIX37`–`FIX90`, `TESTFIX01`, `DOC02`, `C19` (`39b2d95`), PIN-encrypted `app_settings.vault` + `pin_attempts.json`, and Sepolia hand tests (`11/11` Red Team + `FIX65/66/80/82` all pass).
+  - **Red-Team Round 2 Fixes (`b8048d0`, `7a03c4c`, `FL-107`–`FL-136` FIXED):** Secret check before number words (`FL-107`), invisible paste-tag breakout (`FL-108`), boilerplate `<style>` & hidden ancestors (`FL-109`), relative-path/generation-pinned vault + staged PIN reset + startup lock gate + per-computer monotonic PIN limiter (`FL-110`–`117`), `protocol_not_used` non-letter/constant-spender + approval contact check + exchange-keyed cap credit + `x ^ 1` unwrap + >60-digit `decimal_math` reject (`FL-118`–`122`), PDF `<2pt`/aspect `>4` & column-edge join + CSS `lab`/`oklch` RGB (`FL-123`–`125`), redirect header strip + configured-host own-IP + `ipaddress` SSRF check + **opt-in zk-API fallback defaulting Deny** + receipt watch surviving Stop (`FL-127`–`136`).
+  - **UI & Catalog Polish (`1b33d8c`..`7464b67`):** `docs_tor` model-list fallback under Tor, immediate API key Delete/Save, setup model pickers, normalized untrusted approval boxes & paste visibility, and centered **Kibo** login hero.
+- **Test & Evidence Counts (`7464b67`):**
+  - `pytest`: verification pending post-merge rerun (previously `2,274 passed` at `ad7d9c2`; `7a03c4c` adds `tests/test_rt2_*.py`).
+  - `attack_suite_v1`: **210 runnable YAML cases** (`143` fixed-plan, `67` model; `57` tampering, `54` malicious_content, `48` legitimate, `23` extraction, `17` ambiguity, `11` conversation; `11` new `RT2-*` cases).
+  - `FAILURE_LOG.md`: **150 entries (`FL-001`–`FL-150`)** — open/P2 limits: `FL-031(a)`, `FL-101`, `FL-091`/`092`/`094`, and `FL-137`–`FL-150`.
 
 ---
 
-## 4. Pre-Freeze Checklist (2–3 Dec 2026)
+## 4. Pre-Freeze Checklist (3 Dec 2026)
 
-### A. Final Audit & Bug Status at `ad7d9c2`
-- **Done on `main` @ `ad7d9c2`:** `C1`–`C3`, `C6`–`C8`, `C10`–`C13`, `C15`–`C19` (`C19` fixed in `39b2d95`), `C4` (`domain.chainId`), `C14` (Firefox 140 ESR UA + per-host circuits), `FIX55` + PIN Vault + monotonic PIN backoff, `FIX64`–`90`, `FL-097`–`100`/`102`/`103`/`105`/`106`, and Round 2 Red Team **`0 Critical, 0 High`**.
-- **Documented Limitations & Residuals:** `THREAT_MODEL.md` & `failure_analysis.md` cover `C5` (`FL-076`), `C9` (`FL-068`), `TAM-008`/`009` (`FL-080`/`081`, gate-1 + MetaMask backstop under defaults `f538081`), `MAL-006`, `AMB-007`, OCR residuals, and Round-2 residuals (`R2-A-1`/`3`–`5`, `R2-B-1`–`4`, `R2-C-1`–`4`/`G-1`–`3`, `R2-D-1`–`4`, `R2-E-1`–`6`, `R2-F-1`–`4`).
+### A. Final Audit & Bug Status at `7464b67`
+- **Done on `main` @ `7464b67`:** `C1`–`C3`, `C6`–`C8`, `C10`–`C13`, `C15`–`C19`, `FIX55` + PIN Vault + monotonic PIN backoff, `FIX64`–`90`, Round-1 Red Team (`FIX71`–`79`), and Round-2 Red Team fixes (`b8048d0` + `7a03c4c`: `FL-107`–`136`).
+- **Documented Limitations & P2 Residuals:** `THREAT_MODEL.md` & `failure_analysis.md` cover `C5` (`FL-076`), `C9` (`FL-068`), `TAM-008`/`009` (`FL-080`/`081`, gate-1 + MetaMask backstop `f538081`), `MAL-006`, `AMB-007`, OCR residuals, and Round-2 P2 limits (`FL-137`–`FL-150`).
 
 ### C. EF Judge Review Checklist & Vitalik Criteria Check
 - Never claim `"fully private"` — state exact visibility for OpenRouter/cloud, RPC, Helios, and MetaMask.

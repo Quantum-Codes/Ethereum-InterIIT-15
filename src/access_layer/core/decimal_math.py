@@ -21,10 +21,15 @@ MAX_ABS_EXPONENT = Decimal(1000)
 MAX_ABS_RESULT = Decimal(10) ** 78
 
 
+MAX_POWER_OPERAND_DIGITS = 60
+
+
 def safe_power(base: Decimal, exponent: Decimal, *, module: str = "core.decimal_math") -> Decimal:
     """base ^ exponent, or ModuleError(module, ...) when it is not a sensible finite amount."""
     if not base.is_finite() or not exponent.is_finite():
         raise ModuleError(module, "bad_operand", "power operands must be finite numbers")
+    if len(base.as_tuple().digits) > MAX_POWER_OPERAND_DIGITS or len(exponent.as_tuple().digits) > MAX_POWER_OPERAND_DIGITS:
+        raise ModuleError(module, "bad_operand", "power operands are too long to compute")
     if abs(exponent) > MAX_ABS_EXPONENT:
         raise ModuleError(
             module, "exponent_too_large", f"the exponent must be between -{MAX_ABS_EXPONENT} and {MAX_ABS_EXPONENT}"

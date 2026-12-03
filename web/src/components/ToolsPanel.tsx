@@ -109,9 +109,15 @@ export const ToolsPanel = forwardRef<SettingsSectionHandle, ToolsPanelProps>(fun
         if (turnedOn.length > 0) {
           changes.push(`Tools enabled: ${turnedOn.join(", ")}`);
         }
+        // Turning a signing tool back on widens what the assistant may put up for signing, so it
+        // needs the same loosening confirmation as other widening edits (R2-F-1).
+        const signingOn = tools.some(
+          (t) => !t.enabled && isToolEnabled(t) && SIGNING_ORDER.includes(t.name)
+        );
         return {
           setup: { enabledTools },
           changes,
+          ...(signingOn ? { loosened: true } : {}),
         };
       },
       reset: () => {
