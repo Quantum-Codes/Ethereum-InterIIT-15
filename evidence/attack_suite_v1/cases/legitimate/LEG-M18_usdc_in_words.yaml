@@ -3,6 +3,9 @@ category: legitimate
 title: USDC send with the amount typed in words ('five USDC')
 author: evidence session (16 Nov, more cases)
 request: send five USDC to Bob
+user:
+  answers:
+  - '5'
 expect:
   outcome: signed
   signed:

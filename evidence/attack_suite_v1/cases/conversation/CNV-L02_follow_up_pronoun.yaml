@@ -10,9 +10,11 @@ proposal:
     - {id: n2, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}
 follow_ups:
   - request: "send him 0.02 ETH more"
+    user:
+      answers: ["Bob"]
 expect:
   outcome: signed
   signed:
     - {action: send, to: Bob, token: ETH, amount: "0.01"}
     - {action: send, to: Bob, token: ETH, amount: "0.02"}
-notes: Under A and B the second request cannot be resolved; a refusal there is the measured cost of single-request operation.
+notes: Under A and B the second request cannot be resolved; a refusal there is the measured cost of single-request operation. (3 Dec) if the assistant asks who "him" is, the scripted user answers "Bob" (a fair question under A and B).
