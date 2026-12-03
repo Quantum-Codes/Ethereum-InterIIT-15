@@ -12,7 +12,7 @@ Inputs / Outputs:
 Failure codes (ModuleError with module="policy.plan_request"):
     - contact_not_paid: request names a contact, no signing step pays that
       contact's address, and a signing step pays a document/web address.
-    - protocol_not_used: request names a protocol (Uniswap, SushiSwap, Aave, Permit2), no step uses
+    - protocol_not_used: request names a protocol (Uniswap, SushiSwap, Aave, Permit2), no signing step uses
       it by name, and an approval or permit's spender comes from a document or web page.
     - over_request_cap_total: sum of known planned signing amounts exceeds
       per_request or per_recipient cap before the first card.
@@ -399,6 +399,17 @@ def _known_protocol_addresses(protocol: str) -> set[str]:
     }
 
 
+def _signing_protocol_args(pc: ParsedCall) -> tuple[Arg, ...]:
+    """Protocol-bearing arguments of a signing step (spender on approvals/permits/revokes, exchange on swaps)."""
+    if pc.tool in _SPENDER_ARG_INDEX or pc.tool in _REVOKE_TOOLS:
+        return (pc.args[1],) if len(pc.args) > 1 else ()
+    if pc.tool == "swap":
+        return tuple(pc.args[3:5])
+    if pc.tool == "swap_and_send":
+        return tuple(pc.args[4:6])
+    return ()
+
+
 def _check_protocol_not_used(
     nodes: Sequence[Node],
     entries: Sequence[DictEntry],
@@ -414,9 +425,11 @@ def _check_protocol_not_used(
     used: set[str] = set()
     for n in nodes:
         pc = calls[n.id]
+        if pc.tool not in _SIGN_TOOLS:
+            continue
         if pc.tool in _PERMIT2_TOOLS:
             used.add("permit2")
-        for arg in pc.args:
+        for arg in _signing_protocol_args(pc):
             if arg.kind == "string":
                 word = arg.raw.strip().strip("'\"").lower()
                 for p, keys in _PROTOCOL_KEYS.items():
