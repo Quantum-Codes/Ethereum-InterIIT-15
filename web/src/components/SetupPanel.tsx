@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
 import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ZkTicketInfo } from "../types";
 import { WarnCard } from "./WarnCard";
@@ -82,6 +82,7 @@ export interface SetupPanelProps {
   setup: CloudSetupState | null;
   selectedCloudModel?: string | null;
   setupNotice: { ok: boolean; message: string; code?: string } | null;
+  modelPicker?: ReactNode;
   /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
   onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
   onModelSecretAction: (
@@ -93,7 +94,7 @@ export interface SetupPanelProps {
 
 /** Cloud model, keys and complexity threshold. Other fields are drafts until Save; key Save/Delete apply immediately. */
 export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(function SetupPanel(
-  { bridgeReady, runActive, setup, selectedCloudModel, setupNotice, onListModels, onModelSecretAction },
+  { bridgeReady, runActive, setup, selectedCloudModel, setupNotice, modelPicker, onListModels, onModelSecretAction },
   ref
 ) {
   const [providerKey, setProviderKey] = useState<ProviderKey>("");
@@ -492,6 +493,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       <h2 id="cloud-model-setup-title" className="sayit-static-card-title">
         Cloud model setup
       </h2>
+      {modelPicker ? <div className="settings-picker-slot">{modelPicker}</div> : null}
 
       {setup ? (
         <div className="settings-switch-block settings-switch-inline">
@@ -593,7 +595,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         <p className="setup-note">Waiting for the bridge to report the configured cloud model.</p>
       )}
 
-      {existing?.tor === false ? (
+      {existing?.tor === false && (!modelPicker || existing.id !== selectedCloudModel) ? (
         <p className="settings-soft-note" role="note">
           This provider blocks Tor: while Network is set to Tor, each request asks before using your own IP.
         </p>

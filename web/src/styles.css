@@ -7207,10 +7207,17 @@ pre {
   gap: 4px;
 }
 
+.settings-picker-slot {
+  margin-top: 12px;
+  margin-bottom: 16px;
+}
+
 .settings-models-card .scs-options-panel,
 .settings-models-card .sayit-options-panel,
 .settings-reader-card .scs-options-panel,
-.settings-reader-card .sayit-options-panel {
+.settings-reader-card .sayit-options-panel,
+.settings-picker-slot .scs-options-panel,
+.settings-picker-slot .sayit-options-panel {
   padding: 0;
   background: transparent;
 }
@@ -7221,14 +7228,16 @@ pre {
   border-top: 1px solid #2a2a2a;
 }
 
-.settings-reader-card .composer-controls-row {
+.settings-reader-card .composer-controls-row,
+.settings-picker-slot .composer-controls-row {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
 }
 
 .settings-models-card .composer-note,
-.settings-reader-card .composer-note {
+.settings-reader-card .composer-note,
+.settings-picker-slot .composer-note {
   margin: 10px 0 0;
   font-size: 0.84rem;
   color: var(--text-muted);
@@ -7252,7 +7261,9 @@ pre {
 .settings-models-card .scs-options-panel,
 .settings-models-card .sayit-options-panel,
 .settings-reader-card .scs-options-panel,
-.settings-reader-card .sayit-options-panel {
+.settings-reader-card .sayit-options-panel,
+.settings-picker-slot .scs-options-panel,
+.settings-picker-slot .sayit-options-panel {
   border: 0;
 }
 

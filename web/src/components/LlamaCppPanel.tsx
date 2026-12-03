@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState, type ReactNode } from "react";
 import type { SettingsSectionHandle } from "../bridge";
 import type { CloudSetupState } from "../types";
 
@@ -6,6 +6,7 @@ export interface LlamaCppPanelProps {
   bridgeReady: boolean;
   runActive: boolean;
   setup: CloudSetupState | null;
+  modelPicker?: ReactNode;
 }
 
 type Field = "temperature" | "topP" | "maxTokens" | "repeatPenalty";
@@ -34,7 +35,7 @@ function isLoopbackUrl(raw: string): boolean {
 
 /** llama.cpp endpoint and sampling for the local model. A draft until the Save at the bottom of Settings. */
 export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProps>(function LlamaCppPanel(
-  { bridgeReady, runActive, setup },
+  { bridgeReady, runActive, setup, modelPicker },
   ref
 ) {
   const locals = setup?.localModels ?? [];
@@ -127,6 +128,7 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
       <h2 id="llama-server-title" className="sayit-static-card-title">
         Local model server (llama.cpp)
       </h2>
+      {modelPicker ? <div className="settings-picker-slot">{modelPicker}</div> : null}
       {!selected ? (
         <p className="setup-note">
           {setup ? "No local model is configured in the settings file." : "Waiting for the bridge to report the local model."}

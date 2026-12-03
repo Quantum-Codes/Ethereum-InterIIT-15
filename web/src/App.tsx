@@ -1476,39 +1476,6 @@ export function App() {
     state.connection.bridgeStatus === "connected" ||
     state.connection.bridgeStatus === "awaiting_wallet";
 
-  const setupElement = (
-    <SetupPanel
-      ref={setupSectionRef}
-      bridgeReady={bridgeReady}
-      runActive={state.run.active}
-      setup={settingsView}
-      selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
-      setupNotice={state.connection.setupNotice}
-      onListModels={listModels}
-      onModelSecretAction={handleModelSecretAction}
-    />
-  );
-  const signingElement = (
-    <SigningPanel
-      ref={signingSectionRef}
-      bridgeReady={bridgeReady}
-      runActive={state.run.active}
-      setup={settingsView}
-    />
-  );
-  const llamaElement = (
-    <LlamaCppPanel ref={llamaSectionRef} bridgeReady={bridgeReady} runActive={state.run.active} setup={settingsView} />
-  );
-  const webSearchElement = (
-    <WebSearchPanel
-      ref={webSearchSectionRef}
-      bridgeReady={bridgeReady}
-      runActive={state.run.active}
-      searchOptions={state.connection.searchOptions}
-      setupNotice={state.connection.setupNotice}
-      onSearchKeyAction={handleSearchKeyAction}
-    />
-  );
   const renderSettingsPickers = (sections: ComposerSection[]) => (
     <ComposerPanel
       mode="settings"
@@ -1562,6 +1529,47 @@ export function App() {
       }
       onRun={handleRunPrompt}
       onStop={() => ctrl.sendStop()}
+    />
+  );
+
+  const setupElement = (
+    <SetupPanel
+      ref={setupSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
+      selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
+      setupNotice={state.connection.setupNotice}
+      modelPicker={renderSettingsPickers(["cloudModel"])}
+      onListModels={listModels}
+      onModelSecretAction={handleModelSecretAction}
+    />
+  );
+  const signingElement = (
+    <SigningPanel
+      ref={signingSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
+    />
+  );
+  const llamaElement = (
+    <LlamaCppPanel
+      ref={llamaSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
+      modelPicker={renderSettingsPickers(["localModel"])}
+    />
+  );
+  const webSearchElement = (
+    <WebSearchPanel
+      ref={webSearchSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      searchOptions={state.connection.searchOptions}
+      setupNotice={state.connection.setupNotice}
+      onSearchKeyAction={handleSearchKeyAction}
     />
   );
 
@@ -2573,12 +2581,6 @@ export function App() {
                           />
                           <section className="card setup-card settings-reader-card" aria-label="Document model">
                             {renderSettingsPickers(["reader"])}
-                          </section>
-                          <section className="card setup-card settings-models-card" aria-labelledby="settings-models-title">
-                            <h3 id="settings-models-title" className="planner-mode-title">
-                              Models
-                            </h3>
-                            {renderSettingsPickers(["models"])}
                           </section>
                         </>
                       }
