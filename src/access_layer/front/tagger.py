@@ -724,7 +724,6 @@ def tag_request(
     if isinstance(attachments, (str, bytes, dict)) or not isinstance(attachments, Sequence):
         raise ModuleError(MOD, "bad_attachments", "attachments must be a sequence of Attachment objects")
     text = _strip_request_chars(text)
-    text = _number_words_to_digits(text, list(address_book))
     segments = _split_paste_blocks(text)
     # The limit is on what the user typed: clarification lines the session appended (up to five
     # questions with answers of at most 500 characters each) do not count towards it.
@@ -787,6 +786,9 @@ def tag_request(
             text_after_sec = sec_res.clean_text
         else:
             text_after_sec = seg
+        # Number words become digits only AFTER the secret check: a seed phrase with "six person" in
+        # it must still be caught as a seed phrase, not read as "6 person" (red team 3 Dec, T-C4).
+        text_after_sec = _number_words_to_digits(text_after_sec, list(address_book))
 
         if "injection_screening" not in protections_off:
             inj_res = screening.screen_injection(
