@@ -490,6 +490,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "cloud_reader_unavailable": "Cloud reading was selected, but no cloud model is set up yet. Add one in Settings or switch to local reading.",
     "missing_api_key": "An API key is missing for your selected model, search, or network provider. Add it in Settings and try again.",
     "zkapi_exhausted": "Your zkAPI tickets are used up. Open Settings to paste a new ticket code, add a cloud API key, or switch to the local model.",
+    "zkapi_key_rejected": "OpenRouter refused the zkAPI key, so no more tickets were spent. Try again in a moment or switch models in Settings.",
     "zkapi_tickets_missing": "No zkAPI tickets are set up yet. Open Settings to paste a ticket code, add a cloud API key, or switch to the local model.",
     "zkapi_tickets_unreadable": "I couldn't read your zkAPI ticket file. Paste a fresh ticket code in Settings and try again.",
     "zkapi_failed": "The zkAPI service couldn't answer right now. Try again in a moment or switch models in Settings.",

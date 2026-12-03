@@ -2743,8 +2743,33 @@ def make_llm_for_option(opt: "ModelOption", api_key: Optional[str] = None) -> An
     )
 
 
+# Reply limit sent with every zk-API call when the model's settings set none. OpenRouter checks a
+# request's worst case (prompt + max_tokens) against the ephemeral key's credit before it answers;
+# with no max_tokens it assumes the model's whole output window and a small ticket-bought key gets
+# HTTP 402 at once (FL-151). Thinking tokens count against this limit: in planner bench v3 (558
+# Gemini 3.8 Flash planner turns) the median turn used 594 output tokens, p99 10.6k and the largest
+# 23.3k, nearly all thinking. A key that cannot cover this gets one retry under what it can afford.
+ZKAPI_DEFAULT_MAX_TOKENS = 32768
+# Smallest reply limit worth retrying with after OpenRouter says a key "can only afford" fewer tokens
+# (below this, Flash's thinking alone often fills the reply and the plan comes back cut off).
+ZKAPI_MIN_MAX_TOKENS = 2048
+_AFFORD_RE = re.compile(r"can only afford\s+(\d+)", re.IGNORECASE)
+
+
+def _http_status(exc: ModuleError) -> Optional[int]:
+    if exc.code != "http_error" or not isinstance(exc.details, dict):
+        return None
+    status = exc.details.get("status")
+    return status if isinstance(status, int) else None
+
+
 class ZkApiLlm:
-    """OpenAI-compatible LLM client using unlinkable ephemeral keys bought with OA tickets (oa_tickets.py)."""
+    """OpenAI-compatible LLM client using unlinkable ephemeral keys bought with OA tickets (oa_tickets.py).
+
+    One key lease (``cost`` tickets) lasts about 20 minutes and is reused for every call until it
+    expires or runs out of credit. A key bought moments ago that OpenRouter refuses is never
+    followed by another purchase: the next key would be refused the same way and waste tickets.
+    """
 
     def __init__(
         self,
@@ -2756,6 +2781,8 @@ class ZkApiLlm:
         register_secret: Optional[Callable[[str], None]] = None,
         temperature: Optional[float] = 0.0,
         on_tickets_changed: Optional[Callable[[], None]] = None,
+        sampling: Optional[dict[str, Any]] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> None:
         self.base_url = base_url
         self.model = model
@@ -2763,10 +2790,14 @@ class ZkApiLlm:
         self.timeout_seconds = timeout_seconds
         # Left out for OpenAI / Anthropic / xAI models on OpenRouter, which reject 0.
         self.temperature = temperature
+        self._sampling = {k: v for k, v in (sampling or {}).items() if k != "temperature"}
+        self._sampling.setdefault("max_tokens", ZKAPI_DEFAULT_MAX_TOKENS)
+        self.reasoning_effort = reasoning_effort
         self._register_secret = register_secret
         self._on_tickets_changed = on_tickets_changed
         self._active_key: Optional[str] = None
         self._active_client: Optional[Any] = None
+        self._active_max_tokens: int = int(self._sampling["max_tokens"])
         self._expires_at_unix: Optional[float] = None
         self._last_acquire_was_fresh: bool = False
         # Tickets the last key lease cost (OA's price for this model); shown in Settings.
@@ -2790,15 +2821,18 @@ class ZkApiLlm:
             except Exception:  # noqa: BLE001 - UI refresh must not fail inference
                 pass
 
-    def _acquire_key(self) -> str:
-        now = time.time()
-        if self._active_key is not None and self._expires_at_unix is not None:
-            if now < (self._expires_at_unix - 30):
-                self._last_acquire_was_fresh = False
-                return self._active_key
+    def _make_client(self, key: str, max_tokens: int) -> Any:
+        return make_llm(
+            self.base_url,
+            self.model,
+            key,
+            timeout=self.timeout_seconds,
+            temperature=self.temperature,
+            sampling={**self._sampling, "max_tokens": max_tokens},
+            reasoning_effort=self.reasoning_effort,
+        )
 
-        from . import oa_tickets
-
+    def _tickets_path(self) -> Path:
         tickets_env = self.tickets_env or "ZKAPI_TICKETS_FILE"
         tickets_path_raw = os.environ.get(tickets_env, "").strip()
         if not tickets_path_raw:
@@ -2814,6 +2848,27 @@ class ZkApiLlm:
                 f"zk-API tickets file not found at {str(tickets_path)!r}",
                 tickets_file=str(tickets_path),
             )
+        return tickets_path
+
+    def _active_ticket_count(self) -> Optional[int]:
+        """Unspent tickets in the file, or None when it cannot be read. No network."""
+        try:
+            from . import oa_tickets
+
+            return oa_tickets.count_active_tickets(self._tickets_path())
+        except Exception:  # noqa: BLE001 - only used to word an error
+            return None
+
+    def _acquire_key(self) -> str:
+        now = time.time()
+        if self._active_key is not None and self._expires_at_unix is not None:
+            if now < (self._expires_at_unix - 30):
+                self._last_acquire_was_fresh = False
+                return self._active_key
+
+        from . import oa_tickets
+
+        tickets_path = self._tickets_path()
 
         station_notified = False
         outer_observer = oa_tickets._STATION_OBSERVER.get()
@@ -2873,49 +2928,80 @@ class ZkApiLlm:
         self._active_key = key_clean
         exp = lease.get("expires_at_unix") if isinstance(lease, dict) else None
         self._expires_at_unix = float(exp) if isinstance(exp, (int, float)) else (now + 1200)
-        self._active_client = make_llm(
-            self.base_url,
-            self.model,
-            key_clean,
-            timeout=self.timeout_seconds,
-            temperature=self.temperature,
-        )
+        self._active_max_tokens = int(self._sampling["max_tokens"])
+        self._active_client = self._make_client(key_clean, self._active_max_tokens)
         self._last_acquire_was_fresh = True
         self._notify_tickets_changed()  # Settings now shows the live key's 20-minute window
         return key_clean
 
-    def __call__(self, messages: list[dict[str, str]]) -> str:
-        self._acquire_key()
-        assert self._active_client is not None
+    def _call_active(self, messages: list[dict[str, str]]) -> str:
+        """Call with the live key; on a 402 that names an affordable reply limit, retry once under it."""
+        assert self._active_client is not None and self._active_key is not None
         try:
             return self._active_client(messages)
         except ModuleError as exc:
-            status = exc.details.get("status") if isinstance(exc.details, dict) else None
-            if exc.code != "http_error" or status not in (401, 402, 403):
+            if _http_status(exc) != 402:
                 raise
-            # The cached ephemeral OpenRouter key hit its credit cap (402) or expired/was revoked (401/403).
-            # Drop it so subsequent calls never reuse a dead key.
+            match = _AFFORD_RE.search(str(exc.details.get("provider_message") or ""))
+            if match is None:
+                raise
+            affordable = int(int(match.group(1)) * 0.9)
+            if affordable < ZKAPI_MIN_MAX_TOKENS or affordable >= self._active_max_tokens:
+                raise
+            # The key still has credit, just not for the full reply limit: keep the key, ask for less.
+            self._active_max_tokens = affordable
+            self._active_client = self._make_client(self._active_key, affordable)
+            return self._active_client(messages)
+
+    def _key_refused(self, status: int, exc: ModuleError, *, fresh: bool) -> ModuleError:
+        """The error for a key OpenRouter refused. Says "exhausted" only when no ticket is left."""
+        # 401: the key is unknown or revoked. 402: no credit for this request. Neither key is worth
+        # keeping. 403 (blocked network, moderation) says nothing about the key: keep it for the next call.
+        if status in (401, 402):
             self._clear_active_key()
-            if self._last_acquire_was_fresh:
-                raise _err(
-                    "zkapi_exhausted",
-                    f"zk-API ephemeral key was rejected with HTTP {status}; add a new ticket code, use a cloud API key, or switch to the local model.",
-                    status=status,
-                ) from exc
-            # Rotate once to a fresh ephemeral key from the next active ticket(s) in the tickets file.
+        reason = exc.details.get("provider_message") if isinstance(exc.details, dict) else None
+        active = self._active_ticket_count()
+        detail = f": {reason}" if reason else ""
+        if status in (401, 402) and active == 0:
+            return _err(
+                "zkapi_exhausted",
+                f"zk-API key ran out of credit (HTTP {status}{detail}) and no tickets are left; "
+                "add a new ticket code, use a cloud API key, or switch to the local model.",
+                status=status,
+                active_tickets=active,
+                provider_message=reason,
+            )
+        when = "a zk-API key bought just now" if fresh else "the zk-API key"
+        tickets_note = (
+            f" No more tickets were spent; {active} still unspent." if active is not None else " No more tickets were spent."
+        )
+        return _err(
+            "zkapi_key_rejected",
+            f"OpenRouter refused {when} with HTTP {status}{detail}.{tickets_note}",
+            status=status,
+            active_tickets=active,
+            provider_message=reason,
+        )
+
+    def __call__(self, messages: list[dict[str, str]]) -> str:
+        self._acquire_key()
+        try:
+            return self._call_active(messages)
+        except ModuleError as exc:
+            status = _http_status(exc)
+            if status not in (401, 402, 403):
+                raise
+            if status == 403 or self._last_acquire_was_fresh:
+                raise self._key_refused(status, exc, fresh=self._last_acquire_was_fresh) from exc
+            # The cached key expired or spent its credit: one fresh key from the next ticket(s).
+            self._clear_active_key()
             self._acquire_key()
-            assert self._active_client is not None
             try:
-                return self._active_client(messages)
+                return self._call_active(messages)
             except ModuleError as retry_exc:
-                retry_status = retry_exc.details.get("status") if isinstance(retry_exc.details, dict) else None
-                if retry_exc.code == "http_error" and retry_status in (401, 402, 403):
-                    self._clear_active_key()
-                    raise _err(
-                        "zkapi_exhausted",
-                        f"zk-API ephemeral key was rejected with HTTP {retry_status} even after rotating to a fresh ticket; add a new ticket code, use a cloud API key, or switch to the local model.",
-                        status=retry_status,
-                    ) from retry_exc
+                retry_status = _http_status(retry_exc)
+                if retry_status in (401, 402, 403):
+                    raise self._key_refused(retry_status, retry_exc, fresh=True) from retry_exc
                 raise
 
 
@@ -3481,6 +3567,8 @@ class AppSession:
                     register_secret=self._register_secret,
                     temperature=opt.effective_temperature(),
                     on_tickets_changed=self._publish_page_setup,
+                    sampling=opt.sampling(),
+                    reasoning_effort=opt.reasoning_effort,
                 )
             else:
                 client = make_llm_for_option(opt)
@@ -6329,6 +6417,7 @@ class AppSession:
                 "zkapi_tickets_missing",
                 "zkapi_tickets_unreadable",
                 "zkapi_exhausted",
+                "zkapi_key_rejected",
                 "zkapi_unreachable",
                 "zkapi_model_unavailable",
                 "zkapi_failed",
@@ -6348,9 +6437,14 @@ class AppSession:
                     # The zk-API path is unlinkable; the keyed provider is tied to the user's
                     # account. Never switch silently: ask first, default No (RT2 R2-D-1).
                     self._check_cancelled(run_id)
+                    provider_reason = (
+                        exc.details.get("provider_message") if isinstance(exc.details, dict) else None
+                    )
                     q_text = (
                         "The zk-API (anonymous) model failed "
-                        f"({exc.code}).\n\nSend this request to {fallback_cloud_opt.label} "
+                        f"({exc.code})."
+                        + (f"\nOpenRouter said: {provider_reason}" if provider_reason else "")
+                        + f"\n\nSend this request to {fallback_cloud_opt.label} "
                         "with your personal API key instead? That provider can link the request "
                         "to your account.\n"
                         "What will be sent: the same text the zk-API model was given (your request with "

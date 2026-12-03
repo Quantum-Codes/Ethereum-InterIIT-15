@@ -172,6 +172,30 @@ def _is_api_key_error(status: int, raw_body: bytes) -> bool:
     return bool(_API_KEY_ERROR_RE.search(text))
 
 
+_PROVIDER_MESSAGE_MAX = 300
+_KEY_LIKE_RE = re.compile(r"\b(?:sk|pk|key)-[A-Za-z0-9_\-]{8,}")
+
+
+def provider_error_message(raw_body: bytes, api_key: str | None) -> str | None:
+    """The provider's own error text from a JSON error body, short and with any key removed.
+
+    OpenRouter explains a 402 here ("... You requested up to N tokens, but can only afford M"),
+    which the caller needs to tell a too-large reply limit from a key with no credit left.
+    """
+    if not raw_body:
+        return None
+    try:
+        parsed = json.loads(raw_body[:16_384].decode("utf-8", errors="replace"))
+    except ValueError:
+        return None
+    for key, val in _iter_error_fields(parsed):
+        if key == "message" and val.strip():
+            text = " ".join(_redact(val, api_key).split())
+            text = _KEY_LIKE_RE.sub("[REDACTED]", text)
+            return text[:_PROVIDER_MESSAGE_MAX] or None
+    return None
+
+
 _CONN_REFUSED_RE = re.compile(r"winerror\s+10061|econnrefused|connection refused", re.IGNORECASE)
 
 
@@ -398,11 +422,15 @@ def make_llm(
                     f"Local model server returned HTTP {status}",
                     {"status": status, "local": True},
                 ) from None
+            remote_details: dict[str, Any] = {"status": status}
+            provider_msg = provider_error_message(raw_err, api_key)
+            if provider_msg:
+                remote_details["provider_message"] = provider_msg
             raise ModuleError(
                 MOD,
                 "http_error",
                 f"LLM endpoint returned HTTP {status}",
-                {"status": status},
+                remote_details,
             ) from None
         except (TimeoutError, socket.timeout):
             # "local": the model runs on this computer, so the page can offer the cloud model instead.

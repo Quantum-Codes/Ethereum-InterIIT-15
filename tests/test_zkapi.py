@@ -1271,7 +1271,7 @@ def test_zkapi_ticket_code_redemption_via_setup(
 
 
 def _run_exhausted_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: list[str] | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: list[str] | None, *, key_refused: str | None = None
 ):
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
@@ -1285,6 +1285,27 @@ def _run_exhausted_fallback(
         raise oa_tickets.TicketRedeemError("tickets_exhausted", "no tickets left")
 
     monkeypatch.setattr(oa_tickets, "request_unlinkable_key", fail_exhausted)
+    if key_refused is not None:
+        # The station sells a key, then OpenRouter refuses it with this reason (FL-151).
+        from access_layer.app import session as sess_mod
+
+        monkeypatch.setattr(oa_tickets, "fetch_model_ticket_cost", lambda model: 1)
+        monkeypatch.setattr(
+            oa_tickets,
+            "request_unlinkable_key",
+            lambda path, ticket_count=1: {"key": "sk-ephemeral-refused", "expires_at_unix": 9_999_999_999.0},
+        )
+
+        def refused_llm(base_url: str, model: str, api_key: str, **kwargs: Any) -> Any:
+            def _call(messages: list[dict[str, str]]) -> str:
+                raise ModuleError(
+                    "front.llm", "http_error", "LLM endpoint returned HTTP 402",
+                    {"status": 402, "provider_message": key_refused},
+                )
+
+            return _call
+
+        monkeypatch.setattr(sess_mod, "make_llm", refused_llm)
 
     data = _base_settings_data()
     data["model_options"] = [
@@ -1435,7 +1456,7 @@ def test_zkapi_402_on_cached_key_rotates_and_notifies_ui(
     assert ui_refreshes == 2
 
 
-def test_zkapi_402_on_fresh_key_raises_exhausted_without_looping(
+def test_zkapi_402_on_fresh_key_is_refused_without_buying_another(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from access_layer.app import oa_tickets
@@ -1473,6 +1494,185 @@ def test_zkapi_402_on_fresh_key_raises_exhausted_without_looping(
 
     with pytest.raises(ModuleError) as exc:
         llm([{"role": "user", "content": "hi"}])
-    assert exc.value.code == "zkapi_exhausted"
+    # Tickets are still left, so this is not "exhausted": OpenRouter refused a key bought just now (FL-151).
+    assert exc.value.code == "zkapi_key_rejected"
+    assert exc.value.details["active_tickets"] == 2
+    assert "No more tickets were spent" in exc.value.message
     assert leases == 1
     assert llm._active_key is None
+
+
+# =============================================================================
+# FL-151: a ticket-bought key must not be thrown away after its first call
+# =============================================================================
+
+
+def _zk_client(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    behaviour: Any,
+    *,
+    tickets: dict[str, Any] | None = None,
+    **client_kwargs: Any,
+) -> tuple[Any, dict[str, Any]]:
+    """A ZkApiLlm whose key purchases and model calls are faked; returns (client, record)."""
+    from access_layer.app import oa_tickets
+    from access_layer.app import session as sess_mod
+
+    tickets_file = tmp_path / "tickets.json"
+    tickets_file.write_text(json.dumps(tickets or _sample_tickets_json()), encoding="utf-8")
+    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    record: dict[str, Any] = {"leases": 0, "calls": [], "clients": []}
+
+    def fake_lease(path: Any, ticket_count: int = 1) -> dict[str, Any]:
+        record["leases"] += 1
+        return {"key": f"sk-ephemeral-{record['leases']}", "expires_at_unix": 9_999_999_999.0}
+
+    def fake_make_llm(base_url: str, model: str, api_key: str, **kwargs: Any) -> Any:
+        record["clients"].append({"key": api_key, **kwargs})
+        limit = (kwargs.get("sampling") or {}).get("max_tokens")
+
+        def _call(messages: list[dict[str, str]]) -> str:
+            record["calls"].append((api_key, limit))
+            return behaviour(api_key, limit, len(record["calls"]))
+
+        return _call
+
+    monkeypatch.setattr(oa_tickets, "fetch_model_ticket_cost", lambda model: 1)
+    monkeypatch.setattr(oa_tickets, "request_unlinkable_key", fake_lease)
+    monkeypatch.setattr(sess_mod, "make_llm", fake_make_llm)
+    llm = sess_mod.ZkApiLlm(
+        base_url="https://openrouter.ai/api/v1",
+        model="google/gemini-2.5-flash",
+        tickets_env="ZKAPI_TICKETS_FILE",
+        timeout_seconds=30.0,
+        **client_kwargs,
+    )
+    return llm, record
+
+
+def _http(status: int, provider_message: str | None = None) -> ModuleError:
+    details: dict[str, Any] = {"status": status}
+    if provider_message:
+        details["provider_message"] = provider_message
+    return ModuleError("front.llm", "http_error", f"LLM endpoint returned HTTP {status}", details)
+
+
+def test_zkapi_sends_a_reply_limit_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from access_layer.app import session as sess_mod
+
+    llm, record = _zk_client(tmp_path, monkeypatch, lambda key, limit, n: "ok")
+    assert llm([{"role": "user", "content": "hi"}]) == "ok"
+    assert record["clients"][0]["sampling"]["max_tokens"] == sess_mod.ZKAPI_DEFAULT_MAX_TOKENS
+
+
+def test_zkapi_uses_the_model_settings_sampling_and_effort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    llm, record = _zk_client(
+        tmp_path,
+        monkeypatch,
+        lambda key, limit, n: "ok",
+        sampling={"max_tokens": 2000, "top_p": 0.9},
+        reasoning_effort="low",
+    )
+    llm([{"role": "user", "content": "hi"}])
+    built = record["clients"][0]
+    assert built["sampling"] == {"max_tokens": 2000, "top_p": 0.9}
+    assert built["reasoning_effort"] == "low"
+
+
+def test_zkapi_402_can_only_afford_retries_smaller_on_the_same_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    msg = "This request requires more credits, or fewer max_tokens. You requested up to 32768 tokens, but can only afford 3000."
+
+    def behaviour(key: str, limit: int, n: int) -> str:
+        if limit > 3000:
+            raise _http(402, msg)
+        return f"ok:{key}:{limit}"
+
+    llm, record = _zk_client(tmp_path, monkeypatch, behaviour)
+    assert llm([{"role": "user", "content": "hi"}]) == "ok:sk-ephemeral-1:2700"
+    assert record["leases"] == 1
+    # The smaller limit sticks to this key, so the next prompt does not hit the 402 first.
+    assert llm([{"role": "user", "content": "again"}]) == "ok:sk-ephemeral-1:2700"
+    assert record["leases"] == 1
+    assert [c[1] for c in record["calls"]] == [32768, 2700, 2700]
+
+
+def test_zkapi_402_too_little_credit_keeps_the_provider_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    msg = "You requested up to 32768 tokens, but can only afford 40."
+
+    def behaviour(key: str, limit: int, n: int) -> str:
+        raise _http(402, msg)
+
+    llm, record = _zk_client(tmp_path, monkeypatch, behaviour)
+    with pytest.raises(ModuleError) as exc:
+        llm([{"role": "user", "content": "hi"}])
+    assert exc.value.code == "zkapi_key_rejected"
+    assert "can only afford 40" in exc.value.message
+    assert exc.value.details["provider_message"] == msg
+    assert record["leases"] == 1
+
+
+def test_zkapi_402_with_no_tickets_left_is_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    empty = _sample_tickets_json()
+    empty["data"]["tickets"]["active"] = []
+
+    def behaviour(key: str, limit: int, n: int) -> str:
+        raise _http(402)
+
+    llm, record = _zk_client(tmp_path, monkeypatch, behaviour, tickets=empty)
+    with pytest.raises(ModuleError) as exc:
+        llm([{"role": "user", "content": "hi"}])
+    assert exc.value.code == "zkapi_exhausted"
+    assert record["leases"] == 1
+
+
+def test_zkapi_403_keeps_the_key_for_the_next_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def behaviour(key: str, limit: int, n: int) -> str:
+        if n == 1:
+            raise _http(403, "Access denied")
+        return f"ok:{key}"
+
+    llm, record = _zk_client(tmp_path, monkeypatch, behaviour)
+    with pytest.raises(ModuleError) as exc:
+        llm([{"role": "user", "content": "hi"}])
+    assert exc.value.code == "zkapi_key_rejected"
+    assert llm._active_key == "sk-ephemeral-1"
+    # The next prompt reuses the key it already paid for instead of buying another.
+    assert llm([{"role": "user", "content": "again"}]) == "ok:sk-ephemeral-1"
+    assert record["leases"] == 1
+
+
+def test_zkapi_key_rejected_asks_before_the_keyed_fallback_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from access_layer.app.display_names import ERROR_MESSAGES
+
+    reason = "You requested up to 32768 tokens, but can only afford 40."
+    bridge, called = _run_exhausted_fallback(tmp_path, monkeypatch, None, key_refused=reason)
+    assert bridge.questions, "the user must be asked before the keyed provider is used"
+    question = bridge.questions[0][1]
+    assert "zkapi_key_rejected" in question
+    assert f"OpenRouter said: {reason}" in question
+    assert not called()
+    assert bridge.statuses[-1][2]["code"] == "zkapi_key_rejected"
+    assert "zkapi_key_rejected" in ERROR_MESSAGES
+
+
+def test_provider_error_message_is_short_and_has_no_key() -> None:
+    from access_layer.front.llm import provider_error_message
+
+    key = "sk-or-v1-abcdef0123456789"
+    body = json.dumps(
+        {"error": {"message": f"Key {key} can only afford 10. " + "x" * 600, "code": 402, "metadata": {"other": "sk-or-v1-zzzzzzzzzzzz"}}}
+    ).encode("utf-8")
+    text = provider_error_message(body, key)
+    assert text is not None
+    assert key not in text and "sk-or-v1" not in text
+    assert "can only afford 10" in text
+    assert len(text) <= 300
+    assert provider_error_message(b"not json", key) is None
+    assert provider_error_message(b"", key) is None

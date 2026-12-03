@@ -2446,6 +2446,9 @@ export function explainRunError(
   if (code === "zkapi_exhausted") {
     return "Your zkAPI tickets are exhausted (or the current key ran out of credits). Open Settings → AI Model Engine to paste a new ticket code, configure a cloud API key, or switch to the local model.";
   }
+  if (code === "zkapi_key_rejected") {
+    return message?.trim() || "OpenRouter refused the zkAPI key, so no more tickets were spent. Try again in a moment, or switch models in Settings → AI Model Engine.";
+  }
   if (code === "zkapi_tickets_missing") {
     return "No zkAPI tickets are configured. Open Settings → AI Model Engine to paste a ticket code, configure a cloud API key, or switch to the local model.";
   }
