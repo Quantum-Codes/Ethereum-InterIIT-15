@@ -185,8 +185,8 @@ def test_session_lock_survives_a_restart(tmp_path: Path, monkeypatch: pytest.Mon
     assert ok_c is False and "too many incorrect attempts" in msg_c.lower()
 
 
-def test_fresh_clone_on_the_same_computer_starts_clean(tmp_path: Path):
-    # One folder has a record (so the keystore has a key); a second checkout must not look tampered.
+def test_fresh_clone_keeps_the_count_but_is_not_locked_for_small_counts(tmp_path: Path):
+    # The count is one per computer (R2-C-4): a copied or fresh folder does not reset it.
     first = tmp_path / "checkout_a" / ATTEMPTS_FILENAME
     first.parent.mkdir()
     lim = _limiter(first, Clock())
@@ -196,7 +196,32 @@ def test_fresh_clone_on_the_same_computer_starts_clean(tmp_path: Path):
     second = tmp_path / "checkout_b" / ATTEMPTS_FILENAME
     second.parent.mkdir()
     fresh = _limiter(second, Clock())
-    assert fresh.tampered is False and fresh.wait_seconds() == 0 and fresh.failures == 0
+    assert fresh.tampered is False and fresh.wait_seconds() == 0 and fresh.failures == 1
+
+
+def test_copied_folder_cannot_reset_a_lock(tmp_path: Path):
+    (tmp_path / "a").mkdir()
+    path = _locked_record(tmp_path / "a")
+    copy = tmp_path / "b" / ATTEMPTS_FILENAME
+    copy.parent.mkdir()
+    copy.write_bytes(path.read_bytes())
+    assert _limiter(copy, Clock()).wait_seconds() > 0
+    path.unlink()  # a checkout with no record at all
+    assert _limiter(tmp_path / "c" / ATTEMPTS_FILENAME, Clock()).tampered is True
+
+
+def test_older_record_put_back_over_a_newer_one_locks(tmp_path: Path):
+    path = tmp_path / ATTEMPTS_FILENAME
+    lim = _limiter(path, Clock())
+    for _ in range(2):
+        lim.record_failure()
+    old = path.read_bytes()
+    for _ in range(5):
+        lim.record_failure()
+    lim.close()
+    path.write_bytes(old)  # back to 2 failures
+    restored = _limiter(path, Clock())
+    assert restored.failures >= 7 and restored.wait_seconds() > 0
 
 
 def test_deleting_this_folders_record_still_counts_as_tampering(tmp_path: Path):
@@ -216,8 +241,20 @@ def test_record_from_the_old_shared_key_is_read_and_moved_to_the_folder_key(tmp_
     assert data["failures"] == 5
 
 
-def test_record_whose_key_is_gone_starts_clean(tmp_path: Path):
+def test_record_whose_key_is_gone_is_locked(tmp_path: Path):
+    # The keystore returned nothing for the key, but a record exists: not a fresh start (R2-C-4).
     path = _locked_record(tmp_path)
-    secrets_store.delete(key_name_for(path))  # e.g. the folder was moved
+    secrets_store.delete(key_name_for(path))
+    secrets_store.delete("SAYIT_PIN_ATTEMPTS_FAILURES")
     lim = _limiter(path, Clock())
-    assert lim.tampered is False and lim.failures == 0
+    assert lim.tampered is True and lim.wait_seconds() == int(MAX_LOCK_SECONDS)
+
+
+def test_record_from_the_older_per_folder_key_is_still_read(tmp_path: Path):
+    from access_layer.app.pin_attempts import _folder_key_name
+
+    path = tmp_path / ATTEMPTS_FILENAME
+    old_key = secrets_store.get_or_create_file_key(_folder_key_name(path))
+    path.write_bytes(secrets_store.encrypt_bytes(json.dumps({"v": 1, "failures": 5, "remaining": 30}).encode(), old_key))
+    lim = _limiter(path, Clock())
+    assert lim.tampered is False and lim.failures == 5 and lim.wait_seconds() == 30

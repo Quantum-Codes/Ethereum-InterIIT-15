@@ -44,7 +44,7 @@ def read_text(path: str | Path) -> str:
     p = _norm(path)
     if _provider is not None and _provider.holds(p):
         return _provider.read(p)
-    return Path(path).read_text(encoding="utf-8")
+    return Path(path).expanduser().read_text(encoding="utf-8")
 
 
 def write_text(path: str | Path, text: str) -> None:
@@ -52,11 +52,11 @@ def write_text(path: str | Path, text: str) -> None:
     if _provider is not None and _provider.holds(p):
         _provider.write(p, text)
         return
-    Path(path).write_text(text, encoding="utf-8")
+    Path(path).expanduser().write_text(text, encoding="utf-8")
 
 
 def exists(path: str | Path) -> bool:
     p = _norm(path)
     if _provider is not None and _provider.holds(p):
         return True
-    return Path(path).exists()
+    return Path(path).expanduser().exists()

@@ -21,6 +21,7 @@ Failure codes:
 from __future__ import annotations
 
 import re
+import contextlib
 import time
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
@@ -1131,13 +1132,14 @@ def _run_signing_step(
 
     if step_sr_copy.kind == "transaction" and verify_receipt and ctx.rpc is not None:
         # Once broadcast, a transaction cannot be unsent: keep watching its receipt even if the user stopped the run.
-        _verify_mined_when_seen(
-            ctx,
-            receipt.get("hash"),
-            step_sr_copy,
-            None,
-            min_block=wallet_block,
-        )
+        with (ctx.rpc.uncancellable() if isinstance(ctx.rpc, SyncedRpcClient) else contextlib.nullcontext()):
+            _verify_mined_when_seen(
+                ctx,
+                receipt.get("hash"),
+                step_sr_copy,
+                None,
+                min_block=wallet_block,
+            )
 
     cap_ledger.commit(sym, spend_amt, spend_rec, via=cap_via)
     if step_tool_name in _CAP_CREDIT_TOOLS:

@@ -50,6 +50,7 @@ import {
   formatRunWarning,
   getComposerDisabledReason,
   getNextStepHint,
+  isSigningTool,
   parseWireTextToComposer,
   reducer,
   renderTimeMarkers,
@@ -1009,8 +1010,18 @@ export function App() {
     return ok;
   };
 
+  // Steps of the last run that were already sent to the wallet. After "wallet changed" we must not
+  // replay the request: per-run caps would restart and a sent step could repeat.
+  const broadcastRows = state.run.doneRows.filter(
+    (r) => !r.error && (r.txHash || r.tx || (isSigningTool(r.tool) && r.status === "ok"))
+  );
+  const walletChangedRun =
+    state.notice?.code === "wallet_changed" || state.run.error?.code === "wallet_changed";
+  const retryBlockedByBroadcast = walletChangedRun && broadcastRows.length > 0;
+
   const handleRetryPrompt = (editedWireText?: string, editedDisplayText?: string): boolean => {
     if (state.run.active || composerDisabledReason !== null) return false;
+    if (retryBlockedByBroadcast) return false;
     const fallbackText = state.run.requestText.trim();
     const saved = lastSubmittedRef.current;
     const displayText = editedDisplayText ?? editedWireText ?? (saved?.displayText || fallbackText);
@@ -1906,7 +1917,15 @@ export function App() {
                           state.notice.friendlyMessage
                         )}
                       </p>
+                      {state.notice.code === "wallet_changed" && retryBlockedByBroadcast ? (
+                        <p>
+                          Some steps were already sent and will not be repeated:{" "}
+                          {broadcastRows.map((r) => `${r.id} ${r.tool}`).join(", ")}. Check your wallet
+                          before sending anything again.
+                        </p>
+                      ) : null}
                       {state.notice.code === "wallet_changed" &&
+                      !retryBlockedByBroadcast &&
                       !state.run.active &&
                       composerDisabledReason === null ? (
                         <div className="warn-card-actions">
@@ -2273,7 +2292,9 @@ export function App() {
                     onOpenSearchSettings={() => openSettingsCategory("search")}
                     onRelogin={handleRelogin}
                     onRetry={
-                      !state.run.active && composerDisabledReason === null ? () => handleRetryPrompt() : undefined
+                      !state.run.active && composerDisabledReason === null && !retryBlockedByBroadcast
+                        ? () => handleRetryPrompt()
+                        : undefined
                     }
                   />
                   {showCloudSuggest ? (

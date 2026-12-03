@@ -78,6 +78,16 @@ def raise_name_in_query() -> None:
     )
 
 
+_URL_START_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+# Other URL schemes stay refused; any other "word:" is just text in a question.
+_BAD_SCHEMES = frozenset({"data", "javascript", "vbscript", "file", "ftp", "blob", "about", "mailto", "tel", "ws", "wss", "gopher", "view-source"})
+
+
+def _looks_like_url(text: str) -> bool:
+    """Treat input as a URL only when it starts with http:// or https:// ("ETH: current price" is a question)."""
+    return text[:8].lower().startswith(("http://", "https://"))
+
+
 def check_no_names_in_source(
     source: str,
     names: Iterable[str],
@@ -94,9 +104,9 @@ def check_no_names_in_source(
     if not cleaned_names:
         return
     trimmed = source.strip()
-    parsed = urllib.parse.urlsplit(trimmed)
-    if parsed.scheme:
-        targets = (parsed.query, urllib.parse.unquote_plus(parsed.query))
+    if _looks_like_url(trimmed):
+        # The whole URL (host, path, query, fragment), raw and percent-decoded.
+        targets = (trimmed, urllib.parse.unquote(trimmed), urllib.parse.unquote_plus(trimmed))
     else:
         targets = (source,)
     for name in cleaned_names:
@@ -145,7 +155,7 @@ class WebSearchTool(Tool):
         trimmed = source.strip()
         parsed = urllib.parse.urlsplit(trimmed)
 
-        if parsed.scheme:
+        if _looks_like_url(trimmed) or _URL_START_RE.match(trimmed) or parsed.scheme.lower() in _BAD_SCHEMES:
             scheme = parsed.scheme.lower()
             if scheme not in ("http", "https"):
                 raise self.error("bad_url", f"unsupported URL scheme {parsed.scheme!r}", url=trimmed)

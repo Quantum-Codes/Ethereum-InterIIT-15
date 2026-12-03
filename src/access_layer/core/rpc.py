@@ -1,5 +1,6 @@
 """JSON-RPC client contract and wallet-block sync barrier. Read tools use this; the default target is Anvil."""
 from __future__ import annotations
+import contextlib
 import json
 import time
 import urllib.request
@@ -175,6 +176,16 @@ class SyncedRpcClient:
             return
         if self.last_wallet_nonce is None or nonce > self.last_wallet_nonce:
             self.last_wallet_nonce = nonce
+
+    @contextlib.contextmanager
+    def uncancellable(self):
+        """Ignore the run's Stop while watching a transaction that is already broadcast."""
+        saved = self.check_cancelled
+        self.check_cancelled = None
+        try:
+            yield
+        finally:
+            self.check_cancelled = saved
 
     def invalidate_sync(self) -> None:
         """Force the next read to re-check ``eth_blockNumber`` against ``min_block``."""

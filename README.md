@@ -9,7 +9,7 @@
 - **MetaMask** (or another EIP-6963 browser wallet extension).
 - **Optional — Foundry (`anvil`)**: needed only for local test-chain runs (`127.0.0.1:8545`). Skip if you only use Sepolia.
 - **Optional — Tor**: outbound network requests route through Tor by default (`socks5h://127.0.0.1:9050`, or `9150` with Tor Browser). On Linux: `sudo apt install tor && sudo systemctl start tor`; on macOS: `brew install tor && brew services start tor`; on Windows: run `tor.exe` from the Tor Expert Bundle or keep Tor Browser open. You can also switch to direct connections in **Settings > Providers & Toolchain > Network**.
-- **Optional — Local model server**: `examples/app_settings.json` expects an OpenAI-compatible local server (such as `llama-server` from `llama.cpp`) at `http://127.0.0.1:8080/v1` for local planning/reading. If you only want to use a cloud model, you can configure a cloud key and switch the planner in Settings.
+- **Optional — Local model server**: `examples/app_settings.json` expects an OpenAI-compatible local server (such as `llama-server` from `llama.cpp`) at `http://127.0.0.1:8080/v1` for local planning/reading. The model we tested is Gemma 4 E4B (`gemma-4-E4B-it-Q4_K_M.gguf`); start it before the app with `llama-server -m <path>/gemma-4-E4B-it-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -ngl 99 -c 32768 -np 1 --jinja` (drop `-ngl 99` without a GPU). If you only want to use a cloud model, you can configure a cloud key and switch the planner in Settings.
 
 ### 2. Install
 
@@ -119,7 +119,7 @@ From the repository root, using the virtual environment created above:
 - **Windows (PowerShell):** `.venv\Scripts\python.exe -m pytest -q`
 - **macOS / Linux (bash / zsh):** `PYTHONPATH=src .venv/bin/python -B -m pytest -q -p no:cacheprovider`
 
-**Attack suite (`evidence/attack_suite_v1`, 194 cases; fixed-plan cases need no model or chain):**
+**Attack suite (`evidence/attack_suite_v1`, 210 cases; fixed-plan cases need no model or chain):**
 
 **Windows (PowerShell):**
 ```powershell

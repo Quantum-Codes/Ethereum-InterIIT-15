@@ -53,6 +53,15 @@ _EXPLORER_TX_BASE: dict[int, str] = {
 }
 
 # Human-readable service names for known outbound hostnames (used in own-IP prompts and status lines).
+# Tool names that may be shown in an 'unsupported' message (never model-written text).
+_KNOWN_TOOL_NAMES = frozenset({
+    "send", "swap", "swap_and_send", "approve", "permit", "approve_permit2", "sign_permit2_permit",
+    "set_permit2_allowance", "transferfrom", "permit2_transferfrom", "revoke_allowance",
+    "reset_allowance", "get_bal", "allowance", "get_exchange_rate", "get_permit2_allowance",
+    "get_permit2_expiry_time", "list_approvals", "math", "websearch", "doc_search",
+    "check_registry", "product_info", "ask_user",
+})
+
 HOST_DISPLAY_NAMES: dict[str, str] = {
     "eth-sepolia-testnet.api.pocket.network": "Pocket Network",
     "ethereum-sepolia-rpc.publicnode.com": "PublicNode",
@@ -562,19 +571,20 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
     if cleaned_code == "unsupported_action" or (
         cleaned_code == "planner_error" and cleaned_raw.startswith("unsupported_action")
     ):
+        # The detail is model text: never show it. Name a tool only if it is on the allow-list.
         action_detail = ""
-        if ":" in cleaned_raw:
-            action_detail = cleaned_raw.split(":", 1)[1].strip().rstrip(".")
-        elif cleaned_code == "unsupported_action" and cleaned_raw and cleaned_raw != "unsupported_action":
-            action_detail = cleaned_raw.rstrip(".")
+        known = [
+            t for t in re.findall(r"[a-z_0-9]+", cleaned_raw.lower()) if t in _KNOWN_TOOL_NAMES
+        ]
+        if known:
+            action_detail = known[0]
         supported = (
             "It only supports send, swap, swap and send, approve, permit, Permit2, "
             "transferFrom, revoke allowance, and balance/allowance/rate checks."
         )
         if action_detail:
-            return f"This app doesn't support {action_detail}. {supported}"
-        return f"This app only supports send, swap, swap and send, approve, permit, Permit2, transferFrom, revoke allowance, and balance/allowance/rate checks."
-
+            return f"This app doesn't support that request (it asked for the tool \"{action_detail}\"). {supported}"
+        return "This app doesn't support that request. " + supported
     if cleaned_code == "planner_error":
         if cleaned_raw.startswith("needs_explicit_steps"):
             return "The planner requires explicit steps rather than letting a document decide how many actions to take."

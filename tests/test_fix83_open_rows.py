@@ -26,7 +26,8 @@ def test_fl048_planner_error_unsupported_action_names_action():
         "unsupported_action: checking gas price",
         module="front.planner",
     )
-    assert "checking gas price" in msg
+    # Model text is never shown (RT2 T-H13).
+    assert "checking gas price" not in msg
     assert "only supports" in msg.lower()
     assert "couldn't plan that request as written" not in msg.lower()
 

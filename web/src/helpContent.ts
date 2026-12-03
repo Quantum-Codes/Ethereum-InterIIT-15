@@ -476,7 +476,7 @@ export const HELP_SECTIONS: HelpSection[] = [
               "**Cloud**: every request goes to the cloud model straight away.",
             ],
           },
-          "In Local mode, if the local model can't make a plan or can't be reached, the app asks **Use the cloud model for this request?** (Approve / Deny), even when asking before the cloud is turned off. It never switches to the cloud without asking.",
+          "In Local mode, if the local model can't make a plan or can't be reached, the app asks **Use the cloud model for this request?** (Approve / Deny), even when asking before the cloud is turned off. A request that scores at or above the threshold goes to the cloud model after a question; if `cloud_planner_ask` is set to `false` in the settings file, it goes there without one.",
         ],
         keywords: "planner local cloud threshold complexity gemini gemma switch model",
         link: OPEN_AI,
@@ -764,7 +764,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "settings-encrypted",
         q: "Why doesn't editing app_settings.json change anything?",
         a: [
-          "Your settings, spending limits (`policy.json`) and address books are kept in one encrypted file, `app_settings.vault`, next to the settings file. It is encrypted with your PIN together with a key in your computer's keystore, so nobody can read or change it without the PIN, and a copy taken to another computer can't be opened.",
+          "Your settings, spending limits (`policy.json`) and address books are kept in one encrypted file, `app_settings.vault`, next to the settings file. It is encrypted with your PIN together with a key in your computer's keystore, so nobody can read or change it without the PIN, and a copy taken to another computer can't be opened. The plain JSON template files stay on disk and are not secret; the app stops using them once the vault exists. Without a keystore (some Linux setups) the vault is protected by the PIN alone, so a short PIN can be guessed offline by someone who copies the file.",
           "The plain JSON files are only the starting template: the app copies them into the vault the first time you enter your PIN, and after that it reads and saves only the vault. Change settings on the Settings page instead. Until you enter your PIN the app loads no settings at all.",
           "If the vault is changed outside the app, it refuses to open.",
         ],
@@ -795,7 +795,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         a: [
           "If you still know it, change it in **Settings → Reset Password** instead.",
           "If you forgot it, there is no recovery, by design: your settings, spending limits and address book are encrypted with that PIN, and only that PIN opens them. Removing the stored PIN does not help, because the app then asks for the PIN the settings were encrypted with.",
-          "To start over, stop the app and delete `examples/app_settings.vault`. On the next start you set a new PIN, and the app encrypts a fresh copy from the plain `app_settings.json` template; contacts, limits and choices saved on the page since then are lost.",
+          "To start over: stop the app, move `examples/app_settings.vault` out of the folder (keep it in case you remember the PIN), remove the stored PIN (`SAYIT_PIN_HASH` under the service `access-layer` in your keystore), and start the app once with `--reset-settings-vault` (for example `python -m access_layer.app --settings examples/app_settings.json --reset-settings-vault`). You set a new PIN, and the app encrypts a fresh copy from the plain `app_settings.json` template; contacts, limits and choices saved on the page since then are lost. Without the flag, a missing vault makes the app refuse to unlock rather than quietly rebuild your settings from the editable template.",
         ],
         keywords: "forgot pin reset pin change pin new pin",
       },

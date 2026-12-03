@@ -18,7 +18,7 @@ The zk-API integration has two distinct network stages:
 
 2. **Stage 2 — Ephemeral Key Lease & Inference (`tickets.json` → `/api/request_key` → OpenRouter)**:
    Sends `Authorization: InferenceTicket token=<finalized_ticket>` via `oa.request_unlinkable_key()` to obtain a short-lived (~20 min) unlinkable OpenRouter API key, then calls `https://openrouter.ai/api/v1/chat/completions`.
-   - **Status:** Built and unit-tested in [session.py](src/access_layer/app/session.py) (`ZkApiLlm`), including secret redaction, egress labelling (`Open Anonymity zk-API`), OpenRouter model ID `google/gemini-2.0-flash-001`, and automatic fallback to a configured standard `cloud` API key if zk-API tickets are missing, exhausted, or unreachable.
+   - **Status:** Built and unit-tested in [session.py](src/access_layer/app/session.py) (`ZkApiLlm`), including secret redaction, egress labelling (`Open Anonymity zk-API`), OpenRouter model ID `google/gemini-2.0-flash-001`, and, if zk-API tickets are missing, exhausted, or unreachable, a question (default Deny) before the request goes to a configured standard `cloud` API key. The app never switches silently: the keyed provider can link the request to your account. If you allow it, the egress list gets an extra row for that provider, not marked unlinkable.
 
 ---
 
@@ -61,7 +61,7 @@ Inspecting `.venv/lib/python3.13/site-packages/oa_sdk/` (pinned at commit `25291
      - Extracts the 24-char code if a full `?tickets=...` URL is pasted.
      - Injects `"expected_key_id"` from `/api/ticket/issue/public-key` into `/api/alpha-register`.
      - Saves redeemed tickets to `.zkapi_tickets.json`, writes `ZKAPI_TICKETS_FILE` to `.env`, and registers ticket secrets for log/egress redaction.
-     - Automatically falls back to a configured `kind: "cloud"` API key (`gemini-flash`) if zk-API tickets are missing, exhausted, or unreachable.
+     - If zk-API tickets are missing, exhausted, or unreachable, the app asks "Send this request to <provider> with your personal API key instead?" (buttons Deny / Use my key; Deny ends the request with the zk-API error). It does not fall back by itself.
 
 ### Why `/api/alpha-register` Still Returned `Failed to issue tickets`
 Mathematically, RSA blinding computes $\text{blinded\_msg} = m \cdot r^e \bmod n$ for a uniformly random $r \in \mathbb{Z}_n^*$, which is **information-theoretically indistinguishable from a random 2048-bit integer mod $n$**. During `/api/alpha-register`, the server **cannot** inspect `TokenChallenge`, `nonce`, or PSS salt encoding. Therefore, `Failed to issue tickets` can only come from one of three outer checks:
@@ -121,4 +121,4 @@ Since opening `?tickets=<code-you-already-tested>` in your browser already redee
 3. **Test End-to-End with an Unopened Ticket Code**:
    - Generate a fresh ticket code on `chat.openanonymity.ai`, **do not open the URL in the browser**, paste the 24-char code into **Settings → AI Model Engine → Gemini 2.0 Flash via zkAPI (Open Anonymity) → Ticket code**, click **Save setup**, and run a prompt.
 4. **Verify Fallback**:
-   - Confirm that with `gemini-flash` API key also set, exhausting or removing `.zkapi_tickets.json` automatically logs `"zk-API unavailable (...); falling back to Gemini Flash (cloud)"` and completes the request cleanly.
+   - Confirm that with `gemini-flash` API key also set, exhausting or removing `.zkapi_tickets.json` shows the question; "Deny" ends the request with the zk-API error and sends nothing to the keyed provider, "Use my key" logs `"zk-API unavailable (...); user approved Gemini Flash (cloud)"`, completes the request and adds a non-unlinkable egress row.

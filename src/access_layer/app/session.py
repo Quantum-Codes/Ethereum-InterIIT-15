@@ -688,14 +688,21 @@ def load_pin_hash(pin_key_path: Optional[Path]) -> tuple[Optional[str], bool]:
     return None, False
 
 
-def save_pin_hash(pin_key_path: Optional[Path], hashed: str) -> None:
-    """Store the PIN hash in the OS keystore (read back to confirm), else the owner-only .pin.key file."""
+def save_pin_hash(pin_key_path: Optional[Path], hashed: str, *, strict: bool = False) -> None:
+    """Store the PIN hash in the OS keystore (read back to confirm), else the owner-only .pin.key file.
+
+    ``strict``: a keystore that is there but refuses the write is an error (OSError), not a quiet
+    fall-back to .pin.key. The next start reads the keystore first, so a hash left only in the file
+    would lose to the old one (T-H15).
+    """
     if pin_key_path is None:
         return
     cleaned = hashed.strip()
     if secrets_store.available():
         if secrets_store.set(_PIN_ENV_NAME, cleaned) and secrets_store.get(_PIN_ENV_NAME) == cleaned:
             return
+        if strict:
+            raise OSError("the system keystore did not accept the new password")
     _write_pin_key_file_at(pin_key_path, cleaned)
 
 
@@ -4367,6 +4374,56 @@ class AppSession:
                 )
             remove_token_target = (rem_cid, rem_addr)
 
+        # Everything that can still fail runs here, before anything below is assigned (T-H16): a rejected
+        # save must leave the old policy, switches and lists in force.
+        hidden_builtin_add: Optional[Token] = None
+        if add_token_obj is not None:
+            hidden_builtin_add = next(
+                (
+                    b for b in builtin_tokens()
+                    if b.chain_id == add_token_obj.chain_id and b.address is not None
+                    and add_token_obj.address is not None
+                    and b.address.lower() == add_token_obj.address.lower() and not is_builtin_listed(b)
+                ),
+                None,
+            )
+            if hidden_builtin_add is None:
+                with self._setup_lock:
+                    self._check_custom_token_fits(add_token_obj)
+        zkapi_redeem_note = ""
+        env_failed = False
+        if new_opt is not None and target is not None:
+            if clear_tickets and target.kind == "zkapi":
+                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
+                os.environ.pop(tickets_env, None)
+                try:
+                    self._write_env_secret(tickets_env, None)
+                except OSError:
+                    env_failed = True
+                    log.warning("page setup could not clear %s from env file", tickets_env)
+                existing_client = self._llm_clients.get(target.id)
+                if isinstance(existing_client, ZkApiLlm):
+                    existing_client._active_key = None
+                    existing_client._active_client = None
+                    existing_client._expires_at_unix = None
+                zkapi_redeem_note = "Settings saved. Tickets unbound."
+            elif ticket_code is not None and target.kind == "zkapi":
+                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
+                _, redeem_res = self._redeem_zkapi_ticket_code(ticket_code, tickets_env, model_id=target.id)
+                self._register_secret(ticket_code)
+                try:
+                    from . import oa_tickets
+
+                    total_active = oa_tickets.count_active_tickets(redeem_res.out_path)
+                except Exception:  # noqa: BLE001
+                    total_active = None
+                if getattr(redeem_res, "already_redeemed", False):
+                    zkapi_redeem_note = (
+                        f"This ticket code was already redeemed ({total_active} active tickets ready)."
+                        if total_active is not None
+                        else "This ticket code was already redeemed; your existing tickets are ready."
+                    )
+
         self.cloud_threshold = threshold
         if "cloud_planner_ask" in msg:
             self.cloud_planner_ask = bool(msg["cloud_planner_ask"])
@@ -4440,40 +4497,8 @@ class AppSession:
                 "; ".join(diff_parts) if diff_parts else "no cap or limit changes",
             )
 
-        env_failed = False
         api_key_cleared = False
-        zkapi_redeem_note = ""
         if new_opt is not None and target is not None:
-            if clear_tickets and target.kind == "zkapi":
-                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
-                os.environ.pop(tickets_env, None)
-                try:
-                    self._write_env_secret(tickets_env, None)
-                except OSError:
-                    env_failed = True
-                    log.warning("page setup could not clear %s from env file", tickets_env)
-                existing_client = self._llm_clients.get(target.id)
-                if isinstance(existing_client, ZkApiLlm):
-                    existing_client._active_key = None
-                    existing_client._active_client = None
-                    existing_client._expires_at_unix = None
-                zkapi_redeem_note = "Settings saved. Tickets unbound."
-            elif ticket_code is not None and target.kind == "zkapi":
-                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
-                _, redeem_res = self._redeem_zkapi_ticket_code(ticket_code, tickets_env, model_id=target.id)
-                self._register_secret(ticket_code)
-                try:
-                    from . import oa_tickets
-
-                    total_active = oa_tickets.count_active_tickets(redeem_res.out_path)
-                except Exception:  # noqa: BLE001
-                    total_active = None
-                if getattr(redeem_res, "already_redeemed", False):
-                    zkapi_redeem_note = (
-                        f"This ticket code was already redeemed ({total_active} active tickets ready)."
-                        if total_active is not None
-                        else "This ticket code was already redeemed; your existing tickets are ready."
-                    )
             if create_id is not None:
                 self._model_options = tuple(list(self._model_options) + [new_opt])
                 self._cloud_model_default = new_opt.id
@@ -4574,17 +4599,6 @@ class AppSession:
 
         custom_tokens_updated = False
         token_change_note = ""
-        hidden_builtin_add: Optional[Token] = None
-        if add_token_obj is not None:
-            hidden_builtin_add = next(
-                (
-                    b for b in builtin_tokens()
-                    if b.chain_id == add_token_obj.chain_id and b.address is not None
-                    and add_token_obj.address is not None
-                    and b.address.lower() == add_token_obj.address.lower() and not is_builtin_listed(b)
-                ),
-                None,
-            )
         if hidden_builtin_add is not None:
             # Adding a hidden built-in lists it again, keeping its built-in rules (permit, reset-to-zero).
             with self._setup_lock:
@@ -4597,28 +4611,7 @@ class AppSession:
             log.info("Page setup listed built-in token %s on chain %d", hidden_builtin_add.symbol, hidden_builtin_add.chain_id)
         elif add_token_obj is not None:
             with self._setup_lock:
-                same_chain = [t for t in self._custom_tokens if t.chain_id == add_token_obj.chain_id]
-                chain_builtins = [t for t in builtin_tokens() if t.chain_id == add_token_obj.chain_id]
-                if any(
-                    t.address is not None and add_token_obj.address is not None
-                    and t.address.lower() == add_token_obj.address.lower()
-                    for t in (*chain_builtins, *same_chain)
-                ):
-                    raise _err(
-                        "token_exists",
-                        f"This token ({add_token_obj.symbol}) is already in the list for {chain_name(add_token_obj.chain_id)}.",
-                    )
-                if len(same_chain) >= MAX_CUSTOM_TOKENS_PER_CHAIN:
-                    raise _err(
-                        "too_many_tokens",
-                        f"At most {MAX_CUSTOM_TOKENS_PER_CHAIN} custom tokens can be added on {chain_name(add_token_obj.chain_id)}.",
-                    )
-                taken_syms = {t.symbol.upper() for t in (*chain_builtins, *same_chain)} | {"ETH"}
-                if add_token_obj.symbol.upper() in taken_syms:
-                    raise _err(
-                        "symbol_taken",
-                        f"Symbol {add_token_obj.symbol} is already used by another token on {chain_name(add_token_obj.chain_id)}.",
-                    )
+                self._check_custom_token_fits(add_token_obj)
                 self._custom_tokens.append(add_token_obj)
                 set_custom_tokens(self._custom_tokens)
             custom_tokens_updated = True
@@ -4694,6 +4687,22 @@ class AppSession:
                 rem_addr,
                 rem_cid,
             )
+            # A removed token must not keep a cap or auto-approve limit: a token added later under the
+            # same symbol would silently inherit them (T-M10a).
+            sym_c = removed_tok.symbol.upper()
+            still_listed_c = any(
+                is_builtin_listed(b) for b in builtin_tokens() if b.symbol.upper() == sym_c
+            ) or any(t.symbol.upper() == sym_c for t in self._custom_tokens)
+            if not still_listed_c and (sym_c in self.policy.caps or sym_c in self.policy.auto_approve_limit):
+                trimmed_c = self.policy.model_copy(
+                    update={
+                        "caps": {k: v for k, v in self.policy.caps.items() if k != sym_c},
+                        "auto_approve_limit": {k: v for k, v in self.policy.auto_approve_limit.items() if k != sym_c},
+                    }
+                )
+                self.policy = trimmed_c
+                self._auto_approver._policy = trimmed_c
+                policy_updated = True
 
         persist_ok = True
         persist_note = ""
@@ -4715,7 +4724,15 @@ class AppSession:
             self._publish_provider_options()
             if create_id is not None and hasattr(self.bridge, "set_cloud_reader_available"):
                 self.bridge.set_cloud_reader_available(self._cloud_model_default is not None)
-        if env_failed or not persist_ok or not local_persist_ok:
+        if not persist_ok or not local_persist_ok:
+            # The page must see a failure, not "Settings saved." (T-H17). The changes stay in force
+            # until the app stops, and the message says so.
+            raise _err(
+                "save_failed",
+                (persist_note or local_persist_note or "Settings could not be saved.")
+                + " The changes apply until you close the app.",
+            )
+        if env_failed:
             return persist_note or local_persist_note or "Settings could not be saved."
         if token_change_note:
             return token_change_note
@@ -4726,6 +4743,30 @@ class AppSession:
         if zkapi_redeem_note:
             return zkapi_redeem_note
         return "Settings saved."
+
+    def _check_custom_token_fits(self, tok: Token) -> None:
+        """Raise if ``tok`` cannot be added to the custom tokens (call with the setup lock held)."""
+        same_chain = [t for t in self._custom_tokens if t.chain_id == tok.chain_id]
+        chain_builtins = [t for t in builtin_tokens() if t.chain_id == tok.chain_id]
+        if any(
+            t.address is not None and tok.address is not None and t.address.lower() == tok.address.lower()
+            for t in (*chain_builtins, *same_chain)
+        ):
+            raise _err(
+                "token_exists",
+                f"This token ({tok.symbol}) is already in the list for {chain_name(tok.chain_id)}.",
+            )
+        if len(same_chain) >= MAX_CUSTOM_TOKENS_PER_CHAIN:
+            raise _err(
+                "too_many_tokens",
+                f"At most {MAX_CUSTOM_TOKENS_PER_CHAIN} custom tokens can be added on {chain_name(tok.chain_id)}.",
+            )
+        taken_syms = {t.symbol.upper() for t in (*chain_builtins, *same_chain)} | {"ETH"}
+        if tok.symbol.upper() in taken_syms:
+            raise _err(
+                "symbol_taken",
+                f"Symbol {tok.symbol} is already used by another token on {chain_name(tok.chain_id)}.",
+            )
 
     def _parse_local_model_setup(self, raw: Any) -> ModelOption:
         """Validate the page's llama.cpp panel: endpoint and sampling for one local model option.
@@ -4851,36 +4892,32 @@ class AppSession:
                             True,
                         )
                     return False, "Incorrect current password.", True
-                # The settings vault is encrypted with the PIN: the old PIN opens it, then it is
-                # encrypted again with the new one before the new PIN is stored.
+                # The settings vault is encrypted with the PIN. The new vault is written beside the old
+                # one, the new hash is stored, and only then does the new vault replace the old (T-H15):
+                # a failure or a stop at any point leaves a PIN that opens everything.
                 vault = file_overlay.active_provider()
-                rekeyed = False
+                hashed = _hash_pin(new_pin)
+                old_hash = self._pin_hash
                 if isinstance(vault, SettingsVault):
                     try:
-                        vault.rekey(old_pin, new_pin)
-                        rekeyed = True
+                        vault.rekey(
+                            old_pin,
+                            new_pin,
+                            between=(lambda: self._save_pin_hash(hashed, strict=True))
+                            if self._pin_key_path is not None
+                            else None,
+                            undo=(lambda: self._save_pin_hash(old_hash, strict=True))
+                            if self._pin_key_path is not None
+                            else None,
+                        )
                     except (ModuleError, OSError) as exc:
-                        # rekey() writes before it switches keys, so the vault still opens with the old PIN.
-                        log.warning("Settings vault could not be re-encrypted: %s", getattr(exc, "code", type(exc).__name__))
-                        return False, "Your settings could not be re-encrypted, so the password was not changed.", True
-                hashed = _hash_pin(new_pin)
-                if self._pin_key_path is not None:
+                        log.warning("Password change failed: %s", getattr(exc, "code", type(exc).__name__))
+                        return False, "The password could not be changed. Your old password still works.", True
+                elif self._pin_key_path is not None:
                     try:
-                        self._save_pin_hash(hashed)
+                        self._save_pin_hash(hashed, strict=True)
                     except OSError:
                         log.warning("Password could not be saved")
-                        if rekeyed:
-                            # Keep the vault and the stored PIN in step: back to the old PIN.
-                            try:
-                                vault.rekey(new_pin, old_pin)
-                            except (ModuleError, OSError):
-                                log.error("Settings vault is on the new password but the password could not be stored")
-                                return (
-                                    False,
-                                    "The password could not be saved, and your settings now open only with the new "
-                                    "password. Try changing it again.",
-                                    True,
-                                )
                         return False, "Password could not be saved.", True
                 self._pin_hash = hashed
                 self._pin_attempts.record_success()
@@ -4937,8 +4974,8 @@ class AppSession:
         self._pin_store_unreadable = unreadable
         return hashed
 
-    def _save_pin_hash(self, hashed: str) -> None:
-        save_pin_hash(self._pin_key_path, hashed)
+    def _save_pin_hash(self, hashed: str, *, strict: bool = False) -> None:
+        save_pin_hash(self._pin_key_path, hashed, strict=strict)
 
     def _save_api_key_secret(self, name: str, value: Optional[str]) -> str:
         """Save or clear an API key in the OS keystore (falling back to .env when unavailable)."""
@@ -6297,18 +6334,38 @@ class AppSession:
                 "zkapi_failed",
             })
             _using_fallback = False
+            _fallback_denied = False
 
             def _cloud_llm_with_fallback(messages: list[dict[str, str]]) -> str:
-                nonlocal selected_cloud_opt, selected_cloud_url, _using_fallback
+                nonlocal selected_cloud_opt, selected_cloud_url, _using_fallback, _fallback_denied
                 if _using_fallback:
                     return fallback_inner(messages)
                 try:
                     return zkapi_inner(messages)
                 except ModuleError as exc:
-                    if exc.code not in _zkapi_fallback_codes:
+                    if exc.code not in _zkapi_fallback_codes or _fallback_denied:
+                        raise
+                    # The zk-API path is unlinkable; the keyed provider is tied to the user's
+                    # account. Never switch silently: ask first, default No (RT2 R2-D-1).
+                    self._check_cancelled(run_id)
+                    q_text = (
+                        "The zk-API (anonymous) model failed "
+                        f"({exc.code}).\n\nSend this request to {fallback_cloud_opt.label} "
+                        "with your personal API key instead? That provider can link the request "
+                        "to your account.\n"
+                        "What will be sent: the same text the zk-API model was given (your request with "
+                        "addresses, amounts and names replaced by placeholders, or document text when the "
+                        "cloud model reads your documents)."
+                    )
+                    ans = _ask_without_timeout(
+                        self.bridge.ask_question, run_id, q_text, ["Deny", "Use my key"]
+                    )
+                    self._check_cancelled(run_id)
+                    if ans != "Use my key":
+                        _fallback_denied = True
                         raise
                     log.warning(
-                        "zk-API unavailable (%s); falling back to %s",
+                        "zk-API unavailable (%s); user approved %s",
                         exc.code,
                         fallback_cloud_opt.label,
                     )
@@ -6316,6 +6373,16 @@ class AppSession:
                     selected_cloud_opt = fallback_cloud_opt
                     selected_cloud_url = fallback_cloud_opt.base_url
                     recorder.cloud_model_label = fallback_cloud_opt.label
+                    # The row already written for this call said "unlinkable"; add a true row.
+                    recorder.record_model(
+                        url=fallback_cloud_opt.base_url,
+                        is_local=False,
+                        purpose="cloud model call (zk-API failed, your own key)",
+                        messages=messages,
+                        label=fallback_cloud_opt.label,
+                        unlinkable=False,
+                        provider=None,
+                    )
                     return fallback_inner(messages)
 
             selected_cloud_llm = _cloud_llm_with_fallback

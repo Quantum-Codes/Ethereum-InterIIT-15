@@ -47,6 +47,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_REQUEST_TIMEOUT_SECONDS,
         help=f"Seconds to wait for each page question or signing request (default: {int(DEFAULT_REQUEST_TIMEOUT_SECONDS)})",
     )
+    parser.add_argument(
+        "--reset-settings-vault",
+        action="store_true",
+        help="The encrypted settings vault is missing: start again from the plain template files (saved settings are lost).",
+    )
+    parser.add_argument(
+        "--accept-older-settings-vault",
+        action="store_true",
+        help="Use a restored older copy of the settings vault instead of refusing it.",
+    )
     return parser
 
 
@@ -94,7 +104,12 @@ def main(argv: list[str] | None = None) -> int:
         # The settings, policy and address books are encrypted with the PIN (app/settings_vault.py), so
         # start with only the bridge and its PIN screen, and load the settings once the PIN opens them.
         bridge = BridgeSession(BridgeServer(pin_required=True), timeout=args.request_timeout)
-        gate = SettingsLockGate(settings_path, env_path.parent / ".pin.key")
+        gate = SettingsLockGate(
+            settings_path,
+            env_path.parent / ".pin.key",
+            reset_vault=args.reset_settings_vault,
+            accept_older_vault=args.accept_older_settings_vault,
+        )
         bridge.set_pin_handler(gate.apply_pin_auth)
         bridge.set_pin_configured(gate.pin_configured)
         bridge.start()

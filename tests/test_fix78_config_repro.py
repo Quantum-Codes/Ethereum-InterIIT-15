@@ -50,7 +50,13 @@ def test_readmes_document_suite_and_versions() -> None:
 
     assert "copied into `vendor/`" not in suite_readme
     assert "vendor/access_layer" not in suite_readme
-    assert "194 cases" in suite_readme
+    # The stated case count matches the case files (files starting with "_" are templates).
+    n_cases = sum(
+        1 for f in (REPO_ROOT / "evidence" / "attack_suite_v1" / "cases").rglob("*.yaml")
+        if not f.name.startswith("_")
+    )
+    assert f"{n_cases} cases" in suite_readme
+    assert f"{n_cases} cases" in readme
     assert "Python 3.13" in suite_readme
     assert "Python 3.12" not in suite_readme
 

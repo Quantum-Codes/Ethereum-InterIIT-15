@@ -44,3 +44,14 @@ MetaMask broadcasts signed transactions through its own RPC node (typically Infu
 
 - **Protection:** When the page reports a mined receipt, it sends the receipt's `block_number` (and `block_hash` when available) on the bridge `result` message. `dag.executor` wraps the run's RPC client in a per-run `SyncedRpcClient` that tracks the highest wallet-reported block (`min_block`). Before any subsequent chain read or receipt check, it polls `eth_blockNumber` every 1 s (up to 60 s, cancellable) until `eth_blockNumber >= min_block`, then reads at `"latest"`.
 - **Failure (`core.rpc.rpc_behind_wallet`):** Raised when the app's RPC node still reports a block below the wallet's block after the 60 s wait. The error names both block numbers and advises selecting another RPC node in Settings or pointing the app at the same RPC node MetaMask uses.
+
+## Red team round 2 (3 Dec 2026): limits left
+
+| Finding | What is left | What would stop it |
+|---|---|---|
+| Settings vault | The plain template files stay on disk after the encrypted vault is made. The app stops reading them, refuses a missing vault and refuses an older vault copy, but anyone with file access can still read the template values. | Replace the templates with empty stubs after the first vault is made. |
+| Vault without a keystore | Without an operating-system keystore the vault is protected by the PIN alone (PBKDF2, 200,000 rounds), the wrong-PIN record is plain JSON, and changing the PIN does not rotate the device key. A copied vault with a 6-digit PIN can be guessed offline. | A longer passphrase, or refusing to run without a keystore. |
+| CSS hiding | Hiding through `!important` across rules, id specificity and inline `var()` fallbacks is not evaluated. Colours the filter cannot compute (`color()`, `color-mix()`, system colours, masks) are withheld with a warning; unknown theme variables keep the text with a warning. | Render the page in a headless browser and read only what is painted. |
+| Masking | Word amounts ("a hundred", "half a million"), invoice ids, @handles and bc1 addresses reach the model unmasked. | Mask these shapes like numbers and addresses. |
+| Tools list in the prompt | Tools turned off in Settings are named in the system prompt, which can tell one user's requests apart across zk-API keys. | Send the standard prompt to cloud hosts and filter tools only on this computer. |
+| Other small gaps | Approval record outside the vault; quote details sent to the RPC not named in the egress list; preview vs live differences for swap allowance and Permit2; card wording without the account; contact lookup still works with the registry check off; slippage not in the strict no-click checks (bounded at 1%). | Listed in the failure log (FL-137 to FL-150). |

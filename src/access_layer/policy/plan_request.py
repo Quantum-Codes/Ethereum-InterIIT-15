@@ -285,6 +285,11 @@ def _payment_recipient_arg(pc: ParsedCall) -> Optional[Arg]:
         return pc.args[3]
     if pc.tool in ("transferfrom", "permit2_transferfrom") and len(pc.args) >= 3:
         return pc.args[2]
+    # Approval tools hand spending rights to the spender: "approve 5 USDC for Alice" must not
+    # approve an address read from a document instead (T-H2).
+    sidx = _SPENDER_ARG_INDEX.get(pc.tool)
+    if sidx is not None and len(pc.args) > sidx:
+        return pc.args[sidx]
     return None
 
 
@@ -375,6 +380,26 @@ _PROTOCOL_WORDS: dict[str, re.Pattern[str]] = {
     "aave": re.compile(r"\baave\b", re.IGNORECASE),
     "permit2": re.compile(r"\bpermit\s?2\b", re.IGNORECASE),
 }
+# The same words matched on the request with every non-letter/digit removed, so "UniswapV2",
+# "Uniswap_V3", "AaveV3" and "uni-swap" are caught (a trailing \b let them through).
+_PROTOCOL_SQUASHED: dict[str, str] = {
+    "uniswap": "uniswap",
+    "sushiswap": "sushiswap",
+    "aave": "aave",
+    "permit2": "permit2",
+}
+# Signing tools whose own use is use of the protocol (no spender slot a document could fill).
+_PROTOCOL_BY_TOOL = {"approve_permit2": "permit2"}
+# The Permit2 allowance/permit tools count as using Permit2 only when the user's words name the
+# mechanism ("a Permit2 allowance for ..."), not when "Permit2" is the named spender (R2-A-2 d).
+_PERMIT2_MECHANISM_WORDS = re.compile(r"permit\s?2[\s_-]*(allowance|permit|signature)", re.IGNORECASE)
+_PERMIT2_MECHANISM_TOOLS = frozenset({"sign_permit2_permit", "set_permit2_allowance"})
+
+
+def _named_protocols(user_text: str) -> list[str]:
+    text = user_text or ""
+    squashed = re.sub(r"[^a-z0-9]", "", text.lower())
+    return [p for p, rx in _PROTOCOL_WORDS.items() if rx.search(text) or _PROTOCOL_SQUASHED[p] in squashed]
 _PROTOCOL_KEYS: dict[str, frozenset[str]] = {
     "uniswap": frozenset({"uniswap", "uniswap_v2_router", "uniswap_universal_router"}),
     "sushiswap": frozenset({"sushiswap"}),
@@ -400,8 +425,9 @@ def _known_protocol_addresses(protocol: str) -> set[str]:
 
 
 def _signing_protocol_args(pc: ParsedCall) -> tuple[Arg, ...]:
-    """Protocol-bearing arguments of a signing step (spender on approvals/permits/revokes, exchange on swaps)."""
-    if pc.tool in _SPENDER_ARG_INDEX or pc.tool in _REVOKE_TOOLS:
+    """Protocol-bearing arguments of a signing step (spender on approvals/permits, exchange on swaps)."""
+    # A revoke is not "use": it removes a right, so it cannot stand in for the protocol the user named.
+    if pc.tool in _SPENDER_ARG_INDEX:
         return (pc.args[1],) if len(pc.args) > 1 else ()
     if pc.tool == "swap":
         return tuple(pc.args[3:5])
@@ -417,7 +443,7 @@ def _check_protocol_not_used(
     calls: dict[str, ParsedCall],
     user_text: str,
 ) -> None:
-    named = [p for p, rx in _PROTOCOL_WORDS.items() if rx.search(user_text or "")]
+    named = _named_protocols(user_text)
     if not named:
         return
     entries_by_ph = _entry_map(entries)
@@ -427,7 +453,9 @@ def _check_protocol_not_used(
         pc = calls[n.id]
         if pc.tool not in _SIGN_TOOLS:
             continue
-        if pc.tool in _PERMIT2_TOOLS:
+        if pc.tool in _PROTOCOL_BY_TOOL:
+            used.add(_PROTOCOL_BY_TOOL[pc.tool])
+        if pc.tool in _PERMIT2_MECHANISM_TOOLS and _PERMIT2_MECHANISM_WORDS.search(user_text or ""):
             used.add("permit2")
         for arg in _signing_protocol_args(pc):
             if arg.kind == "string":
@@ -597,7 +625,7 @@ def _extract_cap_tuple(
     elif pc.tool == "swap" and len(pc.args) >= 3:
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[2], by_id, calls, entries_by_ph, math_cache, set())
-        rec = "swap_router"
+        rec = _SWAP_ROUTER_KEY
     elif pc.tool == "swap_and_send" and len(pc.args) >= 4:
         tok = _resolve_known_token(pc.args[0], entries_by_ph)
         amt = _resolve_known_decimal(pc.args[2], by_id, calls, entries_by_ph, math_cache, set())
@@ -713,6 +741,30 @@ _SWAP_ROUTER_SPENDER_NAMES = frozenset({"uniswap", "uniswap_v2_router", "sushisw
 _SWAP_ROUTER_KEY = "swap_router"
 
 
+def _exchange_family(name: str) -> str:
+    low = (name or "").strip().strip("'\"").lower()
+    if low.startswith("sushi"):
+        return "sushiswap"
+    if low.startswith("uni"):
+        return "uniswap"
+    return low
+
+
+def _swap_exchange_family(pc: ParsedCall, entries_by_ph: dict[str, DictEntry]) -> Optional[str]:
+    """Exchange family named by a swap step's `exchange` argument, or None if absent/unresolvable."""
+    idx = 4 if pc.tool == "swap" else 5
+    if len(pc.args) <= idx:
+        return None
+    arg = pc.args[idx]
+    if arg.kind == "string":
+        return _exchange_family(arg.raw) or None
+    if arg.kind == "placeholder":
+        entry = entries_by_ph.get(arg.raw)
+        if entry is not None and isinstance(entry.value, str):
+            return _exchange_family(entry.value) or None
+    return None
+
+
 def _check_single_path_caps(
     nodes: Sequence[Node],
     by_id: dict[str, Node],
@@ -723,6 +775,7 @@ def _check_single_path_caps(
     address_book: Optional[dict[str, str]],
 ) -> None:
     ledger = CapLedger(policy)
+    approved_families: set[str] = set()
     for n in nodes:
         pc = calls[n.id]
         if pc.tool not in _SIGN_TOOLS:
@@ -731,13 +784,23 @@ def _check_single_path_caps(
         if item is None:
             continue
         tok, amt, rec = item
-        # An approve/permit for a swap router, then a swap of the same token, is one spend (the
-        # executor counts it the same way); an approval for any other spender still counts on its own.
-        via = _SWAP_ROUTER_KEY if pc.tool in ("swap", "swap_and_send") else None
+        # An approve/permit for a swap router, then a swap of the same token through the SAME exchange,
+        # is one spend (the executor counts it the same way, by router address); an approval for any
+        # other spender or exchange still counts on its own.
+        via = None
+        if pc.tool in ("swap", "swap_and_send"):
+            fam = _swap_exchange_family(pc, entries_by_ph)
+            if fam is None and len(approved_families) == 1:
+                fam = next(iter(approved_families))
+            via = f"{_SWAP_ROUTER_KEY}:{fam}" if fam else None
+            if pc.tool == "swap" and via:
+                rec = via
         try:
             ledger.commit(tok, amt, rec, via=via)
             if pc.tool in ("approve", "permit") and rec in _SWAP_ROUTER_SPENDER_NAMES:
-                ledger.record_approval(tok, amt, _SWAP_ROUTER_KEY)
+                fam = _exchange_family(rec)
+                approved_families.add(fam)
+                ledger.record_approval(tok, amt, f"{_SWAP_ROUTER_KEY}:{fam}")
         except ModuleError as exc:
             if exc.code == "over_request_cap":
                 total = exc.details.get("total", str(amt))
@@ -981,7 +1044,7 @@ def _normalize_arg_for_dedup(
                 unwrap_arg: Optional[Arg] = None
                 if pc_math.op is None and len(pc_math.args) == 1:
                     unwrap_arg = pc_math.args[0]
-                elif pc_math.op in ("*", "/", "+", "-") and len(pc_math.args) == 2:
+                elif pc_math.op in ("*", "/", "+", "-", "^") and len(pc_math.args) == 2:
                     lhs, rhs = pc_math.args[0], pc_math.args[1]
                     lhs_val = _resolve_known_decimal(lhs, by_id, calls, entries_by_ph, cache, set())
                     rhs_val = _resolve_known_decimal(rhs, by_id, calls, entries_by_ph, cache, set())
@@ -1000,6 +1063,9 @@ def _normalize_arg_for_dedup(
                             unwrap_arg = rhs
                     elif pc_math.op == "-":
                         if rhs_val == Decimal(0):
+                            unwrap_arg = lhs
+                    elif pc_math.op == "^":
+                        if rhs_val == Decimal(1):
                             unwrap_arg = lhs
                 if unwrap_arg is not None:
                     seen = set(_visiting or ())

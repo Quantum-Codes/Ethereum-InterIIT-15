@@ -374,9 +374,13 @@ def check_english_vocab(
     window: int = 10,
     window_step: int = 5,
     window_min_ratio: float = 0.50,
+    fold_case: bool = False,
 ) -> tuple[bool, float]:
     vocab = get_vocab()
     words = _extract_non_neutral_words(text, vocab)
+    if fold_case:
+        # No Title-Case proper-noun pass: "Hola Quiero Enviar Dinero" is not English (T-H5).
+        words = [w.lower() for w in words]
     n = len(words)
     if n == 0:
         return True, 1.0
@@ -717,7 +721,7 @@ def scan_segment(
                 lang_subject, min_prob=min_language_probability
             )
             vocab_ok, ratio = check_english_vocab(
-                text_without_blobs, min_ratio=min_english_ratio
+                text_without_blobs, min_ratio=min_english_ratio, fold_case=True
             )
         except RuntimeError:
             return DetectionResult(

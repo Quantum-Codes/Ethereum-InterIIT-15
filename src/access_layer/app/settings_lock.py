@@ -20,7 +20,7 @@ from typing import Any, Optional
 
 from ..core import ModuleError, file_overlay
 from .pin_attempts import ATTEMPTS_FILENAME, PinAttemptLimiter
-from .settings_vault import SettingsVault, collect_settings_files, vault_path_for
+from .settings_vault import SettingsVault, collect_settings_files, missing_files, vault_path_for, was_made
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,18 @@ log = logging.getLogger(__name__)
 class SettingsLockGate:
     """PIN handler used before the app has any settings; opens the vault and signals the start-up."""
 
-    def __init__(self, settings_path: Path, pin_key_path: Path) -> None:
+    def __init__(
+        self,
+        settings_path: Path,
+        pin_key_path: Path,
+        *,
+        reset_vault: bool = False,
+        accept_older_vault: bool = False,
+    ) -> None:
+        # reset_vault / accept_older_vault: the explicit choices a user makes by restarting with
+        # --reset-settings-vault or --accept-older-settings-vault (see app/__main__.py).
+        self._reset_vault = reset_vault
+        self._accept_older = accept_older_vault
         # Imported here: session.py imports this package's modules at load time.
         from . import session as _session
 
@@ -58,7 +69,9 @@ class SettingsLockGate:
         s = self._s
         with self._lock:
             if self._unlocked.is_set():
-                return True, "Pincode verified.", True
+                # Unlocked, but AppSession has not taken over the PIN screen yet: never hand out a
+                # verified connection from here (T-H14). The page that unlocked was already verified.
+                return False, "The app is starting. Try again in a moment.", True
             if self._store_unreadable:
                 return False, "Your system keystore could not be read. Unlock it and restart the app.", True
             wait_s = self._attempts.wait_seconds()
@@ -94,7 +107,7 @@ class SettingsLockGate:
         if self.vault_path.is_file():
             # Only the PIN the vault was encrypted with may open it; it becomes the stored PIN again.
             try:
-                vault = SettingsVault.open(self.vault_path, pin)
+                vault = SettingsVault.open(self.vault_path, pin, accept_older=self._accept_older)
             except ModuleError as exc:
                 if exc.code == "vault_locked":
                     return self._wrong(
@@ -125,8 +138,34 @@ class SettingsLockGate:
         """The vault opened (or first created) with ``pin``, or the error reply for the page."""
         try:
             if self.vault_path.is_file():
-                vault = SettingsVault.open(self.vault_path, pin)
+                vault = SettingsVault.open(self.vault_path, pin, accept_older=self._accept_older)
+                left_out = missing_files(vault, self.settings_path)
+                if left_out:
+                    log.warning("Settings vault does not hold %d file(s) its settings name: refusing", len(left_out))
+                    return (
+                        False,
+                        "Your settings name a file that is not in the encrypted vault ("
+                        + ", ".join(p.name for p in left_out[:3])
+                        + "). Starting would read it as plain text, so the app stops here. "
+                        "Restore the vault, or restart with --reset-settings-vault to start again from the template.",
+                        True,
+                    )
+                if vault.legacy:
+                    vault.save()  # rewrite an older vault with folder-relative names
+            elif was_made(self.vault_path) and not self._reset_vault:
+                # The vault was made on this computer and is gone: do not rebuild it from the plain
+                # template files, which anyone with file access can edit (R2-C-1).
+                log.warning("Settings vault %s is missing but was created before: refusing to rebuild it", self.vault_path.name)
+                return (
+                    False,
+                    f"Your encrypted settings file ({self.vault_path.name}) is missing. Restore it from a backup and "
+                    "restart, or restart with --reset-settings-vault to start again from the plain template "
+                    "(your saved settings are then lost).",
+                    True,
+                )
             else:
+                if self._reset_vault and was_made(self.vault_path):
+                    log.warning("Settings vault reset to the template at the user's request")
                 # First time with the vault: encrypt the current plain settings files into it.
                 vault = SettingsVault.create(self.vault_path, pin, collect_settings_files(self.settings_path))
         except ModuleError as exc:
@@ -151,6 +190,11 @@ class SettingsLockGate:
             return (
                 "Your settings vault needs its key from the system keystore, and the keystore no longer has it. "
                 "Restore the keystore, or delete app_settings.vault to start again from the template."
+            )
+        if exc.code == "vault_rollback":
+            return (
+                "This settings vault is an older copy than the one this computer last saved. "
+                "Restore the newest copy, or restart with --accept-older-settings-vault to use this one."
             )
         if exc.code == "vault_locked":
             return "Your settings vault did not open with this pincode: it was changed outside the app."

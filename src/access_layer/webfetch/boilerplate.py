@@ -15,7 +15,7 @@ from __future__ import annotations
 from bs4 import BeautifulSoup
 
 # Elements that never carry a page's answer.
-_DROP_TAGS = ("script", "style", "noscript", "template", "svg", "canvas", "iframe", "form",
+_DROP_TAGS = ("script", "noscript", "template", "svg", "canvas", "iframe", "form",
               "nav", "header", "footer", "aside", "button", "select", "input", "textarea")
 # ARIA landmarks for the same chrome.
 _DROP_ROLES = {"navigation", "banner", "contentinfo", "complementary", "search", "menu", "menubar"}
@@ -62,7 +62,27 @@ def strip_boilerplate(html: str) -> str:
         if found is not None and len(found.get_text(" ", strip=True)) >= _MIN_MAIN_CHARS:
             root = found
             break
-    reduced = str(root) if root is not None else str(soup.body or soup)
+    if root is not None and root is not soup.body:
+        # Keep the ancestors of the main block (with their attributes) and every <style>, and cut
+        # only the siblings. Lifting the block out would drop a hidden ancestor or a CSS rule.
+        styles = [st.extract() for st in soup.find_all("style")]
+        node = root
+        while node.parent is not None and node.parent is not soup:
+            parent = node.parent
+            for sib in list(parent.children):
+                if sib is node:
+                    continue
+                if getattr(sib, "name", None) is None:
+                    sib.extract()  # stray text next to the main block
+                else:
+                    sib.decompose()
+            node = parent
+        for sib in list(soup.children):
+            if sib is not node:
+                sib.extract()
+        for st in reversed(styles):
+            soup.insert(0, st)
+    reduced = str(soup)
     if len(BeautifulSoup(reduced, "html.parser").get_text(" ", strip=True)) < _MIN_MAIN_CHARS:
         return html
-    return f"<html><body>{reduced}</body></html>"
+    return reduced

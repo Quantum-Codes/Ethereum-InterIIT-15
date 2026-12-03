@@ -90,7 +90,7 @@ def resolve_ens(
         raise ModuleError(MODULE, "no_resolver", f"{norm} has no resolver", {"ens": norm})
     resolver = "0x" + resolver_word[24:64]
     addr_word = (rpc.call("eth_call", [{"to": resolver, "data": SEL_ADDR + node}, "latest"]) or "0x")[2:]
-    if len(addr_word) < 64 or int(addr_word[:64], 16) == 0:
+    if len(addr_word) < 64 or int(addr_word[24:64], 16) == 0:
         raise ModuleError(MODULE, "no_address", f"{norm} does not resolve to an address", {"ens": norm})
     addr = check_address("0x" + addr_word[24:64], f"ENS address for {norm}")
     return EnsResolution(name=norm, address=addr, resolver=resolver)

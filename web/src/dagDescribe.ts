@@ -143,6 +143,11 @@ function describeExpression(expr: string, displayNames?: Record<string, string>)
   return parts.map((p) => OPERATOR_WORDS[p] ?? describeArg(p, "what", displayNames)).join(" ");
 }
 
+/** True when a math expression compares (>, <, ==...); the <output_1> placeholders are not comparisons. */
+function isComparison(expr: string): boolean {
+  return /[<>]=?|[!=]=/.test(expr.replace(/<[A-Za-z_]\w*>/g, "x"));
+}
+
 /** Plain-English sentence for a planned step, e.g. "Send the requested amount of the requested token to your own wallet". */
 export function describeStep(
   nodeType: string,
@@ -154,7 +159,7 @@ export function describeStep(
   const { tool, args } = parsed;
   const a = (i: number, role: "who" | "what" = "what") => describeArg(args[i], role, displayNames);
 
-  if (nodeType === "cond" || (tool === "math" && /[<>]=?|[!=]=/.test(args[0] ?? ""))) {
+  if (nodeType === "cond" || (tool === "math" && isComparison(args[0] ?? ""))) {
     return `Check whether ${describeExpression(args[0] ?? "", displayNames)}`;
   }
   if (tool === "math") {
@@ -336,7 +341,7 @@ export function describeNodeSummary(
   const { tool, args } = parsed;
   const a = (i: number) => compactArg(args[i], displayNames);
 
-  if (nodeType === "cond" || (tool === "math" && /[<>]=?|[!=]=/.test(args[0] ?? ""))) {
+  if (nodeType === "cond" || (tool === "math" && isComparison(args[0] ?? ""))) {
     const expr = (args[0] ?? "").trim();
     if (!expr) return "Check condition";
     return expr

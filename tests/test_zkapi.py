@@ -1270,9 +1270,9 @@ def test_zkapi_ticket_code_redemption_via_setup(
     assert "Dw2NgNdQ7NpdWhHP6eyD0002" in session._secret_values
 
 
-def test_zkapi_falls_back_to_cloud_api_key_when_exhausted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _run_exhausted_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: list[str] | None
+):
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps({"tickets": []}), encoding="utf-8")
@@ -1327,7 +1327,7 @@ def test_zkapi_falls_back_to_cloud_api_key_when_exhausted(
         attachments=[],
         cloud_model="zkapi-gemini",
     )
-    bridge = _FakeBridge([prompt])
+    bridge = _FakeBridge([prompt], answers=answers)
 
     def mock_planner(tagged: Any, book: Any, llm: Any, choose: Any, **kwargs: Any) -> PlanResult:
         cloud_llm = kwargs.get("cloud_llm")
@@ -1352,11 +1352,32 @@ def test_zkapi_falls_back_to_cloud_api_key_when_exhausted(
     )
 
     session.run_once()
-    assert fallback_called
+    return bridge, lambda: fallback_called
+
+
+def test_zkapi_falls_back_to_cloud_api_key_only_when_user_approves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge, called = _run_exhausted_fallback(tmp_path, monkeypatch, ["Use my key"])
+    assert called()
+    assert any("personal API key" in q for _, q, _ in bridge.questions)
     assert not any(
         isinstance(d, dict) and d.get("code") == "zkapi_exhausted"
         for _, _, d in bridge.statuses
     )
+
+
+def test_zkapi_failure_does_not_switch_to_keyed_cloud_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No answer given: the fake bridge picks the first choice, which must be the safe one (Deny).
+    bridge, called = _run_exhausted_fallback(tmp_path, monkeypatch, None)
+    assert bridge.questions and bridge.questions[0][2][0] == "Deny"
+    assert not called()
+    assert bridge.statuses[-1][1] == "error"
+    assert bridge.statuses[-1][2]["code"] == "zkapi_exhausted"
+
+
 
 
 def test_zkapi_402_on_cached_key_rotates_and_notifies_ui(
