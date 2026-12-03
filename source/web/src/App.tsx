@@ -38,6 +38,7 @@ import { TxTrackingPanel } from "./components/TxTrackingPanel";
 import { HelpCenter } from "./components/HelpCenter";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
+import { WelcomeWizard, type WelcomeChoices } from "./components/WelcomeWizard";
 import { WalletOverlay } from "./components/WalletOverlay";
 import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
@@ -539,6 +540,62 @@ export function App() {
       askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
       plannerMode,
     }) ?? false;
+
+  // First-run welcome (after the first pincode): the network the wallet should switch to once it connects.
+  const pendingWelcomeChainRef = useRef<number | null>(null);
+  const walletAddress = state.wallet.address;
+  const walletChain = state.wallet.chainId;
+  useEffect(() => {
+    const target = pendingWelcomeChainRef.current;
+    if (target === null || walletAddress === null) return;
+    pendingWelcomeChainRef.current = null;
+    if (walletChain === target) return;
+    void controllerRef.current?.switchNetwork(target);
+  }, [walletAddress, walletChain]);
+
+  const renderWelcome = (done: () => void) => {
+    const rpcChain = state.connection.rpcOptions.find((o) => o.id === state.composer.rpc)?.chain_id;
+    const knownChain = (c: unknown): c is 31337 | 11155111 => c === 31337 || c === 11155111;
+    const initial: WelcomeChoices = {
+      chainId: knownChain(walletChain) ? walletChain : knownChain(rpcChain) ? rpcChain : 11155111,
+      planner: cloudSetup?.plannerMode ?? "local",
+      reader: state.composer.reader === "cloud" ? "cloud" : "local",
+      network: cloudSetup?.network?.mode ?? "tor",
+    };
+    const cloudPlannerAvailable = Boolean(
+      cloudSetup?.models.some((m) => m.kind !== "local" && (m.keySet || (m.activeTickets ?? 0) > 0))
+    );
+    return (
+      <WelcomeWizard
+        ready={cloudSetup !== null}
+        initial={initial}
+        cloudPlannerAvailable={cloudPlannerAvailable}
+        cloudReaderAvailable={cloudReaderAvailable}
+        torOk={cloudSetup?.network?.torOk}
+        onSkip={done}
+        onFinish={(c) => {
+          const plannerChanged = c.planner !== (cloudSetup?.plannerMode ?? "local");
+          const networkChanged = c.network !== (cloudSetup?.network?.mode ?? "tor");
+          if (plannerChanged || networkChanged) {
+            const sent =
+              controllerRef.current?.sendSetup({
+                cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+                cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
+                allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
+                askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+                ...(plannerChanged ? { plannerMode: c.planner } : {}),
+                ...(networkChanged ? { networkMode: c.network } : {}),
+              }) ?? false;
+            if (!sent) return "Could not reach the local bridge. Check that the backend is running and try again.";
+          }
+          if (c.reader !== state.composer.reader) pickReader(c.reader);
+          pendingWelcomeChainRef.current = c.chainId;
+          done();
+          return null;
+        }}
+      />
+    );
+  };
 
   // Offline overlay dismissal (resets automatically when the browser comes back online).
   const [browserOffline, setBrowserOffline] = useState<boolean>(() =>
@@ -1697,6 +1754,7 @@ export function App() {
         pinPending={state.connection.pinPending}
         pinResult={state.connection.pinResult}
         onSubmitPin={(mode, pin) => ctrl.sendPinAuth(mode, pin)}
+        renderWelcome={renderWelcome}
       />
 
       {isUnlocked ? (

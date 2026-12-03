@@ -2483,3 +2483,21 @@ def test_pin_screen_offers_setup_only_the_first_time():
     # The mode comes from the bridge's pin_configured flag; no tabs to switch to setup once a pincode exists.
     assert 'const pinMode: PinMode = pinConfigured === false ? "setup" : "existing";' in gate
     assert "kibo-pin-tabs" not in gate and "First-Time Setup" not in gate and "setPinMode" not in gate
+
+
+def test_welcome_setup_runs_once_after_the_first_pincode():
+    web = Path(__file__).resolve().parents[1] / "source" / "web" / "src"
+    gate = (web / "components" / "LoginGate.tsx").read_text(encoding="utf-8")
+    wizard = (web / "components" / "WelcomeWizard.tsx").read_text(encoding="utf-8")
+    app = (web / "App.tsx").read_text(encoding="utf-8")
+    # Only a successful first-time setup opens the welcome steps; an existing pincode goes straight on.
+    assert 'setStep(submittedModeRef.current === "setup" && renderWelcome ? "welcome" : "connecting")' in gate
+    assert "submittedModeRef.current = pinMode;" in gate
+    # Four questions: network, planner, reader, Tor or own IP; cloud options are off without a cloud model.
+    for key in ('key: "chainId"', 'key: "planner"', 'key: "reader"', 'key: "network"'):
+        assert key in wizard
+    assert "cloudPlannerAvailable" in wizard and "cloudReaderAvailable" in wizard
+    # Choices are saved through the same paths Settings uses, and the wallet is switched after it connects.
+    assert "renderWelcome={renderWelcome}" in app
+    assert "plannerMode: c.planner" in app and "networkMode: c.network" in app and "pickReader(c.reader)" in app
+    assert "pendingWelcomeChainRef.current = c.chainId;" in app and "switchNetwork(target)" in app
