@@ -24,7 +24,7 @@
 | `MAX_STORED_RUNS` | `20` | `bridge/server.py:72` | LRU cache for bridge `(run_id, node_id)` results |
 | `DEFAULT_BRIDGE_PORT` & `DEFAULT_ORIGINS` | `8765`, `127.0.0.1:5173`, `localhost:5173` | `bridge/server.py:73,75` | Strict loopback WS binding & Origin allowlist |
 | `DEFAULT_REQUEST_TIMEOUT_SECONDS` | `300.0` s | `bridge/server.py:74` | Server wait (> page `RECEIPT_WAIT_TIMEOUT_MS = 60_000`) |
-| `PIN` Auth & Lockout | `6` digits, `200,000` PBKDF2-SHA256 iters, `5` tries -> `30.0` s lockout (`pin_attempts.json` AES-256-GCM under per-computer keystore key with monotonic floor, `FL-117`) | `app/session.py:420-423` | Stored in OS keystore (`keyring==25.6.0`, service `"access-layer"`, `SAYIT_PIN_HASH`) with `.pin.key` fallback on headless systems only |
+| `PIN` Auth & Lockout | `6` digits, `200,000` PBKDF2-SHA256 iters, `5` tries -> `30.0` s lockout (`pin_attempts.json` AES-256-GCM under per-computer keystore key with monotonic floor, `FL-117`) | `app/session.py:420-423` | Stored in OS keystore (`keyring==25.6.0`, service `"access-layer"`, `KIBO_PIN_HASH`) with `.pin.key` fallback on headless systems only |
 | `_MAX_SWAP_DEADLINE_SECONDS` | `3,600` s (1 hr) | `policy/_verify.py` | Maximum acceptable swap deadline validation bound |
 | `OWN_IP_ASK_PURPOSES` | Configured purposes list | `net/transport.py` | Tracks per-prompt per-host user consent prompts |
 | `MAX_CUSTOM_TOKENS_PER_CHAIN` | `50` (`symbol` 1–11 chars, `decimals` 0–36, `name` <=64) | `core/tokens.py:30-35` | Custom ERC-20 settings cap |

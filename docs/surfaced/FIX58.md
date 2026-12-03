@@ -45,7 +45,7 @@ Fixed all three findings from the 1 Dec 2026 browser hand tests:
 #### 2.4. User's chat bubble shown twice
 - **Status before fix**: **Really broken.**
 - **When it happened**: After answering a clarification question (`clarifications.length > 0`).
-- **Cause**: `web/src/App.tsx` already renders the user's request in `.sayit-user-bubble`, and `web/src/components/RunTimeline.tsx` rendered a second `<p className="clarification-request-line">` with `requestText` inside `#run-clarifications` whenever `clarifications.length > 0`.
+- **Cause**: `web/src/App.tsx` already renders the user's request in `.kibo-user-bubble`, and `web/src/components/RunTimeline.tsx` rendered a second `<p className="clarification-request-line">` with `requestText` inside `#run-clarifications` whenever `clarifications.length > 0`.
 - **Fix**: Removed the duplicate `requestText` paragraph from `web/src/components/RunTimeline.tsx` (and stopped passing `requestText` from `web/src/App.tsx` to `<RunTimeline>`), leaving only the clarification Q&A list under `#run-clarifications`.
 
 #### 2.5. Approval card text `"rule 6 failed: …"`

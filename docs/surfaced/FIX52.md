@@ -101,7 +101,7 @@ Also fixed an underlying bug in `extractTxResult` (`web/src/state.ts`): previous
 
 - `web/src/components/RunTimeline.tsx`:
   - `STAGE_LABELS` (`"Submitting request"`, `"Tagging inputs"`, `"Planning steps"`, `"Checking safety & policy"`, `"Executing plan"`), `"Waiting for your answer…"`, and `"Getting ready"` are already plain, accurate, sentence-case progress labels.
-  - `"stopped"` meta tag on an errored stage (`sayit-feed-pill-meta`): kept as-is; it accurately describes that execution stopped at that stage.
+  - `"stopped"` meta tag on an errored stage (`kibo-feed-pill-meta`): kept as-is; it accurately describes that execution stopped at that stage.
 - `web/src/components/ActivityLog.tsx`:
   - `"No activity recorded yet."`, `"Date & Time"`, and `"Task"` are already clear and do not overclaim. (Log line contents originate in `bridge.ts`, which is outside the wording-sweep scope.)
 - `web/src/components/PlanView.tsx`:
