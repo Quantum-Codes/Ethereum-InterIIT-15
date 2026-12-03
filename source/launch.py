@@ -6,6 +6,7 @@
     python source/launch.py start              # Tor, the backend and the page; opens the browser
     python source/launch.py start --llama --searxng --anvil
     python source/launch.py status             # what is installed and what is running
+    python source/launch.py fresh-start        # forget stored keys and the PIN (next start = first start)
 
 Setup downloads directly (not through Tor): nothing private is sent while installing, and the app's
 protections only matter once it runs. Every download is pinned to a version and checked against its
@@ -623,6 +624,18 @@ def cmd_start(args: argparse.Namespace) -> int:
             stop(svc)
 
 
+def cmd_fresh_start(args: argparse.Namespace) -> int:
+    """Run the app's fresh-start tool in the app's Python (it needs the keystore package)."""
+    py = venv_python()
+    if not py.exists():
+        raise LaunchError("Run setup first: the app's Python environment is not there yet.")
+    cmd, env = backend_command()
+    cmd = [cmd[0], "-m", "access_layer.app.fresh_start"]
+    cmd += [flag for flag, on in (("--yes", args.yes), ("--dry-run", args.dry_run),
+                                  ("--forget-tickets", args.forget_tickets)) if on]
+    return subprocess.run(cmd, env=env).returncode
+
+
 def cmd_status(_args: argparse.Namespace) -> int:
     m = read_manifest()
     print(f"Data folder: {data_dir()}")
@@ -655,6 +668,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     t.add_argument("--no-tor", action="store_true", help="do not start Tor")
     t.add_argument("--no-browser", action="store_true", help="do not open the browser")
     sub.add_parser("status", help="show what is installed and running")
+    f = sub.add_parser("fresh-start", help="forget stored keys and the PIN, so the next start is a first start")
+    f.add_argument("--yes", action="store_true", help="do it without asking")
+    f.add_argument("--dry-run", action="store_true", help="only show what would be removed")
+    f.add_argument("--forget-tickets", action="store_true", help="also forget the zkAPI tickets (they are lost)")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)  # keep our lines in order with the programs we run
@@ -664,6 +681,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0
         if args.command == "start":
             return cmd_start(args) or 0
+        if args.command == "fresh-start":
+            return cmd_fresh_start(args)
         return cmd_status(args)
     except LaunchError as exc:
         print(f"\nError: {exc}", file=sys.stderr)
