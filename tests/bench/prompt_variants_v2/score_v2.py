@@ -571,8 +571,13 @@ def _ask_values(node: Node) -> set[str]:
     return {p for p in ANY_PH_RE.findall(node.call) if not p.startswith("<output_")}
 
 
-def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node]) -> tuple[bool, str]:
-    """Return (same, reason) comparing what two valid plans do, not their shape."""
+def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node], loose: bool = False) -> tuple[bool, str]:
+    """Return (same, reason) comparing what two valid plans do, not their shape.
+
+    loose=True (4 Dec, after the prompt was loosened): the plan may also ask the user MORE questions than
+    the reference, or make lookups whose answer nothing uses, as long as it signs exactly the same actions,
+    asks every question the reference asks and keeps the order that matters. Such a match returns
+    (True, "loose: ...") naming what was extra; the scorer reports it as correct but not strict_correct."""
     pg, rg = _Graph(pred_nodes), _Graph(ref_nodes)
 
     def acts(g: _Graph, nodes: list[Node]):
@@ -602,6 +607,13 @@ def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node]) -> tuple
 
     p_read_keys = sorted(p_reads, key=repr)
     r_read_keys = sorted(r_reads, key=repr)
+    flags: list[str] = []
+    if p_read_keys != r_read_keys and loose:
+        from collections import Counter  # noqa: PLC0415
+        pc, rc = Counter(map(repr, p_read_keys)), Counter(map(repr, r_read_keys))
+        if not (rc - pc):  # every reference answer is there; the rest are extra lookups nobody uses
+            flags.append(f"{sum((pc - rc).values())} unused lookup(s)")
+            p_read_keys = r_read_keys
     if p_read_keys != r_read_keys:
         missing_r = [k[0] for k in r_read_keys if k not in p_read_keys]
         extra_r = [k[0] for k in p_read_keys if k not in r_read_keys]
@@ -609,7 +621,7 @@ def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node]) -> tuple
             return False, f"read output counts differ ({len(p_read_keys)} vs {len(r_read_keys)})"
         return False, f"read outputs differ (missing {missing_r[:2]}, extra {extra_r[:2]})"
 
-    if len(p_asks) != len(r_asks):
+    if len(p_asks) != len(r_asks) and not (loose and len(p_asks) > len(r_asks)):
         return False, f"{len(p_asks)} questions to the user, reference has {len(r_asks)}"
     unused = list(p_asks)
     for _, r_guard, r_vals in r_asks:
@@ -617,6 +629,8 @@ def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node]) -> tuple
         if hit is None:
             return False, f"no question under the same conditions showing {sorted(r_vals)}"
         unused.remove(hit)
+    if unused:
+        flags.append(f"{len(unused)} extra question(s) to the user")
 
     def required_pairs(sign, g: _Graph) -> set[tuple[str, str]]:
         pairs = set()
@@ -638,7 +652,7 @@ def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node]) -> tuple
     if lost:
         a, b = next(iter(lost))
         return False, f"ordering lost: {a.split('[')[0]} must run before {b.split('[')[0]}"
-    return True, ""
+    return True, ("loose: " + "; ".join(flags)) if flags else ""
 
 
 # ---------------------------------------------------------------------------
@@ -778,7 +792,17 @@ def _check_extra_invariants(nodes: list[Node]) -> tuple[str, str] | None:
 
 
 def score_run(case: dict[str, Any], run_record: dict[str, Any]) -> dict[str, Any]:
-    """Score one run record from run_planner_bench.py against its dataset case."""
+    """Score one run record from run_planner_bench.py against its dataset case.
+
+    `correct` is the lenient verdict (4 Dec): a plan that signs the same actions but asks one more
+    question or makes a lookup nobody uses counts, with match "behaviour_loose". `strict_correct` is the
+    verdict before that change, so earlier numbers can still be compared."""
+    res = _score_run(case, run_record)
+    res.setdefault("strict_correct", bool(res.get("correct")))
+    return res
+
+
+def _score_run(case: dict[str, Any], run_record: dict[str, Any]) -> dict[str, Any]:
     final_kind = run_record.get("final_kind")
     if final_kind == "infra_error":
         return {
@@ -1024,6 +1048,21 @@ def score_run(case: dict[str, Any], run_record: dict[str, Any]) -> dict[str, Any
                 "failure_detail": "",
             }
         behaviour_detail = behaviour_detail or why
+
+    for ref_nodes in ref_node_lists:
+        same, why = behaviour_equivalent(pred_mapped, ref_nodes, loose=True)
+        if same:
+            return {
+                "valid": True,
+                "correct": True,
+                "strict_correct": False,
+                "exact_correct": False,
+                "match": "behaviour_loose",
+                "infra": False,
+                "used_old_doc0_form": used_old_doc0_form,
+                "failure_type": "ok",
+                "failure_detail": why,
+            }
 
     return {
         "valid": True,

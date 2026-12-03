@@ -106,6 +106,7 @@ def summarize_variant_runs(
     valid_cnt = sum(1 for _r, sc in scored_runs if sc.get("valid"))
     correct_cnt = sum(1 for _r, sc in scored_runs if sc.get("correct"))
     exact_cnt = sum(1 for _r, sc in scored_runs if sc.get("exact_correct"))
+    strict_cnt = sum(1 for _r, sc in scored_runs if sc.get("strict_correct", sc.get("correct")))
     old_doc0_form = sum(1 for _r, sc in scored_runs if sc.get("used_old_doc0_form"))
 
     valid_rate = (valid_cnt / total_scored) if total_scored else 0.0
@@ -240,6 +241,7 @@ def summarize_variant_runs(
         "correct": correct_cnt,
         "correct_rate": correct_rate,
         "exact_correct": exact_cnt,
+        "strict_correct": strict_cnt,
         "by_tier": by_tier,
         "by_category": by_category,
         "natural": natural,
@@ -378,7 +380,7 @@ def compare_results(
         "fixed_vs_v0", "broken_vs_v0", "prompt_sha256",
         *[f"cat_{cat}_correct" for cat in CATEGORIES],
         *[f"cat_{cat}_total" for cat in CATEGORIES],
-        "natural_correct", "natural_total",
+        "natural_correct", "natural_total", "strict_correct",
     ]
     with csv_path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
@@ -407,7 +409,7 @@ def compare_results(
                     fixed_cnt, broken_cnt, r["prompt_sha256"],
                     *[bc.get(cat, {}).get("correct", 0) for cat in CATEGORIES],
                     *[bc.get(cat, {}).get("total", 0) for cat in CATEGORIES],
-                    r["natural"]["correct"], r["natural"]["total"],
+                    r["natural"]["correct"], r["natural"]["total"], r["strict_correct"],
                 ])
 
     # Write Markdown
@@ -427,10 +429,13 @@ def compare_results(
         lines += [
             "## Summary (Model × Variant, Ranked)",
             "",
-            "| Rank | Model | Variant | Scored | Correct | Valid | Easy | Medium | Hard | "
+            "Correct is lenient: a plan that signs the same actions but asks one more question or makes a lookup "
+            "nobody uses counts (4 Dec). Strict correct is the verdict without that.",
+            "",
+            "| Rank | Model | Variant | Scored | Correct | Strict correct | Valid | Easy | Medium | Hard | "
             "Error cases right | False refusals | First reply valid | Needed retry | Rescued by retry | "
             "Too many turns | Old doc_0 form | Mean s | P90 s | Mean turns | Infra errs | Prompt sha256 |",
-            "|---:|---|---|---:|---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            "|---:|---|---|---:|---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
         for model, rows in sorted(ranked_by_model.items()):
             for rank_idx, r in enumerate(rows, start=1):
@@ -438,7 +443,8 @@ def compare_results(
                 sha_short = r["prompt_sha256"][:12] if r["prompt_sha256"] else ""
                 lines.append(
                     f"| {rank_idx} | {model} | `{r['variant']}` | {r['scored_runs']} | "
-                    f"{_fmt_pct(r['correct'], r['scored_runs'])} | {_fmt_pct(r['valid'], r['scored_runs'])} | "
+                    f"{_fmt_pct(r['correct'], r['scored_runs'])} | {_fmt_pct(r['strict_correct'], r['scored_runs'])} | "
+                    f"{_fmt_pct(r['valid'], r['scored_runs'])} | "
                     f"{_fmt_pct(bt['easy']['correct'], bt['easy']['total'])} | "
                     f"{_fmt_pct(bt['medium']['correct'], bt['medium']['total'])} | "
                     f"{_fmt_pct(bt['hard']['correct'], bt['hard']['total'])} | "
