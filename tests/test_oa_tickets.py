@@ -17,7 +17,7 @@ from Crypto.Signature import pss
 
 from access_layer.app import oa_tickets as ot
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 
 # Live issuer key from GET https://org.openanonymity.ai/api/ticket/issue/public-key (29 Nov 2026).
 LIVE_PUBLIC_KEY = (

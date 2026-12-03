@@ -9,7 +9,7 @@ the network name such as "Sepolia").
 ## Where the text comes from
 - Bubbles are built in the backend by `src/access_layer/app/messages.py` (`build_messages`, called from
   `app/session.py` around line 5166 with a `DisplayNames` built at line ~5119). The page shows
-  `msg.text` as is (`web/src/App.tsx`, `sayit-assistant-bubble`): it does NOT run
+  `msg.text` as is (`web/src/App.tsx`, `kibo-assistant-bubble`): it does NOT run
   `annotateAddressesWithNames` on bubbles, and a short address ("0x1234…abcd") cannot be matched in the page
   anyway, so the names must be put in by the backend.
 - Names come from `DisplayNames` in `src/access_layer/app/display_names.py` (`lookup_name`,

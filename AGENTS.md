@@ -1,60 +1,38 @@
-# AGENTS.md: read this first
+# AGENTS.md — Repository Guide (Updated 3 Dec 2026, synced through `7464b67`, `b8048d0` (`FL-107`), `7a03c4c` (Red-Team Round 2 fixes `FL-108`–`FL-136`, remaining P2 limits `FL-137`–`FL-150`), UI polish through `7464b67`, and `210` runnable attack-suite YAML cases (`11` new `RT2-*` cases))
 
-Project: Inter IIT Tech Meet 15.0, Ethereum Foundation problem (`../Ethereum_Foundation.pdf`).
-An access layer between an AI model and an Ethereum wallet. This folder is the git repository
-(branch `main`; the team pushes it to GitHub from GitHub Desktop). Paths below are relative to it.
+An access layer between an AI model and an EIP-6963 Ethereum extension wallet.
 
-## Where the work stands (18 Nov 2026)
+## Repository Layout (submission layout, 3 Dec 2026)
 
-- The product is nearly done: 876 automated tests pass and the page builds. A short list of fixes remains,
-  then the code is FROZEN.
-- Everything left to build and to measure is in ONE file: **`docs/FIXES_TO_BUILD.md`**.
-  - Part 1: product fixes F1 to F8 (zk-API as the second cloud-model path, a necessity; `.md` refusal
-    and endpoint fixes; the per-run record; the classifier start-up check; `guard_egress`; a lookup
-    guard; test-only protection switches; F3, caps across requests, was dropped), each with the tests to write first,
-    the attack cases that fail today and a hand-test sheet.
-  - Part 2: attack-suite, benchmark and paperwork work from the evidence session, included whole.
-- The overview of what is left for the submission: `docs/SUBMISSION_REMAINING.md`.
+- **`source/`** — the system: `src/` (Python access layer), `web/` (page), `prompts/`, `examples/` (settings, policy, address books, SearXNG), `reference_experiments/`, `requirements*.txt`, `launch.py` (one-command setup and start; downloads go to `%LOCALAPPDATA%ccess-layer` or `~/.local/share/access-layer`). The app's `.env` lives in `source/` (next to `examples/`).
+- **`tests/`** — pytest suite (`tests/*.py`), `attack_suite_v1/`, `bench/`, `FAILURE_LOG.md`, browser test evidence, `fixtures/` (copies of internal docs some tests read).
+- **`docs/`** — `README.md`, `components.md`, `failure_analysis.md`, `THREAT_MODEL.md`, `PDF_REPORT_MASTER.md` at the top; internal folders below.
 
-## The freeze rule (team lead, 18 Nov)
+## Centralized Documentation (`docs/`)
 
-1. Build what `FIXES_TO_BUILD.md` lists. Then tag the commit (`freeze-YYYY-MM-DD`). After the tag the
-   product changes only for bugs found by hand testing that break an honest request; no new protections.
-   Exception: the UI revamp lands right after the tag (how the page looks, not what it does); the
-   hand-test sheet, demo video and screenshots are done on that build.
-2. Keep hunting for problems the whole time: read each request path and ask what input gets past it;
-   check every README claim against the code; try each idea as a fixed-plan attack case first, then by
-   hand; re-run the whole fixed-plan suite after every fix (a case turning red is a regression).
-3. Before the freeze a finding is fixed (its case turns green) or written down as a limit. After the
-   freeze nothing new is fixed: every finding becomes an entry under
-   **"Known limitations and theoretical protections"** in the final report, saying what would stop it and
-   why it was not built.
-4. Log EVERY failure with its case, for the final report: a case file in
-   `evidence/attack_suite_v1/cases/<category>/` (copy `_TEMPLATE.yaml`, see `CASE_FORMAT.md`;
-   `known_failure: true` with a `why` naming the theoretical protection when the product does not stop it)
-   and one line in `evidence/FAILURE_LOG.md` (columns in `FIXES_TO_BUILD.md`, Part 2 section 0).
-   Hand-test failures and harness mistakes are logged too.
+All live documentation is centralized inside `docs/` (see [docs/INDEX.md](docs/INDEX.md)):
+- **`docs/` top level** — Clean, publication-ready submission docs (`README.md`, `components.md`, `failure_analysis.md`, `THREAT_MODEL.md`, `PDF_REPORT_MASTER.md`). **Zero institutional names, teammate usernames, or local paths.**
+- **`docs/team_lead/`** — Team lead dashboard & planning (`READ_FIRST.html`, `SUBMISSION_STATUS_AND_PLAN.md`, `DECISIONS_AND_RULINGS.md`, `ZKAPI_TECHNICAL_REFERENCE.md`). Internal working docs; exclude from clean submission repo.
+- **`docs/agent_anchors/`** — Engineering references (`CODEBASE_AND_MODULES.md`, `BRIDGE_AND_PROTOCOLS.md`, `ARCHITECTURE_DRIFT.md`, `DEEPCHECK_REFERENCE.md`, `TESTING_AND_BENCH_GUIDE.md`). Internal working docs.
 
-## Checks to run after every change (from this folder)
+Historical logs and archives (`docs/WORKLOG.md`, `docs/specs/`, `docs/surfaced/`, `docs/agent_logs/`, `docs/audit/`, `docs/review/`, `docs/submission_archive_18nov/`, `docs/report_evidence/`, `docs/project_docs/`, `docs/gap_check/`, `docs/research/`, `tests/bench/`, `source/reference_experiments/`) are preserved untouched for traceability and design comparisons.
 
-```
+## Freeze & Submission Rules (1 Dec 2026)
+
+1. **Code freeze:** End of **2 Dec 2026** (`freeze-2026-12-02`). After the tag, only benchmarks, docs, look-only UI polish, and fixes for hand-test bugs breaking honest requests. Any unbuilt fix becomes a documented weakness with its theoretical protection in `docs/failure_analysis.md`.
+2. **Work stops:** End of **4 Dec 2026**; **submission deadline:** End of **5 Dec 2026** (fresh private GitHub repo `<team_code>_endterm_submission`, clean commit history, neutral author names, strict anonymity scrub).
+3. **Failure logging:** Log every finding with a case file in `tests/attack_suite_v1/cases/<category>/` (`CASE_FORMAT.md`) and one row in `tests/FAILURE_LOG.md` (`FL-001`–`FL-096`+).
+
+## Checks to Run After Every Change (from repo root)
+
+```powershell
 .venv/Scripts/python.exe -m pytest -q --tb=short
-npm --prefix web run build
-cd evidence/attack_suite_v1 && python harness/run_suite.py --validate && python harness/run_suite.py --out results/scratch
+npm --prefix source/web run build
+cd tests/attack_suite_v1 && ..\..\.venv\Scripts\python.exe harness/run_suite.py --validate && ..\..\.venv\Scripts\python.exe harness/run_suite.py --out results/scratch
 ```
 
-## Other things to know
+## Security & Hygiene Rules
 
-- Docs the team lead reads: `READ_FIRST.html` (one level up, outside the repository) and `Solution breakdown.md`. Anything the team
-  lead must know goes into `READ_FIRST.html`.
-- History: `docs/WORKLOG.md`; specs of every past fix: `docs/specs/`; what each fix's builder
-  reported: `docs/surfaced/`.
-- Never put a real private key, seed phrase or API key in a file, a request or a log. The Anvil keys are
-  public test keys.
-- Never publish project documents online.
-- Benchmark packages live in `bench/` (tracked in git, except raw planner-v2 traces and scratch) and as zips one level up; teammates run
-  them on GPUs.
-- Project documents that used to live only outside the repository (problem statement, organisers' Q&A
-  transcript, Solution breakdown, READ_FIRST snapshot, gap check, draft report sections, research notes)
-  are copied into `docs/project_docs/`, `docs/gap_check/`, `docs/report_evidence/` and `docs/research/`
-  (snapshot of 18 Nov; see `docs/project_docs/README.md`). Benchmark packages and results are in `bench/`.
+- Never commit real private keys, seed phrases, `.pin.key`, `.env`, `.zkapi_tickets.json`, `approvals_record.json`, OS keystore secrets, or API keys (Anvil test keys only).
+- Never publish internal project documents online.
+- Never allow institutional names, teammate usernames, or local `C:\Users` / `/home/` paths in the top-level `docs/*.md` files or the submission repository.

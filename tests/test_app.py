@@ -26,7 +26,7 @@ ACCOUNT_2 = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 ALICE_WORK = "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
 ORIGIN = "http://127.0.0.1:5173"
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
 
 
 @dataclass
@@ -4019,7 +4019,7 @@ def test_fix23_app_settings_examples_and_readme():
     assert ex_cloud["model_options"][1]["timeout_seconds"] == 120
 
     # Verify README.md settings documentation
-    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (REPO_ROOT.parent / "README.md").read_text(encoding="utf-8")
     assert "timeout_seconds" in readme
     assert "5 to 900" in readme
 

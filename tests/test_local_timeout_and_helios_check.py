@@ -14,7 +14,7 @@ from access_layer.app.session import AppSession
 from access_layer.core import ModuleError
 from access_layer.front import llm as llm_mod
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 
 
 def _timeout_from(base_url: str, monkeypatch: pytest.MonkeyPatch) -> ModuleError:

@@ -15,7 +15,7 @@ from access_layer.tools import TOOLS
 
 from test_app_info import _info
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 
 
 def _ts_topics() -> list[tuple[str, str, list[tuple[str, str]]]]:

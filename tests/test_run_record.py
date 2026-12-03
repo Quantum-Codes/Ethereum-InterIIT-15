@@ -524,7 +524,7 @@ def test_scrubbers_see_secrets_registered_after_they_are_built() -> None:
 
 
 def test_web_save_run_record_link_and_disclosed_copy() -> None:
-    root = Path(__file__).resolve().parent.parent
+    root = (Path(__file__).resolve().parent.parent / "source")
     panel = (root / "web" / "src" / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")
     app = (root / "web" / "src" / "App.tsx").read_text(encoding="utf-8")
     bridge = (root / "web" / "src" / "bridge.ts").read_text(encoding="utf-8")

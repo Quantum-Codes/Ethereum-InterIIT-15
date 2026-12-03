@@ -5,7 +5,7 @@
 - `web/src/components/SettingsCenter.tsx`
   - Added `"signing"` to `SettingsCategory`.
   - Added `{ id: "signing", label: "Signing & Approvals", shortLabel: "Signing" }` to `SETTINGS_CATEGORIES` (right after `Per-Token Caps`).
-  - Added optional `signingSlot?: ReactNode` prop to `SettingsCenterProps` and rendered `<section className="sayit-module-card" aria-label="Signing and Approvals" hidden={!showModule("signing")}>` wrapping `signingSlot`.
+  - Added optional `signingSlot?: ReactNode` prop to `SettingsCenterProps` and rendered `<section className="kibo-module-card" aria-label="Signing and Approvals" hidden={!showModule("signing")}>` wrapping `signingSlot`.
 - `web/src/components/SetupPanel.tsx`
   - Removed the `Signing` controls (`askEvery` / `askBeforeEverySigning` checkbox and `expiryMinutes` / `permitExpirySeconds` input), their state, validation, and payload fields from `SetupPanel` (so they no longer appear under the AI Model Engine tab).
   - Exported a new `SigningPanel` (`forwardRef<SettingsSectionHandle, SigningPanelProps>`) in the same file using existing classes (`card setup-card`, `settings-subhead`, `settings-subhead-divided`, `check`, `setup-field`, `setup-note`, `btn btn-ghost btn-sm`).

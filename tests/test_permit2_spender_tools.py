@@ -253,7 +253,7 @@ def test_dag_accepts_document_from_and_spender():
 def test_planner_prompt_documents_both_tools():
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[1]
+    root = (Path(__file__).resolve().parents[1] / "source")
     prompt = (root / "prompts" / "one_model.txt").read_text(encoding="utf-8")
     assert "set_permit2_allowance(token, spender, amount) [sign]" in prompt
     assert "permit2_transferfrom(token, from, to, amount) [sign]" in prompt

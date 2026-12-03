@@ -12,7 +12,7 @@ from access_layer.bridge import BridgeAttachment, BridgePrompt
 from access_layer.core import FakeRpc, ModuleError, PolicyConfig, SignRequest, TokenCap
 
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
 
 
 class _FakeStopBridge:

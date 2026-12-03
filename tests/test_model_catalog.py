@@ -18,7 +18,7 @@ from access_layer.front.llm import make_llm
 from access_layer.net import transport as net_transport
 from access_layer.net.transport import NetworkSettings
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 KEY = "sk-catalog-sentinel-123"
 
 

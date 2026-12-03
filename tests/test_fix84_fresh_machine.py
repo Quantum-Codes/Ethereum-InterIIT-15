@@ -13,7 +13,7 @@ from access_layer.app.display_names import friendly_error_message
 from access_layer.core import ModuleError
 from access_layer.front import llm as llm_mod
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 
 
 def _parse_pinned_requirements(path: Path) -> dict[str, str]:

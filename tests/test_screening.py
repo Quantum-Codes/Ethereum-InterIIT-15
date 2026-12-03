@@ -18,7 +18,7 @@ import access_layer.visibility as visibility
 from access_layer.webfetch import make_fetcher
 import access_layer.webfetch.fetch as fetch_mod
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 SAMPLE_SEED = (
     "abandon abandon abandon abandon abandon abandon "

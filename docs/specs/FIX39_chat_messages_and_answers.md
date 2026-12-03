@@ -9,7 +9,7 @@ Read first: `AGENTS.md`, `docs/specs/COMMON.md`, `src/access_layer/app/session.p
 `_format_node_output`, `_node_output_sources`), `src/access_layer/dag/executor.py` (`RunReport`),
 `src/access_layer/front/planner.py` (around line 440: `must not call check_registry`), `prompts/one_model.txt`,
 `src/access_layer/dag/static_checks.py` (the `text_output_used` rule: unchanged), `web/src/App.tsx`
-(chat stream, `sayit-user-bubble`), `web/src/state.ts` (done handling, `unknown_contact` wording),
+(chat stream, `kibo-user-bubble`), `web/src/state.ts` (done handling, `unknown_contact` wording),
 `web/src/components/ResultPanel.tsx`.
 
 ## 1. The message list (Python, part A)
@@ -96,7 +96,7 @@ Which steps get a message:
 1. Parse `messages` from the done detail (and from preview done) in `state.ts`; tolerate its absence
    (older app versions).
 2. In the chat stream (`App.tsx`, after the user bubble and timeline), show each message as an assistant
-   bubble (new class, e.g. `sayit-assistant-bubble`; match the existing look and both light/dark themes).
+   bubble (new class, e.g. `kibo-assistant-bubble`; match the existing look and both light/dark themes).
    - `untrusted: true`: show the source label ("From the web" / "From Document 1") with the existing red
      UNTRUSTED style used in ResultPanel's `sourced-output-block`.
    - Render text as plain text only (React text node; never `dangerouslySetInnerHTML`, no link

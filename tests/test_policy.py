@@ -2306,7 +2306,7 @@ def test_example_send_eth_policy_caps_stablecoins() -> None:
     from pathlib import Path
     from access_layer.runner import load_policy_file
 
-    policy_path = Path(__file__).resolve().parent.parent / "examples" / "send_eth" / "policy.json"
+    policy_path = (Path(__file__).resolve().parent.parent / "source") / "examples" / "send_eth" / "policy.json"
     policy = load_policy_file(policy_path)
     ledger = CapLedger(policy)
     ledger.check("USDC", Decimal("1"), BOB)

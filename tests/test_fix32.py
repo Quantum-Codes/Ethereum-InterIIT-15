@@ -22,7 +22,7 @@ from access_layer.bridge import BridgePrompt, BridgeServer, BridgeSession
 from access_layer.core import ModuleError, PolicyConfig, SignRequest
 from access_layer.front import Attachment, PlanResult, TaggedRequest, tag_request
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 ACCOUNT = "0x1111111111111111111111111111111111111111"
 ALICE = "0x2222222222222222222222222222222222222222"
 
@@ -589,7 +589,7 @@ def test_fix32_direct_vs_helios_card_line_status_and_egress() -> None:
 
 
 def test_fix32_web_and_readme_contracts() -> None:
-    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (REPO_ROOT.parent / "README.md").read_text(encoding="utf-8")
     assert "Verify with Helios" in readme
     assert "Sepolia" in readme
 

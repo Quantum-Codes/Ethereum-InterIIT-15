@@ -15,7 +15,7 @@ from access_layer.app.settings_vault import SettingsVault, collect_settings_file
 from access_layer.core import ModuleError, file_overlay
 from access_layer.core.tokens import set_custom_tokens, set_listed_builtins
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 PIN = "135790"
 NEW_PIN = "246801"
 
@@ -153,6 +153,7 @@ def test_failed_vault_write_leaves_memory_as_on_disk(cfg: Path, monkeypatch: pyt
 
 def test_address_book_path_with_tilde_is_read_through_expanduser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows expands ~ from USERPROFILE
     (tmp_path / "book.json").write_text("{}", encoding="utf-8")
     assert file_overlay.read_text("~/book.json") == "{}"
     file_overlay.write_text("~/book.json", '{"a":"b"}')

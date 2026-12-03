@@ -11,7 +11,7 @@ from access_layer.app.session import AppSession, RpcOption, load_settings
 from access_layer.core import FakeRpc, ModuleError, PolicyConfig
 from access_layer.front.llm import make_llm
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 WEB = REPO / "web" / "src"
 
 

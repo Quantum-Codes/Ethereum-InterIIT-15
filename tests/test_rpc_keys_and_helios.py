@@ -13,7 +13,7 @@ from access_layer.app.session import _HeliosProofErrors, load_env_file, load_set
 from access_layer.bridge.server import _sanitize_rpc_options
 from access_layer.core import FakeRpc, ModuleError
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 
 
 def test_env_file_fills_missing_names_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

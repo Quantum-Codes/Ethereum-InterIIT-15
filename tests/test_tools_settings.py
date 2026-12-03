@@ -19,7 +19,7 @@ from access_layer.front import plan, tag_request
 from access_layer.front.planner import prompt_without_tools
 from access_layer.tools import TOOLS
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 ORIGIN = "http://127.0.0.1:5173"
 ADDR = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
@@ -28,7 +28,7 @@ TEST_PIN = "135790"
 
 
 def _shipped(rel: str) -> str:
-    res = subprocess.run(["git", "show", f"HEAD:examples/{rel}"], capture_output=True, text=True, cwd=REPO)
+    res = subprocess.run(["git", "show", f"HEAD:source/examples/{rel}"], capture_output=True, text=True, cwd=REPO)
     if res.returncode == 0:
         return res.stdout
     return (REPO / "examples" / rel).read_text(encoding="utf-8")

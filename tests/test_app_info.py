@@ -43,7 +43,7 @@ from access_layer.tools.base import (
 
 from test_app import ACCOUNT, ALICE, _FakeAppBridge, _FakePlan, _make_rpc, _send_policy
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 
 
 def _info(**kw: Any) -> AppInfoInputs:

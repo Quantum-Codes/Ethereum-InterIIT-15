@@ -26,7 +26,7 @@ from access_layer.webfetch.search import (
     TavilyProvider,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = (Path(__file__).resolve().parents[1] / "source")
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 
 

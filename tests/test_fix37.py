@@ -434,7 +434,7 @@ def test_helios_consensus_url_http_marked_unencrypted_in_egress():
 def test_example_settings_endpoints_and_allow_http():
     """Verify example settings files use keyed Ankr/dRPC, Nimbus beacon with allow_http, and Pocket."""
     for rel_path in ("examples/app_settings.json", "examples/app_settings.cloud.json"):
-        path = Path(rel_path)
+        path = Path(__file__).resolve().parents[1] / "source" / rel_path
         data = json.loads(path.read_text(encoding="utf-8"))
         rpc_opts = {o["id"]: o for o in data["rpc_options"]}
 
@@ -456,7 +456,7 @@ def test_example_settings_endpoints_and_allow_http():
 
 def test_web_composer_and_state_refuse_md_attachments():
     """Web composer and state error messages do not allow .md / .markdown."""
-    web_src = Path(__file__).resolve().parents[1] / "web" / "src"
+    web_src = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     state_ts = (web_src / "state.ts").read_text(encoding="utf-8")
     composer_tsx = (web_src / "components" / "ComposerPanel.tsx").read_text(encoding="utf-8")
 

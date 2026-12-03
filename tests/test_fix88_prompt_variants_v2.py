@@ -10,8 +10,8 @@ import zipfile
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-V2_DIR = REPO_ROOT / "bench" / "prompt_variants_v2"
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
+V2_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_v2"
 V2_DATASET_DIR = V2_DIR / "dataset"
 for _p in (str(V2_DIR), str(V2_DATASET_DIR)):
     if _p not in sys.path:
@@ -470,12 +470,12 @@ def test_compare_v2_fixed_broken_ranking_and_audit(tmp_path: Path) -> None:
 def test_make_package_refuses_planted_secret_and_builds_clean_tree(tmp_path: Path) -> None:
     """make_package refuses a planted fake API key and succeeds on a clean temp tree."""
     fake_repo = tmp_path / "repo"
-    (fake_repo / "src" / "access_layer").mkdir(parents=True)
-    (fake_repo / "src" / "access_layer" / "__init__.py").write_text("# ok\n", encoding="utf-8")
-    (fake_repo / "prompts").mkdir(parents=True)
-    (fake_repo / "prompts" / "one_model.txt").write_text("prompt text\n", encoding="utf-8")
-    (fake_repo / "requirements.txt").write_text("pyyaml\n", encoding="utf-8")
-    v2 = fake_repo / "bench" / "prompt_variants_v2"
+    (fake_repo / "source" / "src" / "access_layer").mkdir(parents=True)
+    (fake_repo / "source" / "src" / "access_layer" / "__init__.py").write_text("# ok\n", encoding="utf-8")
+    (fake_repo / "source" / "prompts").mkdir(parents=True)
+    (fake_repo / "source" / "prompts" / "one_model.txt").write_text("prompt text\n", encoding="utf-8")
+    (fake_repo / "source" / "requirements.txt").write_text("pyyaml\n", encoding="utf-8")
+    v2 = fake_repo / "tests" / "bench" / "prompt_variants_v2"
     v2.mkdir(parents=True)
     (v2 / "models.json").write_text('{"models": []}\n', encoding="utf-8")
     (v2 / "results").mkdir()
@@ -488,14 +488,14 @@ def test_make_package_refuses_planted_secret_and_builds_clean_tree(tmp_path: Pat
     assert zpath == clean_zip and count == 4
     with zipfile.ZipFile(clean_zip, "r") as zf:
         names = set(zf.namelist())
-    assert "src/access_layer/__init__.py" in names
-    assert "prompts/one_model.txt" in names
+    assert "source/src/access_layer/__init__.py" in names
+    assert "source/prompts/one_model.txt" in names
     assert all("results/" not in n for n in names)
     assert ".env" not in names
 
     # Plant a fake Google-style key (constructed dynamically so test file itself never holds a literal key)
     planted = "AIza" + "FakeKeyMaterial0123456789"
-    (fake_repo / "src" / "access_layer" / "leaked.py").write_text(f'KEY = "{planted}"\n', encoding="utf-8")
+    (fake_repo / "source" / "src" / "access_layer" / "leaked.py").write_text(f'KEY = "{planted}"\n', encoding="utf-8")
     bad_zip = tmp_path / "bad.zip"
     with pytest.raises(RuntimeError, match="Secret scan failed"):
         make_package.build_package(fake_repo, bad_zip)

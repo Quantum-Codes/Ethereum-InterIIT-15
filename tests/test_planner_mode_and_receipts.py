@@ -16,7 +16,7 @@ from access_layer.front.tagger import tag_request
 
 from test_app import ACCOUNT, ALICE, _FakeAppBridge, _make_rpc, _record_success_submit, _send_policy
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 CLOUD_DAG = (
     'action: dag\nthought: "send"\nnodes:\n'
     '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'

@@ -5,9 +5,9 @@ import csv
 from pathlib import Path
 import sys
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-VARIANTS_DIR = REPO_ROOT / "bench" / "prompts" / "gemma_e4b_variants"
-V2_DIR = REPO_ROOT / "bench" / "prompt_variants_v2"
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
+VARIANTS_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompts" / "gemma_e4b_variants"
+V2_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_v2"
 V2_DATASET_DIR = V2_DIR / "dataset"
 for _p in (str(V2_DIR), str(V2_DATASET_DIR)):
     if _p not in sys.path:

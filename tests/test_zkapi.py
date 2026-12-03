@@ -19,7 +19,7 @@ from access_layer.bridge import BridgePrompt
 from access_layer.core import ModuleError, PolicyConfig
 from access_layer.front import PlanResult, TaggedRequest, tag_request
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 ACCOUNT = "0x1111111111111111111111111111111111111111"
 ALICE = "0x2222222222222222222222222222222222222222"
 

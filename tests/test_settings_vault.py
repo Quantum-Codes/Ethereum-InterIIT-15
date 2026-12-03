@@ -13,7 +13,7 @@ from access_layer.app.settings_lock import SettingsLockGate
 from access_layer.app.settings_vault import DEVICE_KEY_NAME, SettingsVault, collect_settings_files, vault_path_for
 from access_layer.core import ModuleError, file_overlay
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = (Path(__file__).resolve().parents[1] / "source")
 PIN = "135790"
 NEW_PIN = "246801"
 

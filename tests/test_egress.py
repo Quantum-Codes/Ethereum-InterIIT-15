@@ -514,7 +514,7 @@ def test_app_search_web_page_cloud_reader_and_remote_rpc(
 
 
 def test_web_what_left_panel_contract_and_plain_text_rendering() -> None:
-    root = Path(__file__).resolve().parent.parent
+    root = (Path(__file__).resolve().parent.parent / "source")
     panel_src = (root / "web" / "src" / "components" / "WhatLeftPanel.tsx").read_text(encoding="utf-8")
     state_src = (root / "web" / "src" / "state.ts").read_text(encoding="utf-8")
 

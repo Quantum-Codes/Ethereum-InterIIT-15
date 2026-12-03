@@ -18,7 +18,7 @@ from access_layer.tools.base import (
     SUSHISWAP_V2_ROUTER,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = (Path(__file__).resolve().parents[1] / "source")
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 
 

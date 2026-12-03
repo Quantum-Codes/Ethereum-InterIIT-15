@@ -332,7 +332,7 @@ def test_c3_request_payload_carries_run_account() -> None:
 
 
 def test_c3_bridge_ts_checks_account_before_signing() -> None:
-    src = Path(__file__).resolve().parents[1].joinpath("web", "src", "bridge.ts").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[1] / "source").joinpath("web", "src", "bridge.ts").read_text(encoding="utf-8")
     start = src.index("async function handleRequest(")
     end = src.index("function openSocket(", start)
     body = src[start:end]

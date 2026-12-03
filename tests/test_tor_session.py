@@ -451,7 +451,7 @@ def test_no_module_opens_connections_outside_the_network_layer() -> None:
     """Grep guard: only net/transport.py (and loopback-only code) may open sockets or urllib requests."""
     import re
 
-    root = Path(__file__).resolve().parents[1] / "src" / "access_layer"
+    root = (Path(__file__).resolve().parents[1] / "source") / "src" / "access_layer"
     pattern = re.compile(r"urllib\.request\.urlopen\(|urllib\.request\.build_opener\(|HTTPS?Connection\(|socket\.create_connection\(|\.urlopen\(")
     allowed = {
         "net/transport.py",
@@ -471,7 +471,7 @@ def test_no_module_opens_connections_outside_the_network_layer() -> None:
 
 
 def test_page_has_the_network_switch_and_route_badges() -> None:
-    web = Path(__file__).resolve().parents[1] / "web" / "src"
+    web = (Path(__file__).resolve().parents[1] / "source") / "web" / "src"
     panel = (web / "components" / "NetworkPanel.tsx").read_text(encoding="utf-8")
     assert "Send everything through Tor" in panel and "Use my own IP" in panel
     assert "When a site blocks Tor" in panel and "Your wallet is not routed by this app" in panel
