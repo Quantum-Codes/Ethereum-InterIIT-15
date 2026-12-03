@@ -2813,6 +2813,11 @@ class ZkApiLlm:
             return None
         return self._expires_at_unix if time.time() < self._expires_at_unix else None
 
+    def has_usable_key(self) -> bool:
+        """True while the bought key will still be reused for the next call (same margin as _acquire_key)."""
+        expires = self.key_expires_at()
+        return expires is not None and time.time() < expires - 30
+
     def _clear_active_key(self) -> None:
         self._active_key = None
         self._active_client = None
@@ -3647,7 +3652,9 @@ class AppSession:
                             "window_seconds": oa_tickets.KEY_LEASE_SECONDS,
                         }
                         zk_client = self._llm_clients.get(opt.id)
+                        live_key = False
                         if isinstance(zk_client, ZkApiLlm):
+                            live_key = zk_client.has_usable_key()
                             expires = zk_client.key_expires_at()
                             if expires is not None:
                                 tickets_info["key_expires_at"] = int(expires)
@@ -3656,7 +3663,10 @@ class AppSession:
                     except Exception:  # noqa: BLE001
                         active_tickets = None
                         tickets_info = None
-                    key_set = active_tickets is None or active_tickets > 0
+                        live_key = False
+                    # A bought key serves every prompt for about 20 minutes, so the model stays ready
+                    # after its last ticket is spent, until that key runs out.
+                    key_set = active_tickets is None or active_tickets > 0 or live_key
                 else:
                     key_set = False
             else:

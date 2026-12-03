@@ -1270,6 +1270,51 @@ def test_zkapi_ticket_code_redemption_via_setup(
     assert "Dw2NgNdQ7NpdWhHP6eyD0002" in session._secret_values
 
 
+def test_zkapi_stays_ready_while_its_key_is_live_after_the_last_ticket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FL-157: spending the last ticket on a key must not make the page switch to another cloud model."""
+    import time
+
+    from access_layer.app.session import ZkApiLlm
+
+    _install_oa(monkeypatch)
+    tickets_file = tmp_path / "tickets.json"
+    spent =_sample_tickets_json()
+    spent["data"]["tickets"]["active"] = []  # the last ticket went on the live key
+    tickets_file.write_text(json.dumps(spent), encoding="utf-8")
+    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    data = _base_settings_data()
+    data["model_options"] = [
+        {"id": "gemma-e4b", "label": "Gemma (local)", "kind": "local",
+         "base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+        {"id": "zkapi-gemini", "label": "Gemini via zk-API", "kind": "zkapi",
+         "base_url": "https://openrouter.ai/api/v1", "model": "google/gemini-2.5-flash"},
+    ]
+    settings = load_settings(_write_settings(tmp_path, data))
+    session = AppSession(
+        bridge=_FakeBridge([]), tagger=tag_request, planner=lambda *a, **k: None, llm=lambda msgs: "",
+        rpc=_FakeRpc(31337), address_book={"Alice": ALICE}, policy=PolicyConfig(auto_approve_limit={}),
+        model_options=settings.model_options, model_default=settings.model_default,
+        cloud_model_default=settings.cloud_model_default, env_path=tmp_path / ".env",
+    )
+
+    def zk_entry() -> dict[str, Any]:
+        return next(m for m in session._cloud_setup_models() if m["id"] == "zkapi-gemini")
+
+    assert zk_entry()["active_tickets"] == 0
+    assert zk_entry()["key_set"] is False  # no tickets, no key
+
+    client = session._get_llm_client(next(o for o in settings.model_options if o.kind == "zkapi"))
+    assert isinstance(client, ZkApiLlm)
+    client._active_key = "sk-or-live-key"
+    client._expires_at_unix = time.time() + 600
+    assert zk_entry()["key_set"] is True  # the last ticket bought this key; prompts still run on it
+
+    client._expires_at_unix = time.time() + 10  # about to expire: the next call would need a ticket
+    assert zk_entry()["key_set"] is False
+
+
 def _run_exhausted_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: list[str] | None, *, key_refused: str | None = None
 ):
