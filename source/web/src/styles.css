@@ -1147,6 +1147,78 @@ pre {
   line-height: 1.45;
 }
 
+.kibo-onboard-ready {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #00bf63;
+  border-left-width: 3px;
+  background: #0b1a12;
+}
+
+.kibo-onboard-ready-mark {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  background: #00bf63;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kibo-onboard-ready-mark::after {
+  content: "";
+  width: 5px;
+  height: 10px;
+  border: solid #000000;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.kibo-onboard-ready-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  color: #d1d5db;
+  overflow-wrap: anywhere;
+}
+
+.kibo-onboard-ready-text strong {
+  color: #00bf63;
+}
+
+.kibo-onboard-ready-sub {
+  color: #9ca3af;
+  font-size: 0.8rem;
+}
+
+.kibo-onboard-cloud-lead strong {
+  color: #f8fafc;
+}
+
+.kibo-onboard-cloud-panel > .card {
+  margin: 0;
+}
+
+.kibo-onboard-footer-hint {
+  margin-right: auto;
+  color: #fcd34d;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.kibo-onboard-summary-sub {
+  display: block;
+  color: #9ca3af;
+  font-size: 0.78rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 .kibo-onboard-summary {
   margin: 0;
   display: flex;
@@ -1221,6 +1293,12 @@ pre {
   }
   .kibo-onboard-center {
     padding: 16px 16px 24px;
+  }
+  .kibo-onboard-footer {
+    flex-wrap: wrap;
+  }
+  .kibo-onboard-footer-hint {
+    flex-basis: 100%;
   }
   .kibo-onboard-list li,
   .kibo-onboard-summary-row {

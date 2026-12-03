@@ -543,6 +543,8 @@ export function App() {
 
   // First-run welcome (after the first pincode): the network the wallet should switch to once it connects.
   const pendingWelcomeChainRef = useRef<number | null>(null);
+  // The welcome setup's own copy of the Settings "Cloud model setup" panel.
+  const welcomeSetupRef = useRef<SettingsSectionHandle>(null);
   const walletAddress = state.wallet.address;
   const walletChain = state.wallet.chainId;
   useEffect(() => {
@@ -562,32 +564,64 @@ export function App() {
       reader: state.composer.reader === "cloud" ? "cloud" : "local",
       network: cloudSetup?.network?.mode ?? "tor",
     };
-    const cloudPlannerAvailable = Boolean(
-      cloudSetup?.models.some((m) => m.kind !== "local" && (m.keySet || (m.activeTickets ?? 0) > 0))
-    );
+    // Cloud counts as set up only with a saved API key or zkAPI ticket; planning and reading share it.
+    const readyCloud =
+      cloudSetup?.models.find(
+        (m) => m.kind !== "local" && m.id === state.connection.cloudModelDefault && (m.keySet || (m.activeTickets ?? 0) > 0)
+      ) ??
+      cloudSetup?.models.find((m) => m.kind !== "local" && (m.keySet || (m.activeTickets ?? 0) > 0)) ??
+      null;
+    const cloudReadyLabel = readyCloud
+      ? `${readyCloud.kind === "zkapi" ? "zkAPI" : readyCloud.label} · ${readyCloud.model}`
+      : null;
     return (
       <WelcomeWizard
         ready={cloudSetup !== null}
         initial={initial}
-        cloudPlannerAvailable={cloudPlannerAvailable}
-        cloudReaderAvailable={cloudReaderAvailable}
+        cloudReady={readyCloud !== null}
+        cloudReadyLabel={cloudReadyLabel}
+        cloudSetupPanel={
+          <SetupPanel
+            ref={welcomeSetupRef}
+            bridgeReady={bridgeReady}
+            runActive={state.run.active}
+            setup={settingsView}
+            modelOptions={state.connection.modelOptions}
+            selectedCloudModel={resolveConfiguredCloudModel(state.composer.cloudModel)}
+            torOn={torOn}
+            setupNotice={state.connection.setupNotice}
+            onListModels={listModels}
+            onModelSecretAction={handleModelSecretAction}
+          />
+        }
         torOk={cloudSetup?.network?.torOk}
         onSkip={done}
         onFinish={(c) => {
+          const usesCloud = c.planner === "cloud" || c.reader === "cloud";
+          // Unsaved edits in the cloud panel (model, timeout, reasoning) go with the other choices.
+          const draft = usesCloud
+            ? (welcomeSetupRef.current?.collect() as
+                | { setup?: Partial<SetupPayload>; error?: string }
+                | undefined)
+            : undefined;
+          if (draft?.error) return draft.error;
+          const draftSetup = draft?.setup && Object.keys(draft.setup).length > 0 ? draft.setup : null;
           const plannerChanged = c.planner !== (cloudSetup?.plannerMode ?? "local");
           const networkChanged = c.network !== (cloudSetup?.network?.mode ?? "tor");
-          if (plannerChanged || networkChanged) {
+          if (plannerChanged || networkChanged || draftSetup) {
             const sent =
               controllerRef.current?.sendSetup({
                 cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
                 cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
                 allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
                 askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
+                ...(draftSetup ?? {}),
                 ...(plannerChanged ? { plannerMode: c.planner } : {}),
                 ...(networkChanged ? { networkMode: c.network } : {}),
               }) ?? false;
             if (!sent) return "Could not reach the local bridge. Check that the backend is running and try again.";
           }
+          if (usesCloud && readyCloud && state.composer.cloudModel !== readyCloud.id) pickCloudModel(readyCloud.id);
           if (c.reader !== state.composer.reader) pickReader(c.reader);
           pendingWelcomeChainRef.current = c.chainId;
           done();

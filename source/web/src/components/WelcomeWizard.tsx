@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 /** The four first-run choices. Every one can be changed later in Settings. */
 export interface WelcomeChoices {
@@ -12,10 +12,12 @@ export interface WelcomeWizardProps {
   /** The app's settings have arrived after the PIN (the wizard starts from them). */
   ready: boolean;
   initial: WelcomeChoices;
-  /** A cloud model with a key or zkAPI tickets is set up, so cloud planning can work. */
-  cloudPlannerAvailable: boolean;
-  /** The cloud model may read documents (a cloud model is set up). */
-  cloudReaderAvailable: boolean;
+  /** A cloud model with a saved API key or zkAPI ticket exists; planning and reading both use it. */
+  cloudReady: boolean;
+  /** That model, for the "ready" line (e.g. "Google (Gemini) · gemini-3.8-flash"). */
+  cloudReadyLabel?: string | null;
+  /** The Settings "Cloud model setup" panel (Normal API / zkAPI), shown when Cloud is picked. */
+  cloudSetupPanel: ReactNode;
   /** Tor status from the backend: true connected, false not reachable, undefined not checked yet. */
   torOk?: boolean;
   /** Save the choices; returns an error message, or null when they were sent. */
@@ -53,8 +55,9 @@ const VALUE_LABEL: Record<Key, Record<string, string>> = {
 export function WelcomeWizard({
   ready,
   initial,
-  cloudPlannerAvailable,
-  cloudReaderAvailable,
+  cloudReady,
+  cloudReadyLabel = null,
+  cloudSetupPanel,
   torOk,
   onFinish,
   onSkip,
@@ -64,9 +67,10 @@ export function WelcomeWizard({
   const [visited, setVisited] = useState(0);
   const [choices, setChoices] = useState<WelcomeChoices>(() => ({
     ...initial,
-    planner: initial.planner === "cloud" && !cloudPlannerAvailable ? "local" : initial.planner,
-    reader: initial.reader === "cloud" && !cloudReaderAvailable ? "local" : initial.reader,
+    planner: initial.planner === "cloud" && !cloudReady ? "local" : initial.planner,
+    reader: initial.reader === "cloud" && !cloudReady ? "local" : initial.reader,
   }));
+  const [editCloud, setEditCloud] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -108,9 +112,6 @@ export function WelcomeWizard({
           label: "Cloud",
           tag: "Faster",
           body: "Gemini, OpenAI, Claude, Grok or zkAPI. The model gets your request with names, addresses and amounts replaced by placeholders.",
-          disabledNote: cloudPlannerAvailable
-            ? null
-            : "No cloud model is set up yet. Add an API key or a zkAPI ticket in Settings → AI Model Engine, then switch the planner there.",
         },
       ],
     },
@@ -131,9 +132,6 @@ export function WelcomeWizard({
           label: "Cloud",
           tag: "Better on long files",
           body: "The visible text of the document or page, after hidden-text filtering and masking, is sent to the cloud model.",
-          disabledNote: cloudReaderAvailable
-            ? null
-            : "No cloud model is set up yet. Add one in Settings → AI Model Engine to use it as the reader.",
         },
       ],
     },
@@ -166,7 +164,13 @@ export function WelcomeWizard({
   const current = step >= 1 && step <= total ? questions[step - 1] : null;
   const navItems = ["Welcome", ...questions.map((q) => q.nav), "Review"];
 
+  // Cloud picked on this step: it needs a cloud model with a saved key or ticket before going on.
+  const cloudStep = current !== null && (current.key === "planner" || current.key === "reader");
+  const cloudPicked = cloudStep && current !== null && choices[current.key] === "cloud";
+  const blockedOnCloud = cloudPicked && !cloudReady;
+
   const go = (next: number) => {
+    setEditCloud(false);
     setStep(next);
     setVisited((v) => Math.max(v, next));
     setError(null);
@@ -179,6 +183,10 @@ export function WelcomeWizard({
 
   const finish = () => {
     if (saving) return;
+    if ((choices.planner === "cloud" || choices.reader === "cloud") && !cloudReady) {
+      setError("Cloud is chosen but no cloud model is set up. Save a key or ticket, or choose Local.");
+      return;
+    }
     setSaving(true);
     const problem = onFinish(choices);
     if (problem) {
@@ -291,7 +299,34 @@ export function WelcomeWizard({
                       );
                     })}
                   </div>
+                  {cloudPicked && cloudReady ? (
+                    <div className="kibo-onboard-ready" role="status">
+                      <span className="kibo-onboard-ready-mark" aria-hidden="true" />
+                      <span className="kibo-onboard-ready-text">
+                        <strong>Cloud model ready</strong>
+                        {cloudReadyLabel ? <span>{cloudReadyLabel}</span> : null}
+                        <span className="kibo-onboard-ready-sub">
+                          The same cloud model plans your requests and reads your documents.
+                        </span>
+                      </span>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditCloud((v) => !v)}>
+                        {editCloud ? "Hide setup" : "Change"}
+                      </button>
+                    </div>
+                  ) : null}
                 </section>
+                {cloudPicked && (!cloudReady || editCloud) ? (
+                  <>
+                    {!cloudReady ? (
+                      <p className="setup-note kibo-onboard-lead kibo-onboard-cloud-lead">
+                        <strong>Set up your cloud model.</strong> Choose Normal API (your own key) or zkAPI (anonymous
+                        tickets), pick the model, paste the key or ticket code and press <strong>Save</strong>. Planning
+                        and reading documents both use it.
+                      </p>
+                    ) : null}
+                    <div className="kibo-onboard-cloud-panel">{cloudSetupPanel}</div>
+                  </>
+                ) : null}
               </>
             ) : (
               <>
@@ -304,7 +339,12 @@ export function WelcomeWizard({
                     {questions.map((q, i) => (
                       <div key={q.key} className="kibo-onboard-summary-row">
                         <dt>{q.nav}</dt>
-                        <dd>{VALUE_LABEL[q.key][String(choices[q.key])]}</dd>
+                        <dd>
+                          {VALUE_LABEL[q.key][String(choices[q.key])]}
+                          {choices[q.key] === "cloud" && cloudReadyLabel ? (
+                            <span className="kibo-onboard-summary-sub">{cloudReadyLabel}</span>
+                          ) : null}
+                        </dd>
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => go(i + 1)}>
                           Change
                         </button>
@@ -323,6 +363,9 @@ export function WelcomeWizard({
         </div>
 
         <div className="kibo-settings-save-footer kibo-onboard-footer">
+          {blockedOnCloud ? (
+            <span className="kibo-onboard-footer-hint">Save a key or ticket to continue, or choose Local.</span>
+          ) : null}
           {step > 0 ? (
             <button type="button" className="btn btn-secondary" onClick={() => go(step - 1)} disabled={saving}>
               Back
@@ -333,7 +376,7 @@ export function WelcomeWizard({
               type="button"
               className="btn btn-primary kibo-settings-save-btn"
               onClick={() => go(step + 1)}
-              disabled={!ready}
+              disabled={!ready || blockedOnCloud}
             >
               {step === 0 ? "Let's set up" : "Next"}
             </button>

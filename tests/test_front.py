@@ -2493,10 +2493,15 @@ def test_welcome_setup_runs_once_after_the_first_pincode():
     # Only a successful first-time setup opens the welcome steps; an existing pincode goes straight on.
     assert 'setStep(submittedModeRef.current === "setup" && renderWelcome ? "welcome" : "connecting")' in gate
     assert "submittedModeRef.current = pinMode;" in gate
-    # Four questions: network, planner, reader, Tor or own IP; cloud options are off without a cloud model.
+    # Four questions: network, planner, reader, Tor or own IP.
     for key in ('key: "chainId"', 'key: "planner"', 'key: "reader"', 'key: "network"'):
         assert key in wizard
-    assert "cloudPlannerAvailable" in wizard and "cloudReaderAvailable" in wizard
+    # Cloud needs a saved key or ticket: the Settings cloud panel is shown and Next waits for it;
+    # one cloud model serves both planning and reading.
+    assert "const blockedOnCloud = cloudPicked && !cloudReady;" in wizard
+    assert "disabled={!ready || blockedOnCloud}" in wizard and "{cloudSetupPanel}" in wizard
+    assert "<SetupPanel" in app and "ref={welcomeSetupRef}" in app
+    assert "m.keySet || (m.activeTickets ?? 0) > 0" in app
     # Choices are saved through the same paths Settings uses, and the wallet is switched after it connects.
     assert "renderWelcome={renderWelcome}" in app
     assert "plannerMode: c.planner" in app and "networkMode: c.network" in app and "pickReader(c.reader)" in app
