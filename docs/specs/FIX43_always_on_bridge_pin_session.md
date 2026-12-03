@@ -30,7 +30,7 @@ out of scope. The Origin check (only our own page address may connect) keeps oth
 - `src/access_layer/bridge/adapter.py`: `BridgeSession` wrappers (`page_url`, `wait_connected`, PIN setters).
 - `src/access_layer/app/session.py`: `AppSession.start()` (around line 3029: prints "Open wallet bridge page: <url>",
   then `wait_connected(timeout=self.connect_timeout)`), `run_forever()`, `apply_pin_auth()` (PBKDF2 hash in `.env`
-  as `SAYIT_PIN_HASH`, 5 tries then a 30 s lockout).
+  as `KIBO_PIN_HASH`, 5 tries then a 30 s lockout).
 - `src/access_layer/app/__main__.py`: `--connect-timeout` (line ~29), `connect_timeout=` (line ~139).
 - `web/src/bridge.ts`: reads `token` from the URL fragment (line ~70-72) and opens
   `ws://127.0.0.1:${port}/?token=...` (line ~820); `sendPinAuth`, the `pin_result` handling.

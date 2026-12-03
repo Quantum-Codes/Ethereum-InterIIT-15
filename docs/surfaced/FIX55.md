@@ -9,7 +9,7 @@ Date: 2026-12-01
 | Cloud LLM API keys (`ACCESS_LAYER_LLM_API_KEY`, `ACCESS_LAYER_OPENAI_API_KEY`, `ACCESS_LAYER_XAI_API_KEY`, `ACCESS_LAYER_ANTHROPIC_API_KEY`) | `app/session.py` (`load_settings`, `apply_page_setup`, `list_models_for_page`), `examples/app_settings*.json` | **OS keystore** (`keyring`, service `"access-layer"`, entry = env var name) | Long-lived bearer credentials; small strings fit comfortably in all OS keystores. |
 | Search API key (`TAVILY_API_KEY`) | `app/session.py` (`_parse_search_options`, `apply_page_setup`), `examples/app_settings*.json` | **OS keystore** (entry `"TAVILY_API_KEY"`) | Same as cloud LLM keys; pasted/cleared in Settings. |
 | Remote RPC API keys (`ANKR_API_KEY`, `DRPC_API_KEY`, plus any custom `api_key_env` in `app_settings.json`) | `app/session.py` (`_parse_rpc_options`), `examples/app_settings*.json` | **OS keystore** (entry = env var name) | Long-lived API keys; migrated from `.env` on start when present. |
-| 6-digit PIN hash (`SAYIT_PIN_HASH`, previously `.pin.key`) | `app/session.py` (`AppSession.__init__`, `apply_pin_auth`) | **OS keystore** (entry `"SAYIT_PIN_HASH"`, same PBKDF2-SHA256 format) | Removes the copied-file offline brute-force path against `.pin.key`. |
+| 6-digit PIN hash (`KIBO_PIN_HASH`, previously `.pin.key`) | `app/session.py` (`AppSession.__init__`, `apply_pin_auth`) | **OS keystore** (entry `"KIBO_PIN_HASH"`, same PBKDF2-SHA256 format) | Removes the copied-file offline brute-force path against `.pin.key`. |
 | zkAPI tickets (`.zkapi_tickets.json` and `.zkapi_tickets.json.pending.json`) | `app/oa_tickets.py`, `app/session.py` (`_extract_ticket_secrets_from_file`, `_redeem_zkapi_ticket_code`) | **Encrypted file on disk (AES-256-GCM) with a random 256-bit key in OS keystore** (entry `"ZKAPI_TICKETS_FILE_KEY"`) | Ticket files hold bearer secrets worth money and can be several KB, exceeding Windows Credential Manager's ~2.5 KB per-secret limit. |
 | `ZKAPI_TICKETS_FILE` | `app/session.py`, `.env` | **Stays as is** (`.env` / env var) | Holds a filesystem path, not a secret. |
 | Ephemeral leased zkAPI / OpenRouter key (`ZkApiLlm._active_key`) | `app/session.py` (`ZkApiLlm`) | **Stays as is** (memory only) | Short-lived (~20 min) key, never written to disk. |
@@ -36,7 +36,7 @@ Date: 2026-12-01
   - Updated `_parse_llm_settings`, `_parse_rpc_options`, `_parse_search_options`, and `list_models_for_page` to read keys via `_get_api_key`.
   - Updated `_extract_ticket_secrets_from_file` to use `secrets_store.read_encrypted_json` so encrypted ticket tokens remain registered for log/egress redaction.
   - Updated `apply_page_setup` (cloud model keys and Tavily search key) to persist via `_save_api_key_secret` (saves to keystore and removes/comments out any stale `.env` copy; clearing removes from keystore, `.env`, and `os.environ`).
-  - Updated `AppSession.__init__` and `apply_pin_auth` to load/migrate/save `SAYIT_PIN_HASH` via the keystore (`_load_pin_hash`, `_save_pin_hash`), falling back to `.pin.key` only when no keystore is available.
+  - Updated `AppSession.__init__` and `apply_pin_auth` to load/migrate/save `KIBO_PIN_HASH` via the keystore (`_load_pin_hash`, `_save_pin_hash`), falling back to `.pin.key` only when no keystore is available.
   - Updated RPC missing-key user-facing error messages to mention saving in the system keystore or `.env`.
 - **Updated `src/access_layer/app/__main__.py`**:
   - Calls `migrate_secrets_on_start(settings_path, env_path)` before `load_env_file(env_path)` and `load_settings(settings_path)`.
@@ -62,8 +62,8 @@ Date: 2026-12-01
   - Emits one `WARNING` log line per process: `"No system keystore found; your keys are kept in files on this computer."`
   - Keeps prior file-based behaviour unchanged: API keys saved to `.env`, PIN hash saved to `.pin.key`, zkAPI tickets written as owner-only plain JSON, and startup migration does nothing.
 - **Startup migration (when keystore is available):**
-  - `.env`: copies each inventoried secret (plus any custom `api_key_env` in `app_settings.json` and `SAYIT_PIN_HASH`) into the keystore, reads it back to confirm, and only then replaces that line in `.env` with `# <NAME> moved to the system keystore`. Non-secret lines (e.g. `ZKAPI_TICKETS_FILE`, unrelated vars, comments) are preserved.
-  - `.pin.key`: copies valid PBKDF2 hash to keystore under `SAYIT_PIN_HASH`, reads it back to confirm, and only then deletes `.pin.key`.
+  - `.env`: copies each inventoried secret (plus any custom `api_key_env` in `app_settings.json` and `KIBO_PIN_HASH`) into the keystore, reads it back to confirm, and only then replaces that line in `.env` with `# <NAME> moved to the system keystore`. Non-secret lines (e.g. `ZKAPI_TICKETS_FILE`, unrelated vars, comments) are preserved.
+  - `.pin.key`: copies valid PBKDF2 hash to keystore under `KIBO_PIN_HASH`, reads it back to confirm, and only then deletes `.pin.key`.
   - Plain zkAPI ticket files (`.zkapi_tickets.json` and `.pending.json`): encrypts to a temp file with the keystore-held 256-bit key, reads back both the keystore key and the temp file to decrypt and verify equality, and only then atomically replaces the plain file.
   - If any write or read-back fails, the original plain file/entry is left untouched and a warning is logged.
 
