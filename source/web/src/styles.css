@@ -911,6 +911,351 @@ pre {
   background: #b91c1c;
 }
 
+/* First-run setup (shown once, after the first pincode is set): a smaller Settings window. */
+
+.kibo-onboard,
+.kibo-onboard * {
+  border-radius: 0 !important;
+}
+
+.kibo-settings-overlay-modal.kibo-onboard {
+  width: min(940px, 100%);
+  height: min(620px, calc(100vh - 40px));
+  text-align: left;
+}
+
+.kibo-onboard-nav {
+  width: 220px;
+}
+
+.kibo-onboard .kibo-settings-overlay-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kibo-onboard .kibo-settings-overlay-nav-btn:disabled {
+  color: #4b5563;
+  cursor: not-allowed;
+  background: #000000;
+}
+
+.kibo-onboard-nav-num {
+  width: 18px;
+  flex-shrink: 0;
+  text-align: center;
+  font-weight: 800;
+}
+
+.kibo-onboard-center {
+  max-width: 760px;
+  width: 100%;
+  gap: 14px;
+}
+
+.kibo-onboard-step {
+  color: #00bf63;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: -8px;
+}
+
+.kibo-onboard-lead {
+  margin: 0;
+}
+
+.kibo-onboard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kibo-onboard-card .setup-note {
+  margin: 0;
+}
+
+.kibo-onboard-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: onboard;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #3a3a3a;
+}
+
+.kibo-onboard-list li {
+  counter-increment: onboard;
+  display: grid;
+  grid-template-columns: 28px 9.5rem 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #141414;
+  font-size: 0.88rem;
+  color: #cbd5e1;
+}
+
+.kibo-onboard-list li + li {
+  border-top: 1px solid #2a2a2a;
+}
+
+.kibo-onboard-list li::before {
+  content: counter(onboard);
+  color: #00bf63;
+  font-weight: 800;
+}
+
+.kibo-onboard-list strong {
+  color: #f8fafc;
+}
+
+.kibo-onboard-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.kibo-onboard-option {
+  appearance: none;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  border: 1px solid #3a3a3a;
+  background: #141414;
+  color: #f8fafc;
+  padding: 16px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  position: relative;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.kibo-onboard-option:hover:not(:disabled):not(.kibo-onboard-option-active) {
+  border-color: #6b7280;
+  background: #181818;
+  transform: translateY(-1px);
+}
+
+.kibo-onboard-option:focus-visible {
+  outline: 2px solid #00bf63;
+  outline-offset: 2px;
+}
+
+.kibo-onboard-option-active {
+  border-color: #00bf63;
+  background: #0b1a12;
+  box-shadow: inset 0 0 0 1px #00bf63, 0 6px 18px rgba(0, 191, 99, 0.16);
+  cursor: default;
+}
+
+.kibo-onboard-option-disabled {
+  cursor: not-allowed;
+  background: #101010;
+}
+
+.kibo-onboard-option-disabled .kibo-onboard-option-name,
+.kibo-onboard-option-disabled .kibo-onboard-option-body {
+  opacity: 0.5;
+}
+
+.kibo-onboard-option-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kibo-onboard-radio {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 2px solid #6b7280;
+  background: #000000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.kibo-onboard-option:hover:not(:disabled) .kibo-onboard-radio {
+  border-color: #cbd5e1;
+}
+
+.kibo-onboard-option-active .kibo-onboard-radio,
+.kibo-onboard-option-active:hover .kibo-onboard-radio {
+  border-color: #00bf63;
+  background: #00bf63;
+}
+
+.kibo-onboard-option-active .kibo-onboard-radio::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  border: solid #000000;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+.kibo-onboard-option-name {
+  font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
+  font-weight: 700;
+  font-size: 1.12rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #f8fafc;
+}
+
+.kibo-onboard-tag {
+  margin-left: auto;
+  border: 1px solid #3a3a3a;
+  color: #9ca3af;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.kibo-onboard-option-active .kibo-onboard-tag {
+  border-color: #00bf63;
+  color: #00bf63;
+}
+
+.kibo-onboard-option-body {
+  color: #a1a8b3;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  padding-left: 28px;
+}
+
+.kibo-onboard-option-active .kibo-onboard-option-body {
+  color: #d1d5db;
+}
+
+.kibo-onboard-option-note {
+  margin-left: 28px;
+  padding: 8px 10px;
+  border-left: 3px solid #f59e0b;
+  background: #1f1a0f;
+  color: #fcd34d;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.kibo-onboard-cloud-panel > .card {
+  margin: 0;
+}
+
+.kibo-onboard-footer-hint {
+  margin-right: auto;
+  color: #fcd34d;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.kibo-onboard-summary-sub {
+  display: block;
+  color: #9ca3af;
+  font-size: 0.78rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.kibo-onboard-summary {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #3a3a3a;
+}
+
+.kibo-onboard-summary-row {
+  display: grid;
+  grid-template-columns: 9.5rem 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #141414;
+}
+
+.kibo-onboard-summary-row + .kibo-onboard-summary-row {
+  border-top: 1px solid #2a2a2a;
+}
+
+.kibo-onboard-summary-row dt {
+  color: #9ca3af;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.kibo-onboard-summary-row dd {
+  margin: 0;
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.kibo-onboard-error {
+  margin: 0;
+  background: #2a1016;
+  border: 1px solid #ef4444;
+  color: #fca5a5;
+  padding: 9px 14px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.kibo-onboard-footer {
+  justify-content: flex-end;
+}
+
+@media (max-width: 720px) {
+  .kibo-settings-overlay-modal.kibo-onboard {
+    flex-direction: column;
+    height: calc(100vh - 32px);
+  }
+  .kibo-onboard-nav {
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid #3a3a3a;
+    overflow: visible;
+  }
+  .kibo-onboard .kibo-settings-overlay-nav-list {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px;
+  }
+  .kibo-onboard .kibo-settings-overlay-nav-btn {
+    width: auto;
+    white-space: nowrap;
+  }
+  .kibo-onboard .kibo-settings-overlay-nav-footer {
+    display: none;
+  }
+  .kibo-onboard-options {
+    grid-template-columns: 1fr;
+  }
+  .kibo-onboard-center {
+    padding: 16px 16px 24px;
+  }
+  .kibo-onboard-footer {
+    flex-wrap: wrap;
+  }
+  .kibo-onboard-footer-hint {
+    flex-basis: 100%;
+  }
+  .kibo-onboard-list li,
+  .kibo-onboard-summary-row {
+    grid-template-columns: auto 1fr auto;
+  }
+  .kibo-onboard-list li span {
+    grid-column: 2 / -1;
+  }
+}
+
 .kibo-wave-dots {
   display: flex;
   align-items: center;

@@ -4,6 +4,7 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import type { BridgeConnectionState, DiscoveredWallet } from "../types";
 import { EthDiamond, KiboLogo } from "./EthDiamond";
@@ -32,9 +33,11 @@ export interface LoginGateProps {
   pinPending: boolean;
   pinResult: { seq: number; ok: boolean; message: string } | null;
   onSubmitPin: (mode: "existing" | "setup", pin: string) => boolean;
+  /** First-run setup shown once, right after a new pincode is set; call `done` to go on to the wallet. */
+  renderWelcome?: (done: () => void) => ReactNode;
 }
 
-type GateStep = "landing" | "pincode" | "connecting";
+type GateStep = "landing" | "pincode" | "welcome" | "connecting";
 type PinMode = "existing" | "setup";
 type ConnectPhase = "auto" | "fallback";
 
@@ -173,6 +176,7 @@ export function LoginGate({
   pinPending,
   pinResult,
   onSubmitPin,
+  renderWelcome,
 }: LoginGateProps) {
   const [step, setStep] = useState<GateStep>("landing");
   const [connectPhase, setConnectPhase] = useState<ConnectPhase>("auto");
@@ -186,6 +190,8 @@ export function LoginGate({
   const [pinError, setPinError] = useState<string | null>(null);
   const pinInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const handledPinSeqRef = useRef(0);
+  // The mode of the PIN just sent: a successful "setup" (the first pincode) opens the welcome steps.
+  const submittedModeRef = useRef<PinMode>("existing");
   const autoAttemptedRef = useRef(false);
   const waitingForErrorClearRef = useRef(false);
   const onUnlockRef = useRef(onUnlock);
@@ -315,12 +321,26 @@ export function LoginGate({
         waitingForErrorClearRef.current = false;
         setConnectPhase("auto");
         setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
-        setStep("connecting");
+        setStep(submittedModeRef.current === "setup" && renderWelcome ? "welcome" : "connecting");
       }
     } else {
       setPinError(pinResult.message);
     }
-  }, [pinResult, step]);
+  }, [pinResult, step, renderWelcome]);
+
+  // The welcome steps need the verified bridge; if it drops, go back to the pincode.
+  useEffect(() => {
+    if (unlocked || step !== "welcome") return;
+    if (!pinVerified || bridgeStatus === "disconnected") setStep("pincode");
+  }, [unlocked, step, pinVerified, bridgeStatus]);
+
+  const finishWelcome = () => {
+    autoAttemptedRef.current = false;
+    waitingForErrorClearRef.current = false;
+    setConnectPhase("auto");
+    setFallbackSeconds(FALLBACK_COUNTDOWN_SECONDS);
+    setStep("connecting");
+  };
 
   useEffect(() => {
     if (step !== "pincode" || !pinError || pinPending) return;
@@ -346,6 +366,7 @@ export function LoginGate({
       return;
     }
     setPinError(null);
+    submittedModeRef.current = pinMode;
     const sent = onSubmitPin(pinMode, joined);
     if (!sent) {
       setPinError(
@@ -461,9 +482,16 @@ export function LoginGate({
           role="dialog"
           aria-modal="true"
           aria-labelledby={
-            step === "pincode" ? "kibo-pincode-title" : "kibo-connect-title"
+            step === "pincode"
+              ? "kibo-pincode-title"
+              : step === "welcome"
+                ? "kibo-welcome-title"
+                : "kibo-connect-title"
           }
         >
+          {step === "welcome" && renderWelcome ? (
+            renderWelcome(finishWelcome)
+          ) : (
           <div className="kibo-auth-modal">
             {step === "pincode" ? (
               <>
@@ -574,6 +602,7 @@ export function LoginGate({
               </>
             )}
           </div>
+          )}
         </div>
       ) : null}
     </div>
