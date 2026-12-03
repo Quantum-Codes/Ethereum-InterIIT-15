@@ -36,6 +36,7 @@ from typing import Any
 from .. import screening
 from ..core.tokens import to_checksum_address
 from ..visibility import PageLine, ocr
+from ..core.help_topics import HELP_TOPIC_IDS
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
 from ..webfetch.validate import (
     TEXT_TRUNCATED_NOTE,
@@ -45,7 +46,7 @@ from ..webfetch.validate import (
     validate_answer,
     validate_yes_no_with_quote,
 )
-from .base import TOOLS, Tool
+from .base import APP_INFO_SOURCE, TOOLS, Tool
 
 log = logging.getLogger("access_layer.tools.doc_search")
 
@@ -53,15 +54,48 @@ _ADDR_RE = re.compile(r"0[xX][0-9a-fA-F]{40}")
 _ADDR_EXACT_RE = re.compile(r"(?<![0-9a-fA-F])0[xX][0-9a-fA-F]{40}(?![0-9a-fA-F])")
 # <doc_0> is the app's own live information document (app/app_info.py); user documents are <doc_1>...
 _SOURCE_RE = re.compile(r"^<doc_(?:0|[1-9][0-9]*)>\Z")
-APP_INFO_SOURCE = "<doc_0>"
 MAX_DESCRIPTION = 80
 VALID_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 _SLOT_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
 _APP_INFO_HELP_ONLY_RE = re.compile(r"\b(address[\s_-]*book|contacts?)\b", re.IGNORECASE)
 _APP_INFO_TOOL_QUERY_RE = re.compile(r"\b(tools?|check_registry)\b", re.IGNORECASE)
-_HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP\]\]\s*")
+# [[OPEN_HELP]] opens Settings -> Help; [[OPEN_HELP:<id>]] opens it at one section or answer.
+_HELP_LINK_MARKER_RE = re.compile(r"\s*\[\[OPEN_HELP(?::([a-z0-9-]{1,40}))?\]\]\s*")
+
+
+def _help_target(text: str) -> str | None:
+    """The first Help topic id named by a marker in ``text``, if it is a real topic."""
+    for m in _HELP_LINK_MARKER_RE.finditer(text):
+        if m.group(1) and m.group(1) in HELP_TOPIC_IDS:
+            return m.group(1)
+    return None
 _HELP_SETTINGS_MENTION_RE = re.compile(r"\bSettings\s*(?:->|→)\s*Help\b", re.IGNORECASE)
 _DEFAULT_APP_INFO_NOT_FOUND_REPLY = "You can check Help in Settings (Settings -> Help) for this."
+
+# FL-099 (2 Dec hand test): the planner sometimes describes a value by a document role the text
+# does not use ("invoice total due" on a page that is not an invoice), and the reader replies
+# not_found. One retry drops ONLY these role words and keeps every other word (names included),
+# so "Omkar's invoice address" is retried as "Omkar's address", never as a bare "recipient address".
+_ROLE_WORD_RE = re.compile(
+    r"\b(?:invoices?|invoiced|bills?|billed|totals?|due|payable|payee|payment|outstanding|grand)\b",
+    re.IGNORECASE,
+)
+_RETRY_TYPES = frozenset({"address", "amount", "currency"})
+_PLAIN_DESCRIPTION = {"address": "recipient address", "amount": "amount to send", "currency": "currency to send"}
+_TYPE_ONLY_RE = re.compile(r"^(?:the\s+)?(?:amount|address|wallet address|currency|token|sum|value)$", re.IGNORECASE)
+_EDGE_FILLER_RE = re.compile(r"^(?:(?:the|of|for|to|on|in|from)\s+)+|(?:\s+(?:the|of|for|to|on|in|from))+$", re.IGNORECASE)
+
+
+def role_free_description(qtype: str, desc: str) -> str | None:
+    """`desc` without document-role words, for one retry after not_found; None if it has none."""
+    if qtype not in _RETRY_TYPES or not _ROLE_WORD_RE.search(desc):
+        return None
+    rest = _ROLE_WORD_RE.sub(" ", desc)
+    rest = re.sub(r"\s+", " ", rest).strip(" \t-,.:;'\"")
+    rest = _EDGE_FILLER_RE.sub("", rest).strip(" \t-,.:;'\"")
+    if not rest or _TYPE_ONLY_RE.match(rest) or _EDGE_FILLER_RE.fullmatch(rest + " "):
+        return _PLAIN_DESCRIPTION[qtype]
+    return rest
 
 
 def _has_valid_eip55_occurrence(texts: list[str], addr_lower: str) -> bool:
@@ -145,7 +179,10 @@ class DocSearchTool(Tool):
 
         if source == APP_INFO_SOURCE and qtype != "text":
             # App info answers are only shown to the user; no action may take a value from them.
-            raise self.error("app_info_text_only", "the app info document <doc_0> can only be read with type 'text'")
+            raise self.error(
+                "app_info_text_only",
+                'the app info document <doc_0> can only be read as text; use product_info("...")',
+            )
 
         raw_text = ctx.attachments[source]
         if not isinstance(raw_text, str) or not raw_text.strip():
@@ -164,6 +201,7 @@ class DocSearchTool(Tool):
                     "description": desc,
                     "help_redirect": True,
                     "open_settings": "help",
+                    "open_help_target": "contacts",
                 },
             )
 
@@ -195,6 +233,20 @@ class DocSearchTool(Tool):
         )
         if not isinstance(raw_answer, str):
             raise self.error("bad_backend_result", "extract callback must return text")
+
+        retried_with: str | None = None
+        if raw_answer.strip().lower() == "not_found" and source != APP_INFO_SOURCE:
+            retry_desc = role_free_description(qtype, desc)
+            if retry_desc is not None and retry_desc.lower() != desc.lower():
+                retried_with = retry_desc
+                raw_answer = extract(cleaned, qtype, retry_desc)
+                if not isinstance(raw_answer, str):
+                    raise self.error("bad_backend_result", "extract callback must return text")
+                log.info(
+                    "doc_search %s: retried without document-role words, reader=%s",
+                    qtype,
+                    "not_found" if raw_answer.strip().lower() == "not_found" else f"answer ({len(raw_answer)} chars)",
+                )
 
         if raw_answer.strip().lower() == "not_found":
             if source == APP_INFO_SOURCE:
@@ -229,6 +281,7 @@ class DocSearchTool(Tool):
         quote: str | None = None
         resolved_ens: str | None = None
         open_settings: str | None = None
+        help_target: str | None = None
         try:
             if qtype == "yes_no":
                 validated, quote = validate_yes_no_with_quote(raw_answer, cleaned)
@@ -251,6 +304,7 @@ class DocSearchTool(Tool):
                         )
                     has_help_marker = bool(_HELP_LINK_MARKER_RE.search(validated))
                     if has_help_marker:
+                        help_target = _help_target(validated)
                         validated = _HELP_LINK_MARKER_RE.sub(" ", validated).strip()
                         if not validated:
                             validated = _app_info_help_reply(ctx)
@@ -298,8 +352,12 @@ class DocSearchTool(Tool):
             "type": qtype,
             "description": desc,
         }
+        if retried_with is not None:
+            meta["retried_with"] = retried_with
         if open_settings is not None:
             meta["open_settings"] = open_settings
+        if help_target is not None:
+            meta["open_help_target"] = help_target
         if quote is not None:
             meta["quote"] = quote
         if resolved_ens is not None:
@@ -592,7 +650,7 @@ class DocSearchTool(Tool):
                                 page=pno + 1,
                             ) from exc
                         crop_ocr[cache_key] = rp
-                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], rp.text):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "
@@ -622,7 +680,7 @@ class DocSearchTool(Tool):
                                 page=pno + 1,
                             ) from exc
                         page_ocr[pno] = rp
-                    if not ocr.lines_shown_in_ocr([pl.text], rp.text):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], rp.text):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "
@@ -632,7 +690,7 @@ class DocSearchTool(Tool):
                             reason="rendered_mismatch",
                         )
                 elif isinstance(legacy_rendered, str):
-                    if not ocr.lines_shown_in_ocr([pl.text], legacy_rendered):
+                    if not ocr.lines_shown_in_ocr(list(pl.parts) or [pl.text], legacy_rendered):
                         raise self.error(
                             "rendered_mismatch",
                             f"The document's text says {validated} for the {qtype}, but its page does not show that. "

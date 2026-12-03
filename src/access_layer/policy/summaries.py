@@ -312,6 +312,7 @@ def summarize(
         ex_label = str(display.get("exchange_label") or "").strip()
         if ex_label:
             lines.append(f"Exchange: {ex_label}")
+            rendered.add("exchange")
         lines.append(f"Router: {router}")
         _append_arg_line(lines, line_math, recip_line, recip_arg, args)
         lines.append(f"Chain ID: {chain_id}")

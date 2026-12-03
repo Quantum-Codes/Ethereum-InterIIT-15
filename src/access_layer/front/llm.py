@@ -223,6 +223,11 @@ SAMPLING_LIMITS: dict[str, tuple[float, float, bool]] = {
     "repeat_penalty": (0.0, 2.0, False),
 }
 TEMPERATURE_LIMITS = (0.0, 2.0)
+# Reply limit sent to a model server on this computer when the settings set no max_tokens. Without
+# it llama.cpp writes until its context is full: a model stuck in a loop (seen with Gemma 4 thinking
+# at temperature 0) then blocks the request until the timeout. Plans and reader answers are a few
+# hundred tokens, so this leaves ample room. A max_tokens in the settings always wins.
+LOCAL_DEFAULT_MAX_TOKENS = 4096
 
 
 def default_temperature(base_url: str, model: str) -> float | None:
@@ -336,6 +341,12 @@ def make_llm(
     temp = None if temperature is None else check_temperature(temperature)
     extra = check_sampling(sampling)
     effort = check_reasoning_effort(reasoning_effort)
+    is_local = _is_loopback(host)
+    reply_limit = extra.get("max_tokens")
+    default_limit: dict[str, int] = {}
+    if is_local and reply_limit is None:
+        default_limit = {"max_tokens": LOCAL_DEFAULT_MAX_TOKENS}
+        reply_limit = LOCAL_DEFAULT_MAX_TOKENS
 
     def call(messages: list[dict[str, str]]) -> str:
         _validate_messages(messages)
@@ -344,6 +355,7 @@ def make_llm(
         body: dict[str, Any] = {"model": model_name, "messages": messages}
         if temp is not None:
             body["temperature"] = temp
+        body.update(default_limit)
         body.update(extra)
         if effort is not None:
             body["reasoning_effort"] = effort
@@ -376,6 +388,15 @@ def make_llm(
                     "http_error",
                     f"The AI provider rejected the API key (HTTP {status}). Check or replace your key in Settings -> AI Model Engine.",
                     {"status": status, "key_rejected": True},
+                ) from None
+            if _is_loopback(host):
+                # The model server on this computer (llama.cpp): say so, so the page and the planner can
+                # give local advice (a 400 there usually means the request is longer than its context).
+                raise ModuleError(
+                    MOD,
+                    "http_error",
+                    f"Local model server returned HTTP {status}",
+                    {"status": status, "local": True},
                 ) from None
             raise ModuleError(
                 MOD,
@@ -425,6 +446,15 @@ def make_llm(
         choices = data.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise ModuleError(MOD, "bad_response", "LLM response missing choices[0]", {"status": status})
+        if is_local and choices[0].get("finish_reason") == "length":
+            # The reply was cut at its limit: the model on this computer kept writing without
+            # finishing (usually stuck repeating). Say so instead of passing on a half-written plan.
+            raise ModuleError(
+                MOD,
+                "output_limit",
+                f"The model on this computer stopped at its {reply_limit}-token reply limit without finishing",
+                {"local": True, "max_tokens": reply_limit},
+            )
         message = choices[0].get("message")
         if not isinstance(message, dict) or not isinstance(message.get("content"), str):
             raise ModuleError(

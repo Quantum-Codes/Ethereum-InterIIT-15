@@ -47,15 +47,15 @@ class GetPermit2ExpiryTimeTool(Tool):
         exec_class="read",
         output_trusted=False,
         args=[
-            ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
+            ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="owner",
-                accepted=["string", "crypto_address", "output:check_registry"],
+                accepted=["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"],
                 description="owner address or 'me'",
             ),
             ArgSpec(
                 name="spender",
-                accepted=["string", "crypto_address"],
+                accepted=["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"],
                 description="spender address or protocol name",
             ),
             ArgSpec(

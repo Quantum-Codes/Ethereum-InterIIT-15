@@ -84,6 +84,7 @@ class EgressRecorder:
         self.exchange_label = exchange_label
         self.search_label = search_label
         self.exchange_used = False  # set by the session when the plan quotes or swaps
+        self.exchanges_used: list[str] = []
         self.cloud_model_used: bool = False
         self.records: list[dict[str, Any]] = []
         self.local_model_calls: int = 0
@@ -104,6 +105,16 @@ class EgressRecorder:
         m = _HEX64_RE.fullmatch((tx_hash or "").strip())
         if m:
             self._known_tx_hashes.add(m.group(1).lower())
+
+    def record_exchange(self, label: str | None) -> None:
+        """Record an exchange actually quoted or swapped on during this run."""
+        cleaned = (label or "").strip()
+        if not cleaned:
+            return
+        self.exchange_used = True
+        if cleaned not in self.exchanges_used:
+            self.exchanges_used.append(cleaned)
+        self.exchange_label = ", ".join(self.exchanges_used)
 
     def note_route(self, host: str, route: str) -> None:
         """Called by net.transport for each request: remember the route used for this host.

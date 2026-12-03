@@ -29,7 +29,7 @@ Failure codes (ModuleError with module="app"):
     - cloud_unconfigured: complexity is at least cloud_threshold, but no cloud model is configured.
     - clarification_timeout: user did not answer a clarification question in time.
     - bad_clarification: clarification answer was empty, over 500 characters, or contained paste marks/wrapper tags.
-    - still_unclear: request remained ambiguous after two clarification questions.
+    - still_unclear: request remained ambiguous after MAX_CLARIFICATION_ROUNDS (5) clarification questions.
     - search_name_declined: user declined or did not answer a websearch contact-name consent prompt.
     - stopped: user abandoned the active run via stop message.
     - wallet_changed: wallet account or chain_id changed during an active run.
@@ -60,6 +60,7 @@ import uuid
 
 from .. import screening
 from ..core import HttpRpcClient, ModuleError, PolicyConfig, RpcClient, SignRequest, ToolContext, default_token_list
+from ..core import file_overlay
 from ..core.abi import check_address
 from ..core.ens import ENS_RE as _ENS_RE
 from ..core.tokens import (
@@ -138,6 +139,8 @@ from ..core.approval_record import RECORD_FILENAME as APPROVAL_RECORD_FILENAME, 
 from .messages import build_messages
 from .run_record import RunLogCapture, RunTracking, finalize_and_save_run_record
 from . import secrets_store
+from .pin_attempts import ATTEMPTS_FILENAME, PinAttemptLimiter
+from .settings_vault import SettingsVault
 
 MOD = "app"
 log = logging.getLogger("access_layer.app")
@@ -373,10 +376,10 @@ def _collect_settings_secret_envs(settings_path: Path) -> tuple[set[str], set[st
     """Return (api_key_env_names, tickets_env_names) referenced in ``settings_path``."""
     api_envs: set[str] = set()
     ticket_envs: set[str] = {"ZKAPI_TICKETS_FILE"}
-    if not settings_path.is_file():
+    if not file_overlay.exists(settings_path):  # the vault's copy counts once it is open
         return api_envs, ticket_envs
     try:
-        data = json.loads(settings_path.read_text(encoding="utf-8"))
+        data = json.loads(file_overlay.read_text(settings_path))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return api_envs, ticket_envs
     if not isinstance(data, dict):
@@ -495,8 +498,8 @@ def _host_of(url: str) -> str:
     except ValueError:
         return ""
 _TEXT_DOC_MIMES = frozenset({"text/plain", "text/csv"})
-_EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search"})
-MAX_CLARIFICATION_ROUNDS = 2
+_EXTRACTOR_TOOLS = frozenset({"websearch", "doc_search", "product_info"})
+MAX_CLARIFICATION_ROUNDS = 5
 # Planner mode (settings "planner_mode"): "local" plans on the local model and uses the cloud model
 # only when the complexity score reaches cloud_threshold; "cloud" plans every request in the cloud.
 PLANNER_MODES = ("local", "cloud")
@@ -548,8 +551,24 @@ _PIN_ENV_NAME = "SAYIT_PIN_HASH"
 _PIN_KEY_FILENAME = ".pin.key"
 _PIN_RE = re.compile(r"^[0-9]{6}$")
 _PIN_PBKDF2_ITERATIONS = 200_000
-_PIN_MAX_FAILURES = 5
-_PIN_LOCKOUT_SECONDS = 30.0
+# Wrong-PIN limits (5th wrong PIN locks 30 s, then doubling up to 1 h) live in app/pin_attempts.py.
+
+
+def _format_wait(seconds: int) -> str:
+    """"45s", "2 min", "1 min 30s": how long the PIN stays locked."""
+    if seconds < 60:
+        return f"{seconds}s"
+    mins, secs = divmod(seconds, 60)
+    return f"{mins} min" if secs == 0 else f"{mins} min {secs}s"
+
+
+def _pin_wait_message(seconds: int, *, tampered: bool) -> str:
+    if tampered:
+        return (
+            "The record of wrong pincode attempts was changed or removed, so the pincode is locked. "
+            f"Try again in {_format_wait(seconds)}."
+        )
+    return f"Too many incorrect attempts. Try again in {_format_wait(seconds)}."
 ALLOWED_PROTECTIONS_OFF = frozenset(
     {
         "static_checks",
@@ -613,6 +632,71 @@ def _parse_pin_hash(stored: str) -> Optional[tuple[int, bytes, str]]:
 
 def _is_valid_pin_hash(stored: str) -> bool:
     return _parse_pin_hash(stored) is not None
+
+
+def _read_pin_key_file_at(path: Optional[Path]) -> Optional[str]:
+    if path is None:
+        return None
+    try:
+        if not path.is_file():
+            return None
+        raw = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        log.warning("Could not read pin key file %s", path)
+        return None
+    return raw or None
+
+
+def _write_pin_key_file_at(path: Optional[Path], hashed: str) -> None:
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".pin.key.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(hashed.strip() + "\n")
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def load_pin_hash(pin_key_path: Optional[Path]) -> tuple[Optional[str], bool]:
+    """(stored PIN hash or None, keystore unreadable?) from the OS keystore, else the .pin.key file."""
+    if pin_key_path is not None and secrets_store.available():
+        if pin_key_path.is_file():
+            secrets_store.migrate_pin_file(pin_key_path, _is_valid_pin_hash)
+        ks_hash, read_ok = secrets_store.get_checked(_PIN_ENV_NAME)
+        if not read_ok:
+            log.warning("System keystore could not be read when loading pincode hash")
+            return None, True
+        cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
+        if cleaned and _is_valid_pin_hash(cleaned):
+            return cleaned, False
+    key_file_hash = _read_pin_key_file_at(pin_key_path)
+    cleaned_file = key_file_hash.strip() if isinstance(key_file_hash, str) else ""
+    if cleaned_file and _is_valid_pin_hash(cleaned_file):
+        return cleaned_file, False
+    return None, False
+
+
+def save_pin_hash(pin_key_path: Optional[Path], hashed: str) -> None:
+    """Store the PIN hash in the OS keystore (read back to confirm), else the owner-only .pin.key file."""
+    if pin_key_path is None:
+        return
+    cleaned = hashed.strip()
+    if secrets_store.available():
+        if secrets_store.set(_PIN_ENV_NAME, cleaned) and secrets_store.get(_PIN_ENV_NAME) == cleaned:
+            return
+    _write_pin_key_file_at(pin_key_path, cleaned)
 
 
 def _verify_pin_hash(pin: str, stored: str) -> bool:
@@ -937,6 +1021,7 @@ def default_doc_text(data: bytes, mime: str, *, visibility_filter: bool = True) 
                     font_class=pl.font_class,
                     from_image=pl.from_image,
                     ocr_score=pl.ocr_score,
+                    parts=tuple(_strip_doc_chars(p) for p in pl.parts),
                 )
                 for pl in raw_pls
                 if _strip_doc_chars(pl.text).strip()
@@ -1522,6 +1607,40 @@ def _resolve_exchange_router(
     return router if isinstance(router, str) else None
 
 
+def _build_exchange_choices(
+    exchange_options: Sequence[Any],
+    chain_id: int,
+    spender_map: Optional[dict[str, str]] = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Build (name -> router, name -> label) for named exchanges offered by settings on chain_id."""
+    spenders = {
+        **default_spenders_for_chain(chain_id),
+        **{k.lower(): v for k, v in (spender_map or {}).items()},
+    }
+    opt_by_router: dict[str, tuple[str, str]] = {}
+    for opt in exchange_options:
+        if not _exchange_matches_chain(getattr(opt, "chain_id", None), chain_id):
+            continue
+        opt_router = _resolve_exchange_router(opt, chain_id, spender_map=spenders)
+        if not opt_router:
+            continue
+        key = opt_router.strip().lower()
+        if key not in opt_by_router:
+            opt_label = str(getattr(opt, "label", "") or "").strip()
+            opt_by_router[key] = (opt_router.strip(), opt_label)
+    choices: dict[str, str] = {}
+    labels: dict[str, str] = {}
+    for name in ("uniswap", "sushiswap"):
+        built_in = spenders.get(name)
+        if isinstance(built_in, str) and built_in.strip():
+            hit = opt_by_router.get(built_in.strip().lower())
+            if hit is not None:
+                choices[name] = hit[0]
+                if hit[1]:
+                    labels[name] = hit[1]
+    return choices, labels
+
+
 def _parse_exchange_options(
     raw_list: Any,
     raw_default: Any,
@@ -2098,7 +2217,7 @@ def load_settings(path: str | Path) -> AppSettings:
     """Load and validate app_settings.json, reading any API key strictly from os.environ."""
     p = Path(path)
     try:
-        raw_text = p.read_text(encoding="utf-8")
+        raw_text = file_overlay.read_text(p)
     except (OSError, UnicodeError) as exc:
         raise _err("bad_settings", f"cannot read settings file {p}: {exc}", file=str(p)) from exc
     try:
@@ -2200,11 +2319,11 @@ def load_settings(path: str | Path) -> AppSettings:
             if not isinstance(raw_path, str) or not raw_path.strip():
                 raise _err("bad_settings", f"address_books[{raw_cid}] must be a non-empty path string")
             book_path = _resolve_rel_path(settings_dir, raw_path)
-            if not book_path.exists():
+            if not file_overlay.exists(book_path):
                 # A new network starts with an empty book; the Address book tab fills it.
-                book_path.write_text("{}\n", encoding="utf-8")
+                file_overlay.write_text(book_path, "{}\n")
             try:
-                book = load_address_book_file(book_path) if book_path.read_text(encoding="utf-8").strip() not in ("", "{}") else {}
+                book = load_address_book_file(book_path) if file_overlay.read_text(book_path).strip() not in ("", "{}") else {}
             except ModuleError as exc:
                 raise _err("bad_settings", f"address_books[{raw_cid}]: {exc.message}") from exc
             _validate_address_book_no_duplicates(book)
@@ -2480,6 +2599,7 @@ def _call_planner(
     confirm_cloud: Optional[Callable[[str], bool]] = None,
     rpc: Any = None,
     fallback_to_cloud: bool = True,
+    disabled_tools: Optional[set[str]] = None,
 ) -> Any:
     try:
         sig = inspect.signature(planner)
@@ -2506,6 +2626,8 @@ def _call_planner(
         kwargs["rpc"] = rpc
     if not fallback_to_cloud and (has_varkw or "fallback_to_cloud" in params):
         kwargs["fallback_to_cloud"] = False
+    if disabled_tools and (has_varkw or "disabled_tools" in params):
+        kwargs["disabled_tools"] = frozenset(disabled_tools)
     return planner(tagged, address_book, llm, choose, **kwargs)
 
 
@@ -2819,7 +2941,7 @@ def _node_output_sources(nodes: Sequence[Node], entries: Sequence[Any] = ()) -> 
             continue
         if pc.tool == "websearch":
             sources[node.id] = "web"
-        elif pc.tool == "doc_search":
+        elif pc.tool in ("doc_search", "product_info"):
             sources[node.id] = "document"
     return sources
 
@@ -2898,6 +3020,34 @@ def _search_name_placeholders(
                 seen_names[key] = (contact_name, typed_word)
             node_ids.add(n.id)
     return list(seen_names.values()), frozenset(node_ids)
+
+
+# Plain-English explanations shown in Settings -> Tools (no Solidity signatures or argument names).
+_TOOL_EXPLANATIONS: dict[str, str] = {
+    "send": "Sends ETH or a token from your wallet to a contact or Ethereum address. Always requires your wallet signature.",
+    "swap": "Exchanges one token for another on a decentralized exchange, returning the new tokens to your own wallet. Requires your wallet signature.",
+    "swap_and_send": "Swaps one token for another and sends the resulting tokens directly to someone else's address. Requires your wallet signature.",
+    "approve": "Gives a specific app or address permission to spend an exact amount of one of your tokens (never unlimited). Requires your wallet signature.",
+    "revoke_allowance": "Cancels an existing token spending permission by setting it back to zero. Requires your wallet signature.",
+    "permit": "Signs a gasless, time-limited spending permission for a token that supports permits, without sending an approval transaction first. Requires your wallet signature.",
+    "approve_permit2": "Grants the Permit2 contract permission to handle an exact amount of a token so apps that use Permit2 can move it when you authorize them. Requires your wallet signature.",
+    "set_permit2_allowance": "Records a time-limited spending allowance for a specific spender through Permit2 on-chain, expiring automatically based on your permit expiry setting. Requires your wallet signature.",
+    "sign_permit2_permit": "Signs a gasless, time-limited Permit2 permission allowing a specific spender to use an exact token amount. Requires your wallet signature.",
+    "transferfrom": "Moves tokens from another wallet that has already approved you to spend them. Requires your wallet signature.",
+    "permit2_transferfrom": "Moves tokens from another wallet using an active Permit2 allowance they granted you. Requires your wallet signature.",
+    "get_bal": "Reads your wallet's current balance for a token without changing anything on-chain.",
+    "get_exchange_Rate": "Checks the current swap quote between two tokens on the selected decentralized exchange.",
+    "allowance": "Checks how much of a token a spender is currently allowed to spend from an account.",
+    "get_permit2_allowance": "Checks how much of a token a spender is allowed to use through Permit2.",
+    "get_permit2_expiry_time": "Checks how much time remains before a Permit2 spending allowance expires.",
+    "list_approvals": "Lists the token approvals, permits, and Permit2 permissions you have granted through this app.",
+    "check_registry": "Looks up a saved contact name in your address book to find their wallet address.",
+    "doc_search": "Reads an attached file or the app's built-in guide to extract specific details or answer a question.",
+    "product_info": "Answers questions about this app, your connected wallet, network, settings, and available tools.",
+    "websearch": "Looks up public information online or reads a webpage you reference.",
+    "math": "Performs arithmetic or comparisons locally, such as splitting amounts or checking balances against thresholds.",
+    "ask_user": "Pauses and asks you a clarifying question before continuing when a request needs your input.",
+}
 
 
 class AppSession:
@@ -3186,8 +3336,11 @@ class AppSession:
                         log.warning("Could not migrate legacy pincode hash")
                     os.environ.pop(_PIN_ENV_NAME, None)
         self._pin_lock = threading.Lock()
-        self._pin_failures: int = 0
-        self._pin_locked_until: float = 0.0
+        # Wrong-PIN backoff, kept by the backend in an encrypted record next to .env so that a restart,
+        # a clock change or an edit to the file cannot reset it (see app/pin_attempts.py).
+        self._pin_attempts = PinAttemptLimiter(
+            self._pin_key_path.parent / ATTEMPTS_FILENAME if self._pin_key_path is not None else None
+        )
         if hasattr(self.bridge, "set_pin_handler"):
             self.bridge.set_pin_handler(self.apply_pin_auth)
         if hasattr(self.bridge, "set_pin_configured"):
@@ -3416,6 +3569,22 @@ class AppSession:
             out[str(cid)] = entries
         return out
 
+    def _tools_payload(self) -> list[dict[str, Any]]:
+        """Settings -> Tools: every planner tool, its kind, plain-English description and on/off state."""
+        enabled = self.policy.enabled_tools
+        out: list[dict[str, Any]] = []
+        for name in TOOLS.names():
+            spec = TOOLS.get(name).spec
+            out.append(
+                {
+                    "name": name,
+                    "kind": spec.exec_class,
+                    "description": _TOOL_EXPLANATIONS.get(name, spec.description),
+                    "enabled": enabled is None or name in enabled,
+                }
+            )
+        return out
+
     def _publish_page_setup(self) -> None:
         if not hasattr(self.bridge, "set_runtime_setup"):
             return
@@ -3448,6 +3617,7 @@ class AppSession:
                 address_books={cid: dict(book) for cid, book in self._address_books.items()},
                 tokens=self._tokens_payload(),
                 page_defaults=dict(self._page_defaults),
+                tools=self._tools_payload(),
                 **(
                     {"helios": {"ok": self.helios_status[0], "detail": self.helios_status[1]}}
                     if self.helios_status is not None
@@ -3574,7 +3744,7 @@ class AppSession:
         reader: str,
         ask_before_every_signing: Optional[bool] = None,
     ) -> str:
-        """The app information document for this run (read by doc_search as <doc_0>)."""
+        """The app information document for this run (read by product_info and legacy doc_search on <doc_0>)."""
         doc_text, _slots, _static_doc = self._app_info_bundle_for_run(
             account=account,
             chain_id=chain_id,
@@ -4026,8 +4196,22 @@ class AppSession:
 
         policy_updated = False
         new_policy: Optional[PolicyConfig] = None
-        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg:
+        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg or "enabled_tools" in msg:
             raw_caps = msg.get("policy_caps", self.policy.caps)
+            # Settings -> Tools: the tools the planner may use (all of them: no restriction, saved as null).
+            raw_enabled: Optional[set[str]] = self.policy.enabled_tools
+            if "enabled_tools" in msg:
+                listed = msg.get("enabled_tools")
+                if listed is None:
+                    raw_enabled = None
+                else:
+                    if not isinstance(listed, list) or not all(isinstance(t, str) for t in listed):
+                        raise _err("bad_setup", "enabled_tools must be a list of tool names")
+                    known = set(TOOLS.names())
+                    unknown = sorted(set(listed) - known)
+                    if unknown:
+                        raise _err("bad_setup", f"unknown tools: {', '.join(unknown)}")
+                    raw_enabled = None if set(listed) == known else set(listed)
             raw_auto = msg.get("auto_approve_limit", self.policy.auto_approve_limit)
             raw_expiry = msg.get("permit_expiry_seconds", self.policy.permit_expiry_seconds)
             try:
@@ -4037,7 +4221,7 @@ class AppSession:
                         "auto_approve_limit": raw_auto,
                         "slippage_default_bps": self.policy.slippage_default_bps,
                         "slippage_max_bps": self.policy.slippage_max_bps,
-                        "enabled_tools": self.policy.enabled_tools,
+                        "enabled_tools": raw_enabled,
                         "max_permit_deadline_seconds": self.policy.max_permit_deadline_seconds,
                         "permit_expiry_seconds": raw_expiry,
                     }
@@ -4052,6 +4236,18 @@ class AppSession:
                         f"max_permit_deadline_seconds ({new_policy.max_permit_deadline_seconds}) from the policy file"
                     ),
                 )
+            for sym, auto_lim in sorted(new_policy.auto_approve_limit.items()):
+                cap = new_policy.caps.get(sym)
+                if cap is None:
+                    continue
+                if auto_lim >= cap.per_request or auto_lim >= cap.per_recipient:
+                    raise _err(
+                        "bad_setup",
+                        (
+                            f"{sym}: auto-approve limit ({auto_lim}) must be strictly below both caps "
+                            f"(per-request {cap.per_request}, per-recipient {cap.per_recipient})"
+                        ),
+                    )
             policy_updated = True
 
         has_search_id = "search" in msg and msg.get("search") is not None
@@ -4621,15 +4817,72 @@ class AppSession:
                 )
             if not isinstance(msg, dict):
                 return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
-            now = time.monotonic()
-            if now < self._pin_locked_until:
-                wait_s = max(1, math.ceil(self._pin_locked_until - now))
+            wait_s = self._pin_attempts.wait_seconds()
+            if wait_s > 0:
                 return (
                     False,
-                    f"Too many incorrect attempts. Try again in {wait_s}s.",
+                    _pin_wait_message(wait_s, tampered=self._pin_attempts.tampered),
                     self._pin_hash is not None,
                 )
             mode = msg.get("mode")
+            if mode == "change":
+                old_pin = msg.get("old_pin")
+                new_pin = msg.get("new_pin")
+                if self._pin_hash is None:
+                    return False, "No password is set yet.", False
+                if (
+                    not isinstance(old_pin, str)
+                    or _PIN_RE.fullmatch(old_pin) is None
+                    or not isinstance(new_pin, str)
+                    or _PIN_RE.fullmatch(new_pin) is None
+                ):
+                    return False, "Passwords must be 6 digits.", True
+                if not _verify_pin_hash(old_pin, self._pin_hash):
+                    lock_s = self._pin_attempts.record_failure()
+                    if lock_s > 0:
+                        return (
+                            False,
+                            f"Incorrect current password. Too many attempts — try again in {_format_wait(lock_s)}.",
+                            True,
+                        )
+                    return False, "Incorrect current password.", True
+                # The settings vault is encrypted with the PIN: the old PIN opens it, then it is
+                # encrypted again with the new one before the new PIN is stored.
+                vault = file_overlay.active_provider()
+                rekeyed = False
+                if isinstance(vault, SettingsVault):
+                    try:
+                        vault.rekey(old_pin, new_pin)
+                        rekeyed = True
+                    except (ModuleError, OSError) as exc:
+                        # rekey() writes before it switches keys, so the vault still opens with the old PIN.
+                        log.warning("Settings vault could not be re-encrypted: %s", getattr(exc, "code", type(exc).__name__))
+                        return False, "Your settings could not be re-encrypted, so the password was not changed.", True
+                hashed = _hash_pin(new_pin)
+                if self._pin_key_path is not None:
+                    try:
+                        self._save_pin_hash(hashed)
+                    except OSError:
+                        log.warning("Password could not be saved")
+                        if rekeyed:
+                            # Keep the vault and the stored PIN in step: back to the old PIN.
+                            try:
+                                vault.rekey(new_pin, old_pin)
+                            except (ModuleError, OSError):
+                                log.error("Settings vault is on the new password but the password could not be stored")
+                                return (
+                                    False,
+                                    "The password could not be saved, and your settings now open only with the new "
+                                    "password. Try changing it again.",
+                                    True,
+                                )
+                        return False, "Password could not be saved.", True
+                self._pin_hash = hashed
+                self._pin_attempts.record_success()
+                if hasattr(self.bridge, "set_pin_configured"):
+                    self.bridge.set_pin_configured(True)
+                log.info("Pincode changed")
+                return True, "Password updated.", True
             pin = msg.get("pin")
             if mode not in ("existing", "setup") or not isinstance(pin, str) or _PIN_RE.fullmatch(pin) is None:
                 return False, "Enter all 6 digits of your pincode to continue.", self._pin_hash is not None
@@ -4649,8 +4902,7 @@ class AppSession:
                         log.warning("Pincode could not be saved")
                         return False, "Pincode could not be saved.", False
                 self._pin_hash = hashed
-                self._pin_failures = 0
-                self._pin_locked_until = 0.0
+                self._pin_attempts.record_success()
                 if hasattr(self.bridge, "set_pin_configured"):
                     self.bridge.set_pin_configured(True)
                 log.info("Pincode configured for the first time")
@@ -4662,50 +4914,26 @@ class AppSession:
                     False,
                 )
             if _verify_pin_hash(pin, self._pin_hash):
-                self._pin_failures = 0
-                self._pin_locked_until = 0.0
+                self._pin_attempts.record_success()
                 log.info("Pincode verified")
                 return True, "Pincode verified.", True
-            self._pin_failures += 1
-            if self._pin_failures >= _PIN_MAX_FAILURES:
-                self._pin_locked_until = now + _PIN_LOCKOUT_SECONDS
-                self._pin_failures = 0
-                log.warning("Pincode locked out for %ds after repeated failures", int(_PIN_LOCKOUT_SECONDS))
+            lock_s = self._pin_attempts.record_failure()
+            if lock_s > 0:
                 return (
                     False,
-                    f"Incorrect pincode. Too many attempts — try again in {int(_PIN_LOCKOUT_SECONDS)}s.",
+                    f"Incorrect pincode. Too many attempts — try again in {_format_wait(lock_s)}.",
                     True,
                 )
             log.warning("Rejected pincode login: incorrect pincode")
             return False, "Incorrect pincode.", True
 
     def _load_pin_hash(self) -> Optional[str]:
-        self._pin_store_unreadable = False
-        if self._pin_key_path is not None and secrets_store.available():
-            if self._pin_key_path.is_file():
-                secrets_store.migrate_pin_file(self._pin_key_path, _is_valid_pin_hash)
-            ks_hash, read_ok = secrets_store.get_checked(_PIN_ENV_NAME)
-            if not read_ok:
-                self._pin_store_unreadable = True
-                log.warning("System keystore could not be read when loading pincode hash")
-                return None
-            cleaned = ks_hash.strip() if isinstance(ks_hash, str) else ""
-            if cleaned and _is_valid_pin_hash(cleaned):
-                return cleaned
-        key_file_hash = self._read_pin_key_file()
-        cleaned_file = key_file_hash.strip() if isinstance(key_file_hash, str) else ""
-        if cleaned_file and _is_valid_pin_hash(cleaned_file):
-            return cleaned_file
-        return None
+        hashed, unreadable = load_pin_hash(self._pin_key_path)
+        self._pin_store_unreadable = unreadable
+        return hashed
 
     def _save_pin_hash(self, hashed: str) -> None:
-        if self._pin_key_path is None:
-            return
-        cleaned = hashed.strip()
-        if secrets_store.available():
-            if secrets_store.set(_PIN_ENV_NAME, cleaned) and secrets_store.get(_PIN_ENV_NAME) == cleaned:
-                return
-        self._write_pin_key_file(cleaned)
+        save_pin_hash(self._pin_key_path, hashed)
 
     def _save_api_key_secret(self, name: str, value: Optional[str]) -> str:
         """Save or clear an API key in the OS keystore (falling back to .env when unavailable)."""
@@ -4726,39 +4954,10 @@ class AppSession:
         return "env"
 
     def _read_pin_key_file(self) -> Optional[str]:
-        if self._pin_key_path is None:
-            return None
-        path = self._pin_key_path
-        try:
-            if not path.is_file():
-                return None
-            raw = path.read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError):
-            log.warning("Could not read pin key file %s", path)
-            return None
-        return raw or None
+        return _read_pin_key_file_at(self._pin_key_path)
 
     def _write_pin_key_file(self, hashed: str) -> None:
-        if self._pin_key_path is None:
-            return
-        path = self._pin_key_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(prefix=".pin.key.", suffix=".tmp", dir=str(path.parent))
-        tmp_path = Path(tmp_name)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(hashed.strip() + "\n")
-            try:
-                os.chmod(tmp_path, 0o600)
-            except OSError:
-                pass
-            os.replace(tmp_path, path)
-        except BaseException:
-            try:
-                tmp_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-            raise
+        _write_pin_key_file_at(self._pin_key_path, hashed)
 
     @staticmethod
     def _read_env_file(path: Path) -> dict[str, str]:
@@ -4876,7 +5075,7 @@ class AppSession:
             return True, ""
         path = Path(self._settings_path)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(file_overlay.read_text(path))
         except (OSError, json.JSONDecodeError):
             log.warning("Could not read settings file %s", path)
             return False, "Settings could not be saved."
@@ -4978,13 +5177,17 @@ class AppSession:
                 if not pol_path.is_absolute():
                     pol_path = (path.parent / pol_path).resolve()
                 try:
-                    pol_data = json.loads(pol_path.read_text(encoding="utf-8"))
+                    pol_data = json.loads(file_overlay.read_text(pol_path))
                     if isinstance(pol_data, dict):
                         pol_data["caps"] = caps_json
                         pol_data["auto_approve_limit"] = auto_json
                         if "permit_expiry_seconds" in pol_data or self.policy.permit_expiry_seconds != PERMIT_DEADLINE_SECONDS:
                             pol_data["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
-                        pol_path.write_text(json.dumps(pol_data, indent=2) + "\n", encoding="utf-8")
+                        if self.policy.enabled_tools is None:
+                            pol_data.pop("enabled_tools", None)
+                        else:
+                            pol_data["enabled_tools"] = sorted(self.policy.enabled_tools)
+                        file_overlay.write_text(pol_path, json.dumps(pol_data, indent=2) + "\n")
                         policy_log = f" (token caps written to {pol_path.name})"
                 except (OSError, json.JSONDecodeError):
                     policy_failed = True
@@ -4993,11 +5196,20 @@ class AppSession:
                 raw_policy["caps"] = caps_json
                 raw_policy["auto_approve_limit"] = auto_json
                 raw_policy["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
+                if self.policy.enabled_tools is None:
+                    raw_policy.pop("enabled_tools", None)
+                else:
+                    raw_policy["enabled_tools"] = sorted(self.policy.enabled_tools)
                 policy_log = " (token caps written to settings file)"
             else:
                 data["policy"] = {
                     "caps": caps_json,
                     "auto_approve_limit": auto_json,
+                    **(
+                        {"enabled_tools": sorted(self.policy.enabled_tools)}
+                        if self.policy.enabled_tools is not None
+                        else {}
+                    ),
                 }
                 policy_log = " (token caps written to settings file)"
 
@@ -5014,7 +5226,7 @@ class AppSession:
                 if not ab_path.is_absolute():
                     ab_path = (path.parent / ab_path).resolve()
                 try:
-                    ab_path.write_text(json.dumps(book_to_write, indent=2) + "\n", encoding="utf-8")
+                    file_overlay.write_text(ab_path, json.dumps(book_to_write, indent=2) + "\n")
                     policy_log += f" (address book written to {ab_path.name})"
                 except OSError:
                     address_book_failed = True
@@ -5029,7 +5241,7 @@ class AppSession:
             log.warning("Refused to write the API key into settings file %s", path)
             return False, "Settings could not be saved."
         try:
-            path.write_text(text, encoding="utf-8")
+            file_overlay.write_text(path, text)
         except OSError:
             log.warning("Settings file %s could not be updated", path)
             return False, "Settings could not be saved."
@@ -5115,7 +5327,7 @@ class AppSession:
             return True
         path = Path(self._settings_path)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(file_overlay.read_text(path))
         except (OSError, json.JSONDecodeError):
             log.warning("Could not read settings file %s", path)
             return False
@@ -5135,7 +5347,7 @@ class AppSession:
         if self._page_defaults:
             data["page_defaults"] = dict(sorted(self._page_defaults.items()))
         try:
-            path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            file_overlay.write_text(path, json.dumps(data, indent=2) + "\n")
         except OSError:
             log.warning("Settings file %s could not be updated", path)
             return False
@@ -5394,6 +5606,7 @@ class AppSession:
         return "RPC: " + ("; ".join(parts) if parts else "none answering yet")
 
     def stop(self) -> None:
+        self._pin_attempts.close()
         self._helios.stop()
         self.bridge.stop()
 
@@ -6328,6 +6541,8 @@ class AppSession:
             self._check_cancelled(run_id)
             if cloud_approved_for_run:
                 return True
+            if reason == "complex" and not self.cloud_planner_ask:
+                return True
             if reason == "complex":
                 why = "This request is too complex for the model on this computer"
             elif reason == "local_unreachable":
@@ -6335,6 +6550,17 @@ class AppSession:
                     "The model on this computer is not running (nothing answered at its address; "
                     "start llama.cpp to stay local)"
                 )
+            elif reason == "local_timeout":
+                why = "The model on this computer took too long to answer"
+            elif reason == "local_runaway":
+                why = "The model on this computer kept writing without finishing a plan (it reached its reply limit)"
+            elif reason == "local_context":
+                why = (
+                    "The model on this computer refused the request (HTTP 400), most often because the "
+                    "request is longer than its context size (restart llama-server with -c 32768 to stay local)"
+                )
+            elif reason == "local_error":
+                why = "The model on this computer returned an error"
             else:
                 why = "The model on this computer could not plan this request"
             q_text = (
@@ -6408,7 +6634,7 @@ class AppSession:
 
         while True:
             planning_start_detail: dict[str, Any] = (
-                {"clarification_round": round_num} if round_num in (1, 2) else {}
+                {"clarification_round": round_num} if 1 <= round_num <= MAX_CLARIFICATION_ROUNDS else {}
             )
             self.bridge.send_status(run_id, "planning", planning_start_detail)
             cloud_mode = self.planner_mode == "cloud"
@@ -6444,14 +6670,14 @@ class AppSession:
                         _plan_choose,
                         cloud_llm=selected_cloud_llm,
                         # Cloud mode: threshold 0 sends every request to the cloud model, without
-                        # asking (the user chose Cloud). Local mode: the cloud model only at the
-                        # threshold, and no switch to the cloud when the local model fails.
+                        # asking (the user chose Cloud). Local mode: the cloud model at the
+                        # threshold (asking when cloud_planner_ask is true), or after a local
+                        # failure or unreachable local server (always asking Approve / Deny).
                         threshold=0 if cloud_mode else self.cloud_threshold,
-                        confirm_cloud=(
-                            None if cloud_mode else (_confirm_cloud if self.cloud_planner_ask else None)
-                        ),
+                        confirm_cloud=None if cloud_mode else _confirm_cloud,
                         rpc=rpc,
-                        fallback_to_cloud=False,
+                        fallback_to_cloud=not cloud_mode,
+                        disabled_tools=(set(TOOLS.names()) - self.policy.enabled_tools) if self.policy.enabled_tools is not None else None,
                     )
                 if getattr(plan_res, "preview", False) is True:
                     preview_run = True
@@ -6476,9 +6702,9 @@ class AppSession:
                     prefix = "I need one more detail: "
                     if question_text is not None and question_text.startswith(prefix):
                         rendered_missing = question_text[len(prefix) :]
-                        unclear_msg = f"Still unclear after two questions. Last thing missing: {rendered_missing}"
+                        unclear_msg = f"Still unclear after {MAX_CLARIFICATION_ROUNDS} questions. Last thing missing: {rendered_missing}"
                     else:
-                        unclear_msg = "Still unclear after two questions."
+                        unclear_msg = f"Still unclear after {MAX_CLARIFICATION_ROUNDS} questions."
                     raise ModuleError(
                         exc.module,
                         "still_unclear",
@@ -6596,7 +6822,7 @@ class AppSession:
             "model": getattr(plan_res, "used", "local"),
             "complexity": getattr(plan_res, "complexity", 0),
         }
-        if round_num in (1, 2):
+        if 1 <= round_num <= MAX_CLARIFICATION_ROUNDS:
             planning_done_detail["clarification_round"] = round_num
         if preview_run:
             planning_done_detail["preview"] = True
@@ -6615,7 +6841,7 @@ class AppSession:
         # The "What left" panel names the exchange only when this plan quotes or swaps.
         recorder.exchange_used = any(
             str(getattr(n, "call", "") or "").split("(", 1)[0].strip()
-            in ("swap", "swap_and_send", "get_exchange_rate")
+            in ("swap", "swap_and_send", "get_exchange_Rate")
             for n in plan_res.nodes
         )
         self.bridge.send_status(run_id, "checking", {})
@@ -6917,6 +7143,7 @@ class AppSession:
             search_cb = _recorded_search
 
         effective_exchange_router = _resolve_exchange_router(selected_exchange_opt, prompt.chain_id)
+        exchange_choices, exchange_labels = _build_exchange_choices(self._exchange_options, prompt.chain_id)
 
         ctx = ToolContext(
             rpc=rpc,
@@ -6941,6 +7168,8 @@ class AppSession:
                 "exchange_id": selected_exchange_opt.id if selected_exchange_opt is not None else None,
                 "exchange_label": selected_exchange_opt.label if selected_exchange_opt is not None else None,
                 "exchange_router": effective_exchange_router,
+                "exchange_choices": exchange_choices,
+                "exchange_labels": exchange_labels,
                 "protections_off": self._protections_off,
                 "approval_record": self._approval_record,
                 "app_info_slots": app_info_slots,
@@ -7011,6 +7240,17 @@ class AppSession:
             on_node=_on_node_live,
             check_cancelled=lambda: self._check_cancelled(run_id),
         )
+        for sid in (list(report.order) if report.order else list(report.status.keys())):
+            meta = report.output_meta.get(sid)
+            if isinstance(meta, dict):
+                ex_lbl = meta.get("exchange_label")
+                if isinstance(ex_lbl, str) and ex_lbl.strip():
+                    recorder.record_exchange(ex_lbl)
+            summary = report.summaries.get(sid)
+            if isinstance(summary, dict):
+                for line in summary.get("lines") or ():
+                    if isinstance(line, str) and line.startswith("Exchange: "):
+                        recorder.record_exchange(line.split(": ", 1)[1])
         tx_err = next((e for e in report.errors if _is_broadcast_tx_error(e)), None)
         if tx_err is None:
             self._check_cancelled(run_id)

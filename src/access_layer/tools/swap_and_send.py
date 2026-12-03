@@ -1,4 +1,4 @@
-"""swap_and_send(from, to, amount, to_address, slippage?): Uniswap V2 swap to another address. Unsigned."""
+"""swap_and_send(from, to, amount, to_address, slippage?, exchange?): V2 swap to another address. Unsigned."""
 from __future__ import annotations
 from typing import Any
 
@@ -24,6 +24,8 @@ class SwapAndSendTool(Tool):
                     description="recipient of the bought token"),
             ArgSpec(name="slippage", accepted=["number"], optional=True,
                     description="max slippage in percent (e.g. 0.5 = 0.5%)"),
+            ArgSpec(name="exchange", accepted=["string"], optional=True,
+                    description="optional exchange name ('uniswap' or 'sushiswap'); defaults to the page's choice"),
         ],
     )
 

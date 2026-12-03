@@ -18,8 +18,8 @@ Failure codes (ModuleError with module="dag.static_checks"):
       output_not_parent, unknown_placeholder, unknown_attachment, attachment_position,
       literal_position, literal_bound, arg_count, arg_type, string_placeholder,
       bad_websearch_type, bad_doc_search_type, bad_description, description_too_long,
-      untrusted_in_description, unknown_spender, bad_string_argument, untrusted_from,
-      untrusted_spender, text_output_used, cond_pairing, branch_merge, wallet_to_web,
+      untrusted_in_description, unknown_spender, bad_string_argument,
+      text_output_used, cond_pairing, branch_merge, wallet_to_web,
       wallet_data_in_query, name_in_search_query, untrusted_in_query, doc_search_has_parents, bad_display,
       planner_only_amount.
 """
@@ -135,6 +135,25 @@ def _is_yn_output(kind: str) -> bool:
     return kind in YES_NO_OUTPUT_KINDS
 
 
+def bind_tool_args(spec: Any, pc_args: list[Arg]) -> list[tuple[int, Arg, Any]]:
+    """Pair parsed call args with ToolSpec.args, allowing optional trailing `exchange` when the prior optional arg is omitted."""
+    specs = spec.args
+    if (
+        len(specs) >= 2
+        and len(pc_args) == len(specs) - 1
+        and specs[-1].name == "exchange"
+        and specs[-1].optional
+        and specs[-2].optional
+        and pc_args[-1].kind == "string"
+        and pc_args[-1].raw.strip().lower() != "null"
+        and "string" not in specs[-2].accepted
+    ):
+        bound = [(i, pc_args[i], specs[i]) for i in range(len(pc_args) - 1)]
+        bound.append((len(pc_args) - 1, pc_args[-1], specs[-1]))
+        return bound
+    return [(i, a, s) for i, (a, s) in enumerate(zip(pc_args, specs))]
+
+
 def check_dag(
     nodes: list[Node],
     dict_entries: Any,
@@ -207,11 +226,15 @@ def check_dag(
     for n in nodes:
         pc = parsed[n.id]
         for pos, a in enumerate(pc.args):
-            if n.type == "tool" and pc.tool in ("doc_search", "websearch") and pos == 2:
+            if n.type == "tool" and (
+                (pc.tool in ("doc_search", "websearch") and pos == 2)
+                or (pc.tool == "product_info" and pos == 0)
+            ):
                 for ptype, _idx, raw in _refs(a):
                     raise _err(
                         "placeholder_in_description",
-                        f"placeholder {raw} is not allowed in {pc.tool} description; use plain words",
+                        f"placeholder {raw} is not allowed in {pc.tool} "
+                        f"{'question' if pc.tool == 'product_info' else 'description'}; use plain words",
                         n.id,
                         arg=raw,
                         ptype=ptype,
@@ -233,7 +256,7 @@ def check_dag(
                         if qtype != "text":
                             raise _err(
                                 "app_info_text_only",
-                                "the app info document <doc_0> can only be read with doc_search type 'text'",
+                                'the app info document <doc_0> can only be read as text; use product_info("...")',
                                 n.id,
                                 arg=raw,
                             )
@@ -294,6 +317,8 @@ def check_dag(
                 f"{pc.tool} takes {req_count}..{len(spec.args)} args, got {len(pc.args)}",
                 n.id,
             )
+        if pc.tool == "product_info":
+            text_output_ids.add(n.id)
         if pc.tool in extract_type_rules and len(spec.args) >= 2:
             valid_types, bad_code = extract_type_rules[pc.tool]
             type_arg = pc.args[1]
@@ -365,7 +390,7 @@ def check_dag(
             _walk(arg)
             return leaves
 
-        for pos, (a, aspec) in enumerate(zip(pc.args, spec.args)):
+        for pos, a, aspec in bind_tool_args(spec, pc.args):
             k = kind_of(a)
             if k not in aspec.accepted:
                 raise _err(
@@ -416,7 +441,9 @@ def check_dag(
                             n.id,
                             arg=a.raw,
                         )
-                if pc.tool in ("doc_search", "websearch") and aspec.name == "description":
+                if (pc.tool in ("doc_search", "websearch") and aspec.name == "description") or (
+                    pc.tool == "product_info" and aspec.name == "question"
+                ):
                     desc = a.raw.strip()
                     if not desc:
                         raise _err("bad_description", "description must not be empty", n.id)
@@ -448,30 +475,8 @@ def check_dag(
                             n.id,
                             arg=a.raw,
                         )
-            if origin_rules and pc.tool in ("transferfrom", "permit2_transferfrom") and aspec.name == "from" and k == "crypto_address":
-                if not d[a.raw].trusted:
-                    raise _err(
-                        "untrusted_from",
-                        f"{pc.tool}.from {a.raw} must have trusted origins (user, paste, or address_book)",
-                        n.id,
-                        arg=a.raw,
-                        origins=sorted(d[a.raw].origins),
-                    )
-            if origin_rules and pc.tool in ("approve", "permit", "sign_permit2_permit", "set_permit2_allowance") and aspec.name == "spender" and k == "crypto_address":
-                entry = d[a.raw]
-                if "ens" in entry.origins:
-                    ens_name_origins = entry.origins - {"ens"}
-                    spender_ok = bool(ens_name_origins) and ens_name_origins.issubset({"user", "paste", "address_book"})
-                else:
-                    spender_ok = entry.trusted and entry.origins.issubset({"user", "paste", "address_book"})
-                if not spender_ok:
-                    raise _err(
-                        "untrusted_spender",
-                        f"{pc.tool}.spender {a.raw} must only have trusted origins (user, paste, or address_book)",
-                        n.id,
-                        arg=a.raw,
-                        origins=sorted(entry.origins),
-                    )
+            # Every address, amount and token may come from a document, a web page or ENS, like a send's
+            # recipient: shown as UNTRUSTED on the card, always needing the user's click, and capped.
 
     if any(n.type in ("math", "cond") for n in nodes):
         math_spec = tools.get("math").spec
@@ -646,19 +651,20 @@ def check_dag(
                         n.id,
                         arg=pc.args[2].raw,
                     )
-        elif pc.tool == "doc_search":
+        elif pc.tool in ("doc_search", "product_info"):
+            field_label = "question" if pc.tool == "product_info" else "description"
             for a in pc.args:
                 if a.kind == "string" and _ADDR_RE.search(a.raw):
                     raise _err(
                         "wallet_data_in_query",
-                        "literal address not allowed in doc_search description",
+                        f"literal address not allowed in {pc.tool} {field_label}",
                         n.id,
                         arg=a.raw,
                     )
             if n.parents:
                 raise _err(
                     "doc_search_has_parents",
-                    f"doc_search node {n.id} must have no parents",
+                    f"{pc.tool} node {n.id} must have no parents",
                     n.id,
                     parents=list(n.parents),
                 )

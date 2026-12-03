@@ -184,12 +184,12 @@ def test_deadline_default_30min_override_and_swap_10min():
     "tool_name,arg_name,expected_accepted",
     [
         # Section 3 & 6: approve, permit
-        ("approve", "token", ["currency"]),
-        ("approve", "spender", ["string", "crypto_address"]),
-        ("approve", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
-        ("permit", "token", ["currency"]),
-        ("permit", "spender", ["string", "crypto_address"]),
-        ("permit", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount"]),
+        ("approve", "token", ["currency", "output:doc_search:currency"]),
+        ("approve", "spender", ["string", "crypto_address", "output:websearch:address", "output:doc_search:address", "output:check_registry"]),
+        ("approve", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"]),
+        ("permit", "token", ["currency", "output:doc_search:currency"]),
+        ("permit", "spender", ["string", "crypto_address", "output:websearch:address", "output:doc_search:address", "output:check_registry"]),
+        ("permit", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"]),
         # Section 6: send, swap, swap_and_send, get_bal, get_exchange_Rate, math
         ("send", "to", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
         ("send", "amount", ["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"]),
@@ -204,33 +204,28 @@ def test_deadline_default_30min_override_and_swap_10min():
         ("get_bal", "token", ["currency", "output:doc_search:currency"]),
         ("get_exchange_Rate", "base", ["currency", "output:doc_search:currency"]),
         ("get_exchange_Rate", "quote", ["currency", "output:doc_search:currency"]),
-        ("math", "expression", [
-            "amount", "number", "literal", "output:get_bal", "output:get_exchange_Rate",
-            "output:math", "output:ask_user", "output:websearch:yes_no", "output:websearch:amount",
-            "output:doc_search:amount", "output:doc_search:yes_no",
-            "output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time",
-        ]),
+        ("math", "expression", ["amount", "number", "literal", "output:get_bal", "output:get_exchange_Rate", "output:math", "output:ask_user", "output:websearch:yes_no", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:yes_no", "output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time"]),
         # Section 5: new tools
-        ("allowance", "token", ["currency"]),
-        ("allowance", "owner", ["string", "crypto_address", "output:check_registry"]),
-        ("allowance", "spender", ["string", "crypto_address", "output:check_registry"]),
-        ("transferfrom", "token", ["currency"]),
-        ("transferfrom", "from", ["crypto_address", "output:check_registry"]),
-        ("transferfrom", "to", ["string", "crypto_address", "output:check_registry"]),
-        ("transferfrom", "amount", ["amount", "output:math", "output:allowance"]),
-        ("revoke_allowance", "token", ["currency"]),
-        ("revoke_allowance", "spender", ["string", "crypto_address"]),
-        ("approve_permit2", "token", ["currency"]),
-        ("approve_permit2", "amount", ["amount", "output:math"]),
-        ("sign_permit2_permit", "token", ["currency"]),
-        ("sign_permit2_permit", "spender", ["string", "crypto_address"]),
-        ("sign_permit2_permit", "amount", ["amount", "output:math"]),
-        ("get_permit2_allowance", "token", ["currency"]),
-        ("get_permit2_allowance", "owner", ["string", "crypto_address", "output:check_registry"]),
-        ("get_permit2_allowance", "spender", ["string", "crypto_address"]),
-        ("get_permit2_expiry_time", "token", ["currency"]),
-        ("get_permit2_expiry_time", "owner", ["string", "crypto_address", "output:check_registry"]),
-        ("get_permit2_expiry_time", "spender", ["string", "crypto_address"]),
+        ("allowance", "token", ["currency", "output:doc_search:currency"]),
+        ("allowance", "owner", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("allowance", "spender", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("transferfrom", "token", ["currency", "output:doc_search:currency"]),
+        ("transferfrom", "from", ["crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("transferfrom", "to", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("transferfrom", "amount", ["amount", "output:math", "output:allowance", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"]),
+        ("revoke_allowance", "token", ["currency", "output:doc_search:currency"]),
+        ("revoke_allowance", "spender", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("approve_permit2", "token", ["currency", "output:doc_search:currency"]),
+        ("approve_permit2", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"]),
+        ("sign_permit2_permit", "token", ["currency", "output:doc_search:currency"]),
+        ("sign_permit2_permit", "spender", ["string", "crypto_address", "output:websearch:address", "output:doc_search:address", "output:check_registry"]),
+        ("sign_permit2_permit", "amount", ["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"]),
+        ("get_permit2_allowance", "token", ["currency", "output:doc_search:currency"]),
+        ("get_permit2_allowance", "owner", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("get_permit2_allowance", "spender", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("get_permit2_expiry_time", "token", ["currency", "output:doc_search:currency"]),
+        ("get_permit2_expiry_time", "owner", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
+        ("get_permit2_expiry_time", "spender", ["string", "crypto_address", "output:check_registry", "output:websearch:address", "output:doc_search:address"]),
         ("get_permit2_expiry_time", "display", ["string"]),
     ],
 )
@@ -239,11 +234,25 @@ def test_accepted_kinds_table(tool_name: str, arg_name: str, expected_accepted: 
     assert args_by_name[arg_name].accepted == expected_accepted
 
 
-def test_approval_tools_never_accept_doc_or_web_for_token_or_spender():
-    for tool_name in ("approve", "permit", "transferfrom", "approve_permit2", "sign_permit2_permit", "revoke_allowance"):
+def test_every_transaction_and_allowance_tool_accepts_the_same_sources_as_send():
+    # Addresses, amounts and tokens may come from a contact lookup, a balance, a document or a web page
+    # exactly as for send (document and web values are shown UNTRUSTED and always need the user's click).
+    send = {a.name: set(a.accepted) for a in TOOLS.get("send").spec.args}
+    sources = {
+        "address": {k for k in send["to"] if k.startswith("output:")},
+        "amount": {k for k in send["amount"] if k.startswith("output:") and k != "output:math"},
+        "token": {k for k in send["token"] if k.startswith("output:")},
+    }
+    arg_class = {"spender": "address", "owner": "address", "from": "address", "to": "address",
+                 "to_address": "address", "amount": "amount", "token": "token"}
+    for tool_name in ("approve", "permit", "approve_permit2", "sign_permit2_permit", "set_permit2_allowance",
+                      "revoke_allowance", "allowance", "get_permit2_allowance", "get_permit2_expiry_time",
+                      "transferfrom", "permit2_transferfrom", "swap_and_send"):
         for a in TOOLS.get(tool_name).spec.args:
-            if a.name in ("token", "spender", "from"):
-                assert not any("doc_search" in k or "websearch" in k for k in a.accepted)
+            cls = arg_class.get(a.name)
+            if cls is None or (tool_name == "swap_and_send" and a.name in ("from", "to")):
+                continue
+            assert sources[cls] <= set(a.accepted), (tool_name, a.name, sorted(sources[cls] - set(a.accepted)))
 
 
 # ---- allowance(token, owner, spender) ----

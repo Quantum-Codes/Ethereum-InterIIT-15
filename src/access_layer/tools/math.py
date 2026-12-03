@@ -1,7 +1,7 @@
 """math(expression): one operator, two operands (or one operand alone). Addendum 6.4.
 
 A real parser, never eval. Two modes:
-  type: math -> + - * /        returns Decimal
+  type: math -> + - * / ^      returns Decimal (^ is power; "**" is accepted and read as ^)
   type: cond -> > >= < <= == != returns bool
 
 parse_expression() gives the raw operand tokens so the executor can substitute each operand on its own
@@ -15,15 +15,16 @@ from typing import Any, Optional
 from pydantic import BaseModel
 
 from ..core import ArgSpec, ModuleError, ToolContext, ToolResult, ToolSpec
+from ..core.decimal_math import safe_power
 from .base import TOOLS, Tool
 
 MODULE = "tool.math"
-MATH_OPS = ("+", "-", "*", "/")
+MATH_OPS = ("+", "-", "*", "/", "^")
 COND_OPS = (">=", "<=", "==", "!=", ">", "<")
 COMPLEMENT = {">": "<=", "<=": ">", ">=": "<", "<": ">=", "==": "!=", "!=": "=="}
 
 _OPERAND = r"(<[a-z_]+_[0-9]+>|[0-9]+(?:\.[0-9]+)?|'[A-Za-z0-9 _-]*')"
-_OP = r"(>=|<=|==|!=|>|<|\+|-|\*|/)"
+_OP = r"(>=|<=|==|!=|>|<|\*\*|\^|\+|-|\*|/)"
 _EXPR = re.compile(rf"^\s*{_OPERAND}\s*(?:{_OP}\s*{_OPERAND}\s*)?$")
 
 
@@ -40,7 +41,8 @@ def parse_expression(expr: str) -> MathExpr:
     m = _EXPR.match(expr)
     if not m:
         raise ModuleError(MODULE, "parse_error", f"not `operand [op operand]`: {expr!r}")
-    return MathExpr(left=m.group(1), op=m.group(2), right=m.group(3))
+    op = "^" if m.group(2) == "**" else m.group(2)
+    return MathExpr(left=m.group(1), op=op, right=m.group(3))
 
 
 def _num(v: Any, side: str) -> Decimal:
@@ -75,6 +77,9 @@ def evaluate(left: Any, op: Optional[str], right: Any = None) -> Any:
             return a - b
         if op == "*":
             return a * b
+        if op == "^":
+            # Bounded exact power (core/decimal_math.py): no huge exponents or impossible amounts.
+            return safe_power(a, b, module=MODULE)
         if b == 0:
             raise ModuleError(MODULE, "division_by_zero", "division by zero")
         return a / b
@@ -94,7 +99,7 @@ def evaluate(left: Any, op: Optional[str], right: Any = None) -> Any:
 class MathTool(Tool):
     spec = ToolSpec(
         name="math", exec_class="compute", output_trusted=True,  # executor lowers trust to the least trusted operand
-        description="One arithmetic or comparison operation.",
+        description="One arithmetic (+ - * / ^) or comparison operation.",
         args=[ArgSpec(name="expression",
                       accepted=["amount", "number", "literal", "output:get_bal", "output:get_exchange_Rate",
                                 "output:math", "output:ask_user", "output:websearch:yes_no",

@@ -391,7 +391,9 @@ def test_all_answer_messages_friendly_and_mapped():
     assert m_doc["untrusted"] is True
     assert m_doc["source"] == "document"
     assert raw_doc in m_doc["text"]
-    assert "document" in m_doc["text"].lower()
+    # Since a9aa9aa the text is the answer alone; the page labels it from these fields
+    # ("From document" and "Untrusted" badges), so the user still sees where it came from.
+    assert m_doc["text"] == raw_doc
 
 
 def test_denied_and_failed_signing_messages_are_friendly():
@@ -479,8 +481,6 @@ _SESSION_AND_WIRE_ERROR_CODES = {
     "unknown_attachment",
     "unknown_contact",
     "unknown_spender",
-    "untrusted_from",
-    "untrusted_spender",
     "wallet_no_answer",
     # policy
     "action_not_requested",

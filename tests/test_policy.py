@@ -1645,20 +1645,17 @@ def test_fix4a_raw_spender_trust_and_unknown_contract_warning(monkeypatch: pytes
             assert BOB in joined
             assert "Spender is not in the known-contract list" in s["lines"]
 
-        # Pure untrusted or mixed (user + doc) spender rejected by both spend_of and summarize
-        for bad_val in (
+        # Document / web / ENS spenders are accepted (caps still count them) and the card marks them UNTRUSTED
+        for doc_val in (
             Value(value=BOB, origins=frozenset({"doc"}), trusted=False),
             Value(value=BOB, origins=frozenset({"web"}), trusted=False),
-            Value(value=BOB, origins=frozenset({"ens"}), trusted=False),
-            Value(value=BOB, origins=frozenset({"user", "doc"}), trusted=True),
+            Value(value=BOB, origins=frozenset({"user", "doc"}), trusted=False),
         ):
-            bad_args = {"token": _u("USDC"), "spender": bad_val, "amount": _u("5")}
-            with pytest.raises(ModuleError) as e_cap:
-                spend_of(tool_name, bad_args, sr, account=ACCOUNT)
-            assert e_cap.value.module == "policy.caps" and e_cap.value.code == "untrusted_spender"
-            with pytest.raises(ModuleError) as e_sum:
-                summarize(tool_name, bad_args, sr, account=ACCOUNT)
-            assert e_sum.value.module == "policy.summaries" and e_sum.value.code == "untrusted_spender"
+            doc_args = {"token": _u("USDC"), "spender": doc_val, "amount": _u("5")}
+            assert spend_of(tool_name, doc_args, sr, account=ACCOUNT) == ("USDC", Decimal("5"), BOB)
+            s_doc = summarize(tool_name, doc_args, sr, account=ACCOUNT)
+            sp_line_doc = next(line for line in s_doc["lines"] if line.startswith("Spender:"))
+            assert BOB in sp_line_doc and "[UNTRUSTED]" in sp_line_doc
 
     # Known table spender omits "Spender is not in the known-contract list"
     sr_app_tbl = TOOLS.get("approve").run({"token": "USDC", "spender": "aave", "amount": "5"}, ctx).sign_request
@@ -2135,8 +2132,8 @@ def test_fix18_ens_spender_policy_verification_and_summaries(monkeypatch: pytest
         sp_line_no_meta = next(line for line in s_no_meta["lines"] if line.startswith("Spender:"))
         assert BOB in sp_line_no_meta and "[CALCULATED]" in sp_line_no_meta and "[UNTRUSTED]" not in sp_line_no_meta
 
-        # 3. ENS name from document or web or mixed with document is refused (untrusted_spender)
-        for bad_origins in (
+        # 3. ENS name or address from a document or web page is accepted and counted by the caps
+        for doc_origins in (
             frozenset({"ens", "doc"}),
             frozenset({"ens", "web"}),
             frozenset({"ens", "user", "doc"}),
@@ -2144,20 +2141,16 @@ def test_fix18_ens_spender_policy_verification_and_summaries(monkeypatch: pytest
             frozenset({"doc"}),
             frozenset({"web"}),
         ):
-            bad_spender = Value(
+            doc_spender = Value(
                 value=BOB,
-                origins=bad_origins,
+                origins=doc_origins,
                 trusted=False,
                 meta={"ens": "vitalik.eth"},
             )
-            bad_args = {"token": _u("USDC"), "spender": bad_spender, "amount": _u("5")}
-            with pytest.raises(ModuleError) as e_cap:
-                spend_of(tool_name, bad_args, sr, account=ACCOUNT)
-            assert e_cap.value.module == "policy.caps" and e_cap.value.code == "untrusted_spender"
-
-            with pytest.raises(ModuleError) as e_sum:
-                summarize(tool_name, bad_args, sr, account=ACCOUNT)
-            assert e_sum.value.module == "policy.summaries" and e_sum.value.code == "untrusted_spender"
+            doc_args = {"token": _u("USDC"), "spender": doc_spender, "amount": _u("5")}
+            assert spend_of(tool_name, doc_args, sr, account=ACCOUNT) == ("USDC", Decimal("5"), BOB)
+            s_doc = summarize(tool_name, doc_args, sr, account=ACCOUNT)
+            assert any(line.startswith("Spender:") and BOB in line for line in s_doc["lines"])
 
 
 def test_fix20_multi_step_math_summary_and_12_step_cap():

@@ -113,6 +113,9 @@ class PageLine:
     font_class: str = "unverifiable"  # "trusted" | "mismatch" | "unverifiable" | "image"
     from_image: bool = False
     ocr_score: Optional[float] = None
+    # Original line texts when a wrapped `0x` address was joined into this line (empty otherwise);
+    # `doc_search` checks each of them, not the joined text, against the rendered crop.
+    parts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

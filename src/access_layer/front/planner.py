@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Collection, Any, Callable, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -86,6 +86,22 @@ def _load_prompt(filename: str) -> str:
         return path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ModuleError(MOD, "missing_prompt", f"cannot read prompt file {filename}: {exc}") from exc
+
+
+def prompt_without_tools(prompt: str, disabled: Collection[str]) -> str:
+    """Drop disabled tools' rows from the tool table and name them as turned off (Settings -> Tools)."""
+    off = sorted(set(disabled))
+    if not off:
+        return prompt
+    lines = prompt.split("\n")
+    kept = [ln for ln in lines if not any(ln.startswith(f"  {t}(") for t in off)]
+    out = "\n".join(kept)
+    note = (
+        "Turned off by the user in Settings -> Tools (never use them; if the request needs one, reply with "
+        "error unsupported_action and say it is turned off in Settings -> Tools): " + ", ".join(off) + "\n"
+    )
+    marker = "\nArgument sources and constraints:"
+    return out.replace(marker, "\n" + note + marker, 1) if marker in out else out + "\n" + note
 
 
 def _unwrap_yaml_fence(text: str) -> str:
@@ -294,6 +310,21 @@ def _extract_typed_text(tagged_text: str) -> str:
     m = _USER_BLOCK_RE.search(tagged_text)
     inner = m.group(1) if m else tagged_text
     return _PASTE_BLOCK_RE.sub(" ", inner)
+
+
+_NO_CONTACT_SENTENCE_RE = re.compile(r"No contact named (.+?) in your address book\.?", re.DOTALL)
+
+
+def _typed_by_user(name: str, typed_text: str, entries_by_ph: dict[str, DictEntry]) -> bool:
+    """True if `name` (at most 40 characters, one line) appears as whole words in the user's typed text."""
+    if len(name) > 40 or "\n" in name or "\r" in name:
+        return False
+    rendered = _render_question_for_user(typed_text, entries_by_ph)
+    words = [re.escape(w) for w in name.split()]
+    if not words:
+        return False
+    pattern = r"(?<![A-Za-z0-9_])" + r"\s+".join(words) + r"(?![A-Za-z0-9_])"
+    return re.search(pattern, rendered, re.IGNORECASE) is not None
 
 
 def _unknown_contact_from_lookup(item: str, typed_text: str) -> str | None:
@@ -591,13 +622,16 @@ def _run_attempt(
                     and raw_missing[0] in ('"', "'")
                 ):
                     raw_missing = raw_missing[1:-1].strip()
-                if raw_missing:
-                    if raw_missing.startswith("No contact named ") and "in your address book." in raw_missing:
-                        msg = raw_missing
-                    else:
-                        msg = f'No contact named "{raw_missing}" in your address book.'
+                m_sentence = _NO_CONTACT_SENTENCE_RE.fullmatch(raw_missing)
+                if m_sentence:
+                    raw_missing = m_sentence.group(1).strip().strip("\"'").strip()
+                # The model writes `missing`; show it only if the user typed that exact name, so a
+                # model cannot put its own sentence (e.g. a phishing line) into the app's message.
+                if raw_missing and _typed_by_user(raw_missing, typed_text, entries_by_ph):
+                    msg = f'No contact named "{raw_missing}" in your address book.'
                 else:
-                    msg = "No such contact in your address book."
+                    raw_missing = ""
+                    msg = "That contact isn't in your address book."
                 raise ModuleError(
                     MOD,
                     "unknown_contact",
@@ -644,12 +678,15 @@ def plan(
     confirm_cloud: Callable[[str], bool] | None = None,
     rpc: Any = None,
     fallback_to_cloud: bool = True,
+    disabled_tools: Collection[str] = (),
 ) -> PlanResult:
     """Run the one-model planner (with complexity routing and cloud escalation) and validate the DAG.
 
     The cloud model plans when the complexity score reaches `threshold` (threshold 0: always).
-    fallback_to_cloud=False keeps a request below the threshold on the local model even when the
-    local model fails or is not running (the app's "Local" planner mode).
+    With fallback_to_cloud=True (the default, used in the app's "Local" planner mode), a local
+    plan_failed, too_many_turns, an unreachable local server, a local timeout, or an HTTP error from
+    the local server (for example 400 when its context size is too small) escalates once to cloud_llm
+    after confirm_cloud approves; fallback_to_cloud=False disables that escalation.
     """
     if not isinstance(tagged, TaggedRequest):
         raise ModuleError(MOD, "bad_input", "tagged must be a TaggedRequest")
@@ -675,7 +712,7 @@ def plan(
 
     tagged = resolve_tagged_ens(tagged, rpc)
     c = compute_complexity(tagged)
-    prompt = _load_prompt("one_model.txt")
+    prompt = prompt_without_tools(_load_prompt("one_model.txt"), disabled_tools)
     transcript: list[dict[str, str]] = []
     cloud_approved = False
 
@@ -687,7 +724,7 @@ def plan(
             raise ModuleError(
                 MOD,
                 "cloud_declined",
-                "The request was not sent to the cloud model. Try a simpler request.",
+                "The request was not sent to the cloud model. Try a simpler request, or rephrase it.",
                 {"reason": reason},
             )
         cloud_approved = True
@@ -703,7 +740,19 @@ def plan(
             tagged, exact_book, active_llm, prompt, transcript, slot=used
         )
     except ModuleError as exc:
-        local_unreachable = exc.module == "front.llm" and exc.code == "request_failed"
+        llm_exc = exc.module == "front.llm"
+        local_unreachable = llm_exc and exc.code == "request_failed"
+        # FIX67 follow-up: a slow local model (timeout) and an HTTP error from the local server (for
+        # example 400 when the request is longer than its context size) are local failures too.
+        local_timeout = llm_exc and exc.code == "timeout"
+        # A reply cut at its token limit: the local model kept writing without finishing.
+        local_runaway = llm_exc and exc.code == "output_limit" and exc.details.get("local") is True
+        local_http_error = (
+            llm_exc
+            and exc.code == "http_error"
+            and exc.details.get("local") is True
+            and not exc.details.get("key_rejected")
+        )
         if (
             fallback_to_cloud
             and not use_cloud_first
@@ -711,9 +760,22 @@ def plan(
             and (
                 (exc.module == MOD and exc.code in ("plan_failed", "too_many_turns"))
                 or local_unreachable
+                or local_timeout
+                or local_runaway
+                or local_http_error
             )
         ):
-            _ensure_cloud_approved("local_unreachable" if local_unreachable else "local_failed")
+            if local_unreachable:
+                fallback_reason = "local_unreachable"
+            elif local_timeout:
+                fallback_reason = "local_timeout"
+            elif local_runaway:
+                fallback_reason = "local_runaway"
+            elif local_http_error:
+                fallback_reason = "local_context" if exc.details.get("status") == 400 else "local_error"
+            else:
+                fallback_reason = "local_failed"
+            _ensure_cloud_approved(fallback_reason)
             used = "cloud"
             nodes, entries, dag_text, preview = _run_attempt(
                 tagged, exact_book, cloud_llm, prompt, transcript, slot="cloud"

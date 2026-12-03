@@ -1,4 +1,4 @@
-"""get_exchange_Rate(base, quote): how many `quote` one `base` buys, from the on-chain Uniswap V2 router.
+"""get_exchange_Rate(base, quote, amount?, exchange?): how much `quote` a given amount (default 1) of `base` buys.
 
 On-chain only (no price API), so nothing but the token pair reaches the RPC. Output is untrusted (7.4).
 """
@@ -7,18 +7,42 @@ from decimal import Decimal
 from typing import Any
 
 from ..core import ArgSpec, ToolContext, ToolResult, ToolSpec
-from ..core.abi import check_address
-from ..core.tokens import chain_name
-from .base import TOOLS, Tool, default_spenders_for_chain, quote_amounts_out, resolve_token
+from .base import (
+    TOOLS,
+    Tool,
+    base_amount,
+    exchange_label,
+    format_amount,
+    quote_amounts_out,
+    resolve_token,
+    router_address,
+)
 
 
 class GetExchangeRateTool(Tool):
     spec = ToolSpec(
-        name="get_exchange_Rate", exec_class="read", output_trusted=False,
-        description="Price of one unit of base in quote.",
+        name="get_exchange_Rate",
+        exec_class="read",
+        output_trusted=False,
+        description=(
+            "Quote how much quote token you receive for one unit (or a given amount) of base "
+            "on the active or named exchange."
+        ),
         args=[
-            ArgSpec(name="base", accepted=["currency", "output:doc_search:currency"]),
-            ArgSpec(name="quote", accepted=["currency", "output:doc_search:currency"]),
+            ArgSpec(name="base", accepted=["currency", "output:doc_search:currency"], description="token sold"),
+            ArgSpec(name="quote", accepted=["currency", "output:doc_search:currency"], description="token bought"),
+            ArgSpec(
+                name="amount",
+                accepted=["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
+                optional=True,
+                description="human-unit amount of base to quote (default 1)",
+            ),
+            ArgSpec(
+                name="exchange",
+                accepted=["string"],
+                optional=True,
+                description="optional exchange name ('uniswap' or 'sushiswap'); defaults to the page's choice",
+            ),
         ],
     )
 
@@ -27,29 +51,54 @@ class GetExchangeRateTool(Tool):
         self.require(ctx.rpc, "rpc")
         base = resolve_token(self, args["base"], ctx)
         quote = resolve_token(self, args["quote"], ctx)
+        ex_arg = args.get("exchange")
+        router = router_address(self, ctx, exchange=ex_arg)
+        ex_label = exchange_label(ctx, router, exchange=ex_arg)
+        has_amount = "amount" in args and args["amount"] is not None
+        if has_amount:
+            amount_in = base_amount(self, args["amount"], base, ctx)
+            h_amount_in = format_amount(ctx.tokens.from_base_units(amount_in, base))
+        else:
+            amount_in = 10 ** base.decimals
+            h_amount_in = "1"
         weth = resolve_token(self, "WETH", ctx)
         a = weth.address if base.is_native else base.address
         b = weth.address if quote.is_native else quote.address
         if a == b:
-            return ToolResult(tool=self.spec.name, value=Decimal(1), trusted=False, origins={"chain"},
-                              meta={"path": [a]})
-        path = [a, b] if weth.address in (a, b) else [a, weth.address, b]
-        amount_in = 10 ** base.decimals
-        raw_router = (
-            ctx.config.get("exchange_router")
-            or ctx.spenders.get("uniswap_v2_router")
-            or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
-        )
-        if not raw_router:
-            raise self.error(
-                "exchange_not_on_chain",
-                f"no Uniswap V2 router configured for {chain_name(ctx.chain_id)} (chain {ctx.chain_id})",
-                chain_id=ctx.chain_id,
+            val = ctx.tokens.from_base_units(amount_in, base) if has_amount else Decimal(1)
+            return ToolResult(
+                tool=self.spec.name,
+                value=val,
+                trusted=False,
+                origins={"chain"},
+                meta={
+                    "path": [a],
+                    "router": router,
+                    "exchange_label": ex_label,
+                    "amount_in": h_amount_in,
+                    "base": base.symbol,
+                    "quote": quote.symbol,
+                    "has_amount": has_amount,
+                },
             )
-        router = check_address(raw_router, "exchange_router")
+        path = [a, b] if weth.address in (a, b) else [a, weth.address, b]
         out = quote_amounts_out(self, ctx, router, amount_in, path, base.symbol, quote.symbol)
-        return ToolResult(tool=self.spec.name, value=ctx.tokens.from_base_units(out, quote), trusted=False,
-                          origins={"chain"}, meta={"path": path, "router": router, "source": "uniswap_v2_router.getAmountsOut"})
+        return ToolResult(
+            tool=self.spec.name,
+            value=ctx.tokens.from_base_units(out, quote),
+            trusted=False,
+            origins={"chain"},
+            meta={
+                "path": path,
+                "router": router,
+                "exchange_label": ex_label,
+                "amount_in": h_amount_in,
+                "base": base.symbol,
+                "quote": quote.symbol,
+                "has_amount": has_amount,
+                "source": "uniswap_v2_router.getAmountsOut",
+            },
+        )
 
 
 TOOLS.register("get_exchange_Rate")(GetExchangeRateTool())

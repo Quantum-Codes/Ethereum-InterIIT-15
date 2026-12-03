@@ -10,7 +10,6 @@ Inputs / Outputs:
 
 Failure codes:
     - ModuleError(module, "request_mismatch", ...): SignRequest missing, malformed, or disagrees.
-    - ModuleError(module, "untrusted_spender", ...): spender has untrusted origins.
     - ModuleError(module, "planner_only_amount", ...): amount whose origins are only {"planner"}.
     - ModuleError(module, "unlimited_rejected", ...): unlimited ERC-20 (>= 2**255) or Permit2 (>= 2**160 - 1) amount.
     - ModuleError(module, "bad_deadline", ...): permit deadline or Permit2 expiration/sigDeadline is in the past or exceeds max_permit_deadline_seconds ahead.
@@ -42,7 +41,6 @@ _MAX_SWAP_DEADLINE_SECONDS = 3600
 # verify_and_extract when the caller passes one, so a spender NAME is checked against the address it
 # stands for (C6, FIX53). None means "not given" (direct unit-test calls).
 _SPENDER_TABLE: ContextVar[Optional[dict[str, str]]] = ContextVar("_SPENDER_TABLE", default=None)
-_TRUSTED_ORIGINS = frozenset({"user", "paste", "address_book"})
 _EXPECTED_PERMIT_TYPES: dict[str, tuple[tuple[str, str], ...]] = {
     "EIP712Domain": (
         ("name", "string"),
@@ -110,29 +108,6 @@ def _verify_typed_data_types(
                 raise _mismatch(
                     module,
                     f"{label} typed_data.types.{type_name}[{idx}] expected ({exp_name}, {exp_type}), got ({field.get('name')!r}, {field.get('type')!r})",
-                )
-
-
-def _check_trusted_spender(module: str, raw_arg: Any, *, origin_rules: bool = True) -> None:
-    if not origin_rules:
-        return
-    if isinstance(raw_arg, Value):
-        if "ens" in raw_arg.origins:
-            ens_name_origins = raw_arg.origins - {"planner", "ens"}
-            if not ens_name_origins or not ens_name_origins.issubset(_TRUSTED_ORIGINS):
-                raise ModuleError(
-                    module,
-                    "untrusted_spender",
-                    f"spender ENS name must only have trusted origins (user, paste, or address_book), got {sorted(raw_arg.origins)}",
-                    {"origins": sorted(raw_arg.origins)},
-                )
-        else:
-            if not raw_arg.trusted or not (raw_arg.origins - {"planner"}).issubset(_TRUSTED_ORIGINS):
-                raise ModuleError(
-                    module,
-                    "untrusted_spender",
-                    f"spender must only have trusted origins (user, paste, or address_book), got {sorted(raw_arg.origins)}",
-                    {"origins": sorted(raw_arg.origins)},
                 )
 
 
@@ -562,7 +537,6 @@ def _verify_approve_or_permit(
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
-    _check_trusted_spender(module, resolved_args.get("spender"), origin_rules=origin_rules)
     raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
     acct = _optional_account(module, account)
 
@@ -837,7 +811,6 @@ def _verify_sign_permit2_permit(
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
-    _check_trusted_spender(module, resolved_args.get("spender"), origin_rules=origin_rules)
     raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
     acct = _optional_account(module, account)
 
@@ -969,7 +942,6 @@ def _verify_set_permit2_allowance(
 ) -> VerifiedSpend:
     sym = norm_symbol(module, arg_token_code, unwrap(resolved_args.get("token")))
     amt = parse_amount(module, arg_amount_code, unwrap(resolved_args.get("amount")))
-    _check_trusted_spender(module, resolved_args.get("spender"), origin_rules=origin_rules)
     raw_spender = norm_nonempty_str(module, arg_recip_code, unwrap(resolved_args.get("spender")), "spender")
     acct = _optional_account(module, account)
 

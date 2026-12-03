@@ -1,6 +1,6 @@
 # Deep-Check Reference & Live Reconciliation
 
-> **Verified baseline:** `main` @ `50812cb` (2 Dec 2026, incorporating `FIX83`, `FIX84`, `DOC02`). Consolidates and updates `deep_check_results_20261124/` (`00_SUMMARY.md`, `01_FEATURES.md`, `03_DOC_CONFLICTS.md`, `04_NETWORK_TIERS.md`, `05_HARDCODED.md`, `08_BUGS_CONFIRMED.md`, `10_COMPARED_WITH_MAIN.md` — originally audited at `bf84e61`, 24 Nov, and fully reconciled via FIX83 `FAILURE_LOG.md` audit where only 4 open rows remain: `FL-031(a)` and documented limitations `FL-091`, `FL-092`, `FL-094`). Every item below has been checked against current `code_docs` source.
+> **Verified baseline:** `main` @ `ad7d9c2` (2–3 Dec 2026, incorporating PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools, `FIX85`–`FIX90`). Consolidates and updates `deep_check_results_20261124/` (`00_SUMMARY.md`, `01_FEATURES.md`, `03_DOC_CONFLICTS.md`, `04_NETWORK_TIERS.md`, `05_HARDCODED.md`, `08_BUGS_CONFIRMED.md`, `10_COMPARED_WITH_MAIN.md` — originally audited at `bf84e61`, 24 Nov, and fully reconciled via `FAILURE_LOG.md` audit `FL-001`–`FL-106`). Every item below has been checked against current `code_docs` source.
 
 ---
 
@@ -45,7 +45,7 @@
 
 ---
 
-## 2. Network Tiers Matrix (Refreshed from `04_NETWORK_TIERS.md` to `50812cb`)
+## 2. Network Tiers Matrix (Refreshed from `04_NETWORK_TIERS.md` to `ad7d9c2`)
 
 - **Tier 1: Plain `anvil` (`31337`, no fork):** Native `ETH` `get_bal` / `send`, preview fee, receipt verify, and `runner` work. ERC-20 & DEX tools fail cleanly with `bad_return` / `allowance_failed` / `no_liquidity` (or `eth_getCode` contract checks catch empty token/spender targets where wired).
 - **Tier 2: `anvil --fork-url` (`31337`, Mainnet fork):** All 5 built-in tokens (`ETH`, `WETH`, `USDC`, `USDT` incl. zero-reset, `DAI`), Uniswap V2 & SushiSwap V2, all 6 `DEFAULT_SPENDERS`, Permit2, and EIP-2612 `USDC` `permit` work. Helios is N/A (`31337` has no beacon chain).
@@ -60,7 +60,7 @@
 
 ## 3. Resolution Status of 24 Nov Deep-Check Findings (`08_BUGS_CONFIRMED.md` & `00_SUMMARY.md`)
 
-| Deep-Check ID | 24 Nov Finding (`bf84e61`) | Current Status at `50812cb` (2 Dec) |
+| Deep-Check ID | 24 Nov Finding (`bf84e61`) | Current Status at `ad7d9c2` (3 Dec) |
 |---|---|---|
 | **L-01 / L-07** | `app/__main__.py` bypassed `ZkApiLlm`; ephemeral key leaked before redaction | **FIXED** (`c677d9e` + `oa_tickets.py` + `FIX45` egress rows) |
 | **L-02 / NEW-09** | `SettingsCenter` Save Policy rejected; mock controls in Settings | **FIXED / UPDATED** (`3dda027` wired caps; `d02c111` unified Save; `FIX49` Signing tab; remaining UI revamp / unbuilt tabs tracked in `SUBMISSION_STATUS_AND_PLAN.md`) |

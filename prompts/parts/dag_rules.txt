@@ -26,6 +26,8 @@ Literal values are allowed only in these places:
 - 'me' (the user's own wallet address) as a string where accepted for owner (get_permit2_expiry_time);
 - the spender of approve, permit or get_permit2_expiry_time: a protocol name in quotes, exactly one of 'aave',
   'uniswap', 'uniswap_v2_router', 'sushiswap', 'permit2', 'uniswap_universal_router';
+- the optional exchange argument of swap, swap_and_send or get_exchange_Rate: 'uniswap' or 'sushiswap', ONLY when
+  the user's own request names that exchange (otherwise omit it);
 - the question of ask_user and a websearch question: a quoted sentence.
 A literal is never an amount, a recipient or a token.
 
@@ -33,14 +35,14 @@ A literal is never an amount, a recipient or a token.
   get_bal(token)                                   read      returns a number
   get_permit2_expiry_time(token, owner, spender, display)   read   seconds left ('no') or display string ('yes')
   list_approvals(period, kind, count?)             read      the user's approvals/permits recorded by this app, as text
-  get_exchange_Rate(base_token, quote_token)       read      price of 1 base in quote, a number
+  get_exchange_Rate(base_token, quote_token, amount?, exchange?)   read   quote for 1 base (or amount) in quote; optional exchange ('uniswap' | 'sushiswap')
   websearch(source, type)                          read      source = <url_i> or a quoted question;
                                                              type = 'address' | 'amount' | 'yes_no' | 'text'
   ask_user("question")                             read      returns 'yes' or 'no' (asked while the plan runs)
   math(expression)                                 compute   see D4
   send(to_address, amount, token)                  sign
-  swap(from_token, to_token, amount)               sign      optional 4th argument: slippage percent, a <number_i>
-  swap_and_send(from_token, to_token, amount, to_address)   sign   optional 5th argument: slippage percent
+  swap(from_token, to_token, amount, slippage?, exchange?)         sign   optional slippage percent (<number_i>) and/or exchange ('uniswap' | 'sushiswap')
+  swap_and_send(from_token, to_token, amount, to_address, slippage?, exchange?)   sign   optional slippage percent and/or exchange ('uniswap' | 'sushiswap')
   approve(token, spender, amount)                  sign      on-chain allowance of an exact amount
   permit(token, spender, amount)                   sign      off-chain signed allowance of an exact amount
 
@@ -52,6 +54,7 @@ Argument sources:
 - get_permit2_expiry_time(token, owner, spender, display): owner accepts 'me' or <crypto_address_i>; spender accepts a quoted protocol name or <crypto_address_i>.
 - list_approvals: period is 'day', 'week', 'month', 'year' or 'all'; kind is 'all', 'approve', 'permit' or 'permit2'; optional count is a <number_i> ("last 3 days" -> 'day', <number_1>). Its output is only shown to the user.
 - get_permit2_expiry_time display: the quoted string 'no' or 'yes' only. Use 'no' for math and conditions (the value is the seconds left until expiry, negative or zero when expired); use 'yes' only to show the user (an ask_user question or a final output), never in math or a condition.
+- Swap and quote exchange: pass the optional exchange argument ('uniswap' or 'sushiswap') ONLY when the user's own request names an exchange; otherwise omit it (it defaults to the exchange chosen in the page). get_exchange_Rate without amount gives the price of one unit; with amount it gives the total received for that amount, so use its output as is and never multiply it by the amount again.
 - "My whole balance": get_bal -> math(<output_k>) -> the signing tool. Never get_bal straight into it.
 - A websearch node of type 'text' is only shown to the user. No node may use its output or list it as a parent.
 - A websearch source may contain <name_i>, <number_i>, <url_i>, <currency_i> only.
@@ -59,7 +62,9 @@ Argument sources:
 ## D4. Math nodes
 One operator and two operands, or one operand alone to pass a value on unchanged.
 Operands: a placeholder, an <output_k>, or a literal allowed by D2.
-  type: math   operators + - * /         computes a value and always forwards it to all its children
+  type: math   operators + - * / ^       computes a value and always forwards it to all its children
+               (^ is power: `<amount_1> ^ <number_1>` raises <amount_1> to the power <number_1>;
+               the exponent is at most 1000 and must be whole when the base is negative)
   type: cond   operators > >= < <= == != evaluates to true or false. If true its children are unlocked.
                If false its children never run. Its output is only true/false: it does NOT carry the
                value it compared.

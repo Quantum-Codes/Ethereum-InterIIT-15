@@ -284,16 +284,17 @@ def test_sign_tools_accepted_kinds_and_optional_slippage():
     assert "output:doc_search:currency" in send_args["token"].accepted
 
     swap_args = TOOLS.get("swap").spec.args
-    assert [a.name for a in swap_args] == ["from", "to", "amount", "slippage"]
+    assert [a.name for a in swap_args] == ["from", "to", "amount", "slippage", "exchange"]
     assert "output:doc_search:currency" in swap_args[0].accepted
     assert "output:doc_search:currency" in swap_args[1].accepted
     assert "output:websearch:amount" in swap_args[2].accepted
     assert "output:doc_search:amount" in swap_args[2].accepted
     assert "output:doc_search:amount_sum" not in swap_args[2].accepted
     assert swap_args[3].optional is True and swap_args[3].accepted == ["number"]
+    assert swap_args[4].optional is True and swap_args[4].accepted == ["string"]
 
     sas_args = TOOLS.get("swap_and_send").spec.args
-    assert [a.name for a in sas_args] == ["from", "to", "amount", "to_address", "slippage"]
+    assert [a.name for a in sas_args] == ["from", "to", "amount", "to_address", "slippage", "exchange"]
     assert "output:doc_search:currency" in sas_args[0].accepted
     assert "output:doc_search:currency" in sas_args[1].accepted
     assert "output:websearch:amount" in sas_args[2].accepted
@@ -302,17 +303,18 @@ def test_sign_tools_accepted_kinds_and_optional_slippage():
     assert "output:websearch:address" in sas_args[3].accepted
     assert "output:doc_search:address" in sas_args[3].accepted
     assert sas_args[4].optional is True and sas_args[4].accepted == ["number"]
+    assert sas_args[5].optional is True and sas_args[5].accepted == ["string"]
 
     app_args = {a.name: a for a in TOOLS.get("approve").spec.args}
-    assert app_args["token"].accepted == ["currency"]
-    assert app_args["spender"].accepted == ["string", "crypto_address"]
+    assert app_args["token"].accepted == ["currency", "output:doc_search:currency"]
+    assert app_args["spender"].accepted == ["string", "crypto_address", "output:websearch:address", "output:doc_search:address", "output:check_registry"]
     assert "output:websearch:amount" in app_args["amount"].accepted
     assert "output:doc_search:amount" in app_args["amount"].accepted
     assert "output:doc_search:amount_sum" not in app_args["amount"].accepted
 
     perm_args = {a.name: a for a in TOOLS.get("permit").spec.args}
-    assert perm_args["token"].accepted == ["currency"]
-    assert perm_args["spender"].accepted == ["string", "crypto_address"]
+    assert perm_args["token"].accepted == ["currency", "output:doc_search:currency"]
+    assert perm_args["spender"].accepted == ["string", "crypto_address", "output:websearch:address", "output:doc_search:address", "output:check_registry"]
     assert "output:websearch:amount" in perm_args["amount"].accepted
     assert "output:doc_search:amount" in perm_args["amount"].accepted
     assert "output:doc_search:amount_sum" not in perm_args["amount"].accepted

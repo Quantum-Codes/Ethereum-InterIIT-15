@@ -49,6 +49,7 @@ const FRIENDLY_TOOL_LABELS: Record<string, string> = {
   get_exchange_Rate: "Exchange rate",
   get_exchange_rate: "Exchange rate",
   doc_search: "Search docs",
+  product_info: "App info",
   websearch: "Web search",
   ask_user: "Ask you",
 };

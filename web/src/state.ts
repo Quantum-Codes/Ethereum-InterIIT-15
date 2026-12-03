@@ -43,6 +43,7 @@ const READ_TOOLS = new Set([
   "get_exchange_rate",
   "check_registry",
   "doc_search",
+  "product_info",
   "websearch",
 ]);
 
@@ -2411,7 +2412,9 @@ export function normalizeDoneMessages(
       if (a.type === "open_settings" && a.category === "help") {
         const label =
           typeof a.label === "string" && a.label.trim() ? a.label.trim() : "Open Help";
-        action = { type: "open_settings", category: "help", label };
+        const target =
+          typeof a.target === "string" && /^[a-z0-9-]{1,40}$/.test(a.target) ? a.target : undefined;
+        action = { type: "open_settings", category: "help", label, ...(target ? { target } : {}) };
       }
     }
     out.push({
@@ -2455,7 +2458,7 @@ export function explainRunError(
   if (moduleName === "tool.websearch" && code === "not_in_page") {
     return "The web search ran, but the results did not answer the question. Nothing was signed or sent. Try rewording it, or pick another search engine in Settings → Web Search.";
   }
-  if (moduleName === "tool.doc_search" && code === "not_in_source") {
+  if ((moduleName === "tool.doc_search" || moduleName === "tool.product_info") && code === "not_in_source") {
     return "The document was read, but it does not contain what was asked for. Nothing was signed or sent.";
   }
   if (moduleName === "webfetch.search" && code === "search_unavailable") {
@@ -2466,6 +2469,12 @@ export function explainRunError(
   }
   if (moduleName === "front.llm" && code === "http_error" && message && /rejected the api key/i.test(message)) {
     return "Your cloud AI provider rejected the API key. Check or replace your key in Settings → AI Model Engine and try again.";
+  }
+  if (moduleName === "front.llm" && code === "output_limit") {
+    return "The model on this computer kept writing without finishing, so it was stopped at its reply limit. Try the request again in different words, or use a cloud model.";
+  }
+  if (moduleName === "front.llm" && code === "http_error" && message && /^Local model server returned HTTP 400\b/.test(message)) {
+    return "The model on this computer refused the request (HTTP 400). This usually means the request is longer than its context size: restart llama-server with -c 32768.";
   }
   if (code === "pin_required") {
     return "Enter your pincode before running a request.";
@@ -2664,7 +2673,7 @@ export function explainRunError(
     return "The wallet could not send the transaction.";
   }
   if (code === "cloud_declined") {
-    return "I didn't send this to the cloud model. Raise the cloud threshold in Settings or turn off the cloud model to keep requests local.";
+    return "I didn't send this to the cloud model. Try a simpler request or rephrase it; to keep complex requests local, raise the cloud threshold in Settings.";
   }
   if (code === "cloud_unconfigured") {
     return "This request is at or above the cloud complexity threshold, but no cloud model is configured. Open AI Model settings, add the cloud model and API key, save, and try again.";
@@ -2712,7 +2721,7 @@ export function explainRunError(
     return "Your answer must be 1 to 500 characters and cannot contain <paste> or wrapper tags.";
   }
   if (code === "still_unclear") {
-    return "The request is still unclear after two questions. Start over and include the missing detail.";
+    return "The request is still unclear after five questions. Start over and include the missing detail.";
   }
   if (code === "ambiguous_prompt") {
     return "The request is missing required details. Include the missing detail and try again.";

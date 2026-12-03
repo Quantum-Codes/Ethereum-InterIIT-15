@@ -108,6 +108,7 @@ _SETUP_KEYS = frozenset({
     "policy_caps",
     "auto_approve_limit",
     "address_book",
+    "enabled_tools",
     "address_book_chain_id",
     "planner_mode",
     "receipt_source",
@@ -117,7 +118,7 @@ _SETUP_KEYS = frozenset({
     "remove_token",
 })
 _TICKET_INFO_KEYS = frozenset({"active", "spent_recent", "spent_total", "window_seconds", "key_expires_at", "key_cost"})
-_PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin"})
+_PIN_AUTH_KEYS = frozenset({"v", "type", "mode", "pin", "old_pin", "new_pin"})
 _LOCK_KEYS = frozenset({"v", "type"})
 _DOC_KEYS = frozenset({"kind", "mime", "data_b64"})
 _DOC_OPTIONAL_KEYS = frozenset({"name"})
@@ -583,6 +584,7 @@ class BridgeServer:
         tokens: Optional[dict[str, Sequence[dict[str, Any]]]] = None,
         helios: Optional[dict[str, Any]] = None,
         page_defaults: Optional[dict[str, Any]] = None,
+        tools: Optional[Sequence[dict[str, Any]]] = None,
     ) -> None:
         """Publish non-secret cloud setup values and notify a connected page."""
         safe_models: list[dict[str, Any]] = []
@@ -715,6 +717,18 @@ class BridgeServer:
                 or (k == "reader" and v in ("local", "cloud"))
                 or (k == "wallet" and isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", v) is not None)
             }
+        if tools is not None:
+            # Settings -> Tools: names, kinds, short descriptions and on/off state only.
+            runtime_setup["tools"] = [
+                {
+                    "name": str(t["name"])[:64],
+                    "kind": str(t.get("kind") or "")[:16],
+                    "description": str(t.get("description") or "")[:400],
+                    "enabled": bool(t.get("enabled", True)),
+                }
+                for t in tools
+                if isinstance(t, dict) and isinstance(t.get("name"), str)
+            ]
         self._runtime_setup = runtime_setup
         self._push_hello_reply()
 
@@ -1094,6 +1108,9 @@ class BridgeServer:
                 if pin_handler is None:
                     self._send_pin_result(False, "Pincode check is not available.", self._pin_configured)
                     return
+                if msg.get("mode") == "change" and self._needs_pin_verification():
+                    self._send_pin_result(False, "Enter your pincode before changing your password.", self._pin_configured)
+                    return
                 self._in_pin_auth = True
                 try:
                     ok, note, configured = pin_handler(msg)
@@ -1106,16 +1123,18 @@ class BridgeServer:
                     return
                 finally:
                     self._in_pin_auth = False
+                was_verified = self._pin_verified
                 self._pin_configured = bool(configured)
-                if ok:
+                if ok and msg.get("mode") != "change":
                     self._pin_verified = True
-                    self._session_id = secrets.token_urlsafe(32)
+                    if not was_verified:
+                        self._session_id = secrets.token_urlsafe(32)
                 self._send_pin_result(
                     bool(ok),
                     note if isinstance(note, str) and note.strip() else ("Verified." if ok else "Pincode rejected."),
                     self._pin_configured,
                 )
-                if ok:
+                if ok and not was_verified and msg.get("mode") != "change":
                     self._send_hello_reply()
             elif self._needs_pin_verification():
                 if t == "setup":

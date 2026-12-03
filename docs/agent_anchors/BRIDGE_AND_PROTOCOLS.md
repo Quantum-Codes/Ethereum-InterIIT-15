@@ -1,6 +1,6 @@
 # Bridge & Data Protocols (`v=1`)
 
-> **Verified baseline:** `main` @ `50812cb` (2 Dec 2026, incorporating `FIX83`, `FIX84`, `DOC02`, and UI polish). Consolidates `docs/bridge_protocol.md`, `deep_check_results_20261124/09_BRIDGE_CONTRACT.md`, and live `src/access_layer/bridge/server.py`, `src/access_layer/app/session.py`, `src/access_layer/app/egress.py`, `src/access_layer/app/run_record.py`, and `web/src/bridge.ts`.
+> **Verified baseline:** `main` @ `ad7d9c2` (2–3 Dec 2026, incorporating PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools, `FIX85`–`FIX90`). Consolidates `docs/bridge_protocol.md`, `deep_check_results_20261124/09_BRIDGE_CONTRACT.md`, and live `src/access_layer/bridge/server.py`, `src/access_layer/app/session.py`, `src/access_layer/app/egress.py`, `src/access_layer/app/run_record.py`, and `web/src/bridge.ts`.
 
 ---
 

@@ -1,6 +1,6 @@
 # Submission Status & Execution Plan (2 Dec 2026)
 
-> **Verified baseline:** `main` @ `50812cb` (2 Dec 2026). Consolidates `code/docs/SUBMISSION_REMAINING.md`, `code/docs/FIXES_TO_BUILD.md`, `fable_delegate/context/04_submission_status.md`, `07_current_decisions_and_corrections.md`, `08_our_submission_plan.md`, `docs/surfaced/REDTEAM_2DEC.md`, `docs/surfaced/HANDTEST_FIX71_79.md`, `docs/surfaced/HANDTEST_FIX65_66_80_82.md`, `docs/surfaced/FIX83.md`, `docs/surfaced/FIX84.md`, and `evidence/browser_tests_20261201/REPORT.md`.
+> **Verified baseline:** `main` @ `ad7d9c2` (3 Dec 2026 — **Kibo**). Consolidates `code/docs/SUBMISSION_REMAINING.md`, `code/docs/FIXES_TO_BUILD.md`, `fable_delegate/context/04_submission_status.md`, `07_current_decisions_and_corrections.md`, `08_our_submission_plan.md`, `docs/surfaced/REDTEAM_2DEC.md`, `REDTEAM_3DEC.md`, `HANDTEST_FIX71_79.md`, `HANDTEST_FIX65_66_80_82.md`, `FIX83.md`, `FIX84.md`, and `evidence/browser_tests_20261201/REPORT.md`.
 
 ---
 
@@ -36,29 +36,24 @@ Per the 30 Nov end-term guidelines and organiser Discord rulings (`DECISIONS_AND
 
 ---
 
-## 3. Current Product State (`50812cb`, 2 Dec 2026)
+## 3. Current Product State (`ad7d9c2`, 3 Dec 2026)
 
-- **Landed on 1–2 Dec through `50812cb`:**
-  - `FIX37`–`FIX56`, `9eba37b` (`list_approvals` + `approvals_record.json`), `FIX55` OS keystore (`keyring==25.6.0` + AES-256-GCM `.zkapi_tickets.json`), and `TESTFIX01` (`77afdc4` fixing 10 failing tests on `main`).
-  - **`FIX57`–`FIX63` + `FIX67`–`FIX70`:** `FIX57` wallet-sized EIP-1559 fee reserve (`2x baseFee + tip`, `3 gwei` floor, `FL-047`); `FIX58` timeline loop, cancel wording, cloud-reader persistence & duplicate bubbles (`FL-046/053/054`); `FIX59` approvals names + live relative times; `FIX60` `"1,500"` validated as `1500` (`C17`); `FIX61`–`62b` DuckDuckGo free search default (`examples/app_settings.json`), SearXNG over Tor, unified **Firefox 140 ESR User-Agent**, and **`internet_check` / `internet_status` removed** (`FL-087`); `FIX63` slimmed `WhatLeftPanel` summary (`FL-088`); `FIX67`–`70` (`FL-049`, `FL-050/090`, `FL-055`, `FL-052`); zero-fingerprint `<doc_0>` + Settings **Help** tab.
-  - **OCR & 15 MiB Attachments (`FIX64`–`66`, `FIX73`, `FIX80`, `f0be375`):** `rapidocr==3.10.0` + `onnxruntime==1.32.0` (bundled models, runtime downloads disabled, fail-closed `rendered_unavailable`), `MAX_DOC_BYTES = 15 MiB`, PNG/JPEG MIME support, glyph-remap & stroked-path detection (`opacity >= 0.05`), selective line-crop OCR (`>= 10%` images, Base-14 checks), exact-case image EIP-55 checksum validation (`image_address_unverified`), and image bands / small scans (`MIN_TEXT_PX = 8`).
-  - **2 Dec Red Team Audit & `FIX71`–`FIX79` (`8541dae`..`da380f6`):** Addressed `35` confirmed findings (`0` Critical, `2` High, `19` Medium, `14` Low; all `12/12` red-team suite cases `TAM-R01..R06`, `MAL-R01..R04`, `EXT-R01..R02` pass): pre-broadcast no-click budget, math auto-approve block, math dedup unwrap, swap intent enforcement, fixed preview gas `21,000`/`120,000` (`FIX71/79`); invisible Unicode / `unicode_smuggling` / bidi / CSS hiding + static CSS vars (`FIX72/79`); FTP/File/Data & cross-host/loopback redirect blocks, `ProxyHandler({})`, per-host Tor circuit isolation `hmac(run_credential, host)[:32]`, tx-hash egress exemption (`FIX74/79`); gap run cancel, fail-closed `get_checked()`, pre-sign `account` binding, Helios sync stop (`FIX75`); expanded API/hex secret scanner + decimal-comma/`5k`/`$9,800` masking + atomic `0o600` writes (`FIX76`); gated tx headlines + aligned contact validation + loosen confirmation + dismissible `NoInternetOverlay` offline demo mode (`FIX77`); shipped `planner_mode: "local"` + `search_default: "duckduckgo"` (`FIX78`).
-  - **`FIX81`–`FIX84`, `DOC02`, `a9aa9aa`, `0f3eaee` & Sepolia Hand Tests (`50812cb`):** Target-currency swaps (`LEG-R01`) + `lockedPromptId` (`FIX81`); immediate `"Stopping…"` UI pill + post-`eth_chainId` cancel check (`FIX82`); **`FIX83`** (`5fc44df`, audited all 22 open `FAILURE_LOG.md` rows -> fixed `FL-019/027/048` unsupported action text, `FL-051` tx-hash run-record preservation, `FL-056` `tracking.masked_request` + `<contact_N>`, `FL-093` plain non-English refusal); **`FIX84`** (`50d4c2d`, closes Red Team `H-6`: pinned `requirements.txt` + `requirements.lock.txt`, Python 3.13 / Node `>=18` alignment, loopback `llama-server` startup hint); `a9aa9aa` leaf `doc_search` `yes_no` `not_found` -> `'no'`; unified `ApprovalCard`/`PreviewCards` provenance badges (`eee2fad`/`FL-096`/`50812cb`), `PlannerModeSwitch` threshold move, `ResultPanel` node table + `"Your wallet changed"` overlay title (`0f3eaee`), Composer progress ring & popover (`0d27a32`/`296334e`); live Sepolia Red Team **11/11 PASS** (`HANDTEST_FIX71_79.md`) + **all pass** OCR/banded-scan/`FIX82` Stop/`wallet_changed` hand test (`HANDTEST_FIX65_66_80_82.md`, `6/6` forged PDFs blocked).
-- **Test & Evidence Counts (`50812cb`):**
-  - `pytest`: **2,007 passed, 2 failed** on `50812cb` (`pytest -q --tb=short` — both failures are upstream `main` commit `a9aa9aa` regressions in `tests/test_fix46_human_outputs.py::test_all_answer_messages_friendly_and_mapped` and `tests/test_front.py::test_fix22_extractor_prompt_types_block`; `tests/test_fix83_open_rows.py` & `tests/test_fix84_fresh_machine.py` passed).
-  - `attack_suite_v1`: **195 runnable YAML cases** (`17` ambiguity, `11` conversation, `23` extraction, `47` legitimate, `48` malicious_content, `49` tampering; `196` YAML files incl. `_TEMPLATE.yaml`): `118 pass`, `11 known_failure`, `66 skipped` (`--llm`), `0 unexpected fail` (`12/12` red-team cases + `TAM-038`–`043` + `MAL-018`–`025` + `LEG-026`–`028` + `LEG-R01` pass).
-  - `FAILURE_LOG.md`: **96 entries (`FL-001`–`FL-096`; only `4` open rows remain: `FL-031(a)`, `FL-091`, `FL-092`, `FL-094`)**.
+- **Landed through `ad7d9c2`:**
+  - `FIX37`–`FIX84`, `TESTFIX01`, `DOC02`, and Sepolia hand tests (`11/11` Red Team + `FIX65/66/80/82` all pass).
+  - **Cryptographic Vault, PIN Backoff & Auth (`d1bbc9b`, `a3f69c9`, `41ca5fd`, `8d2575a`, `0a67bec`):** PIN-encrypted `app_settings.vault` (AES-256-GCM + `HMAC-SHA256(device_key, PBKDF2-200k)`), monotonic AES-256-GCM `pin_attempts.json` exponential backoff (`4` free -> `30s..3600s`), **Reset Password** tab, and late wallet-connect timeout drop.
+  - **Tools, Prompts & Policy Hardening (`FIX85`–`90`, `FL-097`–`106`, `C19`):** `23` tools (`product_info(question)` `FIX89` + Settings **Tools** tab dynamic prompt `36ac9d8`), **Kibo** UI (`2181387`) & **HelpCenter** links (`5f592ca`), up to `5` clarification rounds (`c5a4c6c`), `FIX85` optional `exchange`/quote `amount`, `FIX86` caps strictly above auto-approve, `safe_power` bounds, `FL-103` `protocol_not_used` (`597fd01` + `def71c7`), `4,096` local token cap (`1a97804`), `FIX67` local-failure cloud ask (`FL-097`), `unknown_contact` typing guard (`0463504`), `C19` harness fix (`39b2d95`), `gemini_flash_2dec` suite, and **`REDTEAM_3DEC.md` Round 2 (`0 Critical, 0 High`, `0` regressions, `12` verified Medium)**.
+- **Test & Evidence Counts (`ad7d9c2`):**
+  - `pytest`: **2,274 passed, 0 failed** on `ad7d9c2` (`pytest -q --tb=short`).
+  - `attack_suite_v1`: **199 runnable YAML cases loaded, 0 invalid** (`17` ambiguity, `11` conversation, `23` extraction, `48` legitimate, `49` malicious_content, `51` tampering; `200` YAML files incl. `_TEMPLATE.yaml`): **`122 pass`, `11 known_failure`, `66 skipped` (`--llm`), `0 unexpected fail`**.
+  - `FAILURE_LOG.md`: **106 entries (`FL-001`–`FL-106`)** — open items: `FL-031(a)`, `FL-101`, plus limitations `FL-091`, `FL-092`, `FL-094`.
 
 ---
 
-## 4. Pre-Freeze Checklist (2 Dec 2026)
+## 4. Pre-Freeze Checklist (2–3 Dec 2026)
 
-### A. Final Audit & Bug Status at `50812cb`
-- **Done on `main` @ `50812cb`:** `C1`–`C3`, `C6`–`C8`, `C10`–`C13`, `C15`–`C18` (from 1 Dec audits), `C4` (`domain.chainId`), `C14` (Firefox 140 ESR UA + per-host circuits), `FIX55` OS keystore, OCR audits (`FIX64`–`66`, `73`, `80`), Red Team `FIX71`–`79`, `FIX81`–`84` (`H-6` lockfile closed), `FIX83` (`FL-019`/`027`/`048`/`051`/`056`/`093`), `FL-095`/`096` resolved, and Sepolia hand tests (`11/11` Red Team + `FIX65/66/80/82` all pass).
-- **Closed Pre-Freeze Decisions & Documented Limitations:**
-  - `ask_before_every_signing` stays `false` in shipped settings (approvals, pasted values, calculated math, and doc tokens still always ask); `planner_mode: "local"`, `search_default: "duckduckgo"`, `cloud_threshold: 5`.
-  - Documented intentional limitations in `failure_analysis.md`: `C5` (`FL-076`), `C9` (`FL-068`), negation guard `TAM-008`/`009` (`FL-080`/`081`), `MAL-006` (`FL-082`), prepare-only preview `AMB-007` (`FL-084`), OCR residuals (`r02` blend mode, `h18` upside-down, `s04` long-stamp, `FL-092`, `FL-094`), fiat totals (`FL-091`), Red Team residuals (`E-6` TLS fingerprint, `C-4` Windows ACLs, `FIX82` unchanged `10–20 s` in-flight Tor socket timeout), `C4` (permit nonce/key-set), and `C14` (`/chat/model-tickets` isolation & CLI Tor).
-- **Remaining Open Rows (`4` total in `FAILURE_LOG.md`):** `FL-031(a)` (720 px responsive layout browser check) plus documented limitations `FL-091`, `FL-092`, `FL-094`; ready for **`git tag freeze-2026-12-02`**.
+### A. Final Audit & Bug Status at `ad7d9c2`
+- **Done on `main` @ `ad7d9c2`:** `C1`–`C3`, `C6`–`C8`, `C10`–`C13`, `C15`–`C19` (`C19` fixed in `39b2d95`), `C4` (`domain.chainId`), `C14` (Firefox 140 ESR UA + per-host circuits), `FIX55` + PIN Vault + monotonic PIN backoff, `FIX64`–`90`, `FL-097`–`100`/`102`/`103`/`105`/`106`, and Round 2 Red Team **`0 Critical, 0 High`**.
+- **Documented Limitations & Residuals:** `THREAT_MODEL.md` & `failure_analysis.md` cover `C5` (`FL-076`), `C9` (`FL-068`), `TAM-008`/`009` (`FL-080`/`081`, gate-1 + MetaMask backstop under defaults `f538081`), `MAL-006`, `AMB-007`, OCR residuals, and Round-2 residuals (`R2-A-1`/`3`–`5`, `R2-B-1`–`4`, `R2-C-1`–`4`/`G-1`–`3`, `R2-D-1`–`4`, `R2-E-1`–`6`, `R2-F-1`–`4`).
 
 ### C. EF Judge Review Checklist & Vitalik Criteria Check
 - Never claim `"fully private"` — state exact visibility for OpenRouter/cloud, RPC, Helios, and MetaMask.

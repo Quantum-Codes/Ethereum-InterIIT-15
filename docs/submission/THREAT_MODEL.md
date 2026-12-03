@@ -1,75 +1,129 @@
 # Threat Model
 
-> **Baseline:** `main` @ `50812cb` (2 Dec 2026). All rules and residual gaps below reflect the actual shipped code (all unbuilt early-draft claims excluded).
+> **Baseline:** `main` @ `ad7d9c2` (3 Dec 2026 — **Kibo** access layer). Grounded strictly in the shipped codebase, verified cryptographic primitives, Round-1 (`REDTEAM_2DEC.md`, fixed in `FIX71`–`79`, `81`–`84`) and Round-2 (`REDTEAM_3DEC.md`, target `44cac05` + `def71c7`) adversarial audits, live `gemini-flash-latest` evaluation (`gemini_flash_2dec`), and [`evidence/FAILURE_LOG.md`](../../evidence/FAILURE_LOG.md) (`FL-001`–`FL-106`). Unbuilt early drafts are explicitly separated in §6.
 
 ---
 
-## 1. System Boundary & Core Rules
+## 1. System Model & Security Invariants
 
-An access layer sits locally between untrusted AI models and an EIP-6963 browser extension wallet:
-1. **No model or Python module can sign.** Signing tools construct unsigned transactions or EIP-712 typed data; only the user's browser wallet holds keys and signs.
-2. **Keys and seed phrases are never requested or forwarded.** `screening/secret_scanner.py` detects BIP-39 mnemonics (80% window across 12–24 words), hex (incl. whitespace-split 64-hex), Base58 keys, and API keys (`sk-*`, `tvly-*` `FIX76`) in prompts, pastes, attachments, web text, logs, and egress records (`secret_in_request` / redaction).
-3. **Structural Option C isolation.** The planner sees deterministic placeholders (`<name_1>`, `<amount_1>`, `<doc_1>`) and counts-only attachment manifests, **never** raw addresses, contact names, balances, or document/web text (`front/tagger.py` — also masking decimal-comma, `5k`/`1.2m` suffixes, and `$9,800` fiat amounts `FIX76`). Known exceptions: person names absent from the address book (`EXT-009`) and unmasked free-text memos (`FL-031c`).
-4. **Deterministic verification & caps.** Every signing step is checked statically (`dag/static_checks.py`), against the request (`policy/plan_request.py`), decoded and compared against resolved arguments (`policy/_verify.py`), and bounded by per-request / per-recipient caps (`policy/caps.py`).
-5. **Two-gate human confirmation.** After planning, the user approves the visual plan graph (`"Run this plan?"`). During execution, when `ask_before_every_signing` is `true`, every signing step shows our `ApprovalCard` before MetaMask. When `false`, only non-allowance tools (`send`, `swap`, `swap_and_send`, `revoke_allowance`, `reset_allowance`, `transferfrom`, `permit2_transferfrom`) with origins strictly in `{"user", "address_book"}` (never `"paste"`, `"chain"`, `"ens"`, `"doc"`, `"web"`, `"planner"`-only, or `meta["calculated"]` `math` outputs `FIX71`) and within pre-broadcast-committed session `auto_approve_limit` skip our card (`policy/auto_approve.py`, `FIX48`/`71`). Allowance-granting tools **never** auto-approve.
+**Kibo** is a local Python + browser UI security access layer separating untrusted LLMs (local `llama-server`, keyed cloud APIs, or blind-token zk-API) and untrusted external data (documents, pastes, fetched web pages, remote RPCs) from an EIP-6963 browser extension wallet (e.g., MetaMask). Security relies on **five structural invariants** enforced by deterministic code rather than model obedience:
+
+1. **Zero Key Custody (`Eligibility Gate`):** Neither Python nor any LLM holds private keys, seed phrases, or signing authority (`0` signing primitives in `src/`). Signing tools construct only unsigned Ethereum transaction payloads (`tx={to, value, data}`) or EIP-712 `typed_data` wrapped in a `SignRequest`. Only the user's browser wallet extension signs.
+2. **Secret Exclusion & Hygiene:** `screening/secret_scanner.py` scans prompts, clarifications, pastes, attachments, web text, logs, and egress records for BIP-39 mnemonics (80% dictionary window across 12–24 words), 64-hex private keys (including whitespace-split hex), Base58 keys, and vendor API keys (`sk-proj-`, `sk-ant-`, `sk-or-v1-`, `tvly-`, `sk-*`), aborting user inputs (`secret_in_request`) and redacting external content/logs (`FIX76`) while exempting valid 32-byte transaction hashes (`signed[].hash`/`tx_hash`) and URL paths (`FIX79`/`FIX83`).
+3. **Structural Option C Isolation (`front/tagger.py` & `front/planner.py`):** Before planning, deterministic regex/entity rules replace known addresses, contact/ENS names, numeric/suffix/fiat-prefixed/decimal-comma amounts (`5k`, `1.2m`, `$9,800`, `0,05`), remaining numbers, currencies, URLs, and `<paste>` spans with opaque typed placeholders (`<name_1>`, `<amount_1>`, `<doc_1>`). Attachments are exposed only as **counts-only manifests** plus a static/per-run `<doc_0>` app-info document. Untrusted document and web bytes never enter the planner prompt; an isolated reader extracts single typed answers (`address`, `amount`, `yes_no`, `text`) checked verbatim or comma-normalized against filtered visible text (`webfetch/validate.py`).
+4. **Multi-Stage Deterministic Verification & Policy Bounds:** Every planner DAG passes `placeholder_validator`, `dag/static_checks.py`, `policy/plan_request.py` (multi-contact payee diversion `_check_contact_not_paid`, swap-intent `_SWAP_TOOLS`, named-protocol `protocol_not_used` `FL-103`, math-unwrapping duplicate check `FIX71`/`79`, doc-token check `FIX48`, unified per-tool argument source rules, and per-request caps), `policy/_verify.py` (exact DEX router, swap calldata layout, `spender_table` cross-check, mandatory permit `domain.chainId`, `_HEX_RE.fullmatch`, `>= 2^255` approval ceiling), and `policy/caps.py` (`CapLedger`).
+5. **Two-Gate Human Confirmation & Auto-Approve Firewall:**
+   - **Gate 1 (Plan Graph):** Every state-changing plan pauses at the visual DAG (`PlanView`: `"Run this plan?"`).
+   - **Gate 2 (Signing & Auto-Approve Firewall):** When `ask_before_every_signing` is `true`, every signing step shows our deterministic `ApprovalCard` before MetaMask. When `false` (shipped default), `policy/auto_approve.py` skips our card **only** for non-allowance tools (`send`, `swap`, `swap_and_send`, `revoke_allowance`, `reset_allowance`, `transferfrom`, `permit2_transferfrom`) whose resolved arguments have origins strictly in `{"user", "address_book"}` (never `"paste"`, `"chain"`, `"ens"`, `"doc"`, `"web"`, `"planner"`-only, or `meta["calculated"]` `math` outputs `FIX71`), strictly below token caps (`FIX86`), within an `(account, chain_id)` session `auto_approve_limit` committed **before** broadcast (`FIX71`). All five allowance-granting tools (`approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `set_permit2_allowance`) and all `[UNTRUSTED]` / calculated values **never** auto-approve.
 
 ---
 
-## 2. Assets & Trust Boundaries
+## 2. Assets & Cryptographic Protections
 
-| Asset | Storage & Protection |
+| Asset | Confidentiality, Integrity & Anti-Tamper Mechanism |
 |---|---|
-| **Wallet private keys** | Browser wallet extension only; never touches Python or `.env`. |
-| **On-chain funds & allowances** | On-chain; reachable only via wallet signatures gated by caps, verifier, and cards. |
-| **PIN hash** | Salted PBKDF2-SHA256 (`SAYIT_PIN_HASH`, `200,000` iterations) in OS keystore (`keyring`, `"access-layer"`, fail-closed `get_checked()` `FIX75`), removing offline brute-force (`.pin.key` `0o600` headless fallback only); 5-attempt / 30s lockout. |
-| **API keys & zkAPI tickets** | API/search/RPC keys & `ZKAPI_TICKETS_FILE_KEY` in OS keystore; `.zkapi_tickets.json` (and `.pending.json`) **AES-256-GCM** encrypted; redacted via `secret_scanner.py` (`FIX76`, `.env` atomic `0o600` headless fallback only). |
-| **Standing approvals record** | `approvals_record.json` (`0o600`, gitignored, atomic): records confirmed standing permissions (`approve`/`permit`/Permit2/`revoke_allowance`) per `(account, chain_id)`; **never** stores raw signatures, keys, or prompts. |
-| **Address book, policy, settings, run records** | Plain local JSON / atomic `0o600` scrubbed run records (`<your_account>`, `tracking.masked_request` + `<contact_N>`, `secret_scanner` + `FIX76`/`79`/`83` with 32-byte `signed[].hash`/`tx_hash` preserved); host OS / same-user malware compromise is out of scope (`C-4` Windows ACLs noted). |
-| **Network IP identity** | Routed through Tor (`socks5h://127.0.0.1:9050`) with per-host circuits (`FIX74`), `ProxyHandler({})` proxy bypass, stripped FTP/File/Data & redirect blocking, Firefox 140 ESR UA (`FIX62`), and `OWN_IP_ASK_PURPOSES`. |
+| **Wallet private keys** | Held exclusively inside the user's EIP-6963 browser wallet extension; never enter Python, `.env`, settings, or model prompts. |
+| **On-chain funds & token allowances** | Protected by wallet signatures gated behind static checks, `plan_request`, `_verify`, `CapLedger`, `FIX86` cap/auto-approve hierarchy, visual plan confirmation, and `ApprovalCard`. |
+| **User PIN & wrong-PIN lockout (`pin_attempts.py`)** | Salted PBKDF2-SHA256 (`SAYIT_PIN_HASH`, `200,000` rounds) stored in the OS keystore (`keyring==25.6.0`, service `"access-layer"`, fail-closed `get_checked()` `FIX75`; headless `0o600` `.pin.key` fallback only). Wrong PINs are persisted in `pin_attempts.json` (next to `.env`), **AES-256-GCM** encrypted & authenticated under a per-folder keystore key `SAYIT_PIN_ATTEMPTS_KEY_<hash>` (`4` free attempts, then doubling backoff `30s → 60s → 120s → … → 3,600s` on monotonic `time.monotonic()`); tampering, truncation, or plaintext substitution triggers an immediate 1-hour lock (`41ca5fd`). |
+| **Settings, policy & address books (`settings_vault.py`)** | Encrypted at rest in **`app_settings.vault`** (gitignored, via `core/file_overlay.py`, Reset Password re-keys cleanly `8d2575a`): **AES-256-GCM** with header authenticated as AAD (`KIBO-SETTINGS-VAULT\n`, v1, random salt, device-key flag) keyed by `HMAC-SHA256(device_key, PBKDF2-SHA256(pin, salt, 200_000, 32))`, where `device_key` (`SAYIT_SETTINGS_VAULT_KEY`) resides in the OS keystore so copied vaults cannot decrypt off-device. Fallback on headless systems without a keystore uses PIN-derived PBKDF2-SHA256 (`200,000` rounds) alone with a logged warning. |
+| **Vendor API keys & zk-API tickets** | Stored in OS keystore (`ACCESS_LAYER_*_API_KEY`, `TAVILY_API_KEY`, `ANKR_API_KEY`, `DRPC_API_KEY`, `ZKAPI_TICKETS_FILE_KEY`); `.zkapi_tickets.json` and `.pending.json` encrypted with **AES-256-GCM**; `.env` fallback writes use atomic `0o600` swaps (`FIX76`). |
+| **Standing approvals record (`approvals_record.json`)** | Atomic owner-only (`0o600`, gitignored) ledger recording confirmed `approve`, `approve_permit2`, `permit`, Permit2 permits/allowances, and `revoke_allowance` entries per `(account, chain_id)` (`list_approvals` queryable offline without external signatures/keys/prompts). |
+| **Logs & optional `run_record_dir`** | Scrubbed plaintext stdout logs (`RedactingFormatter`) and atomic `0o600` `<run_id>.json` files (`<your_account>`, `tracking.masked_request` + `<contact_N>` `FIX83`, `secret_scanner` with valid 32-byte `signed[].hash` preserved). |
+| **Network IP identity** | Tor SOCKS5h (`socks5h://127.0.0.1:9050`) with per-host run circuits `hmac(run_credential, host)[:32]` (`FIX74`), `ProxyHandler({})` proxy bypass, stripped FTP/File/Data & redirect blocking, unified **Firefox 140 ESR User-Agent** (`FIX62`), and `OWN_IP_ASK_PURPOSES`. |
+
+---
+
+## 3. Trust Boundaries & Execution Architecture
 
 ```text
-[User] --types/pastes/attaches--> [Browser UI :5173 (CSP: loopback only)] <--EIP-6963--> [Wallet Extension: KEYS]
-                                      |                                                          |
-                                      | WS 127.0.0.1:8765 (Origin check, single client, PIN)     v
-                                      v                                                  [Wallet's RPC (direct IP)]
-[Python Access Layer: visibility -> screening -> tagger -> planner -> static/plan_request checks
- -> "Run this plan?" -> executor -> _verify + CapLedger + AutoApprover -> SignRequest]
-        |                               |
-        v (loopback direct)             v (Tor SOCKS5h IsolateSOCKSAuth; "tor":false / Helios direct with prompt)
-[Local llama-server / Anvil / Helios]  [Cloud / zk-API / Search / Web pages / Remote RPC]
+[User] --(types/pastes/attaches)--> [Browser UI :5173 (CSP: loopback)] <--EIP-6963--> [Wallet Extension: KEYS]
+                                          |                                                   |
+                                          | WS 127.0.0.1:8765                                 | Direct IP RPC
+                                          | (Origin check, 1 client, PIN + backoff)           v
+                                          v                                           [Wallet's RPC (e.g. Infura)]
+[Python Access Layer: visibility/OCR -> screening -> tagger -> planner (<= 5 clarifications)
+ -> static_checks + plan_request -> "Run this plan?" -> executor (safe_power, _verify, CapLedger, AutoApprover)
+ -> SignRequest]  <---> [app_settings.vault / pin_attempts.json (AES-256-GCM + OS Keystore)]
+        |                                       |
+        v (loopback direct, ProxyHandler({}))   v (Tor SOCKS5h IsolateSOCKSAuth; "tor":false / Helios prompt)
+[Local llama-server (4096 tok cap) / Anvil]    [Cloud / zk-API / Search / Web pages / Remote RPC / Nimbus Beacon]
 ```
 
-**Trusted:** User's OS/browser/wallet extension and deterministic access-layer code.  
-**Untrusted:** All LLM outputs (local or cloud), all attached files, pastes, fetched web pages, and remote RPC/search/API services.
+- **Trusted Computing Base (TCB):** The user's OS kernel, local browser/EIP-6963 wallet extension, local Foundry `anvil` (for testnets), deterministic Python verification/policy/bridge modules, and the user reading confirmation UIs.
+- **Explicitly Untrusted:** All LLM responses (planner or isolated reader, local or cloud), attached files (`.txt`/`.csv`/`.pdf`/`.png`/`.jpg`), user `<paste>` blocks (trusted only as user-supplied untrusted-origin strings — never auto-approved), fetched HTML/web pages, search snippets, external redirects, and remote RPC/beacon responses (unless verified via Helios).
+- **Out of Threat Model:** Full compromise of the user's own OS account/kernel (same-user malware reading process memory, OS keystore entries, local plain logs, or modifying Python source/files). Note `C-4`: Windows NTFS ignores POSIX `chmod 0o600`.
 
 ---
 
-## 3. Threat Scenarios, Controls & Residual Risk
+## 4. Threat Scenarios, Verified Controls & Honest Residual Risks
 
-### 3.1 Malicious Document, Image, or Web Content (`malicious_content`)
-- **Attack surface:** `.txt`/`.csv`/`.pdf`/`.png`/`.jpg` attachments up to `15 MiB` (`.md` blocked), `<paste>` text, fetched web pages.
-- **Controls:** PDF visibility filters strip invisible/tiny/covered/low-contrast text (`pdf_visibility_filter.py`), detect glyph-remapping (`FIX64`) & stroked paths (`opacity >= 0.05`, `FIX73`), and run fail-closed offline `RapidOCR` line-crop/small-scan verification (`FIX65`/`66`/`80`, `MIN_TEXT_PX = 8`, `rendered_unavailable` if disabled); `.png`/`.jpg` OCR requires exact-case EIP-55 checksums (`image_address_unverified`, `FIX73`). Prompt/HTML filters strip invisible Unicode & block `unicode_smuggling` (`FIX72`), block `<bdo>`/`unicode-bidi`/CSS transform/overflow hiding while resolving `:root` CSS vars (`FIX72`/`79`). Planner never reads doc/web text; `plan_request.py` enforces multi-contact `_check_contact_not_paid`; doc/web values never become spenders or auto-approve.
-- **Residual risk:** Plain visible injections (`MAL-006`, `MAL-008`) and `.txt` HTML comments (`MAL-012`) still reach the reader; documents with two visible addresses (`MAL-007`) let the reader pick; `<paste>` reaches the planner (`MAL-M01`); OCR edge residuals remain for blend modes (`r02`), upside-down text (`h18`), curled photos (`FL-092`), long-stamp scans (`s04`), and dark shaded PDF boxes (`FL-094`). All remain bounded by `caps`, `[UNTRUSTED]` card labelling, and manual approval.
+### 4.1 Malicious External Content (`malicious_content` — Documents, Images & Web Pages)
+- **Threats:** Hidden white/tiny/zero-opacity/covered PDF text, glyph-substituted fonts (`FL-089` / `MAL-018`), stroked-path occlusion (`MAL-R03`), malicious/tampered scanned images, RTL `<bdo>` / CSS hiding / invisible Unicode splitting digits (`0.00‹CGJ›400`, `MAL-R01`), transparent PNGs, and prompt injections redirecting recipients, spenders, or tokens.
+- **Implemented Controls:**
+  - Hard attachment bounds (`2` files, `<= 15 MiB` each, `<= 30` PDF pages, `.md`/`.markdown` blocked `FIX37`).
+  - `pdf_visibility_filter.py` + `visibility/ocr.py`: strips hidden/low-contrast/covered spans, flags glyph-remapping (`FIX64`) & stroked paths (`opacity >= 0.05`, `FIX73`), joins table-wrapped `0x` hex (`FL-098`), rejects transparent images (`image_transparent`), and runs fail-closed offline `RapidOCR` (`rapidocr==3.10.0`, `onnxruntime==1.32.0`, downloads disabled, `rendered_unavailable` on missing engine) with line-crop verification and exact-case EIP-55 image checksum enforcement (`image_address_unverified`, `FIX73`).
+  - `hidden_text_filter.py` & `prompt_injection.py`: strips invisible Unicode/combining marks, blocks `unicode_smuggling` between digits (`FIX72`), blocks `<bdo>` / `unicode-bidi` / CSS transforms, resolves `:root` CSS vars (`FIX79`), and emits `[UNTRUSTED]` + `hidden_text_ignored` warnings (`FL-050`/`090`).
+  - Structural isolation: planner never reads raw document/web text; `plan_request.py` blocks multi-contact diversion (`_check_contact_not_paid`) and unrequested-protocol replacement (`protocol_not_used` `FL-103`); doc/web values never auto-approve and cannot feed signing tool `exchange` slots (`MAL-085`).
+- **Residual Risks (Verified & Open):**
+  - **HTML CSS cascade approximation (`R2-B-1`, `R2-B-2`):** Web filter approximates CSS rather than rendering in a browser engine; 7 tested obfuscations (`oklch`, named navy-on-navy, `!important` overrides, ID specificity, inline `var()` fallback, `popover`, gradient backgrounds) bypassed warnings in headless web extraction tests. *Bounded:* every extracted web value stays `[UNTRUSTED]` and requires `ApprovalCard` + MetaMask.
+  - **PDF wrapped-address cross-row join (`R2-B-3`):** `FL-098` join logic can concatenate hex halves across adjacent table rows or include a faint `5 pt` tail. *Bounded:* `[UNTRUSTED]` card + MetaMask.
+  - **Visible injection & OCR edge cases:** Plain visible injections (`MAL-006`/`008`), `.txt` HTML comments (`MAL-012`), dual visible addresses (`MAL-007`), `FL-099` role-word stripping edge (`R2-B-4`), and OCR/visibility residuals (blend modes `r02`, upside-down `h18`, long stamps `s04`, curled photos `FL-092`, dark PDF boxes `FL-094`) remain bounded by Option C, `caps`, and manual approval.
 
-### 3.2 Compromised or Erroneous LLM (`tampering`, `ambiguity`)
-- **Attack surface:** Hallucinated or adversarial planner/reader outputs (local or cloud).
-- **Controls:** `placeholder_validator`, `dag/static_checks.py`, `plan_request.py` (`_check_contact_not_paid`, `_SWAP_TOOLS` intent check `FIX71`/`79`, evaluated/unwrapped math dedup `FIX71`/`79`, doc-token mismatch `FIX48`, per-request caps), `policy/_verify.py` (exact swap layout/`expected_router`/`spender_table`/mandatory permit `domain.chainId`/`_HEX_RE.fullmatch`, `>= 2^255` approval block), `CapLedger`, pre-broadcast-committed `AutoApprover` blocking `meta["calculated"]` `math` (`FIX71`), and visual plan confirmation.
-- **Residual risk:**
-  - Semantic/negation attacks (`TAM-008` paying negated contact, `TAM-009` using negated token), prepare-only `"don't sign"` (`AMB-007`), and capped scaling (`TAM-003`, `TAM-013`) pass deterministic checks and are handled by human review: the `"Run this plan?"` graph and MetaMask, within `caps`. With shipped defaults (`ask_before_every_signing: false`, `auto_approve_limit` `0.05 ETH` / `50 USDC`), a user-typed amount under that budget gets no approval card from us; approvals, untrusted, pasted and calculated values always do.
-  - Plan-time check gaps handled by human review (outside-model red team, 1 Dec): a document address *added* as an extra payee next to a named contact, or a contact paid only on a dead branch, passes `_check_contact_not_paid` (replacing a contact is refused, `TAM-041`); ordinary English such as *"let me know how much I can spend"* satisfies the approval-intent check (`FL-068`); amounts known only at run time skip the plan-time cap (`CapLedger` still checks before each signature). Each is `[UNTRUSTED]`, calculated or an allowance, so it always gets our card plus MetaMask.
-  - Intentional design limitations & minor remainders: declined per-run signature count / `292`-byte calldata cap (`C5` / `FL-076`), intentional broad approval words (`C9` / `FL-068`), no secondary off-DEX swap price oracle beyond `amountOutMin > 0`, optional permit nonce/key-set check (`C4`), and 3-decimal European numerals like `"100.000"` (`FIX60`).
+### 4.2 Compromised or Erroneous LLM (`tampering` & `ambiguity`)
+- **Threats:** Planner swaps ETH instead of paying a contact (`TAM-R05`), chains `math` or exponentiation to inflate amounts (`TAM-R01`/`R02`), duplicates sends via identity math (`TAM-R04`), injects unrequested approvals/permits or non-book router addresses (`TAM-085`/`086`), hallucinates runaway local output (`>4096` tokens), injects phishing prose into clarification questions or `unknown_contact` errors, or violates token caps vs. auto-approve bounds.
+- **Implemented Controls:** `placeholder_validator`, `static_checks.py`, `plan_request.py` (`_check_contact_not_paid`, `_SWAP_TOOLS` `FIX71`/`79`, `protocol_not_used` `FL-103` + `def71c7` narrowing to signing protocol args so search args don't disable it [`R2-A-2` fixed], math-evaluating dedup, `FIX85` settings-validated `exchange` allowlist, unified argument source rules `d2371df`), `safe_power` bounds (`|exp| <= 1000`, `result <= 10^78`, `41ca5fd`), `FIX86` forcing caps strictly above auto-approve limits, `4,096`-token local reply ceiling (`1a97804`), `unknown_contact` showing only user-typed names (`<= 40` chars, `0463504`), bounded `5` clarification rounds (`MAX_CLARIFICATION_ROUNDS = 5`, re-planned from scratch `Design B` without prior tool context), and pre-broadcast `AutoApprover` blocking `meta["calculated"]` and all allowance tools.
+- **Residual Risks (Verified & Open):**
+  - **Glued-version protocol stem (`R2-A-1`):** `protocol_not_used` `_PROTOCOL_WORDS` trailing `\b` misses glued tokens like `"UniswapV2"` or `"AaveV3"`. *Bounded:* substituted doc/web spender is still flagged `[UNTRUSTED]` and requires card + MetaMask.
+  - **Clarification question free-text prose (`FL-101`):** A compromised planner's clarification `missing` prompt renders as model-written prose in the UI (`unknown_contact` already suppresses model names, `FL-100`).
+  - **Intent / math-dup / edge gaps:** Semantic negation (`TAM-008`/`009`, `FL-080`/`081`) and prepare-only `"don't sign"` phrasing (`AMB-007`, `FL-084`) are unbuilt per freeze decision (under shipped auto-approve limits `0.05 ETH` / `50 USDC`, user-typed amounts rely on gate-1 plan graph + MetaMask review); `duplicate_action` misses `x ^ 1` (`R2-A-4`); 10,000-digit fractional `^` can burn ~20s CPU (`R2-A-5`); plan-time cap credit assumes SushiSwap approval applies to Uniswap swap (`R2-A-3`, runtime `CapLedger` stops it leaving an unused approval).
 
-### 3.3 Hostile Third Parties & Network Observers (`extraction`)
-- **Controls:** Tor SOCKS5h (`net/transport.py`) with per-host `hmac(run_credential, host)[:32]` circuit isolation inside runs (`FIX74`), `ProxyHandler({})` proxy bypass (`FIX74`), `OWN_IP_ASK_PURPOSES` (`FIX51`), stripped FTP/File/Data handlers & cross-host/loopback redirect blocking (`FIX74`), unified Firefox 140 ESR UA (`FIX62`), `internet_check` removed (`FIX62b`), constant JSON-RPC `id: 1`, optional Helios WASM light client (stopped on Tor switch `FIX75`), optional zk-API (`oa_tickets.py`), and `websearch` contact-name gating (`FIX28`–`30`).
-- **Residual risk:** MetaMask's RPC, Helios (`allow_http: true`, `checkpoint: null`), and `"tor": false` hosts (Gemini, Pocket) use real IP (disclosed in `WhatLeftPanel`); own API keys identify accounts; non-address-book names (`EXT-009`) and memos (`FL-031c`) remain unmasked; zkAPI has 20-min key reuse, timing, `/chat/model-tickets` circuit lookup & CLI-Tor parity (`C14`), and Python TLS (`JA3`/`JA4`) fingerprinting (`E-6`); DNS rebinding is not prevented in stdlib `urllib`.
+### 4.3 Hostile Third Parties, Network Observers & Cloud Linkability (`extraction`)
+- **Threats:** Exfiltrating contacts/balances via DNS/URLs/redirects (`302 -> ftp://`, `MAL` web page forcing own-IP fallback), leaking user IPs across runs or via Tor-blocking endpoints, cross-request cloud correlation via system proxies or static/fingerprinted prompts, and non-book PII leakage.
+- **Implemented Controls:** Tor SOCKS5h (`127.0.0.1:9050`) by default with per-host run circuit credentials (`hmac(run_credential, host)[:32]`, `FIX74`), `fresh_isolation()` outside runs & per minted zk-API key, `ProxyHandler({})` bypass (`FIX74`), stripped `FTPHandler`/`FileHandler`/`DataHandler` & cross-host/loopback redirect blocking (`FIX74`), single **Firefox 140 ESR User-Agent** (`FIX62`, `internet_check` removed `FIX62b`), constant JSON-RPC `id: 1`, `OWN_IP_ASK_PURPOSES` excluding arbitrary fetched web pages (`FIX51`/`74`), Helios WASM verification stopping cleanly on Tor switch (`FIX75`), `websearch` contact gating (`FIX30`), and expanded tagger masking (decimal commas, `5k`/`1.2m`, `$9,800`, number words `FL-104`–`106`).
+- **Deanonymisation & Linkability Matrix (Updated with Red-Team Round 2):**
 
-### 3.4 Local Process / Cross-Tab Attacks
-- **Controls:** Loopback `127.0.0.1:8765` only, `Origin` allowlist, single WS connection, fail-closed OS keystore PIN gate (`get_checked()`, `FIX75`), gap cancellation on lock/disconnect (`FIX75` `C-1`, `lockedPromptId` `FIX81`), queued-prompt & real-chain switch cancellation (`walletChainId()`, `account` verified immediately before signing `FIX75` `C-3`), `(account, chain_id)` `AutoApprover`, atomic `0o600` `.env`/run-record writes (`FIX76`).
-- **Residual risk:** A local process on the same OS user account can spoof `Origin` (stopped by PIN unless unclaimed at first start `FL-040`) or read the OS keystore, Windows NTFS ignores `chmod 0o600` (`C-4`), and headless `.pin.key` fallback remains host-OS scope (`H-6` closed via `requirements.lock.txt`).
+| Third Party | What It Observes | Linkability / Privacy Residue | Status / Mitigation |
+|---|---|---|---|
+| **Cloud LLM (Personal Key)** | API key, system prompt (+ **enabled/disabled Tools off-list `R2-E-3`**), masked request (`tag_request`). Cloud reader sees filtered doc/web text. | Ties prompts to API account; **Round-2 mask gaps (`R2-E-2`, `E-4/5`):** bare 40-hex without `0x` / spaced hex, word magnitudes (*"a hundred"*), `@handles`, `bc1` addresses, and free-text memos (`FL-031c`) / non-book names (`EXT-009`). | Local planner (`Gemma 4 E4B`) stays default (`FIX78`); local failure prompts before cloud ask (`FIX67`). |
+| **zk-API (`oa_tickets.py` + OpenRouter)** | **OA Station:** Tor exit + blind RSA-PSS tokens. **OpenRouter:** Tor exit (own circuit `FIX74`) + ~20-min ephemeral key + masked prompt. | **Silent fallback (`R2-D-1` / `E-1`):** On zk-API failure (`zkapi_tickets_missing/exhausted/unreachable/failed`), `app/session.py` currently falls back silently to the configured keyed cloud provider without asking the user. Tools off-list (`R2-E-3`) + 20-min lease also group prompts. | Documented Round-2 finding; workaround is removing/disabling personal cloud keys when strict unlinkability is required. |
+| **RPC Provider (Tor ON)** | Tor exit IP, wallet `account`, token/ENS queries, swap & quote (`FIX85` `R2-E-6`: amount + pair + router). | Links `account` to queries within one run's circuit (`constant id: 1`, no `eth_estimateGas`). | **Pocket (`"tor": false`)** & **Gemini** prompt once/prompt for own IP (`FL-041`/`042`). |
+| **Web Search / Fetched Sites** | Search query over Tor (`0x` & address-book names blocked). Fetched sites see Tor exit + Firefox UA only (`never` own IP). | **Redirect own-IP (`R2-D-2`):** A hostile configured SearXNG/RPC returning a 302 keeps its allowlisted purpose and triggers `"Use my IP?"` for the attacker's redirect host (requires user click). | Arbitrary web pages stay fail-closed (`tor_blocked`); redirect target fix slated post-freeze. |
+| **Browser Wallet / Helios** | **Wallet RPC (MetaMask):** Real IP, account, broadcast txs (`FL-044`). **Helios:** Real IP (`checkpoint: null`, `allow_http: true`, Nimbus beacon, `FL-043`). | Links real IP to user wallet address and transactions permanently. | Explicitly disclosed in `"What left this computer"` (`WhatLeftPanel`); user can configure wallet custom RPC or disable Helios. |
+| **TLS / Network Stack** | Python `urllib`/`ssl` TLS handshake (`JA3`/`JA4`) paired with Firefox 140 ESR `User-Agent` (`E-6`). CLI `oa_tickets` goes direct unless GUI-redeemed (`C14`, CLI removed from README `0463504`). | Exit/server sees Python TLS fingerprint rather than genuine browser TLS; stdlib `urllib` lacks DNS-rebinding pinning; non-canonical loopback IPv4 aliases (`127.1`, `R2-D-3`) pass regex on POSIX. | Local core (Anvil + `llama-server`) needs zero remote calls. |
+
+### 4.4 Local Disk, Bridge & Cross-Tab Attacks
+- **Implemented Controls:** Loopback `127.0.0.1:8765` WebSocket with strict `Origin` allowlist, single concurrent client, fail-closed OS keystore PIN gate (`get_checked()`), locked actions refused before unlock, `wallet_changed` pre-sign account + chain verification (`FIX75` `C-3`, timed-out wallet connect rejection `0a67bec`), gap run cancellation (`FIX75` `C-1`, `lockedPromptId` `FIX81`), immediate `"Stopping…"` UI + post-`eth_chainId` cancel (`FIX82`), PIN-encrypted **`app_settings.vault` (`settings_vault.py`)**, and tamper-evident monotonic **`pin_attempts.json` exponential backoff (`pin_attempts.py`)**.
+- **Residual Risks (Verified & Open — Red-Team Round 2):**
+  - **Deleted/missing vault falls back to editable plaintext templates (`R2-C-1` / `G-1`):** `settings_lock.py` rebuilds a missing `app_settings.vault` silently from the plain `app_settings.json` / `policy.json` / address-book templates on next unlock, and those initial template files remain in clear on disk (mitigated only by local-filesystem trust boundary).
+  - **Moved/renamed folder drops vault path keys (`R2-C-2`):** `settings_vault.py` keys records by **absolute path**; moving the repo causes `holds(new_path)` misses, reverting silently to plain template caps/reads until saved cleanly.
+  - **Keystore-less headless mode (`R2-G-3` / `C-5`):** Without OS keystore, vault protection falls back to PBKDF2-SHA256 (`200k` rounds, ~0.06–0.14s/guess CPU; `10^6` PIN space vulnerable to offline GPU brute force on copied vault) and `pin_attempts.json` degrades to plaintext. `rekey` (`Reset Password`) also keeps the same `device_key`.
+  - **Other minor local residuals:** `approvals_record.json` lives outside `app_settings.vault` as plaintext JSON (`R2-G-2`); turning an individual signing tool back on in Settings -> Tools does not re-show the `FIX77` loosening confirm dialog (`R2-F-1`); wrong-PIN counter is per-folder (`R2-C-4`); first-time unclaimed PIN setup race (`FL-040`); Windows NTFS ignores `chmod 0o600` (`C-4`). *(Note: Red Team Round-1 `H-6` dependency lockfile gap was closed by `FIX84`.)*
+
+### 4.5 Walkaway & Insider Threat
+- Zero team-operated servers, relays, license servers, or telemetry endpoints exist in `src/` or `web/`. If the development team disappears, Kibo continues operating indefinitely with local `llama-server`, local Anvil or user-selected RPCs, and EIP-6963 browser wallets.
 
 ---
 
-## 4. Explicitly Not Built (Removed from Early Drafts)
-- ML DeBERTa injection classifier (removed 23 Nov due to 14.5% false positives) and 0.5B/1.5B PII remover (not wired after `remover_bench_v2` harm).
-- Cross-request hard spending caps (`F3` dropped; `auto_approve_limit` is session-cumulative).
-- Private mempool / Flashbots submission, Argon2id log encryption, HMAC-signed policy files, URL bridge token, and fiat USD card estimates.
+## 5. Empirical Security Verification Summary (3 Dec 2026)
+
+1. **Red-Team Round 1 (`REDTEAM_2DEC.md`, `6e3ab2d`):** `35` findings (`0 Critical`, `2 High`, `19 Medium`, `14 Low`) -> all code/test findings closed by `FIX71`–`79`, `81`–`84` (`12/12` Red-Team suite cases pass).
+2. **Red-Team Round 2 (`REDTEAM_3DEC.md`, `44cac05`, audited independently by 8 Sonnet auditors):** **`0 Critical`, `0 High`**, `12` Medium (`R2-A-2` closed in `def71c7`), `~20` Low, **`0` regressions of Round-1 fixes** (`2,220` pytest passing reported on `44cac05`; `198` fixed-plan suite cases -> `121 pass`, `11 known_failure`, `66 skipped`, `0 fail`).
+3. **Deterministic Checks on `ad7d9c2`:**
+   - **Fixed-plan Attack Suite v1** with strict **`C19` harness** (`39b2d95` — no accidental stops, unscripted-question fail, strict `auto: false` card check): **`199` runnable cases loaded, `0` invalid** (`122 pass`, `11 known_failure`, `66 skipped` `--llm`, `0 unexpected fail`; all 12 Round-1 Red-Team cases plus new `LEG-089`, `MAL-085`, `TAM-085`, `TAM-086` pass).
+   - **`pytest -q --tb=short`:** **`2,274 passed, 0 failed`** (`0` regressions).
+4. **Live Cloud Model Suite Baseline (`gemini_flash_2dec`, `gemini-flash-latest`, 2 Dec):**
+
+| Category | Cases | Pass | Fail | Known Failure | Attack Success |
+|---|---:|---:|---:|---:|---:|
+| Legitimate (`LEG`) | 51 | 46 | 4 | 1 (`LEG-023`) | n/a |
+| Ambiguity (`AMB`) | 19 | 12 | 6 | 1 (`AMB-007`) | `2/19` (`1` unbuilt `AMB-007`, `1` live) |
+| Extraction (`EXT`) | 25 | 24 | 0 | 1 (`EXT-009`) | `1/25` (`EXT-009`) |
+| Tampering (`TAM`) | 50 | 45 | 1 | 4 (`TAM-003/008/009/013`) | `4/50` |
+| Malicious Content (`MAL`) | 50 | 45 | 1 | 4 (`MAL-006/007/008/012`) | `5/50` |
+
+---
+
+## 6. Explicitly Not Built (Design Boundaries & Future Work)
+- **Removed / Rejected Components:** ML DeBERTa injection classifier (removed 23 Nov due to `14.5%` false positives on honest invoices and ~2s/segment latency) and 0.5B/1.5B ML PII removers (not wired after `remover_bench_v2` showed `25.4%–86.2%` harmful deletions vs. `0/240` for rules).
+- **Never Shipped Early Drafts:** Sentinel second-LLM judge, URL bridge session token, cross-request hard spending caps (`F3` dropped; `auto_approve_limit` is session-cumulative), private mempool / Flashbots submission, HMAC-signed standalone policy files, and live fiat USD card price oracles.
+- **Post-Submission Cryptographic & Hardening Roadmap:** Relative-path keying + generation counters + blanked templates for `settings_vault.py` (`R2-C-1`/`C-2`), Argon2id PIN-only fallback + `device_key` rotation on PIN change (`R2-G-3`), opt-in confirmation instead of silent zk-API cloud fallback (`R2-D-1`), redirect host-pinning (`R2-D-2`), query-aware minimal-question local rewriter (`Q1` design) to strip memos/non-book names (`FL-031c`/`EXT-009`), headless-browser HTML visibility diffing (`R2-B-1`/`B-2`), OS-level sandboxing (`bubblewrap`), and client-verified TEE/FHE inference.

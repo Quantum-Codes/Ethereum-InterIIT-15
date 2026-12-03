@@ -1,4 +1,4 @@
-"""Local-model extractor wrapper for `doc_search` and `websearch`.
+"""Local-model extractor wrapper for `doc_search`, `product_info`, and `websearch`.
 
 IMPORTANT:
     `make_extractor` is meant for the LOCAL model ONLY so untrusted attachment

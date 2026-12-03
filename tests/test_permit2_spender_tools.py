@@ -240,15 +240,14 @@ def test_dag_accepts_both_tools():
     check_dag(parse_dag(yaml_text), _entries())
 
 
-def test_dag_refuses_untrusted_from_and_spender():
-    for call in (
-        "permit2_transferfrom(<currency_1>, <crypto_address_1>, 'me', <amount_1>)",
-        "set_permit2_allowance(<currency_1>, <crypto_address_1>, <amount_1>)",
-    ):
-        yaml_text = f"action: dag\nthought: \"x\"\nnodes:\n  - {{id: n1, type: tool, call: \"{call}\", parents: []}}\n"
-        with pytest.raises(ModuleError) as e:
-            check_dag(parse_dag(yaml_text), _entries(origin="doc"))
-        assert e.value.code in ("untrusted_from", "untrusted_spender")
+def test_dag_accepts_document_from_and_spender():
+    # The "from" of a Permit2 transfer and the spender of a Permit2 allowance may come from a document,
+    # like a send's recipient (shown UNTRUSTED on the card, always needing the user's click).
+    def _yaml(call: str) -> str:
+        return f"action: dag\nthought: \"x\"\nnodes:\n  - {{id: n1, type: tool, call: \"{call}\", parents: []}}\n"
+
+    check_dag(parse_dag(_yaml("permit2_transferfrom(<currency_1>, <crypto_address_1>, 'me', <amount_1>)")), _entries(origin="doc"))
+    check_dag(parse_dag(_yaml("set_permit2_allowance(<currency_1>, <crypto_address_1>, <amount_1>)")), _entries(origin="doc"))
 
 
 def test_planner_prompt_documents_both_tools():

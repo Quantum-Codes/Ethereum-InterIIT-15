@@ -59,15 +59,15 @@ class SignPermit2PermitTool(Tool):
         description="Build an unsigned Permit2 AllowanceTransfer PermitSingle typed-data request.",
         exec_class="sign",
         args=[
-            ArgSpec(name="token", accepted=["currency"], description="ERC-20 token symbol"),
+            ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="spender",
-                accepted=["string", "crypto_address"],
+                accepted=["string", "crypto_address", "output:websearch:address", "output:doc_search:address", "output:check_registry"],
                 description="protocol name from the spender table or 0x address",
             ),
             ArgSpec(
                 name="amount",
-                accepted=["amount", "output:math"],
+                accepted=["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"],
                 description="exact human-unit amount below 2**160 - 1",
             ),
         ],

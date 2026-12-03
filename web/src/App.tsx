@@ -9,7 +9,7 @@ import {
 } from "./bridge";
 import { ApprovalCard } from "./components/ApprovalCard";
 import { ComposerPanel, type ComposerSection } from "./components/ComposerPanel";
-import { EthDiamond } from "./components/EthDiamond";
+import { KiboLogo } from "./components/EthDiamond";
 import { HeaderBar } from "./components/HeaderBar";
 import { InlinePromptEditor } from "./components/InlinePromptEditor";
 import { LoginGate } from "./components/LoginGate";
@@ -26,13 +26,16 @@ import {
   type SettingsCategory,
   type TokenCapPolicy,
 } from "./components/SettingsCenter";
+import { capRuleErrors } from "./capRules";
 import { SetupPanel, SigningPanel } from "./components/SetupPanel";
 import { AddTokenPanel } from "./components/AddTokenPanel";
 import { AddressBookPanel } from "./components/AddressBookPanel";
+import { ToolsPanel } from "./components/ToolsPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
 import { NetworkToggle } from "./components/NetworkToggle";
 import { TxTrackingPanel } from "./components/TxTrackingPanel";
+import { HelpCenter } from "./components/HelpCenter";
 import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
 import { WalletOverlay } from "./components/WalletOverlay";
@@ -113,6 +116,7 @@ type SettingsBundle = {
   setup: SetupPayload | null;
   defaults: PageDefaultsPayload | null;
   composer: SimpleDraft;
+  pinChange?: { oldPin: string; newPin: string };
   changes: Array<{ label: string; loosened: boolean }>;
   hasLoosening: boolean;
   cloudModelAfter: string | null;
@@ -312,6 +316,8 @@ export function App() {
 
   const [tokens, setTokens] = useState<TokenCapPolicy[]>(INITIAL_TOKENS);
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("wallet");
+  // Help section or answer to open when Help is shown from an answer's "Show in Help" button.
+  const [helpFocus, setHelpFocus] = useState<string | null>(null);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
@@ -559,8 +565,16 @@ export function App() {
   const llamaSectionRef = useRef<SettingsSectionHandle>(null);
   const webSearchSectionRef = useRef<SettingsSectionHandle>(null);
   const addressBookSectionRef = useRef<SettingsSectionHandle>(null);
+  const toolsSectionRef = useRef<SettingsSectionHandle>(null);
   const [simpleDraft, setSimpleDraft] = useState<SimpleDraft>({});
   const editDraft = (patch: SimpleDraft) => setSimpleDraft((prev) => ({ ...prev, ...patch }));
+  const [pinResetDraft, setPinResetDraft] = useState<{
+    oldPin: string;
+    newPin: string;
+    confirmPin: string;
+  }>({ oldPin: "", newPin: "", confirmPin: "" });
+  const pendingPinChangeRef = useRef(false);
+  const handledPinChangeSeqRef = useRef<number>(state.connection.pinResult?.seq ?? 0);
   // The changes listed in the "Unsaved changes" dialog (taken when it opens).
   const [unsavedList, setUnsavedList] = useState<Array<{ label: string; loosened: boolean }>>([]);
   const unsavedLoosens = unsavedList.some((c) => c.loosened);
@@ -609,10 +623,16 @@ export function App() {
       for (const sym of incompleteCapTokens) plain(`${sym}: set both the per-request and the per-recipient cap (or neither)`);
       errors.push(`Set both caps for ${incompleteCapTokens.join(", ")}, or leave both empty.`);
     }
+    const capErrors = capRuleErrors(tokens);
+    if (capErrors.length > 0) {
+      for (const ce of capErrors) {
+        errors.push(ce.message);
+      }
+    }
 
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
       const res = section.current?.collect() as
         | { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string }
         | undefined;
@@ -699,6 +719,20 @@ export function App() {
       plain(`Read documents with: ${sd.reader === "cloud" ? "the cloud model" : "the model on this computer"}`);
     }
 
+    let pinChange: { oldPin: string; newPin: string } | undefined;
+    if (pinResetDraft.oldPin || pinResetDraft.newPin || pinResetDraft.confirmPin) {
+      plain("Reset password");
+      if (!/^[0-9]{6}$/.test(pinResetDraft.oldPin)) {
+        errors.push("Old password must be 6 digits.");
+      } else if (!/^[0-9]{6}$/.test(pinResetDraft.newPin)) {
+        errors.push("New password must be 6 digits.");
+      } else if (pinResetDraft.newPin !== pinResetDraft.confirmPin) {
+        errors.push("New password and re-entered password do not match.");
+      } else {
+        pinChange = { oldPin: pinResetDraft.oldPin, newPin: pinResetDraft.newPin };
+      }
+    }
+
     const hasSetup = policyChanged || Object.keys(sectionSetup).length > 0 || Object.keys(extra).length > 0;
     const setup: SetupPayload | null = hasSetup
       ? {
@@ -716,6 +750,7 @@ export function App() {
         setup,
         defaults: Object.keys(defaults).length > 0 ? defaults : null,
         composer,
+        ...(pinChange ? { pinChange } : {}),
         changes,
         hasLoosening,
         cloudModelAfter: typeof sectionSetup.cloudModel === "string" ? sectionSetup.cloudModel : null,
@@ -734,6 +769,8 @@ export function App() {
       );
       setShowUnsavedSettingsDialog(true);
     } else {
+      // A "Not saved" banner stays until the next Save; leaving Settings clears it.
+      setSaveBanner(null);
       setWorkspaceMode("chat");
     }
   };
@@ -1036,10 +1073,11 @@ export function App() {
   const discardSettingsDrafts = () => {
     const liveTokens = tokensFromCloudSetup(state.connection.cloudSetup, state.wallet.chainId);
     setTokens(liveTokens ?? INITIAL_TOKENS);
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
+    setPinResetDraft({ oldPin: "", newPin: "", confirmPin: "" });
   };
 
   const handleDiscardAndCloseSettings = () => {
@@ -1055,16 +1093,16 @@ export function App() {
   const handleSaveSettings = (closeAfter: boolean) => {
     if (policySaveStatus?.phase === "saving") return;
     const { bundle, error } = gatherSettings();
+    if (error) {
+      setPolicySaveStatus({ phase: "error", message: error });
+      showSaveBanner(`Not saved: ${error}`, 0);
+      return;
+    }
     if (bundle.changes.length === 0) {
       setShowUnsavedSettingsDialog(false);
       setPolicySaveStatus(null);
       if (closeAfter) setWorkspaceMode("chat");
       else showSaveBanner("Nothing to save: no settings were changed.", 2000);
-      return;
-    }
-    if (error) {
-      setPolicySaveStatus({ phase: "error", message: error });
-      showSaveBanner(`Not saved: ${error}`, 8000);
       return;
     }
     // A Save that raises a limit is confirmed first, unless it came from "Save and close" (that
@@ -1120,15 +1158,16 @@ export function App() {
   const failPolicySave = useCallback(
     (message: string) => {
       pendingPolicySaveRef.current = false;
+      pendingPinChangeRef.current = false;
       closeAfterPolicySaveRef.current = false;
       setPolicySaveStatus({ phase: "error", message });
-      showSaveBanner(`Not saved: ${message}`, 8000);
+      showSaveBanner(`Not saved: ${message}`, 0);
     },
     [showSaveBanner]
   );
 
   /** After the app saved the setup (or when there was none): remember the pickers, clear the drafts. */
-  const finishSettingsSave = (bundle: SettingsBundle, closeAfter: boolean) => {
+  const finishSettingsSave = (bundle: SettingsBundle, closeAfter: boolean, bannerText = "Settings saved.") => {
     if (bundle.defaults) ctrl.sendDefaults(bundle.defaults);
     const c = bundle.composer;
     if (c.preview !== undefined) dispatch({ type: "SET_COMPOSER_PREVIEW", preview: c.preview });
@@ -1143,23 +1182,47 @@ export function App() {
       dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel });
       if (!c.cloudModel) rememberChoice({ cloudModel });
     }
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
+    setPinResetDraft({ oldPin: "", newPin: "", confirmPin: "" });
     setPolicySaveStatus(null);
-    showSaveBanner("Settings saved.", 2600);
+    showSaveBanner(bannerText, 2600);
     if (closeAfter) {
       setShowUnsavedSettingsDialog(false);
       setWorkspaceMode("chat");
     }
   };
 
-  /** Send one Save: the setup message (if any edit needs it) and, once it is saved, the composer choices. */
+  /** Send one Save: password change (if any), then the setup message (if any), then the remembered choices. */
   const sendSettingsBundle = (bundle: SettingsBundle, closeAfter: boolean): boolean => {
     if (state.run.active) {
       failPolicySave("a request is still running. Wait for it to finish (or stop it), then save.");
       return false;
+    }
+    if (bundle.pinChange) {
+      if (!pinVerified || state.connection.bridgeStatus === "disconnected") {
+        failPolicySave("the access layer is not connected. Start it (or reconnect), then save again.");
+        return false;
+      }
+      const sent = ctrl.sendChangePin(bundle.pinChange.oldPin, bundle.pinChange.newPin);
+      if (!sent) {
+        failPolicySave("the access layer is not connected. Start it (or reconnect), then save again.");
+        return false;
+      }
+      savingBundleRef.current = bundle;
+      pendingPinChangeRef.current = true;
+      closeAfterPolicySaveRef.current = closeAfter;
+      setPolicySaveStatus({ phase: "saving", message: "Saving password..." });
+      showSaveBanner("Saving password...", 0);
+      clearPolicySaveTimer();
+      policySaveTimerRef.current = window.setTimeout(() => {
+        policySaveTimerRef.current = null;
+        if (!pendingPinChangeRef.current) return;
+        failPolicySave("no answer from the access layer. Restart the backend if it was recently updated, then try again.");
+      }, 15000);
+      return true;
     }
     if (!bundle.setup) {
       if (!pinVerified || state.connection.bridgeStatus === "disconnected") {
@@ -1188,6 +1251,36 @@ export function App() {
     }, bundle.redeeming ? 150000 : 15000);
     return true;
   };
+
+  useEffect(() => {
+    const res = state.connection.pinResult;
+    if (!res || res.seq === handledPinChangeSeqRef.current) return;
+    handledPinChangeSeqRef.current = res.seq;
+    if (!pendingPinChangeRef.current) return;
+    pendingPinChangeRef.current = false;
+    clearPolicySaveTimer();
+    const bundle = savingBundleRef.current;
+    const shouldClose = closeAfterPolicySaveRef.current;
+    if (!res.ok) {
+      savingBundleRef.current = null;
+      failPolicySave(res.message);
+      return;
+    }
+    setPinResetDraft({ oldPin: "", newPin: "", confirmPin: "" });
+    if (bundle?.setup) {
+      sendSettingsBundle({ ...bundle, pinChange: undefined }, shouldClose);
+    } else {
+      savingBundleRef.current = null;
+      closeAfterPolicySaveRef.current = false;
+      if (bundle) {
+        finishSettingsSave(bundle, shouldClose, res.message || "Password updated.");
+      } else {
+        setPolicySaveStatus(null);
+        showSaveBanner(res.message || "Password updated.", 2600);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.connection.pinResult, failPolicySave, showSaveBanner]);
 
   useEffect(() => {
     const notice = state.connection.setupNotice;
@@ -1421,6 +1514,13 @@ export function App() {
       chainId={state.wallet.chainId}
     />
   );
+  const toolsElement = (
+    <ToolsPanel
+      ref={toolsSectionRef}
+      setup={settingsView}
+      disabled={state.run.active}
+    />
+  );
   const headerElement = (
     <HeaderBar
       // A new panel each time Settings opens or this tab is shown again, so a wallet picked but not
@@ -1520,13 +1620,17 @@ export function App() {
             >
               <div className="sayit-sidebar-inner">
                 <div className="sayit-sidebar-header">
-                  <div className="sayit-sidebar-brand" aria-label="SAYit">
+                  <div className="sayit-sidebar-brand" aria-label="Kibo">
                     <div className="sayit-brand-badge sayit-brand-badge-xs">
-                      <EthDiamond className="sayit-eth-icon" color="#090A0F" />
+                      <KiboLogo className="sayit-eth-icon" />
                     </div>
                     <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
-                      <span>SAY</span>
-                      <span className="sayit-brand-accent">it.</span>
+                      <span>K</span>
+                      <span className="kibo-i">
+                        <span className="kibo-i-dot" aria-hidden="true" />
+                        {"\u0131"}
+                      </span>
+                      <span>bo</span>
                     </span>
                   </div>
                   <button
@@ -2058,7 +2162,10 @@ export function App() {
                                 <button
                                   type="button"
                                   className="btn btn-primary btn-sm"
-                                  onClick={() => openSettingsCategory(msg.action!.category)}
+                                  onClick={() => {
+                                    setHelpFocus(msg.action!.target ?? null);
+                                    openSettingsCategory(msg.action!.category);
+                                  }}
                                 >
                                   {msg.action.label}
                                 </button>
@@ -2331,6 +2438,13 @@ export function App() {
                       logs={state.logs}
                       displayNames={state.displayNames}
                       saveBanner={saveBanner}
+                      pinConfigured={state.connection.pinConfigured}
+                      pinResetDraft={pinResetDraft}
+                      onPinResetDraftChange={(patch) => {
+                        setPinResetDraft((prev) => ({ ...prev, ...patch }));
+                        setPolicySaveStatus(null);
+                      }}
+                      onSubmitPinReset={() => handleSaveSettings(false)}
                       setupSlot={
                         <>
                           {setupElement}
@@ -2338,6 +2452,15 @@ export function App() {
                         </>
                       }
                       signingSlot={signingElement}
+                      toolsSlot={toolsElement}
+                      helpSlot={
+                        <HelpCenter
+                          onOpenCategory={setActiveCategory}
+                          active={workspaceMode === "settings" && activeCategory === "help"}
+                          focusId={helpFocus}
+                          onFocused={() => setHelpFocus(null)}
+                        />
+                      }
                       llamaSlot={
                         <>
                           <PlannerModeSwitch
@@ -2420,11 +2543,7 @@ export function App() {
                     />
                   </div>
                   <div className="sayit-settings-save-footer">
-                    {policySaveStatus?.phase === "error" && !showUnsavedSettingsDialog ? (
-                      <p className="sayit-policy-save-status sayit-policy-save-error" role="alert">
-                        Not saved: {policySaveStatus.message}
-                      </p>
-                    ) : null}
+                    {/* A save error shows once, in the banner at the top of Settings (not here as well). */}
                     <button
                       type="button"
                       className="btn btn-primary sayit-settings-save-btn"

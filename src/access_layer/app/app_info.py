@@ -1,10 +1,10 @@
-"""The app's own live information document, read by doc_search as <doc_0>.
+"""The app's own live information document, read by product_info (and legacy doc_search on <doc_0>).
 
 Purpose:
     Questions about the app and the current session ("tell me about this app", "what is my address",
     "which network am I on", "how many tools are there", "which model is planning") are answered
-    without a dedicated tool: every run carries this document as the reserved attachment <doc_0>,
-    and the planner reads it with doc_search(<doc_0>, 'text', "...").
+    from this document: every run carries it as the reserved attachment <doc_0>, and the planner
+    reads it with product_info("...") (legacy doc_search(<doc_0>, 'text', "...") stays accepted).
 
     In local-reader mode, the document is rebuilt for every run from the live session, so it
     shows the current wallet, network, node, models, settings, tools and token caps. In
@@ -13,8 +13,9 @@ Purpose:
     computer. Saved contacts and address book entries are never included in <doc_0>.
 
 Safety:
-    - Read only through doc_search of type 'text' (enforced in doc_search and dag.static_checks),
-      whose answer is only shown to the user; no action can take a value from it.
+    - Read only as type 'text' through product_info or doc_search(<doc_0>, 'text', ...) (enforced
+      in doc_search and dag.static_checks), whose answer is only shown to the user; no action can
+      take a value from it.
     - No secrets: API keys, ticket codes and the pincode are never included (only whether set).
     - No contacts: contact names, counts, and addresses are never included (check_registry answers
       contact lookups; Settings -> Help guides users to their Address Book and missing details).
@@ -26,13 +27,19 @@ import re
 from typing import Any, Iterable, Optional
 
 from ..core.tokens import chain_name, format_amount
+from ..core.help_topics import HELP_SECTIONS
 
 APP_INFO_ID = "<doc_0>"
 APP_INFO_NAME = "app info"
 HELP_SECTION_GUIDANCE = "You can check Help in Settings (Settings -> Help) for this."
 HELP_LINK_MARKER = "[[OPEN_HELP]]"
+
+
+def help_link(topic_id: str) -> str:
+    """Marker that opens Settings -> Help at one section or answer (ids in app/help_topics.py)."""
+    return f"[[OPEN_HELP:{topic_id}]]"
 MANIFEST_LINE = (
-    f"[app info: {APP_INFO_ID} is this app's own live information document: about the app, "
+    '[app info: use product_info("...") for questions about this app or the current session: about the app, '
     "the connected wallet address, network, RPC node, exchange, web search provider, AI models, "
     "settings, planner mode, transaction tracking, outbound network mode, the tools and their count, "
     "token caps, supported tokens and their contract addresses, built-in router and spender addresses, "
@@ -57,9 +64,28 @@ STATIC_PLACEHOLDER_NOTE = (
 
 ADDRESS_BOOK_AND_HELP_LINES: tuple[str, ...] = (
     "# Address book and Help section",
-    f"Address book and saved contacts: {HELP_SECTION_GUIDANCE} {HELP_LINK_MARKER}",
+    f"Address book and saved contacts: {HELP_SECTION_GUIDANCE} {help_link('contacts')}",
     f"Anything else not listed above: {HELP_SECTION_GUIDANCE} {HELP_LINK_MARKER}",
 )
+
+
+def _help_topic_lines() -> list[str]:
+    """One line per Help section and answer, each with the marker that opens it, so a question about
+    how to do something is answered with a link to the exact Help answer."""
+    out = [
+        "# Help topics",
+        "Each line is a question that Settings -> Help answers. When the user asks about one of these, answer "
+        "with that line's Help sentence and copy its [[OPEN_HELP:...]] marker exactly.",
+    ]
+    for sid, title, items in HELP_SECTIONS:
+        out.append(f"{title}: see Settings -> Help. {help_link(sid)}")
+        for iid, question in items:
+            out.append(f"- {question} Settings -> Help explains it. {help_link(iid)}")
+    out.append(f"Messages the app shows and what to do: see Settings -> Help. {help_link('messages')}")
+    return out
+
+
+HELP_TOPIC_LINES: tuple[str, ...] = tuple(_help_topic_lines())
 
 _SLOT_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
 
@@ -125,7 +151,7 @@ _KIND_WORDS = {"read": "reads data", "sign": "needs your signature", "compute": 
 TOOL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Sending tokens (ETH transfer, or the token contract for ERC-20)", ("send",)),
     (
-        "Swaps (exchange router chosen in the page: Uniswap V2 or SushiSwap V2, whichever the settings offer)",
+        "Swaps (page's exchange by default, or another exchange named in the request that settings offer: Uniswap V2 or SushiSwap V2)",
         ("swap", "swap_and_send", "get_exchange_Rate"),
     ),
     (
@@ -145,7 +171,7 @@ TOOL_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("Balances (reads the chain)", ("get_bal",)),
     ("Your approvals record (this app's own list)", ("list_approvals",)),
-    ("Helpers (no blockchain call)", ("math", "ask_user", "check_registry", "doc_search", "websearch", "ens_resolve")),
+    ("Helpers (no blockchain call)", ("math", "ask_user", "check_registry", "doc_search", "product_info", "websearch", "ens_resolve")),
 )
 # Tools that call a smart contract or build a call/signature for one.
 SMART_CONTRACT_TOOLS = frozenset(
@@ -383,6 +409,7 @@ def build_static_app_info() -> str:
 
     out += _capabilities_lines(static_names, "{{network}}", "{{exchanges}}", "{{spenders}}")
     out += list(ADDRESS_BOOK_AND_HELP_LINES)
+    out += ["", *HELP_TOPIC_LINES]
     return "\n".join(out) + "\n"
 
 
@@ -475,6 +502,7 @@ def build_app_info(info: AppInfoInputs) -> str:
 
     out += capabilities(info, net, names)
     out += list(ADDRESS_BOOK_AND_HELP_LINES)
+    out += ["", *HELP_TOPIC_LINES]
     return "\n".join(out) + "\n"
 
 
@@ -491,8 +519,9 @@ def _capabilities_lines(
         can.append("Send ETH or an ERC-20 token to an address, an ENS name or a contact")
     if has("swap"):
         can.append(
-            f"Swap one token for another (exchanges on {net}: {exchanges_text}) "
-            "using the exchange chosen in the page (Uniswap V2 or SushiSwap V2, whichever the settings offer)"
+            f"Swap one token for another (exchanges on {net}: {exchanges_text}); "
+            "the page's choice is the default, and a request may name another exchange the settings offer for this network "
+            "(Uniswap V2 or SushiSwap V2)"
         )
     if has("swap_and_send"):
         can.append("Swap and send the result to someone in one step")

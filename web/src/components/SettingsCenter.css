@@ -148,6 +148,35 @@
   line-height: 1.35;
 }
 
+.sayit-settings-center .sayit-token-rule-warn {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--danger-border, #ef4444);
+  background: var(--danger-bg, #2a1016);
+  color: var(--danger-text, #fca5a5);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.sayit-settings-center .sayit-cap-field-error {
+  margin: 4px 0 0;
+  color: var(--danger-text, #fca5a5);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.sayit-settings-center .sayit-token-footer {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.sayit-settings-center .sayit-auto-input-error {
+  border-color: var(--danger-border, #ef4444) !important;
+  background: var(--danger-bg, #2a1016) !important;
+  color: var(--danger-text, #fca5a5) !important;
+}
+
 .sayit-settings-center .sayit-static-card-title {
   margin: 0;
   font-size: 1.05rem;
@@ -155,4 +184,108 @@
   line-height: 1.35;
   color: var(--text, #f8fafc);
   cursor: default;
+}
+
+.sayit-settings-center .sayit-pin-reset-card {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid #3a3a3a;
+  background: #141414;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sayit-settings-center .sayit-pin-reset-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.sayit-settings-center .sayit-pin-reset-desc {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #9ca3af;
+}
+
+.sayit-settings-center .sayit-pin-reset-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 340px;
+}
+
+.sayit-settings-center .sayit-pin-reset-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sayit-settings-center .sayit-pin-reset-row label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #d1d5db;
+}
+
+.sayit-settings-center .sayit-pin-field-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sayit-settings-center .sayit-pin-field-wrap input {
+  width: 100%;
+  padding: 8px 36px 8px 10px;
+  background: #1c1c1c;
+  border: 1px solid #3a3a3a;
+  color: #f8fafc;
+  font-size: 0.9rem;
+}
+
+.sayit-settings-center .sayit-pin-field-wrap input:focus-visible {
+  outline: none;
+  border-color: #00bf63;
+}
+
+.sayit-settings-center .sayit-pin-eye-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #9ca3af;
+  cursor: pointer;
+}
+
+.sayit-settings-center .sayit-pin-eye-btn:hover {
+  color: #f8fafc;
+}
+
+.sayit-settings-center .sayit-pin-reset-msg {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.sayit-settings-center .sayit-pin-reset-ok {
+  color: #26d07c;
+}
+
+.sayit-settings-center .sayit-pin-reset-err {
+  color: #fca5a5;
+}
+
+.sayit-settings-center .sayit-pin-reset-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }

@@ -380,7 +380,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "no_submit_configured": "I couldn't send this because no wallet connection is set up to sign transactions.",
     "wallet_changed": "I stopped because your wallet account or network changed while this was running. Try again once it's settled.",
     "search_name_declined": "I didn't search or send anything because the search would have included your contact's name.",
-    "cloud_declined": "I didn't send this to the cloud model. You can raise the cloud threshold in Settings or turn off the cloud model to keep it local.",
+    "cloud_declined": "I didn't send this to the cloud model. Try a simpler request or rephrase it; to keep complex requests local, raise the cloud threshold in Settings.",
     "approval_timeout": "You didn't approve or decline in time, so nothing was sent. Try again when you're ready.",
     "clarification_cancelled": "Cancelled. Nothing was done.",
     "clarification_timeout": "You didn't answer the question in time, so I stopped. Send your request again when you're ready.",
@@ -420,10 +420,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "action_not_requested": "I stopped because the plan tried to do something you didn't ask for. Try rephrasing your request.",
     "token_not_requested": "I stopped because the plan used a token you didn't mention. Try stating the token clearly.",
     "contact_not_paid": "I stopped because the plan tried to pay a different address than the contact you named.",
+    "protocol_not_used": "I stopped because the plan tried to give spending rights to an address from a document or web page instead of the protocol you named.",
     "duplicate_action": "I stopped because the plan tried to repeat the same action more than once. Try rephrasing your request.",
     "planner_only_amount": "I stopped because the amount didn't come from your message or document. State the exact amount you want and try again.",
-    "untrusted_from": "For your safety, the source address must come from your own message or address book, not from a document or web page.",
-    "untrusted_spender": "For your safety, the spender must come from your own message or known protocols, not from a document or web page.",
     "text_output_used": "For your safety, text read from a document or web page can't be fed straight into another step. Type the value yourself if you want to use it.",
     "tool_disabled": "That feature is turned off right now.",
     "injection_blocked": "I stopped because the request, document, or web page looked like it was trying to override your instructions.",
@@ -444,19 +443,19 @@ ERROR_MESSAGES: dict[str, str] = {
     "bad_prompt": "Your request or attachment couldn't be accepted. Check its length and format, then try again.",
     "bad_paste_block": "A pasted block in your request is malformed or there are too many pasted blocks. Clear it and try again.",
     "bad_clarification": "Your answer needs to be between 1 and 500 characters of plain text. Try answering again.",
-    "still_unclear": "I'm still not sure what you'd like to do after two questions. Start a fresh request with the missing detail.",
+    "still_unclear": "I'm still not sure what you'd like to do after five questions. Start a fresh request with the missing detail.",
     "document_needs_explanation": "Tell me what this document is and what you'd like me to do with it.",
 
     # Attachments & PDFs
     "empty_attachment": "That file is empty, so I couldn't attach it.",
     "too_many_attachments": "You can attach up to 2 files per request. Remove an extra file and try again.",
-    "unsupported_attachment_type": "That file type isn't supported. You can attach .txt, .csv, or .pdf files.",
+    "unsupported_attachment_type": "That file type isn't supported. You can attach .txt, .csv, .pdf, .png or .jpg files (Markdown files are refused).",
     "bad_attachment_encoding": "I couldn't read that text file because it isn't plain UTF-8 text. Save it as UTF-8 and try again.",
     "unknown_attachment": "The plan referred to a file that wasn't attached. Attach the file and try again.",
     "pdf_too_many_pages": "That PDF has more than 30 pages. Attach a shorter document or type the details yourself.",
     "pdf_rejected": "I couldn't accept that PDF because it's password-protected, damaged, or too large. Try another file or type the details yourself.",
     "pdf_unreadable": "I couldn't read that PDF. Try exporting it again or typing the details yourself.",
-    "pdf_no_visible_text": "I couldn't find any readable text in that PDF. Scanned image PDFs aren't supported yet.",
+    "pdf_no_visible_text": "I couldn't find any readable text in that PDF, even with OCR. Try a clearer scan or a photo (PNG or JPEG), or type the details yourself.",
 
     # Web search & document extraction
     "not_in_page": "I searched the web, but the results didn't answer your question. Nothing was sent—try rewording it or picking another search engine in Settings.",
@@ -516,6 +515,7 @@ _PASSTHROUGH_SPECIFIC_CODES = frozenset({
     "over_request_cap_total",
     "over_recipient_cap",
     "contact_not_paid",
+    "protocol_not_used",
     "no_liquidity",
     "helios_rpc_no_proofs",
     "helios_out_of_sync",
@@ -547,6 +547,16 @@ def friendly_error_message(code: str, raw_message: str = "", *, module: str = ""
         return "The local AI model isn't running right now. Start it, or switch to a cloud model in Settings."
     if module == "front.llm" and cleaned_code == "http_error" and "rejected the api key" in cleaned_raw.lower():
         return "Your cloud AI provider rejected the API key. Check or replace your key in Settings -> AI Model Engine and try again."
+    if module == "front.llm" and cleaned_code == "output_limit":
+        return (
+            "The model on this computer kept writing without finishing, so it was stopped at its reply limit. "
+            "Try the request again in different words, or use a cloud model."
+        )
+    if module == "front.llm" and cleaned_code == "http_error" and "local model server returned http 400" in cleaned_raw.lower():
+        return (
+            "The model on this computer refused the request (HTTP 400). This usually means the request is "
+            "longer than its context size: restart llama-server with -c 32768."
+        )
 
     # FL-048 / FL-019: unsupported_action (direct or wrapped in planner_error)
     if cleaned_code == "unsupported_action" or (

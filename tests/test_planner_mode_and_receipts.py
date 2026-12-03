@@ -72,11 +72,13 @@ def test_cloud_mode_without_a_cloud_model_explains() -> None:
     assert "planner is set to Cloud" in bridge.statuses[-1][2]["message"]
 
 
-def test_local_mode_does_not_switch_to_the_cloud_when_local_fails() -> None:
+def test_local_mode_asks_and_switches_to_the_cloud_when_local_fails() -> None:
     bridge, calls = _run(planner_mode="local", threshold=10000, local=lambda m: "not yaml", cloud=lambda m: CLOUD_DAG)
-    assert "cloud" not in calls and calls.count("local") >= 1
-    assert bridge.statuses[-1][1] == "error"
-    assert bridge.questions == []
+    assert calls.count("local") == 2 and calls[-1] == "cloud"
+    assert len(bridge.questions) == 1
+    assert bridge.questions[0][1].startswith("Use the cloud model for this request?\n\n")
+    assert bridge.questions[0][2] == ["Approve", "Deny"]
+    assert bridge.statuses[-1][1] == "done"
 
 
 def test_local_mode_uses_the_cloud_at_the_threshold() -> None:

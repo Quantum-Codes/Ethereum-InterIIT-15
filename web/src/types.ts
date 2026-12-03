@@ -114,6 +114,8 @@ export interface DoneMessageAction {
   type: "open_settings";
   category: "help";
   label: string;
+  /** Help section or answer to open (ids from helpContent.ts), if the answer linked one. */
+  target?: string;
 }
 
 export interface DoneMessage {
@@ -411,6 +413,13 @@ export interface RemoveTokenSetupPayload {
   address: string;
 }
 
+export interface ToolSetupItem {
+  name: string;
+  kind: string;
+  description: string;
+  enabled: boolean;
+}
+
 export interface CloudSetupState {
   cloudThreshold: number;
   cloudPlannerAsk: boolean;
@@ -438,6 +447,8 @@ export interface CloudSetupState {
   addressBooks?: Record<string, Record<string, string>>;
   /** Known tokens per chain id ("1", "31337", "11155111"): built-in + user-added. */
   tokens?: Record<string, ChainTokenInfo[]>;
+  /** Planner tools and whether each is enabled (Settings -> Tools). */
+  tools?: ToolSetupItem[];
 }
 
 export type EgressKind =

@@ -34,6 +34,7 @@ from ..core.abi import (
 from ..core.tokens import chain_name, format_amount
 
 UNLIMITED_WORDS = {"max", "unlimited", "infinite", "infinity", "all", "inf"}
+APP_INFO_SOURCE = "<doc_0>"
 UNISWAP_V2_ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 SUSHISWAP_V2_ROUTER = "0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F"
 SEPOLIA_UNISWAP_V2_ROUTER = "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3"
@@ -405,6 +406,90 @@ def deadline(ctx: ToolContext, default_seconds: int = PERMIT_DEADLINE_SECONDS) -
 def permit_deadline(ctx: ToolContext) -> int:
     """Expiry for permit, sign_permit2_permit and set_permit2_allowance (not swaps)."""
     return deadline(ctx, permit_expiry_seconds(ctx))
+
+
+ALLOWED_EXCHANGE_NAMES: tuple[str, ...] = ("uniswap", "sushiswap")
+
+
+def available_exchange_choices(ctx: ToolContext) -> dict[str, str]:
+    """Return allowed exchange name -> router map for this run."""
+    if isinstance(ctx.config, dict) and "exchange_choices" in ctx.config:
+        raw_choices = ctx.config["exchange_choices"]
+        if not isinstance(raw_choices, dict):
+            return {}
+        return {
+            k.strip().lower(): v.strip()
+            for k, v in raw_choices.items()
+            if isinstance(k, str)
+            and k.strip().lower() in ALLOWED_EXCHANGE_NAMES
+            and isinstance(v, str)
+            and v.strip()
+        }
+    spenders = {
+        **default_spenders_for_chain(ctx.chain_id),
+        **{k.lower(): v for k, v in (ctx.spenders or {}).items()},
+    }
+    return {
+        name: spenders[name].strip()
+        for name in ALLOWED_EXCHANGE_NAMES
+        if isinstance(spenders.get(name), str) and spenders[name].strip()
+    }
+
+
+def router_address(tool: Tool, ctx: ToolContext, exchange: str | None = None) -> str:
+    """Resolve the active or named exchange router address for swap/quote tools."""
+    if exchange is not None:
+        norm = exchange.strip().lower() if isinstance(exchange, str) else ""
+        choices = available_exchange_choices(ctx)
+        if not norm or norm not in ALLOWED_EXCHANGE_NAMES or norm not in choices:
+            offered = ", ".join(sorted(choices)) if choices else "none"
+            raise tool.error(
+                "exchange_not_available",
+                f"exchange {exchange!r} is not available on {chain_name(ctx.chain_id)} (available: {offered})",
+                exchange=exchange,
+                available=sorted(choices),
+                chain_id=ctx.chain_id,
+            )
+        return address(tool, choices[norm], f"exchange.{norm}")
+    raw = (
+        ctx.config.get("exchange_router")
+        or ctx.spenders.get("uniswap_v2_router")
+        or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
+    )
+    if not raw:
+        raise tool.error(
+            "exchange_not_on_chain",
+            f"no Uniswap V2 router configured for {chain_name(ctx.chain_id)} (chain {ctx.chain_id})",
+            chain_id=ctx.chain_id,
+        )
+    return address(tool, raw, "uniswap_v2_router")
+
+
+def exchange_label(ctx: ToolContext, router: str | None = None, exchange: str | None = None) -> str:
+    """Return the human-readable exchange label for the run or named exchange."""
+    if exchange is not None:
+        norm = exchange.strip().lower() if isinstance(exchange, str) else ""
+        labels = ctx.config.get("exchange_labels") if isinstance(ctx.config, dict) else None
+        if isinstance(labels, dict):
+            lbl = labels.get(norm)
+            if isinstance(lbl, str) and lbl.strip():
+                return lbl.strip()
+        if norm == "sushiswap":
+            return "SushiSwap V2"
+        if norm == "uniswap":
+            return "Uniswap V2"
+    label = ctx.config.get("exchange_label")
+    if isinstance(label, str) and label.strip():
+        return label.strip()
+    resolved = router or str(
+        ctx.config.get("exchange_router")
+        or ctx.spenders.get("uniswap_v2_router")
+        or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
+        or ""
+    ).strip()
+    if resolved.lower() in (SUSHISWAP_V2_ROUTER.lower(), SEPOLIA_SUSHISWAP_V2_ROUTER.lower()):
+        return "SushiSwap V2"
+    return "Uniswap V2"
 
 
 TOOLS: Registry[Tool] = Registry("tool")

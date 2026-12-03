@@ -61,7 +61,7 @@ from .parser import parse_call
 from .preflight import preflight
 from .preview_state import PreviewState, estimate_first_tx_gas
 from .scheduler import Scheduler
-from .static_checks import check_dag, default_spenders, default_tools, dict_map
+from .static_checks import bind_tool_args, check_dag, default_spenders, default_tools, dict_map
 
 MOD = "dag.executor"
 RECEIPT_POLL_TIMEOUT_SECONDS = 60.0
@@ -621,7 +621,7 @@ def _with_calc_provenance(
         sym = result_meta.get("symbol") or raw_args.get("token")
         if isinstance(sym, str) and sym.strip():
             meta["balance_tokens"] = (sym.strip().upper(),)
-    elif node_type == "tool" and pc.tool in ("doc_search", "websearch"):
+    elif node_type == "tool" and pc.tool in ("doc_search", "product_info", "websearch"):
         sname = result_meta.get("source_name") or str(result_meta.get("source", ""))
         cause: dict[str, Any] = {
             "source_name": sname,
@@ -868,14 +868,46 @@ def _run_signing_step(
     spend_kwargs["spender_table"] = spender_table
     expected_router: Optional[str] = None
     if step_tool_name in ("swap", "swap_and_send"):
-        expected_router = ctx.config.get("exchange_router") or spender_table.get("uniswap_v2_router")
-        if not expected_router:
-            raise ModuleError(
-                MOD,
-                "no_exchange_router",
-                "no exchange router is configured for this network, so the swap cannot be checked",
-                {"node_id": step_id, "tool": step_tool_name},
-            )
+        ex_val = step_arg_values.get("exchange")
+        if ex_val is not None:
+            ex_name = ex_val.value.strip().lower() if isinstance(ex_val.value, str) else ""
+            if isinstance(ctx.config, dict) and "exchange_choices" in ctx.config:
+                raw_choices = ctx.config["exchange_choices"]
+                choices = (
+                    {
+                        k.strip().lower(): v.strip()
+                        for k, v in raw_choices.items()
+                        if isinstance(k, str)
+                        and k.strip().lower() in ("uniswap", "sushiswap")
+                        and isinstance(v, str)
+                        and v.strip()
+                    }
+                    if isinstance(raw_choices, dict)
+                    else {}
+                )
+            else:
+                choices = {
+                    name: spender_table[name]
+                    for name in ("uniswap", "sushiswap")
+                    if isinstance(spender_table.get(name), str) and spender_table[name].strip()
+                }
+            expected_router = choices.get(ex_name) if ex_name in ("uniswap", "sushiswap") else None
+            if not expected_router:
+                raise ModuleError(
+                    MOD,
+                    "exchange_not_available",
+                    f"exchange {ex_val.value!r} is not available for this network, so the swap cannot be checked",
+                    {"node_id": step_id, "tool": step_tool_name, "exchange": ex_val.value},
+                )
+        else:
+            expected_router = ctx.config.get("exchange_router") or spender_table.get("uniswap_v2_router")
+            if not expected_router:
+                raise ModuleError(
+                    MOD,
+                    "no_exchange_router",
+                    "no exchange router is configured for this network, so the swap cannot be checked",
+                    {"node_id": step_id, "tool": step_tool_name},
+                )
         spend_kwargs["expected_router"] = expected_router
     sym, spend_amt, spend_rec = spend_of(
         step_tool_name,
@@ -1263,7 +1295,10 @@ def run_dag(
                     d,
                     output_values,
                     tag_untrusted=(pc.tool == "ask_user"),
-                    allow_placeholders=not (pc.tool in ("doc_search", "websearch") and pos == 2),
+                    allow_placeholders=not (
+                        (pc.tool in ("doc_search", "websearch") and pos == 2)
+                        or (pc.tool == "product_info" and pos == 0)
+                    ),
                 )
                 for pos, a in enumerate(pc.args)
             ]
@@ -1276,7 +1311,7 @@ def run_dag(
                 }
                 arg_values: dict[str, Value] = {}
             else:
-                arg_values = {s.name: v for s, v in zip(tool.spec.args, vals)}
+                arg_values = {s.name: vals[pos] for pos, _a, s in bind_tool_args(tool.spec, pc.args)}
                 raw_args = {name: val.value for name, val in arg_values.items()}
             if (
                 preview_state is not None

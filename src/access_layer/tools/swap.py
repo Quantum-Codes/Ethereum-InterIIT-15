@@ -1,4 +1,4 @@
-"""swap(from, to, amount, slippage?): builds an UNSIGNED Uniswap V2 Router02 swap. Python never signs."""
+"""swap(from, to, amount, slippage?, exchange?): builds an UNSIGNED V2 Router02 swap. Python never signs."""
 from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
@@ -7,50 +7,21 @@ from ..core import ArgSpec, SignRequest, ToolContext, ToolResult, ToolSpec
 from ..core.abi import SELECTORS, enc_address, enc_address_array, enc_uint
 from ..core.tokens import chain_name
 from .base import (
-    SUSHISWAP_V2_ROUTER,
+    ALLOWED_EXCHANGE_NAMES,
     SWAP_DEADLINE_SECONDS,
     TOOLS,
     Tool,
     address,
+    available_exchange_choices,
     base_amount,
     deadline,
-    default_spenders_for_chain,
+    exchange_label,
     format_amount,
     hex_wei,
     quote_amounts_out,
     resolve_token,
+    router_address,
 )
-
-
-def router_address(tool: Tool, ctx: ToolContext) -> str:
-    raw = (
-        ctx.config.get("exchange_router")
-        or ctx.spenders.get("uniswap_v2_router")
-        or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
-    )
-    if not raw:
-        raise tool.error(
-            "exchange_not_on_chain",
-            f"no Uniswap V2 router configured for {chain_name(ctx.chain_id)} (chain {ctx.chain_id})",
-            chain_id=ctx.chain_id,
-        )
-    return address(tool, raw, "uniswap_v2_router")
-
-
-def exchange_label(ctx: ToolContext, router: Optional[str] = None) -> str:
-    """Return the human-readable exchange label for the run."""
-    label = ctx.config.get("exchange_label")
-    if isinstance(label, str) and label.strip():
-        return label.strip()
-    resolved = router or str(
-        ctx.config.get("exchange_router")
-        or ctx.spenders.get("uniswap_v2_router")
-        or default_spenders_for_chain(ctx.chain_id).get("uniswap_v2_router")
-        or ""
-    ).strip()
-    if resolved.lower() == SUSHISWAP_V2_ROUTER.lower():
-        return "SushiSwap V2"
-    return "Uniswap V2"
 
 
 def _fmt_pct(bps: int) -> str:
@@ -97,7 +68,8 @@ def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: st
     src = resolve_token(tool, args["from"], ctx)
     dst = resolve_token(tool, args["to"], ctx)
     amount_in = base_amount(tool, args["amount"], src, ctx)
-    router = router_address(tool, ctx)
+    ex_arg = args.get("exchange")
+    router = router_address(tool, ctx, exchange=ex_arg)
     path = _path(tool, src, dst, ctx)
     if ctx.rpc is None:
         raise tool.error("missing_context", "rpc is required to quote amountOutMin (never 0 silently)")
@@ -126,7 +98,7 @@ def build_swap(tool: Tool, args: dict[str, Any], ctx: ToolContext, recipient: st
     h_in = format_amount(ctx.tokens.from_base_units(amount_in, src))
     h_out = format_amount(ctx.tokens.from_base_units(min_out, dst))
     h_quote = format_amount(ctx.tokens.from_base_units(quoted, dst))
-    ex_label = exchange_label(ctx, router)
+    ex_label = exchange_label(ctx, router, exchange=ex_arg)
     meta: dict[str, Any] = {
         "router": router,
         "exchange_label": ex_label,
@@ -194,6 +166,8 @@ class SwapTool(Tool):
                     description="human-unit amount sold"),
             ArgSpec(name="slippage", accepted=["number"], optional=True,
                     description="max slippage in percent (e.g. 0.5 = 0.5%)"),
+            ArgSpec(name="exchange", accepted=["string"], optional=True,
+                    description="optional exchange name ('uniswap' or 'sushiswap'); defaults to the page's choice"),
         ],
     )
 
