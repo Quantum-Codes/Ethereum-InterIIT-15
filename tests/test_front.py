@@ -1496,7 +1496,8 @@ def test_fix6_prompt_literal_rule_and_zero_example():
     head = (REPO_ROOT / "prompts" / "parts" / "one_head.txt").read_bytes()
     assert one_model == head + (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_bytes()
     assert "2..20" not in rules and "small whole numbers" not in rules
-    assert "whole numbers may be written directly" in rules
+    assert "numbers may be written directly" in rules and "no decimal point" not in rules
+    assert "18 after it" in rules and "`* 0.5`" in rules
     assert "retyped as a number" in rules
     assert "can never be the whole amount of a transfer, swap or approval" in rules
     ex11 = rules.split("Example 11.", 1)[1]
@@ -1645,7 +1646,8 @@ def test_fix10_older_prompts_updated_and_assembly_preserved():
         assert "small whole numbers" not in text
 
     for text in (rules, builder):
-        assert "whole numbers may be written directly" in text
+        assert "numbers may be written directly" in text and "no decimal point" not in text
+        assert "18 after it" in text
 
 
 def test_fix12_document_naming_explanation_and_prompt():

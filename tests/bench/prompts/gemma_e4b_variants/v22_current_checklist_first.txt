@@ -245,8 +245,9 @@ All sensitive values are already replaced by placeholders. You never see real va
 
 ## D2. Literals
 Literal values are allowed only in these places:
-- inside math and conditions: whole numbers may be written directly (plain digits, no sign, no decimal point, at most
-  30 digits), for counting words ("half" -> 2, "among A, B and C" -> 3) and for comparisons such as `<= 0`;
+- inside math and conditions: numbers may be written directly (plain digits, no sign, at most 30 digits before the
+  decimal point and 18 after it, e.g. 2, 0.5, 100), for counting words ("half" -> `/ 2` or `* 0.5`, "among A, B and C"
+  -> 3) and for comparisons such as `<= 0`;
   and the strings 'yes' and 'no'. An amount, price or threshold the user typed is always its placeholder, never
   retyped as a number. A number you write can never be the whole amount of a transfer, swap or approval;
 - the second argument of websearch ('address', 'amount', 'yes_no' or 'text') and doc_search

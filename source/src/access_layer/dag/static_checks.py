@@ -100,12 +100,14 @@ def dict_map(dict_entries: Any, default_origins: Optional[set[str]] = None) -> d
     return out
 
 
-_WHOLE_NUMBER = re.compile(r"(?:0|[1-9][0-9]{0,29})")
+# A planner-written number: non-negative, plain ASCII digits, at most 30 before the point (no leading zeros)
+# and at most 18 after it (0.5 for "half" is fine). No sign, exponent or bare ".5".
+_PLAIN_NUMBER = re.compile(r"(?:0|[1-9][0-9]{0,29})(?:\.[0-9]{1,18})?")
 
 
 def literal_ok(raw: str) -> bool:
-    """'yes', 'no', or a non-negative whole number in plain ASCII digits (max 30, no leading zeros)."""
-    return raw in ("yes", "no") or _WHOLE_NUMBER.fullmatch(raw) is not None
+    """'yes', 'no', or a non-negative plain decimal number (max 30 whole digits, max 18 decimals)."""
+    return raw in ("yes", "no") or _PLAIN_NUMBER.fullmatch(raw) is not None
 
 
 def _ancestors(nodes: list[Node]) -> dict[str, set[str]]:
@@ -278,7 +280,8 @@ def check_dag(
                 if not literal_ok(a.raw):
                     raise _err(
                         "literal_bound",
-                        "literal must be 'yes', 'no' or a whole number of at most 30 digits without leading zeros",
+                        "literal must be 'yes', 'no' or a plain number (at most 30 digits before the point, "
+                        "18 after it, no leading zeros)",
                         n.id,
                         arg=a.raw,
                     )

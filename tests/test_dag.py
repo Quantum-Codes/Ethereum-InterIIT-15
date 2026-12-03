@@ -686,10 +686,11 @@ def test_check7_wallet_to_web_and_source_hygiene():
 
 
 def test_check8_literals():
-    assert code_of(y(B, '{id: n2, type: math, call: "math(<output_1> / 1.5)", parents: [n1]}')) == (
+    assert code_of(y(B, '{id: n2, type: math, call: "math(<output_1> / 007)", parents: [n1]}')) == (
         "literal_bound",
         "n2",
     )
+    check_dag(parse_dag(y(B, '{id: n2, type: math, call: "math(<output_1> / 1.5)", parents: [n1]}')), D, make_tools())
     assert code_of(y('{id: n1, type: tool, call: "get_bal(3)", parents: []}')) == ("literal_position", "n1")
     check_dag(parse_dag(y(B, '{id: n2, type: math, call: "math(<output_1> / 2)", parents: [n1]}')), D, make_tools())
 
@@ -2729,17 +2730,53 @@ def _lit_dag(lit: str) -> str:
     return y(B, f'{{id: n2, type: math, call: "math(<output_1> / {lit})", parents: [n1]}}')
 
 
-@pytest.mark.parametrize("lit", ["0", "1", "2", "21", "1000000", "9" * 30])
+@pytest.mark.parametrize(
+    "lit", ["0", "1", "2", "21", "1000000", "9" * 30, "0.5", "1.5", "0.25", "2.50", "0." + "0" * 17 + "1", "9" * 30 + ".5"]
+)
 def test_fix6_literals_accepted(lit):
     check_dag(parse_dag(_lit_dag(lit)), D, make_tools())
 
 
 @pytest.mark.parametrize(
     "lit,code",
-    [("-1", "grammar"), ("1.5", "literal_bound"), ("007", "literal_bound"), ("1e3", "grammar"), ("9" * 31, "literal_bound")],
+    [
+        ("-1", "grammar"),
+        ("-0.5", "grammar"),
+        ("007", "literal_bound"),
+        ("00.5", "literal_bound"),
+        ("1e3", "grammar"),
+        ("9" * 31, "literal_bound"),
+        ("9" * 31 + ".5", "literal_bound"),
+        ("0." + "1" * 19, "literal_bound"),
+        (".5", "grammar"),
+        ("1.", "grammar"),
+    ],
 )
 def test_fix6_literals_rejected(lit, code):
     assert code_of(_lit_dag(lit)) == (code, "n2")
+
+
+def test_decimal_literal_half_of_balance_runs_like_divide_by_two():
+    """`* 0.5` for "half" is accepted (decision 34, 3 Dec) and gives the same card as `/ 2`."""
+    half_bal = y(
+        B,
+        '{id: n2, type: math, call: "math(<output_1> * 0.5)", parents: [n1]}',
+        '{id: n3, type: tool, call: "send(<crypto_address_1>, <output_2>, <currency_1>)", parents: [n2]}',
+    )
+    check_dag(parse_dag(half_bal), D, make_tools())
+    rep, calls = _half_run("address_book", "user", dag=half_bal)
+    assert rep.status == {"n1": "ok", "n2": "ok", "n3": "ok"} and rep.auto_approved == [] and len(calls) == 1
+    assert rep.summaries["n3"]["title"] == "Send 50 USDC"
+    assert rep.summaries["n3"]["lines"][0].startswith("Amount: 50 USDC (calculated from your USDC balance")
+
+
+@pytest.mark.parametrize("expr", ["0.5", "2.5 * 2", "0.1 + 0.2"])
+def test_decimal_literals_alone_still_cannot_be_a_signing_amount(expr):
+    dag = y(
+        f'{{id: n1, type: math, call: "math({expr})", parents: []}}',
+        '{id: n2, type: tool, call: "send(<crypto_address_1>, <output_1>, <currency_1>)", parents: [n1]}',
+    )
+    assert code_of(dag) == ("planner_only_amount", "n2")
 
 
 def test_fix6_literal_still_only_inside_math():
