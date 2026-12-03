@@ -6713,7 +6713,7 @@ class AppSession:
                 protections_off=self._protections_off,
             )
             if isinstance(tagged_res, TaggedRequest):
-                tagged_res = resolve_tagged_ens(tagged_res, rpc)
+                tagged_res = resolve_tagged_ens(tagged_res, rpc, network=chain_name(prompt.chain_id))
                 tagged_res = _with_app_info(tagged_res, app_info_text)
             if tracking is not None:
                 tracking.dict_entries = list(getattr(tagged_res, "entries", []) or [])

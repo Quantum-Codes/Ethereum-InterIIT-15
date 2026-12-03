@@ -37,8 +37,13 @@ def resolve_tagged_ens(
     rpc: Any,
     *,
     ens_registry: str = ENS_REGISTRY,
+    network: str | None = None,
 ) -> TaggedRequest:
-    """Resolve every `<ens_i>` entry in *tagged* into `<crypto_address_j>` before planning."""
+    """Resolve every `<ens_i>` entry in *tagged* into `<crypto_address_j>` before planning.
+
+    `network` (e.g. "Sepolia") is named in the `ens_not_found` message, because a name that
+    resolves on mainnet may not resolve on a test network (HC-16).
+    """
     if not has_ens_entries(tagged):
         return tagged
 
@@ -60,11 +65,12 @@ def resolve_tagged_ens(
         except ModuleError as exc:
             if exc.code in ("no_resolver", "no_address"):
                 disp_name = str(raw_name).strip().lower() if isinstance(raw_name, str) else str(raw_name)
+                where = f" on {network}" if network else ""
                 raise ModuleError(
                     MOD,
                     "ens_not_found",
-                    f"{disp_name} does not point to an address.",
-                    {"ens": disp_name, "reason": exc.code},
+                    f"{disp_name} does not point to an address{where}.",
+                    {"ens": disp_name, "reason": exc.code, **({"network": network} if network else {})},
                 ) from exc
             if exc.code == "missing_context":
                 raise ModuleError(

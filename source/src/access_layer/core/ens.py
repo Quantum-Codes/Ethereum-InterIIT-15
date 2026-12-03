@@ -9,8 +9,8 @@ Purpose:
 Failure codes (ModuleError with module="core.ens"):
     - bad_ens: name is not a string or contains non-ASCII / invalid labels.
     - missing_context: RPC client is None.
-    - no_resolver: ENS registry returned zero resolver.
-    - no_address: ENS resolver returned zero address.
+    - no_resolver: ENS registry returned zero resolver (or the registry call reverted).
+    - no_address: ENS resolver returned zero address, or its addr() call reverted.
     - core.abi.bad_address: malformed address returned from resolver.
 """
 from __future__ import annotations
@@ -73,6 +73,17 @@ def validate_ascii_ens_name(name: Any) -> str:
     return norm
 
 
+def _ens_call(rpc: Any, to: str, data: str, norm: str, revert_code: str, revert_msg: str) -> str:
+    """eth_call for ENS lookups; a contract revert becomes `revert_code`, other RPC faults propagate."""
+    try:
+        out = rpc.call("eth_call", [{"to": to, "data": data}, "latest"])
+    except ModuleError as exc:
+        if exc.code == "rpc_error" and "revert" in (exc.message or "").lower():
+            raise ModuleError(MODULE, revert_code, revert_msg, {"ens": norm}) from exc
+        raise
+    return (out or "0x")[2:]
+
+
 def resolve_ens(
     name: Any,
     rpc: Any,
@@ -85,11 +96,12 @@ def resolve_ens(
         raise ModuleError(MODULE, "missing_context", "rpc is not configured for ENS resolution")
     node = namehash(norm).hex()
     registry = ens_registry or ENS_REGISTRY
-    resolver_word = (rpc.call("eth_call", [{"to": registry, "data": SEL_RESOLVER + node}, "latest"]) or "0x")[2:]
+    resolver_word = _ens_call(rpc, registry, SEL_RESOLVER + node, norm, "no_resolver", f"{norm} has no resolver")
     if len(resolver_word) < 64 or int(resolver_word[:64], 16) == 0:
         raise ModuleError(MODULE, "no_resolver", f"{norm} has no resolver", {"ens": norm})
     resolver = "0x" + resolver_word[24:64]
-    addr_word = (rpc.call("eth_call", [{"to": resolver, "data": SEL_ADDR + node}, "latest"]) or "0x")[2:]
+    # A resolver without addr(bytes32) reverts (e.g. alice.eth on Sepolia): that means no address, not an RPC fault.
+    addr_word = _ens_call(rpc, resolver, SEL_ADDR + node, norm, "no_address", f"{norm} does not resolve to an address")
     if len(addr_word) < 64 or int(addr_word[24:64], 16) == 0:
         raise ModuleError(MODULE, "no_address", f"{norm} does not resolve to an address", {"ens": norm})
     addr = check_address("0x" + addr_word[24:64], f"ENS address for {norm}")

@@ -258,6 +258,87 @@ def test_fix42_part_a_unresolvable_ens_refuses_before_model():
     assert model_called == []
 
 
+def _reverting_addr_handler(method: str, params: list[Any]) -> Any:
+    """alice.eth on Sepolia (3 Dec): registry returns a resolver, but its addr(bytes32) call reverts."""
+    from access_layer.core.ens import SEL_ADDR, SEL_RESOLVER
+
+    data = params[0]["data"]
+    if data.startswith(SEL_RESOLVER):
+        return "0x" + "0" * 24 + RESOLVER[2:]
+    if data.startswith(SEL_ADDR):
+        raise ModuleError("core.rpc", "rpc_error", "execution reverted", {"method": method})
+    raise AssertionError(f"unexpected call {method} {params}")
+
+
+def test_hc16_reverting_resolver_addr_is_no_address_not_rpc_error():
+    from access_layer.core.ens import resolve_ens
+
+    with pytest.raises(ModuleError) as exc:
+        resolve_ens("alice.eth", FakeRpc(_reverting_addr_handler))
+    assert (exc.value.module, exc.value.code) == ("core.ens", "no_address")
+
+    tagged = tag_request("transfer 25 USDC to alice.eth", {})
+    model_called = []
+
+    def fake_llm(messages: list[dict[str, str]]) -> str:
+        model_called.append(messages)
+        return ""
+
+    with pytest.raises(ModuleError) as exc_plan:
+        plan(tagged, {}, fake_llm, lambda q, opts: None, rpc=FakeRpc(_reverting_addr_handler))
+    assert exc_plan.value.code == "ens_not_found"
+    assert "alice.eth does not point to an address." in exc_plan.value.message
+    assert model_called == []
+
+
+def test_hc16_session_names_the_network_in_ens_not_found():
+    base = _ens_rpc_handler({})
+
+    def handler(method: str, params: list[Any]) -> Any:
+        if method == "eth_call":
+            return _reverting_addr_handler(method, params)
+        return base(method, params)
+
+    model_called: list[Any] = []
+
+    def fake_llm(messages: list[dict[str, str]]) -> str:
+        model_called.append(messages)
+        return ""
+
+    prompt = BridgePrompt(id="p1", text="transfer 25 USDC to alice.eth", account=ACCOUNT, chain_id=31337)
+    bridge = _FakeBridge([prompt])
+    session = AppSession(
+        bridge=bridge,
+        tagger=tag_request,
+        planner=plan,
+        llm=fake_llm,
+        rpc=FakeRpc(handler),
+        rpc_url="https://eth-rpc.example.net/v1",
+        address_book={},
+        policy=PolicyConfig(caps={"USDC": TokenCap(per_request="100", per_recipient="100")}, auto_approve_limit={}),
+        write_line=lambda s: None,
+    )
+    session.run_once(timeout=1)
+
+    errors = [d for _rid, ph, d in bridge.statuses if ph == "error"]
+    assert len(errors) == 1, f"statuses={bridge.statuses}"
+    assert errors[0]["code"] == "ens_not_found"
+    assert "alice.eth does not point to an address on Anvil." in errors[0]["message"]
+    assert model_called == []
+    assert bridge.cards == []
+
+
+def test_hc16_unreachable_rpc_during_ens_still_propagates():
+    from access_layer.core.ens import resolve_ens
+
+    def down(method: str, params: list[Any]) -> Any:
+        raise ModuleError("core.rpc", "rpc_unreachable", "eth_call failed: timed out")
+
+    with pytest.raises(ModuleError) as exc:
+        resolve_ens("alice.eth", FakeRpc(down))
+    assert exc.value.code == "rpc_unreachable"
+
+
 def test_fix42_part_a_pasted_ens_keeps_paste_origin_and_never_auto_approved():
     tagged = tag_request("Send 0.1 ETH to <paste>alice.eth</paste>", {})
     rpc = FakeRpc(_ens_rpc_handler({"alice.eth": ALICE}))
