@@ -143,7 +143,7 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
           const isDeleting = busyKey?.action === "delete" && busyKey.id === opt.id;
           const isSaving = busyKey?.action === "save" && busyKey.id === opt.id;
           return (
-            <div key={opt.id} className="sayit-subpanel">
+            <div key={opt.id} className="kibo-subpanel">
               {/* FL-088: where the key comes from (keystore, saved, environment), in the flat layout of 8fe04f3. */}
               <p className="setup-note" data-testid={`search-key-status-${opt.id}`}>
                 {formatSearchKeyStatus(opt)}
@@ -151,8 +151,8 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
               {opt.hasKey ? (
                 <div className="setup-field">
                   <span>Tavily API key</span>
-                  <div className="sayit-masked-key-box" aria-label={`${opt.label} API key is set`}>
-                    <span className="sayit-masked-key-dots" aria-hidden="true">
+                  <div className="kibo-masked-key-box" aria-label={`${opt.label} API key is set`}>
+                    <span className="kibo-masked-key-dots" aria-hidden="true">
                       ••••••••••••••••••••••••
                     </span>
                     <button
@@ -169,7 +169,7 @@ export const WebSearchPanel = forwardRef<SettingsSectionHandle, WebSearchPanelPr
               ) : (
                 <label className="setup-field" htmlFor={`search-api-key-${opt.id}`}>
                   <span>Tavily API key</span>
-                  <div className="sayit-key-input-row">
+                  <div className="kibo-key-input-row">
                     <input
                       id={`search-api-key-${opt.id}`}
                       name={`searchApiKey_${opt.id}`}

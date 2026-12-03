@@ -344,7 +344,7 @@ def test_settings_page_has_one_save_and_the_chain_switch_in_providers() -> None:
         src = (web / "components" / f"{name}.tsx").read_text(encoding="utf-8")
         assert "onSave" not in src and "sendSetup" not in src, name
         assert "useImperativeHandle" in src, name
-    assert app.count('className="btn btn-primary sayit-settings-save-btn"') == 1
+    assert app.count('className="btn btn-primary kibo-settings-save-btn"') == 1
     assert "handleSaveSettings(false)" in app
 
 

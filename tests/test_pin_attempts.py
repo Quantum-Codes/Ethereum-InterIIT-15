@@ -245,7 +245,7 @@ def test_record_whose_key_is_gone_is_locked(tmp_path: Path):
     # The keystore returned nothing for the key, but a record exists: not a fresh start (R2-C-4).
     path = _locked_record(tmp_path)
     secrets_store.delete(key_name_for(path))
-    secrets_store.delete("SAYIT_PIN_ATTEMPTS_FAILURES")
+    secrets_store.delete("KIBO_PIN_ATTEMPTS_FAILURES")
     lim = _limiter(path, Clock())
     assert lim.tampered is True and lim.wait_seconds() == int(MAX_LOCK_SECONDS)
 

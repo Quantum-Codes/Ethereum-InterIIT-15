@@ -108,20 +108,20 @@ function HeroTypographyLockup() {
   }, []);
 
   return (
-    <div className="sayit-lockup-stage">
-      <div className="sayit-typewriter-line" aria-live="polite">
-        <span className="sayit-typewriter-text">{typedText}</span>
-        <span className="sayit-typewriter-cursor" aria-hidden="true">
+    <div className="kibo-lockup-stage">
+      <div className="kibo-typewriter-line" aria-live="polite">
+        <span className="kibo-typewriter-text">{typedText}</span>
+        <span className="kibo-typewriter-cursor" aria-hidden="true">
           |
         </span>
       </div>
 
       <div
-        className={`sayit-kibo-it-stage${showKiboIt ? " is-visible" : ""}`}
+        className={`kibo-it-stage${showKiboIt ? " is-visible" : ""}`}
         aria-hidden={!showKiboIt}
       >
-        <div className="sayit-kibo-it-row">
-          <span className="sayit-kibo-hero-wordmark" aria-label="Kibo">
+        <div className="kibo-it-row">
+          <span className="kibo-hero-wordmark" aria-label="Kibo">
             <span>K</span>
             <span className="kibo-i">
               <span className="kibo-i-dot" aria-hidden="true" />
@@ -136,19 +136,19 @@ function HeroTypographyLockup() {
             </span>
           </span>
 
-          <div className="sayit-it-lockup" aria-hidden="true">
-            <div className="sayit-it-i">
-              <div className="sayit-it-tittle">
-                <EthDiamond className="sayit-it-diamond" color="#090A0F" />
+          <div className="kibo-it-lockup" aria-hidden="true">
+            <div className="kibo-it-i">
+              <div className="kibo-it-tittle">
+                <EthDiamond className="kibo-it-diamond" color="#090A0F" />
               </div>
-              <div className="sayit-it-i-stem" />
+              <div className="kibo-it-i-stem" />
             </div>
-            <div className="sayit-it-t">
-              <div className="sayit-it-t-cross" />
-              <div className="sayit-it-t-stem" />
+            <div className="kibo-it-t">
+              <div className="kibo-it-t-cross" />
+              <div className="kibo-it-t-stem" />
             </div>
-            <div className="sayit-it-dot">
-              <EthDiamond className="sayit-it-diamond" color="#090A0F" />
+            <div className="kibo-it-dot">
+              <EthDiamond className="kibo-it-diamond" color="#090A0F" />
             </div>
           </div>
         </div>
@@ -427,14 +427,14 @@ export function LoginGate({
   };
 
   return (
-    <div className="sayit-landing">
-      <header className="sayit-landing-header">
-        <div className="sayit-brand-left">
-          <div className="sayit-brand-badge">
-            <KiboLogo className="sayit-eth-icon" />
+    <div className="kibo-landing">
+      <header className="kibo-landing-header">
+        <div className="kibo-brand-left">
+          <div className="kibo-brand-badge">
+            <KiboLogo className="kibo-eth-icon" />
           </div>
-          <div className="sayit-brand-copy">
-            <span className="sayit-brand-wordmark">
+          <div className="kibo-brand-copy">
+            <span className="kibo-brand-wordmark">
               <span>K</span>
               <span className="kibo-i">
                 <span className="kibo-i-dot" aria-hidden="true" />
@@ -446,11 +446,11 @@ export function LoginGate({
         </div>
       </header>
 
-      <main className="sayit-hero-center">
+      <main className="kibo-hero-center">
         <HeroTypographyLockup />
         <button
           type="button"
-          className="sayit-login-btn"
+          className="kibo-login-btn"
           onClick={() => {
             if (bridgeStatus === "disconnected") {
               onReconnectBridge();
@@ -464,23 +464,23 @@ export function LoginGate({
 
       {step !== "landing" ? (
         <div
-          className="sayit-modal-backdrop"
+          className="kibo-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby={
-            step === "pincode" ? "sayit-pincode-title" : "sayit-connect-title"
+            step === "pincode" ? "kibo-pincode-title" : "kibo-connect-title"
           }
         >
-          <div className="sayit-auth-modal">
+          <div className="kibo-auth-modal">
             {step === "pincode" ? (
               <>
-                <div className="sayit-modal-top-row">
-                  <div id="sayit-pincode-title" className="sayit-modal-title-left">
+                <div className="kibo-modal-top-row">
+                  <div id="kibo-pincode-title" className="kibo-modal-title-left">
                     ENTER YOUR PINCODE
                   </div>
                   <button
                     type="button"
-                    className="sayit-modal-close-cross"
+                    className="kibo-modal-close-cross"
                     aria-label="Close"
                     onClick={() => {
                       setPinError(null);
@@ -492,7 +492,7 @@ export function LoginGate({
                   </button>
                 </div>
 
-                <div className="sayit-pin-tabs" role="tablist" aria-label="Pincode mode">
+                <div className="kibo-pin-tabs" role="tablist" aria-label="Pincode mode">
                   <button
                     type="button"
                     role="tab"
@@ -500,8 +500,8 @@ export function LoginGate({
                     aria-selected={pinMode === "existing"}
                     className={
                       pinMode === "existing"
-                        ? "sayit-pin-tab sayit-pin-tab-active"
-                        : "sayit-pin-tab"
+                        ? "kibo-pin-tab kibo-pin-tab-active"
+                        : "kibo-pin-tab"
                     }
                     onClick={() => {
                       setUserChoseTab(true);
@@ -518,8 +518,8 @@ export function LoginGate({
                     aria-selected={pinMode === "setup"}
                     className={
                       pinMode === "setup"
-                        ? "sayit-pin-tab sayit-pin-tab-active"
-                        : "sayit-pin-tab"
+                        ? "kibo-pin-tab kibo-pin-tab-active"
+                        : "kibo-pin-tab"
                     }
                     onClick={() => {
                       setUserChoseTab(true);
@@ -531,7 +531,7 @@ export function LoginGate({
                   </button>
                 </div>
 
-                <div className="sayit-pin-grid">
+                <div className="kibo-pin-grid">
                   {pinDigits.map((digit, idx) => (
                     <input
                       key={idx}
@@ -545,7 +545,7 @@ export function LoginGate({
                       maxLength={1}
                       autoComplete="off"
                       disabled={pinPending}
-                      className="sayit-pin-box"
+                      className="kibo-pin-box"
                       aria-label={`Pincode digit ${idx + 1}`}
                       value={digit}
                       onChange={(e) => handleDigitChange(idx, e.target.value)}
@@ -556,16 +556,16 @@ export function LoginGate({
                 </div>
 
                 {pinError ? (
-                  <p className="sayit-modal-error" role="alert">
+                  <p className="kibo-modal-error" role="alert">
                     {pinError}
                   </p>
                 ) : null}
 
                 {bridgeStatus === "disconnected" ? (
-                  <div className="sayit-modal-actions">
+                  <div className="kibo-modal-actions">
                     <button
                       type="button"
-                      className="sayit-modal-link-btn"
+                      className="kibo-modal-link-btn"
                       onClick={onReconnectBridge}
                     >
                       Reconnect to local bridge
@@ -573,11 +573,11 @@ export function LoginGate({
                   </div>
                 ) : null}
 
-                <div className="sayit-modal-actions">
+                <div className="kibo-modal-actions">
                   <button
                     type="button"
                     disabled={pinPending}
-                    className="sayit-next-btn"
+                    className="kibo-next-btn"
                     onClick={handleNext}
                   >
                     {pinPending ? "CHECKING..." : "NEXT"}
@@ -586,21 +586,21 @@ export function LoginGate({
               </>
             ) : (
               <>
-                <div id="sayit-connect-title" className="sayit-modal-pill-header">
+                <div id="kibo-connect-title" className="kibo-modal-pill-header">
                   CONNECTING TO YOUR WALLET
                 </div>
 
-                <div className="sayit-wave-dots" aria-hidden="true">
-                  <span className="sayit-wave-dot" />
-                  <span className="sayit-wave-dot" />
-                  <span className="sayit-wave-dot" />
-                  <span className="sayit-wave-dot" />
+                <div className="kibo-wave-dots" aria-hidden="true">
+                  <span className="kibo-wave-dot" />
+                  <span className="kibo-wave-dot" />
+                  <span className="kibo-wave-dot" />
+                  <span className="kibo-wave-dot" />
                 </div>
 
                 {connectPhase === "fallback" ? (
                   <>
                     <p
-                      className="sayit-connect-countdown"
+                      className="kibo-connect-countdown"
                       role="status"
                       aria-live="polite"
                     >
@@ -608,7 +608,7 @@ export function LoginGate({
                     </p>
 
                     {connectError ? (
-                      <p className="sayit-modal-error" role="alert">
+                      <p className="kibo-modal-error" role="alert">
                         {connectError}
                       </p>
                     ) : null}

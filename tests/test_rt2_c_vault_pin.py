@@ -244,7 +244,7 @@ def test_staged_vault_is_promoted_when_the_new_pin_is_typed(cfg: Path):
     vp = vault_path_for(cfg)
     vault = SettingsVault.open(vp, PIN)
     # Hard kill: the new vault sits beside the old one, the old one is still in place.
-    device_key = secrets_store.get_file_key("SAYIT_SETTINGS_VAULT_KEY")
+    device_key = secrets_store.get_file_key("KIBO_SETTINGS_VAULT_KEY")
     import access_layer.app.settings_vault as sv
 
     salt = b"\x01" * 16

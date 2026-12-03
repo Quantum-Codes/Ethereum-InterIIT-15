@@ -17,8 +17,8 @@ Edits are detected:
     - The record (``pin_attempts.json`` next to the app's ``.env``) is encrypted and authenticated with
       AES-256-GCM using a random 256-bit key kept in the OS keystore. A changed byte fails the
       authentication tag.
-    - The keystore holds ONE key for every checkout on this computer (``SAYIT_PIN_ATTEMPTS_KEY``) and a
-      mirror of the wrong-PIN count (``SAYIT_PIN_ATTEMPTS_FAILURES``). The count in force is the larger of
+    - The keystore holds ONE key for every checkout on this computer (``KIBO_PIN_ATTEMPTS_KEY``) and a
+      mirror of the wrong-PIN count (``KIBO_PIN_ATTEMPTS_FAILURES``). The count in force is the larger of
       the record and the mirror, so copying the folder or restoring an old record does not reset it.
       (Records from the short-lived per-folder key are still read once and then rewritten.)
     - A record that exists while the keystore no longer has the key (or the key fails to read it), a missing
@@ -48,8 +48,8 @@ from . import secrets_store
 log = logging.getLogger(__name__)
 
 ATTEMPTS_FILENAME = "pin_attempts.json"
-ATTEMPTS_KEY_NAME = "SAYIT_PIN_ATTEMPTS_KEY"  # one key for every checkout on this computer
-ATTEMPTS_MIRROR_NAME = "SAYIT_PIN_ATTEMPTS_FAILURES"  # keystore copy of the wrong-PIN count
+ATTEMPTS_KEY_NAME = "KIBO_PIN_ATTEMPTS_KEY"  # one key for every checkout on this computer
+ATTEMPTS_MIRROR_NAME = "KIBO_PIN_ATTEMPTS_FAILURES"  # keystore copy of the wrong-PIN count
 
 
 def key_name_for(record_path: Path) -> str:

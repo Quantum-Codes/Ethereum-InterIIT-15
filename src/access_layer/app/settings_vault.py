@@ -10,7 +10,7 @@ What it holds:
 Key:
     key = HMAC-SHA256(device_key, PBKDF2-SHA256(PIN, salt, 200,000 rounds))
     - The PIN part means the vault opens only with the PIN.
-    - device_key is a random 256-bit key in the OS keystore (``SAYIT_SETTINGS_VAULT_KEY``). A 6-digit
+    - device_key is a random 256-bit key in the OS keystore (``KIBO_SETTINGS_VAULT_KEY``). A 6-digit
       PIN alone has only a million values, so a copied vault could be tried offline; with the device key
       the copy is useless off this computer. Without a usable keystore (headless) the PIN part is used
       alone, and a notice is logged.
@@ -25,7 +25,7 @@ File names inside the vault are relative to the settings folder, so moving or re
 the vault working (older vaults with absolute names are remapped on open and rewritten).
 
 Rollback and deletion: every save raises a generation number kept inside the vault and mirrored in the
-system keystore (``SAYIT_SETTINGS_VAULT_GEN_<vault id>``). An older copy of the vault is refused. The
+system keystore (``KIBO_SETTINGS_VAULT_GEN_<vault id>``). An older copy of the vault is refused. The
 keystore also notes that a vault was made for the folder, so a deleted vault is never silently rebuilt
 from the plain template files. Without a keystore these two checks are off (a notice is logged).
 """
@@ -50,13 +50,13 @@ log = logging.getLogger(__name__)
 
 MOD = "app.settings_vault"
 VAULT_SUFFIX = ".vault"
-DEVICE_KEY_NAME = "SAYIT_SETTINGS_VAULT_KEY"
+DEVICE_KEY_NAME = "KIBO_SETTINGS_VAULT_KEY"
 PBKDF2_ROUNDS = 200_000
 _MAGIC = b"KIBO-SETTINGS-VAULT\n"
 _VERSION = 1
 _PAYLOAD_VERSION = 2
-GEN_KEY_PREFIX = "SAYIT_SETTINGS_VAULT_GEN_"
-MADE_KEY_PREFIX = "SAYIT_SETTINGS_VAULT_MADE_"
+GEN_KEY_PREFIX = "KIBO_SETTINGS_VAULT_GEN_"
+MADE_KEY_PREFIX = "KIBO_SETTINGS_VAULT_MADE_"
 _NONCE_LEN = 12
 _TAG_LEN = 16
 

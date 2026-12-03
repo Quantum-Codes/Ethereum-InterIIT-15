@@ -106,7 +106,7 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
   );
 
   const field = (name: Field, step: string, placeholder: string) => (
-    <label className="sayit-inference-field" htmlFor={`llama-${name}`}>
+    <label className="kibo-inference-field" htmlFor={`llama-${name}`}>
       <span>{LIMITS[name].label}</span>
       <input
         id={`llama-${name}`}
@@ -125,7 +125,7 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
 
   return (
     <section className="card setup-card llama-card" aria-labelledby="llama-server-title">
-      <h2 id="llama-server-title" className="sayit-static-card-title">
+      <h2 id="llama-server-title" className="kibo-static-card-title">
         Local model server (llama.cpp)
       </h2>
       {modelPicker ? <div className="settings-picker-slot">{modelPicker}</div> : null}
@@ -140,7 +140,7 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
             the server&apos;s own value for the rest).
           </p>
           {locals.length > 1 ? (
-            <label className="sayit-inference-field" htmlFor="llama-model-select">
+            <label className="kibo-inference-field" htmlFor="llama-model-select">
               <span>Local model</span>
               <select
                 id="llama-model-select"
@@ -159,7 +159,7 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
               </select>
             </label>
           ) : null}
-          <label className="sayit-inference-field" htmlFor="llama-local-endpoint">
+          <label className="kibo-inference-field" htmlFor="llama-local-endpoint">
             <span>Server endpoint URL</span>
             <input
               id="llama-local-endpoint"
@@ -171,11 +171,11 @@ export const LlamaCppPanel = forwardRef<SettingsSectionHandle, LlamaCppPanelProp
               placeholder="http://127.0.0.1:8080/v1"
             />
           </label>
-          <div className="sayit-inference-grid">
+          <div className="kibo-inference-grid">
             {field("temperature", "0.05", "0 (default)")}
             {field("topP", "0.05", "server default")}
             {field("maxTokens", "64", "server default")}
-            <label className="sayit-inference-field" htmlFor="llama-context-size">
+            <label className="kibo-inference-field" htmlFor="llama-context-size">
               <span>Context size</span>
               <input
                 id="llama-context-size"

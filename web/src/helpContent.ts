@@ -58,7 +58,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           "You type what you want in plain words, for example \"send 0.01 ETH to Alice\". An AI model turns it into a plan of steps, the app checks that plan against your request and your spending limits, and every step that moves money is signed by **you in your own browser wallet**.",
           "The app never holds your keys and never signs anything itself. Names, amounts and addresses are replaced with placeholders before any AI model sees your request.",
         ],
-        keywords: "about kibo sayit access layer overview purpose",
+        keywords: "about kibo access layer overview purpose",
       },
       {
         id: "start-app",
@@ -795,7 +795,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         a: [
           "If you still know it, change it in **Settings → Reset Password** instead.",
           "If you forgot it, there is no recovery, by design: your settings, spending limits and address book are encrypted with that PIN, and only that PIN opens them. Removing the stored PIN does not help, because the app then asks for the PIN the settings were encrypted with.",
-          "To start over: stop the app, move `examples/app_settings.vault` out of the folder (keep it in case you remember the PIN), remove the stored PIN (`SAYIT_PIN_HASH` under the service `access-layer` in your keystore), and start the app once with `--reset-settings-vault` (for example `python -m access_layer.app --settings examples/app_settings.json --reset-settings-vault`). You set a new PIN, and the app encrypts a fresh copy from the plain `app_settings.json` template; contacts, limits and choices saved on the page since then are lost. Without the flag, a missing vault makes the app refuse to unlock rather than quietly rebuild your settings from the editable template.",
+          "To start over: stop the app, move `examples/app_settings.vault` out of the folder (keep it in case you remember the PIN), remove the stored PIN (`KIBO_PIN_HASH` under the service `access-layer` in your keystore), and start the app once with `--reset-settings-vault` (for example `python -m access_layer.app --settings examples/app_settings.json --reset-settings-vault`). You set a new PIN, and the app encrypts a fresh copy from the plain `app_settings.json` template; contacts, limits and choices saved on the page since then are lost. Without the flag, a missing vault makes the app refuse to unlock rather than quietly rebuild your settings from the editable template.",
         ],
         keywords: "forgot pin reset pin change pin new pin",
       },

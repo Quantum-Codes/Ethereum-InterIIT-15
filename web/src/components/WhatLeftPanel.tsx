@@ -168,29 +168,29 @@ export function WhatLeftPanel({
 
       {showTableModal ? (
         <div
-          className="sayit-modal-backdrop"
+          className="kibo-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="what-left-modal-title"
           onMouseDown={() => setShowTableModal(false)}
         >
           <div
-            className="sayit-json-modal what-left-overlay-modal"
+            className="kibo-json-modal what-left-overlay-modal"
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div className="sayit-json-modal-head">
+            <div className="kibo-json-modal-head">
               <h2 id="what-left-modal-title">{heading}</h2>
               <button
                 type="button"
-                className="sayit-modal-close-cross"
+                className="kibo-modal-close-cross"
                 aria-label="Close outbound requests table"
                 onClick={() => setShowTableModal(false)}
               >
                 ✕
               </button>
             </div>
-            <div className="sayit-logs-table-wrap what-left-overlay-table-wrap">
-              <table className="sayit-logs-table what-left-overlay-table">
+            <div className="kibo-logs-table-wrap what-left-overlay-table-wrap">
+              <table className="kibo-logs-table what-left-overlay-table">
                 <thead>
                   <tr>
                     <th>Type</th>

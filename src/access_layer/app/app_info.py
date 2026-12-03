@@ -47,7 +47,7 @@ MANIFEST_LINE = (
 )
 
 ABOUT = (
-    "SAYit is a local Ethereum wallet assistant (the Access Layer). You type a request in plain words; "
+    "Kibo is a local Ethereum wallet assistant (the Access Layer). You type a request in plain words; "
     "a planner AI model turns it into a plan (a graph of tool calls); deterministic checks verify the plan "
     "against your request and your policy; you approve the plan, and every signing step is signed by you "
     "in your own browser wallet (MetaMask, Rabby, ...). The app never holds your keys and never signs anything itself. "

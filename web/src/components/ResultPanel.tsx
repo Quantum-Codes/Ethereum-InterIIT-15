@@ -271,11 +271,11 @@ export function ResultPanel({
       {error && errorInfo ? (
         <>
           <div className="scs-feed-row">
-            <div className="sayit-status-circle scs-status-error" aria-hidden="true">
+            <div className="kibo-status-circle scs-status-error" aria-hidden="true">
               <ErrorCrossIcon />
             </div>
-            <div id="run-error" className="sayit-chat-error-rect" role="alert">
-              <p className="sayit-chat-error-rect-text">{errorExplanation}</p>
+            <div id="run-error" className="kibo-chat-error-rect" role="alert">
+              <p className="kibo-chat-error-rect-text">{errorExplanation}</p>
             </div>
           </div>
           <a
@@ -295,21 +295,21 @@ export function ResultPanel({
           {errorOverlayOpen && typeof document !== "undefined"
             ? createPortal(
                 <div
-                  className="sayit-error-overlay-backdrop"
+                  className="kibo-error-overlay-backdrop"
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="result-heading"
                   onMouseDown={() => setErrorOverlayOpen(false)}
                 >
                   <div
-                    className="sayit-error-overlay-modal"
+                    className="kibo-error-overlay-modal"
                     onMouseDown={(event) => event.stopPropagation()}
                   >
-                    <div className="sayit-modal-top-row">
-                      <div className="sayit-error-overlay-title">{errorInfo.bannerTitle}</div>
+                    <div className="kibo-modal-top-row">
+                      <div className="kibo-error-overlay-title">{errorInfo.bannerTitle}</div>
                       <button
                         type="button"
-                        className="sayit-modal-close-cross"
+                        className="kibo-modal-close-cross"
                         aria-label="Close warning"
                         onClick={() => setErrorOverlayOpen(false)}
                       >
@@ -317,11 +317,11 @@ export function ResultPanel({
                       </button>
                     </div>
 
-                    <h2 id="result-heading" className="sayit-tx-failed-heading">
+                    <h2 id="result-heading" className="kibo-tx-failed-heading">
                       {errorExplanation}
                     </h2>
 
-                    <div className="sayit-tx-failed-actions">
+                    <div className="kibo-tx-failed-actions">
                       {errorInfo.isCapError && onOpenCapSettings ? (
                         <button
                           type="button"
@@ -404,7 +404,7 @@ export function ResultPanel({
                     </div>
 
                     {showErrorDetails ? (
-                      <dl className="kv-grid sayit-tx-failed-details">
+                      <dl className="kv-grid kibo-tx-failed-details">
                         <div className="kv-row">
                           <dt>Module</dt>
                           <dd>
@@ -481,7 +481,7 @@ export function ResultPanel({
           {resultOpen && typeof document !== "undefined"
             ? createPortal(
                 <div
-                  className="sayit-error-overlay-backdrop"
+                  className="kibo-error-overlay-backdrop"
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="result-overlay-title"

@@ -100,8 +100,8 @@ export function QuestionCard({
 
   return (
     <div className="scs-feed-row">
-      <div className="sayit-status-circle scs-status-active" aria-hidden="true">
-        <span className="sayit-dots-trio">
+      <div className="kibo-status-circle scs-status-active" aria-hidden="true">
+        <span className="kibo-dots-trio">
           <span className="scs-loader-dot" />
           <span className="scs-loader-dot" />
           <span className="scs-loader-dot" />
@@ -110,7 +110,7 @@ export function QuestionCard({
 
       <section
         id="question"
-        className="sayit-clarification-card"
+        className="kibo-clarification-card"
         aria-labelledby="question-heading"
         aria-live="polite"
       >
@@ -175,14 +175,14 @@ export function QuestionCard({
             <p className="scs-option-caption">Select one of the options</p>
             <div id="question-options" className="question-options scs-option-list">
               {question.options.map((opt) => (
-                <div key={opt} className="sayit-option-card">
+                <div key={opt} className="kibo-option-card">
                   <button
                     type="button"
-                    className="sayit-option-main"
+                    className="kibo-option-main"
                     onClick={() => onAnswer(question.id, opt)}
                   >
-                    <span className="sayit-option-checkbox" aria-hidden="true" />
-                    <span className="sayit-option-label">
+                    <span className="kibo-option-checkbox" aria-hidden="true" />
+                    <span className="kibo-option-label">
                       {annotateAddressesWithNames(opt, displayNames)}
                     </span>
                   </button>

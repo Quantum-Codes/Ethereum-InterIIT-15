@@ -26,7 +26,7 @@ from Crypto.Cipher import AES
 log = logging.getLogger(__name__)
 
 SERVICE_NAME = "access-layer"
-PIN_SECRET_NAME = "SAYIT_PIN_HASH"
+PIN_SECRET_NAME = "KIBO_PIN_HASH"
 TICKETS_FILE_KEY_NAME = "ZKAPI_TICKETS_FILE_KEY"
 FALLBACK_NOTICE = "No system keystore found; your keys are kept in files on this computer."
 

@@ -1,13 +1,13 @@
-.sayit-stage-line {
+.kibo-stage-line {
   opacity: 1;
   transition: opacity 150ms ease;
 }
 
-.sayit-stage-line-fading {
+.kibo-stage-line-fading {
   opacity: 0;
 }
 
-@keyframes sayit-stage-fade-in {
+@keyframes kibo-stage-fade-in {
   from {
     opacity: 0;
   }
@@ -16,13 +16,13 @@
   }
 }
 
-.sayit-stage-line-enter {
-  animation: sayit-stage-fade-in 150ms ease both;
+.kibo-stage-line-enter {
+  animation: kibo-stage-fade-in 150ms ease both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sayit-stage-line,
-  .sayit-stage-line-enter {
+  .kibo-stage-line,
+  .kibo-stage-line-enter {
     transition: none;
     animation: none;
   }

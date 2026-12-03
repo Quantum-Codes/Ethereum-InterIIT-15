@@ -12,7 +12,7 @@ export function TxTrackingPanel({ setup, disabled, onChange }: TxTrackingPanelPr
   const source: ReceiptSource = setup?.receiptSource === "public" ? "public" : "wallet";
   return (
     <section className="card setup-card" aria-labelledby="tx-tracking-panel-title">
-      <h2 id="tx-tracking-panel-title" className="sayit-static-card-title">
+      <h2 id="tx-tracking-panel-title" className="kibo-static-card-title">
         Transaction tracking
       </h2>
       <label className="setup-field" htmlFor="tx-tracking-select">

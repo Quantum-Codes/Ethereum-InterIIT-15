@@ -125,7 +125,7 @@ function ErrorCrossIcon() {
 
 function ThreeDots() {
   return (
-    <span className="sayit-dots-trio">
+    <span className="kibo-dots-trio">
       <span className="scs-loader-dot" />
       <span className="scs-loader-dot" />
       <span className="scs-loader-dot" />
@@ -202,13 +202,13 @@ export function RunTimeline({
   }
 
   return (
-    <section id="run-panel" className="sayit-timeline-feed scs-timeline-feed" aria-label="Run progress">
+    <section id="run-panel" className="kibo-timeline-feed scs-timeline-feed" aria-label="Run progress">
       {manifest.length > 0 ? (
         <div className="scs-feed-row">
-          <div className="sayit-status-circle scs-status-done" aria-hidden="true">
+          <div className="kibo-status-circle scs-status-done" aria-hidden="true">
             <ComputerIcon />
           </div>
-          <div className="sayit-feed-pill sayit-feed-pill-block">
+          <div className="kibo-feed-pill kibo-feed-pill-block">
             <h3>Attachment manifest</h3>
             <ul className="manifest-list">
               {manifest.map((line, i) => (
@@ -221,10 +221,10 @@ export function RunTimeline({
 
       {clarifications.length > 0 ? (
         <div className="scs-feed-row">
-          <div className="sayit-status-circle scs-status-done" aria-hidden="true">
+          <div className="kibo-status-circle scs-status-done" aria-hidden="true">
             <ComputerIcon />
           </div>
-          <div id="run-clarifications" className="sayit-feed-pill sayit-feed-pill-block">
+          <div id="run-clarifications" className="kibo-feed-pill kibo-feed-pill-block">
             <ul className="clarification-list">
               {clarifications.map((item, idx) => (
                 <li key={`${idx}-${item.answer.slice(0, 16)}`} className="clarification-line">
@@ -241,10 +241,10 @@ export function RunTimeline({
 
       {plannerModel || complexity !== null ? (
         <div className="scs-feed-row">
-          <div className="sayit-status-circle scs-status-done" aria-hidden="true">
+          <div className="kibo-status-circle scs-status-done" aria-hidden="true">
             <ComputerIcon />
           </div>
-          <div className="sayit-feed-pill sayit-feed-pill-block">
+          <div className="kibo-feed-pill kibo-feed-pill-block">
             <p className="clarification-request-line">
               {plannerModel === "cloud"
                 ? "Planned by the cloud model"
@@ -262,24 +262,24 @@ export function RunTimeline({
       {displayedStage ? (
         <div
           key={displayedStage.key}
-          className={`scs-feed-row sayit-stage-line sayit-stage-line-enter${
-            fadingOut ? " sayit-stage-line-fading" : ""
+          className={`scs-feed-row kibo-stage-line kibo-stage-line-enter${
+            fadingOut ? " kibo-stage-line-fading" : ""
           }`}
         >
           <div
             className={
               displayedStage.isError
-                ? "sayit-status-circle scs-status-error"
-                : "sayit-status-circle scs-status-active"
+                ? "kibo-status-circle scs-status-error"
+                : "kibo-status-circle scs-status-active"
             }
             aria-hidden="true"
           >
             {displayedStage.isError ? <ErrorCrossIcon /> : <ThreeDots />}
           </div>
-          <div className="sayit-feed-pill">
-            <span className="sayit-feed-pill-label">{displayedStage.label}</span>
+          <div className="kibo-feed-pill">
+            <span className="kibo-feed-pill-label">{displayedStage.label}</span>
             {stageNote && !displayedStage.isError && displayedStage.key !== "stopping" ? (
-              <span className="sayit-feed-pill-note">{stageNote}</span>
+              <span className="kibo-feed-pill-note">{stageNote}</span>
             ) : null}
           </div>
         </div>

@@ -4038,7 +4038,7 @@ def test_fix23_web_code_checks():
     assert "Document ${idx + 1}" in state_ts or "Document ${index + 1}" in state_ts
 
     # Inline @pasted highlighting in ComposerPanel.tsx
-    assert "PASTE_DISPLAY_TAG" in composer_tsx and "sayit-pasted-tag" in composer_tsx
+    assert "PASTE_DISPLAY_TAG" in composer_tsx and "kibo-pasted-tag" in composer_tsx
     assert "p.id" in composer_tsx  # stable internal id preserved for key and onRemovePaste
 
     # explainRunError for model timeout
@@ -4785,10 +4785,10 @@ def test_pin_auth_first_time_setup_and_blocks_repeat_setup(tmp_path: Path, caplo
 
     pin_key_file = tmp_path / ".pin.key"
     assert not pin_key_file.exists()
-    stored_pin_hash = secrets_store.get("SAYIT_PIN_HASH")
+    stored_pin_hash = secrets_store.get("KIBO_PIN_HASH")
     assert stored_pin_hash is not None
     assert stored_pin_hash.startswith("pbkdf2_sha256:200000:")
-    assert not env_file.exists() or "SAYIT_PIN_HASH" not in env_file.read_text(encoding="utf-8")
+    assert not env_file.exists() or "KIBO_PIN_HASH" not in env_file.read_text(encoding="utf-8")
     assert "246810" not in stored_pin_hash
     assert "246810" not in caplog.text
 
@@ -4862,10 +4862,10 @@ def test_pin_hash_migrates_from_legacy_env(tmp_path: Path, monkeypatch: pytest.M
     legacy_hash = _hash_pin("654321")
     env_file = tmp_path / ".env"
     env_file.write_text(
-        f'TAVILY_API_KEY="tvly-keep-me"\nSAYIT_PIN_HASH="{legacy_hash}"\n',
+        f'TAVILY_API_KEY="tvly-keep-me"\nKIBO_PIN_HASH="{legacy_hash}"\n',
         encoding="utf-8",
     )
-    monkeypatch.setenv("SAYIT_PIN_HASH", legacy_hash)
+    monkeypatch.setenv("KIBO_PIN_HASH", legacy_hash)
 
     srv = BridgeServer(port=0, pin_required=True)
     session = AppSession(
@@ -4884,13 +4884,13 @@ def test_pin_hash_migrates_from_legacy_env(tmp_path: Path, monkeypatch: pytest.M
     assert srv._pin_configured is True
     pin_key_file = tmp_path / ".pin.key"
     assert not pin_key_file.exists()
-    assert secrets_store.get("SAYIT_PIN_HASH") == legacy_hash
+    assert secrets_store.get("KIBO_PIN_HASH") == legacy_hash
 
     env_text = env_file.read_text(encoding="utf-8")
-    assert "# SAYIT_PIN_HASH moved to the system keystore" in env_text
+    assert "# KIBO_PIN_HASH moved to the system keystore" in env_text
     assert legacy_hash not in env_text
     assert "TAVILY_API_KEY" in env_text
-    assert "SAYIT_PIN_HASH" not in os.environ
+    assert "KIBO_PIN_HASH" not in os.environ
 
     assert session.apply_pin_auth({"mode": "existing", "pin": "654321"}) == (
         True,

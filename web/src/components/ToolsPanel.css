@@ -151,7 +151,7 @@
   color: #6b7280;
 }
 
-/* Segmented On | Off control matching .planner-mode-switch / .sayit-network-toggle-row */
+/* Segmented On | Off control matching .planner-mode-switch / .kibo-network-toggle-row */
 .tools-seg {
   display: inline-grid;
   grid-template-columns: 1fr 1fr;

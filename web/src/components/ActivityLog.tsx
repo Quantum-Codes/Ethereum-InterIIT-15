@@ -39,12 +39,12 @@ export function ActivityLog({ logs, displayNames }: ActivityLogProps) {
   }, []);
 
   if (logs.length === 0) {
-    return <p className="sayit-logs-empty">No activity recorded yet.</p>;
+    return <p className="kibo-logs-empty">No activity recorded yet.</p>;
   }
 
   return (
-    <div className="sayit-logs-table-wrap">
-      <table className="sayit-logs-table">
+    <div className="kibo-logs-table-wrap">
+      <table className="kibo-logs-table">
         <thead>
           <tr>
             <th scope="col">Date &amp; Time</th>
@@ -58,8 +58,8 @@ export function ActivityLog({ logs, displayNames }: ActivityLogProps) {
               timeMs !== null ? formatRelativeTime(Math.floor((nowMs - timeMs) / 1000)) : exactTime;
             return (
               <tr key={`${idx}-${entry}`}>
-                <td className="sayit-logs-time" title={exactTime}>{displayTime}</td>
-                <td className="sayit-logs-task">{annotateAddressesWithNames(task, displayNames)}</td>
+                <td className="kibo-logs-time" title={exactTime}>{displayTime}</td>
+                <td className="kibo-logs-task">{annotateAddressesWithNames(task, displayNames)}</td>
               </tr>
             );
           })}

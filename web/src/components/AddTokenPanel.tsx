@@ -170,33 +170,33 @@ export function AddTokenPanel({
   const etherscanUrl = lookedUp ? explorerTokenUrl(lookedUp.address, lookedUp.chainId) : null;
 
   return (
-    <div className="sayit-add-token-panel" aria-label="Add ERC-20 token">
-      <div className="sayit-add-token-head">
-        <label className="sayit-add-token-title" htmlFor="add-token-contract-address">
+    <div className="kibo-add-token-panel" aria-label="Add ERC-20 token">
+      <div className="kibo-add-token-head">
+        <label className="kibo-add-token-title" htmlFor="add-token-contract-address">
           {headingText}
         </label>
       </div>
 
       {!walletConnected || chainId === null ? (
-        <p className="sayit-add-token-note">
+        <p className="kibo-add-token-note">
           Connect a wallet to add tokens for its network
         </p>
       ) : runActive ? (
-        <p className="sayit-add-token-note">
+        <p className="kibo-add-token-note">
           Tokens cannot be added while a run is active.
         </p>
       ) : !bridgeReady ? (
-        <p className="sayit-add-token-note">
+        <p className="kibo-add-token-note">
           The bridge is not connected. Start the app to add tokens.
         </p>
       ) : null}
 
-      <form className="sayit-add-token-lookup-row" onSubmit={(e) => void handleLookup(e)}>
+      <form className="kibo-add-token-lookup-row" onSubmit={(e) => void handleLookup(e)}>
         <input
           id="add-token-contract-address"
           name="addTokenContractAddress"
           type="text"
-          className="sayit-add-token-input mono"
+          className="kibo-add-token-input mono"
           placeholder="Token contract address (0x…)"
           aria-label="Token contract address (0x…)"
           value={addressInput}
@@ -211,7 +211,7 @@ export function AddTokenPanel({
         />
         <button
           type="submit"
-          className="btn btn-secondary btn-sm sayit-add-token-lookup-btn"
+          className="btn btn-secondary btn-sm kibo-add-token-lookup-btn"
           disabled={!canUse || lookingUp || adding || addressInput.trim().length === 0}
         >
           {lookingUp ? "Looking up..." : "Look up"}
@@ -219,31 +219,31 @@ export function AddTokenPanel({
       </form>
 
       {error ? (
-        <div className="sayit-add-token-error" role="alert">
+        <div className="kibo-add-token-error" role="alert">
           {error}
         </div>
       ) : null}
 
       {lookedUp ? (
-        <div className="sayit-add-token-confirm" role="region" aria-label="Token details">
-          <div className="sayit-add-token-meta">
-            <div className="sayit-add-token-meta-row">
-              <span className="sayit-add-token-meta-label">Symbol</span>
-              <strong className="sayit-add-token-meta-val">{lookedUp.symbol}</strong>
+        <div className="kibo-add-token-confirm" role="region" aria-label="Token details">
+          <div className="kibo-add-token-meta">
+            <div className="kibo-add-token-meta-row">
+              <span className="kibo-add-token-meta-label">Symbol</span>
+              <strong className="kibo-add-token-meta-val">{lookedUp.symbol}</strong>
             </div>
-            <div className="sayit-add-token-meta-row">
-              <span className="sayit-add-token-meta-label">Name</span>
-              <span className="sayit-add-token-meta-val">{lookedUp.name}</span>
+            <div className="kibo-add-token-meta-row">
+              <span className="kibo-add-token-meta-label">Name</span>
+              <span className="kibo-add-token-meta-val">{lookedUp.name}</span>
             </div>
-            <div className="sayit-add-token-meta-row">
-              <span className="sayit-add-token-meta-label">Decimals</span>
-              <span className="sayit-add-token-meta-val">{lookedUp.decimals}</span>
+            <div className="kibo-add-token-meta-row">
+              <span className="kibo-add-token-meta-label">Decimals</span>
+              <span className="kibo-add-token-meta-val">{lookedUp.decimals}</span>
             </div>
-            <div className="sayit-add-token-meta-row sayit-add-token-addr-row">
-              <span className="sayit-add-token-meta-label">Contract</span>
-              <div className="sayit-add-token-addr-wrap">
-                <code className="sayit-add-token-addr">{lookedUp.address}</code>
-                <div className="sayit-add-token-addr-actions">
+            <div className="kibo-add-token-meta-row kibo-add-token-addr-row">
+              <span className="kibo-add-token-meta-label">Contract</span>
+              <div className="kibo-add-token-addr-wrap">
+                <code className="kibo-add-token-addr">{lookedUp.address}</code>
+                <div className="kibo-add-token-addr-actions">
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
@@ -266,11 +266,11 @@ export function AddTokenPanel({
             </div>
           </div>
 
-          <p className="sayit-add-token-warning" role="note">
+          <p className="kibo-add-token-warning" role="note">
             Anyone can create a token with any name. Check this address with the project before adding.
           </p>
 
-          <div className="sayit-add-token-actions">
+          <div className="kibo-add-token-actions">
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -292,12 +292,12 @@ export function AddTokenPanel({
       ) : null}
 
       {recentlyAdded ? (
-        <div className="sayit-add-token-added" role="status" aria-live="polite">
-          <div className="sayit-add-token-added-text">
+        <div className="kibo-add-token-added" role="status" aria-live="polite">
+          <div className="kibo-add-token-added-text">
             <strong>{recentlyAdded.symbol}</strong> ({recentlyAdded.name}) added on{" "}
             {chainDisplayName(recentlyAdded.chainId)}. Set a cap below before using this token.
           </div>
-          <div className="sayit-add-token-actions">
+          <div className="kibo-add-token-actions">
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -321,8 +321,8 @@ export function AddTokenPanel({
             <p
               className={
                 watchResult.ok
-                  ? "sayit-add-token-watch-ok"
-                  : "sayit-add-token-watch-err"
+                  ? "kibo-add-token-watch-ok"
+                  : "kibo-add-token-watch-err"
               }
             >
               {watchResult.text}

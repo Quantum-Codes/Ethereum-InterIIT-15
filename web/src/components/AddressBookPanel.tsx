@@ -230,8 +230,8 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
             : " Connect a wallet to see the book for its network."}
       </p>
 
-      <form className="sayit-inline-form sayit-add-token-form" onSubmit={handleAdd} aria-label="Add contact">
-        <label className="sayit-inline-field" htmlFor="ab-new-name">
+      <form className="kibo-inline-form kibo-add-token-form" onSubmit={handleAdd} aria-label="Add contact">
+        <label className="kibo-inline-field" htmlFor="ab-new-name">
           <span>Contact name</span>
           <input
             id="ab-new-name"
@@ -244,7 +244,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
             maxLength={40}
           />
         </label>
-        <label className="sayit-inline-field" htmlFor="ab-new-address">
+        <label className="kibo-inline-field" htmlFor="ab-new-address">
           <span>Wallet address</span>
           <input
             id="ab-new-address"
@@ -258,7 +258,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
             maxLength={66}
           />
         </label>
-        <button type="submit" className="btn btn-primary btn-sm sayit-inline-submit" disabled={disabled}>
+        <button type="submit" className="btn btn-primary btn-sm kibo-inline-submit" disabled={disabled}>
           Add
         </button>
       </form>
@@ -273,11 +273,11 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
               <div key={name} className="setup-field">
                 {isEditing ? (
                   <form
-                    className="sayit-inline-form sayit-add-token-form"
+                    className="kibo-inline-form kibo-add-token-form"
                     onSubmit={(e) => handleSaveEdit(e, name)}
                     aria-label={`Edit contact ${name}`}
                   >
-                    <label className="sayit-inline-field">
+                    <label className="kibo-inline-field">
                       <span>Contact name</span>
                       <input
                         type="text"
@@ -288,7 +288,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
                         maxLength={40}
                       />
                     </label>
-                    <label className="sayit-inline-field">
+                    <label className="kibo-inline-field">
                       <span>Wallet address</span>
                       <input
                         type="text"
@@ -300,12 +300,12 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
                         maxLength={66}
                       />
                     </label>
-                    <button type="submit" className="btn btn-primary btn-sm sayit-inline-submit" disabled={disabled}>
+                    <button type="submit" className="btn btn-primary btn-sm kibo-inline-submit" disabled={disabled}>
                       Done
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-sm sayit-inline-submit"
+                      className="btn btn-ghost btn-sm kibo-inline-submit"
                       disabled={disabled}
                       onClick={() => setEditingKey(null)}
                     >
@@ -324,7 +324,7 @@ export const AddressBookPanel = forwardRef<SettingsSectionHandle, AddressBookPan
                   >
                     <div>
                       <strong>{name}</strong>
-                      {isPending(name) ? <span className="sayit-unsaved-badge">Unsaved</span> : null}
+                      {isPending(name) ? <span className="kibo-unsaved-badge">Unsaved</span> : null}
                       <div className="mono" style={{ fontSize: "0.85rem", opacity: 0.85 }}>
                         {address}
                       </div>

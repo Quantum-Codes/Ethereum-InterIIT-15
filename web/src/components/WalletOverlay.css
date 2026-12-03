@@ -1,4 +1,4 @@
-.sayit-wallet-overlay-backdrop {
+.kibo-wallet-overlay-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1200;
@@ -10,7 +10,7 @@
   padding: 20px;
 }
 
-.sayit-wallet-overlay-modal {
+.kibo-wallet-overlay-modal {
   width: min(680px, 100%);
   max-height: 85vh;
   background: #0a0a0a;
@@ -24,12 +24,12 @@
   overflow: hidden;
 }
 
-.sayit-wallet-overlay-modal,
-.sayit-wallet-overlay-modal * {
+.kibo-wallet-overlay-modal,
+.kibo-wallet-overlay-modal * {
   border-radius: 0 !important;
 }
 
-.sayit-wallet-overlay-head {
+.kibo-wallet-overlay-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -38,7 +38,7 @@
   border-bottom: 1px solid #3a3a3a;
 }
 
-.sayit-wallet-overlay-title {
+.kibo-wallet-overlay-title {
   margin: 0;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
   font-size: 1.45rem;
@@ -48,13 +48,13 @@
   color: #ffffff;
 }
 
-.sayit-wallet-overlay-head-actions {
+.kibo-wallet-overlay-head-actions {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-.sayit-wallet-refresh-btn {
+.kibo-wallet-refresh-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -63,21 +63,21 @@
   min-height: 30px;
 }
 
-.sayit-wallet-refresh-icon {
+.kibo-wallet-refresh-icon {
   display: block;
 }
 
-.sayit-wallet-refresh-icon.spinning {
-  animation: sayit-wallet-spin 0.8s linear infinite;
+.kibo-wallet-refresh-icon.spinning {
+  animation: kibo-wallet-spin 0.8s linear infinite;
 }
 
-@keyframes sayit-wallet-spin {
+@keyframes kibo-wallet-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
-.sayit-wallet-overlay-empty {
+.kibo-wallet-overlay-empty {
   padding: 28px 16px;
   background: #141414;
   border: 1px solid #3a3a3a;
@@ -87,11 +87,11 @@
   font-weight: 600;
 }
 
-.sayit-wallet-overlay-empty p {
+.kibo-wallet-overlay-empty p {
   margin: 0;
 }
 
-.sayit-wallet-overlay-meta {
+.kibo-wallet-overlay-meta {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
@@ -100,14 +100,14 @@
   border: 1px solid #3a3a3a;
 }
 
-.sayit-wallet-overlay-meta-item {
+.kibo-wallet-overlay-meta-item {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.sayit-wallet-overlay-meta-label {
+.kibo-wallet-overlay-meta-label {
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -115,13 +115,13 @@
   color: #9ca3af;
 }
 
-.sayit-wallet-overlay-meta-item strong {
+.kibo-wallet-overlay-meta-item strong {
   font-size: 0.88rem;
   color: #f8fafc;
   overflow-wrap: anywhere;
 }
 
-.sayit-wallet-overlay-accounts {
+.kibo-wallet-overlay-accounts {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -129,7 +129,7 @@
   padding-right: 4px;
 }
 
-.sayit-wallet-account-card {
+.kibo-wallet-account-card {
   background: #141414;
   border: 1px solid #3a3a3a;
   padding: 14px 16px;
@@ -138,12 +138,12 @@
   gap: 10px;
 }
 
-.sayit-wallet-account-card-active {
+.kibo-wallet-account-card-active {
   border-color: #00bf63;
   background: #0d1f16;
 }
 
-.sayit-wallet-account-head {
+.kibo-wallet-account-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -151,19 +151,19 @@
   flex-wrap: wrap;
 }
 
-.sayit-wallet-account-id {
+.kibo-wallet-account-id {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 
-.sayit-wallet-account-index {
+.kibo-wallet-account-index {
   font-size: 0.86rem;
   font-weight: 800;
   color: #ffffff;
 }
 
-.sayit-wallet-account-address {
+.kibo-wallet-account-address {
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.82rem;
   color: #e5e7eb;
@@ -173,13 +173,13 @@
   word-break: break-all;
 }
 
-.sayit-wallet-account-status {
+.kibo-wallet-account-status {
   margin: 0;
   font-size: 0.84rem;
   color: #9ca3af;
 }
 
-.sayit-wallet-account-error {
+.kibo-wallet-account-error {
   margin: 0;
   padding: 8px 10px;
   background: var(--danger-bg);
@@ -189,13 +189,13 @@
   font-weight: 600;
 }
 
-.sayit-wallet-balance-grid {
+.kibo-wallet-balance-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 8px;
 }
 
-.sayit-wallet-balance-item {
+.kibo-wallet-balance-item {
   background: #0a0a0a;
   border: 1px solid #2e2e2e;
   padding: 8px 10px;
@@ -205,14 +205,14 @@
   min-width: 0;
 }
 
-.sayit-wallet-balance-symbol {
+.kibo-wallet-balance-symbol {
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   color: #9ca3af;
 }
 
-.sayit-wallet-balance-amount {
+.kibo-wallet-balance-amount {
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.86rem;
   font-weight: 700;
@@ -220,7 +220,7 @@
   overflow-wrap: anywhere;
 }
 
-.sayit-wallet-balance-unavail {
+.kibo-wallet-balance-unavail {
   color: #6b7280;
   font-weight: 500;
   font-size: 0.78rem;

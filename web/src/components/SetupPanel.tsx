@@ -515,7 +515,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
 
   return (
     <section className="card setup-card" aria-labelledby="cloud-model-setup-title">
-      <h2 id="cloud-model-setup-title" className="sayit-static-card-title">
+      <h2 id="cloud-model-setup-title" className="kibo-static-card-title">
         Cloud model setup
       </h2>
 
@@ -668,8 +668,8 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
               {direct.label} API key {keySet ? "(saved)" : "(not set)"}
             </span>
             {keySet ? (
-              <div className="sayit-masked-key-box" aria-label={`${direct.label} API key is set`}>
-                <span className="sayit-masked-key-dots" aria-hidden="true">
+              <div className="kibo-masked-key-box" aria-label={`${direct.label} API key is set`}>
+                <span className="kibo-masked-key-dots" aria-hidden="true">
                   ••••••••••••••••••••••••
                 </span>
                 <button
@@ -683,7 +683,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                 </button>
               </div>
             ) : (
-              <div className="sayit-key-input-row">
+              <div className="kibo-key-input-row">
                 <input
                   id="setup-api-key-input"
                   name="setupApiKey"
@@ -732,8 +732,8 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                 : "(not set)"}
           </span>
           {keySet ? (
-            <div className="sayit-masked-key-box" aria-label="zkAPI tickets are bound">
-              <span className="sayit-masked-key-dots" aria-hidden="true">
+            <div className="kibo-masked-key-box" aria-label="zkAPI tickets are bound">
+              <span className="kibo-masked-key-dots" aria-hidden="true">
                 ••••••••••••••••••••••••
               </span>
               <button
@@ -753,7 +753,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                   Paste a new Open Anonymity ticket code below, or switch to a cloud API key or the local model.
                 </WarnCard>
               ) : null}
-              <div className="sayit-key-input-row">
+              <div className="kibo-key-input-row">
                 <input
                   id="setup-ticket-code-input"
                   name="setupTicketCode"

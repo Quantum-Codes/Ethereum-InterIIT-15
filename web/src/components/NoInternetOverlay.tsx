@@ -128,31 +128,31 @@ export function NoInternetOverlay({
 
   return (
     <div
-      className="sayit-no-internet-backdrop"
+      className="kibo-no-internet-backdrop"
       role="alertdialog"
       aria-modal="true"
       aria-live="assertive"
-      aria-labelledby="sayit-no-internet-title"
-      aria-describedby="sayit-no-internet-desc"
+      aria-labelledby="kibo-no-internet-title"
+      aria-describedby="kibo-no-internet-desc"
     >
-      <div className="sayit-no-internet-modal">
-        <div className="sayit-no-internet-icon" aria-hidden="true">
+      <div className="kibo-no-internet-modal">
+        <div className="kibo-no-internet-icon" aria-hidden="true">
           <OfflineIcon size={42} />
         </div>
 
-        <h2 id="sayit-no-internet-title" className="sayit-no-internet-title">
+        <h2 id="kibo-no-internet-title" className="kibo-no-internet-title">
           No Internet Connection
         </h2>
 
-        <p id="sayit-no-internet-desc" className="sayit-no-internet-message">
+        <p id="kibo-no-internet-desc" className="kibo-no-internet-message">
           No internet, please connect to a different network
         </p>
 
-        <p className="sayit-no-internet-local-note">
+        <p className="kibo-no-internet-local-note">
           Local models, Anvil, and your wallet still work offline.
         </p>
 
-        <div className="sayit-no-internet-status">
+        <div className="kibo-no-internet-status">
           <span>Waiting for the network to come back...</span>
         </div>
 

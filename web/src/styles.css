@@ -102,7 +102,7 @@ pre {
   display: none !important;
 }
 
-.sayit-eth-icon {
+.kibo-eth-icon {
   width: 20px;
   height: 20px;
   display: block;
@@ -110,10 +110,10 @@ pre {
 }
 
 /* ==========================================================================
-   SAYit. Auto-Play Keyframes (Zero Glow)
+   Kibo. Auto-Play Keyframes (Zero Glow)
    ========================================================================== */
 
-@keyframes sayit-word-slide {
+@keyframes kibo-word-slide {
   from {
     opacity: 0;
     transform: translateX(-16px);
@@ -124,7 +124,7 @@ pre {
   }
 }
 
-@keyframes sayit-block-wipe {
+@keyframes kibo-block-wipe {
   0% {
     left: 0%;
     width: 0%;
@@ -139,7 +139,7 @@ pre {
   }
 }
 
-@keyframes sayit-it-pop {
+@keyframes kibo-it-pop {
   0% {
     opacity: 0;
     transform: scale(0.9) translateX(12px);
@@ -150,7 +150,7 @@ pre {
   }
 }
 
-@keyframes sayit-wave-bounce {
+@keyframes kibo-wave-bounce {
   0%,
   100% {
     transform: translateY(0);
@@ -160,7 +160,7 @@ pre {
   }
 }
 
-@keyframes sayit-dot-pulse {
+@keyframes kibo-dot-pulse {
   0%,
   80%,
   100% {
@@ -174,10 +174,10 @@ pre {
 }
 
 /* ==========================================================================
-   SAYit. Landing & 2-Stage Auth Modal
+   Kibo. Landing & 2-Stage Auth Modal
    ========================================================================== */
 
-.sayit-landing {
+.kibo-landing {
   min-height: 100vh;
   background: #000000;
   color: #f8fafc;
@@ -186,7 +186,7 @@ pre {
   position: relative;
 }
 
-.sayit-landing-header {
+.kibo-landing-header {
   position: relative;
   display: flex;
   align-items: center;
@@ -198,7 +198,7 @@ pre {
   flex-wrap: wrap;
 }
 
-.sayit-landing-header::after {
+.kibo-landing-header::after {
   content: "";
   position: absolute;
   left: 0;
@@ -209,13 +209,13 @@ pre {
   pointer-events: none;
 }
 
-.sayit-brand-left {
+.kibo-brand-left {
   display: inline-flex;
   align-items: center;
   gap: 12px;
 }
 
-.sayit-brand-badge {
+.kibo-brand-badge {
   width: 50px;
   height: 44px;
   border-radius: 10px;
@@ -228,30 +228,30 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-brand-badge .sayit-eth-icon {
+.kibo-brand-badge .kibo-eth-icon {
   width: 48px;
   height: 40px;
 }
 
-.sayit-brand-badge-sm {
+.kibo-brand-badge-sm {
   width: 32px;
   height: 32px;
   border-radius: 8px;
 }
 
-.sayit-brand-badge-sm .sayit-eth-icon {
+.kibo-brand-badge-sm .kibo-eth-icon {
   width: 17px;
   height: 17px;
 }
 
-.sayit-brand-copy {
+.kibo-brand-copy {
   display: flex;
   align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.sayit-brand-wordmark {
+.kibo-brand-wordmark {
   font-size: 1.85rem;
   font-weight: 900;
   line-height: 1;
@@ -259,11 +259,11 @@ pre {
   color: #ffffff;
 }
 
-.sayit-brand-accent {
+.kibo-brand-accent {
   color: #00bf63;
 }
 
-.sayit-brand-subtitle {
+.kibo-brand-subtitle {
   font-size: 0.84rem;
   font-weight: 600;
   color: #9ca3af;
@@ -271,14 +271,14 @@ pre {
   border-left: 1px solid #3a3a3a;
 }
 
-.sayit-landing-header-right {
+.kibo-landing-header-right {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.sayit-preauth-btn {
+.kibo-preauth-btn {
   appearance: none;
   background: #222222;
   border: 1px solid #3a3a3a;
@@ -294,13 +294,13 @@ pre {
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
-.sayit-preauth-btn:hover {
+.kibo-preauth-btn:hover {
   border-color: #00bf63;
   color: #00bf63;
   background: #292929;
 }
 
-.sayit-rpc-pill {
+.kibo-rpc-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -314,7 +314,7 @@ pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.sayit-hero-center {
+.kibo-hero-center {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -327,7 +327,7 @@ pre {
   text-align: center;
 }
 
-.sayit-lockup-stage {
+.kibo-lockup-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -335,7 +335,7 @@ pre {
   gap: 24px;
 }
 
-.sayit-typewriter-line {
+.kibo-typewriter-line {
   display: inline-flex;
   align-items: baseline;
   justify-content: center;
@@ -348,14 +348,14 @@ pre {
   white-space: pre;
 }
 
-.sayit-typewriter-cursor {
+.kibo-typewriter-cursor {
   display: inline-block;
   margin-left: 2px;
   color: #00bf63;
-  animation: sayit-caret-blink 0.85s steps(1, end) infinite;
+  animation: kibo-caret-blink 0.85s steps(1, end) infinite;
 }
 
-@keyframes sayit-caret-blink {
+@keyframes kibo-caret-blink {
   0%,
   49% {
     opacity: 1;
@@ -366,7 +366,7 @@ pre {
   }
 }
 
-.sayit-kibo-it-stage {
+.kibo-it-stage {
   opacity: 0;
   pointer-events: none;
   transform: scale(0.76);
@@ -374,12 +374,12 @@ pre {
   margin: -18px 0;
 }
 
-.sayit-kibo-it-stage.is-visible {
+.kibo-it-stage.is-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
-.sayit-kibo-it-row {
+.kibo-it-row {
   display: inline-flex;
   align-items: flex-end;
   justify-content: center;
@@ -387,15 +387,15 @@ pre {
   flex-wrap: nowrap;
 }
 
-.sayit-kibo-it-stage.is-visible .sayit-kibo-it-row {
-  animation: sayit-it-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+.kibo-it-stage.is-visible .kibo-it-row {
+  animation: kibo-it-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.sayit-kibo-it-row .sayit-it-lockup {
+.kibo-it-row .kibo-it-lockup {
   animation: none;
 }
 
-.sayit-kibo-hero-wordmark {
+.kibo-hero-wordmark {
   font-size: clamp(9rem, 18.5vw, 19rem);
   font-weight: 900;
   letter-spacing: 0.02em;
@@ -406,26 +406,26 @@ pre {
   paint-order: stroke fill;
 }
 
-.sayit-kibo-hero-wordmark .kibo-i {
+.kibo-hero-wordmark .kibo-i {
   -webkit-text-stroke: 0;
 }
 
-.sayit-kibo-hero-wordmark .kibo-i-trunk {
+.kibo-hero-wordmark .kibo-i-trunk {
   display: inline-block;
   transform: scaleX(0.76);
   transform-origin: center bottom;
 }
 
-.sayit-kibo-hero-wordmark .kibo-i-dot {
+.kibo-hero-wordmark .kibo-i-dot {
   top: 0.05em;
 }
 
-.sayit-kibo-hero-wordmark .kibo-o-wrap {
+.kibo-hero-wordmark .kibo-o-wrap {
   position: relative;
   display: inline-block;
 }
 
-.sayit-kibo-hero-wordmark .kibo-o-glyph {
+.kibo-hero-wordmark .kibo-o-glyph {
   position: relative;
   z-index: 2;
   display: inline-block;
@@ -433,7 +433,7 @@ pre {
   -webkit-text-stroke: 0;
 }
 
-.sayit-kibo-hero-wordmark .kibo-o-peek {
+.kibo-hero-wordmark .kibo-o-peek {
   position: absolute;
   right: 0.115em;
   bottom: 0.145em;
@@ -448,13 +448,13 @@ pre {
   justify-content: center;
 }
 
-.sayit-kibo-hero-wordmark .kibo-o-peek-svg {
+.kibo-hero-wordmark .kibo-o-peek-svg {
   width: 100%;
   height: 100%;
   display: block;
 }
 
-.sayit-words-col {
+.kibo-words-col {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -462,14 +462,14 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-word-mask {
+.kibo-word-mask {
   position: relative;
   overflow: visible;
   display: inline-block;
   padding: 4px 24px 4px 12px;
 }
 
-.sayit-word-text {
+.kibo-word-text {
   display: block;
   white-space: nowrap;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
@@ -480,31 +480,31 @@ pre {
   letter-spacing: 0.01em;
 }
 
-.sayit-word-say {
+.kibo-word-say {
   color: #ffffff;
 }
 
-.sayit-word-check {
+.kibo-word-check {
   color: #cbd5e1;
 }
 
-.sayit-word-sign {
+.kibo-word-sign {
   color: #64748b;
 }
 
-.sayit-word-1 {
-  animation: sayit-word-slide 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+.kibo-word-1 {
+  animation: kibo-word-slide 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
 }
 
-.sayit-word-2 {
-  animation: sayit-word-slide 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
+.kibo-word-2 {
+  animation: kibo-word-slide 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
 }
 
-.sayit-word-3 {
-  animation: sayit-word-slide 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.60s both;
+.kibo-word-3 {
+  animation: kibo-word-slide 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.60s both;
 }
 
-.sayit-block-wipe {
+.kibo-block-wipe {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -514,35 +514,35 @@ pre {
   pointer-events: none;
 }
 
-.sayit-wipe-1 {
-  animation: sayit-block-wipe 0.52s cubic-bezier(0.77, 0, 0.175, 1) 0.08s both;
+.kibo-wipe-1 {
+  animation: kibo-block-wipe 0.52s cubic-bezier(0.77, 0, 0.175, 1) 0.08s both;
 }
 
-.sayit-wipe-2 {
-  animation: sayit-block-wipe 0.52s cubic-bezier(0.77, 0, 0.175, 1) 0.34s both;
+.kibo-wipe-2 {
+  animation: kibo-block-wipe 0.52s cubic-bezier(0.77, 0, 0.175, 1) 0.34s both;
 }
 
-.sayit-wipe-3 {
-  animation: sayit-block-wipe 0.52s cubic-bezier(0.77, 0, 0.175, 1) 0.60s both;
+.kibo-wipe-3 {
+  animation: kibo-block-wipe 0.52s cubic-bezier(0.77, 0, 0.175, 1) 0.60s both;
 }
 
-.sayit-it-lockup {
+.kibo-it-lockup {
   display: inline-flex;
   align-items: flex-end;
   gap: 16px;
   padding-left: 0;
   border-left: none;
-  animation: sayit-it-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.88s both;
+  animation: kibo-it-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.88s both;
 }
 
-.sayit-it-i {
+.kibo-it-i {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
 }
 
-.sayit-it-tittle {
+.kibo-it-tittle {
   width: 56px;
   height: 56px;
   border-radius: 999px;
@@ -553,14 +553,14 @@ pre {
   justify-content: center;
 }
 
-.sayit-it-i-stem {
+.kibo-it-i-stem {
   width: 44px;
   height: 158px;
   border-radius: 0;
   background: #ffffff;
 }
 
-.sayit-it-t {
+.kibo-it-t {
   position: relative;
   width: 98px;
   height: 228px;
@@ -568,14 +568,14 @@ pre {
   justify-content: center;
 }
 
-.sayit-it-t-stem {
+.kibo-it-t-stem {
   width: 44px;
   height: 228px;
   border-radius: 0;
   background: #ffffff;
 }
 
-.sayit-it-t-cross {
+.kibo-it-t-cross {
   position: absolute;
   top: 56px;
   left: 0;
@@ -585,7 +585,7 @@ pre {
   background: #ffffff;
 }
 
-.sayit-it-dot {
+.kibo-it-dot {
   width: 52px;
   height: 52px;
   border-radius: 999px;
@@ -596,13 +596,13 @@ pre {
   justify-content: center;
 }
 
-.sayit-it-diamond {
+.kibo-it-diamond {
   width: 30px;
   height: 30px;
   display: block;
 }
 
-.sayit-replay-btn {
+.kibo-replay-btn {
   appearance: none;
   background: #1e1e1e;
   border: 1px solid #3a3a3a;
@@ -618,12 +618,12 @@ pre {
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 
-.sayit-replay-btn:hover {
+.kibo-replay-btn:hover {
   border-color: #00bf63;
   color: #00bf63;
 }
 
-.sayit-hero-right {
+.kibo-hero-right {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -633,7 +633,7 @@ pre {
   background: #000000;
 }
 
-.sayit-hero-badge {
+.kibo-hero-badge {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -648,7 +648,7 @@ pre {
   text-transform: uppercase;
 }
 
-.sayit-hero-heading {
+.kibo-hero-heading {
   margin: 0;
   font-size: clamp(1.75rem, 2.8vw, 2.35rem);
   font-weight: 800;
@@ -657,7 +657,7 @@ pre {
   color: #f8fafc;
 }
 
-.sayit-hero-desc {
+.kibo-hero-desc {
   margin: 0;
   font-size: 0.96rem;
   color: #9ca3af;
@@ -665,7 +665,7 @@ pre {
   line-height: 1.6;
 }
 
-.sayit-login-btn {
+.kibo-login-btn {
   appearance: none;
   margin-top: 6px;
   border: 2px solid #00bf63;
@@ -682,19 +682,19 @@ pre {
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
-.sayit-login-btn:hover {
+.kibo-login-btn:hover {
   background: #00a857;
   border-color: #00a857;
   transform: translateY(-1px);
 }
 
-.sayit-login-btn:active {
+.kibo-login-btn:active {
   transform: translateY(0);
 }
 
 /* Auth Modal (2-Stage Pincode + Wallet Connecting) */
 
-.sayit-modal-backdrop {
+.kibo-modal-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(15, 15, 15, 0.84);
@@ -706,7 +706,7 @@ pre {
   z-index: 1000;
 }
 
-.sayit-auth-modal {
+.kibo-auth-modal {
   position: relative;
   width: 100%;
   max-width: 490px;
@@ -722,14 +722,14 @@ pre {
   box-shadow: var(--shadow-strong);
 }
 
-.sayit-modal-top-row {
+.kibo-modal-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.sayit-modal-title-left {
+.kibo-modal-title-left {
   color: #ffffff;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
   font-weight: 700;
@@ -740,7 +740,7 @@ pre {
   text-align: left;
 }
 
-.sayit-modal-close-cross {
+.kibo-modal-close-cross {
   appearance: none;
   width: 26px;
   height: 26px;
@@ -758,12 +758,12 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-modal-close-cross:hover {
+.kibo-modal-close-cross:hover {
   background: #b91c1c;
   border-color: #f87171;
 }
 
-.sayit-modal-pill-header {
+.kibo-modal-pill-header {
   align-self: flex-start;
   background: transparent;
   color: #ffffff;
@@ -778,7 +778,7 @@ pre {
   text-align: left;
 }
 
-.sayit-pin-tabs {
+.kibo-pin-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
@@ -788,7 +788,7 @@ pre {
   border-radius: 0;
 }
 
-.sayit-pin-tab {
+.kibo-pin-tab {
   appearance: none;
   border: 1.5px solid transparent;
   background: transparent;
@@ -801,13 +801,13 @@ pre {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.sayit-pin-tab-active {
+.kibo-pin-tab-active {
   background: #141414;
   color: #ffffff;
   border-color: #00bf63;
 }
 
-.sayit-pin-grid {
+.kibo-pin-grid {
   display: grid;
   grid-template-columns: repeat(6, 46px);
   justify-content: center;
@@ -815,7 +815,7 @@ pre {
   margin: 4px 0;
 }
 
-.sayit-pin-box {
+.kibo-pin-box {
   width: 46px;
   height: 54px;
   background: #000000;
@@ -830,13 +830,13 @@ pre {
   transition: border-color 0.15s ease;
 }
 
-.sayit-pin-box:focus,
-.sayit-pin-box:focus-visible {
+.kibo-pin-box:focus,
+.kibo-pin-box:focus-visible {
   outline: none;
   border-color: #ffffff;
 }
 
-.sayit-pin-helpers {
+.kibo-pin-helpers {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -844,7 +844,7 @@ pre {
   flex-wrap: wrap;
 }
 
-.sayit-modal-link-btn {
+.kibo-modal-link-btn {
   appearance: none;
   background: transparent;
   border: 1px solid #3a3a3a;
@@ -856,12 +856,12 @@ pre {
   cursor: pointer;
 }
 
-.sayit-modal-link-btn:hover {
+.kibo-modal-link-btn:hover {
   border-color: #ffffff;
   color: #ffffff;
 }
 
-.sayit-modal-error {
+.kibo-modal-error {
   margin: 0;
   background: #2a1016;
   border: 1px solid #ef4444;
@@ -873,7 +873,7 @@ pre {
   text-align: center;
 }
 
-.sayit-modal-actions {
+.kibo-modal-actions {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -881,7 +881,7 @@ pre {
   flex-wrap: wrap;
 }
 
-.sayit-next-btn {
+.kibo-next-btn {
   appearance: none;
   border: 2px solid #ffffff;
   border-radius: 0;
@@ -894,12 +894,12 @@ pre {
   cursor: pointer;
 }
 
-.sayit-next-btn:hover {
+.kibo-next-btn:hover {
   background: #e5e7eb;
   border-color: #e5e7eb;
 }
 
-.sayit-skip-btn {
+.kibo-skip-btn {
   appearance: none;
   border: 1px solid #4a4a4a;
   border-radius: 0;
@@ -911,12 +911,12 @@ pre {
   cursor: pointer;
 }
 
-.sayit-skip-btn:hover {
+.kibo-skip-btn:hover {
   border-color: #ffffff;
   color: #ffffff;
 }
 
-.sayit-cancel-btn {
+.kibo-cancel-btn {
   appearance: none;
   border: 1px solid #ef4444;
   border-radius: 0;
@@ -929,11 +929,11 @@ pre {
   cursor: pointer;
 }
 
-.sayit-cancel-btn:hover {
+.kibo-cancel-btn:hover {
   background: #b91c1c;
 }
 
-.sayit-wave-dots {
+.kibo-wave-dots {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -941,27 +941,27 @@ pre {
   padding: 18px 0 10px;
 }
 
-.sayit-wave-dot {
+.kibo-wave-dot {
   width: 20px;
   height: 20px;
   border-radius: 999px;
   background: #f8fafc;
-  animation: sayit-wave-bounce 1.05s ease-in-out infinite;
+  animation: kibo-wave-bounce 1.05s ease-in-out infinite;
 }
 
-.sayit-wave-dot:nth-child(2) {
+.kibo-wave-dot:nth-child(2) {
   animation-delay: 0.14s;
 }
 
-.sayit-wave-dot:nth-child(3) {
+.kibo-wave-dot:nth-child(3) {
   animation-delay: 0.28s;
 }
 
-.sayit-wave-dot:nth-child(4) {
+.kibo-wave-dot:nth-child(4) {
   animation-delay: 0.42s;
 }
 
-.sayit-wallet-connected-note {
+.kibo-wallet-connected-note {
   margin: 0;
   background: #000000;
   border: 1px solid #ffffff;
@@ -973,7 +973,7 @@ pre {
   text-align: center;
 }
 
-.sayit-wallet-connect-list {
+.kibo-wallet-connect-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -983,14 +983,14 @@ pre {
   padding: 12px;
 }
 
-.sayit-wallet-empty-note {
+.kibo-wallet-empty-note {
   margin: 0;
   font-size: 0.86rem;
   color: #9ca3af;
   text-align: center;
 }
 
-.sayit-wallet-connect-btn {
+.kibo-wallet-connect-btn {
   appearance: none;
   width: 100%;
   border: 1px solid #4a4a4a;
@@ -1004,22 +1004,22 @@ pre {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.sayit-wallet-connect-btn:hover {
+.kibo-wallet-connect-btn:hover {
   border-color: #ffffff;
   background: #141414;
 }
 
-.sayit-wallet-connect-btn-active {
+.kibo-wallet-connect-btn-active {
   border-color: #ffffff;
   background: #141414;
   color: #ffffff;
 }
 
 /* ==========================================================================
-   SAYit. Workspace Shell & Solid #00bf63 Collapsible Left Sidebar
+   Kibo. Workspace Shell & Solid #00bf63 Collapsible Left Sidebar
    ========================================================================== */
 
-.sayit-shell {
+.kibo-shell {
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -1028,12 +1028,12 @@ pre {
   color: #f8fafc;
 }
 
-.sayit-top-strip,
-.sayit-top-strip * {
+.kibo-top-strip,
+.kibo-top-strip * {
   border-radius: 0 !important;
 }
 
-.sayit-workspace {
+.kibo-workspace {
   display: flex;
   flex: 1;
   min-height: 0;
@@ -1041,21 +1041,21 @@ pre {
   color: #f8fafc;
 }
 
-.sayit-workspace,
-.sayit-workspace * {
+.kibo-workspace,
+.kibo-workspace * {
   border-radius: 0 !important;
 }
 
-.sayit-workspace .sayit-composer-dock {
+.kibo-workspace .kibo-composer-dock {
   border-radius: 22px !important;
 }
 
-.sayit-workspace .sayit-circle-black-btn,
-.sayit-workspace .sayit-prompt-retry-btn {
+.kibo-workspace .kibo-circle-black-btn,
+.kibo-workspace .kibo-prompt-retry-btn {
   border-radius: 999px !important;
 }
 
-.sayit-sidebar {
+.kibo-sidebar {
   position: relative;
   width: 320px;
   flex-shrink: 0;
@@ -1069,7 +1069,7 @@ pre {
   z-index: 50;
 }
 
-.sayit-sidebar-inner {
+.kibo-sidebar-inner {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -1077,19 +1077,19 @@ pre {
   flex: 1;
 }
 
-.sayit-sidebar-collapsed {
+.kibo-sidebar-collapsed {
   width: 68px;
 }
 
-.sayit-sidebar-collapsed .sayit-nav-label {
+.kibo-sidebar-collapsed .kibo-nav-label {
   display: none;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-scroll {
+.kibo-sidebar-collapsed .kibo-sidebar-scroll {
   overflow: visible;
 }
 
-.sayit-sidebar-header {
+.kibo-sidebar-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1097,7 +1097,7 @@ pre {
   padding: 10px 12px;
 }
 
-.sayit-sidebar-brand {
+.kibo-sidebar-brand {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1107,37 +1107,37 @@ pre {
   padding: 6px 10px;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-brand {
+.kibo-sidebar-collapsed .kibo-sidebar-brand {
   padding: 6px;
 }
 
-.sayit-sidebar .sayit-brand-badge {
+.kibo-sidebar .kibo-brand-badge {
   background: transparent;
   border-color: transparent;
   color: #090A0F;
 }
 
-.sayit-sidebar .sayit-brand-wordmark {
+.kibo-sidebar .kibo-brand-wordmark {
   color: #ffffff;
 }
 
-.sayit-sidebar .sayit-brand-accent {
+.kibo-sidebar .kibo-brand-accent {
   color: #00bf63;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-header {
+.kibo-sidebar-collapsed .kibo-sidebar-header {
   flex-direction: column;
   justify-content: center;
   padding: 10px 6px;
   gap: 8px;
 }
 
-.sayit-sidebar-collapsed .sayit-brand-wordmark {
+.kibo-sidebar-collapsed .kibo-brand-wordmark {
   display: none;
 }
 
-.sayit-sidebar-toggle,
-.sayit-sidebar-wallet-btn {
+.kibo-sidebar-toggle,
+.kibo-sidebar-wallet-btn {
   appearance: none;
   background: rgba(0, 0, 0, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.4);
@@ -1153,20 +1153,20 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-sidebar-wallet-btn {
+.kibo-sidebar-wallet-btn {
   width: 30px;
   height: 30px;
   padding: 0;
 }
 
-.sayit-sidebar-toggle:hover,
-.sayit-sidebar-wallet-btn:hover {
+.kibo-sidebar-toggle:hover,
+.kibo-sidebar-wallet-btn:hover {
   background: rgba(0, 0, 0, 0.3);
   border-color: #ffffff;
   color: #ffffff;
 }
 
-.sayit-sidebar-scroll {
+.kibo-sidebar-scroll {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
@@ -1176,7 +1176,7 @@ pre {
   padding: 12px 10px;
 }
 
-.sayit-nav-btn {
+.kibo-nav-btn {
   appearance: none;
   background: transparent;
   border: 1px solid transparent;
@@ -1194,12 +1194,12 @@ pre {
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.sayit-nav-btn:hover {
+.kibo-nav-btn:hover {
   background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
 }
 
-.sayit-nav-new-chat {
+.kibo-nav-new-chat {
   background: rgba(255, 255, 255, 0.16);
   border: 1.5px solid rgba(255, 255, 255, 0.55);
   color: #ffffff;
@@ -1208,13 +1208,13 @@ pre {
   margin-bottom: 6px;
 }
 
-.sayit-nav-new-chat:hover {
+.kibo-nav-new-chat:hover {
   background: rgba(255, 255, 255, 0.28);
   border-color: #ffffff;
   color: #ffffff;
 }
 
-.sayit-nav-new-chat svg {
+.kibo-nav-new-chat svg {
   background: #ffffff;
   color: #00bf63;
   border-radius: 999px;
@@ -1224,24 +1224,24 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-nav-btn-active {
+.kibo-nav-btn-active {
   background: rgba(0, 0, 0, 0.22);
   border-color: rgba(255, 255, 255, 0.7);
   color: #ffffff;
 }
 
-.sayit-sidebar-collapsed .sayit-nav-btn {
+.kibo-sidebar-collapsed .kibo-nav-btn {
   justify-content: center;
   padding: 9px 6px;
 }
 
-.sayit-nav-label {
+.kibo-nav-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sayit-sidebar-footer {
+.kibo-sidebar-footer {
   margin-top: auto;
   padding: 12px 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.25);
@@ -1250,13 +1250,13 @@ pre {
   gap: 8px;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-footer {
+.kibo-sidebar-collapsed .kibo-sidebar-footer {
   padding: 12px 8px;
   flex-direction: column-reverse;
   gap: 8px;
 }
 
-.sayit-sidebar-footer-actions {
+.kibo-sidebar-footer-actions {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -1264,7 +1264,7 @@ pre {
   width: 100%;
 }
 
-.sayit-sidebar-footer-actions .sayit-nav-btn {
+.kibo-sidebar-footer-actions .kibo-nav-btn {
   flex: 1 1 0;
   min-width: 0;
   width: auto;
@@ -1272,17 +1272,17 @@ pre {
   padding: 9px 10px;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-footer-actions {
+.kibo-sidebar-collapsed .kibo-sidebar-footer-actions {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-footer-actions:last-child {
+.kibo-sidebar-collapsed .kibo-sidebar-footer-actions:last-child {
   flex-direction: column-reverse;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-footer-actions .sayit-nav-btn {
+.kibo-sidebar-collapsed .kibo-sidebar-footer-actions .kibo-nav-btn {
   flex: none;
   width: 100%;
   min-height: 44px;
@@ -1290,34 +1290,34 @@ pre {
   padding: 11px 8px;
 }
 
-.sayit-sidebar-collapsed .sayit-sidebar-footer-actions .sayit-nav-btn svg {
+.kibo-sidebar-collapsed .kibo-sidebar-footer-actions .kibo-nav-btn svg {
   width: 18px;
   height: 18px;
 }
 
-.sayit-lock-btn {
+.kibo-lock-btn {
   background: #000000;
   border: 1px solid #3a3a3a;
   color: #ffffff;
 }
 
-.sayit-lock-btn:hover {
+.kibo-lock-btn:hover {
   background: #2a1016;
   border-color: #ef4444;
   color: #fca5a5;
 }
 
-.sayit-sidebar-collapsed [data-tooltip],
-.sayit-sidebar-toggle[data-tooltip],
-.sayit-sidebar-wallet-btn[data-tooltip],
-.sayit-sidebar-footer-actions [data-tooltip] {
+.kibo-sidebar-collapsed [data-tooltip],
+.kibo-sidebar-toggle[data-tooltip],
+.kibo-sidebar-wallet-btn[data-tooltip],
+.kibo-sidebar-footer-actions [data-tooltip] {
   position: relative;
 }
 
-.sayit-sidebar-collapsed [data-tooltip]::before,
-.sayit-sidebar-toggle[data-tooltip]::before,
-.sayit-sidebar-wallet-btn[data-tooltip]::before,
-.sayit-sidebar-footer-actions [data-tooltip]::before {
+.kibo-sidebar-collapsed [data-tooltip]::before,
+.kibo-sidebar-toggle[data-tooltip]::before,
+.kibo-sidebar-wallet-btn[data-tooltip]::before,
+.kibo-sidebar-footer-actions [data-tooltip]::before {
   content: "";
   position: absolute;
   left: calc(100% + 2px);
@@ -1332,10 +1332,10 @@ pre {
   transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
 }
 
-.sayit-sidebar-collapsed [data-tooltip]::after,
-.sayit-sidebar-toggle[data-tooltip]::after,
-.sayit-sidebar-wallet-btn[data-tooltip]::after,
-.sayit-sidebar-footer-actions [data-tooltip]::after {
+.kibo-sidebar-collapsed [data-tooltip]::after,
+.kibo-sidebar-toggle[data-tooltip]::after,
+.kibo-sidebar-wallet-btn[data-tooltip]::after,
+.kibo-sidebar-footer-actions [data-tooltip]::after {
   content: attr(data-tooltip);
   position: absolute;
   left: calc(100% + 12px);
@@ -1360,7 +1360,7 @@ pre {
   transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
 }
 
-.sayit-sidebar-footer-actions [data-tooltip]::before {
+.kibo-sidebar-footer-actions [data-tooltip]::before {
   left: 14px;
   top: auto;
   bottom: calc(100% + 0px);
@@ -1370,7 +1370,7 @@ pre {
   z-index: 70;
 }
 
-.sayit-sidebar-footer-actions [data-tooltip]::after {
+.kibo-sidebar-footer-actions [data-tooltip]::after {
   left: 0;
   top: auto;
   bottom: calc(100% + 10px);
@@ -1378,27 +1378,27 @@ pre {
   z-index: 70;
 }
 
-.sayit-sidebar-collapsed [data-tooltip]:hover::before,
-.sayit-sidebar-collapsed [data-tooltip]:focus-visible::before,
-.sayit-sidebar-collapsed [data-tooltip]:hover::after,
-.sayit-sidebar-collapsed [data-tooltip]:focus-visible::after,
-.sayit-sidebar-toggle[data-tooltip]:hover::before,
-.sayit-sidebar-toggle[data-tooltip]:focus-visible::before,
-.sayit-sidebar-toggle[data-tooltip]:hover::after,
-.sayit-sidebar-toggle[data-tooltip]:focus-visible::after,
-.sayit-sidebar-wallet-btn[data-tooltip]:hover::before,
-.sayit-sidebar-wallet-btn[data-tooltip]:focus-visible::before,
-.sayit-sidebar-wallet-btn[data-tooltip]:hover::after,
-.sayit-sidebar-wallet-btn[data-tooltip]:focus-visible::after {
+.kibo-sidebar-collapsed [data-tooltip]:hover::before,
+.kibo-sidebar-collapsed [data-tooltip]:focus-visible::before,
+.kibo-sidebar-collapsed [data-tooltip]:hover::after,
+.kibo-sidebar-collapsed [data-tooltip]:focus-visible::after,
+.kibo-sidebar-toggle[data-tooltip]:hover::before,
+.kibo-sidebar-toggle[data-tooltip]:focus-visible::before,
+.kibo-sidebar-toggle[data-tooltip]:hover::after,
+.kibo-sidebar-toggle[data-tooltip]:focus-visible::after,
+.kibo-sidebar-wallet-btn[data-tooltip]:hover::before,
+.kibo-sidebar-wallet-btn[data-tooltip]:focus-visible::before,
+.kibo-sidebar-wallet-btn[data-tooltip]:hover::after,
+.kibo-sidebar-wallet-btn[data-tooltip]:focus-visible::after {
   opacity: 1;
   visibility: visible;
   transform: translateY(-50%) translateX(0);
 }
 
-.sayit-sidebar-footer-actions [data-tooltip]:hover::before,
-.sayit-sidebar-footer-actions [data-tooltip]:focus-visible::before,
-.sayit-sidebar-footer-actions [data-tooltip]:hover::after,
-.sayit-sidebar-footer-actions [data-tooltip]:focus-visible::after {
+.kibo-sidebar-footer-actions [data-tooltip]:hover::before,
+.kibo-sidebar-footer-actions [data-tooltip]:focus-visible::before,
+.kibo-sidebar-footer-actions [data-tooltip]:hover::after,
+.kibo-sidebar-footer-actions [data-tooltip]:focus-visible::after {
   opacity: 1;
   visibility: visible;
   transform: translateY(0);
@@ -1408,7 +1408,7 @@ pre {
    Main Pane (#292929 + Rough SVG Overlay) & Sticky Telemetry Bar
    ========================================================================== */
 
-.sayit-main {
+.kibo-main {
   position: relative;
   flex: 1;
   background: #000000;
@@ -1424,7 +1424,7 @@ pre {
    Graph Explorer (PlanView — Pannable, Vertically Resizable, Circular Nodes)
    ========================================================================== */
 
-.sayit-top-strip {
+.kibo-top-strip {
   position: relative;
   z-index: 1;
   width: 100%;
@@ -1437,18 +1437,18 @@ pre {
   border-bottom: 2px solid #ffffff;
 }
 
-.sayit-top-strip-brand {
+.kibo-top-strip-brand {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 
-.sayit-brand-badge-xs {
+.kibo-brand-badge-xs {
   width: 44px;
   height: 38px;
 }
 
-.sayit-brand-badge-xs .sayit-eth-icon {
+.kibo-brand-badge-xs .kibo-eth-icon {
   width: 42px;
   height: 36px;
 }
@@ -1474,12 +1474,12 @@ pre {
   pointer-events: none;
 }
 
-.sayit-top-strip-wordmark {
+.kibo-top-strip-wordmark {
   font-size: 1.45rem;
   line-height: 1;
 }
 
-.sayit-graph-dock {
+.kibo-graph-dock {
   position: relative;
   z-index: 1;
   flex-shrink: 0;
@@ -1487,7 +1487,7 @@ pre {
   background: #000000;
 }
 
-.sayit-graph-card {
+.kibo-graph-card {
   background: #000000;
   border: none;
   border-radius: 0;
@@ -1495,11 +1495,11 @@ pre {
   box-shadow: none;
 }
 
-.sayit-graph-card-empty {
+.kibo-graph-card-empty {
   padding: 10px 0;
 }
 
-.sayit-graph-header {
+.kibo-graph-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1508,7 +1508,7 @@ pre {
   padding: 0 18px;
 }
 
-.sayit-plan-gate {
+.kibo-plan-gate {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1520,19 +1520,19 @@ pre {
   border: 1px solid #00bf63;
 }
 
-.sayit-plan-gate p {
+.kibo-plan-gate p {
   margin: 0;
   font-size: 0.84rem;
   line-height: 1.35;
 }
 
-.sayit-plan-gate-actions {
+.kibo-plan-gate-actions {
   display: flex;
   gap: 8px;
   flex-shrink: 0;
 }
 
-.sayit-graph-title {
+.kibo-graph-title {
   margin: 0;
   font-size: 1rem;
   font-weight: 800;
@@ -1560,7 +1560,7 @@ pre {
   text-align: center;
 }
 
-.sayit-zoom-btn {
+.kibo-zoom-btn {
   width: 28px;
   height: 28px;
   border-radius: 999px;
@@ -1576,24 +1576,24 @@ pre {
   cursor: pointer;
 }
 
-.sayit-zoom-btn:hover:not(:disabled) {
+.kibo-zoom-btn:hover:not(:disabled) {
   background: #00a857;
   border-color: #00a857;
 }
 
-.sayit-zoom-btn:disabled {
+.kibo-zoom-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.sayit-graph-body {
+.kibo-graph-body {
   display: flex;
   align-items: stretch;
   gap: 10px;
   margin-top: 8px;
 }
 
-.sayit-graph-canvas {
+.kibo-graph-canvas {
   position: relative;
   flex: 1;
   min-width: 0;
@@ -1614,7 +1614,7 @@ pre {
   justify-content: center;
 }
 
-.sayit-graph-overlay-controls {
+.kibo-graph-overlay-controls {
   position: absolute;
   bottom: 10px;
   right: 12px;
@@ -1631,7 +1631,7 @@ pre {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 }
 
-.sayit-graph-tool-btn {
+.kibo-graph-tool-btn {
   width: 26px;
   height: 26px;
   padding: 0;
@@ -1649,38 +1649,38 @@ pre {
   transition: background-color 150ms ease, color 150ms ease;
 }
 
-.sayit-graph-tool-btn:hover:not(:disabled) {
+.kibo-graph-tool-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   color: #ffffff;
 }
 
-.sayit-graph-tool-btn.is-active {
+.kibo-graph-tool-btn.is-active {
   background: rgba(16, 185, 129, 0.22);
   color: #34d399;
 }
 
-.sayit-graph-tool-btn:disabled {
+.kibo-graph-tool-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
 
-.sayit-graph-tool-sep {
+.kibo-graph-tool-sep {
   width: 1px;
   height: 16px;
   background: rgba(255, 255, 255, 0.12);
   margin: 0 2px;
 }
 
-.sayit-graph-minimize-btn {
+.kibo-graph-minimize-btn {
   min-width: 30px;
   justify-content: center;
 }
 
-.sayit-graph-canvas.is-panning {
+.kibo-graph-canvas.is-panning {
   cursor: grabbing;
 }
 
-.sayit-graph-flow,
+.kibo-graph-flow,
 .scs-graph-flow {
   position: relative;
   display: flex;
@@ -1691,7 +1691,7 @@ pre {
   will-change: transform;
 }
 
-.sayit-dag-edges {
+.kibo-dag-edges {
   position: absolute;
   left: 0;
   top: 0;
@@ -1700,22 +1700,22 @@ pre {
   z-index: 0;
 }
 
-.sayit-dag-edge-group {
+.kibo-dag-edge-group {
   transition: opacity 400ms ease;
 }
 
-.sayit-dag-edge-group.is-dimmed {
+.kibo-dag-edge-group.is-dimmed {
   opacity: 0.35;
 }
 
-.sayit-dag-edge-flow {
+.kibo-dag-edge-flow {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   animation: dag-edge-flow 550ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
   filter: drop-shadow(0 0 3px rgba(16, 185, 129, 0.45));
 }
 
-.sayit-dag-edge-group.is-lit .sayit-dag-edge-head {
+.kibo-dag-edge-group.is-lit .kibo-dag-edge-head {
   fill: #10b981;
   transition: fill 180ms ease 680ms;
 }
@@ -1742,7 +1742,7 @@ pre {
   gap: 14px;
 }
 
-.sayit-workspace .sayit-dag-node {
+.kibo-workspace .kibo-dag-node {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1765,15 +1765,15 @@ pre {
   transition: background-color 400ms ease, opacity 400ms ease, box-shadow 400ms ease;
 }
 
-.sayit-dag-node.is-selected {
+.kibo-dag-node.is-selected {
   box-shadow: 0 0 0 2px #60a5fa, 0 8px 22px rgba(0, 0, 0, 0.55);
 }
 
-.sayit-dag-edges path {
+.kibo-dag-edges path {
   transition: stroke 400ms ease, fill 400ms ease;
 }
 
-.sayit-dag-tip {
+.kibo-dag-tip {
   position: fixed;
   z-index: 120;
   width: 310px;
@@ -1789,7 +1789,7 @@ pre {
   gap: 8px;
 }
 
-.sayit-dag-tip-head {
+.kibo-dag-tip-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1798,14 +1798,14 @@ pre {
   border-bottom: 1px solid #2e2e2e;
 }
 
-.sayit-dag-tip-title {
+.kibo-dag-tip-title {
   font-size: 0.86rem;
   font-weight: 800;
   line-height: 1.2;
   color: #ffffff;
 }
 
-.sayit-dag-tip-status {
+.kibo-dag-tip-status {
   font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -1818,7 +1818,7 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-dag-tip-grid {
+.kibo-dag-tip-grid {
   margin: 0;
   display: flex;
   flex-direction: column;
@@ -1826,26 +1826,26 @@ pre {
   font-size: 0.75rem;
 }
 
-.sayit-dag-tip-row {
+.kibo-dag-tip-row {
   display: grid;
   grid-template-columns: 76px 1fr;
   gap: 6px;
   align-items: baseline;
 }
 
-.sayit-dag-tip-row dt {
+.kibo-dag-tip-row dt {
   color: #94a3b8;
   font-weight: 600;
 }
 
-.sayit-dag-tip-row dd {
+.kibo-dag-tip-row dd {
   margin: 0;
   color: #e2e8f0;
   word-break: break-word;
 }
 
-.sayit-dag-tip-call,
-.sayit-dag-tip-result {
+.kibo-dag-tip-call,
+.kibo-dag-tip-result {
   margin: 0;
   font-family: inherit;
   font-size: 0.8rem;
@@ -1859,7 +1859,7 @@ pre {
   overflow: hidden;
 }
 
-.sayit-dag-tip-output {
+.kibo-dag-tip-output {
   padding-top: 6px;
   border-top: 1px solid #2e2e2e;
   display: flex;
@@ -1867,7 +1867,7 @@ pre {
   gap: 4px;
 }
 
-.sayit-dag-tip-output-head {
+.kibo-dag-tip-output-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1879,7 +1879,7 @@ pre {
   color: #94a3b8;
 }
 
-.sayit-dag-tip-source {
+.kibo-dag-tip-source {
   font-size: 0.68rem;
   text-transform: none;
   letter-spacing: 0;
@@ -1889,45 +1889,45 @@ pre {
   color: #cbd5e1;
 }
 
-.sayit-dag-tip-output-err .sayit-dag-tip-output-head,
-.sayit-dag-tip-output-err .sayit-dag-tip-result {
+.kibo-dag-tip-output-err .kibo-dag-tip-output-head,
+.kibo-dag-tip-output-err .kibo-dag-tip-result {
   color: #fca5a5;
 }
 
-.sayit-dag-tip-result {
+.kibo-dag-tip-result {
   color: #e5e7eb;
 }
 
-.sayit-dag-node.dag-waiting {
+.kibo-dag-node.dag-waiting {
   background-color: #1c2026;
   color: #f8fafc;
 }
 
-.sayit-dag-node.dag-running {
+.kibo-dag-node.dag-running {
   background-color: #222831;
   color: #ffffff;
   animation: dag-node-live 1.1s ease-in-out infinite;
 }
 
-.sayit-dag-node.dag-done {
+.kibo-dag-node.dag-done {
   background-color: #059669;
   color: #ffffff;
   box-shadow: 0 3px 10px rgba(16, 185, 129, 0.18);
 }
 
-.sayit-dag-node.dag-failed {
+.kibo-dag-node.dag-failed {
   background-color: #dc2626;
   color: #ffffff;
   box-shadow: 0 3px 10px rgba(239, 68, 68, 0.2);
 }
 
-.sayit-dag-node.dag-skipped {
+.kibo-dag-node.dag-skipped {
   background-color: #1c2026;
   color: #94a3b8;
   opacity: 0.35;
 }
 
-.sayit-dag-node-head {
+.kibo-dag-node-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1935,7 +1935,7 @@ pre {
   min-width: 0;
 }
 
-.sayit-workspace .sayit-dag-badge {
+.kibo-workspace .kibo-dag-badge {
   width: 22px;
   height: 22px;
   border-radius: 2px !important;
@@ -1951,13 +1951,13 @@ pre {
   flex-shrink: 0;
 }
 
-.dag-done .sayit-dag-badge,
-.dag-failed .sayit-dag-badge {
+.dag-done .kibo-dag-badge,
+.dag-failed .kibo-dag-badge {
   background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
 }
 
-.dag-running .sayit-dag-badge {
+.dag-running .kibo-dag-badge {
   background: rgba(16, 185, 129, 0.25);
   color: #6ee7b7;
 }
@@ -1973,17 +1973,17 @@ pre {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sayit-dag-node.dag-running {
+  .kibo-dag-node.dag-running {
     animation: none;
     box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.6);
   }
-  .sayit-dag-edge-flow {
+  .kibo-dag-edge-flow {
     animation: none;
     stroke-dashoffset: 0;
   }
 }
 
-.sayit-dag-node-title {
+.kibo-dag-node-title {
   font-size: 0.82rem;
   font-weight: 700;
   line-height: 1.2;
@@ -1993,7 +1993,7 @@ pre {
   text-overflow: ellipsis;
 }
 
-.sayit-dag-node-sub {
+.kibo-dag-node-sub {
   font-size: 0.74rem;
   line-height: 1.3;
   color: #94a3b8;
@@ -2004,12 +2004,12 @@ pre {
   word-break: break-word;
 }
 
-.dag-done .sayit-dag-node-sub,
-.dag-failed .sayit-dag-node-sub {
+.dag-done .kibo-dag-node-sub,
+.dag-failed .kibo-dag-node-sub {
   color: rgba(255, 255, 255, 0.92);
 }
 
-.sayit-dag-drawer {
+.kibo-dag-drawer {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -2041,7 +2041,7 @@ pre {
   }
 }
 
-.sayit-dag-drawer-head {
+.kibo-dag-drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2050,20 +2050,20 @@ pre {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.sayit-dag-drawer-title-wrap {
+.kibo-dag-drawer-title-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.sayit-dag-drawer-title {
+.kibo-dag-drawer-title {
   font-size: 0.9rem;
   font-weight: 800;
   color: #ffffff;
 }
 
-.sayit-dag-drawer-close {
+.kibo-dag-drawer-close {
   width: 24px;
   height: 24px;
   border: none;
@@ -2078,26 +2078,26 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-dag-drawer-close:hover {
+.kibo-dag-drawer-close:hover {
   background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
 }
 
-.sayit-dag-drawer-desc {
+.kibo-dag-drawer-desc {
   margin: 0;
   font-size: 0.8rem;
   line-height: 1.4;
   color: #86efac;
 }
 
-.sayit-dag-drawer-code {
+.kibo-dag-drawer-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.72rem;
   color: #cbd5e1;
   word-break: break-all;
 }
 
-.sayit-dag-drawer-result {
+.kibo-dag-drawer-result {
   margin: 0;
   font-size: 0.78rem;
   line-height: 1.4;
@@ -2106,7 +2106,7 @@ pre {
   word-break: break-word;
 }
 
-.sayit-graph-resizer {
+.kibo-graph-resizer {
   height: 12px;
   margin: 8px 18px 0;
   border-radius: 999px !important;
@@ -2120,12 +2120,12 @@ pre {
   user-select: none;
 }
 
-.sayit-graph-resizer:hover {
+.kibo-graph-resizer:hover {
   background: #363636;
   border-color: #00bf63;
 }
 
-.sayit-graph-resizer-grip {
+.kibo-graph-resizer-grip {
   width: 44px;
   height: 4px;
   border-radius: 999px;
@@ -2142,7 +2142,7 @@ pre {
    Chat Stream (#292929 + Rough Grain), Welcome Hero, User Bubble, Timeline Feed
    ========================================================================== */
 
-.sayit-chat-stream {
+.kibo-chat-stream {
   position: relative;
   z-index: 1;
   flex: 1;
@@ -2154,7 +2154,7 @@ pre {
   background: transparent;
 }
 
-.sayit-chat-stream > *:not(.sayit-welcome-hero):not(.sayit-user-msg-row) {
+.kibo-chat-stream > *:not(.kibo-welcome-hero):not(.kibo-user-msg-row) {
   width: 100%;
   max-width: 640px;
   align-self: flex-start;
@@ -2162,20 +2162,20 @@ pre {
   margin-right: auto;
 }
 
-.sayit-chat-stream > .sayit-user-msg-row {
+.kibo-chat-stream > .kibo-user-msg-row {
   align-self: flex-end;
   margin-left: auto;
   margin-right: 0;
 }
 
-.sayit-run-id-line {
+.kibo-run-id-line {
   display: flex;
   align-items: center;
   justify-content: flex-start;
   margin-bottom: 4px;
 }
 
-.sayit-welcome-hero {
+.kibo-welcome-hero {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -2187,7 +2187,7 @@ pre {
   min-height: 220px;
 }
 
-.sayit-welcome-tagline {
+.kibo-welcome-tagline {
   margin: 0;
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: clamp(0.9rem, 1.45vw, 1.35rem);
@@ -2198,7 +2198,7 @@ pre {
   line-height: 1.5;
 }
 
-.sayit-status-banner {
+.kibo-status-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2212,19 +2212,19 @@ pre {
   font-weight: 600;
 }
 
-.sayit-status-banner-warn {
+.kibo-status-banner-warn {
   background: var(--warn-bg);
   border-color: var(--warn-border);
   color: var(--warn-text);
 }
 
-.sayit-status-banner-info {
+.kibo-status-banner-info {
   background: #0b3b23;
   border-color: #00bf63;
   color: #ffffff;
 }
 
-.sayit-user-msg-row {
+.kibo-user-msg-row {
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
@@ -2233,7 +2233,7 @@ pre {
   max-width: 80%;
 }
 
-.sayit-user-bubble {
+.kibo-user-bubble {
   background: #f8fafc;
   color: #111827;
   padding: 12px 18px;
@@ -2247,14 +2247,14 @@ pre {
   white-space: pre-wrap;
 }
 
-.sayit-assistant-bubbles {
+.kibo-assistant-bubbles {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 10px;
 }
 
-.sayit-assistant-bubble {
+.kibo-assistant-bubble {
   background: var(--surface-elevated);
   color: var(--text);
   padding: 12px 18px;
@@ -2266,7 +2266,7 @@ pre {
   max-width: 100%;
 }
 
-.sayit-assistant-bubble.sayit-assistant-bubble-untrusted {
+.kibo-assistant-bubble.kibo-assistant-bubble-untrusted {
   margin-top: 0;
   padding: 12px 18px;
   border-radius: 20px 20px 20px 4px;
@@ -2275,13 +2275,13 @@ pre {
   background: var(--warn-bg);
 }
 
-.sayit-assistant-bubble-text {
+.kibo-assistant-bubble-text {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   color: var(--text);
 }
 
-.sayit-avatar-circle {
+.kibo-avatar-circle {
   width: 34px;
   height: 34px;
   border-radius: 999px;
@@ -2294,7 +2294,7 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-prompt-retry-btn {
+.kibo-prompt-retry-btn {
   position: relative;
   align-self: center;
   width: 28px;
@@ -2318,29 +2318,29 @@ pre {
     color 0.14s ease;
 }
 
-.sayit-user-msg-row:hover .sayit-prompt-retry-btn,
-.sayit-user-msg-row:focus-within .sayit-prompt-retry-btn {
+.kibo-user-msg-row:hover .kibo-prompt-retry-btn,
+.kibo-user-msg-row:focus-within .kibo-prompt-retry-btn {
   opacity: 1;
   pointer-events: auto;
 }
 
-.sayit-prompt-retry-btn:hover:not(:disabled) {
+.kibo-prompt-retry-btn:hover:not(:disabled) {
   background: #1f2937;
   border-color: #00bf63;
   color: #ffffff;
 }
 
-.sayit-prompt-retry-btn:disabled {
+.kibo-prompt-retry-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
 
-.sayit-user-msg-row:hover .sayit-prompt-retry-btn:disabled,
-.sayit-user-msg-row:focus-within .sayit-prompt-retry-btn:disabled {
+.kibo-user-msg-row:hover .kibo-prompt-retry-btn:disabled,
+.kibo-user-msg-row:focus-within .kibo-prompt-retry-btn:disabled {
   opacity: 0.4;
 }
 
-.sayit-prompt-retry-btn[data-tooltip]::before {
+.kibo-prompt-retry-btn[data-tooltip]::before {
   content: "";
   position: absolute;
   right: calc(100% + 2px);
@@ -2355,7 +2355,7 @@ pre {
   transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
 }
 
-.sayit-prompt-retry-btn[data-tooltip]::after {
+.kibo-prompt-retry-btn[data-tooltip]::after {
   content: attr(data-tooltip);
   position: absolute;
   right: calc(100% + 10px);
@@ -2380,10 +2380,10 @@ pre {
   transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
 }
 
-.sayit-prompt-retry-btn[data-tooltip]:hover::before,
-.sayit-prompt-retry-btn[data-tooltip]:focus-visible::before,
-.sayit-prompt-retry-btn[data-tooltip]:hover::after,
-.sayit-prompt-retry-btn[data-tooltip]:focus-visible::after {
+.kibo-prompt-retry-btn[data-tooltip]:hover::before,
+.kibo-prompt-retry-btn[data-tooltip]:focus-visible::before,
+.kibo-prompt-retry-btn[data-tooltip]:hover::after,
+.kibo-prompt-retry-btn[data-tooltip]:focus-visible::after {
   opacity: 1;
   visibility: visible;
   transform: translateY(-50%) translateX(0);
@@ -2391,7 +2391,7 @@ pre {
 
 /* Timeline Feed (RunTimeline) */
 
-.sayit-timeline-feed,
+.kibo-timeline-feed,
 .scs-timeline-feed {
   display: flex;
   flex-direction: column;
@@ -2405,7 +2405,7 @@ pre {
   width: 100%;
 }
 
-.sayit-status-circle {
+.kibo-status-circle {
   width: 36px;
   height: 36px;
   border-radius: 999px;
@@ -2432,7 +2432,7 @@ pre {
   color: #ffffff;
 }
 
-.sayit-dots-trio {
+.kibo-dots-trio {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2445,7 +2445,7 @@ pre {
   border-radius: 999px;
   background: currentColor;
   display: inline-block;
-  animation: sayit-dot-pulse 1.2s ease-in-out infinite;
+  animation: kibo-dot-pulse 1.2s ease-in-out infinite;
 }
 
 .scs-loader-dot:nth-child(2) {
@@ -2456,7 +2456,7 @@ pre {
   animation-delay: 0.3s;
 }
 
-.sayit-feed-pill {
+.kibo-feed-pill {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -2472,18 +2472,18 @@ pre {
   max-width: 760px;
 }
 
-.sayit-feed-pill-block {
+.kibo-feed-pill-block {
   display: block;
   flex: 1;
   max-width: 760px;
 }
 
-.sayit-feed-pill-label {
+.kibo-feed-pill-label {
   font-weight: 700;
   color: #f8fafc;
 }
 
-.sayit-feed-pill-meta {
+.kibo-feed-pill-meta {
   font-size: 0.72rem;
   font-weight: 800;
   text-transform: uppercase;
@@ -2495,19 +2495,19 @@ pre {
   color: #d1d5db;
 }
 
-.sayit-meta-done {
+.kibo-meta-done {
   background: #0d3320;
   border-color: #00bf63;
   color: #86efac;
 }
 
-.sayit-meta-active {
+.kibo-meta-active {
   background: #0e1d2f;
   border-color: #38bdf8;
   color: #bae6fd;
 }
 
-.sayit-meta-error {
+.kibo-meta-error {
   background: #2a1016;
   border-color: #ef4444;
   color: #fca5a5;
@@ -2515,7 +2515,7 @@ pre {
 
 /* Clarification / Question Card */
 
-.sayit-clarification-card {
+.kibo-clarification-card {
   flex: 1;
   max-width: 760px;
   background: #1e1e1e;
@@ -2526,7 +2526,7 @@ pre {
   box-shadow: none;
 }
 
-.sayit-clarification-card h2 {
+.kibo-clarification-card h2 {
   margin: 0 0 6px;
   font-size: 1.05rem;
   font-weight: 800;
@@ -2546,7 +2546,7 @@ pre {
   gap: 8px;
 }
 
-.sayit-option-card {
+.kibo-option-card {
   width: 100%;
   display: flex;
   align-items: center;
@@ -2559,12 +2559,12 @@ pre {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.sayit-option-card:hover {
+.kibo-option-card:hover {
   border-color: #00bf63;
   background: #262626;
 }
 
-.sayit-option-main {
+.kibo-option-main {
   appearance: none;
   flex: 1;
   min-width: 0;
@@ -2580,7 +2580,7 @@ pre {
   cursor: pointer;
 }
 
-.sayit-option-checkbox {
+.kibo-option-checkbox {
   width: 18px;
   height: 18px;
   border-radius: 5px;
@@ -2589,17 +2589,17 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-option-card:hover .sayit-option-checkbox {
+.kibo-option-card:hover .kibo-option-checkbox {
   border-color: #00bf63;
   background: #0d3320;
 }
 
-.sayit-option-label {
+.kibo-option-label {
   flex: 1;
   overflow-wrap: anywhere;
 }
 
-.sayit-speaker-btn {
+.kibo-speaker-btn {
   appearance: none;
   width: 32px;
   height: 32px;
@@ -2614,8 +2614,8 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-speaker-btn:hover,
-.sayit-speaker-btn-active {
+.kibo-speaker-btn:hover,
+.kibo-speaker-btn-active {
   border-color: #00bf63;
   color: #86efac;
   background: #0d3320;
@@ -2629,18 +2629,18 @@ pre {
   gap: 12px;
 }
 
-.sayit-assistant-bubbles + .scs-result-section {
+.kibo-assistant-bubbles + .scs-result-section {
   margin-top: -10px;
 }
 
-.sayit-tx-failed-heading {
+.kibo-tx-failed-heading {
   margin: 0 0 10px;
   font-size: 1.15rem;
   font-weight: 800;
   color: #ffffff;
 }
 
-.sayit-tx-failed-actions {
+.kibo-tx-failed-actions {
   display: flex;
   justify-content: center;
   gap: 10px;
@@ -2648,7 +2648,7 @@ pre {
   margin-top: 14px;
 }
 
-.sayit-tx-failed-details {
+.kibo-tx-failed-details {
   text-align: left;
   background: rgba(24, 24, 24, 0.68);
   border: 1px solid rgba(245, 158, 11, 0.3);
@@ -2657,7 +2657,7 @@ pre {
   margin-top: 14px;
 }
 
-.sayit-result-card {
+.kibo-result-card {
   background: #1e1e1e;
   border: 2px solid #00bf63;
   border-radius: 20px;
@@ -2670,7 +2670,7 @@ pre {
    Composer Dock (White Prompt Box + Black Circle Buttons) & Subbar Above
    ========================================================================== */
 
-.sayit-composer-slot {
+.kibo-composer-slot {
   position: relative;
   z-index: 1;
   flex-shrink: 0;
@@ -2688,46 +2688,46 @@ pre {
   margin: 0 auto;
 }
 
-.sayit-embedded-slot .scs-composer-wrapper {
+.kibo-embedded-slot .scs-composer-wrapper {
   max-width: none;
   margin: 0;
 }
 
-.sayit-embedded-slot .provider-selects-row {
+.kibo-embedded-slot .provider-selects-row {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 14px;
 }
 
-.sayit-embedded-slot .provider-select-group {
+.kibo-embedded-slot .provider-select-group {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
 }
 
-.sayit-embedded-slot .provider-select-group.provider-select-group-inline {
+.kibo-embedded-slot .provider-select-group.provider-select-group-inline {
   flex-direction: row;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
 
-.sayit-embedded-slot .provider-select-group.provider-select-group-inline .provider-select-label {
+.kibo-embedded-slot .provider-select-group.provider-select-group-inline .provider-select-label {
   white-space: nowrap;
 }
 
-.sayit-embedded-slot .provider-select-group.provider-select-group-inline .provider-select {
+.kibo-embedded-slot .provider-select-group.provider-select-group-inline .provider-select {
   width: auto;
   min-width: 220px;
 }
 
-.sayit-embedded-slot .provider-select {
+.kibo-embedded-slot .provider-select {
   width: 100%;
 }
 
-.sayit-options-panel,
+.kibo-options-panel,
 .scs-options-panel {
   padding: 12px 14px;
   border-radius: 0;
@@ -2736,12 +2736,12 @@ pre {
   color: #e5e7eb;
 }
 
-.sayit-options-collapsed,
+.kibo-options-collapsed,
 .scs-options-collapsed {
   display: none;
 }
 
-.sayit-composer-subbar {
+.kibo-composer-subbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2755,13 +2755,13 @@ pre {
   color: #d1d5db;
 }
 
-.sayit-composer-shell {
+.kibo-composer-shell {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.sayit-composer-dock {
+.kibo-composer-dock {
   background: #ffffff;
   color: #111827;
   border: 3px solid #00bf63;
@@ -2774,7 +2774,7 @@ pre {
   box-shadow: none;
 }
 
-.sayit-composer-running-bar {
+.kibo-composer-running-bar {
   flex: 1 1 auto;
   min-width: 0;
   align-self: center;
@@ -2785,7 +2785,7 @@ pre {
   padding: 6px 2px;
 }
 
-.sayit-composer-meta-row {
+.kibo-composer-meta-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2794,13 +2794,13 @@ pre {
   padding: 0 4px;
 }
 
-.sayit-composer-top-row {
+.kibo-composer-top-row {
   display: flex;
   align-items: flex-start;
   gap: 12px;
 }
 
-.sayit-composer-limits {
+.kibo-composer-limits {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -2813,28 +2813,28 @@ pre {
   white-space: nowrap;
 }
 
-.sayit-composer-limit-line {
+.kibo-composer-limit-line {
   color: #9ca3af;
 }
 
-.sayit-composer-limits .inline-count-over {
+.kibo-composer-limits .inline-count-over {
   font-size: inherit;
 }
 
-.sayit-composer-bottom-row {
+.kibo-composer-bottom-row {
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
   gap: 12px;
 }
 
-.sayit-prompt-editor-wrap {
+.kibo-prompt-editor-wrap {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.sayit-prompt-backdrop {
+.kibo-prompt-backdrop {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
@@ -2853,22 +2853,22 @@ pre {
   scrollbar-width: none;
 }
 
-.sayit-prompt-backdrop::-webkit-scrollbar {
+.kibo-prompt-backdrop::-webkit-scrollbar {
   display: none;
 }
 
-.sayit-pasted-tag {
+.kibo-pasted-tag {
   color: transparent;
   background: rgba(37, 99, 235, 0.1);
   border-radius: 4px;
 }
 
-.sayit-pasted-body {
+.kibo-pasted-body {
   background: rgba(37, 99, 235, 0.1);
   border-radius: 4px;
 }
 
-.sayit-composer-dock #prompt-input {
+.kibo-composer-dock #prompt-input {
   position: relative;
   z-index: 1;
   width: 100%;
@@ -2892,27 +2892,27 @@ pre {
   scrollbar-width: none;
 }
 
-.sayit-composer-dock #prompt-input::-webkit-scrollbar {
+.kibo-composer-dock #prompt-input::-webkit-scrollbar {
   display: none;
 }
 
-.sayit-composer-dock #prompt-input.prompt-textarea-overlay {
+.kibo-composer-dock #prompt-input.prompt-textarea-overlay {
   color: #111827;
   caret-color: #111827;
 }
 
-.sayit-composer-dock #prompt-input.prompt-textarea-overlay::selection {
+.kibo-composer-dock #prompt-input.prompt-textarea-overlay::selection {
   background: rgba(37, 99, 235, 0.25);
   color: #111827;
 }
 
-.sayit-paste-strip {
+.kibo-paste-strip {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.sayit-paste-chips {
+.kibo-paste-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2922,7 +2922,7 @@ pre {
   list-style: none;
 }
 
-.sayit-paste-chip {
+.kibo-paste-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2930,36 +2930,36 @@ pre {
   font-size: 0.78rem;
 }
 
-.sayit-paste-remove-btn {
+.kibo-paste-remove-btn {
   padding: 0 5px;
   min-width: 20px;
   line-height: 1.2;
 }
 
-.sayit-paste-preview-toggle-item {
+.kibo-paste-preview-toggle-item {
   list-style: none;
 }
 
-.sayit-composer-dock #prompt-input::placeholder {
+.kibo-composer-dock #prompt-input::placeholder {
   color: #6b7280;
 }
 
-.sayit-composer-dock #prompt-input:focus-visible {
+.kibo-composer-dock #prompt-input:focus-visible {
   outline: none;
 }
 
-.sayit-composer-dock #prompt-input:disabled {
+.kibo-composer-dock #prompt-input:disabled {
   color: #6b7280;
   cursor: not-allowed;
 }
 
-.sayit-composer-dock .composer-note {
+.kibo-composer-dock .composer-note {
   margin: 0;
   color: #4b5563;
   font-size: 0.82rem;
 }
 
-.sayit-composer-circle-actions,
+.kibo-composer-circle-actions,
 .scs-composer-circle-actions {
   display: flex;
   align-items: center;
@@ -2968,13 +2968,13 @@ pre {
   padding-bottom: 2px;
 }
 
-.sayit-attach-popover-wrap {
+.kibo-attach-popover-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
 }
 
-.sayit-attach-btn-shell {
+.kibo-attach-btn-shell {
   position: relative;
   width: 40px;
   height: 40px;
@@ -2985,7 +2985,7 @@ pre {
   box-sizing: border-box;
 }
 
-.sayit-attach-btn-shell .sayit-circle-black-btn {
+.kibo-attach-btn-shell .kibo-circle-black-btn {
   position: absolute;
   top: 3px;
   left: 3px;
@@ -2995,11 +2995,11 @@ pre {
   transition: background-color 0.15s ease;
 }
 
-.sayit-attach-btn-shell .sayit-circle-black-btn:active {
+.kibo-attach-btn-shell .kibo-circle-black-btn:active {
   transform: none;
 }
 
-.sayit-attach-ring {
+.kibo-attach-ring {
   position: absolute;
   top: 0;
   left: 0;
@@ -3008,7 +3008,7 @@ pre {
   pointer-events: none;
 }
 
-.sayit-attach-popover {
+.kibo-attach-popover {
   position: absolute;
   bottom: calc(100% + 28px);
   right: 0;
@@ -3027,11 +3027,11 @@ pre {
   pointer-events: none;
 }
 
-.sayit-attach-popover * {
+.kibo-attach-popover * {
   border-radius: 0 !important;
 }
 
-.sayit-attach-popover::after {
+.kibo-attach-popover::after {
   content: "";
   position: absolute;
   left: 0;
@@ -3040,66 +3040,66 @@ pre {
   height: 30px;
 }
 
-.sayit-attach-popover-wrap:hover .sayit-attach-popover,
-.sayit-attach-popover-wrap:focus-within .sayit-attach-popover {
+.kibo-attach-popover-wrap:hover .kibo-attach-popover,
+.kibo-attach-popover-wrap:focus-within .kibo-attach-popover {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
 }
 
-.sayit-attach-popover .chip-list {
+.kibo-attach-popover .chip-list {
   margin: 0;
 }
 
-.sayit-attach-popover .chip {
+.kibo-attach-popover .chip {
   padding: 2px 0;
   border: none;
   background: transparent;
   flex-wrap: nowrap;
 }
 
-.sayit-attach-popover .chip-content {
+.kibo-attach-popover .chip-content {
   gap: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.sayit-doc-label {
+.kibo-doc-label {
   font-size: 0.85rem;
   font-weight: 700;
   color: #f3f4f6;
   white-space: pre;
 }
 
-.sayit-attach-popover .chip-preview-link {
+.kibo-attach-popover .chip-preview-link {
   color: #d1d5db;
 }
 
-.sayit-attach-popover .chip-preview-link:hover {
+.kibo-attach-popover .chip-preview-link:hover {
   color: #ffffff;
 }
 
-.sayit-attach-popover .sayit-doc-remove-btn {
+.kibo-attach-popover .kibo-doc-remove-btn {
   background: #dc2626;
   border-color: #ef4444;
   color: #ffffff;
 }
 
-.sayit-attach-popover .sayit-doc-remove-btn:hover {
+.kibo-attach-popover .kibo-doc-remove-btn:hover {
   background: #b91c1c;
   border-color: #ef4444;
   color: #ffffff;
 }
 
-.sayit-attach-popover .composer-note {
+.kibo-attach-popover .composer-note {
   margin: 0;
   color: var(--text-muted, #9ca3af);
   font-size: 0.8rem;
   line-height: 1.4;
 }
 
-.sayit-circle-black-btn {
+.kibo-circle-black-btn {
   width: 34px;
   height: 34px;
   border-radius: 999px;
@@ -3114,11 +3114,11 @@ pre {
   transition: background-color 0.15s ease;
 }
 
-.sayit-circle-black-btn:hover:not(:disabled) {
+.kibo-circle-black-btn:hover:not(:disabled) {
   background: #1f2937;
 }
 
-.sayit-circle-black-btn:disabled {
+.kibo-circle-black-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -3127,15 +3127,15 @@ pre {
   display: none;
 }
 
-.sayit-subbar-left,
-.sayit-subbar-right {
+.kibo-subbar-left,
+.kibo-subbar-right {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.sayit-subbar-pill {
+.kibo-subbar-pill {
   display: inline-flex;
   align-items: center;
   background: #000000;
@@ -3147,17 +3147,17 @@ pre {
   font-weight: 600;
 }
 
-.sayit-subbar-pill-btn {
+.kibo-subbar-pill-btn {
   appearance: none;
   cursor: pointer;
 }
 
-.sayit-subbar-pill-btn:hover {
+.kibo-subbar-pill-btn:hover {
   border-color: #00bf63;
   color: #86efac;
 }
 
-.sayit-subbar-link {
+.kibo-subbar-link {
   appearance: none;
   background: transparent;
   border: none;
@@ -3169,11 +3169,11 @@ pre {
   text-decoration: underline;
 }
 
-.sayit-subbar-link:hover {
+.kibo-subbar-link:hover {
   color: #86efac;
 }
 
-.sayit-subbar-status {
+.kibo-subbar-status {
   font-size: 0.76rem;
   color: #9ca3af;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -3183,7 +3183,7 @@ pre {
    Settings & Security Control Center (6 Modules + JSON Modal)
    ========================================================================== */
 
-.sayit-settings-scroll {
+.kibo-settings-scroll {
   position: relative;
   z-index: 1;
   flex: 1;
@@ -3191,7 +3191,7 @@ pre {
   background: transparent;
 }
 
-.sayit-settings-center {
+.kibo-settings-center {
   position: relative;
   z-index: 1;
   padding: 22px 28px 40px;
@@ -3202,7 +3202,7 @@ pre {
   margin: 0 auto;
 }
 
-.sayit-settings-header {
+.kibo-settings-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3214,34 +3214,34 @@ pre {
   border-radius: 20px;
 }
 
-.sayit-settings-title-group {
+.kibo-settings-title-group {
   display: flex;
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
 }
 
-.sayit-settings-title {
+.kibo-settings-title {
   margin: 0;
   font-size: 1.25rem;
   font-weight: 800;
   color: #f8fafc;
 }
 
-.sayit-settings-subtitle {
+.kibo-settings-subtitle {
   margin: 4px 0 0;
   font-size: 0.86rem;
   color: #9ca3af;
 }
 
-.sayit-settings-actions {
+.kibo-settings-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.sayit-security-pill {
+.kibo-security-pill {
   display: inline-flex;
   align-items: center;
   padding: 4px 12px;
@@ -3253,7 +3253,7 @@ pre {
   font-weight: 800;
 }
 
-.sayit-save-banner {
+.kibo-save-banner {
   padding: 10px 14px;
   border-radius: 12px;
   background: #0d3320;
@@ -3263,20 +3263,20 @@ pre {
   font-weight: 700;
 }
 
-.sayit-save-banner.sayit-save-banner-error {
+.kibo-save-banner.kibo-save-banner-error {
   background: #3a1214;
   border-color: #ef4444;
   color: #fca5a5;
 }
 
-.sayit-cat-tabs {
+.kibo-cat-tabs {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.sayit-cat-tab {
+.kibo-cat-tab {
   appearance: none;
   background: #1e1e1e;
   border: 1px solid #3a3a3a;
@@ -3289,24 +3289,24 @@ pre {
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
-.sayit-cat-tab:hover {
+.kibo-cat-tab:hover {
   border-color: #4a4a4a;
   color: #f8fafc;
 }
 
-.sayit-cat-tab-active {
+.kibo-cat-tab-active {
   background: #0d3320;
   border-color: #00bf63;
   color: #86efac;
 }
 
-.sayit-modules-stack {
+.kibo-modules-stack {
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 
-.sayit-module-card {
+.kibo-module-card {
   background: #1e1e1e;
   border: 1px solid #3a3a3a;
   border-radius: 20px;
@@ -3317,7 +3317,7 @@ pre {
   box-shadow: none;
 }
 
-.sayit-module-head {
+.kibo-module-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -3325,26 +3325,26 @@ pre {
   flex-wrap: wrap;
 }
 
-.sayit-module-head h2 {
+.kibo-module-head h2 {
   margin: 0;
   font-size: 1.08rem;
   font-weight: 800;
   color: #f8fafc;
 }
 
-.sayit-module-desc {
+.kibo-module-desc {
   margin: 3px 0 0;
   font-size: 0.84rem;
   color: #9ca3af;
 }
 
-.sayit-embedded-slot {
+.kibo-embedded-slot {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.sayit-inline-form {
+.kibo-inline-form {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -3354,7 +3354,7 @@ pre {
   border: 1px solid #3a3a3a;
 }
 
-.sayit-inline-form input {
+.kibo-inline-form input {
   flex: 1 1 150px;
   background: #222222;
   border: 1px solid #4a4a4a;
@@ -3364,12 +3364,12 @@ pre {
   font-size: 0.86rem;
 }
 
-.sayit-add-token-form {
+.kibo-add-token-form {
   align-items: flex-end;
   gap: 10px;
 }
 
-.sayit-inline-field {
+.kibo-inline-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -3380,17 +3380,17 @@ pre {
   color: #cbd5e1;
 }
 
-.sayit-inline-field input {
+.kibo-inline-field input {
   flex: none;
   width: 100%;
 }
 
-.sayit-inline-submit {
+.kibo-inline-submit {
   align-self: flex-end;
   min-height: 36px;
 }
 
-.sayit-masked-key-box {
+.kibo-masked-key-box {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3400,18 +3400,18 @@ pre {
   padding: 8px 12px;
 }
 
-.sayit-key-input-row {
+.kibo-key-input-row {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-.sayit-key-input-row input {
+.kibo-key-input-row input {
   flex: 1;
   min-width: 0;
 }
 
-.sayit-masked-key-dots {
+.kibo-masked-key-dots {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 1rem;
   letter-spacing: 0.16em;
@@ -3422,13 +3422,13 @@ pre {
   white-space: nowrap;
 }
 
-.sayit-token-grid {
+.kibo-token-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 14px;
 }
 
-.sayit-token-card {
+.kibo-token-card {
   background: #222222;
   border: 1px solid #3a3a3a;
   border-radius: 16px;
@@ -3438,31 +3438,31 @@ pre {
   gap: 10px;
 }
 
-.sayit-token-card-frozen {
+.kibo-token-card-frozen {
   border-color: #ef4444;
   background: #231417;
 }
 
-.sayit-token-top {
+.kibo-token-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.sayit-token-symbol {
+.kibo-token-symbol {
   font-size: 1.02rem;
   font-weight: 800;
   color: #f8fafc;
   margin-right: 8px;
 }
 
-.sayit-token-name {
+.kibo-token-name {
   font-size: 0.8rem;
   color: #9ca3af;
 }
 
-.sayit-freeze-btn {
+.kibo-freeze-btn {
   appearance: none;
   background: #2a2a2a;
   border: 1px solid #4a4a4a;
@@ -3474,19 +3474,19 @@ pre {
   cursor: pointer;
 }
 
-.sayit-freeze-btn-active {
+.kibo-freeze-btn-active {
   background: #2a1016;
   border-color: #ef4444;
   color: #fca5a5;
 }
 
-.sayit-slider-row {
+.kibo-slider-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.sayit-slider-labels {
+.kibo-slider-labels {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3495,12 +3495,12 @@ pre {
   color: #9ca3af;
 }
 
-.sayit-slider-labels strong {
+.kibo-slider-labels strong {
   color: #f8fafc;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.sayit-slider-bounds {
+.kibo-slider-bounds {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -3510,18 +3510,18 @@ pre {
   margin-top: 2px;
 }
 
-.sayit-editable-cap {
+.kibo-editable-cap {
   cursor: text;
   border-bottom: 1px dashed rgba(156, 163, 175, 0.55);
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 
-.sayit-editable-cap:hover {
+.kibo-editable-cap:hover {
   border-bottom-color: #9ca3af;
   color: #ffffff;
 }
 
-.sayit-inline-cap-input {
+.kibo-inline-cap-input {
   width: 96px;
   padding: 2px 6px;
   border-radius: 6px;
@@ -3533,12 +3533,12 @@ pre {
   text-align: right;
 }
 
-.sayit-inline-max-input {
+.kibo-inline-max-input {
   width: 84px;
   font-size: 0.72rem;
 }
 
-.sayit-slider-labels select {
+.kibo-slider-labels select {
   background: #181818;
   border: 1px solid #4a4a4a;
   border-radius: 8px;
@@ -3547,13 +3547,13 @@ pre {
   font-size: 0.8rem;
 }
 
-.sayit-range {
+.kibo-range {
   width: 100%;
   accent-color: #00bf63;
   cursor: pointer;
 }
 
-.sayit-usage-track {
+.kibo-usage-track {
   width: 100%;
   height: 7px;
   border-radius: 999px;
@@ -3562,13 +3562,13 @@ pre {
   border: 1px solid #3a3a3a;
 }
 
-.sayit-usage-fill {
+.kibo-usage-fill {
   height: 100%;
   background: #00bf63;
   border-radius: 999px;
 }
 
-.sayit-usage-meta {
+.kibo-usage-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3577,7 +3577,7 @@ pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.sayit-token-footer {
+.kibo-token-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3587,7 +3587,7 @@ pre {
   border-top: 1px solid #3a3a3a;
 }
 
-.sayit-compact-field {
+.kibo-compact-field {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3595,7 +3595,7 @@ pre {
   color: #9ca3af;
 }
 
-.sayit-compact-field input {
+.kibo-compact-field input {
   width: 90px;
   background: #181818;
   border: 1px solid #4a4a4a;
@@ -3605,8 +3605,8 @@ pre {
   font-size: 0.8rem;
 }
 
-.sayit-mode-switch,
-.sayit-runtime-group {
+.kibo-mode-switch,
+.kibo-runtime-group {
   display: inline-flex;
   padding: 3px;
   background: #181818;
@@ -3615,8 +3615,8 @@ pre {
   gap: 4px;
 }
 
-.sayit-mode-btn,
-.sayit-runtime-btn {
+.kibo-mode-btn,
+.kibo-runtime-btn {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
@@ -3628,14 +3628,14 @@ pre {
   cursor: pointer;
 }
 
-.sayit-mode-btn-active,
-.sayit-runtime-btn-active {
+.kibo-mode-btn-active,
+.kibo-runtime-btn-active {
   background: #0d3320;
   border-color: #00bf63;
   color: #86efac;
 }
 
-.sayit-ai-controls-row {
+.kibo-ai-controls-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3643,13 +3643,13 @@ pre {
   flex-wrap: wrap;
 }
 
-.sayit-ai-config-grid {
+.kibo-ai-config-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 14px;
 }
 
-.sayit-subpanel {
+.kibo-subpanel {
   background: #222222;
   border: 1px solid #3a3a3a;
   border-radius: 16px;
@@ -3659,14 +3659,14 @@ pre {
   gap: 12px;
 }
 
-.sayit-subpanel h3 {
+.kibo-subpanel h3 {
   margin: 0;
   font-size: 0.96rem;
   font-weight: 700;
   color: #f8fafc;
 }
 
-.sayit-subpanel-head {
+.kibo-subpanel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3674,21 +3674,21 @@ pre {
   flex-wrap: wrap;
 }
 
-.sayit-subpanel-note {
+.kibo-subpanel-note {
   margin: 0;
   font-size: 0.82rem;
   color: var(--warn-text);
 }
 
-.sayit-endpoint-row {
+.kibo-endpoint-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.sayit-endpoint-row input[type="text"],
-.sayit-endpoint-row input[type="password"] {
+.kibo-endpoint-row input[type="text"],
+.kibo-endpoint-row input[type="password"] {
   flex: 1 1 200px;
   background: #181818;
   border: 1px solid #4a4a4a;
@@ -3698,19 +3698,19 @@ pre {
   font-size: 0.85rem;
 }
 
-.sayit-vram-row {
+.kibo-vram-row {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.sayit-model-grid {
+.kibo-model-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px;
 }
 
-.sayit-model-card {
+.kibo-model-card {
   appearance: none;
   background: #1e1e1e;
   border: 1px solid #3a3a3a;
@@ -3725,35 +3725,35 @@ pre {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.sayit-model-card:hover:not(:disabled) {
+.kibo-model-card:hover:not(:disabled) {
   border-color: #00bf63;
 }
 
-.sayit-model-card:disabled {
+.kibo-model-card:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.sayit-model-card-active {
+.kibo-model-card-active {
   background: #0d3320;
   border: 2px solid #00bf63;
 }
 
-.sayit-model-card-top {
+.kibo-model-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.sayit-model-card-desc {
+.kibo-model-card-desc {
   margin: 0;
   font-size: 0.8rem;
   color: #9ca3af;
   line-height: 1.4;
 }
 
-.sayit-model-card-meta {
+.kibo-model-card-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -3762,13 +3762,13 @@ pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.sayit-rpc-list {
+.kibo-rpc-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.sayit-rpc-row {
+.kibo-rpc-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3780,26 +3780,26 @@ pre {
   padding: 12px 14px;
 }
 
-.sayit-rpc-row-primary {
+.kibo-rpc-row-primary {
   border-color: #00bf63;
   background: #0d3320;
 }
 
-.sayit-rpc-info {
+.kibo-rpc-info {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
 }
 
-.sayit-rpc-title {
+.kibo-rpc-title {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.sayit-latency-pill {
+.kibo-latency-pill {
   padding: 2px 8px;
   border-radius: 999px;
   background: #181818;
@@ -3810,19 +3810,19 @@ pre {
   font-weight: 700;
 }
 
-.sayit-rpc-endpoint {
+.kibo-rpc-endpoint {
   font-size: 0.8rem;
   color: #9ca3af;
   word-break: break-all;
 }
 
-.sayit-rpc-actions {
+.kibo-rpc-actions {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.sayit-toggle-pill {
+.kibo-toggle-pill {
   appearance: none;
   border-radius: 999px;
   border: 1px solid #4a4a4a;
@@ -3834,25 +3834,25 @@ pre {
   cursor: pointer;
 }
 
-.sayit-toggle-pill-on {
+.kibo-toggle-pill-on {
   background: #0d3320;
   border-color: #00bf63;
   color: #86efac;
 }
 
-.sayit-toggle-pill-purple {
+.kibo-toggle-pill-purple {
   background: #1f1330;
   border-color: #a855f7;
   color: #e9d5ff;
 }
 
-.sayit-flag-grid {
+.kibo-flag-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
 }
 
-.sayit-flag-card {
+.kibo-flag-card {
   background: #222222;
   border: 1px solid #3a3a3a;
   border-radius: 14px;
@@ -3863,20 +3863,20 @@ pre {
   gap: 12px;
 }
 
-.sayit-flag-info {
+.kibo-flag-info {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.sayit-flag-title {
+.kibo-flag-title {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.sayit-json-modal {
+.kibo-json-modal {
   width: 100%;
   max-width: 700px;
   max-height: 85vh;
@@ -3890,25 +3890,25 @@ pre {
   box-shadow: var(--shadow-strong);
 }
 
-.sayit-json-modal-head {
+.kibo-json-modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.sayit-json-modal-head h2 {
+.kibo-json-modal-head h2 {
   margin: 0;
   font-size: 1.08rem;
 }
 
-.sayit-json-modal-actions {
+.kibo-json-modal-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.sayit-json-pre {
+.kibo-json-pre {
   margin: 0;
   background: #181818;
   border: 1px solid #3a3a3a;
@@ -3922,11 +3922,11 @@ pre {
   word-break: break-word;
 }
 
-.sayit-logs-modal {
+.kibo-logs-modal {
   max-width: 780px;
 }
 
-.sayit-logs-modal .sayit-json-modal-head h2 {
+.kibo-logs-modal .kibo-json-modal-head h2 {
   margin: 0;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
   font-size: 1.45rem;
@@ -3936,7 +3936,7 @@ pre {
   color: #ffffff;
 }
 
-.sayit-logs-table-wrap {
+.kibo-logs-table-wrap {
   background: #181818;
   border: 1px solid #3a3a3a;
   border-radius: 12px;
@@ -3944,14 +3944,14 @@ pre {
   max-height: 58vh;
 }
 
-.sayit-logs-table {
+.kibo-logs-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.84rem;
   text-align: left;
 }
 
-.sayit-logs-table thead th {
+.kibo-logs-table thead th {
   position: sticky;
   top: 0;
   background: #222222;
@@ -3964,24 +3964,24 @@ pre {
   border-bottom: 1px solid #3a3a3a;
 }
 
-.sayit-logs-table tbody tr {
+.kibo-logs-table tbody tr {
   border-bottom: 1px solid #2c2c2c;
 }
 
-.sayit-logs-table tbody tr:last-child {
+.kibo-logs-table tbody tr:last-child {
   border-bottom: none;
 }
 
-.sayit-logs-table tbody tr:hover {
+.kibo-logs-table tbody tr:hover {
   background: rgba(255, 255, 255, 0.03);
 }
 
-.sayit-logs-table td {
+.kibo-logs-table td {
   padding: 9px 14px;
   vertical-align: top;
 }
 
-.sayit-logs-time {
+.kibo-logs-time {
   width: 1%;
   white-space: nowrap;
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -3990,14 +3990,14 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
-.sayit-logs-task {
+.kibo-logs-task {
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.84rem;
   color: #f8fafc;
   word-break: break-word;
 }
 
-.sayit-logs-empty {
+.kibo-logs-empty {
   margin: 0;
   padding: 24px 14px;
   text-align: center;
@@ -4128,7 +4128,7 @@ pre {
   color: var(--warn-text);
 }
 
-.sayit-unsaved-badge {
+.kibo-unsaved-badge {
   display: inline-flex;
   align-items: center;
   margin-left: 10px;
@@ -4233,7 +4233,7 @@ pre {
   align-items: center;
 }
 
-.sayit-account-switcher {
+.kibo-account-switcher {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
@@ -4242,7 +4242,7 @@ pre {
   gap: 6px;
 }
 
-.sayit-account-switcher-label {
+.kibo-account-switcher-label {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4252,7 +4252,7 @@ pre {
   color: var(--text);
 }
 
-.sayit-account-select {
+.kibo-account-select {
   flex: 1;
   min-width: 240px;
   max-width: 480px;
@@ -4265,7 +4265,7 @@ pre {
   font-size: 0.82rem;
 }
 
-.sayit-account-select:disabled {
+.kibo-account-select:disabled {
   opacity: 0.7;
   cursor: not-allowed;
 }
@@ -4440,7 +4440,7 @@ pre {
   color: var(--text);
 }
 
-.sayit-doc-remove-btn {
+.kibo-doc-remove-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4448,7 +4448,7 @@ pre {
   flex-shrink: 0;
 }
 
-.sayit-doc-remove-btn:hover {
+.kibo-doc-remove-btn:hover {
   color: var(--danger-text);
   border-color: var(--danger-border);
 }
@@ -5209,7 +5209,7 @@ pre {
   min-width: 0;
 }
 
-.sayit-result-card .raw-box {
+.kibo-result-card .raw-box {
   max-height: 220px;
   overflow-y: auto;
 }
@@ -5919,11 +5919,11 @@ pre {
    ========================================================================== */
 
 @media (prefers-reduced-motion: reduce) {
-  .sayit-word-1,
-  .sayit-word-2,
-  .sayit-word-3,
-  .sayit-it-lockup,
-  .sayit-wave-dot,
+  .kibo-word-1,
+  .kibo-word-2,
+  .kibo-word-3,
+  .kibo-it-lockup,
+  .kibo-wave-dot,
   .scs-loader-dot,
   .paste-scroll-pointer,
   .wallet-pointer-arrow {
@@ -5932,85 +5932,85 @@ pre {
     transform: none;
   }
 
-  .sayit-block-wipe {
+  .kibo-block-wipe {
     display: none;
     animation: none;
   }
 
-  .sayit-sidebar,
-  .sayit-graph-flow,
+  .kibo-sidebar,
+  .kibo-graph-flow,
   .scs-graph-flow,
-  .sayit-login-btn,
-  .sayit-circle-black-btn,
-  .sayit-prompt-retry-btn,
-  .sayit-prompt-retry-btn::before,
-  .sayit-prompt-retry-btn::after,
-  .sayit-sidebar-collapsed [data-tooltip]::before,
-  .sayit-sidebar-collapsed [data-tooltip]::after,
-  .sayit-sidebar-toggle[data-tooltip]::before,
-  .sayit-sidebar-toggle[data-tooltip]::after,
-  .sayit-sidebar-wallet-btn[data-tooltip]::before,
-  .sayit-sidebar-wallet-btn[data-tooltip]::after {
+  .kibo-login-btn,
+  .kibo-circle-black-btn,
+  .kibo-prompt-retry-btn,
+  .kibo-prompt-retry-btn::before,
+  .kibo-prompt-retry-btn::after,
+  .kibo-sidebar-collapsed [data-tooltip]::before,
+  .kibo-sidebar-collapsed [data-tooltip]::after,
+  .kibo-sidebar-toggle[data-tooltip]::before,
+  .kibo-sidebar-toggle[data-tooltip]::after,
+  .kibo-sidebar-wallet-btn[data-tooltip]::before,
+  .kibo-sidebar-wallet-btn[data-tooltip]::after {
     transition: none;
   }
 }
 
 @media (hover: none) {
-  .sayit-prompt-retry-btn {
+  .kibo-prompt-retry-btn {
     opacity: 0.85;
     pointer-events: auto;
   }
 }
 
 @media (max-width: 900px) {
-  .sayit-hero-center {
+  .kibo-hero-center {
     min-height: auto;
     padding: 36px 20px;
   }
 
-  .sayit-kibo-it-stage {
+  .kibo-it-stage {
     transform: scale(0.56);
     margin: -38px 0;
   }
 
-  .sayit-kibo-it-row {
+  .kibo-it-row {
     gap: 18px;
   }
 }
 
 @media (max-width: 760px) {
-  .sayit-landing-header {
+  .kibo-landing-header {
     padding: 14px 18px;
   }
 
-  .sayit-pin-grid {
+  .kibo-pin-grid {
     grid-template-columns: repeat(6, 40px);
     gap: 6px;
   }
 
-  .sayit-pin-box {
+  .kibo-pin-box {
     width: 40px;
     height: 48px;
   }
 
-  .sayit-shell {
+  .kibo-shell {
     height: auto;
     min-height: 100vh;
   }
 
-  .sayit-workspace {
+  .kibo-workspace {
     flex-direction: column;
   }
 
-  .sayit-sidebar,
-  .sayit-sidebar-collapsed {
+  .kibo-sidebar,
+  .kibo-sidebar-collapsed {
     width: 100%;
     border-right: none;
     border-bottom: 2px solid #ffffff;
     padding-left: 0;
   }
 
-  .sayit-sidebar-inner {
+  .kibo-sidebar-inner {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -6020,8 +6020,8 @@ pre {
     min-height: auto;
   }
 
-  .sayit-sidebar-header,
-  .sayit-sidebar-collapsed .sayit-sidebar-header {
+  .kibo-sidebar-header,
+  .kibo-sidebar-collapsed .kibo-sidebar-header {
     flex-direction: row;
     justify-content: space-between;
     padding: 0;
@@ -6029,7 +6029,7 @@ pre {
     gap: 8px;
   }
 
-  .sayit-sidebar-scroll {
+  .kibo-sidebar-scroll {
     flex-direction: row;
     flex-wrap: wrap;
     flex: 0 1 auto;
@@ -6039,14 +6039,14 @@ pre {
     overflow: visible;
   }
 
-  .sayit-sidebar-scroll .sayit-nav-btn,
-  .sayit-sidebar-footer .sayit-nav-btn {
+  .kibo-sidebar-scroll .kibo-nav-btn,
+  .kibo-sidebar-footer .kibo-nav-btn {
     width: auto;
     margin-bottom: 0;
     padding: 6px 10px;
   }
 
-  .sayit-sidebar-footer {
+  .kibo-sidebar-footer {
     margin-top: 0;
     padding: 0;
     border-top: none;
@@ -6056,61 +6056,61 @@ pre {
     gap: 6px;
   }
 
-  .sayit-sidebar-footer-actions {
+  .kibo-sidebar-footer-actions {
     width: auto;
   }
 
-  .sayit-sidebar-footer-actions .sayit-nav-btn {
+  .kibo-sidebar-footer-actions .kibo-nav-btn {
     flex: 0 0 auto;
   }
 
-  .sayit-sidebar-egress-box {
+  .kibo-sidebar-egress-box {
     flex-basis: 100%;
     width: 100%;
   }
 
-  .sayit-sidebar-collapsed [data-tooltip]::before,
-  .sayit-sidebar-toggle[data-tooltip]::before,
-  .sayit-sidebar-wallet-btn[data-tooltip]::before {
+  .kibo-sidebar-collapsed [data-tooltip]::before,
+  .kibo-sidebar-toggle[data-tooltip]::before,
+  .kibo-sidebar-wallet-btn[data-tooltip]::before {
     display: none;
   }
 
-  .sayit-sidebar-collapsed [data-tooltip]::after,
-  .sayit-sidebar-toggle[data-tooltip]::after,
-  .sayit-sidebar-wallet-btn[data-tooltip]::after {
+  .kibo-sidebar-collapsed [data-tooltip]::after,
+  .kibo-sidebar-toggle[data-tooltip]::after,
+  .kibo-sidebar-wallet-btn[data-tooltip]::after {
     left: 50%;
     top: calc(100% + 8px);
     transform: translateX(-50%);
   }
 
-  .sayit-sidebar-collapsed [data-tooltip]:hover::after,
-  .sayit-sidebar-collapsed [data-tooltip]:focus-visible::after,
-  .sayit-sidebar-toggle[data-tooltip]:hover::after,
-  .sayit-sidebar-toggle[data-tooltip]:focus-visible::after,
-  .sayit-sidebar-wallet-btn[data-tooltip]:hover::after,
-  .sayit-sidebar-wallet-btn[data-tooltip]:focus-visible::after {
+  .kibo-sidebar-collapsed [data-tooltip]:hover::after,
+  .kibo-sidebar-collapsed [data-tooltip]:focus-visible::after,
+  .kibo-sidebar-toggle[data-tooltip]:hover::after,
+  .kibo-sidebar-toggle[data-tooltip]:focus-visible::after,
+  .kibo-sidebar-wallet-btn[data-tooltip]:hover::after,
+  .kibo-sidebar-wallet-btn[data-tooltip]:focus-visible::after {
     transform: translateX(-50%);
   }
 
-  .sayit-main {
+  .kibo-main {
     max-height: none;
     overflow: visible;
   }
 
-  .sayit-top-strip,
-  .sayit-graph-dock,
-  .sayit-chat-stream,
-  .sayit-composer-slot,
-  .sayit-settings-center {
+  .kibo-top-strip,
+  .kibo-graph-dock,
+  .kibo-chat-stream,
+  .kibo-composer-slot,
+  .kibo-settings-center {
     padding-left: 14px;
     padding-right: 14px;
   }
 
-  .sayit-user-msg-row {
+  .kibo-user-msg-row {
     max-width: 96%;
   }
 
-  .sayit-chat-body-split {
+  .kibo-chat-body-split {
     flex-direction: column;
     overflow: visible;
   }
@@ -6120,7 +6120,7 @@ pre {
    Chat Container + Disconnect Controls
    ========================================================================== */
 
-.sayit-chat-body-split {
+.kibo-chat-body-split {
   position: relative;
   z-index: 1;
   flex: 1;
@@ -6129,7 +6129,7 @@ pre {
   overflow: hidden;
 }
 
-.sayit-chat-right-column {
+.kibo-chat-right-column {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -6140,7 +6140,7 @@ pre {
   background-repeat: repeat;
 }
 
-.sayit-sidebar-egress-box {
+.kibo-sidebar-egress-box {
   margin-top: 6px;
   display: flex;
   flex-direction: column;
@@ -6153,7 +6153,7 @@ pre {
   max-width: 100%;
 }
 
-.sayit-sidebar-egress-box .card {
+.kibo-sidebar-egress-box .card {
   background: #000000;
   border: 1px solid #3a3a3a;
   padding: 10px;
@@ -6161,32 +6161,32 @@ pre {
   max-width: 100%;
 }
 
-.sayit-sidebar-egress-box .section-header {
+.kibo-sidebar-egress-box .section-header {
   flex-direction: column;
   align-items: stretch;
 }
 
-.sayit-sidebar-egress-box .what-left-actions {
+.kibo-sidebar-egress-box .what-left-actions {
   width: 100%;
 }
 
-.sayit-sidebar-egress-box .what-left-actions .btn {
+.kibo-sidebar-egress-box .what-left-actions .btn {
   flex: 1 1 auto;
 }
 
-.sayit-sidebar-egress-box .what-left-summary,
-.sayit-sidebar-egress-box .what-left-note,
-.sayit-sidebar-egress-box .what-left-reader-note,
-.sayit-sidebar-egress-box .kv-row dd,
-.sayit-sidebar-egress-box code {
+.kibo-sidebar-egress-box .what-left-summary,
+.kibo-sidebar-egress-box .what-left-note,
+.kibo-sidebar-egress-box .what-left-reader-note,
+.kibo-sidebar-egress-box .kv-row dd,
+.kibo-sidebar-egress-box code {
   overflow-wrap: anywhere;
 }
 
-.sayit-sidebar-egress-box .kv-row {
+.kibo-sidebar-egress-box .kv-row {
   grid-template-columns: 68px minmax(0, 1fr);
 }
 
-.sayit-sidebar-egress-box .what-left-details {
+.kibo-sidebar-egress-box .what-left-details {
   max-height: none;
   overflow-x: hidden;
   overflow-y: auto;
@@ -6284,7 +6284,7 @@ pre {
   max-height: 92vh;
 }
 
-.what-left-overlay-modal .sayit-json-modal-head h2 {
+.what-left-overlay-modal .kibo-json-modal-head h2 {
   margin: 0;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
   font-size: 2.25rem;
@@ -6360,12 +6360,12 @@ pre {
   margin-top: 8px;
 }
 
-.sayit-sidebar-egress-box .what-left-card h2,
-.sayit-sidebar-egress-box .log-card h2 {
+.kibo-sidebar-egress-box .what-left-card h2,
+.kibo-sidebar-egress-box .log-card h2 {
   font-size: 0.86rem;
 }
 
-.sayit-settings-footer-btn {
+.kibo-settings-footer-btn {
   background: #000000;
   border: 1px solid #3a3a3a;
   color: #ffffff;
@@ -6374,12 +6374,12 @@ pre {
   text-transform: uppercase;
 }
 
-.sayit-settings-footer-btn:hover {
+.kibo-settings-footer-btn:hover {
   background: #141414;
   border-color: #ffffff;
 }
 
-.sayit-settings-overlay-backdrop {
+.kibo-settings-overlay-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1100;
@@ -6390,7 +6390,7 @@ pre {
   padding: 24px;
 }
 
-.sayit-settings-overlay-modal {
+.kibo-settings-overlay-modal {
   position: relative;
   width: min(1160px, 100%);
   height: min(86vh, 840px);
@@ -6401,7 +6401,7 @@ pre {
   color: #f8fafc;
 }
 
-.sayit-settings-overlay-nav {
+.kibo-settings-overlay-nav {
   width: 240px;
   flex-shrink: 0;
   background: #000000;
@@ -6411,7 +6411,7 @@ pre {
   overflow-y: auto;
 }
 
-.sayit-settings-overlay-nav-head {
+.kibo-settings-overlay-nav-head {
   padding: 16px 18px;
   border-bottom: 1px solid #3a3a3a;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
@@ -6421,7 +6421,7 @@ pre {
   color: #ffffff;
 }
 
-.sayit-settings-overlay-nav-list {
+.kibo-settings-overlay-nav-list {
   display: flex;
   flex-direction: column;
   padding: 10px;
@@ -6429,7 +6429,7 @@ pre {
   flex: 1;
 }
 
-.sayit-settings-overlay-nav-footer {
+.kibo-settings-overlay-nav-footer {
   padding: 12px 10px;
   border-top: 1px solid #3a3a3a;
   display: flex;
@@ -6437,12 +6437,12 @@ pre {
   gap: 6px;
 }
 
-.sayit-settings-overlay-nav-footer .btn {
+.kibo-settings-overlay-nav-footer .btn {
   width: 100%;
   justify-content: center;
 }
 
-.sayit-settings-save-footer {
+.kibo-settings-save-footer {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -6453,15 +6453,15 @@ pre {
   background: #000000;
 }
 
-.sayit-settings-save-btn {
+.kibo-settings-save-btn {
   min-width: 104px;
 }
 
-.sayit-settings-unsaved-head {
+.kibo-settings-unsaved-head {
   justify-content: space-between;
 }
 
-.sayit-settings-overlay-nav-btn {
+.kibo-settings-overlay-nav-btn {
   appearance: none;
   width: 100%;
   text-align: left;
@@ -6475,19 +6475,19 @@ pre {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.sayit-settings-overlay-nav-btn:hover {
+.kibo-settings-overlay-nav-btn:hover {
   background: #141414;
   color: #ffffff;
 }
 
-.sayit-settings-overlay-nav-btn-active {
+.kibo-settings-overlay-nav-btn-active {
   background: #00bf63;
   color: #000000;
   border-color: #00bf63;
   font-weight: 800;
 }
 
-.sayit-settings-overlay-body {
+.kibo-settings-overlay-body {
   position: relative;
   flex: 1;
   min-width: 0;
@@ -6497,21 +6497,21 @@ pre {
   background: #000000;
 }
 
-.sayit-settings-overlay-close {
+.kibo-settings-overlay-close {
   position: absolute;
   top: 14px;
   right: 16px;
   z-index: 5;
 }
 
-.sayit-inference-grid {
+.kibo-inference-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 10px;
   margin-top: 12px;
 }
 
-.sayit-inference-field {
+.kibo-inference-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -6520,7 +6520,7 @@ pre {
   color: #cbd5e1;
 }
 
-.sayit-inference-field input {
+.kibo-inference-field input {
   background: #000000;
   border: 1px solid #3a3a3a;
   color: #f8fafc;
@@ -6529,12 +6529,12 @@ pre {
   font-size: 0.84rem;
 }
 
-.sayit-inference-field input:focus {
+.kibo-inference-field input:focus {
   outline: none;
   border-color: #00bf63;
 }
 
-.sayit-chat-error-rect {
+.kibo-chat-error-rect {
   background: #bf1806;
   color: #000000;
   border: 2px solid #bf1806;
@@ -6543,7 +6543,7 @@ pre {
   width: fit-content;
 }
 
-.sayit-chat-error-rect-text {
+.kibo-chat-error-rect-text {
   margin: 0;
   color: #000000;
   font-size: 0.94rem;
@@ -6551,7 +6551,7 @@ pre {
   line-height: 1.45;
 }
 
-.sayit-error-overlay-backdrop {
+.kibo-error-overlay-backdrop {
   position: fixed;
   inset: 0;
   z-index: 2000;
@@ -6564,12 +6564,12 @@ pre {
   padding: 24px;
 }
 
-.sayit-error-overlay-modal,
-.sayit-error-overlay-modal * {
+.kibo-error-overlay-modal,
+.kibo-error-overlay-modal * {
   border-radius: 0 !important;
 }
 
-.sayit-error-overlay-modal {
+.kibo-error-overlay-modal {
   width: min(560px, 100%);
   background: #000000;
   border: 2px solid #ef4444;
@@ -6580,7 +6580,7 @@ pre {
   color: #f8fafc;
 }
 
-.sayit-error-overlay-title {
+.kibo-error-overlay-title {
   background: #000000;
   color: #ef4444;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
@@ -6591,21 +6591,21 @@ pre {
   line-height: 1.1;
 }
 
-.sayit-disconnect-btn {
+.kibo-disconnect-btn {
   background: #7f1d1d;
   color: #ffffff;
   border: 1px solid #b91c1c;
 }
 
-.sayit-disconnect-btn:hover {
+.kibo-disconnect-btn:hover {
   background: #991b1b;
 }
 
-.sayit-disconnect-link {
+.kibo-disconnect-link {
   color: #f87171;
 }
 
-.sayit-policy-confirm-backdrop {
+.kibo-policy-confirm-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1200;
@@ -6617,7 +6617,7 @@ pre {
   padding: 20px;
 }
 
-.sayit-policy-confirm-box {
+.kibo-policy-confirm-box {
   background: #141414;
   border: 1px solid #00bf63;
   padding: 14px 16px;
@@ -6627,7 +6627,7 @@ pre {
   gap: 8px;
 }
 
-.sayit-policy-confirm-modal {
+.kibo-policy-confirm-modal {
   width: min(480px, 100%);
   max-height: 80vh;
   overflow-y: auto;
@@ -6637,23 +6637,23 @@ pre {
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.72);
 }
 
-.sayit-policy-confirm-warn {
+.kibo-policy-confirm-warn {
   border-color: #f59e0b;
 }
 
-.sayit-policy-confirm-head {
+.kibo-policy-confirm-head {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-.sayit-policy-confirm-note {
+.kibo-policy-confirm-note {
   margin: 0;
   font-size: 0.85rem;
   color: #e5e7eb;
 }
 
-.sayit-policy-confirm-list {
+.kibo-policy-confirm-list {
   margin: 0;
   padding-left: 18px;
   font-size: 0.83rem;
@@ -6663,18 +6663,18 @@ pre {
   gap: 3px;
 }
 
-.sayit-policy-change-loosened {
+.kibo-policy-change-loosened {
   color: #fbbf24;
   font-weight: 700;
 }
 
-.sayit-policy-save-status {
+.kibo-policy-save-status {
   margin: 0;
   font-size: 0.85rem;
   color: #d1d5db;
 }
 
-.sayit-policy-save-error {
+.kibo-policy-save-error {
   padding: 8px 10px;
   border: 1px solid rgba(239, 68, 68, 0.6);
   border-radius: 6px;
@@ -6682,14 +6682,14 @@ pre {
   color: #fecaca;
 }
 
-.sayit-policy-confirm-actions {
+.kibo-policy-confirm-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.sayit-apikey-guard {
+.kibo-apikey-guard {
   width: 100%;
   max-width: 1080px;
   margin: 0 auto 10px;
@@ -6718,20 +6718,20 @@ pre {
 }
 
 /* Anvil / Sepolia network switch under the wallet card. */
-.sayit-network-toggle {
+.kibo-network-toggle {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.sayit-network-toggle-row {
+.kibo-network-toggle-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   border: 1px solid #3a3a3a;
   background: #000000;
 }
 
-.sayit-network-btn {
+.kibo-network-btn {
   appearance: none;
   border: 0;
   background: transparent;
@@ -6743,39 +6743,39 @@ pre {
   cursor: pointer;
 }
 
-.sayit-network-btn + .sayit-network-btn {
+.kibo-network-btn + .kibo-network-btn {
   border-left: 1px solid #3a3a3a;
 }
 
-.sayit-network-btn:hover:not(:disabled) {
+.kibo-network-btn:hover:not(:disabled) {
   color: #ffffff;
 }
 
-.sayit-network-btn.is-active {
+.kibo-network-btn.is-active {
   background: #00bf63;
   color: #000000;
   cursor: default;
 }
 
-.sayit-network-btn:disabled:not(.is-active) {
+.kibo-network-btn:disabled:not(.is-active) {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.sayit-network-btn:focus-visible {
+.kibo-network-btn:focus-visible {
   outline: 2px solid #00bf63;
   outline-offset: -2px;
 }
 
-.sayit-network-short {
+.kibo-network-short {
   display: none;
 }
 
-.sayit-sidebar-collapsed .sayit-network-short {
+.kibo-sidebar-collapsed .kibo-network-short {
   display: inline;
 }
 
-.sayit-network-error {
+.kibo-network-error {
   margin: 0;
   font-size: 0.72rem;
   color: #fecaca;
@@ -6857,7 +6857,7 @@ pre {
   color: #94a3b8;
 }
 
-.sayit-result-card .table-wrap {
+.kibo-result-card .table-wrap {
   margin-top: 12px;
 }
 
@@ -6867,7 +6867,7 @@ pre {
 }
 
 /* Long answers in the chat: the first lines, then "Show full answer". */
-.sayit-bubble-folded {
+.kibo-bubble-folded {
   display: -webkit-box;
   -webkit-line-clamp: 4;
   line-clamp: 4;
@@ -6875,7 +6875,7 @@ pre {
   overflow: hidden;
 }
 
-.sayit-bubble-toggle {
+.kibo-bubble-toggle {
   margin-top: 6px;
   padding: 2px 0;
   border: 0;
@@ -6887,12 +6887,12 @@ pre {
   cursor: pointer;
 }
 
-.sayit-bubble-toggle:focus-visible {
+.kibo-bubble-toggle:focus-visible {
   outline: 2px solid #00bf63;
   outline-offset: 2px;
 }
 
-.sayit-bubble-actions {
+.kibo-bubble-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -6961,7 +6961,7 @@ pre {
 }
 
 @media (max-width: 600px) {
-  .sayit-error-overlay-backdrop {
+  .kibo-error-overlay-backdrop {
     padding: 12px;
   }
 
@@ -7001,7 +7001,7 @@ pre {
   white-space: nowrap;
 }
 
-.setup-card > .sayit-static-card-title + .settings-switch-block.settings-switch-inline {
+.setup-card > .kibo-static-card-title + .settings-switch-block.settings-switch-inline {
   margin-top: 14px;
 }
 
@@ -7064,7 +7064,7 @@ pre {
    Full-Screen No Internet Overlay
    ========================================================================== */
 
-.sayit-no-internet-backdrop {
+.kibo-no-internet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 3000;
@@ -7077,7 +7077,7 @@ pre {
   padding: 24px;
 }
 
-.sayit-no-internet-modal {
+.kibo-no-internet-modal {
   width: min(520px, 100%);
   background: #0a0a0a;
   border: 2px solid #ffffff;
@@ -7092,7 +7092,7 @@ pre {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
 }
 
-.sayit-no-internet-icon {
+.kibo-no-internet-icon {
   color: #ef4444;
   display: flex;
   align-items: center;
@@ -7103,7 +7103,7 @@ pre {
   background: rgba(239, 68, 68, 0.08);
 }
 
-.sayit-no-internet-title {
+.kibo-no-internet-title {
   margin: 0;
   color: #ffffff;
   font-family: "Oswald", "Arial Narrow", Impact, sans-serif;
@@ -7114,7 +7114,7 @@ pre {
   line-height: 1.15;
 }
 
-.sayit-no-internet-message {
+.kibo-no-internet-message {
   margin: 0;
   color: #ffffff;
   font-size: 1.05rem;
@@ -7123,7 +7123,7 @@ pre {
   max-width: 38ch;
 }
 
-.sayit-no-internet-status {
+.kibo-no-internet-status {
   margin-top: 6px;
   display: inline-flex;
   align-items: center;
@@ -7176,7 +7176,7 @@ pre {
    highlight, and a small press on click. Written with :where() (zero
    specificity) so every existing hover, focus and active rule still wins.
    ------------------------------------------------------------------ */
-:where(button, .btn, [role="button"]):not(:disabled):not(.scs-btn-hidden):not(.sayit-cap-box) {
+:where(button, .btn, [role="button"]):not(:disabled):not(.scs-btn-hidden):not(.kibo-cap-box) {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 2px 0 rgba(0, 0, 0, 0.55),
@@ -7189,14 +7189,14 @@ pre {
     color 0.15s ease;
 }
 
-:where(button, .btn, [role="button"]):not(:disabled):not(.sayit-cap-box):hover {
+:where(button, .btn, [role="button"]):not(:disabled):not(.kibo-cap-box):hover {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 3px 0 rgba(0, 0, 0, 0.55),
     0 6px 14px rgba(0, 0, 0, 0.4);
 }
 
-:where(button, .btn, [role="button"]):not(:disabled):not(.sayit-cap-box):active {
+:where(button, .btn, [role="button"]):not(:disabled):not(.kibo-cap-box):active {
   transform: translateY(1px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
@@ -7205,28 +7205,28 @@ pre {
 }
 
 /* Coloured buttons get a shadow in their own colour. */
-:where(.btn-primary, .sayit-settings-save-btn, .planner-mode-btn.is-active, .sayit-nav-btn-active):not(:disabled) {
+:where(.btn-primary, .kibo-settings-save-btn, .planner-mode-btn.is-active, .kibo-nav-btn-active):not(:disabled) {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     0 2px 0 #00803f,
     0 4px 12px rgba(0, 191, 99, 0.3);
 }
 
-:where(.btn-primary, .sayit-settings-save-btn, .planner-mode-btn.is-active, .sayit-nav-btn-active):not(:disabled):hover {
+:where(.btn-primary, .kibo-settings-save-btn, .planner-mode-btn.is-active, .kibo-nav-btn-active):not(:disabled):hover {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
     0 3px 0 #00803f,
     0 6px 16px rgba(0, 191, 99, 0.38);
 }
 
-:where(.btn-danger, .sayit-disconnect-btn, .sayit-cancel-btn):not(:disabled) {
+:where(.btn-danger, .kibo-disconnect-btn, .kibo-cancel-btn):not(:disabled) {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.15),
     0 2px 0 #991b1b,
     0 4px 12px rgba(239, 68, 68, 0.3);
 }
 
-:where(.btn-danger, .sayit-disconnect-btn, .sayit-cancel-btn):not(:disabled):hover {
+:where(.btn-danger, .kibo-disconnect-btn, .kibo-cancel-btn):not(:disabled):hover {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     0 3px 0 #991b1b,
@@ -7339,11 +7339,11 @@ pre {
 }
 
 .settings-models-card .scs-options-panel,
-.settings-models-card .sayit-options-panel,
+.settings-models-card .kibo-options-panel,
 .settings-reader-card .scs-options-panel,
-.settings-reader-card .sayit-options-panel,
+.settings-reader-card .kibo-options-panel,
 .settings-picker-slot .scs-options-panel,
-.settings-picker-slot .sayit-options-panel {
+.settings-picker-slot .kibo-options-panel {
   padding: 0;
   background: transparent;
 }
@@ -7379,17 +7379,17 @@ pre {
   margin-bottom: 8px;
 }
 
-.llama-card .sayit-inference-grid {
+.llama-card .kibo-inference-grid {
   margin-top: 8px;
 }
 
 /* Models & Reader cards: the pickers line up with the card's own padding (no inner box or border). */
 .settings-models-card .scs-options-panel,
-.settings-models-card .sayit-options-panel,
+.settings-models-card .kibo-options-panel,
 .settings-reader-card .scs-options-panel,
-.settings-reader-card .sayit-options-panel,
+.settings-reader-card .kibo-options-panel,
 .settings-picker-slot .scs-options-panel,
-.settings-picker-slot .sayit-options-panel {
+.settings-picker-slot .kibo-options-panel {
   border: 0;
 }
 
@@ -7545,11 +7545,11 @@ pre {
 
 /* Copy / Edit under a sent prompt: shown while the prompt is hovered (or focused); space kept so
    nothing moves when they appear. */
-.sayit-user-msg-row {
+.kibo-user-msg-row {
   align-items: flex-start;
 }
 
-.sayit-user-msg-stack {
+.kibo-user-msg-stack {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -7557,7 +7557,7 @@ pre {
   min-width: 0;
 }
 
-.sayit-user-bubble-row {
+.kibo-user-bubble-row {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -7565,7 +7565,7 @@ pre {
   min-width: 0;
 }
 
-.sayit-user-msg-actions {
+.kibo-user-msg-actions {
   display: flex;
   gap: 2px;
   opacity: 0;
@@ -7573,20 +7573,20 @@ pre {
   transition: opacity 0.12s ease;
 }
 
-.sayit-user-msg-row:hover .sayit-user-msg-actions,
-.sayit-user-msg-row:focus-within .sayit-user-msg-actions {
+.kibo-user-msg-row:hover .kibo-user-msg-actions,
+.kibo-user-msg-row:focus-within .kibo-user-msg-actions {
   opacity: 1;
   visibility: visible;
 }
 
 @media (hover: none) {
-  .sayit-user-msg-actions {
+  .kibo-user-msg-actions {
     opacity: 1;
     visibility: visible;
   }
 }
 
-.sayit-user-msg-action {
+.kibo-user-msg-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7601,19 +7601,19 @@ pre {
   cursor: pointer;
 }
 
-.sayit-user-msg-action:hover:not(:disabled),
-.sayit-user-msg-action:focus-visible {
+.kibo-user-msg-action:hover:not(:disabled),
+.kibo-user-msg-action:focus-visible {
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
 }
 
-.sayit-user-msg-action:disabled {
+.kibo-user-msg-action:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
 /* A note under the current stage (for example "Starting Helios ... can take a few minutes"). */
-.sayit-feed-pill-note {
+.kibo-feed-pill-note {
   display: block;
   margin-top: 4px;
   font-size: 0.8rem;
@@ -7633,7 +7633,7 @@ pre {
 }
 
 .approval-spinner,
-.sayit-workspace .approval-spinner {
+.kibo-workspace .approval-spinner {
   display: inline-block;
   flex: 0 0 auto;
   border-radius: 50% !important; /* the workspace squares every corner; a spinner must stay round */
@@ -8121,7 +8121,7 @@ pre {
 }
 
 /* Editing a sent prompt in place (Edit under the prompt). */
-.sayit-user-edit-wrap {
+.kibo-user-edit-wrap {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -8129,7 +8129,7 @@ pre {
   max-width: 100%;
 }
 
-.sayit-user-bubble-editing {
+.kibo-user-bubble-editing {
   display: flex;
   max-width: 100%;
   border-color: #00bf63;
@@ -8138,18 +8138,18 @@ pre {
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.sayit-user-bubble-editing:focus-within {
+.kibo-user-bubble-editing:focus-within {
   border-color: #00bf63;
   box-shadow: 0 0 0 1px #00bf63, 0 0 0 3px rgba(0, 191, 99, 0.32);
 }
 
-.sayit-user-bubble-editing.is-over-limit,
-.sayit-user-bubble-editing.is-over-limit:focus-within {
+.kibo-user-bubble-editing.is-over-limit,
+.kibo-user-bubble-editing.is-over-limit:focus-within {
   border-color: var(--danger-border);
   box-shadow: 0 0 0 1px var(--danger-border), 0 0 0 3px rgba(239, 68, 68, 0.28);
 }
 
-.sayit-user-edit-grid {
+.kibo-user-edit-grid {
   display: inline-grid;
   position: relative;
   flex: 0 1 auto;
@@ -8157,9 +8157,9 @@ pre {
   max-width: min(560px, 70vw);
 }
 
-.sayit-user-edit-sizer,
-.sayit-user-edit-backdrop,
-.sayit-user-edit-input {
+.kibo-user-edit-sizer,
+.kibo-user-edit-backdrop,
+.kibo-user-edit-input {
   grid-area: 1 / 1;
   box-sizing: border-box;
   margin: 0;
@@ -8176,14 +8176,14 @@ pre {
   max-height: 220px;
 }
 
-.sayit-user-edit-sizer {
+.kibo-user-edit-sizer {
   visibility: hidden;
   pointer-events: none;
   overflow: hidden;
 }
 
-.sayit-user-edit-backdrop,
-.sayit-user-edit-input {
+.kibo-user-edit-backdrop,
+.kibo-user-edit-input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -8192,24 +8192,24 @@ pre {
   scrollbar-width: none;
 }
 
-.sayit-user-edit-input::-webkit-scrollbar {
+.kibo-user-edit-input::-webkit-scrollbar {
   display: none;
 }
 
-.sayit-user-edit-backdrop {
+.kibo-user-edit-backdrop {
   color: transparent;
 }
 
-.sayit-user-bubble-editing .sayit-pasted-tag {
+.kibo-user-bubble-editing .kibo-pasted-tag {
   color: transparent;
   background: rgba(37, 99, 235, 0.12);
 }
 
-.sayit-user-bubble-editing .sayit-pasted-body {
+.kibo-user-bubble-editing .kibo-pasted-body {
   background: rgba(37, 99, 235, 0.1);
 }
 
-.sayit-user-edit-input {
+.kibo-user-edit-input {
   z-index: 1;
   border-radius: 0;
   background: transparent;
@@ -8219,38 +8219,38 @@ pre {
   outline: none;
 }
 
-.sayit-user-edit-input:focus-visible {
+.kibo-user-edit-input:focus-visible {
   outline: none;
 }
 
-.sayit-user-edit-input::placeholder {
+.kibo-user-edit-input::placeholder {
   color: #6b7280;
 }
 
-.sayit-user-edit-input:disabled {
+.kibo-user-edit-input:disabled {
   color: #6b7280;
   cursor: not-allowed;
 }
 
-.sayit-user-edit-input-overlay {
+.kibo-user-edit-input-overlay {
   color: #111827;
   caret-color: #111827;
 }
 
-.sayit-user-edit-input-overlay::selection {
+.kibo-user-edit-input-overlay::selection {
   background: rgba(37, 99, 235, 0.25);
   color: #111827;
 }
 
-.sayit-user-edit-error,
-.sayit-user-edit-status {
+.kibo-user-edit-error,
+.kibo-user-edit-status {
   margin: 0;
   padding: 6px 10px;
   font-size: 0.82rem;
   max-width: 100%;
 }
 
-.sayit-user-edit-footer {
+.kibo-user-edit-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -8258,18 +8258,18 @@ pre {
   flex-wrap: wrap;
 }
 
-.sayit-user-edit-footer .inline-count-over {
+.kibo-user-edit-footer .inline-count-over {
   font-size: inherit;
 }
 
-.sayit-user-edit-actions {
+.kibo-user-edit-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
 
-.sayit-user-edit-btn {
+.kibo-user-edit-btn {
   padding: 5px 12px;
   border-radius: 10px;
   border: 1px solid #3a3a3a;
@@ -8284,29 +8284,29 @@ pre {
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.sayit-user-edit-btn:hover:not(:disabled),
-.sayit-user-edit-btn:active:not(:disabled) {
+.kibo-user-edit-btn:hover:not(:disabled),
+.kibo-user-edit-btn:active:not(:disabled) {
   background: #2a2a2a;
   border-color: #525252;
   color: #ffffff;
   box-shadow: none;
 }
 
-.sayit-user-edit-send {
+.kibo-user-edit-send {
   border-color: #00bf63;
   background: #00bf63;
   color: #090a0f;
 }
 
-.sayit-user-edit-send:hover:not(:disabled),
-.sayit-user-edit-send:active:not(:disabled) {
+.kibo-user-edit-send:hover:not(:disabled),
+.kibo-user-edit-send:active:not(:disabled) {
   background: #00a857;
   border-color: #00a857;
   color: #090a0f;
   box-shadow: none;
 }
 
-.sayit-user-edit-btn:disabled {
+.kibo-user-edit-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

@@ -278,12 +278,12 @@ export function InlinePromptEditor({
   };
 
   return (
-    <div className="sayit-user-edit-wrap">
+    <div className="kibo-user-edit-wrap">
       <div
         className={
           isOverLimit
-            ? "sayit-user-bubble sayit-user-bubble-editing is-over-limit"
-            : "sayit-user-bubble sayit-user-bubble-editing"
+            ? "kibo-user-bubble kibo-user-bubble-editing is-over-limit"
+            : "kibo-user-bubble kibo-user-bubble-editing"
         }
         onMouseDown={(e) => {
           if (e.target !== textareaRef.current && !isDisabled) {
@@ -292,14 +292,14 @@ export function InlinePromptEditor({
           }
         }}
       >
-        <div className="sayit-user-edit-grid">
-          <div className="sayit-user-edit-sizer" aria-hidden="true">
+        <div className="kibo-user-edit-grid">
+          <div className="kibo-user-edit-sizer" aria-hidden="true">
             {(text || "Edit your request") + (text.endsWith("\n") ? " " : "")}
           </div>
           {pastes.length > 0 ? (
             <div
               ref={backdropRef}
-              className="sayit-prompt-backdrop sayit-user-edit-backdrop"
+              className="kibo-prompt-backdrop kibo-user-edit-backdrop"
               aria-hidden="true"
             >
               {renderHighlightedPromptText(text, pastes)}
@@ -310,8 +310,8 @@ export function InlinePromptEditor({
             ref={textareaRef}
             className={
               pastes.length > 0
-                ? "sayit-user-edit-input sayit-user-edit-input-overlay"
-                : "sayit-user-edit-input"
+                ? "kibo-user-edit-input kibo-user-edit-input-overlay"
+                : "kibo-user-edit-input"
             }
             aria-label="Edit your prompt"
             autoFocus={!isDisabled}
@@ -330,32 +330,32 @@ export function InlinePromptEditor({
       </div>
 
       {disabledReason ? (
-        <p className="disabled-reason sayit-user-edit-status" role="status">
+        <p className="disabled-reason kibo-user-edit-status" role="status">
           Disabled: {disabledReason}
         </p>
       ) : null}
 
       {error ? (
-        <p className="inline-error sayit-user-edit-error" role="alert">
+        <p className="inline-error kibo-user-edit-error" role="alert">
           {error}
         </p>
       ) : null}
 
-      <div className="sayit-user-edit-footer">
+      <div className="kibo-user-edit-footer">
         {charCount >= PROMPT_CHAR_WARN_THRESHOLD ? (
-          <div className="sayit-composer-limits" aria-live="polite">
+          <div className="kibo-composer-limits" aria-live="polite">
             <span className="inline-count-over">
               {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
             </span>
           </div>
         ) : null}
-        <div className="sayit-user-edit-actions">
-          <button type="button" className="sayit-user-edit-btn" onClick={onCancel}>
+        <div className="kibo-user-edit-actions">
+          <button type="button" className="kibo-user-edit-btn" onClick={onCancel}>
             Cancel
           </button>
           <button
             type="button"
-            className="sayit-user-edit-btn sayit-user-edit-send"
+            className="kibo-user-edit-btn kibo-user-edit-send"
             disabled={isDisabled}
             title={disabledReason ?? undefined}
             onClick={handleSendClick}

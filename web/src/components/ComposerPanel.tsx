@@ -177,30 +177,30 @@ export function renderHighlightedPromptText(text: string, pastes: PasteRange[]):
       const span = text.slice(start, end);
       if (span.startsWith(PASTE_DISPLAY_PREFIX)) {
         parts.push(
-          <span key={`p-${p.id}-tag`} className="sayit-pasted-tag">
+          <span key={`p-${p.id}-tag`} className="kibo-pasted-tag">
             {PASTE_DISPLAY_TAG}
           </span>
         );
         parts.push(<Fragment key={`p-${p.id}-space`}>{" "}</Fragment>);
         parts.push(
-          <span key={`p-${p.id}-body`} className="sayit-pasted-body">
+          <span key={`p-${p.id}-body`} className="kibo-pasted-body">
             {span.slice(PASTE_DISPLAY_PREFIX.length)}
           </span>
         );
       } else if (span.startsWith(PASTE_DISPLAY_TAG)) {
         parts.push(
-          <span key={`p-${p.id}-tag`} className="sayit-pasted-tag">
+          <span key={`p-${p.id}-tag`} className="kibo-pasted-tag">
             {PASTE_DISPLAY_TAG}
           </span>
         );
         parts.push(
-          <span key={`p-${p.id}-body`} className="sayit-pasted-body">
+          <span key={`p-${p.id}-body`} className="kibo-pasted-body">
             {span.slice(PASTE_DISPLAY_TAG.length)}
           </span>
         );
       } else {
         parts.push(
-          <span key={`p-${p.id}`} className="sayit-pasted-body">
+          <span key={`p-${p.id}`} className="kibo-pasted-body">
             {span}
           </span>
         );
@@ -576,8 +576,8 @@ export function ComposerPanel({
       <div
         className={
           showOptionsNow
-            ? "scs-options-panel sayit-options-panel"
-            : "scs-options-collapsed sayit-options-collapsed"
+            ? "scs-options-panel kibo-options-panel"
+            : "scs-options-collapsed kibo-options-collapsed"
         }
       >
         {rpcOptions.length > 0 || exchangeOptions.length > 0 || searchOptions.length > 0 ? (
@@ -869,7 +869,7 @@ export function ComposerPanel({
       ) : null}
 
       {!isSettingsMode ? (
-      <div className="sayit-composer-shell">
+      <div className="kibo-composer-shell">
         <input
           ref={fileInputRef}
           id="attach-file-input"
@@ -884,20 +884,20 @@ export function ComposerPanel({
           }}
         />
 
-        <div className="sayit-composer-dock">
+        <div className="kibo-composer-dock">
           <label htmlFor="prompt-input" className="visually-hidden">
             What would you like to do?
           </label>
           {runActive ? (
-            <div className="sayit-composer-running-bar" role="status">
+            <div className="kibo-composer-running-bar" role="status">
               Run in progress… Click Stop to cancel or Clear Chat to reset.
             </div>
           ) : (
-            <div className="sayit-prompt-editor-wrap">
+            <div className="kibo-prompt-editor-wrap">
               {pastes.length > 0 ? (
                 <div
                   ref={backdropRef}
-                  className="sayit-prompt-backdrop"
+                  className="kibo-prompt-backdrop"
                   aria-hidden="true"
                 >
                   {renderHighlightedPromptText(text, pastes)}
@@ -927,11 +927,11 @@ export function ComposerPanel({
             </div>
           )}
 
-          <div className="scs-composer-circle-actions sayit-composer-circle-actions">
+          <div className="scs-composer-circle-actions kibo-composer-circle-actions">
             {onStartOver ? (
               <button
                 type="button"
-                className="sayit-circle-black-btn"
+                className="kibo-circle-black-btn"
                 aria-label="Clear Chat"
                 title="Clear Chat"
                 onClick={onStartOver}
@@ -953,14 +953,14 @@ export function ComposerPanel({
                 </svg>
               </button>
             ) : null}
-            <div className="sayit-attach-popover-wrap">
+            <div className="kibo-attach-popover-wrap">
               {docs.length > 0 ? (
-                <div className="sayit-attach-popover" role="region" aria-label="Attached files">
+                <div className="kibo-attach-popover" role="region" aria-label="Attached files">
                   <ul className="chip-list" aria-label="Attached files">
                     {docs.map((d) => (
                       <li key={d.id} className="chip">
                         <div className="chip-content">
-                          <span className="sayit-doc-label">{d.label} - </span>
+                          <span className="kibo-doc-label">{d.label} - </span>
                           <a
                             href="#open-document"
                             className="chip-preview chip-preview-link"
@@ -975,7 +975,7 @@ export function ComposerPanel({
                         </div>
                         <button
                           type="button"
-                          className="btn btn-ghost btn-sm sayit-doc-remove-btn"
+                          className="btn btn-ghost btn-sm kibo-doc-remove-btn"
                           aria-label={`Remove ${d.label}`}
                           title={`Remove ${d.label}`}
                           onClick={() => onRemoveDoc(d.id)}
@@ -1007,9 +1007,9 @@ export function ComposerPanel({
                   </ul>
                 </div>
               ) : null}
-              <div className="sayit-attach-btn-shell">
+              <div className="kibo-attach-btn-shell">
                 <svg
-                  className="sayit-attach-ring"
+                  className="kibo-attach-ring"
                   width="40"
                   height="40"
                   viewBox="0 0 40 40"
@@ -1043,7 +1043,7 @@ export function ComposerPanel({
                 </svg>
                 <button
                   type="button"
-                  className="sayit-circle-black-btn"
+                  className="kibo-circle-black-btn"
                   aria-label="Attach file"
                   title="Attach .txt, .csv, .pdf, .png, or .jpg"
                   disabled={composerDisabled || totalAttachments >= MAX_ATTACHMENTS}
@@ -1072,8 +1072,8 @@ export function ComposerPanel({
               type="button"
               className={
                 runActive
-                  ? "sayit-circle-black-btn scs-btn-hidden"
-                  : "sayit-circle-black-btn"
+                  ? "kibo-circle-black-btn scs-btn-hidden"
+                  : "kibo-circle-black-btn"
               }
               aria-label="Run"
               disabled={composerDisabled}
@@ -1101,8 +1101,8 @@ export function ComposerPanel({
               type="button"
               className={
                 !runActive
-                  ? "sayit-circle-black-btn scs-btn-hidden"
-                  : "sayit-circle-black-btn"
+                  ? "kibo-circle-black-btn scs-btn-hidden"
+                  : "kibo-circle-black-btn"
               }
               aria-label={stopRequested ? "Stopping..." : "Stop"}
               disabled={!runActive || !canStop || stopRequested}
@@ -1125,8 +1125,8 @@ export function ComposerPanel({
         </div>
 
         {charCount >= PROMPT_CHAR_WARN_THRESHOLD ? (
-          <div className="sayit-composer-meta-row">
-            <div className="sayit-composer-limits" aria-live="polite">
+          <div className="kibo-composer-meta-row">
+            <div className="kibo-composer-limits" aria-live="polite">
               <span className="inline-count-over">
                 {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} chars
               </span>

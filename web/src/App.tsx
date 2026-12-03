@@ -1700,23 +1700,23 @@ export function App() {
       />
 
       {isUnlocked ? (
-        <div className="sayit-shell">
-          <div className="sayit-workspace">
+        <div className="kibo-shell">
+          <div className="kibo-workspace">
             <aside
               className={
                 sidebarExpanded
-                  ? "sayit-sidebar"
-                  : "sayit-sidebar sayit-sidebar-collapsed"
+                  ? "kibo-sidebar"
+                  : "kibo-sidebar kibo-sidebar-collapsed"
               }
               aria-label="Workspace navigation"
             >
-              <div className="sayit-sidebar-inner">
-                <div className="sayit-sidebar-header">
-                  <div className="sayit-sidebar-brand" aria-label="Kibo">
-                    <div className="sayit-brand-badge sayit-brand-badge-xs">
-                      <KiboLogo className="sayit-eth-icon" />
+              <div className="kibo-sidebar-inner">
+                <div className="kibo-sidebar-header">
+                  <div className="kibo-sidebar-brand" aria-label="Kibo">
+                    <div className="kibo-brand-badge kibo-brand-badge-xs">
+                      <KiboLogo className="kibo-eth-icon" />
                     </div>
-                    <span className="sayit-brand-wordmark sayit-top-strip-wordmark">
+                    <span className="kibo-brand-wordmark kibo-top-strip-wordmark">
                       <span>K</span>
                       <span className="kibo-i">
                         <span className="kibo-i-dot" aria-hidden="true" />
@@ -1727,7 +1727,7 @@ export function App() {
                   </div>
                   <button
                     type="button"
-                    className="sayit-sidebar-toggle"
+                    className="kibo-sidebar-toggle"
                     aria-expanded={sidebarExpanded}
                     aria-label={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
                     data-tooltip={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"}
@@ -1737,9 +1737,9 @@ export function App() {
                   </button>
                 </div>
 
-              <div className="sayit-sidebar-scroll">
+              <div className="kibo-sidebar-scroll">
                 {sidebarExpanded ? (
-                  <div className="sayit-sidebar-egress-box">
+                  <div className="kibo-sidebar-egress-box">
                     <WhatLeftPanel
                       heading="What's left the system?"
                       phase={state.run.phase}
@@ -1751,12 +1751,12 @@ export function App() {
                 ) : null}
               </div>
 
-              <div className="sayit-sidebar-footer">
-                <div className="sayit-sidebar-footer-actions">
+              <div className="kibo-sidebar-footer">
+                <div className="kibo-sidebar-footer-actions">
                   {state.wallet.address ? (
                     <button
                       type="button"
-                      className="sayit-nav-btn sayit-disconnect-btn"
+                      className="kibo-nav-btn kibo-disconnect-btn"
                       data-tooltip="Disconnect wallet"
                       aria-label="Disconnect wallet"
                       onClick={() => {
@@ -1772,12 +1772,12 @@ export function App() {
                           strokeLinejoin="round"
                         />
                       </svg>
-                      <span className="sayit-nav-label">Disconnect wallet</span>
+                      <span className="kibo-nav-label">Disconnect wallet</span>
                     </button>
                   ) : null}
                   <button
                     type="button"
-                    className="sayit-nav-btn sayit-lock-btn"
+                    className="kibo-nav-btn kibo-lock-btn"
                     data-tooltip="Lock wallet"
                     aria-label="Lock wallet"
                     onClick={() => {
@@ -1806,16 +1806,16 @@ export function App() {
                         strokeLinecap="round"
                       />
                     </svg>
-                    <span className="sayit-nav-label">Lock</span>
+                    <span className="kibo-nav-label">Lock</span>
                   </button>
                 </div>
-                <div className="sayit-sidebar-footer-actions">
+                <div className="kibo-sidebar-footer-actions">
                   <button
                     type="button"
                     className={
                       workspaceMode === "settings"
-                        ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
-                        : "sayit-nav-btn sayit-settings-footer-btn"
+                        ? "kibo-nav-btn kibo-settings-footer-btn kibo-nav-btn-active"
+                        : "kibo-nav-btn kibo-settings-footer-btn"
                     }
                     data-tooltip="Settings"
                     aria-label="Settings"
@@ -1824,14 +1824,14 @@ export function App() {
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97 0-.33-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1 0 .33.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z" />
                     </svg>
-                    <span className="sayit-nav-label">SETTINGS</span>
+                    <span className="kibo-nav-label">SETTINGS</span>
                   </button>
                   <button
                     type="button"
                     className={
                       showWalletOverlay
-                        ? "sayit-nav-btn sayit-settings-footer-btn sayit-nav-btn-active"
-                        : "sayit-nav-btn sayit-settings-footer-btn"
+                        ? "kibo-nav-btn kibo-settings-footer-btn kibo-nav-btn-active"
+                        : "kibo-nav-btn kibo-settings-footer-btn"
                     }
                     data-tooltip="Your Wallet"
                     aria-label="Your Wallet"
@@ -1851,16 +1851,16 @@ export function App() {
                         strokeLinejoin="round"
                       />
                     </svg>
-                    <span className="sayit-nav-label">Your Wallet</span>
+                    <span className="kibo-nav-label">Your Wallet</span>
                   </button>
                 </div>
               </div>
             </div>
           </aside>
 
-          <div className="sayit-main">
+          <div className="kibo-main">
             {state.run.plannedNodes.length > 0 || state.run.graphEvents.length > 0 ? (
-              <div className="sayit-graph-dock">
+              <div className="kibo-graph-dock">
                 <PlanView
                   plannedNodes={state.run.plannedNodes}
                   graphEvents={state.run.graphEvents}
@@ -1871,9 +1871,9 @@ export function App() {
               </div>
             ) : null}
 
-            <div className="sayit-chat-body-split">
-              <div className="sayit-chat-right-column">
-                <main ref={chatStreamRef} className="sayit-chat-stream">
+            <div className="kibo-chat-body-split">
+              <div className="kibo-chat-right-column">
+                <main ref={chatStreamRef} className="kibo-chat-stream">
                   {state.staleTxNotices.length > 0 ? (
                     <div className="warn-card-stack" role="status" aria-live="polite" aria-label="Late wallet transactions">
                       {state.staleTxNotices.map((hash) => (
@@ -2001,7 +2001,7 @@ export function App() {
                     </WarnCard>
                   ) : !state.run.active && (composerDisabledReason || nextStep.tone !== "ready") ? (
                     <div
-                      className="sayit-status-banner sayit-status-banner-info"
+                      className="kibo-status-banner kibo-status-banner-info"
                       role="status"
                       aria-live="polite"
                     >
@@ -2020,21 +2020,21 @@ export function App() {
                   !state.pending.request &&
                   !state.pending.question &&
                   !state.run.error ? (
-                    <section className="sayit-welcome-hero">
-                      <p className="sayit-welcome-tagline">
+                    <section className="kibo-welcome-hero">
+                      <p className="kibo-welcome-tagline">
                         Consider me your crypto-savvy friend who actually picks up.
                       </p>
                     </section>
                   ) : null}
 
                   {state.run.requestText || state.run.phase !== "idle" ? (
-                    <div className="sayit-user-msg-row">
-                      <div className="sayit-user-msg-stack">
-                        <div className="sayit-user-bubble-row">
+                    <div className="kibo-user-msg-row">
+                      <div className="kibo-user-msg-stack">
+                        <div className="kibo-user-bubble-row">
                           {!state.run.active && state.run.requestText && !editingPrompt ? (
                             <button
                               type="button"
-                              className="sayit-prompt-retry-btn"
+                              className="kibo-prompt-retry-btn"
                               data-tooltip="Start over"
                               aria-label="Start over"
                               disabled={composerDisabledReason !== null}
@@ -2068,16 +2068,16 @@ export function App() {
                               onSend={sendPromptEdit}
                             />
                           ) : (
-                            <div className="sayit-user-bubble">
+                            <div className="kibo-user-bubble">
                               {state.run.requestText || "Current request"}
                             </div>
                           )}
                         </div>
                         {state.run.requestText && !editingPrompt ? (
-                          <div className="sayit-user-msg-actions">
+                          <div className="kibo-user-msg-actions">
                             <button
                               type="button"
-                              className="sayit-user-msg-action"
+                              className="kibo-user-msg-action"
                               aria-label={promptCopied ? "Copied" : "Copy prompt"}
                               data-tooltip={promptCopied ? "Copied" : "Copy"}
                               onClick={handleCopyPrompt}
@@ -2095,7 +2095,7 @@ export function App() {
                             </button>
                             <button
                               type="button"
-                              className="sayit-user-msg-action"
+                              className="kibo-user-msg-action"
                               aria-label="Edit prompt"
                               data-tooltip={
                                 state.run.active
@@ -2118,7 +2118,7 @@ export function App() {
                           </div>
                         ) : null}
                       </div>
-                      <div className="sayit-avatar-circle" aria-hidden="true">
+                      <div className="kibo-avatar-circle" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                           <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2" />
                           <path
@@ -2149,9 +2149,9 @@ export function App() {
                   />
 
                   {state.run.planGate ? (
-                    <div className="sayit-plan-gate" role="group" aria-label="Plan approval">
+                    <div className="kibo-plan-gate" role="group" aria-label="Plan approval">
                       <p>Nothing runs until you approve this plan.</p>
-                      <div className="sayit-plan-gate-actions">
+                      <div className="kibo-plan-gate-actions">
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
@@ -2208,7 +2208,7 @@ export function App() {
 
                   {state.run.doneMessages.length > 0 ||
                   state.run.error?.code === "unknown_contact" ? (
-                    <div className="sayit-assistant-bubbles" aria-live="polite">
+                    <div className="kibo-assistant-bubbles" aria-live="polite">
                       {state.run.doneMessages.map((msg, idx) => {
                         const sourceLabel = msg.untrusted
                           ? formatAssistantSourceLabel(msg)
@@ -2222,8 +2222,8 @@ export function App() {
                             key={`${msg.step || "msg"}-${idx}`}
                             className={
                               msg.untrusted
-                                ? "sayit-assistant-bubble sayit-assistant-bubble-sourced"
-                                : "sayit-assistant-bubble"
+                                ? "kibo-assistant-bubble kibo-assistant-bubble-sourced"
+                                : "kibo-assistant-bubble"
                             }
                           >
                             {msg.untrusted ? (
@@ -2239,8 +2239,8 @@ export function App() {
                             <div
                               className={
                                 foldable && !bubbleOpen
-                                  ? "sayit-assistant-bubble-text sayit-bubble-folded"
-                                  : "sayit-assistant-bubble-text"
+                                  ? "kibo-assistant-bubble-text kibo-bubble-folded"
+                                  : "kibo-assistant-bubble-text"
                               }
                             >
                               {bubbleText}
@@ -2248,7 +2248,7 @@ export function App() {
                             {foldable ? (
                               <button
                                 type="button"
-                                className="sayit-bubble-toggle"
+                                className="kibo-bubble-toggle"
                                 aria-expanded={bubbleOpen}
                                 onClick={() =>
                                   setOpenBubbles((prev) => ({ ...prev, [bubbleKey]: !prev[bubbleKey] }))
@@ -2258,7 +2258,7 @@ export function App() {
                               </button>
                             ) : null}
                             {msg.action?.type === "open_settings" && !msg.untrusted ? (
-                              <div className="sayit-bubble-actions">
+                              <div className="kibo-bubble-actions">
                                 <button
                                   type="button"
                                   className="btn btn-primary btn-sm"
@@ -2276,8 +2276,8 @@ export function App() {
                       })}
                       {state.run.error?.code === "unknown_contact" &&
                       state.run.doneMessages.length === 0 ? (
-                        <div className="sayit-assistant-bubble">
-                          <div className="sayit-assistant-bubble-text">
+                        <div className="kibo-assistant-bubble">
+                          <div className="kibo-assistant-bubble-text">
                             {explainRunError(
                               state.run.error.module,
                               state.run.error.code,
@@ -2347,7 +2347,7 @@ export function App() {
                   ) : null}
                 </main>
 
-                <div className="sayit-composer-slot">
+                <div className="kibo-composer-slot">
                   {missingApiKeyPrompt ? (
                     (() => {
                       const targetCloud = getTargetCloudSetup(missingApiKeyPrompt.cloudModel);
@@ -2462,7 +2462,7 @@ export function App() {
           </div>
 
           <div
-            className="sayit-settings-overlay-backdrop"
+            className="kibo-settings-overlay-backdrop"
             role="dialog"
             aria-modal="true"
             aria-label="Settings"
@@ -2470,25 +2470,25 @@ export function App() {
             onMouseDown={requestCloseSettings}
           >
               <div
-                className="sayit-settings-overlay-modal"
+                className="kibo-settings-overlay-modal"
                 onMouseDown={(event) => event.stopPropagation()}
               >
                 <nav
-                  className="sayit-settings-overlay-nav"
+                  className="kibo-settings-overlay-nav"
                   aria-label="Settings categories"
                 >
-                  <div className="sayit-settings-overlay-nav-head">
+                  <div className="kibo-settings-overlay-nav-head">
                     <span>SETTINGS</span>
                   </div>
-                  <div className="sayit-settings-overlay-nav-list">
+                  <div className="kibo-settings-overlay-nav-list">
                     {SETTINGS_CATEGORIES.map((cat) => (
                       <button
                         key={cat.id}
                         type="button"
                         className={
                           activeCategory === cat.id
-                            ? "sayit-settings-overlay-nav-btn sayit-settings-overlay-nav-btn-active"
-                            : "sayit-settings-overlay-nav-btn"
+                            ? "kibo-settings-overlay-nav-btn kibo-settings-overlay-nav-btn-active"
+                            : "kibo-settings-overlay-nav-btn"
                         }
                         onClick={() => setActiveCategory(cat.id)}
                       >
@@ -2496,7 +2496,7 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  <div className="sayit-settings-overlay-nav-footer">
+                  <div className="kibo-settings-overlay-nav-footer">
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -2514,16 +2514,16 @@ export function App() {
                   </div>
                 </nav>
 
-                <div className="sayit-settings-overlay-body">
+                <div className="kibo-settings-overlay-body">
                   <button
                     type="button"
-                    className="sayit-modal-close-cross sayit-settings-overlay-close"
+                    className="kibo-modal-close-cross kibo-settings-overlay-close"
                     aria-label="Close settings"
                     onClick={requestCloseSettings}
                   >
                     ✕
                   </button>
-                  <div className="sayit-settings-scroll">
+                  <div className="kibo-settings-scroll">
                     <SettingsCenter
                       activeCategory={activeCategory}
                       onSelectCategory={setActiveCategory}
@@ -2638,11 +2638,11 @@ export function App() {
                       }
                     />
                   </div>
-                  <div className="sayit-settings-save-footer">
+                  <div className="kibo-settings-save-footer">
                     {/* A save error shows once, in the banner at the top of Settings (not here as well). */}
                     <button
                       type="button"
-                      className="btn btn-primary sayit-settings-save-btn"
+                      className="btn btn-primary kibo-settings-save-btn"
                       disabled={policySaveStatus?.phase === "saving"}
                       onClick={() => handleSaveSettings(false)}
                     >
@@ -2653,40 +2653,40 @@ export function App() {
               </div>
               {showUnsavedSettingsDialog ? (
                 <div
-                  className="sayit-policy-confirm-backdrop"
+                  className="kibo-policy-confirm-backdrop"
                   onMouseDown={(event) => {
                     event.stopPropagation();
                     setShowUnsavedSettingsDialog(false);
                   }}
                 >
                   <section
-                    className="sayit-policy-confirm-box sayit-policy-confirm-modal sayit-policy-confirm-warn"
+                    className="kibo-policy-confirm-box kibo-policy-confirm-modal kibo-policy-confirm-warn"
                     role="alertdialog"
                     aria-modal="true"
                     aria-label="Unsaved changes"
                     onMouseDown={(event) => event.stopPropagation()}
                   >
-                    <div className="sayit-policy-confirm-head sayit-settings-unsaved-head">
+                    <div className="kibo-policy-confirm-head kibo-settings-unsaved-head">
                       <strong>Unsaved changes</strong>
                       <button
                         type="button"
-                        className="sayit-modal-close-cross"
+                        className="kibo-modal-close-cross"
                         aria-label="Stay in settings"
                         onClick={() => setShowUnsavedSettingsDialog(false)}
                       >
                         ✕
                       </button>
                     </div>
-                    <p className="sayit-policy-confirm-note">These changes are not saved yet:</p>
-                    <ul className="sayit-policy-confirm-list">
+                    <p className="kibo-policy-confirm-note">These changes are not saved yet:</p>
+                    <ul className="kibo-policy-confirm-list">
                       {unsavedList.map((c) => (
-                        <li key={c.label} className={c.loosened ? "sayit-policy-change-loosened" : ""}>
+                        <li key={c.label} className={c.loosened ? "kibo-policy-change-loosened" : ""}>
                           {c.label}
                         </li>
                       ))}
                     </ul>
                     {unsavedLoosens ? (
-                      <p className="sayit-policy-confirm-note">
+                      <p className="kibo-policy-confirm-note">
                         Saving raises one or more spending or auto-approve limits.
                       </p>
                     ) : null}
@@ -2694,8 +2694,8 @@ export function App() {
                       <p
                         className={
                           policySaveStatus.phase === "error"
-                            ? "sayit-policy-save-status sayit-policy-save-error"
-                            : "sayit-policy-save-status"
+                            ? "kibo-policy-save-status kibo-policy-save-error"
+                            : "kibo-policy-save-status"
                         }
                         role={policySaveStatus.phase === "error" ? "alert" : "status"}
                       >
@@ -2704,7 +2704,7 @@ export function App() {
                           : policySaveStatus.message}
                       </p>
                     ) : null}
-                    <div className="sayit-policy-confirm-actions">
+                    <div className="kibo-policy-confirm-actions">
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
@@ -2731,7 +2731,7 @@ export function App() {
               ) : null}
               {pendingPolicySave ? (
                 <div
-                  className="sayit-policy-confirm-backdrop"
+                  className="kibo-policy-confirm-backdrop"
                   onMouseDown={(event) => {
                     event.stopPropagation();
                     closeAfterPolicySaveRef.current = false;
@@ -2741,42 +2741,42 @@ export function App() {
                   <section
                     className={
                       pendingPolicySave.hasLoosening
-                        ? "sayit-policy-confirm-box sayit-policy-confirm-modal sayit-policy-confirm-warn"
-                        : "sayit-policy-confirm-box sayit-policy-confirm-modal"
+                        ? "kibo-policy-confirm-box kibo-policy-confirm-modal kibo-policy-confirm-warn"
+                        : "kibo-policy-confirm-box kibo-policy-confirm-modal"
                     }
                     role="alertdialog"
                     aria-modal="true"
                     aria-label="Confirm policy update"
                     onMouseDown={(event) => event.stopPropagation()}
                   >
-                    <div className="sayit-policy-confirm-head">
+                    <div className="kibo-policy-confirm-head">
                       <strong>Confirm settings</strong>
                       {pendingPolicySave.hasLoosening ? (
                         <span className="badge badge-warn">Loosens Limits</span>
                       ) : null}
                     </div>
                     {pendingPolicySave.hasLoosening ? (
-                      <p className="sayit-policy-confirm-note">
+                      <p className="kibo-policy-confirm-note">
                         Warning: this update increases one or more spending or auto-approve limits.
                       </p>
                     ) : null}
                     {pendingPolicySave.changes.length > 0 ? (
-                      <ul className="sayit-policy-confirm-list">
+                      <ul className="kibo-policy-confirm-list">
                         {pendingPolicySave.changes.map((c) => (
                           <li
                             key={c.label}
-                            className={c.loosened ? "sayit-policy-change-loosened" : ""}
+                            className={c.loosened ? "kibo-policy-change-loosened" : ""}
                           >
                             {c.label}
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="sayit-policy-confirm-note">
+                      <p className="kibo-policy-confirm-note">
                         No token cap or auto-approve limit changes detected.
                       </p>
                     )}
-                    <div className="sayit-policy-confirm-actions">
+                    <div className="kibo-policy-confirm-actions">
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"

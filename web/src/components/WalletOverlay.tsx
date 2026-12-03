@@ -403,32 +403,32 @@ export function WalletOverlay({
 
   return (
     <div
-      className="sayit-wallet-overlay-backdrop"
+      className="kibo-wallet-overlay-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="sayit-wallet-overlay-title"
+      aria-labelledby="kibo-wallet-overlay-title"
       onMouseDown={onClose}
     >
       <div
-        className="sayit-wallet-overlay-modal"
+        className="kibo-wallet-overlay-modal"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="sayit-wallet-overlay-head">
-          <h2 id="sayit-wallet-overlay-title" className="sayit-wallet-overlay-title">
+        <div className="kibo-wallet-overlay-head">
+          <h2 id="kibo-wallet-overlay-title" className="kibo-wallet-overlay-title">
             Know your wallet
           </h2>
-          <div className="sayit-wallet-overlay-head-actions">
+          <div className="kibo-wallet-overlay-head-actions">
             {connectedAccounts.length > 0 ? (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm sayit-wallet-refresh-btn"
+                className="btn btn-secondary btn-sm kibo-wallet-refresh-btn"
                 disabled={anyLoading}
                 aria-label={anyLoading ? "Refreshing balances" : "Refresh balances"}
                 title={anyLoading ? "Refreshing balances..." : "Refresh balances"}
                 onClick={() => setRefreshTick((n) => n + 1)}
               >
                 <svg
-                  className={anyLoading ? "sayit-wallet-refresh-icon spinning" : "sayit-wallet-refresh-icon"}
+                  className={anyLoading ? "kibo-wallet-refresh-icon spinning" : "kibo-wallet-refresh-icon"}
                   width="15"
                   height="15"
                   viewBox="0 0 24 24"
@@ -446,7 +446,7 @@ export function WalletOverlay({
             ) : null}
             <button
               type="button"
-              className="sayit-modal-close-cross"
+              className="kibo-modal-close-cross"
               aria-label="Close wallet overview"
               onClick={onClose}
             >
@@ -456,30 +456,30 @@ export function WalletOverlay({
         </div>
 
         {connectedAccounts.length === 0 ? (
-          <div className="sayit-wallet-overlay-empty">
+          <div className="kibo-wallet-overlay-empty">
             <p>Wallet is not connected</p>
           </div>
         ) : (
           <>
-            <div className="sayit-wallet-overlay-meta">
-              <div className="sayit-wallet-overlay-meta-item">
-                <span className="sayit-wallet-overlay-meta-label">Wallet</span>
+            <div className="kibo-wallet-overlay-meta">
+              <div className="kibo-wallet-overlay-meta-item">
+                <span className="kibo-wallet-overlay-meta-label">Wallet</span>
                 <strong>{walletName || "Connected wallet"}</strong>
               </div>
-              <div className="sayit-wallet-overlay-meta-item">
-                <span className="sayit-wallet-overlay-meta-label">Network</span>
+              <div className="kibo-wallet-overlay-meta-item">
+                <span className="kibo-wallet-overlay-meta-label">Network</span>
                 <strong>
                   {formatChainName(chainId)}
                   {chainId !== null ? ` (Chain ${chainId})` : ""}
                 </strong>
               </div>
-              <div className="sayit-wallet-overlay-meta-item">
-                <span className="sayit-wallet-overlay-meta-label">Accounts</span>
+              <div className="kibo-wallet-overlay-meta-item">
+                <span className="kibo-wallet-overlay-meta-label">Accounts</span>
                 <strong>{connectedAccounts.length}</strong>
               </div>
             </div>
 
-            <div className="sayit-wallet-overlay-accounts">
+            <div className="kibo-wallet-overlay-accounts">
               {connectedAccounts.map((addr, idx) => {
                 const key = addr.toLowerCase();
                 const isActive =
@@ -491,13 +491,13 @@ export function WalletOverlay({
                     key={addr}
                     className={
                       isActive
-                        ? "sayit-wallet-account-card sayit-wallet-account-card-active"
-                        : "sayit-wallet-account-card"
+                        ? "kibo-wallet-account-card kibo-wallet-account-card-active"
+                        : "kibo-wallet-account-card"
                     }
                   >
-                    <div className="sayit-wallet-account-head">
-                      <div className="sayit-wallet-account-id">
-                        <span className="sayit-wallet-account-index">Account {idx + 1}</span>
+                    <div className="kibo-wallet-account-head">
+                      <div className="kibo-wallet-account-id">
+                        <span className="kibo-wallet-account-index">Account {idx + 1}</span>
                       </div>
                       <button
                         type="button"
@@ -509,22 +509,22 @@ export function WalletOverlay({
                       </button>
                     </div>
 
-                    <code className="sayit-wallet-account-address">{addr}</code>
+                    <code className="kibo-wallet-account-address">{addr}</code>
 
                     {!balState || balState.loading ? (
-                      <p className="sayit-wallet-account-status">Loading balances...</p>
+                      <p className="kibo-wallet-account-status">Loading balances...</p>
                     ) : balState.error ? (
-                      <p className="sayit-wallet-account-error" role="alert">
+                      <p className="kibo-wallet-account-error" role="alert">
                         {balState.error}
                       </p>
                     ) : (
-                      <div className="sayit-wallet-balance-grid">
+                      <div className="kibo-wallet-balance-grid">
                         {balState.native ? (
-                          <div className="sayit-wallet-balance-item">
-                            <span className="sayit-wallet-balance-symbol">
+                          <div className="kibo-wallet-balance-item">
+                            <span className="kibo-wallet-balance-symbol">
                               {balState.native.symbol}
                             </span>
-                            <span className="sayit-wallet-balance-amount">
+                            <span className="kibo-wallet-balance-amount">
                               {balState.native.formatted}
                             </span>
                           </div>
@@ -532,15 +532,15 @@ export function WalletOverlay({
                         {balState.tokens.map((tok) => (
                           <div
                             key={tok.symbol}
-                            className="sayit-wallet-balance-item"
+                            className="kibo-wallet-balance-item"
                             title={tok.name}
                           >
-                            <span className="sayit-wallet-balance-symbol">{tok.symbol}</span>
+                            <span className="kibo-wallet-balance-symbol">{tok.symbol}</span>
                             <span
                               className={
                                 tok.error
-                                  ? "sayit-wallet-balance-amount sayit-wallet-balance-unavail"
-                                  : "sayit-wallet-balance-amount"
+                                  ? "kibo-wallet-balance-amount kibo-wallet-balance-unavail"
+                                  : "kibo-wallet-balance-amount"
                               }
                             >
                               {tok.formatted !== null ? tok.formatted : tok.error}

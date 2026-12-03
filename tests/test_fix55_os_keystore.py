@@ -216,7 +216,7 @@ def test_pin_set_and_verify_through_keystore(tmp_path: Path) -> None:
     ok, msg, configured = s1.apply_pin_auth({"mode": "setup", "pin": "135790"})
     assert (ok, configured) == (True, True)
     assert not (tmp_path / ".pin.key").exists()
-    stored = secrets_store.get("SAYIT_PIN_HASH")
+    stored = secrets_store.get("KIBO_PIN_HASH")
     assert stored is not None and stored.startswith("pbkdf2_sha256:")
     assert "135790" not in stored
 
@@ -319,7 +319,7 @@ def test_migration_moves_env_pin_and_tickets_after_readback(
     # Secrets are in keystore.
     assert secrets_store.get("ACCESS_LAYER_LLM_API_KEY") == "mig-gemini-secret"
     assert secrets_store.get("CUSTOM_RPC_KEY") == "mig-custom-rpc"
-    assert secrets_store.get("SAYIT_PIN_HASH") == pin_hash
+    assert secrets_store.get("KIBO_PIN_HASH") == pin_hash
 
     # .env lines replaced with comments; non-secrets preserved.
     new_env = env_path.read_text(encoding="utf-8")

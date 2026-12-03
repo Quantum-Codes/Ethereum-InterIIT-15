@@ -69,7 +69,7 @@ const TIP_HEIGHT = 168;
 
 function placeNear(el: HTMLElement): { top: number; left: number } {
   const rect = el.getBoundingClientRect();
-  const graphRect = el.closest(".sayit-graph-card")?.getBoundingClientRect();
+  const graphRect = el.closest(".kibo-graph-card")?.getBoundingClientRect();
   const minLeft = graphRect ? Math.max(12, graphRect.left) : 12;
   const maxLeft = Math.max(minLeft, window.innerWidth - TIP_WIDTH - 12);
   let left = rect.left + rect.width / 2 - TIP_WIDTH / 2;
@@ -526,16 +526,16 @@ export function PlanView({
   return (
     <section
       ref={sectionRef}
-      className={minimized ? "sayit-graph-card sayit-graph-card-empty" : "sayit-graph-card"}
+      className={minimized ? "kibo-graph-card kibo-graph-card-empty" : "kibo-graph-card"}
       aria-labelledby="plan-heading"
     >
-      <div className="sayit-graph-header">
-        <h2 id="plan-heading" className="sayit-graph-title">
+      <div className="kibo-graph-header">
+        <h2 id="plan-heading" className="kibo-graph-title">
           The Graph Explorer
         </h2>
         <button
           type="button"
-          className="btn btn-primary btn-sm sayit-graph-minimize-btn"
+          className="btn btn-primary btn-sm kibo-graph-minimize-btn"
           aria-expanded={!minimized}
           aria-label={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
           title={minimized ? "Maximize Graph Explorer" : "Minimize Graph Explorer"}
@@ -547,13 +547,13 @@ export function PlanView({
 
       {!minimized ? (
         <>
-          <div className="sayit-graph-body">
+          <div className="kibo-graph-body">
             <div
               ref={canvasRef}
               className={
                 isPanning
-                  ? "sayit-graph-canvas bg-grid-pattern is-panning"
-                  : "sayit-graph-canvas bg-grid-pattern"
+                  ? "kibo-graph-canvas bg-grid-pattern is-panning"
+                  : "kibo-graph-canvas bg-grid-pattern"
               }
               style={{ height: `${graphHeight}px` }}
               role="img"
@@ -570,7 +570,7 @@ export function PlanView({
             >
               <div
                 ref={flowRef}
-                className="scs-graph-flow sayit-graph-flow"
+                className="scs-graph-flow kibo-graph-flow"
                 style={{
                   transform: `translate(${pan.x}px, ${pan.y}px) scale(${effectiveZoomPct / 100})`,
                   transformOrigin: "center center",
@@ -578,7 +578,7 @@ export function PlanView({
               >
                 {flowSize.w > 0 ? (
                   <svg
-                    className="sayit-dag-edges"
+                    className="kibo-dag-edges"
                     width={flowSize.w}
                     height={flowSize.h}
                     aria-hidden="true"
@@ -596,10 +596,10 @@ export function PlanView({
                           key={edge.key}
                           className={
                             style.dimmed
-                              ? "sayit-dag-edge-group is-dimmed"
+                              ? "kibo-dag-edge-group is-dimmed"
                               : style.animated
-                                ? "sayit-dag-edge-group is-lit"
-                                : "sayit-dag-edge-group"
+                                ? "kibo-dag-edge-group is-lit"
+                                : "kibo-dag-edge-group"
                           }
                           stroke={style.baseColor}
                           fill={style.baseColor}
@@ -607,7 +607,7 @@ export function PlanView({
                           <path d={path.d} fill="none" strokeWidth="2" />
                           {style.animated ? (
                             <path
-                              className="sayit-dag-edge-flow"
+                              className="kibo-dag-edge-flow"
                               d={path.d}
                               fill="none"
                               stroke="#10b981"
@@ -615,7 +615,7 @@ export function PlanView({
                               pathLength={1}
                             />
                           ) : null}
-                          <path className="sayit-dag-edge-head" d={path.head} stroke="none" />
+                          <path className="kibo-dag-edge-head" d={path.head} stroke="none" />
                         </g>
                       );
                     })}
@@ -648,8 +648,8 @@ export function PlanView({
                               aria-pressed={isSelected}
                               className={
                                 isSelected
-                                  ? `sayit-dag-node dag-${semantic} is-selected`
-                                  : `sayit-dag-node dag-${semantic}`
+                                  ? `kibo-dag-node dag-${semantic} is-selected`
+                                  : `kibo-dag-node dag-${semantic}`
                               }
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -673,13 +673,13 @@ export function PlanView({
                                 setHoveredId((current) => (current === step.id ? null : current));
                               }}
                             >
-                              <div className="sayit-dag-node-head">
-                                <span className="sayit-dag-badge" aria-hidden="true">
+                              <div className="kibo-dag-node-head">
+                                <span className="kibo-dag-badge" aria-hidden="true">
                                   {badgeText}
                                 </span>
-                                <span className="sayit-dag-node-title">{nodeLabel}</span>
+                                <span className="kibo-dag-node-title">{nodeLabel}</span>
                               </div>
-                              <span className="sayit-dag-node-sub">{subtitleText}</span>
+                              <span className="kibo-dag-node-sub">{subtitleText}</span>
                             </div>
                           );
                         })}
@@ -690,14 +690,14 @@ export function PlanView({
               </div>
 
               <div
-                className="sayit-graph-overlay-controls"
+                className="kibo-graph-overlay-controls"
                 aria-label="Graph controls"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
               >
                 <button
                   type="button"
-                  className="sayit-graph-tool-btn"
+                  className="kibo-graph-tool-btn"
                   aria-label="Zoom out"
                   title="Zoom out"
                   disabled={effectiveZoomPct <= 50}
@@ -707,7 +707,7 @@ export function PlanView({
                 </button>
                 <button
                   type="button"
-                  className="sayit-graph-tool-btn"
+                  className="kibo-graph-tool-btn"
                   aria-label="Zoom in"
                   title="Zoom in"
                   disabled={effectiveZoomPct >= 150}
@@ -717,7 +717,7 @@ export function PlanView({
                 </button>
                 <button
                   type="button"
-                  className="sayit-graph-tool-btn sayit-graph-reset-btn"
+                  className="kibo-graph-tool-btn kibo-graph-reset-btn"
                   aria-label="Reset view"
                   title="Reset view"
                   onClick={() => {
@@ -746,7 +746,7 @@ export function PlanView({
 
               {selected ? (
                 <aside
-                  className="sayit-dag-drawer"
+                  className="kibo-dag-drawer"
                   aria-label="Node inspector"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
@@ -758,18 +758,18 @@ export function PlanView({
                       selected.parents.length > 0 ? describeParents(selected.parents) : "None";
                     return (
                       <>
-                        <div className="sayit-dag-drawer-head">
-                          <div className="sayit-dag-drawer-title-wrap">
-                            <span className="sayit-dag-drawer-title">
+                        <div className="kibo-dag-drawer-head">
+                          <div className="kibo-dag-drawer-title-wrap">
+                            <span className="kibo-dag-drawer-title">
                               {friendlyToolLabel(extractToolName(selected.call), selected.type, selected.id)}
                             </span>
-                            <span className={`sayit-dag-tip-status status-${selSemantic}`}>
+                            <span className={`kibo-dag-tip-status status-${selSemantic}`}>
                               {selStatus.label}
                             </span>
                           </div>
                           <button
                             type="button"
-                            className="sayit-dag-drawer-close"
+                            className="kibo-dag-drawer-close"
                             aria-label="Close inspector"
                             onClick={() => setSelectedId(null)}
                           >
@@ -777,26 +777,26 @@ export function PlanView({
                           </button>
                         </div>
 
-                        <p className="sayit-dag-drawer-desc">
+                        <p className="kibo-dag-drawer-desc">
                           {describeStep(selected.type, selected.call, displayNames)}
                         </p>
 
-                        <dl className="sayit-dag-tip-grid">
-                          <div className="sayit-dag-tip-row">
+                        <dl className="kibo-dag-tip-grid">
+                          <div className="kibo-dag-tip-row">
                             <dt>Node ID</dt>
                             <dd><code>{selected.id}</code></dd>
                           </div>
-                          <div className="sayit-dag-tip-row">
+                          <div className="kibo-dag-tip-row">
                             <dt>Type</dt>
                             <dd>{describeKind(selected.kind)}</dd>
                           </div>
-                          <div className="sayit-dag-tip-row">
+                          <div className="kibo-dag-tip-row">
                             <dt>Depends on</dt>
                             <dd>{depsText}</dd>
                           </div>
-                          <div className="sayit-dag-tip-row">
+                          <div className="kibo-dag-tip-row">
                             <dt>Call</dt>
-                            <dd><code className="sayit-dag-drawer-code">{selected.call}</code></dd>
+                            <dd><code className="kibo-dag-drawer-code">{selected.call}</code></dd>
                           </div>
                         </dl>
 
@@ -804,17 +804,17 @@ export function PlanView({
                           <div
                             className={
                               selectedResult.isError
-                                ? "sayit-dag-tip-output sayit-dag-tip-output-err"
-                                : "sayit-dag-tip-output"
+                                ? "kibo-dag-tip-output kibo-dag-tip-output-err"
+                                : "kibo-dag-tip-output"
                             }
                           >
-                            <div className="sayit-dag-tip-output-head">
+                            <div className="kibo-dag-tip-output-head">
                               <span>{selectedResult.isError ? "Error" : "Output"}</span>
                               {selectedResult.source ? (
-                                <span className="sayit-dag-tip-source">{selectedResult.source}</span>
+                                <span className="kibo-dag-tip-source">{selectedResult.source}</span>
                               ) : null}
                             </div>
-                            <p className="sayit-dag-drawer-result">{selectedResult.text}</p>
+                            <p className="kibo-dag-drawer-result">{selectedResult.text}</p>
                           </div>
                         ) : null}
                       </>
@@ -826,7 +826,7 @@ export function PlanView({
           </div>
 
           <div
-            className="sayit-graph-resizer"
+            className="kibo-graph-resizer"
             role="separator"
             aria-orientation="horizontal"
             aria-label="Drag to resize graph height"
@@ -835,7 +835,7 @@ export function PlanView({
             onPointerUp={handleResizerPointerEnd}
             onPointerCancel={handleResizerPointerEnd}
           >
-            <span className="sayit-graph-resizer-grip" aria-hidden="true" />
+            <span className="kibo-graph-resizer-grip" aria-hidden="true" />
           </div>
         </>
       ) : null}
@@ -853,28 +853,28 @@ export function PlanView({
                 <div
                   id="dag-node-tip"
                   role="tooltip"
-                  className="sayit-dag-tip"
+                  className="kibo-dag-tip"
                   style={{ top: hoverBox.top, left: hoverBox.left }}
                 >
-                  <div className="sayit-dag-tip-head">
-                    <span className="sayit-dag-tip-title">
+                  <div className="kibo-dag-tip-head">
+                    <span className="kibo-dag-tip-title">
                       {friendlyToolLabel(extractToolName(hovered.call), hovered.type, hovered.id)}
                     </span>
-                    <span className={`sayit-dag-tip-status status-${hoveredSemantic}`}>
+                    <span className={`kibo-dag-tip-status status-${hoveredSemantic}`}>
                       {hoveredStatus.label}
                     </span>
                   </div>
 
-                  <p className="sayit-dag-tip-call">
+                  <p className="kibo-dag-tip-call">
                     {describeStep(hovered.type, hovered.call, displayNames)}
                   </p>
 
-                  <dl className="sayit-dag-tip-grid">
-                    <div className="sayit-dag-tip-row">
+                  <dl className="kibo-dag-tip-grid">
+                    <div className="kibo-dag-tip-row">
                       <dt>Type</dt>
                       <dd>{describeKind(hovered.kind)}</dd>
                     </div>
-                    <div className="sayit-dag-tip-row">
+                    <div className="kibo-dag-tip-row">
                       <dt>Depends on</dt>
                       <dd>{depsText}</dd>
                     </div>
@@ -884,17 +884,17 @@ export function PlanView({
                     <div
                       className={
                         hoveredResult.isError
-                          ? "sayit-dag-tip-output sayit-dag-tip-output-err"
-                          : "sayit-dag-tip-output"
+                          ? "kibo-dag-tip-output kibo-dag-tip-output-err"
+                          : "kibo-dag-tip-output"
                       }
                     >
-                      <div className="sayit-dag-tip-output-head">
+                      <div className="kibo-dag-tip-output-head">
                         <span>{hoveredResult.isError ? "Error" : "Output"}</span>
                         {hoveredResult.source ? (
-                          <span className="sayit-dag-tip-source">{hoveredResult.source}</span>
+                          <span className="kibo-dag-tip-source">{hoveredResult.source}</span>
                         ) : null}
                       </div>
-                      <p className="sayit-dag-tip-result">{hoveredResult.text}</p>
+                      <p className="kibo-dag-tip-result">{hoveredResult.text}</p>
                     </div>
                   ) : null}
                 </div>

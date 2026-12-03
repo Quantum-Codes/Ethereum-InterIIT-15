@@ -323,10 +323,10 @@ export function SettingsCenter({
   ) => {
     const fieldKey = `${tok.symbol}:${field}`;
     const boxClass = [
-      "sayit-editable-cap",
-      "sayit-cap-box",
-      options.isMax ? "sayit-cap-box-max" : "",
-      options.isUnset ? "sayit-cap-box-unset" : "",
+      "kibo-editable-cap",
+      "kibo-cap-box",
+      options.isMax ? "kibo-cap-box-max" : "",
+      options.isUnset ? "kibo-cap-box-unset" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -337,8 +337,8 @@ export function SettingsCenter({
           type="number"
           className={
             options.isMax
-              ? "sayit-inline-cap-input sayit-inline-max-input"
-              : "sayit-inline-cap-input"
+              ? "kibo-inline-cap-input kibo-inline-max-input"
+              : "kibo-inline-cap-input"
           }
           aria-label={options.ariaLabel}
           min={options.min}
@@ -387,16 +387,16 @@ export function SettingsCenter({
     SETTINGS_CATEGORIES.find((c) => c.id === activeCategory) ?? SETTINGS_CATEGORIES[0];
 
   return (
-    <div className="sayit-settings-center">
-      <h1 className="sayit-settings-title">{activeCategoryObj.label}</h1>
+    <div className="kibo-settings-center">
+      <h1 className="kibo-settings-title">{activeCategoryObj.label}</h1>
 
       {saveBanner ? (
         <div
           ref={saveBannerRef}
           className={
             saveBanner.startsWith("Not saved")
-              ? "sayit-save-banner sayit-save-banner-error"
-              : "sayit-save-banner"
+              ? "kibo-save-banner kibo-save-banner-error"
+              : "kibo-save-banner"
           }
           role="status"
           aria-live="polite"
@@ -406,7 +406,7 @@ export function SettingsCenter({
       ) : null}
 
       {!hideCategoryTabs ? (
-        <div className="sayit-cat-tabs" role="tablist" aria-label="Settings modules">
+        <div className="kibo-cat-tabs" role="tablist" aria-label="Settings modules">
           {SETTINGS_CATEGORIES.map((cat) => (
             <button
               key={cat.id}
@@ -415,8 +415,8 @@ export function SettingsCenter({
               aria-selected={activeCategory === cat.id}
               className={
                 activeCategory === cat.id
-                  ? "sayit-cat-tab sayit-cat-tab-active"
-                  : "sayit-cat-tab"
+                  ? "kibo-cat-tab kibo-cat-tab-active"
+                  : "kibo-cat-tab"
               }
               onClick={() => onSelectCategory(cat.id)}
             >
@@ -426,35 +426,35 @@ export function SettingsCenter({
         </div>
       ) : null}
 
-      <div className="sayit-modules-stack">
+      <div className="kibo-modules-stack">
         {providersSlot ? (
           <section
-            className="sayit-module-card"
+            className="kibo-module-card"
             aria-label="Providers and Toolchain"
             hidden={!showModule("providers")}
           >
-            <div className="sayit-embedded-slot">{providersSlot}</div>
+            <div className="kibo-embedded-slot">{providersSlot}</div>
           </section>
         ) : null}
         <section
-          className="sayit-module-card"
+          className="kibo-module-card"
           aria-label="Wallet and Bridge"
           hidden={!showModule("wallet")}
         >
-          <div className="sayit-embedded-slot">{walletSlot}</div>
+          <div className="kibo-embedded-slot">{walletSlot}</div>
         </section>
 
         <section
-          className="sayit-module-card"
+          className="kibo-module-card"
           aria-label="Reset Password"
           hidden={!showModule("password")}
         >
           {pinConfigured && onPinResetDraftChange ? (
-            <form className="sayit-pin-reset-card" onSubmit={handleResetPasswordSubmit}>
-              <div className="sayit-pin-reset-fields">
-                <div className="sayit-pin-reset-row">
+            <form className="kibo-pin-reset-card" onSubmit={handleResetPasswordSubmit}>
+              <div className="kibo-pin-reset-fields">
+                <div className="kibo-pin-reset-row">
                   <label htmlFor="reset-old-pin">Old password</label>
-                  <div className="sayit-pin-field-wrap">
+                  <div className="kibo-pin-field-wrap">
                     <input
                       id="reset-old-pin"
                       type={showOldPin ? "text" : "password"}
@@ -471,7 +471,7 @@ export function SettingsCenter({
                     />
                     <button
                       type="button"
-                      className="sayit-pin-eye-btn"
+                      className="kibo-pin-eye-btn"
                       aria-label={showOldPin ? "Hide old password" : "Show old password"}
                       title={showOldPin ? "Hide password" : "Show password"}
                       onClick={() => setShowOldPin((v) => !v)}
@@ -481,9 +481,9 @@ export function SettingsCenter({
                   </div>
                 </div>
 
-                <div className="sayit-pin-reset-row">
+                <div className="kibo-pin-reset-row">
                   <label htmlFor="reset-new-pin">New password</label>
-                  <div className="sayit-pin-field-wrap">
+                  <div className="kibo-pin-field-wrap">
                     <input
                       id="reset-new-pin"
                       type={showNewPin ? "text" : "password"}
@@ -500,7 +500,7 @@ export function SettingsCenter({
                     />
                     <button
                       type="button"
-                      className="sayit-pin-eye-btn"
+                      className="kibo-pin-eye-btn"
                       aria-label={showNewPin ? "Hide new password" : "Show new password"}
                       title={showNewPin ? "Hide password" : "Show password"}
                       onClick={() => setShowNewPin((v) => !v)}
@@ -510,9 +510,9 @@ export function SettingsCenter({
                   </div>
                 </div>
 
-                <div className="sayit-pin-reset-row">
+                <div className="kibo-pin-reset-row">
                   <label htmlFor="reset-confirm-pin">Re-enter new password</label>
-                  <div className="sayit-pin-field-wrap">
+                  <div className="kibo-pin-field-wrap">
                     <input
                       id="reset-confirm-pin"
                       type={showConfirmPin ? "text" : "password"}
@@ -529,7 +529,7 @@ export function SettingsCenter({
                     />
                     <button
                       type="button"
-                      className="sayit-pin-eye-btn"
+                      className="kibo-pin-eye-btn"
                       aria-label={showConfirmPin ? "Hide re-entered password" : "Show re-entered password"}
                       title={showConfirmPin ? "Hide password" : "Show password"}
                       onClick={() => setShowConfirmPin((v) => !v)}
@@ -541,26 +541,26 @@ export function SettingsCenter({
               </div>
             </form>
           ) : (
-            <p className="sayit-pin-reset-desc">No password is set up yet.</p>
+            <p className="kibo-pin-reset-desc">No password is set up yet.</p>
           )}
         </section>
 
         <section
-          className="sayit-module-card"
+          className="kibo-module-card"
           aria-label="Help"
           hidden={!showModule("help")}
         >
-          {helpSlot ? <div className="sayit-embedded-slot">{helpSlot}</div> : null}
+          {helpSlot ? <div className="kibo-embedded-slot">{helpSlot}</div> : null}
         </section>
 
         <section
-          className="sayit-module-card"
+          className="kibo-module-card"
           aria-label="Per-Token Caps"
           hidden={!showModule("tokens")}
         >
-            {addTokenSlot ? <div className="sayit-embedded-slot">{addTokenSlot}</div> : null}
+            {addTokenSlot ? <div className="kibo-embedded-slot">{addTokenSlot}</div> : null}
 
-            <div className="sayit-token-grid">
+            <div className="kibo-token-grid">
               {tokens.map((tok) => {
                 const slug = tok.symbol.toLowerCase();
                 const isAdded = tok.builtin === false;
@@ -593,19 +593,19 @@ export function SettingsCenter({
                   : String(tok.autoSignThreshold);
                 const autoFieldError = autoErrors[tok.symbol] ?? null;
                 return (
-                  <div key={tok.symbol} className="sayit-token-card">
-                    <div className="sayit-token-top">
-                      <div className="sayit-token-title-group">
-                        <span className="sayit-token-symbol">{tok.symbol}</span>
-                        <span className="sayit-token-name">{tok.name}</span>
+                  <div key={tok.symbol} className="kibo-token-card">
+                    <div className="kibo-token-top">
+                      <div className="kibo-token-title-group">
+                        <span className="kibo-token-symbol">{tok.symbol}</span>
+                        <span className="kibo-token-name">{tok.name}</span>
                         {isAdded ? (
-                          <span className="sayit-token-added-badge">added</span>
+                          <span className="kibo-token-added-badge">added</span>
                         ) : null}
                       </div>
                       {isAdded && tok.address && onRemoveToken ? (
                         <button
                           type="button"
-                          className="sayit-token-remove-btn"
+                          className="kibo-token-remove-btn"
                           aria-label={`Remove ${tok.symbol}`}
                           title={`Remove ${tok.symbol}`}
                           disabled={removeTokenDisabled}
@@ -641,9 +641,9 @@ export function SettingsCenter({
                     </div>
 
                     {confirmingRemove && onRemoveToken ? (
-                      <div className="sayit-token-remove-confirm" role="alertdialog" aria-label={`Remove ${tok.symbol}`}>
+                      <div className="kibo-token-remove-confirm" role="alertdialog" aria-label={`Remove ${tok.symbol}`}>
                         <span>Remove {tok.symbol} from this network?</span>
-                        <div className="sayit-token-remove-confirm-actions">
+                        <div className="kibo-token-remove-confirm-actions">
                           <button
                             type="button"
                             className="btn btn-danger btn-sm"
@@ -667,19 +667,19 @@ export function SettingsCenter({
                     ) : null}
 
                     {noCapSet ? (
-                      <p className="sayit-token-nocap-hint">
+                      <p className="kibo-token-nocap-hint">
                         Set a cap before using this token
                       </p>
                     ) : null}
 
                     {loadedRuleError ? (
-                      <p className="sayit-token-rule-warn" role="alert">
+                      <p className="kibo-token-rule-warn" role="alert">
                         {loadedRuleError}
                       </p>
                     ) : null}
 
-                    <div className="sayit-slider-row">
-                      <div className="sayit-slider-labels">
+                    <div className="kibo-slider-row">
+                      <div className="kibo-slider-labels">
                         <span>Per-Request Cap</span>
                         {renderEditableCap(tok, "perTxCap", tok.perTxCap, {
                           min: 0.000001,
@@ -695,7 +695,7 @@ export function SettingsCenter({
                         id={`cap-per-request-${slug}`}
                         name={`capPerRequest_${slug}`}
                         type="range"
-                        className="sayit-range"
+                        className="kibo-range"
                         min={txSliderMin}
                         max={txSliderMax}
                         step={txSliderStep}
@@ -714,7 +714,7 @@ export function SettingsCenter({
                           }
                         }}
                       />
-                      <div className="sayit-slider-bounds">
+                      <div className="kibo-slider-bounds">
                         {renderEditableCap(tok, "minTxSlider", tok.minTxSlider ?? tok.step, {
                           min: 0.000001,
                           ariaLabel: `Edit per-request slider minimum for ${tok.symbol}`,
@@ -734,14 +734,14 @@ export function SettingsCenter({
                         })}
                       </div>
                       {txSliderError ? (
-                        <p className="sayit-cap-field-error" role="alert">
+                        <p className="kibo-cap-field-error" role="alert">
                           {txSliderError}
                         </p>
                       ) : null}
                     </div>
 
-                    <div className="sayit-slider-row">
-                      <div className="sayit-slider-labels">
+                    <div className="kibo-slider-row">
+                      <div className="kibo-slider-labels">
                         <span>Per-Recipient Cap</span>
                         {renderEditableCap(tok, "dailyCap", tok.dailyCap, {
                           min: 0.000001,
@@ -757,7 +757,7 @@ export function SettingsCenter({
                         id={`cap-per-recipient-${slug}`}
                         name={`capPerRecipient_${slug}`}
                         type="range"
-                        className="sayit-range"
+                        className="kibo-range"
                         min={dailySliderMin}
                         max={dailySliderMax}
                         step={dailySliderStep}
@@ -776,7 +776,7 @@ export function SettingsCenter({
                           }
                         }}
                       />
-                      <div className="sayit-slider-bounds">
+                      <div className="kibo-slider-bounds">
                         {renderEditableCap(tok, "minDailySlider", tok.minDailySlider ?? tok.step, {
                           min: 0.000001,
                           ariaLabel: `Edit per-recipient slider minimum for ${tok.symbol}`,
@@ -796,14 +796,14 @@ export function SettingsCenter({
                         })}
                       </div>
                       {dailySliderError ? (
-                        <p className="sayit-cap-field-error" role="alert">
+                        <p className="kibo-cap-field-error" role="alert">
                           {dailySliderError}
                         </p>
                       ) : null}
                     </div>
 
-                    <div className="sayit-token-footer">
-                      <label className="sayit-compact-field">
+                    <div className="kibo-token-footer">
+                      <label className="kibo-compact-field">
                         <span>Auto-approve ≤</span>
                         <input
                           id={`cap-auto-approve-${slug}`}
@@ -812,7 +812,7 @@ export function SettingsCenter({
                           min={0}
                           step="any"
                           className={
-                            autoFieldError || loadedRuleError ? "sayit-auto-input-error" : undefined
+                            autoFieldError || loadedRuleError ? "kibo-auto-input-error" : undefined
                           }
                           aria-invalid={Boolean(autoFieldError || loadedRuleError)}
                           value={autoDisplayValue}
@@ -849,7 +849,7 @@ export function SettingsCenter({
                         />
                       </label>
                       {autoFieldError ? (
-                        <p className="sayit-cap-field-error" role="alert">
+                        <p className="kibo-cap-field-error" role="alert">
                           {autoFieldError}
                         </p>
                       ) : null}
@@ -858,75 +858,75 @@ export function SettingsCenter({
                 );
               })}
             </div>
-            <p className="sayit-caps-hint">Click a value to change it.</p>
+            <p className="kibo-caps-hint">Click a value to change it.</p>
           </section>
 
         {signingSlot ? (
           <section
-            className="sayit-module-card"
+            className="kibo-module-card"
             aria-label="Signing and Approvals"
             hidden={!showModule("signing")}
           >
-            <div className="sayit-embedded-slot">{signingSlot}</div>
+            <div className="kibo-embedded-slot">{signingSlot}</div>
           </section>
         ) : null}
 
         {toolsSlot ? (
           <section
-            className="sayit-module-card"
+            className="kibo-module-card"
             aria-label="Tools"
             hidden={!showModule("tools")}
           >
-            <div className="sayit-embedded-slot">{toolsSlot}</div>
+            <div className="kibo-embedded-slot">{toolsSlot}</div>
           </section>
         ) : null}
 
         <section
-          className="sayit-module-card"
+          className="kibo-module-card"
           aria-label="AI Model Engine"
           hidden={!showModule("ai")}
         >
-          {llamaSlot ? <div className="sayit-embedded-slot">{llamaSlot}</div> : null}
+          {llamaSlot ? <div className="kibo-embedded-slot">{llamaSlot}</div> : null}
 
-          <div className="sayit-embedded-slot">{setupSlot}</div>
+          <div className="kibo-embedded-slot">{setupSlot}</div>
         </section>
 
         {webSearchSlot ? (
           <section
-            className="sayit-module-card"
+            className="kibo-module-card"
             aria-label="Web Search"
             hidden={!showModule("search")}
           >
-            <div className="sayit-embedded-slot">{webSearchSlot}</div>
+            <div className="kibo-embedded-slot">{webSearchSlot}</div>
           </section>
         ) : null}
 
         {addressBookSlot ? (
           <section
-            className="sayit-module-card"
+            className="kibo-module-card"
             aria-label="Address book"
             hidden={!showModule("address_book")}
           >
-            <div className="sayit-embedded-slot">{addressBookSlot}</div>
+            <div className="kibo-embedded-slot">{addressBookSlot}</div>
           </section>
         ) : null}
       </div>
 
       {showLogsModal ? (
         <div
-          className="sayit-modal-backdrop"
+          className="kibo-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="sayit-logs-modal-title"
+          aria-labelledby="kibo-logs-modal-title"
           onMouseDown={() => onShowLogsModalChange(false)}
         >
           <div
-            className="sayit-json-modal sayit-logs-modal"
+            className="kibo-json-modal kibo-logs-modal"
             onMouseDown={(event) => event.stopPropagation()}
           >
-            <div className="sayit-json-modal-head">
-              <h2 id="sayit-logs-modal-title">Activity Logs ({logs.length})</h2>
-              <div className="sayit-json-modal-actions">
+            <div className="kibo-json-modal-head">
+              <h2 id="kibo-logs-modal-title">Activity Logs ({logs.length})</h2>
+              <div className="kibo-json-modal-actions">
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"

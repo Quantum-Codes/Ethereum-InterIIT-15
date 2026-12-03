@@ -4,7 +4,7 @@ export interface EthDiamondProps {
 }
 
 export function EthDiamond({
-  className = "sayit-eth-icon",
+  className = "kibo-eth-icon",
   color = "currentColor",
 }: EthDiamondProps) {
   return (
@@ -29,7 +29,7 @@ export function EthDiamond({
 }
 
 export function KiboLogo({
-  className = "sayit-eth-icon",
+  className = "kibo-eth-icon",
 }: EthDiamondProps) {
   return (
     <svg
