@@ -6,11 +6,30 @@ A local-first security access layer sitting between AI models (local or optional
 
 ## 1. Quick Start & Dependencies
 
+### One-command setup and start (`source/launch.py`)
+
+Needs only **Python 3.11+** (3.13 tested) and **Node.js 18+** with npm; the launcher uses the standard library only. From the repository root:
+
+```powershell
+python source/launch.py setup            # Python and web packages, Tor, llama.cpp, SearXNG
+python source/launch.py setup --model    # optional: also the Gemma 4 E4B Q4_K_M model (about 5 GB)
+python source/launch.py start            # Tor, backend and page; opens http://127.0.0.1:5173
+python source/launch.py start --llama --searxng --anvil   # add the local model, local search, test chain
+python source/launch.py status           # what is installed and running
+```
+
+- **Setup downloads directly, not through Tor** (nothing private is sent while installing). Every download is pinned and checked against its published SHA-256 before unpacking: Tor Expert Bundle `16.0.3`, llama.cpp `b9873` (the build the local-model tests used; `--llama-build vulkan` for a GPU on Windows/Linux, Metal on Apple Silicon), and `gemma-4-E4B-it-Q4_K_M.gguf` at a fixed Hugging Face revision. Windows, Linux and macOS (x86_64 and arm64) are covered; only Windows was run end to end.
+- Downloaded programs go to `%LOCALAPPDATA%ccess-layer` (Windows) or `~/.local/share/access-layer`, next to SearXNG; logs go to its `logs/` folder.
+- **`start`** reads no settings (they stay in the PIN-locked vault) and uses the example settings' ports: Tor `9050`, llama-server `8080`, SearXNG `8888`, Anvil `8545`, backend `8765`, page `5173`. A service already listening on its port is reused (for example a Tor you run yourself). `--no-tor` skips Tor (then switch **Network** to direct in Settings). Anvil needs Foundry installed. Ctrl+C stops everything the launcher started.
+- Open the page in **one** tab: the backend serves one page at a time.
+
+The manual steps below do the same by hand.
+
 ### Prerequisites
 - **Python 3.13** (`uv` recommended) and pinned top-level dependencies in `source/requirements.txt` (`pydantic`, `pycryptodome`, `pymupdf`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `PySocks`, `keyring==25.6.0`, `rapidocr==3.10.0`, `onnxruntime==1.32.0`, `pytest`, `pytest-asyncio`), plus `requirements.lock.txt` (`FIX84`) for an exact copy of the tested transitive environment (`pip install -r source/requirements.lock.txt`).
 - **Node.js 18+ & npm** (for `source/web/` Vite + React + TypeScript UI and `@a16z/helios` WASM light client).
 - **Foundry (`anvil`)** for local chain or mainnet-fork testing (optional for Sepolia-only runs).
-- **Local LLM server** (`llama.cpp` `llama-server` on `http://127.0.0.1:8080/v1`, e.g. `Gemma 4 E4B` Q4_K_M GGUF) — the app does not start the model server.
+- **Local LLM server** (`llama.cpp` `llama-server` on `http://127.0.0.1:8080/v1`, e.g. `Gemma 4 E4B` Q4_K_M GGUF) — the backend does not start the model server; `source/launch.py start --llama` does.
 - **Tor** (`127.0.0.1:9050` SOCKS5h, default network mode):
   - Linux: `sudo apt install tor && sudo systemctl start tor`
   - macOS: `brew install tor && brew services start tor`

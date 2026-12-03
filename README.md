@@ -88,6 +88,15 @@ Contract addresses added for **Uniswap V2**, **SushiSwap V2**, and **Sepolia** w
 
 See [`docs/README.md`](docs/README.md) for complete setup, Tor, Helios, zk-API, and test commands.
 
+**Quick start** (Python 3.11+ and Node.js 18+; downloads Tor, llama.cpp and SearXNG, pinned and hash-checked):
+
+```powershell
+python source/launch.py setup
+python source/launch.py start
+```
+
+Add `setup --model` and `start --llama` for the local Gemma model, `--searxng` for local search, `--anvil` for the test chain.
+
 ### Prerequisites & Quick Checks
 - **Python 3.13** (`source/requirements.txt` pins top-level dependencies; `source/requirements.lock.txt` via `pip install -r source/requirements.lock.txt` provides the exact tested environment including transitive packages [`FIX84`]; see also `tests/test_fix83_open_rows.py` and `tests/test_fix84_fresh_machine.py`)
 - **Node.js 18+**
