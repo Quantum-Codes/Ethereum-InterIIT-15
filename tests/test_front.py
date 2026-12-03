@@ -685,18 +685,74 @@ def test_planner_rejects_invented_placeholder_unoffered_option_and_check_registr
         )
     assert exc_opt.value.code == "plan_failed"
 
-    # check_registry forbidden in DAG
+    # A parentless check_registry leaf (an address-book question) needs no lookup turn since 4 Dec ...
+    leaf = plan(
+        tagged,
+        {"Alice": ALICE},
+        _fake_llm([
+            'action: dag\nthought: "cr"\nnodes:\n  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}\n',
+        ]),
+        lambda q, opts: None,
+    )
+    assert [n.call for n in leaf.nodes] == ["check_registry(<name_1>)"]
+
+    # ... but check_registry may still never feed another node
+    feeding = (
+        'action: dag\nthought: "cr"\nnodes:\n'
+        '  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}\n'
+        '  - {id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}\n'
+    )
     with pytest.raises(ModuleError) as exc_cr:
-        plan(
-            tagged,
-            {"Alice": ALICE},
-            _fake_llm([
-                'action: dag\nthought: "cr"\nnodes:\n  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}\n',
-                'action: dag\nthought: "cr"\nnodes:\n  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}\n',
-            ]),
-            lambda q, opts: None,
-        )
+        plan(tagged, {"Alice": ALICE}, _fake_llm([feeding, feeding]), lambda q, opts: None)
     assert exc_cr.value.code == "plan_failed"
+
+
+def test_contact_name_used_directly_resolves_in_code_without_lookup_turn():
+    """4 Dec: the model writes <name_i> as an address; the plan reaches the checks with the contact's address."""
+    book = {"Alice": ALICE}
+    tagged = tag_request("Send 25.5 USDC to Alice.", book)
+    calls: list[list[dict[str, str]]] = []
+    reply = 'action: dag\nthought: "send"\nnodes:\n  - {id: n1, type: tool, call: "send(<name_1>, <amount_1>, <currency_1>)", parents: []}\n'
+
+    def llm(messages: list[dict[str, str]]) -> str:
+        calls.append(messages)
+        return reply
+
+    res = plan(tagged, book, llm, lambda q, opts: None)
+    assert len(calls) == 1 and [m["role"] for m in calls[0]] == ["system", "user"]
+    assert "<registry>" not in calls[0][1]["content"] and ALICE.lower() not in calls[0][1]["content"].lower()
+    (node,) = res.nodes
+    m = re.fullmatch(r"send\((<crypto_address_\d+>), <amount_1>, <currency_1>\)", node.call)
+    assert m is not None, node.call
+    entry = next(e for e in res.entries if e.placeholder == m.group(1))
+    assert entry.value.lower() == ALICE.lower() and entry.origins == {"address_book"}
+
+
+def test_prompt_has_no_lookup_turn_and_explains_text_type():
+    one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
+    assert "action: lookup" not in one_model and "<registry>" not in one_model and "<choice>" not in one_model
+    assert "## Contacts" in one_model and "write <name_i>" in one_model
+    assert "Shape 3" not in one_model and "Shape 4" not in one_model
+    assert "not even to set the order of steps" in one_model
+    assert [m for m in re.findall(r"^## (D\d+)\.", one_model, re.M)] == [f"D{i}" for i in range(1, 12)]
+
+
+def test_contact_name_inside_quoted_search_string_is_not_replaced():
+    from access_layer.front.planner import _replace_unquoted_names
+
+    mapping = {"<name_1>": "<crypto_address_3>"}
+    assert _replace_unquoted_names("send(<name_1>, <amount_1>, <currency_1>)", mapping) == (
+        "send(<crypto_address_3>, <amount_1>, <currency_1>)"
+    )
+    assert _replace_unquoted_names("websearch(\"who is <name_1>\", 'text')", mapping) == (
+        "websearch(\"who is <name_1>\", 'text')"
+    )
+    assert _replace_unquoted_names("allowance(<currency_1>, 'me', <name_1>)", mapping) == (
+        "allowance(<currency_1>, 'me', <crypto_address_3>)"
+    )
+    assert _replace_unquoted_names("send(<name_2>, <amount_1>, <currency_1>)", mapping) == (
+        "send(<name_2>, <amount_1>, <currency_1>)"
+    )
 
 
 def test_planner_turn_limit():
@@ -1246,11 +1302,21 @@ def test_one_model_prompt_examples_parse_and_check_dag():
         DictEntry(placeholder="<crypto_address_3>", value=CAROL, origins={"user"}),
         DictEntry(placeholder="<ens_1>", value="vitalik.eth", origins={"user"}),
         DictEntry(placeholder="<url_1>", value="https://example.com/inv", origins={"user"}),
+        # Contacts: the planner resolves <name_i> to an address-book <crypto_address_j> before checks (4 Dec).
+        DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
+        DictEntry(placeholder="<name_2>", value="Bob", origins={"user"}),
+        DictEntry(placeholder="<name_3>", value="Carol", origins={"user"}),
+        DictEntry(placeholder="<crypto_address_4>", value=ALICE, origins={"address_book"}),
+        DictEntry(placeholder="<crypto_address_5>", value=BOB, origins={"address_book"}),
+        DictEntry(placeholder="<crypto_address_6>", value=CAROL, origins={"address_book"}),
     ]
+    resolved = {"<name_1>": "<crypto_address_4>", "<name_2>": "<crypto_address_5>", "<name_3>": "<crypto_address_6>"}
+
+    from access_layer.front.planner import _names_to_addresses
 
     for num, _header, nodes_block in matches:
         yaml_text = "action: dag\nthought: \"example\"\nnodes:\n" + nodes_block
-        nodes = parse_dag(yaml_text)
+        nodes = _names_to_addresses(parse_dag(yaml_text), resolved)
         assert len(nodes) >= 1
         # <doc_0> (the app info document) is attached to every run.
         attachments = {"<doc_0>", "<doc_1>"} if num == "7" else {"<doc_0>"}
@@ -1888,11 +1954,14 @@ def test_fix21_build_clarification_question_and_prompt_example():
     )
     assert m is not None
     yaml_text = 'action: dag\nthought: "clarified"\nnodes:\n' + m.group(1)
-    nodes = parse_dag(yaml_text)
+    from access_layer.front.planner import _names_to_addresses
+
+    nodes = _names_to_addresses(parse_dag(yaml_text), {"<name_1>": "<crypto_address_1>"})
     assert len(nodes) == 1
     check_dag(
         nodes,
         [
+            DictEntry(placeholder="<name_1>", value="Alice", origins={"user"}),
             DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins={"address_book"}),
             DictEntry(placeholder="<amount_1>", value="0.5", origins={"user"}),
             DictEntry(placeholder="<currency_1>", value="ETH", origins={"user"}),
@@ -2266,8 +2335,8 @@ def test_hc12_unsupported_action_error_code_and_prompt():
     rules = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
     one_model = (REPO_ROOT / "prompts" / "one_model.txt").read_text(encoding="utf-8")
     assert one_model == head + rules
-    shape3 = head.split("## Shape 3: error", 1)[1].split("## Shape 4:", 1)[0]
-    assert "unsupported_action" in shape3
+    shape_error = head.split("## Shape 1: error", 1)[1].split("## Shape 2:", 1)[0]
+    assert "unsupported_action" in shape_error
 
 
 

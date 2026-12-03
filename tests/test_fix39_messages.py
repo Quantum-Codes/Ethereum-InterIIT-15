@@ -517,7 +517,8 @@ def test_prompt_does_not_call_address_book_questions_unsupported():
 
     text = ((Path(__file__).resolve().parents[1] / "source") / "prompts" / "one_model.txt").read_text(encoding="utf-8")
     assert "[lookup-only]" not in text
-    assert "names the user asks\nabout directly" in text
+    # 4 Dec: no lookup turn; address-book questions are a check_registry(<name_i>) leaf.
+    assert "to answer address-book questions" in text
     assert "questions about the user's own address book" in text and "never unsupported_action" in text
 
 

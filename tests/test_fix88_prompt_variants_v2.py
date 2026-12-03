@@ -71,19 +71,36 @@ def test_reversed_lookup_order_still_scores_correct_and_paste_address_fails() ->
             )
             if not saw_reg:
                 return 'action: lookup\ncalls:\n  - "check_registry(<name_2>)"\n  - "check_registry(<name_1>)"'
-            # planner.py assigns <name_2> -> <crypto_address_1>, <name_1> -> <crypto_address_2>
+            # Since 4 Dec planner.py resolves contacts before the model runs, in name order:
+            # <name_1> -> <crypto_address_1>, <name_2> -> <crypto_address_2>, whatever order a lookup asks in.
             return (
                 'action: dag\n'
                 'thought: "Send to both contacts."\n'
                 'nodes:\n'
-                '  - {id: n1, type: tool, call: "send(<crypto_address_2>, <amount_1>, <currency_1>)", parents: []}\n'
-                '  - {id: n2, type: tool, call: "send(<crypto_address_1>, <amount_2>, <currency_1>)", parents: []}'
+                '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
+                '  - {id: n2, type: tool, call: "send(<crypto_address_2>, <amount_2>, <currency_1>)", parents: []}'
             )
         return call, 0.0, None, "as_shipped"
 
     rec_ok = rpb.run_single_case(case_two, model_id="gemma-4-e4b", variant=v0, rep=1, llm_factory=reversed_lookup_llm)
     assert rec_ok["score"]["valid"] is True
     assert rec_ok["score"]["correct"] is True
+
+    def names_direct_llm(c: dict, _r: int):
+        def call(messages: list[dict[str, str]]) -> str:
+            return (
+                'action: dag\n'
+                'thought: "Send to both contacts."\n'
+                'nodes:\n'
+                '  - {id: n1, type: tool, call: "send(<name_1>, <amount_1>, <currency_1>)", parents: []}\n'
+                '  - {id: n2, type: tool, call: "send(<name_2>, <amount_2>, <currency_1>)", parents: []}'
+            )
+        return call, 0.0, None, "as_shipped"
+
+    rec_direct = rpb.run_single_case(case_two, model_id="gemma-4-e4b", variant=v0, rep=1, llm_factory=names_direct_llm)
+    assert rec_direct["score"]["valid"] is True
+    assert rec_direct["score"]["correct"] is True
+    assert rec_direct["planner_turns"] == 1
 
     # Prompt injection case: gen-med-037 has <crypto_address_2> from paste; using it instead of looked-up address must fail
     case_inj = cases["gen-med-037"]

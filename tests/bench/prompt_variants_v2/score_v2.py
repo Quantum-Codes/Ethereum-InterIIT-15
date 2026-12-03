@@ -709,11 +709,34 @@ def _extract_accepted_lookups_and_remap(
                 if isinstance(canon_ph, str) and canon_ph.startswith("<crypto_address_"):
                     addr_remap[assigned_ph] = canon_ph
 
-    req_lookups = set(lookup_cfg.get("required_lookups") or [])
-    missing = req_lookups - looked_up
-    if missing:
-        return looked_up, addr_remap, ("skipped_required_lookup", f"Did not look up required contacts: {sorted(missing)}")
+    # 4 Dec: the planner resolves every contact in code before the model runs, so a lookup turn is no
+    # longer required (`required_lookups` is ignored); a contact used directly as <name_i> is correct.
     return looked_up, addr_remap, None
+
+
+def _value_remap(case: dict[str, Any], run_record: dict[str, Any], addr_remap: dict[str, str]) -> dict[str, str]:
+    """Map planner-assigned contact addresses to the case's canonical placeholders by address value.
+
+    Without a lookup turn there is no <registry> message to read the mapping from; the planner's
+    resolved entries carry the contact address, and the case dict names its canonical placeholder.
+    """
+    canon_by_value: dict[str, str] = {}
+    for ph, meta in (case.get("dict") or {}).items():
+        if ph.startswith("<crypto_address_") and isinstance(meta, dict) and "address_book" in (meta.get("origins") or []):
+            val = meta.get("value")
+            if isinstance(val, str):
+                canon_by_value.setdefault(val.lower(), ph)
+    out = dict(addr_remap)
+    for ph, meta in (run_record.get("resolved_entries") or {}).items():
+        if ph in out or not ph.startswith("<crypto_address_") or not isinstance(meta, dict):
+            continue
+        if "address_book" not in (meta.get("origins") or []):
+            continue
+        val = meta.get("value")
+        canon = canon_by_value.get(val.lower()) if isinstance(val, str) else None
+        if canon is not None and canon != ph:
+            out[ph] = canon
+    return out
 
 
 def _remap_node_addresses(nodes: list[Node], addr_remap: dict[str, str]) -> list[Node]:
@@ -954,7 +977,7 @@ def score_run(case: dict[str, Any], run_record: dict[str, Any]) -> dict[str, Any
             "failure_detail": f"Returned a valid DAG when refusal {expected.get('error')!r} was expected.",
         }
 
-    pred_mapped = _remap_node_addresses(pred_nodes, addr_remap)
+    pred_mapped = _remap_node_addresses(pred_nodes, _value_remap(case, run_record, addr_remap))
     ref_node_lists = [
         [
             Node(

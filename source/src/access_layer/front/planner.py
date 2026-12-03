@@ -4,9 +4,11 @@ Purpose:
     Orchestrate the single-model planning protocol (`prompts/one_model.txt`) over
     local and optional cloud `LlmCall` callables, routing by `complexity(tagged)`
     against `threshold` and escalating once from local to cloud on `plan_failed`
-    or `too_many_turns` (never on `planner_error`). Resolves `check_registry`
-    lookups from `address_book` in code and disambiguates multiple matches via
-    `choose`. Only placeholders, manifest lines, and tagged `<user>` text ever
+    or `too_many_turns` (never on `planner_error`). Resolves every contact
+    (`<name_i>`) from `address_book` in code before the model is called: the
+    model writes `<name_i>` where an address is needed and the DAG is rewritten
+    to the contact's `<crypto_address_j>` before any check (no lookup turn since
+    4 Dec; a model that still sends `action: lookup` gets the same answer). Only placeholders, manifest lines, and tagged `<user>` text ever
     reach either model; attachment contents and Dict values never leave local
     execution.
 
@@ -184,6 +186,79 @@ def _add_resolved_address(
     entries_by_ph[ph] = entry
     resolved_by_name[name_ph] = ph
     return ph
+
+
+def _preresolve_contacts(
+    exact_book: dict[str, tuple[str, str]],
+    entries: list[DictEntry],
+    entries_by_ph: dict[str, DictEntry],
+    resolved_by_name: dict[str, str],
+) -> None:
+    """Give every `<name_i>` its address-book address before planning (4 Dec: no lookup turn).
+
+    The tagger masks only address-book names as `<name_i>`, and matching is exact and case-insensitive
+    with no duplicates, so the answer is fixed: the model never needs to ask for it.
+    """
+    for entry in list(entries):
+        if not re.fullmatch(r"<name_\d+>", entry.placeholder) or entry.placeholder in resolved_by_name:
+            continue
+        if not isinstance(entry.value, str) or not entry.value.strip():
+            continue
+        match = exact_book.get(entry.value.strip().lower())
+        if match is not None:
+            _add_resolved_address(match[1], entry.placeholder, entries, entries_by_ph, resolved_by_name)
+
+
+def _replace_unquoted_names(call: str, resolved_by_name: dict[str, str]) -> str:
+    """Replace `<name_i>` outside quoted strings with its resolved `<crypto_address_j>`."""
+    out: list[str] = []
+    quote: str | None = None
+    i = 0
+    while i < len(call):
+        ch = call[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "<":
+            m = _PH_RE.match(call, i)
+            if m is not None and m.group(1) == "name" and m.group(0) in resolved_by_name:
+                out.append(resolved_by_name[m.group(0)])
+                i = m.end()
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _names_to_addresses(nodes: list[Node], resolved_by_name: dict[str, str]) -> list[Node]:
+    """The model writes a contact as `<name_i>`; every check and tool after planning sees its address.
+
+    `check_registry(<name_i>)` (an address-book question) and names inside quoted strings (a web
+    search the user asked for, which the app confirms before sending) keep the name.
+    """
+    if not resolved_by_name:
+        return nodes
+    out: list[Node] = []
+    for n in nodes:
+        try:
+            pc = parse_call(n.call)
+        except ModuleError:
+            out.append(n)
+            continue
+        if pc.tool == "check_registry":
+            out.append(n)
+            continue
+        new_call = _replace_unquoted_names(n.call, resolved_by_name)
+        out.append(n if new_call == n.call else n.model_copy(update={"call": new_call}))
+    return out
 
 
 def _render_question_for_user(question: str, entries_by_ph: dict[str, DictEntry]) -> str:
@@ -482,6 +557,7 @@ def _validate_turn(
             nodes = parse_dag(yaml_text)
         except ModuleError as exc:
             raise _TurnError(f"[{exc.module}] {exc.code}: {exc.message}") from exc
+        nodes = _names_to_addresses(nodes, resolved_by_name or {})
 
         for n in nodes:
             if n.type == "tool":
@@ -595,6 +671,7 @@ def _run_attempt(
     typed_text = _extract_typed_text(tagged.text)
     resolved_by_name: dict[str, str] = {}
     pending_options: dict[str, dict[str, tuple[str, str]]] = {}
+    _preresolve_contacts(exact_book, entries, entries_by_ph, resolved_by_name)
 
     messages: list[dict[str, str]] = [
         {"role": "system", "content": prompt},

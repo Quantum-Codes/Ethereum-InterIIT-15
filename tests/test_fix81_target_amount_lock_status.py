@@ -30,7 +30,8 @@ def test_prompt_has_worked_example_converting_with_the_exchange_rate():
     ex = m.group(0)
     assert 'get_exchange_Rate(<currency_2>, <currency_1>)' in ex
     assert 'math(<amount_1> / <output_1>)' in ex
-    assert 'swap_and_send(<currency_2>, <currency_1>, <output_2>, <crypto_address_1>)' in ex
+    # 4 Dec: a contact is written as its <name_i>; the planner swaps in the address before checks.
+    assert 'swap_and_send(<currency_2>, <currency_1>, <output_2>, <name_1>)' in ex
 
 
 def test_prompt_built_file_matches_parts():
