@@ -3948,7 +3948,7 @@ def test_fix23_timeout_seconds_settings_validation(tmp_path: Path):
     loaded_def = load_settings(p_def)
     assert loaded_def.llm.timeout_seconds == 180
     assert loaded_def.cloud_llm is not None
-    assert loaded_def.cloud_llm.timeout_seconds == 60
+    assert loaded_def.cloud_llm.timeout_seconds == 300  # whole-reply limit since FL-154
 
     # 2. Valid configured values (boundary 5 and 900, float)
     for t_val in (5, 900, 180, 45.5):
@@ -4016,7 +4016,7 @@ def test_fix23_app_settings_examples_and_readme():
     # Verify examples/app_settings.cloud.json
     ex_cloud = json.loads((REPO_ROOT / "examples" / "app_settings.cloud.json").read_text(encoding="utf-8"))
     assert ex_cloud["model_options"][0]["timeout_seconds"] == 180
-    assert ex_cloud["model_options"][1]["timeout_seconds"] == 120
+    assert ex_cloud["model_options"][1]["timeout_seconds"] == 300  # whole-reply limit since FL-154
 
     # Verify README.md settings documentation
     readme = (REPO_ROOT.parent / "README.md").read_text(encoding="utf-8")
@@ -4240,9 +4240,9 @@ def test_new02_model_options_local_default_timeout(tmp_path: Path):
     loaded = load_settings(p)
     assert loaded.model_options[0].timeout_seconds == 180
     assert loaded.llm.timeout_seconds == 180
-    assert loaded.model_options[1].timeout_seconds == 60
+    assert loaded.model_options[1].timeout_seconds == 300  # whole-reply limit since FL-154
     assert loaded.cloud_llm is not None
-    assert loaded.cloud_llm.timeout_seconds == 60
+    assert loaded.cloud_llm.timeout_seconds == 300
 
     cfg_bad = {
         "rpc": "http://127.0.0.1:8545",

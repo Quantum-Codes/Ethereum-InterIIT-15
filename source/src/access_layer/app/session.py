@@ -190,6 +190,10 @@ _ERC20_SEL_SYMBOL = "0x95d89b41"
 _ERC20_SEL_NAME = "0x06fdde03"
 _ERC20_SEL_DECIMALS = "0x313ce567"
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
+# Default time limit for a whole cloud or zk-API model reply. Since FL-154 the limit covers the whole
+# reply, not each wait for data; planner bench v3 saw Flash turns of up to 23.3k output tokens (mostly
+# thinking), about two minutes, and Tor adds to that. Local models keep 180 s.
+CLOUD_TIMEOUT_SECONDS = 300
 _RPC_OPTION_KEYS = frozenset({"id", "label", "url", "chain_id", "kind", "api_key_env", "helios", "tor", "_note"})
 _EXCHANGE_OPTION_KEYS = frozenset({"id", "label", "router", "chain_id", "verified", "_note"})
 _SEARCH_OPTION_KEYS = frozenset({"id", "label", "kind", "url", "api_key_env", "_note"})
@@ -1433,7 +1437,7 @@ def _parse_llm_entry(
             api_key_env=env_name or "",
         )
 
-    effective_default = default_timeout if default_timeout is not None else (180 if field_name == "llm" else 60)
+    effective_default = default_timeout if default_timeout is not None else (180 if field_name == "llm" else CLOUD_TIMEOUT_SECONDS)
     timeout_seconds: float = effective_default
     if "timeout_seconds" in llm_raw:
         raw_timeout = llm_raw.get("timeout_seconds")
@@ -1991,7 +1995,7 @@ def _parse_model_options(
                     f"model_options[{idx}].tickets_env must be an environment variable name, not a ticket, key, or file path",
                     field="tickets_env",
                 )
-            raw_timeout = item.get("timeout_seconds", 180)
+            raw_timeout = item.get("timeout_seconds", CLOUD_TIMEOUT_SECONDS)
             if (
                 isinstance(raw_timeout, bool)
                 or not isinstance(raw_timeout, (int, float))
@@ -2032,7 +2036,7 @@ def _parse_model_options(
                 llm_sub,
                 f"model_options[{idx}]" if kind == "local" else "cloud_llm",
                 allow_missing_key=(kind == "cloud"),
-                default_timeout=180 if kind == "local" else 60,
+                default_timeout=180 if kind == "local" else CLOUD_TIMEOUT_SECONDS,
             )
             options.append(
                 ModelOption(
@@ -4219,7 +4223,7 @@ class AppSession:
                 raise _err("bad_setup", "api_key is required to add a cloud model")
             if creating_zkapi and ticket_code is None:
                 raise _err("bad_setup", "ticket_code is required to add a zk-API model")
-            timeout = 180.0 if creating_zkapi else 120.0
+            timeout = float(CLOUD_TIMEOUT_SECONDS)
             if "timeout_seconds" in msg:
                 raw_timeout = msg.get("timeout_seconds")
                 if (

@@ -6,10 +6,10 @@ import { WarnCard } from "./WarnCard";
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
  * Models are not listed here: they come from each provider's own models endpoint. */
 const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: string; timeout: number; tor?: boolean }[] = [
-  { provider: "gemini", id: "gemini-flash", label: "Google (Gemini)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", timeout: 120, tor: false },
-  { provider: "openai", id: "openai", label: "OpenAI (GPT)", baseUrl: "https://api.openai.com/v1", timeout: 120 },
-  { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", timeout: 120 },
-  { provider: "anthropic", id: "anthropic-claude", label: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", timeout: 180 },
+  { provider: "gemini", id: "gemini-flash", label: "Google (Gemini)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", timeout: 300, tor: false },
+  { provider: "openai", id: "openai", label: "OpenAI (GPT)", baseUrl: "https://api.openai.com/v1", timeout: 300 },
+  { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", timeout: 300 },
+  { provider: "anthropic", id: "anthropic-claude", label: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", timeout: 300 },
 ];
 const ZKAPI_BASE_URL = "https://openrouter.ai/api/v1";
 
@@ -110,7 +110,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   const pendingSecretRef = useRef<{ action: "save" | "delete"; kind: "apiKey" | "ticketCode" } | null>(null);
   const [modelName, setModelName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
-  const [timeoutSeconds, setTimeoutSeconds] = useState("60");
+  const [timeoutSeconds, setTimeoutSeconds] = useState("300");
   const [threshold, setThreshold] = useState("5");
   const [askCloud, setAskCloud] = useState(true);
   // allow_remote_extractor is not shown here (who reads documents is the "Read documents and web pages
@@ -346,7 +346,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       setModelName(saved?.model ?? first?.id ?? "");
       setEffort("");
       setBaseUrl(ZKAPI_BASE_URL);
-      setTimeoutSeconds(String(saved?.timeoutSeconds ?? 180));
+      setTimeoutSeconds(String(saved?.timeoutSeconds ?? 300));
       return;
     }
     const p = DIRECT_PROVIDERS.find((d) => `cloud:${d.provider}` === key);

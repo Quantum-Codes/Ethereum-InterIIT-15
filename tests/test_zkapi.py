@@ -202,7 +202,7 @@ def test_zkapi_settings_valid_and_defaults(tmp_path: Path, monkeypatch: pytest.M
     zk_opt = next(o for o in settings.model_options if o.id == "zkapi-gemini")
     assert zk_opt.kind == "zkapi"
     assert zk_opt.tickets_env == "ZKAPI_TICKETS_FILE"
-    assert zk_opt.timeout_seconds == 180
+    assert zk_opt.timeout_seconds == 300  # whole-reply limit since FL-154
     assert settings.cloud_model_default == "zkapi-gemini"
 
     # Ticket strings must be in all_secrets and redacted from repr
