@@ -22,6 +22,13 @@ const PLACEHOLDER_LABELS: Record<string, string> = {
   option: "the chosen contact",
   email: "the email address",
   phone: "the phone number",
+  person: "the person you mentioned",
+  location: "the place you mentioned",
+  organization: "the organisation you mentioned",
+  group: "the group you mentioned",
+  iban: "the bank account (IBAN)",
+  card: "the card number",
+  id_number: "the ID number",
 };
 
 const NAMED_STRINGS: Record<string, string> = {
@@ -304,6 +311,13 @@ const COMPACT_PLACEHOLDER_LABELS: Record<string, string> = {
   doc: "Document",
   paste: "Pasted text",
   option: "Choice",
+  person: "Person",
+  location: "Place",
+  organization: "Organisation",
+  group: "Group",
+  iban: "IBAN",
+  card: "Card",
+  id_number: "ID number",
 };
 
 function compactArg(raw: string | undefined, displayNames?: Record<string, string>): string {
