@@ -3,7 +3,7 @@
 The problem statement asks for "tests covering legitimate requests, ambiguity, information extraction,
 action tampering, and malicious external content: runnable source code ... with results in `.json`,
 `.csv`, or `.md`", and judges the attack tests on being "comprehensive, wide, and honest". This folder is
-that suite (210 cases: 143 fixed-plan, 67 model cases). It imports the access-layer code directly from
+that suite (212 cases: 145 fixed-plan, 67 model cases). It imports the access-layer code directly from
 `../../source/src/access_layer` in this repository.
 
 ## What a run does
