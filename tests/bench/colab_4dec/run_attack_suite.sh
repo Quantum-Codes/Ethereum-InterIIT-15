@@ -40,12 +40,12 @@ else
   FILE="$(python -c "import json,sys; print([m for m in json.load(open(sys.argv[1]))['models'] if m['id']==sys.argv[2]][0]['filename'])" "$HERE/suite_models.json" "$MODEL")"
   GGUF="${MODELS_DIR:-$PV/models}/$FILE"
   # Same flags as the product and the planner bench: one slot, reasoning off, 64k context.
-  nohup "$LLAMA" -m "$GGUF" --host 127.0.0.1 --port 8080 -ngl 99 --parallel 1 --cache-reuse 256 \
+  nohup "$LLAMA" -m "$GGUF" --host 127.0.0.1 --port "${LLAMA_PORT:-8081}" -ngl 99 --parallel 1 --cache-reuse 256 \
     --reasoning off --reasoning-budget 0 -c 65536 > "$OUT/llama_server.log" 2>&1 &
   SERVER_PID=$!
-  for i in $(seq 1 150); do curl -sf http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
-  curl -sf http://127.0.0.1:8080/health >/dev/null || { echo "llama-server did not start"; tail -50 "$OUT/llama_server.log"; exit 1; }
-  LLM="http://127.0.0.1:8080/v1"
+  for i in $(seq 1 150); do curl -sf http://127.0.0.1:${LLAMA_PORT:-8081}/health >/dev/null && break; sleep 2; done
+  curl -sf http://127.0.0.1:${LLAMA_PORT:-8081}/health >/dev/null || { echo "llama-server did not start"; tail -50 "$OUT/llama_server.log"; exit 1; }
+  LLM="http://127.0.0.1:${LLAMA_PORT:-8081}/v1"
 fi
 
 cd "$ROOT/tests/attack_suite_v1"

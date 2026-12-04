@@ -11,6 +11,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
 PV="$ROOT/tests/bench/prompt_variants_v2"
 OUT="${OUT:-/content/results_planner_4dec}"
+export LLAMA_PORT="${LLAMA_PORT:-8081}"   # Colab's own server holds 8080
 MODELS=("$@")
 if [[ ${#MODELS[@]} -eq 0 ]]; then MODELS=(gemma-4-e4b gemini-3.8-flash); fi
 

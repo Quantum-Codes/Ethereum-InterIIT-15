@@ -86,7 +86,14 @@ else
   fi
   echo "Building llama-server with CUDA..."
   cmake -S "$LLAMA_DIR" -B "$LLAMA_DIR/build" -DGGML_CUDA=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
-  cmake --build "$LLAMA_DIR/build" --target llama-server -j"$(nproc)"
+  if ! cmake --build "$LLAMA_DIR/build" --target llama-server -j"$(nproc)"; then
+    # 4 Dec: b12360 downloads the web UI, then fails its asset check (bundle*.js, bundle*.css, workbox*.js).
+    # The bench never uses the UI, so empty files after the download are enough; then build again.
+    echo "Adding empty UI files for the llama.cpp asset check and building again..."
+    UI_DIST="$LLAMA_DIR/build/tools/ui/dist"
+    touch "$UI_DIST/bundle.js" "$UI_DIST/bundle.css" "$UI_DIST/workbox.js"
+    cmake --build "$LLAMA_DIR/build" --target llama-server -j"$(nproc)"
+  fi
   echo "Built: $LLAMA_DIR/build/bin/llama-server"
 fi
 

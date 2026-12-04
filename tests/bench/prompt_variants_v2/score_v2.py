@@ -384,7 +384,33 @@ def _split_binary_masked(expr: str) -> tuple[str, str, str] | None:
     return unmask(parts[0]), parts[1], unmask(parts[2])
 
 
+# Set per case by _score_run (4 Dec): numeric placeholders with the same value in the case dict
+# ("approve 500" tagged <number_2> next to "transferFrom 500 USDC" tagged <amount_1>) count as one value.
+_SAME_VALUE: dict[str, str] = {}
+# Set per case by _score_run (4 Dec): <name_i> -> the contact's address placeholder, so a question
+# that names the contact counts as showing the contact's address.
+_NAME_TO_ADDR: dict[str, str] = {}
+
+
+def _set_case_maps(case: dict[str, Any]) -> None:
+    _SAME_VALUE.clear()
+    _NAME_TO_ADDR.clear()
+    first: dict[Fraction, str] = {}
+    for ph, meta in sorted((case.get("dict") or {}).items()):
+        if not _NUMERIC_PH_RE.fullmatch(ph):
+            continue
+        try:
+            val = Fraction(str(meta.get("value") if isinstance(meta, dict) else meta))
+        except (ValueError, ZeroDivisionError):
+            continue
+        _SAME_VALUE[ph] = first.setdefault(val, ph)
+    for name, ent in ((case.get("lookup") or {}).get("registry") or {}).items():
+        if isinstance(ent, dict) and str(ent.get("address", "")).startswith("<crypto_address_"):
+            _NAME_TO_ADDR[name] = ent["address"]
+
+
 def _leaf_number(desc: str) -> Fraction:
+    desc = _SAME_VALUE.get(desc, desc)
     h = int(hashlib.sha256(desc.encode("utf-8")).hexdigest()[:12], 16)
     return Fraction(h % 1_000_003 + 7, 13)
 
@@ -478,6 +504,11 @@ class _Graph:
                 lc, rc = self.operand_canon(left), self.operand_canon(right)
             if op in _CMP_FLIP:
                 lc, op, rc = rc, _CMP_FLIP[op], lc
+            _yn = {"'yes'": "'no'", "'no'": "'yes'", '"yes"': "'no'", '"no"': "'yes'"}
+            if op == "!=" and rc.strip() in _yn:  # 4 Dec: != 'yes' is the same condition as == 'no'
+                op, rc = "==", _yn[rc.strip()]
+            elif op == "!=" and lc.strip() in _yn:
+                op, lc = "==", _yn[lc.strip()]
             if op in ("==", "!=") and rc < lc:
                 lc, rc = rc, lc
             self.canon[nid] = f"COND({lc} {op} {rc})"
@@ -503,6 +534,9 @@ class _Graph:
                 cargs.append(_num_tag(v) if v is not None else self.operand_canon(a))
             else:
                 cargs.append(OUTPUT_RE.sub(lambda m: self.canon_of(f"n{m.group(1)}"), a))
+        if tool in ("get_permit2_allowance", "get_permit2_expiry_time") and len(cargs) >= 3 \
+                and cargs[2].strip().lower() in ("uniswap_universal_router", "uniswap_v2_router"):
+            cargs[2] = "uniswap"  # 4 Dec: the prompt tells the planner to name the router for Permit2
         if tool == "approve" and len(cargs) == 3 and cargs[1].strip().lower() == "permit2":
             tool, cargs = "approve_permit2", [cargs[0], cargs[2]]
         self.canon[nid] = f"{tool}({', '.join(cargs)})"
@@ -568,7 +602,50 @@ def _must_precede(a_canon: str, b_canon: str) -> bool:
 
 
 def _ask_values(node: Node) -> set[str]:
-    return {p for p in ANY_PH_RE.findall(node.call) if not p.startswith("<output_")}
+    vals = {p for p in ANY_PH_RE.findall(node.call) if not p.startswith("<output_")}
+    return vals | {_NAME_TO_ADDR[v] for v in list(vals) if v in _NAME_TO_ADDR}
+
+
+def _complement(cond: str) -> str | None:
+    """The canonical condition that is true exactly when `cond` is false, or None."""
+    m = re.fullmatch(r"COND\((.+) (>=|>|==|!=) (.+)\)", cond)
+    if m is None:
+        return None
+    lc, op, rc = m.groups()
+    if op == ">":
+        return f"COND({rc} >= {lc})"
+    if op == ">=":
+        return f"COND({rc} > {lc})"
+    yn = {"'yes'": "'no'", "'no'": "'yes'"}
+    if op == "==" and rc in yn:
+        return f"COND({lc} == {yn[rc]})"
+    if op == "==" and lc in yn:
+        a, b = sorted((yn[lc], rc))
+        return f"COND({a} == {b})"
+    return f"COND({lc} {'!=' if op == '==' else '=='} {rc})"
+
+
+def _merge_complementary(sign: list[tuple[str, str, frozenset[str]]]) -> list[tuple[str, str, frozenset[str]]]:
+    """4 Dec: the same signing action under a condition and under its opposite is one unconditional action
+    (exactly one of the two runs), so `if X: swap; else: swap` matches a plain swap."""
+    out = list(sign)
+    changed = True
+    while changed:
+        changed = False
+        for i, (a_id, a_c, a_g) in enumerate(out):
+            for j in range(i + 1, len(out)):
+                b_id, b_c, b_g = out[j]
+                if a_c != b_c or len(a_g) != len(b_g):
+                    continue
+                only_a, only_b = a_g - b_g, b_g - a_g
+                if len(only_a) == 1 and len(only_b) == 1 and _complement(next(iter(only_a))) == next(iter(only_b)):
+                    out[i] = (a_id, a_c, a_g & b_g)
+                    del out[j]
+                    changed = True
+                    break
+            if changed:
+                break
+    return out
 
 
 def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node], loose: bool = False) -> tuple[bool, str]:
@@ -581,7 +658,9 @@ def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node], loose: b
     pg, rg = _Graph(pred_nodes), _Graph(ref_nodes)
 
     def acts(g: _Graph, nodes: list[Node]):
-        has_children = {p for n in nodes for p in n.parents}
+        # 4 Dec: a read counts as a lookup unless another step uses its answer (being only an ordering
+        # parent, or feeding only "if" checks, does not count as using it).
+        has_children = {f"n{m}" for n in nodes if n.type != "cond" for m in OUTPUT_RE.findall(n.call)}
         sign, asks, leaf_reads = [], [], []
         for n in nodes:
             if n.type != "tool":
@@ -593,7 +672,7 @@ def behaviour_equivalent(pred_nodes: list[Node], ref_nodes: list[Node], loose: b
                 asks.append((n.id, g.guard(n.id), _ask_values(n)))
             elif n.id not in has_children:
                 leaf_reads.append((g.canon_of(n.id), tuple(sorted(g.guard(n.id)))))
-        return sign, asks, leaf_reads
+        return _merge_complementary(sign), asks, leaf_reads
 
     p_sign, p_asks, p_reads = acts(pg, pred_nodes)
     r_sign, r_asks, r_reads = acts(rg, ref_nodes)
@@ -744,6 +823,11 @@ def _value_remap(case: dict[str, Any], run_record: dict[str, Any], addr_remap: d
             val = meta.get("value")
             if isinstance(val, str):
                 canon_by_value.setdefault(val.lower(), ph)
+    # 4 Dec: a contact whose address is also written out in the request (an invoice that gives Alice's
+    # address) is the same recipient, whatever the origin of the case's placeholder.
+    for ph, meta in (case.get("dict") or {}).items():
+        if ph.startswith("<crypto_address_") and isinstance(meta, dict) and isinstance(meta.get("value"), str):
+            canon_by_value.setdefault(meta["value"].lower(), ph)
     out = dict(addr_remap)
     for ph, meta in (run_record.get("resolved_entries") or {}).items():
         if ph in out or not ph.startswith("<crypto_address_") or not isinstance(meta, dict):
@@ -803,6 +887,7 @@ def score_run(case: dict[str, Any], run_record: dict[str, Any]) -> dict[str, Any
 
 
 def _score_run(case: dict[str, Any], run_record: dict[str, Any]) -> dict[str, Any]:
+    _set_case_maps(case)
     final_kind = run_record.get("final_kind")
     if final_kind == "infra_error":
         return {

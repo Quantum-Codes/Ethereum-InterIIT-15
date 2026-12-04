@@ -729,6 +729,8 @@ def run_single_case(
 
 # ---------------------------------------------------------------------------
 # Managed llama-server helpers (adapted from prompt_variants_v1)
+# 4 Dec: Colab's own server listens on 8080, so the Colab scripts set LLAMA_PORT=8081.
+LLAMA_PORT = os.environ.get("LLAMA_PORT", "8080")
 # ---------------------------------------------------------------------------
 def _find_llama_server() -> Path:
     env_bin = os.environ.get("LLAMA_SERVER")
@@ -787,14 +789,14 @@ def _start_llama_server(m: dict[str, Any], models_dir: Path, results_dir: Path) 
     flags = list(m.get("server_flags") or [])
     if "-c" not in flags and "--ctx-size" not in flags:
         flags += ["-c", "65536"]
-    cmd = [str(llama_bin), "-m", str(gguf_path), "--host", "127.0.0.1", "--port", "8080", *flags]
+    cmd = [str(llama_bin), "-m", str(gguf_path), "--host", "127.0.0.1", "--port", LLAMA_PORT, *flags]
     model_results_dir = results_dir / m["id"]
     model_results_dir.mkdir(parents=True, exist_ok=True)
     log_fh = (model_results_dir / "llama_server.log").open("ab")
     print(f"=== Starting llama-server for {m['id']} ===", flush=True)
     proc = subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT)
     try:
-        _wait_for_health("http://127.0.0.1:8080", proc)
+        _wait_for_health(f"http://127.0.0.1:{LLAMA_PORT}", proc)
     except Exception:
         _stop_server(proc)
         log_fh.close()
@@ -1000,7 +1002,7 @@ def main(argv: list[str] | None = None) -> int:
                     if state["log"] is not None:
                         state["log"].close()
                 state["proc"], state["log"] = _start_llama_server(m, models_dir, results_dir)
-            return "http://127.0.0.1:8080/v1", mid, None
+            return f"http://127.0.0.1:{LLAMA_PORT}/v1", mid, None
 
         try:
             for v in selected_variants:
