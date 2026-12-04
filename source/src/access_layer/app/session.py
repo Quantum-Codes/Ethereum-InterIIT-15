@@ -6251,14 +6251,17 @@ class AppSession:
             summary["local_model_calls"],
             summary["hosts"],
         )
-        for rec in recorder.records:
+        # The same records the egress panel shows: Tor-routed hosts say "A Tor exit IP address (not yours)" and
+        # their DNS lines are dropped (Tor resolved them), instead of the raw "User IP address" text (5 Dec).
+        for rec in recorder.to_dict()["records"]:
             source_lbl = "leaked by wallet" if rec.get("source") == "wallet" else "sent by access layer"
             log.info(
-                "Run %s egress item [%s]: %s host=%s disclosed=%s",
+                "Run %s egress item [%s]: %s host=%s route=%s disclosed=%s",
                 run_id,
                 source_lbl,
                 rec.get("kind"),
                 rec.get("host"),
+                rec.get("route", "unknown"),
                 rec.get("disclosed", rec.get("purpose", "")),
             )
 
