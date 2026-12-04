@@ -8650,7 +8650,11 @@ pre {
    Settings -> Signing -> Permits.
    ========================================================================== */
 .kibo-permit2-picker {
-  margin-top: 8px;
+  /* Same width as the prompt box below it (.scs-composer-wrapper). */
+  width: 100%;
+  max-width: 1080px;
+  margin: 8px auto;
+  box-sizing: border-box;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
@@ -8812,4 +8816,19 @@ pre {
 
 .kibo-permit2-default {
   margin-top: 12px;
+}
+
+.kibo-permit2-custom {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kibo-permit2-custom .setup-field {
+  margin: 0;
+}
+
+.kibo-permit2-custom input {
+  width: 120px;
 }

@@ -93,5 +93,9 @@ def test_page_has_the_switch_and_the_picker() -> None:
     assert 'type="date"' in picker and 'type="time"' in picker
     assert "set a default expiry" in picker and "1 year" in picker  # Duration buttons and the Settings hint
     assert "DurationButtons" in signing  # Settings uses the same Duration buttons
+    assert "setup-permit-expiry-custom" in signing  # and a field to type the duration by hand
+    css = (WEB / "styles.css").read_text(encoding="utf-8")
+    picker_css = css[css.index(".kibo-permit2-picker {"):]
+    assert "max-width: 1080px" in picker_css[:300]  # as wide as the prompt box
     app = (WEB / "App.tsx").read_text(encoding="utf-8")
     assert "mentionsPermit2(" in app and "permit2Expiry" in app
