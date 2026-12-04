@@ -271,7 +271,7 @@ class BridgeSession:
         permit_expiry_mode: Optional[str] = None,
         address_book: Optional[dict[str, str]] = None,
         address_books: Optional[dict[int, dict[str, str]]] = None,
-        blocklist: Optional[dict[str, str]] = None,
+        blocklist: Optional[list[str]] = None,
         planner_mode: Optional[str] = None,
         receipt_source: Optional[str] = None,
         network: Optional[dict[str, Any]] = None,

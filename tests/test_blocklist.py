@@ -1,4 +1,4 @@
-"""Settings -> Blocklist: a request that names a blocked person (name or address) is refused before it runs."""
+"""Settings -> Blocklist: a request containing a blocked address is refused before it runs (address only)."""
 from __future__ import annotations
 
 import json
@@ -18,33 +18,32 @@ WEB = REPO / "source" / "web" / "src"
 ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 MALLORY = "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
-BLOCK = {"Mallory": MALLORY}
+BLOCK = [MALLORY]
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "send 1 ETH to Mallory",
-        "pay MALLORY 5 usdc",
-        "approve mallory for 10 USDC",
+        f"send 0.1 ETH to {MALLORY}",
         f"send 0.1 ETH to {MALLORY.lower()}",
+        f"pay ({MALLORY}) now",
         f"send 0.1 ETH to {MALLORY.upper().replace('0X', '0x')}",
     ],
 )
-def test_names_and_addresses_are_found_in_any_letter_case(text: str) -> None:
-    assert blocklist_hit(text, BLOCK) == f"Mallory ({MALLORY})"
+def test_blocked_addresses_are_found_in_any_letter_case(text: str) -> None:
+    assert blocklist_hit(text, BLOCK) == MALLORY
 
 
-@pytest.mark.parametrize("text", ["send 1 ETH to Bob", "send to Malloryx", "pay Mal", f"send to {BOB}"])
-def test_other_words_and_addresses_pass(text: str) -> None:
+@pytest.mark.parametrize("text", ["send 1 ETH to Mallory", f"send to {BOB}", f"send to {MALLORY}ab", f"send to 0xff{MALLORY[2:]}"])
+def test_names_other_and_longer_addresses_pass(text: str) -> None:
     assert blocklist_hit(text, BLOCK) is None
 
 
 def test_bad_entries_are_refused() -> None:
-    for bad in ({"": MALLORY}, {"Mallory": "0x123"}, {"0xabc": MALLORY}, {"Mallory": MALLORY, "mallory": BOB}, []):
+    for bad in (["0x123"], ["Mallory"], [MALLORY, MALLORY.lower()], {"Mallory": MALLORY}, [1]):
         with pytest.raises(ModuleError):
             parse_blocklist(bad)
-    assert parse_blocklist({" Mallory ": MALLORY}) == {"Mallory": MALLORY}
+    assert parse_blocklist([f" {MALLORY} "]) == [MALLORY]
 
 
 def _settings(tmp_path: Path, extra: dict[str, Any]) -> Path:
@@ -113,10 +112,10 @@ def test_settings_file_loads_the_blocklist_and_a_request_naming_one_stops_first(
     sp = _settings(tmp_path, {"blocklist": BLOCK})
     assert load_settings(sp).blocklist == BLOCK
     session, _ = _session(tmp_path, sp)
-    prompt = BridgePrompt(id="p", text="send 0.1 ETH to Mallory", account=ACCOUNT, chain_id=31337)
+    prompt = BridgePrompt(id="p", text=f"send 0.1 ETH to {MALLORY.lower()}", account=ACCOUNT, chain_id=31337)
     with pytest.raises(ModuleError) as exc:
         session._execute_prompt("run-1", prompt)
-    assert exc.value.code == "blocklisted" and "Mallory" in exc.value.message
+    assert exc.value.code == "blocklisted" and MALLORY in exc.value.message
 
 
 def test_page_saves_the_blocklist_and_shows_it(tmp_path: Path) -> None:
@@ -127,7 +126,7 @@ def test_page_saves_the_blocklist_and_shows_it(tmp_path: Path) -> None:
     assert bridge.runtime_setup["blocklist"] == BLOCK
     assert json.loads(sp.read_text())["blocklist"] == BLOCK
     with pytest.raises(ModuleError) as exc:
-        session.apply_page_setup({"cloud_threshold": 10, "blocklist": {"Eve": "not an address"}})
+        session.apply_page_setup({"cloud_threshold": 10, "blocklist": ["not an address"]})
     assert exc.value.code == "bad_setup"
     assert session.blocklist == BLOCK
 
@@ -137,6 +136,7 @@ def test_settings_has_a_blocklist_tab_like_the_address_book() -> None:
     assert '{ id: "blocklist", label: "Blocklist"' in center and 'showModule("blocklist")' in center
     panel = (WEB / "components" / "BlocklistPanel.tsx").read_text(encoding="utf-8")
     book = (WEB / "components" / "AddressBookPanel.tsx").read_text(encoding="utf-8")
+    assert "Contact name" not in panel and "bl-new-name" not in panel  # addresses only, no names
     for cls in ("card setup-card", "kibo-inline-form kibo-add-token-form", "kibo-inline-field", "kibo-unsaved-badge"):
         assert cls in panel and cls in book  # the same design as the address book
     app = (WEB / "App.tsx").read_text(encoding="utf-8")

@@ -1,60 +1,46 @@
-"""Blocklist: people the user never wants to pay through a request (Settings -> Blocklist).
+"""Blocklist: wallet addresses the user never wants to pay through a request (Settings -> Blocklist).
 
-Each entry is a name and a wallet address. Before a request runs, its typed text is checked with plain
-string matching (no model): if it contains a blocked name (as a whole word, any letter case) or a blocked
-address (any letter case), the request is refused before tagging, planning or any network call.
+Before a request runs, its typed text is checked with plain string matching (no model, no names): if it
+contains a blocked 0x address in any letter case, the request is refused before tagging, planning or any
+network call.
 """
 from __future__ import annotations
 
 import re
-import unicodedata
 from typing import Any, Optional
 
 from ..core.errors import ModuleError
 
 MOD = "app.blocklist"
 _ADDR_RE = re.compile(r"0x[0-9a-fA-F]{40}")
-MAX_NAME_LEN = 40
+# A 0x address in the request: 40 hex characters not part of a longer hex string.
+_TEXT_ADDR_RE = re.compile(r"(?<![0-9a-zA-Z])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])")
 
 
-def _norm(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
-
-
-def parse_blocklist(raw: Any) -> dict[str, str]:
-    """Check a blocklist (name -> 0x address) from the settings file or the Settings page."""
-    if not isinstance(raw, dict):
-        raise ModuleError(MOD, "bad_blocklist", "blocklist must map names to wallet addresses")
-    out: dict[str, str] = {}
+def parse_blocklist(raw: Any) -> list[str]:
+    """Check a blocklist (a list of 0x addresses) from the settings file or the Settings page."""
+    if not isinstance(raw, list):
+        raise ModuleError(MOD, "bad_blocklist", "blocklist must be a list of wallet addresses")
+    out: list[str] = []
     seen: set[str] = set()
-    for raw_name, raw_addr in raw.items():
-        if not isinstance(raw_name, str) or not raw_name.strip():
-            raise ModuleError(MOD, "bad_blocklist", "a blocklist name cannot be empty")
-        name = raw_name.strip()
-        if len(name) > MAX_NAME_LEN or any(unicodedata.category(ch) in ("Cc", "Cf") for ch in name):
-            raise ModuleError(MOD, "bad_blocklist", f"blocklist name {name!r} must be one line up to {MAX_NAME_LEN} characters")
-        if re.search(r"0x[0-9a-fA-F]+", name):
-            raise ModuleError(MOD, "bad_blocklist", f"blocklist name {name!r} cannot contain a 0x hex string")
-        if not isinstance(raw_addr, str) or not _ADDR_RE.fullmatch(raw_addr.strip()):
-            raise ModuleError(MOD, "bad_blocklist", f"blocklist address for {name!r} must be a 0x address with 40 hex characters")
-        key = _norm(name)
-        if key in seen:
-            raise ModuleError(MOD, "bad_blocklist", f"{name!r} is in the blocklist twice")
-        seen.add(key)
-        out[name] = raw_addr.strip()
+    for item in raw:
+        if not isinstance(item, str) or not _ADDR_RE.fullmatch(item.strip()):
+            raise ModuleError(MOD, "bad_blocklist", f"blocklist entry {item!r} must be a 0x address with 40 hex characters")
+        addr = item.strip()
+        if addr.lower() in seen:
+            raise ModuleError(MOD, "bad_blocklist", f"{addr} is in the blocklist twice")
+        seen.add(addr.lower())
+        out.append(addr)
     return out
 
 
-def blocklist_hit(text: str, blocklist: dict[str, str]) -> Optional[str]:
-    """The first blocked entry the request names (by name or by address), as 'Name (0x...)', or None."""
+def blocklist_hit(text: str, blocklist: list[str]) -> Optional[str]:
+    """The first blocked address the request contains (any letter case), or None."""
     if not text or not blocklist:
         return None
-    norm_text = _norm(text)
-    low_text = text.lower()
-    for name, address in blocklist.items():
-        if address.lower() in low_text:
-            return f"{name} ({address})"
-        pattern = r"(?<![0-9a-z_])" + re.escape(_norm(name)) + r"(?![0-9a-z_])"
-        if re.search(pattern, norm_text):
-            return f"{name} ({address})"
+    blocked = {a.lower(): a for a in blocklist}
+    for m in _TEXT_ADDR_RE.finditer(text):
+        hit = blocked.get(m.group(0).lower())
+        if hit is not None:
+            return hit
     return None

@@ -409,7 +409,7 @@ export interface BridgeController {
     autoApproveLimit?: Record<string, string>;
     addressBook?: Record<string, string>;
     addressBookChainId?: number;
-    blocklist?: Record<string, string>;
+    blocklist?: string[];
     addToken?: AddTokenSetupPayload;
     removeToken?: RemoveTokenSetupPayload;
     enabledTools?: string[];
@@ -1636,12 +1636,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 }
               }
             }
-            let blocklist: Record<string, string> | undefined;
-            if (isPlainRecord(setup.blocklist)) {
-              blocklist = {};
-              for (const [name, rawVal] of Object.entries(setup.blocklist)) {
-                if (typeof rawVal === "string") blocklist[name] = rawVal;
-              }
+            let blocklist: string[] | undefined;
+            if (Array.isArray(setup.blocklist)) {
+              blocklist = setup.blocklist.filter((a: unknown): a is string => typeof a === "string");
             }
             let tokens: Record<string, ChainTokenInfo[]> | undefined;
             if (isPlainRecord(setup.tokens)) {
@@ -2566,7 +2563,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       autoApproveLimit?: Record<string, string>;
       addressBook?: Record<string, string>;
       addressBookChainId?: number;
-      blocklist?: Record<string, string>;
+      blocklist?: string[];
       addToken?: AddTokenSetupPayload;
       removeToken?: RemoveTokenSetupPayload;
       enabledTools?: string[];

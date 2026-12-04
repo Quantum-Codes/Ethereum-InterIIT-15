@@ -9,56 +9,34 @@ export interface BlocklistPanelProps {
 }
 
 const ETH_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
-const EMBEDDED_HEX_RE = /0x[0-9a-fA-F]+/i;
-// Control chars, bidi controls and zero-width/invisible chars (same rule as the address book).
-const FORBIDDEN_NAME_CHARS_RE =
-  /[\u0000-\u001F\u007F-\u009F­؜​-‏‪-‮⁠-⁯﻿]/;
-const MAX_NAME_LEN = 40;
 
-const normalizeKey = (name: string) => name.trim().normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
-
-export function validateBlockEntry(
-  rawName: string,
+export function validateBlockedAddress(
   rawAddr: string,
-  existingNames: string[],
-  skipName?: string
-): { name: string; address: string } | { error: string } {
-  const name = rawName.trim();
+  existing: string[],
+  skip?: string
+): { address: string } | { error: string } {
   const address = rawAddr.trim();
-  if (!name) return { error: "Name cannot be empty." };
-  if (/[\r\n\0]/.test(name) || name.length > MAX_NAME_LEN) {
-    return { error: `Name must be a single line up to ${MAX_NAME_LEN} characters.` };
-  }
-  if (FORBIDDEN_NAME_CHARS_RE.test(name)) return { error: "Name cannot contain control, bidi, or invisible characters." };
-  if (EMBEDDED_HEX_RE.test(name)) return { error: "Name cannot contain a 0x hex string." };
-  const norm = normalizeKey(name);
-  const skip = skipName ? normalizeKey(skipName) : undefined;
-  if (existingNames.some((n) => normalizeKey(n) === norm && normalizeKey(n) !== skip)) {
-    return { error: `"${name}" is already on the blocklist.` };
-  }
   if (!ETH_ADDR_RE.test(address)) return { error: "Address must be a 0x wallet address with 40 hex characters." };
-  return { name, address };
+  const low = address.toLowerCase();
+  if (existing.some((a) => a.toLowerCase() === low && a.toLowerCase() !== skip?.toLowerCase())) {
+    return { error: "That address is already on the blocklist." };
+  }
+  return { address };
 }
 
-function sameList(a: Record<string, string>, b: Record<string, string>): boolean {
-  const ka = Object.keys(a);
-  return ka.length === Object.keys(b).length && ka.every((k) => b[k] === a[k]);
-}
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** People a request may never name. Edits are a draft until the Save at the bottom of Settings. */
+/** Wallet addresses a request may never contain. Edits are a draft until the Save at the bottom of Settings. */
 export const BlocklistPanel = forwardRef<SettingsSectionHandle, BlocklistPanelProps>(function BlocklistPanel(
   { bridgeReady, runActive, setup },
   ref
 ) {
-  const savedList = setup?.blocklist ?? {};
-  const [draftList, setDraftList] = useState<Record<string, string> | null>(null);
-  const serverList = draftList ?? savedList;
-  const entries = Object.entries(serverList);
+  const savedList = setup?.blocklist ?? [];
+  const [draftList, setDraftList] = useState<string[] | null>(null);
+  const list = draftList ?? savedList;
 
-  const [newName, setNewName] = useState("");
   const [newAddr, setNewAddr] = useState("");
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
+  const [editingAddr, setEditingAddr] = useState<string | null>(null);
   const [editAddr, setEditAddr] = useState("");
   const [localNotice, setLocalNotice] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -67,109 +45,75 @@ export const BlocklistPanel = forwardRef<SettingsSectionHandle, BlocklistPanelPr
     () => ({
       collect: () => {
         if (draftList === null || sameList(draftList, savedList)) return { changes: [] };
-        const added = Object.keys(draftList).filter((k) => !(k in savedList));
-        const removed = Object.keys(savedList).filter((k) => !(k in draftList));
-        const edited = Object.keys(draftList).filter((k) => k in savedList && savedList[k] !== draftList[k]);
+        const added = draftList.filter((a) => !savedList.includes(a));
+        const removed = savedList.filter((a) => !draftList.includes(a));
         const parts = [
           added.length ? `added ${added.join(", ")}` : "",
-          edited.length ? `changed ${edited.join(", ")}` : "",
           removed.length ? `removed ${removed.join(", ")}` : "",
         ].filter(Boolean);
         return {
           setup: { blocklist: draftList },
           changes: [`Blocklist: ${parts.join("; ") || "edited"}`],
-          // Removing someone lets requests name them again.
+          // Removing an address lets requests contain it again.
           loosened: removed.length > 0,
         };
       },
       reset: () => {
         setDraftList(null);
-        setEditingKey(null);
+        setEditingAddr(null);
         setLocalNotice(null);
       },
     }),
     [draftList, savedList]
   );
 
-  const submitList = (next: Record<string, string>, action: "add" | "edit" | "remove") => {
+  const submitList = (next: string[], action: "add" | "edit" | "remove") => {
     setDraftList(next);
     setLocalNotice(null);
-    if (action === "add") {
-      setNewName("");
-      setNewAddr("");
-    } else if (action === "edit") {
-      setEditingKey(null);
-      setEditName("");
+    if (action === "add") setNewAddr("");
+    else if (action === "edit") {
+      setEditingAddr(null);
       setEditAddr("");
     }
   };
 
   const handleAdd = (event: FormEvent) => {
     event.preventDefault();
-    const check = validateBlockEntry(newName, newAddr, Object.keys(serverList));
+    const check = validateBlockedAddress(newAddr, list);
     if ("error" in check) {
       setLocalNotice({ ok: false, message: check.error });
       return;
     }
-    submitList({ ...serverList, [check.name]: check.address }, "add");
+    submitList([...list, check.address], "add");
   };
 
-  const startEdit = (name: string, address: string) => {
-    setEditingKey(name);
-    setEditName(name);
-    setEditAddr(address);
-    setLocalNotice(null);
-  };
-
-  const handleSaveEdit = (event: FormEvent, originalName: string) => {
+  const handleSaveEdit = (event: FormEvent, original: string) => {
     event.preventDefault();
-    const check = validateBlockEntry(editName, editAddr, Object.keys(serverList), originalName);
+    const check = validateBlockedAddress(editAddr, list, original);
     if ("error" in check) {
       setLocalNotice({ ok: false, message: check.error });
       return;
     }
-    const next: Record<string, string> = {};
-    for (const [k, v] of entries) {
-      if (k === originalName) next[check.name] = check.address;
-      else next[k] = v;
-    }
-    submitList(next, "edit");
+    submitList(list.map((a) => (a === original ? check.address : a)), "edit");
   };
 
-  const handleRemove = (name: string) => {
-    const next: Record<string, string> = {};
-    for (const [k, v] of entries) {
-      if (k !== name) next[k] = v;
-    }
-    if (editingKey === name) setEditingKey(null);
-    submitList(next, "remove");
+  const handleRemove = (address: string) => {
+    if (editingAddr === address) setEditingAddr(null);
+    submitList(list.filter((a) => a !== address), "remove");
   };
 
   const disabled = !bridgeReady || runActive;
-  const isPending = (name: string) => draftList !== null && savedList[name] !== draftList[name];
+  const isPending = (address: string) => draftList !== null && !savedList.includes(address);
 
   return (
     <section className="card setup-card" aria-label="Blocklist">
       <p className="setup-note">
-        People you never want to pay through a request. Before any request runs, Kibo checks what you typed for
-        these names and addresses, and stops the request if it finds one. Add, edit or remove entries here, then
-        press Save at the bottom of Settings. The blocklist applies on every network.
+        Wallet addresses you never want to pay through a request. Before any request runs, Kibo checks what you
+        typed for these addresses (any letter case) and stops the request if it finds one. Add, edit or remove
+        addresses here, then press Save at the bottom of Settings. The blocklist applies on every network.
       </p>
 
       <form className="kibo-inline-form kibo-add-token-form" onSubmit={handleAdd} aria-label="Add to blocklist">
-        <label className="kibo-inline-field" htmlFor="bl-new-name">
-          <span>Name</span>
-          <input
-            id="bl-new-name"
-            name="blNewName"
-            type="text"
-            placeholder="e.g. Mallory"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            disabled={disabled}
-            maxLength={40}
-          />
-        </label>
         <label className="kibo-inline-field" htmlFor="bl-new-address">
           <span>Wallet address</span>
           <input
@@ -189,31 +133,20 @@ export const BlocklistPanel = forwardRef<SettingsSectionHandle, BlocklistPanelPr
         </button>
       </form>
 
-      {entries.length === 0 ? (
-        <p className="setup-note">No one is on the blocklist yet.</p>
+      {list.length === 0 ? (
+        <p className="setup-note">No addresses are on the blocklist yet.</p>
       ) : (
         <div className="setup-grid" style={{ marginTop: "0.75rem" }}>
-          {entries.map(([name, address]) => {
-            const isEditing = editingKey === name;
+          {list.map((address) => {
+            const isEditing = editingAddr === address;
             return (
-              <div key={name} className="setup-field">
+              <div key={address} className="setup-field">
                 {isEditing ? (
                   <form
                     className="kibo-inline-form kibo-add-token-form"
-                    onSubmit={(e) => handleSaveEdit(e, name)}
-                    aria-label={`Edit blocklist entry ${name}`}
+                    onSubmit={(e) => handleSaveEdit(e, address)}
+                    aria-label={`Edit blocked address ${address}`}
                   >
-                    <label className="kibo-inline-field">
-                      <span>Name</span>
-                      <input
-                        type="text"
-                        aria-label="Edit blocked name"
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        disabled={disabled}
-                        maxLength={40}
-                      />
-                    </label>
                     <label className="kibo-inline-field">
                       <span>Wallet address</span>
                       <input
@@ -233,7 +166,7 @@ export const BlocklistPanel = forwardRef<SettingsSectionHandle, BlocklistPanelPr
                       type="button"
                       className="btn btn-ghost btn-sm kibo-inline-submit"
                       disabled={disabled}
-                      onClick={() => setEditingKey(null)}
+                      onClick={() => setEditingAddr(null)}
                     >
                       Cancel
                     </button>
@@ -249,18 +182,21 @@ export const BlocklistPanel = forwardRef<SettingsSectionHandle, BlocklistPanelPr
                     }}
                   >
                     <div>
-                      <strong>{name}</strong>
-                      {isPending(name) ? <span className="kibo-unsaved-badge">Unsaved</span> : null}
-                      <div className="mono" style={{ fontSize: "0.85rem", opacity: 0.85 }}>
+                      <span className="mono" style={{ fontSize: "0.9rem" }}>
                         {address}
-                      </div>
+                      </span>
+                      {isPending(address) ? <span className="kibo-unsaved-badge">Unsaved</span> : null}
                     </div>
                     <div className="setup-actions" style={{ marginTop: 0 }}>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
                         disabled={disabled}
-                        onClick={() => startEdit(name, address)}
+                        onClick={() => {
+                          setEditingAddr(address);
+                          setEditAddr(address);
+                          setLocalNotice(null);
+                        }}
                       >
                         Edit
                       </button>
@@ -268,7 +204,7 @@ export const BlocklistPanel = forwardRef<SettingsSectionHandle, BlocklistPanelPr
                         type="button"
                         className="btn btn-ghost btn-sm"
                         disabled={disabled}
-                        onClick={() => handleRemove(name)}
+                        onClick={() => handleRemove(address)}
                       >
                         Remove
                       </button>

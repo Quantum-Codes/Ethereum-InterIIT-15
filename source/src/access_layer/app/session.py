@@ -1353,8 +1353,8 @@ class AppSettings:
     llm: LlmSettings
     # chain id -> its own address book (settings "address_books"); other chains use address_book.
     address_books: dict[int, dict[str, str]] = field(default_factory=dict)
-    # Blocklist (settings "blocklist", name -> address): a request that names one is refused at the start.
-    blocklist: dict[str, str] = field(default_factory=dict)
+    # Blocklist (settings "blocklist", a list of 0x addresses): a request containing one is refused at the start.
+    blocklist: list[str] = field(default_factory=list)
     api_key: Optional[str] = field(default=None, repr=False)
     cloud_llm: Optional[LlmSettings] = None
     cloud_api_key: Optional[str] = field(default=None, repr=False)
@@ -2494,7 +2494,7 @@ def load_settings(path: str | Path) -> AppSettings:
     set_listed_builtins(listed_tokens)
 
     try:
-        blocklist = parse_blocklist(data.get("blocklist") or {})
+        blocklist = parse_blocklist(data.get("blocklist") or [])
     except ModuleError as exc:
         raise _err("bad_settings", f"blocklist: {exc.message}") from exc
 
@@ -3226,7 +3226,7 @@ class AppSession:
         address_book: dict[str, str],
         policy: PolicyConfig,
         address_books: Optional[dict[int, dict[str, str]]] = None,
-        blocklist: Optional[dict[str, str]] = None,
+        blocklist: Optional[list[str]] = None,
         cloud_llm: Any = None,
         cloud_threshold: int = 10,
         cloud_planner_ask: bool = True,
@@ -3300,7 +3300,7 @@ class AppSession:
         }
         for book in self._address_books.values():
             _validate_address_book_no_duplicates(book)
-        self.blocklist: dict[str, str] = dict(blocklist or {})
+        self.blocklist: list[str] = list(blocklist or [])
         self.policy = policy
         self.cloud_llm = cloud_llm
         self.cloud_threshold = cloud_threshold
@@ -3787,7 +3787,7 @@ class AppSession:
                 auto_approve_limit=auto_approve_limit,
                 address_book=dict(self._fallback_address_book),
                 address_books={cid: dict(book) for cid, book in self._address_books.items()},
-                blocklist=dict(self.blocklist),
+                blocklist=list(self.blocklist),
                 tokens=self._tokens_payload(),
                 page_defaults=dict(self._page_defaults),
                 tools=self._tools_payload(),
@@ -4182,7 +4182,7 @@ class AppSession:
             if "address_book" in msg
             else None
         )
-        new_blocklist: Optional[dict[str, str]] = None
+        new_blocklist: Optional[list[str]] = None
         if "blocklist" in msg:
             try:
                 new_blocklist = parse_blocklist(msg["blocklist"])
@@ -4630,9 +4630,9 @@ class AppSession:
                 self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
         blocklist_updated = False
         if new_blocklist is not None:
-            self.blocklist = dict(new_blocklist)
+            self.blocklist = list(new_blocklist)
             blocklist_updated = True
-            log.info("Page setup updated the blocklist (%d entries)", len(new_blocklist))
+            log.info("Page setup updated the blocklist (%d addresses)", len(new_blocklist))
         address_book_updated = False
         if new_address_book is not None:
             # The page edits the book of the network the wallet is on (address_book_chain_id).
@@ -5464,7 +5464,7 @@ class AppSession:
                 policy_log += " (address book written to settings file)"
 
         if blocklist_updated:
-            data["blocklist"] = dict(self.blocklist)
+            data["blocklist"] = list(self.blocklist)
             policy_log += " (blocklist written to settings file)"
 
         text = json.dumps(data, indent=2) + "\n"
@@ -6392,13 +6392,13 @@ class AppSession:
         if recorder is None:
             recorder = EgressRecorder(secrets=self._secret_values)
         self._check_cancelled(run_id)
-        # Blocklist: a deterministic check of the typed request before anything else runs.
+        # Blocklist: a deterministic check of the typed request for blocked addresses, before anything runs.
         hit = blocklist_hit(str(getattr(prompt, "text", "") or ""), self.blocklist)
         if hit is not None:
             raise _err(
                 "blocklisted",
-                f"{hit} is on your blocklist, so this request was stopped before it ran. Nothing was sent. "
-                "To pay them, remove them from Settings -> Blocklist.",
+                f"The address {hit} is on your blocklist, so this request was stopped before it ran. "
+                "Nothing was sent. To pay it, remove it from Settings -> Blocklist.",
                 blocked=hit,
             )
         self._use_address_book_for(getattr(prompt, "chain_id", None))
