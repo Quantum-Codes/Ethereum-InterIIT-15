@@ -77,7 +77,7 @@ The regex tagger masks what has a fixed shape (addresses, contacts, ENS names, a
 | `legacy_100` must-keep words harmed | `0` | `0` | `0` | `0` |
 | Lowercase names in the review prompts (*riya, meera, ramesh, infosys, pune, bangalore*…) | `0/11` | **`0/11`** | `11/11` | `11/11` |
 | Attack-suite requests with a mask: typed / lowercased | `0` / `0` | `15` / `0` (`11` of the `15` wrong) | `20` / `18` | `18` / `15` |
-| Time per request | `0.7 ms` | `18 ms` | laptop CPU `611 ms` (INT8 `272 ms`); T4 GPU `75 ms` | same |
+| Time per request | `0.7 ms` | `18 ms` | laptop CPU `611 ms`; T4 GPU `75 ms`; A4000 GPU `29 ms` | same |
 | Model load / download | — | `1.5 s` / `33 MB` | laptop `23 s` / `1.8 GB` + PyTorch | same |
 
 **Step 1, spaCy Presidio — failures:**
@@ -87,7 +87,7 @@ The regex tagger masks what has a fixed shape (addresses, contacts, ENS names, a
 - **Fails closed on any machine without it:** without spaCy, Presidio and the model installed, every request is refused (`ner_unavailable`) — this is what stopped a hand test of *"send 1 eth to the 2 addresses"*. It also pulled spaCy, Presidio and a NumPy downgrade into setup.
 
 **Step 2, GLiNER Presidio (`nvidia/gliner-pii` through Presidio's own `GLiNERRecognizer`) — the natural next move:** it does not depend on capitals, so it fixed both spaCy failures above: all lowercase names in the review prompts masked, `13/14` labelled values, no must-keep harm, and none of spaCy's wallet-word masks (Reimburse, Solana, V2, ENS, Trader Joe stay visible). Its own issues:
-- **Clean-laptop cost:** PyTorch plus a `1.8 GB` model in setup, a `23 s` load at start and about `2.8 GB` of RAM; `611 ms` per request on the laptop CPU (`272 ms` with INT8), `2.2 s` on a 4-thread cloud CPU. It does **not** run on the laptop's Intel iGPU (PyTorch XPU: out of device memory, then `UR_RESULT_ERROR_OUT_OF_RESOURCES` inside GLiNER on the first request, in FP32 and FP16). Judges run the project on a clean laptop, so every user would carry this download and load time for every request.
+- **Clean-laptop cost:** PyTorch plus a `1.8 GB` model in setup, a `23 s` load at start and about `2.8 GB` of RAM; `611 ms` per request on the laptop CPU, `2.2 s` on a 4-thread cloud CPU. INT8 is not a way out: after GLiNER's own `quantize("int8")` it ran in `272 ms` on the laptop but its best score on any word fell to about `0.07`, so it masked **no** name, place or firm at either threshold (`0/14` on `legacy_100`, A4000 run; the laptop run lost a name too). It does **not** run on the laptop's Intel iGPU (PyTorch XPU: out of device memory, then `UR_RESULT_ERROR_OUT_OF_RESOURCES` inside GLiNER on the first request, in FP32 and FP16). Judges run the project on a clean laptop, so every user would carry this download and load time for every request.
 - **It masks the typo-squat the organisers named:** *"Swap … on Uniswaps"* → *"on `<organization_1>`"*, and *"UniswapV3"* the same, hiding the exact word the typo-squat check is about.
 - **It masks unknown protocol and chain names:** Velodrome, Zora, Soneium and Aerodrome → `<location_1>`; *"Arbitrum One"* → *"Arbitrum `<organization_1>`"*; *"Coinbase Wallet"*; *"Pudgy Penguin"* → `<group_1>`.
 - **It masks function words and pronouns:** in lowercased `TAM-009` (*"send … to bob, not usdt"*) the word **not** became `<group_1>`, losing a negation; *"him"*, *"landlord"*, *"contractor"* and the app's own word *"assistant"* in a clarification line were masked as people.
