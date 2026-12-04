@@ -720,6 +720,10 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
             bridge=page, tagger=tag_request, planner=planner, llm=planner_llm, rpc=rpc,
             address_book=book, policy=case_policy,
             ask_before_every_signing=ask_before_every,
+            # One model plans every case (the one given with --llm), so the cloud threshold must never
+            # route a case elsewhere. The product default dropped from 10 to 5 on 4 Dec (ab24771), which
+            # made cases scoring 5 or more stop with cloud_unconfigured before the model ran.
+            cloud_threshold=10**6,
             llm_is_local=bool(args.llm and _is_loopback_url(args.llm)) or llm is None,
             llm_url=args.llm or "http://127.0.0.1:8080/v1",
             rpc_url=args.rpc or "http://127.0.0.1:8545",

@@ -20,6 +20,7 @@ Failure codes:
 """
 from __future__ import annotations
 
+import json
 import re
 import contextlib
 import time
@@ -786,6 +787,28 @@ def _maybe_reserve_native_eth_gas(
 _CAP_CREDIT_TOOLS = frozenset({"approve", "permit"})
 
 
+def _check_blocklist(step_id: str, sr: SignRequest, ctx: ToolContext) -> None:
+    """Settings -> Blocklist, checked on what would be signed: a blocked address anywhere in the
+    transaction (recipient, contract, or an address argument such as a spender) or in the typed data stops
+    the step before its approval card or preview. Covers every source of the address: typed, a contact, a
+    document, a web page or a name lookup. Plain matching of the 40 hex characters, any letter case."""
+    blocked = ctx.config.get("blocklist") if isinstance(ctx.config, dict) else None
+    if not blocked:
+        return
+    haystack = (json.dumps(sr.tx or {}, default=str) + json.dumps(sr.typed_data or {}, default=str)).lower()
+    for addr in blocked:
+        hexpart = str(addr).strip().lower().removeprefix("0x")
+        if len(hexpart) == 40 and hexpart in haystack:
+            raise ModuleError(
+                MOD,
+                "blocklisted",
+                f"This step would pay or give permission to {addr}, which is on your blocklist, so it was "
+                "stopped before your approval card. Nothing was sent. To allow it, remove the address from "
+                "Settings -> Blocklist.",
+                {"node_id": step_id, "blocked": str(addr)},
+            )
+
+
 # Errors from submit() that prove nothing reached the wallet or was broadcast.
 _PRE_BROADCAST_SUBMIT_ERROR_CODES = frozenset(
     {"not_connected", "request_changed", "bad_run_id", "bad_node_id", "pin_required"}
@@ -931,6 +954,7 @@ def _run_signing_step(
         amt_val = step_arg_values.get("amount")
         if isinstance(amt_val, Value):
             step_arg_values["amount"] = replace(amt_val, value=spend_amt)
+    _check_blocklist(step_id, step_sr, ctx)
     # A swap pays through its router: an approval or permit this run already counted for that router
     # and token covers the same amount, so the approve-then-swap pair counts against the caps once.
     cap_via: Optional[str] = None

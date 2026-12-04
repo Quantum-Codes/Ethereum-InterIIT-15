@@ -7520,6 +7520,7 @@ class AppSession:
                 "exchange_labels": exchange_labels,
                 "protections_off": self._protections_off,
                 "approval_record": self._approval_record,
+                "blocklist": list(self.blocklist),
                 **({"permit2_expiry_ts": permit2_expiry_run} if permit2_expiry_run is not None else {}),
                 "app_info_slots": app_info_slots,
                 "app_info_not_found_reply": HELP_SECTION_GUIDANCE,

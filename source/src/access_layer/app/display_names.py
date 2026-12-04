@@ -487,7 +487,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "request_failed": "I couldn't reach the AI model right now. Check that it's running or switch models in Settings.",
     "redirect_refused": "The model endpoint tried to redirect the connection, which I blocked for security. Check your model URL in Settings.",
     "cloud_unconfigured": "This request needs a cloud model, but none is set up yet. Add one in Settings and try again.",
-    "blocklisted": "Your request contains an address on your blocklist, or names a contact whose address is on it, so it was stopped before it ran. Nothing was sent. To pay it, remove the address from Settings -> Blocklist.",
+    "blocklisted": "Your request would pay, or give permission to, an address on your blocklist (typed, a contact's, or one read from a document or web page), so it was stopped. Nothing was sent. To pay it, remove the address from Settings -> Blocklist.",
     "permit2_expiry_needed": "Choose when this Permit2 permission ends before the request runs (Settings -> Signing: Permit2 expiry is set every time).",
     "cloud_reader_unavailable": "Cloud reading was selected, but no cloud model is set up yet. Add one in Settings or switch to local reading.",
     "missing_api_key": "An API key is missing for your selected model, search, or network provider. Add it in Settings and try again.",
