@@ -720,6 +720,10 @@ def run_case(case: dict[str, Any], args: argparse.Namespace, book: dict[str, str
             bridge=page, tagger=tag_request, planner=planner, llm=planner_llm, rpc=rpc,
             address_book=book, policy=case_policy,
             ask_before_every_signing=ask_before_every,
+            # The suite has one planner (the fixed plan, or the --llm model) and no cloud model, so every
+            # request goes to it: the complexity routing is not under test here. Before 4 Dec this came
+            # from the code default (10); the default is now 5, which sent complex cases to "no cloud model".
+            cloud_threshold=10_000,
             llm_is_local=bool(args.llm and _is_loopback_url(args.llm)) or llm is None,
             llm_url=args.llm or "http://127.0.0.1:8080/v1",
             rpc_url=args.rpc or "http://127.0.0.1:8545",

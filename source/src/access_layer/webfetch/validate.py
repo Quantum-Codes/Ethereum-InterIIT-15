@@ -76,12 +76,53 @@ def _has_negative_prefix(text: str, start: int) -> bool:
 def _amount_pattern(cand: str) -> re.Pattern[str]:
     """Standalone-number match. Treats comma-grouped numbers (such as "1,500") as one
     number while leaving space-, NBSP-, thin-space-, and apostrophe-separated numbers
-    as separate numbers.
+    as separate numbers. A comma right next to the match is checked by `_comma_neighbours_ok`.
     """
     return re.compile(
-        rf"(?<![\w.,+\-{_UNICODE_DASHES}]){re.escape(cand)}"
-        rf"(?![\w-])(?!\.\w)(?!,\w)"
+        rf"(?<![\w.+\-{_UNICODE_DASHES}]){re.escape(cand)}"
+        rf"(?![\w-])(?!\.\w)"
     )
+
+
+_LEFT_NUMBER_RE = re.compile(r"(?<![\d.])\d+(?:\.\d+)?$")
+_RIGHT_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?(?![\w])(?!\.\d)")
+
+
+def _int_digits(num: str) -> int:
+    """Digits before the point (or before the first grouping comma) of a matched number."""
+    return len(num.split(",", 1)[0].split(".", 1)[0])
+
+
+def _comma_neighbours_ok(text: str, start: int, end: int) -> bool:
+    """False when a comma touching text[start:end] could join it with the number on the other side.
+
+    A CSV cell ("Logo design,1,0.04,0.04") puts a comma between separate values, but "1,500",
+    "12,345.67" (thousands grouping), "1,5" and "1.234,56" (decimal comma) are ONE number: reading
+    "500", "345.67", "5" or "56" out of them would be a different amount. So a comma is a field
+    separator only when the values on both sides cannot be read together as one number:
+    - the neighbour is not a number at all ("USDC,4.5", "0.04,0x3C44..."), or
+    - both sides have their own decimal point ("0.04,0.04"), or
+    - exactly one side has a decimal point and the other is not a 3-digit group ("1,0.04").
+    """
+    num = text[start:end]
+    num_has_point = "." in num
+    if start > 0 and text[start - 1] == ",":
+        m = _LEFT_NUMBER_RE.search(text, 0, start - 1)
+        if m is not None and not (m.start() > 0 and re.match(r"\w", text[m.start() - 1])):
+            left = m.group(0)
+            if not num_has_point:
+                return False  # "1,500" / "1,5" / "1.234,56" read as the part after the comma
+            if "." not in left and _int_digits(num) == 3:
+                return False  # "12,345.67" read as "345.67"
+    if end < len(text) and text[end] == ",":
+        m = _RIGHT_NUMBER_RE.match(text, end + 1)
+        if m is not None:
+            right = m.group(0)
+            if "." not in right:
+                return False  # "1,500" / "1,5" / "1.234,56" read as the part before the comma
+            if not num_has_point and _int_digits(right) == 3:
+                return False  # "1,500.00" read as "1"
+    return True
 
 
 def normalize_amount_answer(cand: str, tokens: Optional[TokenList] = None) -> str:
@@ -105,13 +146,16 @@ def _validate_amount(cand: str, page_text: str) -> Decimal:
         raise ModuleError(MODULE, "not_in_page", f"invalid decimal: {e}") from e
     if not dec.is_finite() or dec <= 0:
         raise ModuleError(MODULE, "not_in_page", "amount must be positive")
-    if any(not _has_negative_prefix(page_text, m.start()) for m in _amount_pattern(cand).finditer(page_text)):
+    if any(
+        not _has_negative_prefix(page_text, m.start()) and _comma_neighbours_ok(page_text, m.start(), m.end())
+        for m in _amount_pattern(cand).finditer(page_text)
+    ):
         return dec
     # C17: the reader often drops thousands separators or trailing zeros ("1,500.00" -> "1500").
     # Accept the answer when a standalone number in the page has the same VALUE, reading only
     # well-formed comma grouping (1,500 / 12,345.67), never digits glued to other digits.
     for m in _PAGE_NUMBER_RE.finditer(page_text):
-        if _has_negative_prefix(page_text, m.start()):
+        if _has_negative_prefix(page_text, m.start()) or not _comma_neighbours_ok(page_text, m.start(), m.end()):
             continue
         frac = m.group(2) or ""
         # Only the C17 shapes: the page number has comma grouping or cents (1-2 decimals). A plain page
@@ -131,8 +175,8 @@ def _validate_amount(cand: str, page_text: str) -> Decimal:
 
 # A standalone number in page text: plain digits or comma-grouped thousands, optional decimals (C17).
 _PAGE_NUMBER_RE = re.compile(
-    rf"(?<![\w.,+\-{_UNICODE_DASHES}])(\d{{1,3}}(?:,\d{{3}})+|\d+)(\.\d+)?"
-    rf"(?![\w-])(?!\.\w)(?!,\w)"
+    rf"(?<![\w.+\-{_UNICODE_DASHES}])(\d{{1,3}}(?:,\d{{3}})+|\d+)(\.\d+)?"
+    rf"(?![\w-])(?!\.\w)"
 )
 
 
