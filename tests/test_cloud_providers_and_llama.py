@@ -366,7 +366,9 @@ def test_reasoning_effort_is_sent_and_checked(capture: _Capture) -> None:
     [
         ("gemini", "gemini-4-neon", ["low", "medium", "high", "xhigh"]),
         ("gemini", "gemini-4-argon", ["low", "medium", "high"]),
-        ("gemini", "gemini-3.8-flash", ["minimal", "low", "medium", "high"]),
+        # Google rejects minimal on gemini-3.8-flash with HTTP 400 (seen 4 Dec); other 3.x Flash models keep it.
+        ("gemini", "gemini-3.8-flash", ["low", "medium", "high"]),
+        ("gemini", "gemini-3-flash-preview", ["minimal", "low", "medium", "high"]),
         ("openai", "gpt-6.1-sol", ["low", "medium", "high", "xhigh", "max"]),
         ("openai", "gpt-6.2-astra", ["minimal", "low", "medium", "high", "xhigh", "max"]),
         ("openai", "gpt-oss-120b", ["low", "medium", "high"]),

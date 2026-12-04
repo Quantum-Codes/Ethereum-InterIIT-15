@@ -130,7 +130,7 @@ def documented_models(provider: str) -> list[dict[str, Any]]:
 
 # reasoning_effort values each provider's OpenAI-compatible chat endpoint accepts (read 30 Nov 2026):
 #   Gemini: https://ai.google.dev/gemini-api/docs/openai  (low/medium/high; minimal on 3.x Flash and
-#           Flash-Lite; xhigh only on gemini-4-neon and gemini-4-hydrogen; none only on 2.5 Flash models)
+#           Flash-Lite except gemini-3.8-flash (thinking page, 4 Dec); xhigh only on gemini-4-neon and gemini-4-hydrogen; none only on 2.5 Flash models)
 #   OpenAI: https://developers.openai.com/api/docs/guides/reasoning  (none..max; GPT-6 Astra, 6.2 Astra
 #           and 6.2 Sol reject none; 6.1 Sol rejects none and minimal; gpt-oss: low/medium/high)
 #   xAI:    https://docs.x.ai/docs/guides/reasoning  (4.7 and 4.6: low..xhigh; 4.5: low..high;
@@ -143,7 +143,9 @@ def effort_levels(provider: str, model: str) -> list[str]:
         if m.startswith("gemini-2.5"):
             return ["none", "low", "medium", "high"] if "flash" in m else ["low", "medium", "high"]
         levels = ["low", "medium", "high"]
-        if m.startswith("gemini-3") and "flash" in m:
+        # minimal: 3.x Flash and Flash-Lite, but not gemini-3.8-flash (Google's thinking page, read 4 Dec 2026;
+        # the API answers HTTP 400 to minimal there).
+        if m.startswith("gemini-3") and "flash" in m and not m.startswith("gemini-3.8-flash"):
             levels = ["minimal", *levels]
         if m in ("gemini-4-neon", "gemini-4-hydrogen"):
             levels = [*levels, "xhigh"]
