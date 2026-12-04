@@ -22,6 +22,8 @@ Helios was not started against mainnet.
 | App info / help text | "Testnet only" wording updated; network type says "Ethereum mainnet (real money)"; faucet hints say faucets are Sepolia only | `source/src/access_layer/app/app_info.py:57,222,382,450,574`, `source/web/src/helpContent.ts` |
 | Error text | `no_contract_code` names Mainnet as a place where approve and swap work | `source/src/access_layer/tools/base.py:188` |
 | Node names | `ethereum-rpc.publicnode.com` shown as PublicNode | `source/src/access_layer/app/display_names.py` |
+| Built-in mainnet defaults | Settings or a settings vault with no chain-1 entries still get a Mainnet node, Mainnet exchanges and (with `allow_http`) a Helios consensus node | `source/src/access_layer/app/session.py` `_with_mainnet_defaults` |
+| Wrong-network node | A request whose page-selected node is for another network uses the wallet network's node; the page corrects its picker on send | `app/session.py` `_rpc_option_for_chain`, `web/src/App.tsx` `submitPromptNow` |
 | Settings (local file only, **not committed**) | Mainnet RPC options (PublicNode, Ankr, dRPC), Helios consensus RPC for chain 1, `address_books["1"]`, and the Uniswap V2 / SushiSwap V2 exchange options moved from chain 31337 to chain 1 (chain 1 also serves the Anvil fork, `session.py:1605`) | `source/examples/app_settings.json` |
 
 Already correct for chain 1 before this change (no edit needed): built-in mainnet token list
@@ -33,11 +35,13 @@ mainnet), wallet-side token list (`web/src/components/WalletOverlay.tsx`), EIP-1
 
 ## Still open: blocks or weakens real mainnet use
 
-1. **The shipped settings have no mainnet node.** The committed `source/examples/app_settings.json` has no
-   chain-1 RPC option, Helios consensus RPC or address-book entry, so on a fresh clone a wallet on mainnet gets
-   `unknown_chain`. The entries exist only in the local (uncommitted) settings file. To ship mainnet, commit
-   these hunks of that file: the three `*-mainnet` `rpc_options`, `helios.consensus_rpc["1"]` and
-   `helios.checkpoint["1"]`, `address_books["1"]`, and `chain_id: 1` on `uniswap-v2` / `sushiswap-v2`.
+(Item 1 was fixed after the first pass; it is kept for reference.)
+
+1. **Mainnet node entries are built-in defaults.** A settings file (or encrypted settings vault) with
+   `rpc_options` but no chain-1 entry gets PublicNode (Mainnet), its Anvil routers moved to chain 1, and,
+   where `helios.allow_http` is on, the Nimbus mainnet consensus node (`app/session.py`
+   `_with_mainnet_defaults`). Entries in the settings themselves always win. Ankr and dRPC mainnet are only in
+   the local settings file; add them to the shipped settings if they should be offered by default.
 2. **Caps are not per network.** `PolicyConfig` (`source/src/access_layer/core/policy_config.py:63`) has one
    `caps` / `auto_approve_limit` table for every chain, loaded once (`app/session.py:2354`). The default policy
    (1 ETH / 500 USDC per request) was sized for test funds; on mainnet that is real money. Auto-approve is now

@@ -195,3 +195,38 @@ def test_prompt_with_a_node_for_another_chain_uses_the_wallet_chains_node() -> N
 def test_page_sends_the_wallet_chains_node() -> None:
     app = (WEB / "App.tsx").read_text(encoding="utf-8")
     assert "subRpcOpt.chain_id !== walletCid" in app and "pickAvailableRpcId(" in app
+
+
+def test_settings_without_mainnet_get_built_in_mainnet_defaults(tmp_path: Path) -> None:
+    """A settings vault saved before Mainnet existed still runs on Mainnet."""
+    def strip_mainnet(data: dict) -> None:
+        data["rpc_options"] = [o for o in data["rpc_options"] if o.get("chain_id") != 1]
+        data["helios"]["consensus_rpc"].pop("1", None)
+        data["helios"]["checkpoint"].pop("1", None)
+        data["address_books"].pop("1", None)
+        for o in data["exchange_options"]:
+            if o["chain_id"] == 1:
+                o["chain_id"] = 31337
+
+    s = load_settings(_settings_copy(tmp_path, strip_mainnet))
+    mainnet = [o for o in s.rpc_options if o.chain_id == 1]
+    assert [o.id for o in mainnet] == ["publicnode-mainnet"] and mainnet[0].url.startswith("https://")
+    for cid in (1, 31337):
+        assert _build_exchange_choices(s.exchange_options, cid)[0]["uniswap"] == UNISWAP_V2_ROUTER
+    assert s.helios is not None and s.helios.allow_http and 1 in s.helios.consensus_rpc
+    assert s.address_books[1] == {}
+
+
+def test_mainnet_defaults_keep_the_settings_own_mainnet_entries(tmp_path: Path) -> None:
+    def own_node(data: dict) -> None:
+        data["rpc_options"] = [o for o in data["rpc_options"] if o.get("chain_id") != 1] + [
+            {"id": "my-main", "label": "My node", "kind": "remote", "chain_id": 1, "url": "https://node.example"},
+        ]
+        data["helios"]["allow_http"] = False
+        data["helios"]["consensus_rpc"] = {
+            k: v.replace("http://", "https://") for k, v in data["helios"]["consensus_rpc"].items() if k != "1"
+        }
+
+    s = load_settings(_settings_copy(tmp_path, own_node))
+    assert [o.id for o in s.rpc_options if o.chain_id == 1] == ["my-main"]
+    assert s.helios is not None and 1 not in s.helios.consensus_rpc  # the HTTP default needs allow_http

@@ -2233,6 +2233,46 @@ def _parse_custom_tokens_settings(raw: Any) -> tuple[Token, ...]:
     return tuple(parsed)
 
 
+# Built-in Ethereum mainnet defaults, used when a multi-network settings file (one with rpc_options) has no
+# entry for chain 1, e.g. a settings vault saved before Mainnet was offered. Checked 4 Dec 2026: PublicNode
+# answers chain 1 without a key and serves eth_getProof at latest; the Nimbus beacon API answers for mainnet.
+MAINNET_DEFAULT_RPC = RpcOption(
+    id="publicnode-mainnet",
+    label="PublicNode (Mainnet)",
+    url="https://ethereum-rpc.publicnode.com",
+    chain_id=MAINNET_CHAIN_ID,
+    kind="remote",
+)
+MAINNET_DEFAULT_CONSENSUS_RPC = "http://testing.mainnet.beacon-api.nimbus.team"
+
+
+def _with_mainnet_defaults(
+    rpc_options: tuple[RpcOption, ...],
+    exchange_options: tuple[ExchangeOption, ...],
+    helios_settings: Optional[HeliosSettings],
+) -> tuple[tuple[RpcOption, ...], tuple[ExchangeOption, ...], Optional[HeliosSettings]]:
+    """Add a Mainnet node, Mainnet exchanges and a Mainnet Helios consensus node when the settings have none."""
+    if not any(o.chain_id == MAINNET_CHAIN_ID for o in rpc_options):
+        if not any(o.id == MAINNET_DEFAULT_RPC.id for o in rpc_options):
+            rpc_options = (*rpc_options, MAINNET_DEFAULT_RPC)
+    if not any(o.chain_id == MAINNET_CHAIN_ID for o in exchange_options):
+        # Anvil (31337) forks mainnet, so its routers are mainnet routers; chain 1 also serves the Anvil fork.
+        exchange_options = tuple(
+            replace(o, chain_id=MAINNET_CHAIN_ID) if o.chain_id == 31337 else o for o in exchange_options
+        )
+    # The default consensus node is plain HTTP, so it is added only where the settings allow HTTP.
+    if (
+        helios_settings is not None
+        and helios_settings.allow_http
+        and MAINNET_CHAIN_ID not in helios_settings.consensus_rpc
+    ):
+        helios_settings = replace(
+            helios_settings,
+            consensus_rpc={**helios_settings.consensus_rpc, MAINNET_CHAIN_ID: MAINNET_DEFAULT_CONSENSUS_RPC},
+        )
+    return rpc_options, exchange_options, helios_settings
+
+
 def load_settings(path: str | Path) -> AppSettings:
     """Load and validate app_settings.json, reading any API key strictly from os.environ."""
     p = Path(path)
@@ -2437,6 +2477,10 @@ def load_settings(path: str | Path) -> AppSettings:
     helios_settings: Optional[HeliosSettings] = None
     if "helios" in data and data["helios"] is not None:
         helios_settings = _parse_helios_settings(data["helios"])
+    if "rpc_options" in data:
+        rpc_options, exchange_options, helios_settings = _with_mainnet_defaults(
+            rpc_options, exchange_options, helios_settings
+        )
 
     cloud_threshold = 5
     if "cloud_threshold" in data:

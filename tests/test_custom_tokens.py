@@ -286,7 +286,7 @@ def test_lookup_error_codes(tmp_path: Path) -> None:
 
     cases = [
         (11155111, "not-an-address", "bad_address"),
-        (1, LINK_CHECKSUM, "unknown_chain"),
+        (17000, LINK_CHECKSUM, "unknown_chain"),  # no node for Holesky (Mainnet has a built-in one)
         (11155111, OTHER_ADDR, "no_contract"),
         (11155111, no_erc20_addr, "not_erc20"),
         (11155111, revert_addr, "not_erc20"),
