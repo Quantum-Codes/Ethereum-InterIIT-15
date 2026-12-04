@@ -1,5 +1,8 @@
 """Personal-data recognizer for the tagger: Microsoft Presidio (spaCy NER + pattern recognizers).
 
+Status (5 Dec 2026): OFF in the product (ENABLED is False unless KIBO_NER_MASKING=1). The tagger then
+masks with its regexes only and never loads Presidio or spaCy.
+
 Purpose:
     The tagger's regexes find what the planner needs as typed values (address-book names,
     addresses, ENS names, amounts, tokens, e-mails, phones, URLs, numbers). They cannot find
@@ -62,6 +65,9 @@ from ..core import ModuleError, default_token_list
 from ..tools.base import DEFAULT_SPENDERS
 
 MOD = "front.ner"
+# 5 Dec 2026: switched off in the product, so the tagger relies on its regexes only. KIBO_NER_MASKING=1 turns it
+# back on (benches, tests/test_ner_masking_5dec.py). Read by tagger.tag_request on every call.
+ENABLED = os.environ.get("KIBO_NER_MASKING", "").strip() == "1"
 DEFAULT_MODEL = "en_core_web_md"  # benchmark: same leak/F1 as en_core_web_lg at half the memory
 MODEL_ENV = "KIBO_NER_MODEL"
 SCORE_THRESHOLD = 0.35

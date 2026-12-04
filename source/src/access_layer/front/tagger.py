@@ -43,6 +43,7 @@ Failure codes (ModuleError with module="front.tagger"):
     - Retired: angle_bracket_in_input (replaced by HTML-style escaping).
     - front.ner/ner_unavailable: the personal-data recognizer (Presidio + spaCy model) is not
       installed or fails to load; tagging fails closed unless "ner_masking" is switched off.
+      Only when front/ner.py is switched on (KIBO_NER_MASKING=1); it is off in the product since 5 Dec.
 """
 from __future__ import annotations
 
@@ -918,7 +919,7 @@ def tag_request(
         )
         # 5 Dec: personal details without a fixed shape (people who are not contacts, places,
         # organisations, groups, IBANs/cards/IDs) via Presidio; Kibo's own spans always win.
-        if "ner_masking" not in protections_off:
+        if ner.ENABLED and "ner_masking" not in protections_off:  # off in the product since 5 Dec (front/ner.py)
             claimed = ner.add_spans(seg, claimed, question_spans=q_spans)
         scanned.append((is_paste, seg, q_spans, claimed))
 
