@@ -101,6 +101,8 @@ export interface ComposerPanelProps {
   ) => void;
   onStop: () => void;
   onStartOver?: () => void;
+  /** Shown right above the prompt box, inside its container (same width), e.g. the Permit2 expiry picker. */
+  aboveComposer?: ReactNode;
 }
 
 interface PendingPaste {
@@ -270,6 +272,7 @@ export function ComposerPanel({
   onRun,
   onStop,
   onStartOver,
+  aboveComposer,
 }: ComposerPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -867,6 +870,8 @@ export function ComposerPanel({
           cloud model. Choose this only if you accept that.
         </WarnCard>
       ) : null}
+
+      {!isSettingsMode && aboveComposer ? aboveComposer : null}
 
       {!isSettingsMode ? (
       <div className="kibo-composer-shell">

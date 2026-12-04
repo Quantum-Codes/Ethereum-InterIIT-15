@@ -305,12 +305,13 @@ def test_fix7a_token_approve_zero_first_and_tool_result_sign_requests():
 
 def test_fix10_policy_config_max_permit_deadline_seconds():
     default_pol = PolicyConfig()
-    assert default_pol.max_permit_deadline_seconds == 86400
+    assert default_pol.max_permit_deadline_seconds == 2**47  # no user-facing limit (4 Dec 2026)
 
-    assert PolicyConfig(max_permit_deadline_seconds=60).max_permit_deadline_seconds == 60
-    assert PolicyConfig(max_permit_deadline_seconds=31536000).max_permit_deadline_seconds == 31536000
+    # The user picks the expiry; a value in a policy file no longer narrows it.
+    assert PolicyConfig(max_permit_deadline_seconds=60).max_permit_deadline_seconds == 2**47
+    assert PolicyConfig(max_permit_deadline_seconds=31536000).max_permit_deadline_seconds == 2**47
 
-    for bad in (59, 0, -1, 31536001, True, False, 86400.0, "86400", None, []):
+    for bad in (59, 0, -1, 2**47 + 1, True, False, 86400.0, "86400", None, []):
         with pytest.raises(ModuleError) as exc:
             PolicyConfig(max_permit_deadline_seconds=bad)
         assert exc.value.module == "core.policy_config"

@@ -27,7 +27,7 @@ from .base import (
     TOOLS,
     Tool,
     address,
-    permit_deadline,
+    permit2_deadline,
     exact_approval_amount,
     format_amount,
     read_permit2_allowance,
@@ -86,7 +86,7 @@ class SignPermit2PermitTool(Tool):
         _amt, _exp, nonce = read_permit2_allowance(
             self, ctx, token.address, owner, spender, error_code="nonce_failed"
         )
-        dl = permit_deadline(ctx)
+        dl = permit2_deadline(ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         typed = {
             "domain": {

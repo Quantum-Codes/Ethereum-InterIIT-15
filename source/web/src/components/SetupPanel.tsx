@@ -1,6 +1,16 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
 import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ModelOption, ZkTicketInfo } from "../types";
+import {
+  DURATIONS,
+  DurationButtons,
+  LONG_EXPIRY_SECONDS,
+  LongExpiryWarning,
+  PERMIT2_EXPIRY_TECH_LIMIT,
+  describeDuration,
+  toDateInput,
+  toTimeInput,
+} from "./Permit2ExpiryPicker";
 import { WarnCard } from "./WarnCard";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
@@ -873,6 +883,17 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
 ) {
   const [askEvery, setAskEvery] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState("30");
+  const [expiryMode, setExpiryMode] = useState<"default" | "ask">("default");
+  // The date and time fields show when a permission given now would end; picking one sets the duration.
+  const expiryMins = Number(expiryMinutes);
+  const expiryEnd = Number.isFinite(expiryMins) && expiryMins > 0 ? new Date(Date.now() + expiryMins * 60000) : null;
+  const setExpiryFromEnd = (date: string, time: string) => {
+    if (!date) return;
+    const end = new Date(`${date}T${time || "00:00"}`);
+    if (Number.isNaN(end.getTime())) return;
+    const mins = Math.max(1, Math.round((end.getTime() - Date.now()) / 60000));
+    setExpiryMinutes(String(mins));
+  };
   const [seeded, setSeeded] = useState(false);
 
   useEffect(() => {
@@ -880,14 +901,16 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     setAskEvery(setup.askBeforeEverySigning);
     if (typeof setup.permitExpirySeconds === "number") {
       setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
+      const mins = setup.permitExpirySeconds / 60;
     }
+    setExpiryMode(setup.permitExpiryMode === "ask" ? "ask" : "default");
     setSeeded(true);
   }, [setup, seeded]);
 
   const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string } => {
     if (!setup || !seeded) return { changes: [] };
     const changes: string[] = [];
-    const maxExpiry = setup.maxPermitDeadlineSeconds ?? 86400;
+    const maxExpiry = PERMIT2_EXPIRY_TECH_LIMIT;
     const parsedExpiryMinutes = Number(expiryMinutes);
     const expirySeconds = Math.round(parsedExpiryMinutes * 60);
 
@@ -901,19 +924,24 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     if (expiryChanged) {
       changes.push(`Permit expiry: ${expiryMinutes.trim()} min`);
     }
+    const modeChanged = expiryMode !== (setup.permitExpiryMode === "ask" ? "ask" : "default");
+    if (modeChanged) {
+      changes.push(`Permit2 expiry: ${expiryMode === "ask" ? "set every time" : "default"}`);
+    }
     if (changes.length === 0) return { changes };
 
     if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
       return {
         changes,
         loosened: askLoosened,
-        error: `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`,
+        error: "Permit expiry must be at least 1 minute, and not so far away that Permit2 cannot store it.",
       };
     }
 
     const payload: Partial<SetupPayload> = {
       ...(askChanged ? { askBeforeEverySigning: askEvery } : {}),
       ...(expiryChanged ? { permitExpirySeconds: expirySeconds } : {}),
+      ...(modeChanged ? { permitExpiryMode: expiryMode } : {}),
     };
     return { setup: payload, changes, loosened: askLoosened };
   };
@@ -945,25 +973,76 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
       </p>
 
       <h4 className="settings-subhead settings-subhead-divided">Permits</h4>
-      <label className="setup-field" htmlFor="setup-permit-expiry-input">
-        <span>Permit expiry (minutes)</span>
-        <input
-          id="setup-permit-expiry-input"
-          name="setupPermitExpiryMinutes"
-          type="number"
-          min={1}
-          max={Math.floor((setup?.maxPermitDeadlineSeconds ?? 86400) / 60)}
-          step={1}
-          value={expiryMinutes}
-          onChange={(event) => setExpiryMinutes(event.target.value)}
-        />
-      </label>
       <p className="setup-note">
-        How long a signed permit, a signed Permit2 permit, or a Permit2 allowance given with
-        &quot;Give X a Permit2 allowance&quot; stays usable. Shorter is safer: a permission that ends on its own
-        limits the damage if the wrong spender was approved. The usual value is 30 minutes; the maximum is the
-        policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
+        Permit2 is Uniswap&apos;s shared approval contract: you approve a token to Permit2 once, and each app then
+        gets its own permission with an amount limit and an end time instead of an open-ended approval.
       </p>
+      <div className="settings-switch-block settings-switch-inline">
+        <h3 id="permit2-expiry-mode-title" className="planner-mode-title">
+          Permit2 expiry:
+        </h3>
+        <div className="planner-mode-switch" role="radiogroup" aria-labelledby="permit2-expiry-mode-title">
+          {(["default", "ask"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={expiryMode === value}
+              className={expiryMode === value ? "planner-mode-btn is-active" : "planner-mode-btn"}
+              disabled={runActive}
+              onClick={() => setExpiryMode(value)}
+            >
+              {value === "default" ? "Default" : "Set every time"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {expiryMode === "default" ? (
+        <div className="kibo-permit2-default">
+          <span id="setup-permit-expiry-label" className="kibo-permit2-label">
+            Default expiry
+          </span>
+          <DurationButtons
+            selected={Math.round(Number(expiryMinutes) * 60)}
+            disabled={runActive}
+            labelId="setup-permit-expiry-label"
+            onPick={(seconds) => {
+              const mins = seconds / 60;
+              setExpiryMinutes(String(mins));
+            }}
+          />
+          <div className="kibo-permit2-fields">
+            <label className="kibo-permit2-field" htmlFor="setup-permit-expiry-date">
+              <span className="kibo-permit2-label">Or pick a date</span>
+              <input
+                id="setup-permit-expiry-date"
+                type="date"
+                disabled={runActive}
+                value={expiryEnd ? toDateInput(expiryEnd) : ""}
+                min={toDateInput(new Date())}
+                onChange={(event) => setExpiryFromEnd(event.target.value, expiryEnd ? toTimeInput(expiryEnd) : "")}
+              />
+            </label>
+            <label className="kibo-permit2-field" htmlFor="setup-permit-expiry-time">
+              <span className="kibo-permit2-label">Time</span>
+              <input
+                id="setup-permit-expiry-time"
+                type="time"
+                disabled={runActive}
+                value={expiryEnd ? toTimeInput(expiryEnd) : ""}
+                onChange={(event) => setExpiryFromEnd(expiryEnd ? toDateInput(expiryEnd) : "", event.target.value)}
+              />
+            </label>
+          </div>
+          {Number(expiryMinutes) > 0 ? (
+            <p className="setup-note">
+              Permissions end {describeDuration(Math.round(Number(expiryMinutes) * 60))} after they are given
+              {expiryEnd ? ` (one given now would end ${expiryEnd.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })})` : ""}.
+            </p>
+          ) : null}
+          {Number(expiryMinutes) * 60 > LONG_EXPIRY_SECONDS ? <LongExpiryWarning /> : null}
+        </div>
+      ) : null}
 
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
       {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}

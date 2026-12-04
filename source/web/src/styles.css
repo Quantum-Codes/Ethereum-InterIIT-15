@@ -8644,3 +8644,182 @@ pre {
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
+
+/* ==========================================================================
+   Permit2 expiry picker (components/Permit2ExpiryPicker.tsx) and the Duration buttons it shares with
+   Settings -> Signing -> Permits.
+   ========================================================================== */
+.kibo-permit2-picker {
+  /* Rendered inside the prompt box's container (.scs-composer-wrapper), so it is exactly as wide. */
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.kibo-permit2-section {
+  padding: 14px 16px;
+}
+
+.kibo-permit2-section + .kibo-permit2-section {
+  border-top: 1px solid var(--border);
+}
+
+.kibo-permit2-title {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.kibo-permit2-sub {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.kibo-permit2-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.kibo-duration-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.kibo-duration-btn {
+  padding: 9px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #181818;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kibo-duration-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.kibo-duration-btn.is-active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+.kibo-duration-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.kibo-duration-btn:focus-visible,
+.kibo-permit2-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.kibo-permit2-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.kibo-permit2-field {
+  display: block;
+  margin: 0;
+}
+
+.kibo-permit2-field input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #181818;
+  color: var(--text);
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+.kibo-permit2-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kibo-permit2-ends {
+  margin: 0;
+  color: var(--primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88rem;
+}
+
+.kibo-permit2-ends.is-error {
+  color: var(--warn-text);
+}
+
+.kibo-permit2-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.kibo-permit2-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.kibo-permit2-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kibo-permit2-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .kibo-permit2-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .kibo-permit2-actions {
+    width: 100%;
+  }
+
+  .kibo-permit2-actions .btn {
+    flex: 1;
+  }
+}
+
+.kibo-permit2-default {
+  margin-top: 12px;
+}
+
+.kibo-permit2-warn .warn-card {
+  margin-top: 0;
+}
+
+.kibo-permit2-default .warn-card {
+  margin-top: 10px;
+}

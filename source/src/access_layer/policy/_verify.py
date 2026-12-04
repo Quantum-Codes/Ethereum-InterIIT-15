@@ -34,7 +34,7 @@ _HEX_RE = re.compile(r"^0x[0-9a-fA-F]*$")
 _ERC20_UNLIMITED = 2**255
 _PERMIT2_UNLIMITED = 2**160 - 1
 _PERMIT2_MAX_UINT48 = 2**48 - 1
-_DEFAULT_MAX_PERMIT_DEADLINE_SECONDS = 86400
+_DEFAULT_MAX_PERMIT_DEADLINE_SECONDS = 2**47  # no user-facing limit (4 Dec 2026); still fits Permit2's uint48
 # A swap's deadline must be in the future and at most this far ahead (the swap tool uses 10 minutes) (C1, FIX53).
 _MAX_SWAP_DEADLINE_SECONDS = 3600
 # The app's spender table (lowercase name -> address) for the verification in progress, set by

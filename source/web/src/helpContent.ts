@@ -322,9 +322,9 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "permit-expiry",
         q: "How long are permits valid?",
         a: [
-          "Gasless permits (EIP-2612 and Permit2) expire after the **Permit expiry** set in Signing & Approvals, 30 minutes by default. The maximum comes from your policy file.",
+          "Gasless permits (EIP-2612 and Permit2) expire after the **Permit expiry** set in Signing & Approvals, 30 minutes by default. The maximum comes from your policy file. For Permit2 you can instead choose **Set every time**: when your request names Permit2, Kibo shows a calendar and a clock before running, and you pick when that permission ends.",
         ],
-        keywords: "permit deadline expiry minutes signature",
+        keywords: "permit permit2 deadline expiry minutes signature calendar every time",
         link: OPEN_SIGNING,
       },
     ],

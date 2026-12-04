@@ -15,6 +15,7 @@ Failure codes:
       | "bad_symbol" | "too_many_decimals" | "allowance_failed", ...)
 """
 from __future__ import annotations
+import re
 import time
 from abc import ABC, abstractmethod
 from decimal import Decimal, ROUND_DOWN, localcontext
@@ -406,6 +407,23 @@ def deadline(ctx: ToolContext, default_seconds: int = PERMIT_DEADLINE_SECONDS) -
 def permit_deadline(ctx: ToolContext) -> int:
     """Expiry for permit, sign_permit2_permit and set_permit2_allowance (not swaps)."""
     return deadline(ctx, permit_expiry_seconds(ctx))
+
+
+_PERMIT2_WORD = re.compile(r"permit\s*-?\s*2", re.IGNORECASE)
+
+
+def mentions_permit2(text: str) -> bool:
+    """True when the request names Permit2 ("permit2", "Permit 2", "permit-2"). The page runs the same check."""
+    return bool(_PERMIT2_WORD.search(text or ""))
+
+
+def permit2_deadline(ctx: ToolContext) -> int:
+    """Expiry for sign_permit2_permit and set_permit2_allowance: the date and time the user picked for this
+    request (Settings -> Permits: "Set every time"), else the default expiry."""
+    picked = ctx.config.get("permit2_expiry_ts") if isinstance(ctx.config, dict) else None
+    if isinstance(picked, int) and not isinstance(picked, bool) and picked > 0:
+        return picked
+    return permit_deadline(ctx)
 
 
 ALLOWED_EXCHANGE_NAMES: tuple[str, ...] = ("uniswap", "sushiswap")

@@ -27,7 +27,7 @@ from .base import (
     TOOLS,
     Tool,
     address,
-    permit_deadline,
+    permit2_deadline,
     exact_approval_amount,
     format_amount,
     read_erc20_allowance,
@@ -75,7 +75,7 @@ class SetPermit2AllowanceTool(Tool):
         if raw >= _PERMIT2_UNLIMITED:
             raise self.error("unlimited_rejected", "Permit2 amount must be below 2**160 - 1")
         require_contract_code(self, ctx, PERMIT2, "permit2")
-        expiration = permit_deadline(ctx)
+        expiration = permit2_deadline(ctx)
         human = format_amount(ctx.tokens.from_base_units(raw, token))
         # Informational: Permit2 can only move what the token lets it move (approve_permit2).
         erc20_to_permit2 = read_erc20_allowance(self, ctx, token.address, owner, PERMIT2)

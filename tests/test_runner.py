@@ -786,16 +786,16 @@ def test_fix10_load_policy_file_max_permit_deadline_seconds(tmp_path: Path) -> N
 
     # Default when omitted is 86400
     loaded_default = load_inputs(dag_p, dict_p, book_p, policy_p)
-    assert loaded_default.policy.max_permit_deadline_seconds == 86400
+    assert loaded_default.policy.max_permit_deadline_seconds == 2**47
 
     # Valid explicit values in 60..31536000
     for val in (60, 86400, 259200, 31536000):
         policy_p.write_text(json.dumps({"max_permit_deadline_seconds": val}), encoding="utf-8")
         loaded = load_inputs(dag_p, dict_p, book_p, policy_p)
-        assert loaded.policy.max_permit_deadline_seconds == val
+        assert loaded.policy.max_permit_deadline_seconds == 2**47  # no user-facing limit (4 Dec 2026)
 
     # Out-of-range and non-integer values fail with bad_input_file
-    for bad in (59, 0, -5, 31536001, True, False, 86400.5, "86400", None):
+    for bad in (59, 0, -5, 2**47 + 1, True, False, 86400.5, "86400", None):
         policy_p.write_text(json.dumps({"max_permit_deadline_seconds": bad}), encoding="utf-8")
         with pytest.raises(ModuleError) as exc:
             load_inputs(dag_p, dict_p, book_p, policy_p)

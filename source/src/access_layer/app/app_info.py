@@ -113,6 +113,7 @@ class AppInfoInputs:
     ask_before_every_signing: Optional[bool] = None
     permit_expiry_seconds: Optional[int] = None
     max_permit_deadline_seconds: Optional[int] = None
+    permit_expiry_mode: Optional[str] = None  # "default" or "ask" (Permit2 expiry set every time)
     caps: dict[str, tuple[str, str]] = field(default_factory=dict)  # symbol -> (per request, per recipient)
     auto_approve: dict[str, str] = field(default_factory=dict)
     tools: list[tuple[str, str, str]] = field(default_factory=list)  # (name, kind, description)
@@ -131,6 +132,11 @@ class AppInfoInputs:
 
 def _yes_no(value: Optional[bool]) -> str:
     return "unknown" if value is None else ("yes" if value else "no")
+
+
+def _expiry_mode(mode: Optional[str]) -> str:
+    """Settings -> Signing -> Permits: the Permit2 expiry switch, in the words the page uses."""
+    return "set every time (you pick a date and time)" if mode == "ask" else "default (the expiry above)"
 
 
 def _minutes(seconds: Optional[int]) -> str:
@@ -303,7 +309,7 @@ def build_app_info_slots(info: AppInfoInputs) -> dict[str, str]:
         "model_options": ", ".join(info.model_options) if info.model_options else "none",
         "ask_before_every_signing": _yes_no(info.ask_before_every_signing),
         "permit_expiry": _minutes(info.permit_expiry_seconds),
-        "max_permit_deadline": _minutes(info.max_permit_deadline_seconds),
+        "permit_expiry_mode": _expiry_mode(info.permit_expiry_mode),
         "caps": (
             ", ".join(f"{sym}: {req} / {rec}" for sym, (req, rec) in sorted(info.caps.items()))
             if info.caps
@@ -388,7 +394,7 @@ def build_static_app_info() -> str:
         "# Settings",
         "Ask before every signing action: {{ask_before_every_signing}}",
         "Permit and Permit2 allowance expiry: {{permit_expiry}}",
-        "Longest permit expiry allowed by policy: {{max_permit_deadline}}",
+        "Permit2 expiry: {{permit_expiry_mode}}",
         "Token caps (per request / per recipient): {{caps}}",
         "Auto-approve limits (signing below this needs no extra approval): {{auto_approve}}",
         "",
@@ -466,7 +472,7 @@ def build_app_info(info: AppInfoInputs) -> str:
         "# Settings",
         f"Ask before every signing action: {_yes_no(info.ask_before_every_signing)}",
         f"Permit and Permit2 allowance expiry: {_minutes(info.permit_expiry_seconds)}",
-        f"Longest permit expiry allowed by policy: {_minutes(info.max_permit_deadline_seconds)}",
+        f"Permit2 expiry: {_expiry_mode(info.permit_expiry_mode)}",
     ]
     if info.caps:
         out.append("Token caps (per request / per recipient):")

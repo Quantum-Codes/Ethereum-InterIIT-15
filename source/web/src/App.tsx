@@ -40,6 +40,7 @@ import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
 import { WelcomeWizard, type WelcomeChoices } from "./components/WelcomeWizard";
 import { WalletOverlay } from "./components/WalletOverlay";
+import { PERMIT2_EXPIRY_TECH_LIMIT, Permit2ExpiryPicker, mentionsPermit2 } from "./components/Permit2ExpiryPicker";
 import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
@@ -138,6 +139,8 @@ type PendingPromptSubmission = {
   exchange?: string | null;
   search?: string | null;
   displayText: string;
+  /** Unix time the Permit2 permission ends, picked for this request (Settings: "Set every time"). */
+  permit2Expiry?: number;
 };
 
 function tokensFromCloudSetup(
@@ -323,6 +326,7 @@ export function App() {
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
   const [missingApiKeyPrompt, setMissingApiKeyPrompt] = useState<PendingPromptSubmission | null>(null);
+  const [permit2ExpiryPrompt, setPermit2ExpiryPrompt] = useState<PendingPromptSubmission | null>(null);
   // A Save that raises a spending or auto-approve limit waits for this confirmation.
   const [pendingPolicySave, setPendingPolicySave] = useState<SettingsBundle | null>(null);
 
@@ -980,6 +984,18 @@ export function App() {
   }, [cloudSetup, missingApiKeyPrompt]);
 
   const submitPromptNow = (sub: PendingPromptSubmission) => {
+    // Settings -> Signing -> Permit2 expiry "Set every time": a request that names Permit2 first asks when
+    // the permission ends (the same word check runs in the app, which refuses the request without it).
+    if (
+      cloudSetup?.permitExpiryMode === "ask" &&
+      typeof sub.permit2Expiry !== "number" &&
+      (mentionsPermit2(sub.wireText) || mentionsPermit2(sub.displayText))
+    ) {
+      setMissingApiKeyPrompt(null);
+      setPermit2ExpiryPrompt(sub);
+      return;
+    }
+    setPermit2ExpiryPrompt(null);
     lastSubmittedRef.current = {
       displayText: sub.displayText,
       wireText: sub.wireText,
@@ -998,7 +1014,8 @@ export function App() {
       sub.askBeforeEvery,
       sub.exchange,
       sub.displayText,
-      sub.search
+      sub.search,
+      sub.permit2Expiry
     );
   };
 
@@ -2497,6 +2514,17 @@ export function App() {
                     </WarnCard>
                   ) : null}
                   <ComposerPanel
+                    aboveComposer={
+                      permit2ExpiryPrompt ? (
+                        <Permit2ExpiryPicker
+                          defaultSeconds={cloudSetup?.permitExpirySeconds ?? 1800}
+                          maxSeconds={PERMIT2_EXPIRY_TECH_LIMIT}
+                          onConfirm={(expiry) => submitPromptNow({ ...permit2ExpiryPrompt, permit2Expiry: expiry })}
+                          onCancel={() => setPermit2ExpiryPrompt(null)}
+                          onOpenSettings={() => openSettingsCategory("signing")}
+                        />
+                      ) : null
+                    }
                     text={state.composer.text}
                     pastes={state.composer.pastes}
                     docs={state.composer.docs}

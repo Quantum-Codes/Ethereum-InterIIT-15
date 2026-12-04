@@ -45,7 +45,7 @@ def test_default_is_thirty_minutes() -> None:
     assert PolicyConfig().permit_expiry_seconds == PERMIT_DEADLINE_SECONDS == 1800
 
 
-@pytest.mark.parametrize("bad", [59, 0, -5, True, "600", 31536001])
+@pytest.mark.parametrize("bad", [59, 0, -5, True, "600", 2**47 + 1])
 def test_bad_values_refused(bad: Any) -> None:
     with pytest.raises(ModuleError) as e:
         PolicyConfig(permit_expiry_seconds=bad)
@@ -95,9 +95,10 @@ def _write(tmp_path: Path, policy: dict[str, Any]) -> Path:
 
 def test_settings_file_loads_it_and_refuses_more_than_the_max(tmp_path: Path) -> None:
     assert load_settings(_write(tmp_path, {"permit_expiry_seconds": 3600})).policy.permit_expiry_seconds == 3600
-    with pytest.raises(ModuleError) as e:
-        load_settings(_write(tmp_path, {"permit_expiry_seconds": 7200, "max_permit_deadline_seconds": 3600}))
-    assert e.value.code == "bad_settings"
+    # A maximum in the policy file no longer limits the expiry the user set.
+    assert load_settings(
+        _write(tmp_path, {"permit_expiry_seconds": 7200, "max_permit_deadline_seconds": 3600})
+    ).policy.permit_expiry_seconds == 7200
     # A short maximum now works when the expiry is shorter too.
     s = load_settings(_write(tmp_path, {"permit_expiry_seconds": 300, "max_permit_deadline_seconds": 600}))
     assert s.policy.permit_expiry_seconds == 300
@@ -138,10 +139,10 @@ def test_page_setup_changes_and_saves_it(tmp_path: Path) -> None:
     session.apply_page_setup({"cloud_threshold": 10, "permit_expiry_seconds": 3600})
     assert session.policy.permit_expiry_seconds == 3600
     assert bridge.runtime_setup["permit_expiry_seconds"] == 3600
-    assert bridge.runtime_setup["max_permit_deadline_seconds"] == 86400
+    assert bridge.runtime_setup["max_permit_deadline_seconds"] == 2**47
     saved = json.loads((tmp_path / "policy.json").read_text(encoding="utf-8"))
     assert saved["permit_expiry_seconds"] == 3600 and saved["caps"]["USDC"]["per_request"] == "50"
-    for bad in (30, 90000, "600"):
+    for bad in (30, 2**47 + 1, "600"):
         with pytest.raises(ModuleError) as e:
             session.apply_page_setup({"cloud_threshold": 10, "permit_expiry_seconds": bad})
         assert e.value.code == "bad_setup"

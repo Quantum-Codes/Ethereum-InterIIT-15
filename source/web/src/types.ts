@@ -438,6 +438,8 @@ export interface CloudSetupState {
   localModels?: LocalSetupModel[];
   /** How long permits and Permit2 allowances the app builds stay valid (policy.permit_expiry_seconds). */
   permitExpirySeconds?: number;
+  /** Permit2 expiry: "default" uses permitExpirySeconds; "ask" asks for a date and time on each Permit2 request. */
+  permitExpiryMode?: "default" | "ask";
   /** Upper limit for permitExpirySeconds (policy.max_permit_deadline_seconds). */
   maxPermitDeadlineSeconds?: number;
   policyCaps?: Record<string, { perRequest: string; perRecipient: string }>;
