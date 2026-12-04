@@ -76,7 +76,7 @@ DEFAULT_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
-_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange", "search"})
+_PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange", "search", "permit2_expiry"})
 _LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "option_id"})
 _TOKEN_LOOKUP_KEYS = frozenset({"v", "type", "request_id", "chain_id", "address"})
 # Remembered composer choices (page -> app); ids are checked against the configured options.
@@ -104,6 +104,7 @@ _SETUP_KEYS = frozenset({
     "provider",
     "local_model",
     "permit_expiry_seconds",
+    "permit_expiry_mode",
     "reasoning_effort",
     "policy_caps",
     "auto_approve_limit",
@@ -158,6 +159,8 @@ class BridgePrompt(BaseModel):
     cloud_model: Optional[str] = None
     exchange: Optional[str] = None
     search: Optional[str] = None
+    # Unix time the Permit2 permission ends, picked on the page for this request ("Set every time").
+    permit2_expiry: Optional[int] = None
 
 
 @dataclass
@@ -579,6 +582,7 @@ class BridgeServer:
         local_models: Optional[Sequence[dict[str, Any]]] = None,
         permit_expiry_seconds: Optional[int] = None,
         max_permit_deadline_seconds: Optional[int] = None,
+        permit_expiry_mode: Optional[str] = None,
         address_book: Optional[dict[str, str]] = None,
         address_books: Optional[dict[int, dict[str, str]]] = None,
         planner_mode: Optional[str] = None,
@@ -643,6 +647,8 @@ class BridgeServer:
             runtime_setup["permit_expiry_seconds"] = permit_expiry_seconds
         if isinstance(max_permit_deadline_seconds, int) and not isinstance(max_permit_deadline_seconds, bool):
             runtime_setup["max_permit_deadline_seconds"] = max_permit_deadline_seconds
+        if permit_expiry_mode in ("default", "ask"):
+            runtime_setup["permit_expiry_mode"] = permit_expiry_mode
         if local_models is not None:
             def _num(v: Any) -> Any:
                 return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
@@ -1264,6 +1270,14 @@ class BridgeServer:
                         log.warning("bridge: prompt with unknown rpc rejected")
                         self._send_prompt_error("bad_prompt", f"unknown rpc option: {rpc_val!r}")
                         return
+                permit2_expiry_val: Optional[int] = None
+                if "permit2_expiry" in msg:
+                    raw_p2 = msg.get("permit2_expiry")
+                    if isinstance(raw_p2, bool) or not isinstance(raw_p2, int) or raw_p2 <= 0:
+                        log.warning("bridge: prompt with invalid permit2_expiry rejected")
+                        self._send_prompt_error("bad_prompt", "prompt permit2_expiry must be a positive whole number")
+                        return
+                    permit2_expiry_val = raw_p2
                 rpc_verify_val: Optional[bool] = None
                 if "rpc_verify" in msg:
                     raw_rpc_verify = msg.get("rpc_verify")
@@ -1371,6 +1385,7 @@ class BridgeServer:
                         cloud_model=cloud_model_val,
                         exchange=exchange_val,
                         search=search_val,
+                        permit2_expiry=permit2_expiry_val,
                     )
                 )
             elif t == "answer":

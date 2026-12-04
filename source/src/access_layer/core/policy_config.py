@@ -65,6 +65,9 @@ class PolicyConfig(BaseModel):
     max_permit_deadline_seconds: int = 86400
     # How long a permit, Permit2 permit or Permit2 allowance the app builds stays valid.
     permit_expiry_seconds: int = 1800
+    # "default": Permit2 permissions use permit_expiry_seconds. "ask": a prompt that names Permit2 must
+    # carry the expiry the user picked on the page (date and time) for that request.
+    permit_expiry_mode: str = "default"
 
     @field_validator("caps", mode="before")
     @classmethod
@@ -128,6 +131,13 @@ class PolicyConfig(BaseModel):
                 f"{name} must be between 60 and 31536000, got {v}",
                 {name: v},
             )
+        return v
+
+    @field_validator("permit_expiry_mode", mode="before")
+    @classmethod
+    def _validate_permit_expiry_mode(cls, v: Any) -> str:
+        if v not in ("default", "ask"):
+            raise ModuleError(MOD, "bad_policy", f"permit_expiry_mode must be 'default' or 'ask', got {v!r}")
         return v
 
     @field_validator("enabled_tools", mode="before")

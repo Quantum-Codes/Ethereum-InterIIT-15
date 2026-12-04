@@ -377,7 +377,8 @@ export interface BridgeController {
     askBeforeEvery?: boolean,
     exchange?: string | null,
     displayText?: string,
-    search?: string | null
+    search?: string | null,
+    permit2Expiry?: number
   ) => void;
   sendSetup: (payload: {
     cloudThreshold: number;
@@ -398,6 +399,7 @@ export interface BridgeController {
     provider?: string;
     localModel?: LocalModelSetupPayload;
     permitExpirySeconds?: number;
+    permitExpiryMode?: "default" | "ask";
     plannerMode?: "local" | "cloud";
     receiptSource?: ReceiptSource;
     networkMode?: "tor" | "direct";
@@ -1747,6 +1749,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 ...(typeof setup.max_permit_deadline_seconds === "number"
                   ? { maxPermitDeadlineSeconds: setup.max_permit_deadline_seconds }
                   : {}),
+                ...(setup.permit_expiry_mode === "ask" || setup.permit_expiry_mode === "default"
+                  ? { permitExpiryMode: setup.permit_expiry_mode }
+                  : {}),
                 policyCaps,
                 autoApproveLimit,
                 addressBook,
@@ -2454,7 +2459,8 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       askBeforeEvery?: boolean,
       exchange?: string | null,
       displayText?: string,
-      search?: string | null
+      search?: string | null,
+      permit2Expiry?: number
     ) {
       const acct = getActiveAccountInfo();
       const cid = walletChainId();
@@ -2503,6 +2509,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (typeof askBeforeEvery === "boolean") {
         payload.ask_before_every = askBeforeEvery;
       }
+      if (typeof permit2Expiry === "number" && Number.isInteger(permit2Expiry) && permit2Expiry > 0) {
+        payload.permit2_expiry = permit2Expiry;
+      }
       if (attachments.length > 0) {
         payload.attachments = attachments;
       }
@@ -2538,6 +2547,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       provider?: string;
       localModel?: LocalModelSetupPayload;
       permitExpirySeconds?: number;
+      permitExpiryMode?: "default" | "ask";
       plannerMode?: "local" | "cloud";
       receiptSource?: ReceiptSource;
       networkMode?: "tor" | "direct";
@@ -2581,6 +2591,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (payload.clearTicketCode) body.clear_ticket_code = true;
       if (payload.provider) body.provider = payload.provider;
       if (typeof payload.permitExpirySeconds === "number") body.permit_expiry_seconds = payload.permitExpirySeconds;
+      if (payload.permitExpiryMode) body.permit_expiry_mode = payload.permitExpiryMode;
       if (typeof payload.reasoningEffort === "string") body.reasoning_effort = payload.reasoningEffort;
       if (payload.localModel) {
         body.local_model = {

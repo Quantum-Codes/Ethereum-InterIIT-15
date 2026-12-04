@@ -873,6 +873,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
 ) {
   const [askEvery, setAskEvery] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState("30");
+  const [expiryMode, setExpiryMode] = useState<"default" | "ask">("default");
   const [seeded, setSeeded] = useState(false);
 
   useEffect(() => {
@@ -881,6 +882,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     if (typeof setup.permitExpirySeconds === "number") {
       setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
     }
+    setExpiryMode(setup.permitExpiryMode === "ask" ? "ask" : "default");
     setSeeded(true);
   }, [setup, seeded]);
 
@@ -901,6 +903,10 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     if (expiryChanged) {
       changes.push(`Permit expiry: ${expiryMinutes.trim()} min`);
     }
+    const modeChanged = expiryMode !== (setup.permitExpiryMode === "ask" ? "ask" : "default");
+    if (modeChanged) {
+      changes.push(`Permit2 expiry: ${expiryMode === "ask" ? "set every time" : "default"}`);
+    }
     if (changes.length === 0) return { changes };
 
     if (!Number.isFinite(parsedExpiryMinutes) || expirySeconds < 60 || expirySeconds > maxExpiry) {
@@ -914,6 +920,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     const payload: Partial<SetupPayload> = {
       ...(askChanged ? { askBeforeEverySigning: askEvery } : {}),
       ...(expiryChanged ? { permitExpirySeconds: expirySeconds } : {}),
+      ...(modeChanged ? { permitExpiryMode: expiryMode } : {}),
     };
     return { setup: payload, changes, loosened: askLoosened };
   };
@@ -945,8 +952,32 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
       </p>
 
       <h4 className="settings-subhead settings-subhead-divided">Permits</h4>
+      <div className="settings-switch-block settings-switch-inline">
+        <h3 id="permit2-expiry-mode-title" className="planner-mode-title">
+          Permit2 expiry:
+        </h3>
+        <div className="planner-mode-switch" role="radiogroup" aria-labelledby="permit2-expiry-mode-title">
+          {(["default", "ask"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={expiryMode === value}
+              className={expiryMode === value ? "planner-mode-btn is-active" : "planner-mode-btn"}
+              disabled={runActive}
+              onClick={() => setExpiryMode(value)}
+            >
+              {value === "default" ? "Default" : "Set every time"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="setup-note">
+        Default: every Permit2 permission uses the expiry below. Set every time: when your request names
+        Permit2, Kibo shows a calendar and a clock before it runs, and you pick when that permission ends.
+      </p>
       <label className="setup-field" htmlFor="setup-permit-expiry-input">
-        <span>Permit expiry (minutes)</span>
+        <span>Default permit expiry (minutes)</span>
         <input
           id="setup-permit-expiry-input"
           name="setupPermitExpiryMinutes"

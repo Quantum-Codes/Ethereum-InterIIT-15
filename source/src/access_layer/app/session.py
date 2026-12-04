@@ -121,7 +121,7 @@ from ..runner import (
     validate_local_rpc_url,
 )
 from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
-from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain
+from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain, mentions_permit2
 from ..visibility import PageLine, PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..visibility import ocr
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
@@ -3766,6 +3766,7 @@ class AppSession:
                 local_models=self._local_setup_models(),
                 permit_expiry_seconds=self.policy.permit_expiry_seconds,
                 max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
+                permit_expiry_mode=getattr(self.policy, "permit_expiry_mode", "default"),
                 policy_caps=policy_caps,
                 auto_approve_limit=auto_approve_limit,
                 address_book=dict(self._fallback_address_book),
@@ -3868,6 +3869,7 @@ class AppSession:
             ),
             permit_expiry_seconds=self.policy.permit_expiry_seconds,
             max_permit_deadline_seconds=self.policy.max_permit_deadline_seconds,
+            permit_expiry_mode=getattr(self.policy, "permit_expiry_mode", "default"),
             caps=caps_view(self.policy),
             auto_approve={str(k): format_amount(v) for k, v in (self.policy.auto_approve_limit or {}).items()},
             tools=tools,
@@ -4356,7 +4358,7 @@ class AppSession:
 
         policy_updated = False
         new_policy: Optional[PolicyConfig] = None
-        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg or "enabled_tools" in msg:
+        if "policy_caps" in msg or "auto_approve_limit" in msg or "permit_expiry_seconds" in msg or "permit_expiry_mode" in msg or "enabled_tools" in msg:
             raw_caps = msg.get("policy_caps", self.policy.caps)
             # Settings -> Tools: the tools the planner may use (all of them: no restriction, saved as null).
             raw_enabled: Optional[set[str]] = self.policy.enabled_tools
@@ -4374,6 +4376,7 @@ class AppSession:
                     raw_enabled = None if set(listed) == known else set(listed)
             raw_auto = msg.get("auto_approve_limit", self.policy.auto_approve_limit)
             raw_expiry = msg.get("permit_expiry_seconds", self.policy.permit_expiry_seconds)
+            raw_expiry_mode = msg.get("permit_expiry_mode", getattr(self.policy, "permit_expiry_mode", "default"))
             try:
                 new_policy = PolicyConfig.model_validate(
                     {
@@ -4384,6 +4387,7 @@ class AppSession:
                         "enabled_tools": raw_enabled,
                         "max_permit_deadline_seconds": self.policy.max_permit_deadline_seconds,
                         "permit_expiry_seconds": raw_expiry,
+                        "permit_expiry_mode": raw_expiry_mode,
                     }
                 )
             except ModuleError as exc:
@@ -4640,6 +4644,8 @@ class AppSession:
                 diff_parts.append(
                     f"permit expiry {old_policy.permit_expiry_seconds}s -> {new_policy.permit_expiry_seconds}s"
                 )
+            if getattr(old_policy, "permit_expiry_mode", "default") != new_policy.permit_expiry_mode:
+                diff_parts.append(f"Permit2 expiry: {new_policy.permit_expiry_mode}")
             log.info(
                 "Page setup updated policy: %s",
                 "; ".join(diff_parts) if diff_parts else "no cap or limit changes",
@@ -5373,6 +5379,8 @@ class AppSession:
                         pol_data["auto_approve_limit"] = auto_json
                         if "permit_expiry_seconds" in pol_data or self.policy.permit_expiry_seconds != PERMIT_DEADLINE_SECONDS:
                             pol_data["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
+                        if "permit_expiry_mode" in pol_data or self.policy.permit_expiry_mode != "default":
+                            pol_data["permit_expiry_mode"] = self.policy.permit_expiry_mode
                         if self.policy.enabled_tools is None:
                             pol_data.pop("enabled_tools", None)
                         else:
@@ -5386,6 +5394,7 @@ class AppSession:
                 raw_policy["caps"] = caps_json
                 raw_policy["auto_approve_limit"] = auto_json
                 raw_policy["permit_expiry_seconds"] = self.policy.permit_expiry_seconds
+                raw_policy["permit_expiry_mode"] = self.policy.permit_expiry_mode
                 if self.policy.enabled_tools is None:
                     raw_policy.pop("enabled_tools", None)
                 else:
@@ -6310,6 +6319,34 @@ class AppSession:
                 self.bridge.end_run(run_id)
         return run_id
 
+    def _permit2_expiry_for(self, prompt: Any) -> Optional[int]:
+        """Settings -> Permits "Set every time": a prompt that names Permit2 must carry the expiry the user
+        picked on the page (a deterministic word check, no model). Returns the Unix time to use, or None
+        for the default expiry."""
+        if getattr(self.policy, "permit_expiry_mode", "default") != "ask":
+            return None
+        raw = getattr(prompt, "permit2_expiry", None)
+        if raw is None:
+            if mentions_permit2(str(getattr(prompt, "text", "") or "")):
+                raise _err(
+                    "permit2_expiry_needed",
+                    "Choose when this Permit2 permission ends (Settings -> Signing: Permit2 expiry is set every time).",
+                )
+            return None
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise _err("bad_prompt", "prompt permit2_expiry must be a whole number (Unix time)")
+        now = int(time.time())
+        longest = int(self.policy.max_permit_deadline_seconds)
+        if raw <= now + 30:
+            raise _err("bad_prompt", "The Permit2 expiry you picked has already passed. Pick a later time.")
+        if raw > now + longest:
+            raise _err(
+                "bad_prompt",
+                f"The Permit2 expiry you picked is too far away: at most {longest // 60} minutes from now "
+                "(the policy file's max_permit_deadline_seconds).",
+            )
+        return raw
+
     def _execute_prompt(
         self,
         run_id: str,
@@ -6641,6 +6678,8 @@ class AppSession:
             if raw_ask_before_every is None
             else bool(raw_ask_before_every)
         )
+
+        permit2_expiry_run = self._permit2_expiry_for(prompt)
 
         raw_attachments = list(getattr(prompt, "attachments", ()) or ())
         front_attachments: list[Attachment] = []
@@ -7402,6 +7441,7 @@ class AppSession:
                 "exchange_labels": exchange_labels,
                 "protections_off": self._protections_off,
                 "approval_record": self._approval_record,
+                **({"permit2_expiry_ts": permit2_expiry_run} if permit2_expiry_run is not None else {}),
                 "app_info_slots": app_info_slots,
                 "app_info_not_found_reply": HELP_SECTION_GUIDANCE,
             },

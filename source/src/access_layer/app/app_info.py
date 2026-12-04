@@ -113,6 +113,7 @@ class AppInfoInputs:
     ask_before_every_signing: Optional[bool] = None
     permit_expiry_seconds: Optional[int] = None
     max_permit_deadline_seconds: Optional[int] = None
+    permit_expiry_mode: Optional[str] = None  # "default" or "ask" (Permit2 expiry set every time)
     caps: dict[str, tuple[str, str]] = field(default_factory=dict)  # symbol -> (per request, per recipient)
     auto_approve: dict[str, str] = field(default_factory=dict)
     tools: list[tuple[str, str, str]] = field(default_factory=list)  # (name, kind, description)
