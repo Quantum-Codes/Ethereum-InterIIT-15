@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
 import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ModelOption, ZkTicketInfo } from "../types";
+import { DURATIONS, DurationButtons, describeDuration } from "./Permit2ExpiryPicker";
 import { WarnCard } from "./WarnCard";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
@@ -952,6 +953,10 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
       </p>
 
       <h4 className="settings-subhead settings-subhead-divided">Permits</h4>
+      <p className="setup-note">
+        Permit2 is Uniswap&apos;s shared approval contract: you approve a token to Permit2 once, and each app then
+        gets its own permission with an amount limit and an end time instead of an open-ended approval.
+      </p>
       <div className="settings-switch-block settings-switch-inline">
         <h3 id="permit2-expiry-mode-title" className="planner-mode-title">
           Permit2 expiry:
@@ -972,32 +977,23 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
           ))}
         </div>
       </div>
-      <p className="setup-note">
-        Default: every Permit2 permission uses the expiry below. Set every time: when your request names
-        Permit2, Kibo shows a calendar and a clock before it runs, and you pick when that permission ends.
-      </p>
       {expiryMode === "default" ? (
-        <>
-          <label className="setup-field" htmlFor="setup-permit-expiry-input">
-            <span>Default permit expiry (minutes)</span>
-            <input
-              id="setup-permit-expiry-input"
-              name="setupPermitExpiryMinutes"
-              type="number"
-              min={1}
-              max={Math.floor((setup?.maxPermitDeadlineSeconds ?? 86400) / 60)}
-              step={1}
-              value={expiryMinutes}
-              onChange={(event) => setExpiryMinutes(event.target.value)}
-            />
-          </label>
-          <p className="setup-note">
-            How long a signed permit, a signed Permit2 permit, or a Permit2 allowance given with
-            &quot;Give X a Permit2 allowance&quot; stays usable. Shorter is safer: a permission that ends on its own
-            limits the damage if the wrong spender was approved. The usual value is 30 minutes; the maximum is the
-            policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
-          </p>
-        </>
+        <div className="kibo-permit2-default">
+          <span id="setup-permit-expiry-label" className="kibo-permit2-label">
+            Default expiry
+          </span>
+          <DurationButtons
+            selected={Math.round(Number(expiryMinutes) * 60)}
+            maxSeconds={setup?.maxPermitDeadlineSeconds ?? 86400}
+            disabled={runActive}
+            labelId="setup-permit-expiry-label"
+            onPick={(seconds) => setExpiryMinutes(String(seconds / 60))}
+          />
+          {!DURATIONS.some(([, sec]) => sec === Math.round(Number(expiryMinutes) * 60)) &&
+          Number(expiryMinutes) > 0 ? (
+            <p className="setup-note">Now: {describeDuration(Math.round(Number(expiryMinutes) * 60))}.</p>
+          ) : null}
+        </div>
       ) : null}
 
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}

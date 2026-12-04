@@ -11,12 +11,57 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const toDateInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const toTimeInput = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-function describeLeft(seconds: number): string {
+export function describeDuration(seconds: number): string {
   const mins = Math.round(seconds / 60);
   if (mins < 60) return `${mins} min`;
+  const days = Math.floor(mins / 1440);
+  if (days >= 1 && mins % 1440 === 0) return days === 1 ? "1 day" : `${days} days`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+/** Duration choices shown as buttons, here and in Settings -> Signing. Longer than the policy allows: disabled. */
+export const DURATIONS: Array<[string, number]> = [
+  ["30 min", 1800],
+  ["1 hour", 3600],
+  ["6 hours", 21600],
+  ["24 hours", 86400],
+  ["1 week", 604800],
+  ["1 month", 2592000],
+  ["1 year", 31536000],
+];
+
+type DurationButtonsProps = {
+  selected: number | null;
+  maxSeconds: number;
+  onPick: (seconds: number) => void;
+  disabled?: boolean;
+  labelId: string;
+};
+
+export function DurationButtons({ selected, maxSeconds, onPick, disabled, labelId }: DurationButtonsProps) {
+  return (
+    <div className="kibo-duration-row" role="radiogroup" aria-labelledby={labelId}>
+      {DURATIONS.map(([label, s]) => {
+        const tooLong = s > maxSeconds;
+        return (
+          <button
+            key={label}
+            type="button"
+            role="radio"
+            aria-checked={selected === s}
+            className={selected === s ? "kibo-duration-btn is-active" : "kibo-duration-btn"}
+            disabled={disabled || tooLong}
+            title={tooLong ? `Longer than your policy allows (at most ${describeDuration(maxSeconds)})` : undefined}
+            onClick={() => onPick(s)}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 type Props = {
@@ -29,19 +74,15 @@ type Props = {
   onOpenSettings: () => void;
 };
 
-const QUICK: Array<[string, number]> = [
-  ["30 min", 1800],
-  ["1 hour", 3600],
-  ["6 hours", 21600],
-  ["24 hours", 86400],
-];
-
 /** Settings -> Signing -> Permit2 expiry "Set every time": shown before a request that names Permit2 is sent. */
 export function Permit2ExpiryPicker({ defaultSeconds, maxSeconds, onConfirm, onCancel, onOpenSettings }: Props) {
-  const start = useMemo(() => new Date(Date.now() + Math.min(defaultSeconds, maxSeconds) * 1000), [defaultSeconds, maxSeconds]);
+  const firstSeconds = Math.min(defaultSeconds, maxSeconds);
+  const start = useMemo(() => new Date(Date.now() + firstSeconds * 1000), [firstSeconds]);
   const [date, setDate] = useState(toDateInput(start));
   const [time, setTime] = useState(toTimeInput(start));
-  const [, setTick] = useState(0);
+  const [duration, setDuration] = useState<number | null>(
+    DURATIONS.some(([, s]) => s === firstSeconds) ? firstSeconds : null
+  );
 
   const now = Date.now();
   const picked = date && time ? new Date(`${date}T${time}`) : null;
@@ -53,84 +94,103 @@ export function Permit2ExpiryPicker({ defaultSeconds, maxSeconds, onConfirm, onC
       : left < 60
         ? "That time is too soon or has passed: pick at least 1 minute from now."
         : left > maxSeconds
-          ? `That is too far away: at most ${describeLeft(maxSeconds)} from now (the policy's limit).`
+          ? `Too far away: at most ${describeDuration(maxSeconds)} from now (your policy's limit).`
           : null;
 
-  const setFromNow = (seconds: number) => {
+  const pickDuration = (seconds: number) => {
     const d = new Date(Date.now() + seconds * 1000);
     setDate(toDateInput(d));
     setTime(toTimeInput(d));
-    setTick((t) => t + 1);
+    setDuration(seconds);
   };
 
   return (
-    <section className="card setup-card kibo-permit2-picker" role="dialog" aria-labelledby="permit2-picker-title">
-      <p className="setup-note kibo-permit2-hint">
+    <section className="kibo-permit2-picker" role="dialog" aria-labelledby="permit2-picker-title">
+      <header className="kibo-permit2-section kibo-permit2-head">
+        <h4 id="permit2-picker-title" className="kibo-permit2-title">
+          When should this Permit2 permission end?
+        </h4>
+        <p className="kibo-permit2-sub">
+          Your request uses Permit2. The spender can use the permission only until this date and time.
+        </p>
+      </header>
+
+      <div className="kibo-permit2-section">
+        <span id="permit2-duration-label" className="kibo-permit2-label">
+          Duration
+        </span>
+        <DurationButtons
+          selected={duration}
+          maxSeconds={maxSeconds}
+          onPick={pickDuration}
+          labelId="permit2-duration-label"
+        />
+        <div className="kibo-permit2-fields">
+          <label className="kibo-permit2-field" htmlFor="permit2-expiry-date">
+            <span className="kibo-permit2-label">Date</span>
+            <input
+              id="permit2-expiry-date"
+              type="date"
+              value={date}
+              min={toDateInput(new Date(now))}
+              max={toDateInput(new Date(now + maxSeconds * 1000))}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setDuration(null);
+              }}
+            />
+          </label>
+          <label className="kibo-permit2-field" htmlFor="permit2-expiry-time">
+            <span className="kibo-permit2-label">Time</span>
+            <input
+              id="permit2-expiry-time"
+              type="time"
+              value={time}
+              onChange={(e) => {
+                setTime(e.target.value);
+                setDuration(null);
+              }}
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="kibo-permit2-section kibo-permit2-footer">
+        <p className={error ? "kibo-permit2-ends is-error" : "kibo-permit2-ends"} role="status">
+          {error ??
+            `Ends ${picked!.toLocaleString(undefined, {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            })} (in ${describeDuration(left!)}).`}
+        </p>
+        <div className="kibo-permit2-actions">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={error !== null}
+            onClick={() => {
+              if (pickedMs !== null && error === null) onConfirm(Math.floor(pickedMs / 1000));
+            }}
+          >
+            Run with this expiry
+          </button>
+        </div>
+      </div>
+
+      <p className="kibo-permit2-section kibo-permit2-hint">
         You can also set a default expiry in{" "}
         <button type="button" className="kibo-permit2-link" onClick={onOpenSettings}>
           Settings → Signing
         </button>{" "}
         (Permit2 expiry: Default) so you are not asked every time.
       </p>
-      <h4 id="permit2-picker-title" className="settings-subhead">
-        When should this Permit2 permission end?
-      </h4>
-      <p className="setup-note">
-        Your request uses Permit2. The spender can use the permission only until this date and time.
-      </p>
-
-      <div className="planner-mode-switch kibo-permit2-quick" role="group" aria-label="Quick choices">
-        {QUICK.filter(([, s]) => s <= maxSeconds).map(([label, s]) => (
-          <button key={label} type="button" className="planner-mode-btn" onClick={() => setFromNow(s)}>
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="kibo-permit2-fields">
-        <label className="setup-field" htmlFor="permit2-expiry-date">
-          <span>Date</span>
-          <input
-            id="permit2-expiry-date"
-            type="date"
-            value={date}
-            min={toDateInput(new Date(now))}
-            max={toDateInput(new Date(now + maxSeconds * 1000))}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </label>
-        <label className="setup-field" htmlFor="permit2-expiry-time">
-          <span>Time</span>
-          <input id="permit2-expiry-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-        </label>
-      </div>
-
-      <p className={error ? "setup-note kibo-permit2-error" : "setup-note kibo-permit2-summary"} role="status">
-        {error ??
-          `Ends ${picked!.toLocaleString(undefined, {
-            weekday: "short",
-            day: "numeric",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-          })} (in ${describeLeft(left!)}).`}
-      </p>
-
-      <div className="warn-card-actions">
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={error !== null}
-          onClick={() => {
-            if (pickedMs !== null && error === null) onConfirm(Math.floor(pickedMs / 1000));
-          }}
-        >
-          Run with this expiry
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
     </section>
   );
 }
