@@ -409,6 +409,7 @@ export interface BridgeController {
     autoApproveLimit?: Record<string, string>;
     addressBook?: Record<string, string>;
     addressBookChainId?: number;
+    blocklist?: string[];
     addToken?: AddTokenSetupPayload;
     removeToken?: RemoveTokenSetupPayload;
     enabledTools?: string[];
@@ -1635,6 +1636,10 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 }
               }
             }
+            let blocklist: string[] | undefined;
+            if (Array.isArray(setup.blocklist)) {
+              blocklist = setup.blocklist.filter((a: unknown): a is string => typeof a === "string");
+            }
             let tokens: Record<string, ChainTokenInfo[]> | undefined;
             if (isPlainRecord(setup.tokens)) {
               tokens = {};
@@ -1756,6 +1761,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 autoApproveLimit,
                 addressBook,
                 ...(addressBooks ? { addressBooks } : {}),
+                ...(blocklist ? { blocklist } : {}),
                 ...(tokens ? { tokens } : {}),
                 ...(tools ? { tools } : {}),
                 ...(isPlainRecord(setup.page_defaults)
@@ -2557,6 +2563,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       autoApproveLimit?: Record<string, string>;
       addressBook?: Record<string, string>;
       addressBookChainId?: number;
+      blocklist?: string[];
       addToken?: AddTokenSetupPayload;
       removeToken?: RemoveTokenSetupPayload;
       enabledTools?: string[];
@@ -2607,6 +2614,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       if (payload.autoApproveLimit) body.auto_approve_limit = payload.autoApproveLimit;
       if (payload.addressBook !== undefined) body.address_book = payload.addressBook;
       if (typeof payload.addressBookChainId === "number") body.address_book_chain_id = payload.addressBookChainId;
+      if (payload.blocklist !== undefined) body.blocklist = payload.blocklist;
       if (payload.addToken) {
         body.add_token = {
           chain_id: payload.addToken.chainId,

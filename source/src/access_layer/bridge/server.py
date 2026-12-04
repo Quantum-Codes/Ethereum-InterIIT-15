@@ -109,6 +109,7 @@ _SETUP_KEYS = frozenset({
     "policy_caps",
     "auto_approve_limit",
     "address_book",
+    "blocklist",
     "enabled_tools",
     "address_book_chain_id",
     "planner_mode",
@@ -585,6 +586,7 @@ class BridgeServer:
         permit_expiry_mode: Optional[str] = None,
         address_book: Optional[dict[str, str]] = None,
         address_books: Optional[dict[int, dict[str, str]]] = None,
+        blocklist: Optional[list[str]] = None,
         planner_mode: Optional[str] = None,
         receipt_source: Optional[str] = None,
         network: Optional[dict[str, Any]] = None,
@@ -690,6 +692,9 @@ class BridgeServer:
                 str(int(cid)): {str(name): str(addr) for name, addr in book.items()}
                 for cid, book in address_books.items()
             }
+        if blocklist is not None:
+            # Settings -> Blocklist: addresses a request may never contain.
+            runtime_setup["blocklist"] = [str(addr) for addr in blocklist]
         if planner_mode in ("local", "cloud"):
             runtime_setup["planner_mode"] = planner_mode
         if receipt_source in ("wallet", "public"):

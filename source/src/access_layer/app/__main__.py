@@ -155,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
             rpc=rpc,
             address_book=settings.address_book,
             address_books=settings.address_books,
+            blocklist=settings.blocklist,
             policy=settings.policy,
             cloud_llm=cloud_llm,
             cloud_threshold=settings.cloud_threshold,
