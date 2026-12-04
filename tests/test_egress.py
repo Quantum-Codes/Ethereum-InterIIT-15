@@ -546,3 +546,19 @@ def test_recorder_preserves_30k_cloud_prompt_with_user_block() -> None:
     entry = model_records[0]
     assert "truncated" not in entry
     assert "<user>send <amount_1> ETH to <name_1></user>" in entry["sent"]
+
+
+def test_egress_log_lines_use_the_tor_wording(caplog):
+    # 5 Dec: the app log printed the raw records ("User IP address", plus a local DNS line) for pages fetched over
+    # Tor; it now logs what the egress panel shows.
+    from access_layer.app.session import AppSession
+
+    rec = EgressRecorder()
+    rec.record_web_page(url="https://onramp.money/")
+    rec.record_dns("onramp.money")
+    rec.note_route("onramp.money", "tor")
+    with caplog.at_level(logging.INFO, logger="access_layer.app"):
+        AppSession._log_egress_summary(None, "run-x", "done", rec)  # type: ignore[arg-type]
+    lines = [r.getMessage() for r in caplog.records if "egress item" in r.getMessage()]
+    assert lines and all("route=tor" in ln and "Tor exit IP address" in ln for ln in lines)
+    assert not any("User IP address" in ln or " dns " in ln for ln in lines)
