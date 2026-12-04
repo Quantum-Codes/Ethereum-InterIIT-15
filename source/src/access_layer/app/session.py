@@ -1358,7 +1358,7 @@ class AppSettings:
     api_key: Optional[str] = field(default=None, repr=False)
     cloud_llm: Optional[LlmSettings] = None
     cloud_api_key: Optional[str] = field(default=None, repr=False)
-    cloud_threshold: int = 10
+    cloud_threshold: int = 5
     cloud_planner_ask: bool = True
     # "local": the local model plans; the cloud model only when the complexity score reaches
     # cloud_threshold. "cloud": the cloud model plans every request, without asking.
@@ -2434,7 +2434,7 @@ def load_settings(path: str | Path) -> AppSettings:
     if "helios" in data and data["helios"] is not None:
         helios_settings = _parse_helios_settings(data["helios"])
 
-    cloud_threshold = 10
+    cloud_threshold = 5
     if "cloud_threshold" in data:
         raw_thresh = data["cloud_threshold"]
         if isinstance(raw_thresh, bool) or not isinstance(raw_thresh, int) or raw_thresh < 1:
@@ -3228,7 +3228,7 @@ class AppSession:
         address_books: Optional[dict[int, dict[str, str]]] = None,
         blocklist: Optional[list[str]] = None,
         cloud_llm: Any = None,
-        cloud_threshold: int = 10,
+        cloud_threshold: int = 5,
         cloud_planner_ask: bool = True,
         planner_mode: str = "local",
         receipt_source: str = "wallet",

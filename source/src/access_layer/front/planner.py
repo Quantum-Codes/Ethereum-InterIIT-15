@@ -14,7 +14,7 @@ Purpose:
 
 Inputs / Outputs:
     - PlanResult(nodes, entries, dag_text, transcript, used, complexity)
-    - plan(tagged, address_book, llm, choose, *, cloud_llm=None, threshold=10) -> PlanResult
+    - plan(tagged, address_book, llm, choose, *, cloud_llm=None, threshold=5) -> PlanResult
 
 Failure codes (ModuleError with module="front.planner"):
     - bad_input: invalid arguments, non-callable callbacks, or duplicate entry placeholder.
@@ -751,7 +751,7 @@ def plan(
     choose: Callable[[str, list[str]], str | None],
     *,
     cloud_llm: LlmCall | None = None,
-    threshold: int = 10,
+    threshold: int = 5,
     confirm_cloud: Callable[[str], bool] | None = None,
     rpc: Any = None,
     fallback_to_cloud: bool = True,

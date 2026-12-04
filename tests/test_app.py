@@ -1591,7 +1591,7 @@ def test_settings_old_and_new_cloud_keys(tmp_path: Path, monkeypatch: pytest.Mon
     old = load_settings(old_path)
     assert old.cloud_llm is None
     assert old.cloud_api_key is None
-    assert old.cloud_threshold == 10
+    assert old.cloud_threshold == 5
     assert old.allow_remote_extractor is False
 
     # New settings file validates cloud_llm, cloud_threshold, allow_remote_extractor, and protects cloud key.

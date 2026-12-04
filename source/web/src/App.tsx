@@ -539,7 +539,7 @@ export function App() {
 
   const setPlannerMode = (plannerMode: "local" | "cloud") =>
     controllerRef.current?.sendSetup({
-      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 5,
       cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
       allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
       askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -616,7 +616,7 @@ export function App() {
           if (plannerChanged || networkChanged || draftSetup) {
             const sent =
               controllerRef.current?.sendSetup({
-                cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+                cloudThreshold: cloudSetup?.cloudThreshold ?? 5,
                 cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
                 allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
                 askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -755,9 +755,9 @@ export function App() {
       extra.plannerMode = sd.plannerMode;
       plain(`Planner: ${sd.plannerMode === "cloud" ? "Cloud" : "Local"}`);
     }
-    if (sd.cloudThreshold !== undefined && sd.cloudThreshold.trim() !== String(cloudSetup?.cloudThreshold ?? 10)) {
+    if (sd.cloudThreshold !== undefined && sd.cloudThreshold.trim() !== String(cloudSetup?.cloudThreshold ?? 5)) {
       const parsedThreshold = Number(sd.cloudThreshold);
-      plain(`Complexity score threshold: ${cloudSetup?.cloudThreshold ?? 10} -> ${sd.cloudThreshold.trim()}`);
+      plain(`Complexity score threshold: ${cloudSetup?.cloudThreshold ?? 5} -> ${sd.cloudThreshold.trim()}`);
       if (!Number.isInteger(parsedThreshold) || parsedThreshold < 1 || parsedThreshold > 10000) {
         errors.push("Complexity score must be a whole number from 1 to 10000.");
       } else {
@@ -836,7 +836,7 @@ export function App() {
     const hasSetup = policyChanged || Object.keys(sectionSetup).length > 0 || Object.keys(extra).length > 0;
     const setup: SetupPayload | null = hasSetup
       ? {
-          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 5,
           cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
           allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -1443,7 +1443,7 @@ export function App() {
   const handleRemoveToken = (tok: TokenCapPolicy) => {
     if (state.wallet.chainId === null || !tok.address) return;
     const sent = ctrl.sendSetup({
-      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 5,
       cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
       allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
       askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -1478,7 +1478,7 @@ export function App() {
     searchApiKey?: string
   ): boolean => {
     const sent = ctrl.sendSetup({
-      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 5,
       cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
       allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
       askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -1511,7 +1511,7 @@ export function App() {
     label: string
   ): boolean => {
     const sent = ctrl.sendSetup({
-      cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+      cloudThreshold: cloudSetup?.cloudThreshold ?? 5,
       cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
       allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
       askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
@@ -1696,7 +1696,7 @@ export function App() {
       onLookupToken={lookupToken}
       onAddToken={(addToken) =>
         ctrl.sendSetup({
-          cloudThreshold: cloudSetup?.cloudThreshold ?? 10,
+          cloudThreshold: cloudSetup?.cloudThreshold ?? 5,
           cloudPlannerAsk: cloudSetup?.cloudPlannerAsk ?? true,
           allowRemoteExtractor: cloudSetup?.allowRemoteExtractor ?? false,
           askBeforeEverySigning: cloudSetup?.askBeforeEverySigning ?? false,
