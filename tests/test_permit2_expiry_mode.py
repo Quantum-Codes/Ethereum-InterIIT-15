@@ -98,7 +98,8 @@ def test_page_has_the_switch_and_the_picker() -> None:
     assert 'type="date"' in picker and 'type="time"' in picker
     assert "set a default expiry" in picker and "1 year" in picker  # Duration buttons and the Settings hint
     assert "DurationButtons" in signing  # Settings uses the same Duration buttons
-    assert "setup-permit-expiry-custom" in signing  # and a field to type the duration by hand
+    assert "setup-permit-expiry-custom" not in signing  # no typed duration field (removed 4 Dec)
+    assert "disabled={disabled || tooLong}" not in picker_src()  # long durations are never blocked
     assert "setup-permit-expiry-date" in signing and "setup-permit-expiry-time" in signing  # and a date and time
     assert "LongExpiryWarning" in signing and "LongExpiryWarning" in picker_src()  # warning above 24 hours
     css = (WEB / "styles.css").read_text(encoding="utf-8")

@@ -10,6 +10,8 @@ export function mentionsPermit2(text: string): boolean {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const LONG_EXPIRY_SECONDS = 86400;
+/** Only technical bound: the end time must fit Permit2's 48-bit expiration (same as the app). */
+export const PERMIT2_EXPIRY_TECH_LIMIT = 2 ** 47;
 
 /** The warning shown (popup and Settings) when a permission would last more than 24 hours. */
 export function LongExpiryWarning() {
@@ -41,7 +43,7 @@ export function describeDuration(seconds: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-/** Duration choices shown as buttons, here and in Settings -> Signing. Longer than the policy allows: disabled. */
+/** Duration choices shown as buttons, here and in Settings -> Signing (a warning shows above 24 hours). */
 export const DURATIONS: Array<[string, number]> = [
   ["30 min", 1800],
   ["1 hour", 3600],
@@ -54,17 +56,15 @@ export const DURATIONS: Array<[string, number]> = [
 
 type DurationButtonsProps = {
   selected: number | null;
-  maxSeconds: number;
   onPick: (seconds: number) => void;
   disabled?: boolean;
   labelId: string;
 };
 
-export function DurationButtons({ selected, maxSeconds, onPick, disabled, labelId }: DurationButtonsProps) {
+export function DurationButtons({ selected, onPick, disabled, labelId }: DurationButtonsProps) {
   return (
     <div className="kibo-duration-row" role="radiogroup" aria-labelledby={labelId}>
       {DURATIONS.map(([label, s]) => {
-        const tooLong = s > maxSeconds;
         return (
           <button
             key={label}
@@ -72,8 +72,7 @@ export function DurationButtons({ selected, maxSeconds, onPick, disabled, labelI
             role="radio"
             aria-checked={selected === s}
             className={selected === s ? "kibo-duration-btn is-active" : "kibo-duration-btn"}
-            disabled={disabled || tooLong}
-            title={tooLong ? `Longer than your policy allows (at most ${describeDuration(maxSeconds)})` : undefined}
+            disabled={disabled}
             onClick={() => onPick(s)}
           >
             {label}
@@ -141,7 +140,6 @@ export function Permit2ExpiryPicker({ defaultSeconds, maxSeconds, onConfirm, onC
         </span>
         <DurationButtons
           selected={duration}
-          maxSeconds={maxSeconds}
           onPick={pickDuration}
           labelId="permit2-duration-label"
         />

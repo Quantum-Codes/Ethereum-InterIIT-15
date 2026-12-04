@@ -8816,21 +8816,6 @@ pre {
   margin-top: 12px;
 }
 
-.kibo-permit2-custom {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.kibo-permit2-custom .setup-field {
-  margin: 0;
-}
-
-.kibo-permit2-custom input {
-  width: 120px;
-}
-
 .kibo-permit2-warn .warn-card {
   margin-top: 0;
 }

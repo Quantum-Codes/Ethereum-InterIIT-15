@@ -6,6 +6,7 @@ import {
   DurationButtons,
   LONG_EXPIRY_SECONDS,
   LongExpiryWarning,
+  PERMIT2_EXPIRY_TECH_LIMIT,
   describeDuration,
   toDateInput,
   toTimeInput,
@@ -876,9 +877,6 @@ export interface SigningPanelProps {
 }
 
 /** Signing confirmation and permit expiry settings. A draft until the Save at the bottom of Settings. */
-// Units for the default permit expiry typed by hand (value in minutes).
-const EXPIRY_UNITS = { minutes: 1, hours: 60, days: 1440 } as const;
-
 export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>(function SigningPanel(
   { bridgeReady, runActive, setup },
   ref
@@ -886,7 +884,6 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
   const [askEvery, setAskEvery] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState("30");
   const [expiryMode, setExpiryMode] = useState<"default" | "ask">("default");
-  const [expiryUnit, setExpiryUnit] = useState<keyof typeof EXPIRY_UNITS>("minutes");
   // The date and time fields show when a permission given now would end; picking one sets the duration.
   const expiryMins = Number(expiryMinutes);
   const expiryEnd = Number.isFinite(expiryMins) && expiryMins > 0 ? new Date(Date.now() + expiryMins * 60000) : null;
@@ -896,7 +893,6 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     if (Number.isNaN(end.getTime())) return;
     const mins = Math.max(1, Math.round((end.getTime() - Date.now()) / 60000));
     setExpiryMinutes(String(mins));
-    setExpiryUnit(mins % 1440 === 0 ? "days" : mins % 60 === 0 ? "hours" : "minutes");
   };
   const [seeded, setSeeded] = useState(false);
 
@@ -906,7 +902,6 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
     if (typeof setup.permitExpirySeconds === "number") {
       setExpiryMinutes(String(Math.round((setup.permitExpirySeconds / 60) * 100) / 100));
       const mins = setup.permitExpirySeconds / 60;
-      setExpiryUnit(mins % 1440 === 0 ? "days" : mins % 60 === 0 ? "hours" : "minutes");
     }
     setExpiryMode(setup.permitExpiryMode === "ask" ? "ask" : "default");
     setSeeded(true);
@@ -915,7 +910,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
   const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string } => {
     if (!setup || !seeded) return { changes: [] };
     const changes: string[] = [];
-    const maxExpiry = setup.maxPermitDeadlineSeconds ?? 2 ** 47;
+    const maxExpiry = PERMIT2_EXPIRY_TECH_LIMIT;
     const parsedExpiryMinutes = Number(expiryMinutes);
     const expirySeconds = Math.round(parsedExpiryMinutes * 60);
 
@@ -1009,49 +1004,13 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
           </span>
           <DurationButtons
             selected={Math.round(Number(expiryMinutes) * 60)}
-            maxSeconds={setup?.maxPermitDeadlineSeconds ?? 2 ** 47}
             disabled={runActive}
             labelId="setup-permit-expiry-label"
             onPick={(seconds) => {
               const mins = seconds / 60;
               setExpiryMinutes(String(mins));
-              setExpiryUnit(mins % 1440 === 0 ? "days" : mins % 60 === 0 ? "hours" : "minutes");
             }}
           />
-          <div className="kibo-permit2-custom">
-            <label className="setup-field" htmlFor="setup-permit-expiry-custom">
-              <span>Or set it yourself</span>
-              <input
-                id="setup-permit-expiry-custom"
-                type="number"
-                min={1}
-                step={1}
-                disabled={runActive}
-                value={
-                  Number.isFinite(Number(expiryMinutes)) && expiryMinutes.trim() !== ""
-                    ? String(Math.round((Number(expiryMinutes) / EXPIRY_UNITS[expiryUnit]) * 100) / 100)
-                    : ""
-                }
-                onChange={(event) => {
-                  const v = event.target.value;
-                  setExpiryMinutes(v.trim() === "" ? "" : String(Number(v) * EXPIRY_UNITS[expiryUnit]));
-                }}
-              />
-            </label>
-            <label className="setup-field" htmlFor="setup-permit-expiry-unit">
-              <span className="visually-hidden">Unit</span>
-              <select
-                id="setup-permit-expiry-unit"
-                value={expiryUnit}
-                disabled={runActive}
-                onChange={(event) => setExpiryUnit(event.target.value as keyof typeof EXPIRY_UNITS)}
-              >
-                <option value="minutes">minutes</option>
-                <option value="hours">hours</option>
-                <option value="days">days</option>
-              </select>
-            </label>
-          </div>
           <div className="kibo-permit2-fields">
             <label className="kibo-permit2-field" htmlFor="setup-permit-expiry-date">
               <span className="kibo-permit2-label">Or pick a date</span>

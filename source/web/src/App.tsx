@@ -40,7 +40,7 @@ import { PlannerModeSwitch } from "./components/PlannerModeSwitch";
 import { NetworkPanel } from "./components/NetworkPanel";
 import { WelcomeWizard, type WelcomeChoices } from "./components/WelcomeWizard";
 import { WalletOverlay } from "./components/WalletOverlay";
-import { Permit2ExpiryPicker, mentionsPermit2 } from "./components/Permit2ExpiryPicker";
+import { PERMIT2_EXPIRY_TECH_LIMIT, Permit2ExpiryPicker, mentionsPermit2 } from "./components/Permit2ExpiryPicker";
 import { WarnCard } from "./components/WarnCard";
 import { WhatLeftPanel } from "./components/WhatLeftPanel";
 import {
@@ -2518,7 +2518,7 @@ export function App() {
                       permit2ExpiryPrompt ? (
                         <Permit2ExpiryPicker
                           defaultSeconds={cloudSetup?.permitExpirySeconds ?? 1800}
-                          maxSeconds={cloudSetup?.maxPermitDeadlineSeconds ?? 2 ** 47}
+                          maxSeconds={PERMIT2_EXPIRY_TECH_LIMIT}
                           onConfirm={(expiry) => submitPromptNow({ ...permit2ExpiryPrompt, permit2Expiry: expiry })}
                           onCancel={() => setPermit2ExpiryPrompt(null)}
                           onOpenSettings={() => openSettingsCategory("signing")}
