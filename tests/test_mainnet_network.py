@@ -156,3 +156,42 @@ def test_session_without_a_mainnet_book_uses_none_on_mainnet() -> None:
     s._fallback_address_book = {"Alice": ALICE}
     assert s._address_book_for(1) == {}
     assert s._address_book_for(17000) == {"Alice": ALICE}
+
+
+def test_prompt_with_a_node_for_another_chain_uses_the_wallet_chains_node() -> None:
+    """The wallet switched to Mainnet but the page still sent the Sepolia node: the run uses the Mainnet node."""
+    from access_layer.app.session import AppSession, RpcOption
+    from access_layer.bridge import BridgePrompt
+    from access_layer.front import PlanResult
+    from tests.test_fix31 import ACCOUNT, _FakeBridge, _FakeRpc, _policy_cfg, _simple_tagger
+
+    rpc_sep, rpc_main = _FakeRpc(11155111), _FakeRpc(1)
+
+    def planner(tagged, ab, llm, choose, **kw):
+        return PlanResult(nodes=[], entries=list(tagged.entries), used="local", complexity=1)
+
+    bridge = _FakeBridge([BridgePrompt(id="p1", text="hi", account=ACCOUNT, chain_id=1, rpc="sep", rpc_verify=False)])
+    sess = AppSession(
+        bridge=bridge,
+        tagger=_simple_tagger,
+        planner=planner,
+        llm=lambda m: "",
+        rpc=rpc_sep,
+        address_book={},
+        policy=_policy_cfg(),
+        rpc_options=[
+            RpcOption(id="sep", label="PublicNode (Sepolia)", url="https://sep.example", chain_id=11155111, kind="remote"),
+            RpcOption(id="main", label="PublicNode (Mainnet)", url="https://main.example", chain_id=1, kind="remote"),
+        ],
+        rpc_default="sep",
+        rpc_clients={"sep": rpc_sep, "main": rpc_main},
+    )
+    rid = sess.run_once()
+    errors = [d for r, ph, d in bridge.statuses if r == rid and ph == "error"]
+    assert not [e for e in errors if e.get("code") == "rpc_chain_mismatch"], errors
+    assert rpc_main.calls and not rpc_sep.calls
+
+
+def test_page_sends_the_wallet_chains_node() -> None:
+    app = (WEB / "App.tsx").read_text(encoding="utf-8")
+    assert "subRpcOpt.chain_id !== walletCid" in app and "pickAvailableRpcId(" in app

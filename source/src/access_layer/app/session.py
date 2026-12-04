@@ -3985,8 +3985,28 @@ class AppSession:
             )
         return list_provider_models(target, key)
 
+    def _rpc_option_for_chain(self, chain_id: Any) -> Optional[RpcOption]:
+        """The configured node for `chain_id` (the default first, usable keys only, Tor-capable under Tor)."""
+        if isinstance(chain_id, bool) or not isinstance(chain_id, int):
+            return None
+        default_opt = self._rpc_by_id.get(self._rpc_default)
+        ordered = ([default_opt] if default_opt is not None else []) + [
+            o for o in self._rpc_options if default_opt is None or o.id != default_opt.id
+        ]
+        matching = [o for o in ordered if o.chain_id == chain_id and (not o.api_key_env or o.api_key)]
+        if not matching:
+            return None
+        if self.network.mode == "tor":
+            tor_ok = [o for o in matching if o.tor is not False]
+            if tor_ok:
+                return tor_ok[0]
+        return matching[0]
+
     def _rpc_client_for_chain(self, chain_id: int) -> RpcClient:
         """Return the configured RPC client for `chain_id`, or raise unknown_chain."""
+        opt_for_chain = self._rpc_option_for_chain(chain_id)
+        if opt_for_chain is not None:
+            return self._get_rpc_client(opt_for_chain)
         default_opt = self._rpc_by_id.get(self._rpc_default)
         ordered: list[RpcOption] = []
         if default_opt is not None:
@@ -3994,17 +4014,6 @@ class AppSession:
         for opt in self._rpc_options:
             if default_opt is None or opt.id != default_opt.id:
                 ordered.append(opt)
-
-        matching = [
-            o for o in ordered
-            if o.chain_id == chain_id and (not o.api_key_env or o.api_key)
-        ]
-        if matching:
-            if self.network.mode == "tor":
-                tor_ok = [o for o in matching if o.tor is not False]
-                if tor_ok:
-                    return self._get_rpc_client(tor_ok[0])
-            return self._get_rpc_client(matching[0])
 
         untyped = [
             o for o in ordered
@@ -6442,6 +6451,17 @@ class AppSession:
         else:
             rpc_id = raw_rpc_id.strip()
         selected_rpc_opt = self._rpc_by_id[rpc_id]
+        # The page sent a node for another network (the wallet switched chains and the picker did not
+        # follow): use the configured node for the wallet's network instead of failing the request.
+        wallet_cid = getattr(prompt, "chain_id", None)
+        if selected_rpc_opt.chain_id is not None and wallet_cid != selected_rpc_opt.chain_id:
+            replacement = self._rpc_option_for_chain(wallet_cid)
+            if replacement is not None:
+                log.info(
+                    "RPC %s is for chain %s but the wallet is on chain %s; using %s",
+                    selected_rpc_opt.id, selected_rpc_opt.chain_id, wallet_cid, replacement.id,
+                )
+                selected_rpc_opt = replacement
 
         if selected_rpc_opt.api_key_env and not selected_rpc_opt.api_key:
             raise _err(

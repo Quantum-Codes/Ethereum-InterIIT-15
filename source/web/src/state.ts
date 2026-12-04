@@ -196,7 +196,7 @@ export function isSearchOptionAvailable(opt: SearchOption): boolean {
   return opt.available !== false;
 }
 
-function pickAvailableRpcId(
+export function pickAvailableRpcId(
   rpcOptions: ProviderOption[],
   preferredId: string | null,
   fallbackDefault: string | null,
