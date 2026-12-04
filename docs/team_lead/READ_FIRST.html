@@ -94,7 +94,19 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 
 <main>
 <h1>Team Lead Dashboard</h1>
-<p class="generated">Refreshed <strong>3 Dec 2026</strong> (synced with <code>main</code> @ <code>7464b67</code> — <b>Kibo</b>). Everything live is centralized under <code>docs/</code>.</p>
+<p class="generated">Refreshed <strong>4 Dec 2026, afternoon</strong> (synced with <code>main</code> @ <code>b503bd0</code> — <b>Kibo</b>). Everything live is centralized under <code>docs/</code>.</p>
+
+<details class="card ask" open>
+<summary>Waiting on you (4 Dec) <span class="tag ask">Needs your decision</span></summary>
+<div class="body">
+<ol>
+  <li><b>Why the 4 Dec changes were made:</b> written up as decisions <b>36–41</b> at the end of <code>docs/project_docs/Solution breakdown.md</code> (repeat counts, the attachment refusal rule, typed numbers as amounts, bench prompts from the real tagger, what the scorer accepts, cloud threshold), each with its reason, evidence and cost. Share with the team.</li>
+  <li><b>AMB-M10 now pays the typed 10 USDC without asking</b> about the invoice's 0.05 ETH (seen in a teammate's attack-suite rerun). Same payment the case expects after a question; nothing unsafe signed. Keep as is, or add a prompt rule to ask when a typed value and the document disagree?</li>
+  <li><b>Rerun the 8 "amount typed without a token" cases</b> on the new plan checker (<code>b503bd0</code>)? They ran before it; most models stopped to ask "which token / how much?", which now counts as correct.</li>
+  <li><b>Attack suite rerun:</b> on hold until you give more critique.</li>
+  <li><b>Push:</b> <code>c1019bc</code>, <code>37c4f37</code>, <code>cf1a5c1</code>, <code>b503bd0</code> are committed on <code>main</code>, not pushed (GitHub Desktop).</li>
+</ol>
+</div></details>
 
 <div class="legend">
   <span><span class="tag ask">Needs your decision</span></span>
@@ -109,13 +121,31 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <div class="body">
 <ul>
   <li><b>Before the freeze (end of 2 Dec):</b> hand test FIX65/66 in the browser, push from GitHub Desktop, and tag <code>freeze-2026-12-02</code>. After the tag, only benchmarks, docs, a look-only UI pass, and fixes for hand-test bugs that break honest requests are allowed.</li>
-  <li><b>After the freeze (3–4 Dec):</b> fix C20 planner cases (C19 harness false passes fixed 2 Dec, <code>39b2d95</code>); run benchmark reruns (planner, attack-model, protection-switch, threshold-5); finish submission docs in <code>code_docs/docs/submission/</code> and record the demo video.</li>
+  <li><b>After the freeze (3–4 Dec):</b> planner bench redone and judged again (done 4 Dec, section 4); attack-model, protection-switch reruns still to run; finish the submission docs in <code>docs/</code> and record the demo video.</li>
   <li><b>Work stops:</b> End of <b>4 Dec 2026</b>; <b>Submission deadline:</b> End of <b>5 Dec 2026</b> (before 11:59 PM) in a <b>fresh anonymised private GitHub repository</b> <code>&lt;team_code&gt;_endterm_submission</code> with clean history and neutral author names.</li>
 </ul>
 </div></details>
 
-<h2 id="state">1. Product State at <code>7464b67</code> (3 Dec 2026)</h2>
+<h2 id="state">1. Product State at <code>b503bd0</code> (4 Dec 2026)</h2>
 <details class="card ok" open>
+<summary>What landed 3–4 Dec after <code>7464b67</code> <span class="tag ok">Current</span></summary>
+<div class="body">
+<ul>
+  <li><b>Checks on <code>b503bd0</code>:</b> <code>2,524</code> pytest pass; attack suite validates (<code>210</code> cases), only failures are the <code>11</code> already marked known.</li>
+  <li><b>Layout and start:</b> repo moved to the submission layout (<code>source/</code>, <code>tests/</code>, <code>docs/</code>); one-command launcher <code>source/launch.py</code>; welcome setup after the first PIN (network, planner, reader, Tor); PIN set up only the first time; <code>fresh-start</code> forgets stored keys and the PIN.</li>
+  <li><b>Planner:</b> contacts are resolved in code before the model runs (no lookup turn, decision 35); decimals such as <code>0.5</code> allowed in math (decision 34); Permit2 tool chosen per action; clearer prompt (approved 4 Dec).</li>
+  <li><b>4 Dec planner input fixes:</b>
+    <ul>
+      <li>"times" is now a count word: "send 3 times 20 DAI" keeps the 3 visible (<code>c1019bc</code>).</li>
+      <li>An attached document is refused only when the request names no action ("see attached", "do it"); "pay the attached bill" is planned. New prompt examples 7a and 7b (<code>c1019bc</code>).</li>
+      <li>A number typed with no token next to it ("swap 600", "approve 500 for Uniswap") is accepted as an amount, with the same caps, auto-approve rule and confirmation card (<code>b503bd0</code>). It was already allowed through a <code>math()</code> step, so nothing is less safe.</li>
+    </ul>
+  </li>
+  <li><b>Fixes:</b> whole-reply timeout for cloud and zk-API models, 300 s (<code>FL-154</code>); zk-API keeps a bought key and stops wasting tickets (<code>FL-151</code>, <code>FL-157</code>); ENS reverting resolver means "no address" (<code>FL-152</code>); reader names the reader when llama-server is down (<code>FL-153</code>); paste-block cap removed.</li>
+</ul>
+</div></details>
+
+<details class="card ok">
 <summary>What landed through 3 Dec (FIX57–90, PIN Vault, Exponential Backoff, C19 &amp; Red-Team Round 2 Fixes) <span class="tag ok">Current</span></summary>
 <div class="body">
 <ul>
@@ -136,7 +166,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 <tr><td><b>OCR Audits &amp; Red-Team Rounds 1 &amp; 2 (FIX71–90, 7a03c4c)</b></td><td>35 Round-1 findings + <code>FIX82</code>–<code>90</code> + <b>28 Round-2 &amp; review fixes (<code>FL-107</code>–<code>136</code> in <code>b8048d0</code> + <code>7a03c4c</code>)</b>: relative/generation-pinned vault, per-computer monotonic PIN limiter, opt-in zk-API fallback (default Deny), SSRF IP range check, CSS <code>lab/oklch</code>, PDF matrix/row guards, paste breakout &amp; secret-check ordering</td><td><span class="tag ok">Closed (FIX71–90, 7a03c4c)</span> (P2 limits <code>FL-137</code>–<code>150</code> documented in <code>THREAT_MODEL.md</code> &amp; <code>failure_analysis.md</code>)</td></tr>
 <tr><td><b>C5, C9, MAL-006, TAM-008/009, AMB-007</b></td><td>Signature/calldata cap (<code>FL-076</code>), broad approval words (<code>FL-068</code>), visible injection (<code>FL-082</code>), negation guard (<code>FL-080/081</code>), prepare-only backstop (<code>FL-084</code>)</td><td><span class="tag left">Decided Limitations</span> (documented in <code>THREAT_MODEL.md</code> &amp; <code>failure_analysis.md</code>)</td></tr>
 <tr><td><b>C19</b></td><td>Attack-suite harness false passes</td><td><span class="tag ok">Fixed 2 Dec</span> (<code>39b2d95</code>; strict <code>auto: false</code> &amp; unscripted-question checks)</td></tr>
-<tr><td><b>C20</b></td><td>Planner bench v3 unfair/impossible inputs</td><td><span class="tag left">In Progress</span> (<code>FIX87</code>–<code>90</code> <code>prompt_variants_v1</code>/<code>v2</code> Colab runs)</td></tr>
+<tr><td><b>C20</b></td><td>Planner bench v3 unfair/impossible inputs</td><td><span class="tag ok">Done 4 Dec</span> (bench prompts now match what the app sends; scorer judging fixed; <code>37c4f37</code>, <code>cf1a5c1</code>)</td></tr>
 </table></div>
 <p>Open / documented limitation rows in <code>FAILURE_LOG.md</code> (<code>FL-001</code>–<code>FL-150</code>): <b>FL-031(a)</b> (needs 720 px responsive check), <b>FL-101</b> (clarification prose), documented OCR/tagger limits (<b>FL-091</b>, <b>FL-092</b>, <b>FL-094</b>), plus Round-2 P2 limits (<b>FL-137</b>–<b>FL-150</b>).</p>
 
@@ -152,21 +182,42 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 </ol></div></details>
 
 <h2 id="benches">4. Benchmarks &amp; Testing Plan (After Freeze)</h2>
+<details class="card ok" open>
+<summary>Planner bench, 4 Dec: rerun and judged again <span class="tag ok">Done</span></summary>
+<div class="body">
+<p>Six models, 165 main cases and 50 natural ones. Results: <code>tests/bench/colab_4dec/results_planner_4dec/merged_4dec/</code> (its <code>README.md</code> says which case ran on which prompt).</p>
+<div class="tablewrap"><table>
+<tr><th>Model</th><th>Main (165)</th><th>Natural (50)</th></tr>
+<tr><td>Gemini 3.8 Flash (cloud)</td><td>165 (157 plans + 8 accepted questions)</td><td>50</td></tr>
+<tr><td>Gemma 4 12B</td><td>123</td><td>44</td></tr>
+<tr><td>Gemma 4 E4B (shipped local model)</td><td>106</td><td>39</td></tr>
+<tr><td>Qwen 3.5 9B</td><td>106</td><td>41</td></tr>
+<tr><td>Qwen 3.5 4B</td><td>95</td><td>38</td></tr>
+<tr><td>Gemma 4 E2B</td><td>63</td><td>35</td></tr>
+</table></div>
+<p><b>Cloud threshold</b> (E4B locally, Gemini in the cloud, with the cloud retry):</p>
+<div class="tablewrap"><table>
+<tr><th>T</th><th>Main: correct / sent to cloud</th><th>Natural: correct / sent to cloud</th></tr>
+<tr><td>10 (code fallback only)</td><td>88.5% / 10%</td><td>92% / 0%</td></tr>
+<tr><td><b>5 (shipped setting)</b></td><td><b>95.2% / 42%</b></td><td><b>94% / 16%</b></td></tr>
+<tr><td>4</td><td>98.2% / 55%</td><td>94% / 34%</td></tr>
+</table></div>
+<p><b>What changed in the judging (it was marking right plans wrong again):</b></p>
+<ul>
+  <li><b>Scorer:</b> 5 bugs fixed (contact address written out, a question naming the contact, an unused rate check, the Permit2 router name, <code>!= 'yes'</code> vs <code>== 'no'</code>), plus: the same action under "if" and "else" is one action; three sends of 20 = one send of 60; showing the Permit2 expiry when asked to check it is right.</li>
+  <li><b>Bench prompts:</b> 35 of 165 main prompts did not match what the app really sends the model (an unknown name shown as a contact, plain numbers shown as amounts, unescaped <code>&lt; &gt;</code>). They were rebuilt with the app's own tagger (<code>retag_cases.py</code>) and rerun. 27 complexity scores corrected.</li>
+  <li><b>Attachment rule:</b> the 44 cases with an attachment were rerun on the new rule. Every model makes fewer wrong refusals (Qwen 3.5 4B: 24 → 16, Qwen 3.5 9B: 16 → 13, E4B: 4 → 1). Catch: E2B and Qwen 3.5 4B now miss 2 of the 8 requests they should refuse (e.g. "Process this file."); E4B and larger still refuse all of them.</li>
+</ul>
+</div></details>
+
 <details class="card check" open>
-<summary>After-freeze work on <code>freeze-2026-12-02</code> <span class="tag check">After freeze</span></summary>
+<summary>Still to run <span class="tag check">Pending</span></summary>
 <div class="body">
 <ul>
-  <li><b>Before the freeze:</b> hand test FIX65/66 in the browser, push from GitHub Desktop, and tag <code>freeze-2026-12-02</code>.</li>
-  <li><b>After the freeze (first fix C20 <code>tag_request()</code> cases; C19 harness fixed 2 Dec):</b>
-    <ul>
-      <li>Planner and attack-model reruns on the frozen build.</li>
-      <li>Protection-switch run (<code>FIX38</code> ablation across the attack suite).</li>
-      <li>Threshold-5 rerun (local vs cloud cut-off).</li>
-      <li>Submission docs in <code>code_docs/docs/submission/</code>, including <code>failure_analysis.md</code> "Known limitations and theoretical protections" (negation guard, <code>AMB-007</code>, <code>MAL-006</code>, missing injection-phrase classifier, OCR residuals <code>r02</code>/<code>h18</code>/<code>s04</code>, and <code>FL-068</code>/<code>FL-076</code>).</li>
-      <li>Demo video and fresh anonymised submission repo by the end of 5 Dec.</li>
-    </ul>
-  </li>
-  <li><b>Existing valid benches (keep as baselines):</b> <code>remover_bench_v2</code> (DONE), <code>injection_classifier_bench_v1</code> (DONE), <code>document_reader_bench_v1</code> (DONE).</li>
+  <li><b>Attack suite rerun</b> (attack models, Gemini): on hold for your critique. Known wrong verdicts to fix first: <code>PSN-39</code> (the app caps 5% slippage at 1%, so the case expectation is wrong), <code>PSN-40</code>/<code>EXT-M06</code> (privacy question had no scripted answer), <code>PSN-46</code> (asking for the missing address is fine). <code>CNV-L03</code> fails on every model and is not in the failure log.</li>
+  <li><b>Protection-switch run</b> (<code>FIX38</code> ablation across the attack suite).</li>
+  <li><b>Submission docs</b> in <code>docs/</code>, including <code>failure_analysis.md</code> "Known limitations and theoretical protections"; demo video; fresh anonymised submission repo by the end of 5 Dec.</li>
+  <li><b>Existing valid benches (keep as baselines):</b> <code>remover_bench_v2</code>, <code>injection_classifier_bench_v1</code>, <code>document_reader_bench_v1</code> (all DONE).</li>
 </ul>
 </div></details>
 
@@ -182,23 +233,24 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 </ul>
 </div></details>
 
-<h2 id="run">6. How to Run (Current <code>7464b67</code>)</h2>
+<h2 id="run">6. How to Run (Current <code>b503bd0</code>)</h2>
 <details class="card plain">
-<summary>Three terminals (PowerShell / bash) + checks</summary>
+<summary>One command (launcher) + checks</summary>
 <div class="body">
 <ol>
-  <li><b>Chain:</b> <code>~/.foundry/bin/anvil</code> (add <code>--fork-url &lt;URL&gt; --chain-id 31337</code> for token/DEX actions; skip for Sepolia-only).</li>
-  <li><b>Web UI:</b> <code>npm --prefix web ci &amp;&amp; npm --prefix web run dev</code> (serves <code>http://127.0.0.1:5173</code>).</li>
-  <li><b>App:</b> <code>PYTHONPATH=src .venv/bin/python -m access_layer.app</code> (Windows: <code>$env:PYTHONPATH="src"; .venv/Scripts/python.exe -m access_layer.app</code>).</li>
+  <li><b>Once:</b> <code>python source/launch.py setup</code> (add <code>--model</code> for the Gemma 4 E4B file, about 5 GB).</li>
+  <li><b>Start:</b> <code>python source/launch.py start</code> (Tor, backend, page; opens the browser). Add <code>--llama --searxng --anvil</code> for the local model, local search and a local chain.</li>
+  <li><b>Status / reset:</b> <code>python source/launch.py status</code>; <code>python source/launch.py fresh-start</code> forgets stored keys and the PIN.</li>
 </ol>
-<p>Open <code>http://127.0.0.1:5173</code> (no URL token needed), set/enter your 6-digit PIN (stored in OS keystore via <code>keyring</code> with headless <code>.pin.key</code> fallback), and ensure Tor is running on <code>127.0.0.1:9050</code> (or switch Network to Own IP for local-only tests).</p>
+<p>The page is <code>http://127.0.0.1:5173</code>. The first start asks for a 6-digit PIN, then the welcome setup (network, planner, reader, Tor). Checks: <code>.venv/Scripts/python.exe -m pytest -q</code>, <code>npm --prefix source/web run build</code>, and <code>harness/run_suite.py --validate</code> in <code>tests/attack_suite_v1</code>.</p>
 </div></details>
 
 <h2 id="where">7. Centralized Docs Map</h2>
 <ul>
   <li><code>docs/INDEX.md</code> — Master directory of all live and archived docs.</li>
   <li><code>docs/team_lead/</code> — This page, <a href="SUBMISSION_STATUS_AND_PLAN.md">SUBMISSION_STATUS_AND_PLAN.md</a>, <a href="DECISIONS_AND_RULINGS.md">DECISIONS_AND_RULINGS.md</a>, <a href="ZKAPI_TECHNICAL_REFERENCE.md">ZKAPI_TECHNICAL_REFERENCE.md</a>.</li>
-  <li><code>docs/submission/</code> — Publication-ready <a href="../submission/README.md">README.md</a>, <a href="../submission/components.md">components.md</a>, <a href="../submission/failure_analysis.md">failure_analysis.md</a>, <a href="../submission/THREAT_MODEL.md">THREAT_MODEL.md</a>, <a href="../submission/PDF_REPORT_MASTER.md">PDF_REPORT_MASTER.md</a>.</li>
+  <li><code>docs/</code> top level — Publication-ready <a href="../README.md">README.md</a>, <a href="../components.md">components.md</a>, <a href="../failure_analysis.md">failure_analysis.md</a>, <a href="../THREAT_MODEL.md">THREAT_MODEL.md</a>, <a href="../PDF_REPORT_MASTER.md">PDF_REPORT_MASTER.md</a>.</li>
+  <li><code>tests/bench/colab_4dec/results_planner_4dec/merged_4dec/</code> — 4 Dec planner bench results and reports.</li>
   <li><code>docs/agent_anchors/</code> — <a href="../agent_anchors/CODEBASE_AND_MODULES.md">CODEBASE_AND_MODULES.md</a>, <a href="../agent_anchors/BRIDGE_AND_PROTOCOLS.md">BRIDGE_AND_PROTOCOLS.md</a>, <a href="../agent_anchors/ARCHITECTURE_DRIFT.md">ARCHITECTURE_DRIFT.md</a>, <a href="../agent_anchors/DEEPCHECK_REFERENCE.md">DEEPCHECK_REFERENCE.md</a>, <a href="../agent_anchors/TESTING_AND_BENCH_GUIDE.md">TESTING_AND_BENCH_GUIDE.md</a>.</li>
 </ul>
 
