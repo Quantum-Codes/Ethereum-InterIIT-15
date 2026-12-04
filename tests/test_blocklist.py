@@ -83,6 +83,12 @@ class _Bridge:
     def cancel_reason(self, *a: Any) -> None:
         return None
 
+    def send_status(self, *a: Any, **k: Any) -> None:
+        pass
+
+    def __getattr__(self, name: str) -> Any:  # other bridge calls made while a run starts: ignored
+        return lambda *a, **k: None
+
 
 def _session(tmp_path: Path, sp: Path) -> tuple[AppSession, _Bridge]:
     settings = load_settings(sp)
@@ -141,3 +147,39 @@ def test_settings_has_a_blocklist_tab_like_the_address_book() -> None:
         assert cls in panel and cls in book  # the same design as the address book
     app = (WEB / "App.tsx").read_text(encoding="utf-8")
     assert "blocklistSlot={blocklistElement}" in app and "blocklistSectionRef" in app
+
+
+def test_a_contact_whose_address_is_blocked_is_refused_before_planning(tmp_path: Path) -> None:
+    """'pay 10 USDC to omkar': Omkar's address-book address is on the blocklist -> stopped, no model call."""
+    from access_layer.front.tagger import tag_request
+
+    sp = _settings(tmp_path, {"blocklist": [MALLORY]})
+    (tmp_path / "address_book.json").write_text(json.dumps({"Bob": BOB, "Omkar": MALLORY}))
+    settings = load_settings(sp)
+    calls: list[str] = []
+
+    def planner(*a: Any, **k: Any) -> None:
+        calls.append("planner")
+        raise AssertionError("the planner must not run for a blocked contact")
+
+    session = AppSession(
+        bridge=_Bridge(),
+        tagger=tag_request,
+        planner=planner,
+        llm=lambda msgs: calls.append("llm") or "",
+        rpc=FakeRpc(lambda m, p: "0x7a69"),
+        address_book=settings.address_book,
+        blocklist=settings.blocklist,
+        policy=settings.policy,
+        settings_path=str(sp),
+        env_path=str(tmp_path / ".env"),
+    )
+    prompt = BridgePrompt(id="p", text="pay 10 USDC to omkar", account=ACCOUNT, chain_id=31337)
+    with pytest.raises(ModuleError) as exc:
+        session._execute_prompt("run-1", prompt)
+    assert exc.value.code == "blocklisted"
+    assert "Omkar" in exc.value.message and MALLORY in exc.value.message
+    assert calls == []
+
+    # Bob's address is not blocked: naming Bob passes this check.
+    session._refuse_blocklisted_contacts(tag_request("pay 10 USDC to bob", session.address_book))

@@ -6352,6 +6352,31 @@ class AppSession:
                 self.bridge.end_run(run_id)
         return run_id
 
+    def _refuse_blocklisted_contacts(self, tagged: Any) -> None:
+        """A contact named in the request whose address-book address is on the blocklist stops the run.
+
+        Same lookup the planner uses to resolve contacts (front/planner.py _preresolve_contacts): every
+        `<name_i>` is an address-book name, matched exactly and case-insensitively. Deterministic, and done
+        before the model is called."""
+        if not self.blocklist:
+            return
+        blocked = {a.lower() for a in self.blocklist}
+        book = {name.strip().lower(): (name, addr) for name, addr in self.address_book.items()}
+        for entry in getattr(tagged, "entries", None) or []:
+            if not re.fullmatch(r"<name_\d+>", str(getattr(entry, "placeholder", ""))):
+                continue
+            value = getattr(entry, "value", None)
+            match = book.get(value.strip().lower()) if isinstance(value, str) else None
+            if match is not None and str(match[1]).lower() in blocked:
+                raise _err(
+                    "blocklisted",
+                    f"Your contact {match[0]} has the address {match[1]}, which is on your blocklist, so this "
+                    "request was stopped before it ran. Nothing was sent. To pay them, remove the address "
+                    "from Settings -> Blocklist.",
+                    blocked=match[1],
+                    contact=match[0],
+                )
+
     def _permit2_expiry_for(self, prompt: Any) -> Optional[int]:
         """Settings -> Permits "Set every time": a prompt that names Permit2 must carry the expiry the user
         picked on the page (a deterministic word check, no model). Returns the Unix time to use, or None
@@ -6936,6 +6961,7 @@ class AppSession:
             ask_before_every_signing=ask_before_every_run,
         )
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
+        self._refuse_blocklisted_contacts(tagged)
         clarification_lines: list[str] = []
         user_clarifications: list[str] = []
         round_num = 0
@@ -7114,7 +7140,17 @@ class AppSession:
                 )
                 combined_text = "\n".join([prompt.text, *clarification_lines])
                 round_num = next_round
+                # An answer may type a blocked address or name a blocked contact too.
+                hit = blocklist_hit(combined_text, self.blocklist)
+                if hit is not None:
+                    raise _err(
+                        "blocklisted",
+                        f"The address {hit} is on your blocklist, so this request was stopped. Nothing was sent. "
+                        "To pay it, remove it from Settings -> Blocklist.",
+                        blocked=hit,
+                    )
                 tagged = _run_tagging_stage(combined_text, {})
+                self._refuse_blocklisted_contacts(tagged)
 
         self._log_transcript(run_id, getattr(plan_res, "transcript", []))
         self._check_cancelled(run_id)
