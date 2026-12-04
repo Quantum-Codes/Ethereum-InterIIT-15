@@ -66,6 +66,7 @@ from ..core.ens import ENS_RE as _ENS_RE
 from ..core.tokens import (
     BUILTIN_TOKEN_NAMES,
     KNOWN_CHAINS,
+    MAINNET_CHAIN_ID,
     MAX_CUSTOM_TOKENS_PER_CHAIN,
     Token,
     builtin_tokens,
@@ -355,7 +356,7 @@ class _HeliosProofErrors:
                     (
                         f"Helios could not verify {self._label}: the node does not serve eth_getProof for the "
                         f"blocks Helios checks ({exc.message}). Choose a node that keeps recent state, such as "
-                        "PublicNode (Sepolia), or untick Verify with Helios."
+                        "PublicNode, or untick Verify with Helios."
                     ),
                     method=method,
                 ) from exc
@@ -2232,6 +2233,46 @@ def _parse_custom_tokens_settings(raw: Any) -> tuple[Token, ...]:
     return tuple(parsed)
 
 
+# Built-in Ethereum mainnet defaults, used when a multi-network settings file (one with rpc_options) has no
+# entry for chain 1, e.g. a settings vault saved before Mainnet was offered. Checked 4 Dec 2026: PublicNode
+# answers chain 1 without a key and serves eth_getProof at latest; the Nimbus beacon API answers for mainnet.
+MAINNET_DEFAULT_RPC = RpcOption(
+    id="publicnode-mainnet",
+    label="PublicNode (Mainnet)",
+    url="https://ethereum-rpc.publicnode.com",
+    chain_id=MAINNET_CHAIN_ID,
+    kind="remote",
+)
+MAINNET_DEFAULT_CONSENSUS_RPC = "http://testing.mainnet.beacon-api.nimbus.team"
+
+
+def _with_mainnet_defaults(
+    rpc_options: tuple[RpcOption, ...],
+    exchange_options: tuple[ExchangeOption, ...],
+    helios_settings: Optional[HeliosSettings],
+) -> tuple[tuple[RpcOption, ...], tuple[ExchangeOption, ...], Optional[HeliosSettings]]:
+    """Add a Mainnet node, Mainnet exchanges and a Mainnet Helios consensus node when the settings have none."""
+    if not any(o.chain_id == MAINNET_CHAIN_ID for o in rpc_options):
+        if not any(o.id == MAINNET_DEFAULT_RPC.id for o in rpc_options):
+            rpc_options = (*rpc_options, MAINNET_DEFAULT_RPC)
+    if not any(o.chain_id == MAINNET_CHAIN_ID for o in exchange_options):
+        # Anvil (31337) forks mainnet, so its routers are mainnet routers; chain 1 also serves the Anvil fork.
+        exchange_options = tuple(
+            replace(o, chain_id=MAINNET_CHAIN_ID) if o.chain_id == 31337 else o for o in exchange_options
+        )
+    # The default consensus node is plain HTTP, so it is added only where the settings allow HTTP.
+    if (
+        helios_settings is not None
+        and helios_settings.allow_http
+        and MAINNET_CHAIN_ID not in helios_settings.consensus_rpc
+    ):
+        helios_settings = replace(
+            helios_settings,
+            consensus_rpc={**helios_settings.consensus_rpc, MAINNET_CHAIN_ID: MAINNET_DEFAULT_CONSENSUS_RPC},
+        )
+    return rpc_options, exchange_options, helios_settings
+
+
 def load_settings(path: str | Path) -> AppSettings:
     """Load and validate app_settings.json, reading any API key strictly from os.environ."""
     p = Path(path)
@@ -2347,6 +2388,9 @@ def load_settings(path: str | Path) -> AppSettings:
                 raise _err("bad_settings", f"address_books[{raw_cid}]: {exc.message}") from exc
             _validate_address_book_no_duplicates(book)
             address_books[cid] = book
+    # Mainnet never falls back to the default book: that one holds Anvil's public test-key accounts,
+    # and ETH sent to them on mainnet is taken at once. Without a "1" entry mainnet starts empty.
+    address_books.setdefault(MAINNET_CHAIN_ID, {})
     policy = load_policy_file(_resolve_rel_path(settings_dir, pol_raw))
     _validate_policy_deadline(policy)
 
@@ -2433,6 +2477,10 @@ def load_settings(path: str | Path) -> AppSettings:
     helios_settings: Optional[HeliosSettings] = None
     if "helios" in data and data["helios"] is not None:
         helios_settings = _parse_helios_settings(data["helios"])
+    if "rpc_options" in data:
+        rpc_options, exchange_options, helios_settings = _with_mainnet_defaults(
+            rpc_options, exchange_options, helios_settings
+        )
 
     cloud_threshold = 5
     if "cloud_threshold" in data:
@@ -3801,6 +3849,8 @@ class AppSession:
     def _address_book_for(self, chain_id: Any) -> dict[str, str]:
         if isinstance(chain_id, int) and not isinstance(chain_id, bool) and chain_id in self._address_books:
             return self._address_books[chain_id]
+        if chain_id == MAINNET_CHAIN_ID:
+            return {}  # never the default book (Anvil's public test-key accounts) on mainnet
         return self._fallback_address_book
 
     def _use_address_book_for(self, chain_id: Any) -> None:
@@ -3979,8 +4029,28 @@ class AppSession:
             )
         return list_provider_models(target, key)
 
+    def _rpc_option_for_chain(self, chain_id: Any) -> Optional[RpcOption]:
+        """The configured node for `chain_id` (the default first, usable keys only, Tor-capable under Tor)."""
+        if isinstance(chain_id, bool) or not isinstance(chain_id, int):
+            return None
+        default_opt = self._rpc_by_id.get(self._rpc_default)
+        ordered = ([default_opt] if default_opt is not None else []) + [
+            o for o in self._rpc_options if default_opt is None or o.id != default_opt.id
+        ]
+        matching = [o for o in ordered if o.chain_id == chain_id and (not o.api_key_env or o.api_key)]
+        if not matching:
+            return None
+        if self.network.mode == "tor":
+            tor_ok = [o for o in matching if o.tor is not False]
+            if tor_ok:
+                return tor_ok[0]
+        return matching[0]
+
     def _rpc_client_for_chain(self, chain_id: int) -> RpcClient:
         """Return the configured RPC client for `chain_id`, or raise unknown_chain."""
+        opt_for_chain = self._rpc_option_for_chain(chain_id)
+        if opt_for_chain is not None:
+            return self._get_rpc_client(opt_for_chain)
         default_opt = self._rpc_by_id.get(self._rpc_default)
         ordered: list[RpcOption] = []
         if default_opt is not None:
@@ -3988,17 +4058,6 @@ class AppSession:
         for opt in self._rpc_options:
             if default_opt is None or opt.id != default_opt.id:
                 ordered.append(opt)
-
-        matching = [
-            o for o in ordered
-            if o.chain_id == chain_id and (not o.api_key_env or o.api_key)
-        ]
-        if matching:
-            if self.network.mode == "tor":
-                tor_ok = [o for o in matching if o.tor is not False]
-                if tor_ok:
-                    return self._get_rpc_client(tor_ok[0])
-            return self._get_rpc_client(matching[0])
 
         untyped = [
             o for o in ordered
@@ -5790,7 +5849,7 @@ class AppSession:
     def _startup_rpc_note(self) -> str:
         """Check the RPC nodes at start-up without requiring any one network.
 
-        One settings file covers Anvil and Sepolia, and each run uses the node that matches the
+        One settings file covers Anvil, Sepolia and Mainnet, and each run uses the node that matches the
         wallet's chain. So a node that does not answer now (Anvil not started, say) is only a
         warning: runs on its chain fail with rpc_unreachable until it is up. The start-up fails
         only when no node answers and there is a single node (a one-network settings file).
@@ -6436,6 +6495,17 @@ class AppSession:
         else:
             rpc_id = raw_rpc_id.strip()
         selected_rpc_opt = self._rpc_by_id[rpc_id]
+        # The page sent a node for another network (the wallet switched chains and the picker did not
+        # follow): use the configured node for the wallet's network instead of failing the request.
+        wallet_cid = getattr(prompt, "chain_id", None)
+        if selected_rpc_opt.chain_id is not None and wallet_cid != selected_rpc_opt.chain_id:
+            replacement = self._rpc_option_for_chain(wallet_cid)
+            if replacement is not None:
+                log.info(
+                    "RPC %s is for chain %s but the wallet is on chain %s; using %s",
+                    selected_rpc_opt.id, selected_rpc_opt.chain_id, wallet_cid, replacement.id,
+                )
+                selected_rpc_opt = replacement
 
         if selected_rpc_opt.api_key_env and not selected_rpc_opt.api_key:
             raise _err(
@@ -6476,7 +6546,7 @@ class AppSession:
                     (
                         f"{selected_rpc_opt.label} cannot be verified with Helios: it does not serve eth_getProof "
                         "for recent blocks (Helios needs those proofs). Choose a node marked for Helios, such as "
-                        "PublicNode (Sepolia), or untick Verify with Helios to use this node without verification."
+                        "PublicNode, or untick Verify with Helios to use this node without verification."
                     ),
                     rpc=selected_rpc_opt.id,
                 )
@@ -7522,6 +7592,7 @@ class AppSession:
                 "exchange_labels": exchange_labels,
                 "protections_off": self._protections_off,
                 "approval_record": self._approval_record,
+                "blocklist": list(self.blocklist),
                 **({"permit2_expiry_ts": permit2_expiry_run} if permit2_expiry_run is not None else {}),
                 "app_info_slots": app_info_slots,
                 "app_info_not_found_reply": HELP_SECTION_GUIDANCE,

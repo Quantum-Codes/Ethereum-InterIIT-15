@@ -268,24 +268,24 @@ def test_c15_auto_approve_totals_scoped_by_account_and_chain_and_survive_reconne
         assert not rep.cancelled, rep.errors
         return ("n1" in rep.auto_approved), approved_by_click["called"]
 
-    # Spend 0.8 ETH on (ACCT_A, 1) -> auto-approved.
-    auto1, click1 = _run(ACCT_A, 1, "0.8")
+    # Spend 0.8 ETH on (ACCT_A, 31337) -> auto-approved.
+    auto1, click1 = _run(ACCT_A, 31337, "0.8")
     assert auto1 is True and click1 is False
 
-    # Another 0.5 ETH on (ACCT_A, 1) -> exceeds 1.0 limit, requires click.
-    auto2, click2 = _run(ACCT_A, 1, "0.5")
+    # Another 0.5 ETH on (ACCT_A, 31337) -> exceeds 1.0 limit, requires click.
+    auto2, click2 = _run(ACCT_A, 31337, "0.5")
     assert auto2 is False and click2 is True
 
-    # New account (ACCT_B, 1) -> totals must NOT carry over from ACCT_A.
-    auto3, click3 = _run(ACCT_B, 1, "0.5")
+    # New account (ACCT_B, 31337) -> totals must NOT carry over from ACCT_A.
+    auto3, click3 = _run(ACCT_B, 31337, "0.5")
     assert auto3 is True and click3 is False
 
-    # New chain (ACCT_A, 11155111) -> totals must NOT carry over from chain 1.
+    # New chain (ACCT_A, 11155111) -> totals must NOT carry over from chain 31337.
     auto4, click4 = _run(ACCT_A, 11155111, "0.5")
     assert auto4 is True and click4 is False
 
-    # Switching back to (ACCT_A, 1) without PIN must NOT reset ACCT_A's budget!
-    auto5, click5 = _run(ACCT_A, 1, "0.5")
+    # Switching back to (ACCT_A, 31337) without PIN must NOT reset ACCT_A's budget!
+    auto5, click5 = _run(ACCT_A, 31337, "0.5")
     assert auto5 is False and click5 is True
 
 

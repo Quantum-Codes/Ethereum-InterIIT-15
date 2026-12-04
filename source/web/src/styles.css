@@ -1018,6 +1018,10 @@ pre {
   gap: 12px;
 }
 
+.kibo-onboard-options-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
 .kibo-onboard-option {
   appearance: none;
   font: inherit;
@@ -1235,7 +1239,8 @@ pre {
   .kibo-onboard .kibo-settings-overlay-nav-footer {
     display: none;
   }
-  .kibo-onboard-options {
+  .kibo-onboard-options,
+  .kibo-onboard-options-3 {
     grid-template-columns: 1fr;
   }
   .kibo-onboard-center {
@@ -7350,6 +7355,12 @@ pre {
   min-width: 220px;
   border: 1px solid #3a3a3a;
   background: #000000;
+}
+
+/* Three choices (Anvil / Sepolia / Mainnet chain switch). */
+.planner-mode-switch-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+  min-width: 300px;
 }
 
 .planner-mode-btn {

@@ -277,7 +277,7 @@ def test_fix32_settings_remote_local_and_api_key_redaction(
     # 4. Example settings include Anvil default + Pocket, Ankr, dRPC Sepolia + helios
     ex = load_settings(REPO_ROOT / "examples" / "app_settings.json")
     assert ex.rpc_default == "anvil"
-    ids = [o.id for o in ex.rpc_options]
+    ids = [o.id for o in ex.rpc_options if o.chain_id != 1]  # mainnet nodes may follow
     assert ids == ["anvil", "publicnode-sepolia", "pocket-sepolia", "ankr-sepolia", "drpc-sepolia"]
     assert ex.helios is not None
     assert 11155111 in ex.helios.consensus_rpc
@@ -375,8 +375,9 @@ def test_fix32_wallet_anvil_refuses_sepolia_rpc_before_helios() -> None:
     session.start()
     session.run_once()
     assert not helios_started
+    # A node for another chain is swapped for the wallet chain's node (Anvil) instead of failing.
     err_statuses = [d for _, ph, d in bridge.statuses if ph == "error"]
-    assert err_statuses and err_statuses[-1]["code"] == "rpc_chain_mismatch"
+    assert not [e for e in err_statuses if e.get("code") == "rpc_chain_mismatch"], err_statuses
 
 
 def test_fix32_helios_command_reuse_restart_and_failures() -> None:

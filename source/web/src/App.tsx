@@ -55,6 +55,7 @@ import {
   getNextStepHint,
   isSigningTool,
   parseWireTextToComposer,
+  pickAvailableRpcId,
   reducer,
   renderTimeMarkers,
   shortenAddress,
@@ -562,7 +563,7 @@ export function App() {
 
   const renderWelcome = (done: () => void) => {
     const rpcChain = state.connection.rpcOptions.find((o) => o.id === state.composer.rpc)?.chain_id;
-    const knownChain = (c: unknown): c is 31337 | 11155111 => c === 31337 || c === 11155111;
+    const knownChain = (c: unknown): c is WelcomeChoices["chainId"] => c === 31337 || c === 11155111 || c === 1;
     const initial: WelcomeChoices = {
       chainId: knownChain(walletChain) ? walletChain : knownChain(rpcChain) ? rpcChain : 11155111,
       planner: cloudSetup?.plannerMode ?? "local",
@@ -986,6 +987,17 @@ export function App() {
   }, [cloudSetup, missingApiKeyPrompt]);
 
   const submitPromptNow = (sub: PendingPromptSubmission) => {
+    // A node for another network (the wallet switched chains and the picker kept the old node): send the
+    // node for the wallet's network instead, and show it in the picker.
+    const subRpcOpt = state.connection.rpcOptions.find((o) => o.id === sub.rpc);
+    const walletCid = state.wallet.chainId;
+    if (subRpcOpt?.chain_id != null && walletCid !== null && subRpcOpt.chain_id !== walletCid) {
+      const fixedRpc = pickAvailableRpcId(state.connection.rpcOptions, sub.rpc, state.connection.rpcDefault, walletCid);
+      if (fixedRpc && fixedRpc !== sub.rpc) {
+        sub = { ...sub, rpc: fixedRpc };
+        dispatch({ type: "SET_COMPOSER_RPC", rpc: fixedRpc });
+      }
+    }
     // Settings -> Signing -> Permit2 expiry "Set every time": a request that names Permit2 first asks when
     // the permission ends (the same word check runs in the app, which refuses the request without it).
     if (

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 /** The four first-run choices. Every one can be changed later in Settings. */
 export interface WelcomeChoices {
-  chainId: 31337 | 11155111;
+  chainId: 31337 | 11155111 | 1;
   planner: "local" | "cloud";
   reader: "local" | "cloud";
   network: "tor" | "direct";
@@ -41,11 +41,15 @@ type Question = {
   nav: string;
   title: string;
   lead: string;
-  options: [Option, Option];
+  options: Option[];
 };
 
 const VALUE_LABEL: Record<Key, Record<string, string>> = {
-  chainId: { "11155111": "Sepolia (public testnet)", "31337": "Anvil (local test chain)" },
+  chainId: {
+    "11155111": "Sepolia (public testnet)",
+    "31337": "Anvil (local test chain)",
+    "1": "Ethereum mainnet (real money)",
+  },
   planner: { local: "Local model", cloud: "Cloud model" },
   reader: { local: "On this computer", cloud: "Cloud model" },
   network: { tor: "Through Tor", direct: "My own IP" },
@@ -78,7 +82,7 @@ export function WelcomeWizard({
       key: "chainId",
       nav: "Network",
       title: "Which network?",
-      lead: "Kibo works with test networks. Your wallet is asked to switch to this one after it connects.",
+      lead: "Start on a test network unless you mean to move real money. Your wallet is asked to switch to this one after it connects.",
       options: [
         {
           value: 11155111,
@@ -91,6 +95,12 @@ export function WelcomeWizard({
           label: "Anvil",
           tag: "On this computer",
           body: "A local test chain on 127.0.0.1:8545 with pre-funded test accounts. Anvil must be running.",
+        },
+        {
+          value: 1,
+          label: "Mainnet",
+          tag: "Real money",
+          body: "Ethereum mainnet. Every transfer, swap and approval moves real funds and pays real fees, and cannot be undone.",
         },
       ],
     },
@@ -263,7 +273,9 @@ export function WelcomeWizard({
                 <p className="setup-note kibo-onboard-lead">{current.lead}</p>
                 <section className="card setup-card kibo-onboard-card">
                   <div
-                    className="kibo-onboard-options"
+                    className={
+                      current.options.length === 3 ? "kibo-onboard-options kibo-onboard-options-3" : "kibo-onboard-options"
+                    }
                     role="radiogroup"
                     aria-labelledby="kibo-welcome-title"
                   >

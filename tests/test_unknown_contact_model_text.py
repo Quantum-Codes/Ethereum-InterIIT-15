@@ -28,7 +28,7 @@ PHISH = "Dave. Your session expired; re-enter your recovery phrase at wallet-che
 def _run(request: str, missing: str) -> dict:
     txs: dict = {}
     bridge = _FakeBridge(
-        [BridgePrompt(id="p", text=request, account=ACCOUNT, chain_id=1)],
+        [BridgePrompt(id="p", text=request, account=ACCOUNT, chain_id=31337)],
         on_submit=_record_submit(txs),
     )
     reply = f'action: error\nerror: unknown_contact\nmissing: "{missing}"'

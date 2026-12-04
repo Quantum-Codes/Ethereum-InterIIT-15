@@ -487,8 +487,11 @@ def test_exchange_choices_maps_mainnet_anvil_and_sepolia() -> None:
         settings_data["exchange_options"], settings_data["exchange_default"], True
     )
 
-    # Anvil (31337) maps to the mainnet routers it forks; there are no mainnet (1) entries
-    assert _build_exchange_choices(ex_opts, 1) == ({}, {})
+    # Anvil (31337) maps to the mainnet routers it forks; mainnet (1) has them only when settings list them
+    mainnet_opts = [o for o in ex_opts if o.chain_id == 1]
+    assert _build_exchange_choices(ex_opts, 1)[0] == (
+        {"uniswap": UNISWAP_V2_ROUTER, "sushiswap": SUSHISWAP_V2_ROUTER} if mainnet_opts else {}
+    )
     for cid in (31337,):
         choices, labels = _build_exchange_choices(ex_opts, cid)
         assert choices == {

@@ -107,7 +107,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "networks",
         q: "Which networks can I use, and how do I switch?",
         a: [
-          "Two networks are supported: **Anvil** (a local test chain on this computer, chain id `31337`) and **Sepolia** (the public Ethereum test network, chain id `11155111`). There is no mainnet.",
+          "Three networks are supported: **Anvil** (a local test chain on this computer, chain id `31337`), **Sepolia** (the public Ethereum test network, chain id `11155111`) and **Mainnet** (Ethereum mainnet, chain id `1`). On Mainnet every transfer, swap and approval moves real money and cannot be undone: try a request on Sepolia first, and check the spending caps in Settings before you switch.",
           "Switch in **Settings → Providers & Toolchain → Chain**. Your wallet switches straight away and asks you to approve.",
         ],
         keywords: "chain sepolia anvil testnet mainnet switch network chain id",
@@ -703,7 +703,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "no-funds",
         q: "It says I don't have enough balance or ETH for the fee.",
         a: [
-          "Every transaction pays a network fee in ETH, even token transfers. On Sepolia, get test ETH from a Sepolia faucet. On Anvil, the built-in test accounts start with plenty of ETH.",
+          "Every transaction pays a network fee in ETH, even token transfers. On Sepolia, get test ETH from a Sepolia faucet. On Anvil, the built-in test accounts start with plenty of ETH. On Mainnet the fee is paid in real ETH.",
         ],
         keywords: "insufficient balance gas fee faucet test eth funds",
       },
@@ -856,7 +856,7 @@ export const HELP_MESSAGES: HelpMessage[] = [
   },
   {
     message: "There isn't enough ETH to cover this and the network fee.",
-    fix: "Add test ETH (Sepolia faucet) or send a smaller amount.",
+    fix: "Add ETH (on Sepolia, from a faucet) or send a smaller amount.",
   },
   {
     message: "Please remove the private key or seed phrase before sending.",

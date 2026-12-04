@@ -20,7 +20,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ..core import ModuleError, PolicyConfig
-from ..core.tokens import format_amount
+from ..core.tokens import MAINNET_CHAIN_ID, format_amount
 from .trust import Value
 
 MODULE = "policy.auto_approve"
@@ -151,6 +151,10 @@ class AutoApprover:
                 False,
                 "This step depends on an answer from a document or web page, so I'm asking you to confirm.",
             )
+        if chain_id == MAINNET_CHAIN_ID:
+            # Caps and auto-approve limits are one table for every network and are usually sized for
+            # test ETH; on mainnet each signature moves real money, so nothing is signed without a click.
+            return False, "On Ethereum mainnet every payment moves real money, so I always ask."
         if tool_name in _APPROVAL_TOOLS:
             return False, "Approvals let someone spend your tokens later, so I always ask."
         if tool_name not in _AUTO_APPROVE_TOOLS:

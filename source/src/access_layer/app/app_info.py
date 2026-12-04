@@ -54,7 +54,7 @@ ABOUT = (
     "Names, amounts and addresses are replaced with placeholders before any AI model sees the request, "
     "so a cloud model never sees your contacts' addresses. Values from documents and web pages are treated "
     "as untrusted and are shown on the approval card. Token caps and auto-approve limits come from your "
-    "policy file. It works on the local Anvil test chain and on the Sepolia testnet."
+    "policy file. It works on the local Anvil test chain, the Sepolia testnet and Ethereum mainnet."
 )
 
 STATIC_PLACEHOLDER_NOTE = (
@@ -218,6 +218,8 @@ def _network_type_text(chain_id: int) -> str:
         return "local test chain"
     if chain_id == 11155111:
         return "testnet"
+    if chain_id == 1:
+        return "Ethereum mainnet (real money)"
     return "network"
 
 
@@ -377,7 +379,7 @@ def build_static_app_info() -> str:
         "Transaction tracking (receipts): {{receipt_source}}",
         "Outbound network mode: {{network_mode}}",
         "When a site blocks Tor (own-IP fallback): {{own_ip_fallback}}",
-        "Networks you can switch to (Anvil / Sepolia buttons under the wallet card): Anvil (31337), Sepolia (11155111)",
+        "Networks you can switch to (Anvil / Sepolia / Mainnet buttons under the wallet card): Anvil (31337), Sepolia (11155111), Mainnet (1)",
         "RPC nodes configured: {{rpc_options}}",
         "",
         "# AI models",
@@ -445,7 +447,7 @@ def build_app_info(info: AppInfoInputs) -> str:
     if info.network_mode == "tor" and info.own_ip_fallback:
         out.append(f"When a site blocks Tor (own-IP fallback): {info.own_ip_fallback}")
     out.append(
-        "Networks you can switch to (Anvil / Sepolia buttons under the wallet card): Anvil (31337), Sepolia (11155111)"
+        "Networks you can switch to (Anvil / Sepolia / Mainnet buttons under the wallet card): Anvil (31337), Sepolia (11155111), Mainnet (1)"
     )
     if info.rpc_options:
         out.append("RPC nodes configured:")
@@ -569,7 +571,7 @@ def _capabilities_lines(
         "Swap through the Uniswap Universal Router (it can only be approved as a spender)",
         "Limit orders, recurring or scheduled payments",
         "Unlimited token approvals",
-        "Networks other than Anvil and Sepolia",
+        "Networks other than Anvil, Sepolia and Ethereum mainnet",
         "Sign anything by itself: every signature is yours, in your wallet",
     ]
     return [

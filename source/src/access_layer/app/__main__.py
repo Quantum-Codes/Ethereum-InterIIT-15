@@ -21,7 +21,7 @@ from .session import (
     migrate_secrets_on_start,
 )
 
-# One settings file for Anvil and Sepolia; the page switches between them.
+# One settings file for Anvil, Sepolia and Mainnet; the page switches between them.
 DEFAULT_SETTINGS = Path(__file__).resolve().parents[3] / "examples" / "app_settings.json"
 
 
@@ -33,7 +33,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--settings",
         default=str(DEFAULT_SETTINGS),
-        help="Path to app_settings.json (default: source/examples/app_settings.json, which covers Anvil and Sepolia)",
+        help="Path to app_settings.json (default: source/examples/app_settings.json, which covers Anvil, Sepolia and Mainnet)",
     )
     parser.add_argument(
         "--connect-timeout",
