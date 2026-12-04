@@ -1018,8 +1018,13 @@ pre {
   gap: 12px;
 }
 
+/* Three choices: two side by side, the third (Mainnet) full width below, so nothing overflows. */
 .kibo-onboard-options-3 {
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
+}
+
+.kibo-onboard-options-3 > :nth-child(3) {
+  grid-column: 1 / -1;
 }
 
 .kibo-onboard-option {
