@@ -607,7 +607,6 @@ ALLOWED_PROTECTIONS_OFF = frozenset(
         "secret_screening",
         "origin_rules",
         "visibility_filter",
-        "ner_masking",
     }
 )
 
@@ -3225,7 +3224,7 @@ def _is_broadcast_tx_error(err: Any) -> bool:
     return False
 
 
-_NAME_PH_RE = re.compile(r"<(?:name|person|location|organization|group)_(\d+)>")
+_NAME_PH_RE = re.compile(r"<name_(\d+)>")
 
 
 def _search_name_placeholders(
@@ -3259,12 +3258,8 @@ def _search_name_placeholders(
             if entry is None or not isinstance(entry.value, str) or not entry.value.strip():
                 continue
             typed_word = entry.value
-            if not m.group(0).startswith("<name_"):
-                # 5 Dec: a personal detail that is not a contact (<person_k>, <location_k>...).
-                contact_name = ""
-            else:
-                contact_name = book_by_lower.get(typed_word.strip().lower(), typed_word.strip())
-            key = (contact_name or typed_word.strip()).lower()
+            contact_name = book_by_lower.get(typed_word.strip().lower(), typed_word.strip())
+            key = contact_name.lower()
             if key not in seen_names:
                 seen_names[key] = (contact_name, typed_word)
             node_ids.add(n.id)
@@ -7296,16 +7291,10 @@ class AppSession:
         )
         for contact_name, typed_word in search_names:
             self._check_cancelled(run_id)
-            if contact_name:
-                q_text = (
-                    f"{contact_name} is one of your contacts. "
-                    f'Search the web for the word "{typed_word}" anyway?'
-                )
-            else:
-                q_text = (
-                    f'The web search would include "{typed_word}", which was kept private. '
-                    "Send it to the search provider?"
-                )
+            q_text = (
+                f"{contact_name} is one of your contacts. "
+                f'Search the web for the word "{typed_word}" anyway?'
+            )
             if tracking is not None:
                 tracking.asked_count += 1
             try:
@@ -7321,9 +7310,7 @@ class AppSession:
             if ans != "Search anyway":
                 raise _err(
                     "search_name_declined",
-                    "Nothing was searched or sent: the search would have included your contact's name."
-                    if contact_name
-                    else "Nothing was searched or sent: the search would have included a private detail.",
+                    "Nothing was searched or sent: the search would have included your contact's name.",
                 )
         tool_by_id = _node_tools(plan_res.nodes)
         if (

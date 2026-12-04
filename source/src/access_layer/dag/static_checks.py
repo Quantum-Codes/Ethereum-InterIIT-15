@@ -37,14 +37,6 @@ COMPLEMENT = {">": "<=", "<=": ">", ">=": "<", "<": ">=", "==": "!=", "!=": "=="
 WEBSEARCH_TYPES = frozenset({"address", "amount", "yes_no", "text"})
 DOC_SEARCH_TYPES = frozenset({"address", "amount", "currency", "yes_no", "text"})
 WEBSEARCH_SOURCE_PLACEHOLDERS = frozenset({"number", "url", "currency"})
-# 5 Dec: personal-data placeholders from the Presidio recognizer (front/ner.py). These four may go
-# into a web search only with the user's consent, like a contact name; IBAN/card/ID never.
-SEARCH_CONSENT_TYPES = frozenset({"name", "person", "location", "organization", "group"})
-PERSONAL_ID_TYPES = frozenset({"iban", "card", "id_number"})
-_PERSONAL_IN_SEARCH_MSG = (
-    "websearch source must not contain a personal placeholder (<person_k>, <location_k>, <organization_k>, "
-    "<group_k>) unless the user agreed; search without it or use a URL"
-)
 _NAME_IN_SEARCH_MSG = (
     "websearch source must not contain a name placeholder (<name_k>); search without the name or use a URL"
 )
@@ -610,23 +602,15 @@ def check_dag(
                     )
                 for m in _INNER_PH.finditer(src_arg.raw):
                     ptype, ph_raw = m.group(1), m.group(0)
-                    if ptype in SEARCH_CONSENT_TYPES:
+                    if ptype == "name":
                         if not allow_search_name and n.id not in consent_ids:
                             raise _err(
                                 "name_in_search_query",
-                                _NAME_IN_SEARCH_MSG if ptype == "name" else _PERSONAL_IN_SEARCH_MSG,
+                                _NAME_IN_SEARCH_MSG,
                                 n.id,
                                 arg=ph_raw,
                                 ptype=ptype,
                             )
-                    elif ptype in PERSONAL_ID_TYPES:
-                        raise _err(
-                            "personal_data_in_query",
-                            f"placeholder {ph_raw} (a bank, card or ID number) is never sent to a web search",
-                            n.id,
-                            arg=ph_raw,
-                            ptype=ptype,
-                        )
                     elif ptype not in WEBSEARCH_SOURCE_PLACEHOLDERS:
                         raise _err(
                             "wallet_data_in_query",
