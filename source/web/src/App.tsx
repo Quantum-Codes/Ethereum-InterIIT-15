@@ -30,6 +30,7 @@ import { capRuleErrors } from "./capRules";
 import { SetupPanel, SigningPanel } from "./components/SetupPanel";
 import { AddTokenPanel } from "./components/AddTokenPanel";
 import { AddressBookPanel } from "./components/AddressBookPanel";
+import { BlocklistPanel } from "./components/BlocklistPanel";
 import { ToolsPanel } from "./components/ToolsPanel";
 import { LlamaCppPanel } from "./components/LlamaCppPanel";
 import { WebSearchPanel } from "./components/WebSearchPanel";
@@ -663,6 +664,7 @@ export function App() {
   const llamaSectionRef = useRef<SettingsSectionHandle>(null);
   const webSearchSectionRef = useRef<SettingsSectionHandle>(null);
   const addressBookSectionRef = useRef<SettingsSectionHandle>(null);
+  const blocklistSectionRef = useRef<SettingsSectionHandle>(null);
   const toolsSectionRef = useRef<SettingsSectionHandle>(null);
   const [simpleDraft, setSimpleDraft] = useState<SimpleDraft>({});
   const editDraft = (patch: SimpleDraft) => setSimpleDraft((prev) => ({ ...prev, ...patch }));
@@ -730,7 +732,7 @@ export function App() {
 
     // Panels with their own forms (AI model, llama.cpp, web search keys, address book).
     const sectionSetup: Partial<SetupPayload> = {};
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, blocklistSectionRef, toolsSectionRef]) {
       const res = section.current?.collect() as
         | { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string }
         | undefined;
@@ -1194,7 +1196,7 @@ export function App() {
   const discardSettingsDrafts = () => {
     const liveTokens = tokensFromCloudSetup(state.connection.cloudSetup, state.wallet.chainId);
     setTokens(liveTokens ?? INITIAL_TOKENS);
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, blocklistSectionRef, toolsSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
@@ -1303,7 +1305,7 @@ export function App() {
       dispatch({ type: "SET_COMPOSER_CLOUD_MODEL", cloudModel });
       if (!c.cloudModel) rememberChoice({ cloudModel });
     }
-    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, toolsSectionRef]) {
+    for (const section of [setupSectionRef, signingSectionRef, llamaSectionRef, webSearchSectionRef, addressBookSectionRef, blocklistSectionRef, toolsSectionRef]) {
       section.current?.reset();
     }
     setSimpleDraft({});
@@ -1712,6 +1714,14 @@ export function App() {
       runActive={state.run.active}
       setup={settingsView}
       chainId={state.wallet.chainId}
+    />
+  );
+  const blocklistElement = (
+    <BlocklistPanel
+      ref={blocklistSectionRef}
+      bridgeReady={bridgeReady}
+      runActive={state.run.active}
+      setup={settingsView}
     />
   );
   const toolsElement = (
@@ -2712,6 +2722,7 @@ export function App() {
                         </>
                       }
                       addressBookSlot={addressBookElement}
+                      blocklistSlot={blocklistElement}
                       walletSlot={
                         <>
                           {headerElement}

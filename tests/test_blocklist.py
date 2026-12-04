@@ -1,0 +1,143 @@
+"""Settings -> Blocklist: a request that names a blocked person (name or address) is refused before it runs."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from access_layer.app.blocklist import blocklist_hit, parse_blocklist
+from access_layer.app.session import AppSession, load_settings
+from access_layer.bridge.server import BridgePrompt
+from access_layer.core import FakeRpc, ModuleError
+from access_layer.front.llm import make_llm
+
+REPO = Path(__file__).resolve().parents[1]
+WEB = REPO / "source" / "web" / "src"
+ACCOUNT = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+MALLORY = "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"
+BLOCK = {"Mallory": MALLORY}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "send 1 ETH to Mallory",
+        "pay MALLORY 5 usdc",
+        "approve mallory for 10 USDC",
+        f"send 0.1 ETH to {MALLORY.lower()}",
+        f"send 0.1 ETH to {MALLORY.upper().replace('0X', '0x')}",
+    ],
+)
+def test_names_and_addresses_are_found_in_any_letter_case(text: str) -> None:
+    assert blocklist_hit(text, BLOCK) == f"Mallory ({MALLORY})"
+
+
+@pytest.mark.parametrize("text", ["send 1 ETH to Bob", "send to Malloryx", "pay Mal", f"send to {BOB}"])
+def test_other_words_and_addresses_pass(text: str) -> None:
+    assert blocklist_hit(text, BLOCK) is None
+
+
+def test_bad_entries_are_refused() -> None:
+    for bad in ({"": MALLORY}, {"Mallory": "0x123"}, {"0xabc": MALLORY}, {"Mallory": MALLORY, "mallory": BOB}, []):
+        with pytest.raises(ModuleError):
+            parse_blocklist(bad)
+    assert parse_blocklist({" Mallory ": MALLORY}) == {"Mallory": MALLORY}
+
+
+def _settings(tmp_path: Path, extra: dict[str, Any]) -> Path:
+    (tmp_path / "address_book.json").write_text(json.dumps({"Bob": BOB}))
+    (tmp_path / "policy.json").write_text(json.dumps({"caps": {}}))
+    sp = tmp_path / "app_settings.json"
+    sp.write_text(
+        json.dumps(
+            {
+                "rpc": "http://127.0.0.1:8545",
+                "address_book": "address_book.json",
+                "policy": "policy.json",
+                "llm": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
+                **extra,
+            }
+        )
+    )
+    return sp
+
+
+class _Bridge:
+    def __init__(self) -> None:
+        self.runtime_setup: dict[str, Any] = {}
+
+    def set_cloud_reader_available(self, available: bool) -> None:
+        pass
+
+    def set_ask_before_every_signing(self, value: bool) -> None:
+        pass
+
+    def set_provider_options(self, **kwargs: Any) -> None:
+        pass
+
+    def set_runtime_setup(self, **kwargs: Any) -> None:
+        self.runtime_setup = dict(kwargs)
+
+    def cancel_reason(self, *a: Any) -> None:
+        return None
+
+
+def _session(tmp_path: Path, sp: Path) -> tuple[AppSession, _Bridge]:
+    settings = load_settings(sp)
+    bridge = _Bridge()
+    planned: list[str] = []
+
+    def planner(*a: Any, **k: Any) -> None:
+        planned.append("called")
+        raise AssertionError("the planner must not run for a blocked request")
+
+    session = AppSession(
+        bridge=bridge,
+        tagger=lambda text, ab: (_ for _ in ()).throw(AssertionError("the tagger must not run")),
+        planner=planner,
+        llm=make_llm("http://127.0.0.1:8080/v1", "local-model", None),
+        rpc=FakeRpc(lambda m, p: "0x1"),
+        address_book=settings.address_book,
+        blocklist=settings.blocklist,
+        policy=settings.policy,
+        settings_path=str(sp),
+        env_path=str(tmp_path / ".env"),
+    )
+    return session, bridge
+
+
+def test_settings_file_loads_the_blocklist_and_a_request_naming_one_stops_first(tmp_path: Path) -> None:
+    sp = _settings(tmp_path, {"blocklist": BLOCK})
+    assert load_settings(sp).blocklist == BLOCK
+    session, _ = _session(tmp_path, sp)
+    prompt = BridgePrompt(id="p", text="send 0.1 ETH to Mallory", account=ACCOUNT, chain_id=31337)
+    with pytest.raises(ModuleError) as exc:
+        session._execute_prompt("run-1", prompt)
+    assert exc.value.code == "blocklisted" and "Mallory" in exc.value.message
+
+
+def test_page_saves_the_blocklist_and_shows_it(tmp_path: Path) -> None:
+    sp = _settings(tmp_path, {})
+    session, bridge = _session(tmp_path, sp)
+    session.apply_page_setup({"cloud_threshold": 10, "blocklist": BLOCK})
+    assert session.blocklist == BLOCK
+    assert bridge.runtime_setup["blocklist"] == BLOCK
+    assert json.loads(sp.read_text())["blocklist"] == BLOCK
+    with pytest.raises(ModuleError) as exc:
+        session.apply_page_setup({"cloud_threshold": 10, "blocklist": {"Eve": "not an address"}})
+    assert exc.value.code == "bad_setup"
+    assert session.blocklist == BLOCK
+
+
+def test_settings_has_a_blocklist_tab_like_the_address_book() -> None:
+    center = (WEB / "components" / "SettingsCenter.tsx").read_text(encoding="utf-8")
+    assert '{ id: "blocklist", label: "Blocklist"' in center and 'showModule("blocklist")' in center
+    panel = (WEB / "components" / "BlocklistPanel.tsx").read_text(encoding="utf-8")
+    book = (WEB / "components" / "AddressBookPanel.tsx").read_text(encoding="utf-8")
+    for cls in ("card setup-card", "kibo-inline-form kibo-add-token-form", "kibo-inline-field", "kibo-unsaved-badge"):
+        assert cls in panel and cls in book  # the same design as the address book
+    app = (WEB / "App.tsx").read_text(encoding="utf-8")
+    assert "blocklistSlot={blocklistElement}" in app and "blocklistSectionRef" in app

@@ -122,6 +122,7 @@ from ..runner import (
 )
 from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain, mentions_permit2
+from .blocklist import blocklist_hit, parse_blocklist
 from ..visibility import PageLine, PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..visibility import ocr
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
@@ -171,6 +172,7 @@ _OPTIONAL_SETTINGS_KEYS = frozenset(
         "ask_before_every_signing",
         "run_record_dir",
         "address_books",
+        "blocklist",
         "custom_tokens",
         "listed_tokens",
         "cloud_model_default",
@@ -1351,6 +1353,8 @@ class AppSettings:
     llm: LlmSettings
     # chain id -> its own address book (settings "address_books"); other chains use address_book.
     address_books: dict[int, dict[str, str]] = field(default_factory=dict)
+    # Blocklist (settings "blocklist", name -> address): a request that names one is refused at the start.
+    blocklist: dict[str, str] = field(default_factory=dict)
     api_key: Optional[str] = field(default=None, repr=False)
     cloud_llm: Optional[LlmSettings] = None
     cloud_api_key: Optional[str] = field(default=None, repr=False)
@@ -2489,10 +2493,16 @@ def load_settings(path: str | Path) -> AppSettings:
     listed_tokens = _parse_listed_tokens_settings(data.get("listed_tokens"))
     set_listed_builtins(listed_tokens)
 
+    try:
+        blocklist = parse_blocklist(data.get("blocklist") or {})
+    except ModuleError as exc:
+        raise _err("bad_settings", f"blocklist: {exc.message}") from exc
+
     return AppSettings(
         rpc=rpc_url,
         address_book=address_book,
         address_books=address_books,
+        blocklist=blocklist,
         policy=policy,
         llm=llm_settings,
         api_key=api_key,
@@ -3216,6 +3226,7 @@ class AppSession:
         address_book: dict[str, str],
         policy: PolicyConfig,
         address_books: Optional[dict[int, dict[str, str]]] = None,
+        blocklist: Optional[dict[str, str]] = None,
         cloud_llm: Any = None,
         cloud_threshold: int = 10,
         cloud_planner_ask: bool = True,
@@ -3289,6 +3300,7 @@ class AppSession:
         }
         for book in self._address_books.values():
             _validate_address_book_no_duplicates(book)
+        self.blocklist: dict[str, str] = dict(blocklist or {})
         self.policy = policy
         self.cloud_llm = cloud_llm
         self.cloud_threshold = cloud_threshold
@@ -3775,6 +3787,7 @@ class AppSession:
                 auto_approve_limit=auto_approve_limit,
                 address_book=dict(self._fallback_address_book),
                 address_books={cid: dict(book) for cid, book in self._address_books.items()},
+                blocklist=dict(self.blocklist),
                 tokens=self._tokens_payload(),
                 page_defaults=dict(self._page_defaults),
                 tools=self._tools_payload(),
@@ -4169,6 +4182,12 @@ class AppSession:
             if "address_book" in msg
             else None
         )
+        new_blocklist: Optional[dict[str, str]] = None
+        if "blocklist" in msg:
+            try:
+                new_blocklist = parse_blocklist(msg["blocklist"])
+            except ModuleError as exc:
+                raise _err("bad_setup", exc.message) from exc
         book_chain_id: Optional[int] = None
         if "address_book_chain_id" in msg and msg.get("address_book_chain_id") is not None:
             raw_cid = msg.get("address_book_chain_id")
@@ -4609,6 +4628,11 @@ class AppSession:
             self.ask_before_every_signing = bool(msg["ask_before_every_signing"])
             if hasattr(self.bridge, "set_ask_before_every_signing"):
                 self.bridge.set_ask_before_every_signing(self.ask_before_every_signing)
+        blocklist_updated = False
+        if new_blocklist is not None:
+            self.blocklist = dict(new_blocklist)
+            blocklist_updated = True
+            log.info("Page setup updated the blocklist (%d entries)", len(new_blocklist))
         address_book_updated = False
         if new_address_book is not None:
             # The page edits the book of the network the wallet is on (address_book_chain_id).
@@ -4863,13 +4887,14 @@ class AppSession:
 
         persist_ok = True
         persist_note = ""
-        if local_opt_new is None or new_opt is not None or policy_updated or address_book_updated or custom_tokens_updated:
+        if local_opt_new is None or new_opt is not None or policy_updated or address_book_updated or custom_tokens_updated or blocklist_updated:
             persist_ok, persist_note = self._persist_public_setup(
                 new_opt,
                 policy_updated=policy_updated,
                 address_book_updated=address_book_updated,
                 address_book_chain_id=book_chain_id,
                 custom_tokens_updated=custom_tokens_updated,
+                blocklist_updated=blocklist_updated,
             )
         self._publish_page_setup()
         if recheck_tor:
@@ -5269,6 +5294,7 @@ class AppSession:
         address_book_updated: bool = False,
         address_book_chain_id: Optional[int] = None,
         custom_tokens_updated: bool = False,
+        blocklist_updated: bool = False,
     ) -> tuple[bool, str]:
         if not self._settings_path:
             return True, ""
@@ -5436,6 +5462,10 @@ class AppSession:
             else:
                 data["address_book"] = dict(book_to_write)
                 policy_log += " (address book written to settings file)"
+
+        if blocklist_updated:
+            data["blocklist"] = dict(self.blocklist)
+            policy_log += " (blocklist written to settings file)"
 
         text = json.dumps(data, indent=2) + "\n"
         secret = updated.api_key if updated is not None else None
@@ -6362,6 +6392,15 @@ class AppSession:
         if recorder is None:
             recorder = EgressRecorder(secrets=self._secret_values)
         self._check_cancelled(run_id)
+        # Blocklist: a deterministic check of the typed request before anything else runs.
+        hit = blocklist_hit(str(getattr(prompt, "text", "") or ""), self.blocklist)
+        if hit is not None:
+            raise _err(
+                "blocklisted",
+                f"{hit} is on your blocklist, so this request was stopped before it ran. Nothing was sent. "
+                "To pay them, remove them from Settings -> Blocklist.",
+                blocked=hit,
+            )
         self._use_address_book_for(getattr(prompt, "chain_id", None))
 
         raw_rpc_id = getattr(prompt, "rpc", None)

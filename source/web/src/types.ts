@@ -447,6 +447,8 @@ export interface CloudSetupState {
   addressBook?: Record<string, string>;
   /** Per-network address books by chain id ("31337", "11155111"); other networks use addressBook. */
   addressBooks?: Record<string, Record<string, string>>;
+  /** Settings -> Blocklist: name -> address; a request naming one is refused before it runs. */
+  blocklist?: Record<string, string>;
   /** Known tokens per chain id ("1", "31337", "11155111"): built-in + user-added. */
   tokens?: Record<string, ChainTokenInfo[]>;
   /** Planner tools and whether each is enabled (Settings -> Tools). */

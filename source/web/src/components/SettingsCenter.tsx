@@ -3,7 +3,7 @@ import { capFloor, capRuleError, validateAutoApprove } from "../capRules";
 import { ActivityLog } from "./ActivityLog";
 import "./SettingsCenter.css";
 
-export type SettingsCategory = "providers" | "tokens" | "signing" | "tools" | "address_book" | "ai" | "search" | "wallet" | "password" | "help";
+export type SettingsCategory = "providers" | "tokens" | "signing" | "tools" | "address_book" | "blocklist" | "ai" | "search" | "wallet" | "password" | "help";
 
 type EditableCapField =
   | "perTxCap"
@@ -42,6 +42,7 @@ export const SETTINGS_CATEGORIES: Array<{
   { id: "signing", label: "Signing & Approvals", shortLabel: "Signing" },
   { id: "tools", label: "Tools", shortLabel: "Tools" },
   { id: "address_book", label: "Address book", shortLabel: "Address book" },
+  { id: "blocklist", label: "Blocklist", shortLabel: "Blocklist" },
   { id: "ai", label: "AI Model Engine", shortLabel: "AI Model" },
   { id: "search", label: "Web Search", shortLabel: "Web Search" },
   { id: "password", label: "Reset Password", shortLabel: "Reset Password" },
@@ -93,6 +94,7 @@ export interface SettingsCenterProps {
   helpSlot?: ReactNode;
   providersSlot?: ReactNode;
   addressBookSlot?: ReactNode;
+  blocklistSlot?: ReactNode;
   hideCategoryTabs?: boolean;
   pinConfigured?: boolean | null;
   pinResetDraft?: { oldPin: string; newPin: string; confirmPin: string };
@@ -122,6 +124,7 @@ export function SettingsCenter({
   helpSlot,
   providersSlot,
   addressBookSlot,
+  blocklistSlot,
   hideCategoryTabs = false,
   pinConfigured = null,
   pinResetDraft = { oldPin: "", newPin: "", confirmPin: "" },
@@ -908,6 +911,16 @@ export function SettingsCenter({
             hidden={!showModule("address_book")}
           >
             <div className="kibo-embedded-slot">{addressBookSlot}</div>
+          </section>
+        ) : null}
+
+        {blocklistSlot ? (
+          <section
+            className="kibo-module-card"
+            aria-label="Blocklist"
+            hidden={!showModule("blocklist")}
+          >
+            <div className="kibo-embedded-slot">{blocklistSlot}</div>
           </section>
         ) : null}
       </div>

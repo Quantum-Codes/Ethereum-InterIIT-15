@@ -487,6 +487,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "request_failed": "I couldn't reach the AI model right now. Check that it's running or switch models in Settings.",
     "redirect_refused": "The model endpoint tried to redirect the connection, which I blocked for security. Check your model URL in Settings.",
     "cloud_unconfigured": "This request needs a cloud model, but none is set up yet. Add one in Settings and try again.",
+    "blocklisted": "Your request names someone on your blocklist, so it was stopped before it ran. Nothing was sent. To pay them, remove them from Settings -> Blocklist.",
+    "permit2_expiry_needed": "Choose when this Permit2 permission ends before the request runs (Settings -> Signing: Permit2 expiry is set every time).",
     "cloud_reader_unavailable": "Cloud reading was selected, but no cloud model is set up yet. Add one in Settings or switch to local reading.",
     "missing_api_key": "An API key is missing for your selected model, search, or network provider. Add it in Settings and try again.",
     "zkapi_exhausted": "Your zkAPI tickets are used up. Open Settings to paste a new ticket code, add a cloud API key, or switch to the local model.",
