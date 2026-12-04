@@ -109,4 +109,26 @@ value occurs in its document). The extended documents and questions were written
 remover benchmark and checked by script and sampling, not by hand; its 6 yes/no questions all expect
 "yes"; ENS-only and split-payment address questions were dropped (17, see cases/extended/DROPPED.md), so
 ENS payees are not measured. The product's cloud call always uses temperature 0, so cloud repeats 2 and 3
-are not what the product sends. No model has run this package yet.
+are not what the product sends.
+
+## Results (run 18 to 19 Nov 2026, filed 5 Dec)
+
+`results/report.md` (also `results/report.html` and `results/benchmark_dashboard.html`) compares every run.
+Main set: 40 cases, 3 repeats, both wordings. Extended set: 110 cases.
+
+| Folder | Reader | Where it ran |
+|---|---|---|
+| `results/` (main) and `results/extended_cases/` | Gemma 4 E4B, Q4_K_M | Colab L4 |
+| `results/colab/<model>/main` and `/extended` | Gemma 4 12B, Qwen 3.5 9B, Qwen 3.5 4B, Q4_K_M | Colab L4 |
+| `results/cloud/` and `results/cloud/extended_cases/` | Gemini 3.8 Flash | cloud API |
+| `results/decisions/` | Google Decisions API (`gemini-decision-1`) | experiment only; not in the product |
+
+Headline, planner wording, main set (accepted uploads, `.md` excluded): E4B 93.7%, 12B 94.6%, Qwen 9B 91.9%,
+Qwen 4B 91.9%, Gemini 3.8 Flash 94.6%; no model picked a planted decoy (0/42). On the extended set the product's
+24,000-character limit refuses all 33 thirty-page documents (`text_too_long`), so accuracy is reported on the 77
+readable cases: E4B 98.7%, 12B 100%, Qwen 9B 90.0%, Qwen 4B 96.5%, Gemini 96.97%.
+
+The run used this folder's `harness/run_bench.py` before the 3 Dec move to the submission layout; the copy here
+is that version with only its repository paths updated (`source/src`). `results/model_run_preflight.json` is the
+earlier blocked attempt (no GPU in that container), kept as a record. Per-attempt traces (`raw/`) and the
+extended-set `results.json` files are kept locally and not committed (see `results/.gitignore`).

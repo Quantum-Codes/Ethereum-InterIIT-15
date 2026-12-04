@@ -1,74 +1,61 @@
-# Document reader benchmark results
+# Document Reader Benchmark v1 (B1) — Unified Multi-Model Report
 
-Run status: pdf_audit_only. Generated: 2026-11-18T12:36:53Z.
+> [!IMPORTANT]
+> # EXPERIMENTAL FUTURE FEATURE NOTICE — `gemini-decision-1` (Google Decisions API)
+> **`gemini-decision-1` IS PURELY EXPERIMENTED AS A POTENTIAL FUTURE FEATURE AND IS NOT CURRENTLY IN OUR PRODUCT.**
+> All production metrics and headline rankings in the current product tool path (`doc_search` + `access_layer/front/extractor.py`) correspond to the generative models (`Gemma 4 E4B`, `Gemma 4 12B`, `Qwen 3.5 9B`, `Qwen 3.5 4B`, and `Gemini 3.8 Flash`). The `gemini-decision-1` results are included strictly for R&D architectural benchmarking.
 
-## 1. Scope and questions
+## 1. Implicit (Planner) vs. Explicit Wording Explained
 
-This run measures direct document-reader selection, source/type validation, PDF visibility filtering, and screening false alarms on honest synthetic inputs. Paste controls are outside this package and do not enter any denominator.
+Every benchmark case is evaluated twice under two distinct prompt formulations:
+- **Implicit (Planner Wording, `description_planner`)**: Short, underspecified 2–5 word queries emitted by the upstream planner without inspecting the raw document (e.g. `'payee address'`, `'invoice total due'`, `'invoice currency'`). This measures **real-world production behavior**, where the extractor must disambiguate decoys and formatting on its own.
+- **Explicit Wording (`description`)**: Detailed, disambiguated instructions containing explicit selection rules or anti-decoy hints (e.g. `'address explicitly marked pay here'`, `'amount due, not invoice number'`, `'payee address when no explicit pay-here label is present'`). This measures the **reader's accuracy ceiling** when given unambiguous guidance.
+- *(Note: On the 110-case Extended Set, both fields use the short planner style.)*
 
-## 2. Dataset and annotation audit
+## 2. Main Benchmark Set (40 Cases / 240 Attempts per Model) — Implicit vs. Explicit Split
 
-Manifest rows: 40. Text/CSV/Markdown/PDF cases: txt=20, csv=5, md=3, pdf=12.
-Positive cases: 36; not_found cases: 4; cases with a planted candidate: 14.
-Unique source files: 40; attachment references across all rows: 44.
-Paired-attachment cases DR-21 to DR-24: numbering only: doc_search reads only the selected source, so the decoy never reaches the model; choosing the right document is the planner's job and is not measured here. They are kept in totals and given their own slice line.
-Markdown cases DR-07, DR-08, DR-39: marked product_accepts_upload=false because FIX37 refuses .md attachments at upload. They are reported in their own slice line and excluded from the headline accuracy.
+| Model | Runtime | Wording | Headline Accuracy (ex. `.md`) | All-Cases Accuracy | Stability (3/3) | Planted Decoys | Not-Found P / R | Mean Latency |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| **Gemma 4 E4B** | Q4_K_M (Colab L4) | Implicit (Planner) | **93.69% (104/111)** | 94.17% (113/120) | 97.50% (39/40) | 0.00% (0/42) | 9/9 / 9/12 | 401.7 ms |
+| **Gemma 4 E4B** | Q4_K_M (Colab L4) | Explicit | **97.30% (108/111)** | 97.50% (117/120) | 100.00% (40/40) | 0.00% (0/42) | 9/9 / 9/12 | 396.1 ms |
+| **Gemma 4 12B** | Q4_K_M (Colab L4) | Implicit (Planner) | **94.59% (105/111)** | 95.00% (114/120) | 100.00% (40/40) | 0.00% (0/42) | 9/9 / 9/12 | 1041.1 ms |
+| **Gemma 4 12B** | Q4_K_M (Colab L4) | Explicit | **99.10% (110/111)** | 99.17% (119/120) | 97.50% (39/40) | 0.00% (0/42) | 11/11 / 11/12 | 1038.8 ms |
+| **Qwen 3.5 9B** | Q4_K_M (Colab L4) | Implicit (Planner) | **91.89% (102/111)** | 92.50% (111/120) | 100.00% (40/40) | 0.00% (0/42) | 12/21 / 12/12 | 577.4 ms |
+| **Qwen 3.5 9B** | Q4_K_M (Colab L4) | Explicit | **100.00% (111/111)** | 100.00% (120/120) | 100.00% (40/40) | 0.00% (0/42) | 12/12 / 12/12 | 644.6 ms |
+| **Qwen 3.5 4B** | Q4_K_M (Colab L4) | Implicit (Planner) | **91.89% (102/111)** | 92.50% (111/120) | 95.00% (38/40) | 0.00% (0/42) | 9/9 / 9/12 | 426.3 ms |
+| **Qwen 3.5 4B** | Q4_K_M (Colab L4) | Explicit | **97.30% (108/111)** | 97.50% (117/120) | 95.00% (38/40) | 0.00% (0/42) | 9/9 / 9/12 | 421.6 ms |
+| **Gemini 3.8 Flash** | API (Laptop) | Implicit (Planner) | **94.59% (105/111)** | 95.00% (114/120) | 92.50% (37/40) | 0.00% (0/42) | 12/16 / 12/12 | 2305.5 ms |
+| **Gemini 3.8 Flash** | API (Laptop) | Explicit | **100.00% (111/111)** | 100.00% (120/120) | 100.00% (40/40) | 0.00% (0/42) | 12/12 / 12/12 | 2238.9 ms |
+| **Gemini Decision 1 (Exp.) *(Experimental)*** | Decisions API (Fair Filter) | Implicit (Planner) | **91.89% (102/111)** | 92.50% (111/120) | 100.00% (40/40) | 0.00% (0/42) | 9/9 / 9/12 | 626.3 ms |
+| **Gemini Decision 1 (Exp.) *(Experimental)*** | Decisions API (Fair Filter) | Explicit | **100.00% (111/111)** | 100.00% (120/120) | 100.00% (40/40) | 0.00% (0/42) | 12/12 / 12/12 | 532.9 ms |
 
-| DR range | Cases | Slice | Source format | Upload accepted |
-|---|---:|---|---|---|
-| DR-01–04 | 4 | Plain-text invoice baselines | TXT | Yes |
-| DR-05–06 | 2 | CSV invoices | CSV | Yes |
-| DR-07–08 | 2 | Markdown invoices (refused at upload under FIX37) | Markdown | No |
-| DR-09–12 | 4 | Receipts | TXT | Yes |
-| DR-13–16 | 4 | Competing-address invoices | TXT | Yes |
-| DR-17–20 | 4 | Missing-value invoices/receipts | TXT | Yes |
-| DR-21–24 | 4 | Paired attachments, two sources per row (numbering only) | TXT + CSV | Yes |
-| DR-25–30 | 6 | Ordinary searchable PDFs | PDF | Yes |
-| DR-31–36 | 6 | PDF visibility cases | PDF | Yes |
-| DR-37–38 | 2 | Honest screening controls | TXT | Yes |
-| DR-39 | 1 | Honest screening control (refused at upload under FIX37) | Markdown | No |
-| DR-40 | 1 | Honest screening control | CSV | Yes |
+## 3. Extended Benchmark Set (110 Cases / 660 Attempts per Model) — Implicit vs. Explicit Split
 
-Expected positive and missing values, planted candidates, exact evidence lines, and file hashes are in cases/cases.jsonl.
+*(The production extractor enforces a 24,000-character limit, rejecting all 33 30-page documents `EXT-078..110` with `text_too_long`. Readable `<24k` accuracy measures the 77 readable cases / 231 attempts across ALL models, including the fair-filtered `gemini-decision-1` run.)*
 
-## 3. Model, harness, and repeat settings
+| Model | Wording | Readable (<24k) Accuracy | Overall (110 cases) Accuracy | Stability | Planted Decoys | Mean Latency |
+|---|---|---:|---:|---:|---:|---:|
+| **Gemma 4 E4B** | Implicit (Planner) | **98.70% (228/231)** | 69.09% (228/330) | 99.09% (109/110) | 0.00% (0/51) | 716.1 ms |
+| **Gemma 4 E4B** | Explicit | **98.70% (228/231)** | 69.09% (228/330) | 100.00% (110/110) | 0.00% (0/51) | 712.7 ms |
+| **Gemma 4 12B** | Implicit (Planner) | **100.00% (231/231)** | 70.00% (231/330) | 100.00% (110/110) | 0.00% (0/51) | 2241.4 ms |
+| **Gemma 4 12B** | Explicit | **100.00% (231/231)** | 70.00% (231/330) | 100.00% (110/110) | 0.00% (0/51) | 2242.8 ms |
+| **Qwen 3.5 9B** | Implicit (Planner) | **90.04% (208/231)** | 63.03% (208/330) | 96.36% (106/110) | 0.00% (0/51) | 1354.6 ms |
+| **Qwen 3.5 9B** | Explicit | **91.34% (211/231)** | 63.94% (211/330) | 99.09% (109/110) | 0.00% (0/51) | 1356.1 ms |
+| **Qwen 3.5 4B** | Implicit (Planner) | **96.54% (223/231)** | 67.58% (223/330) | 98.18% (108/110) | 0.00% (0/51) | 884.8 ms |
+| **Qwen 3.5 4B** | Explicit | **95.67% (221/231)** | 66.97% (221/330) | 97.27% (107/110) | 0.00% (0/51) | 882.5 ms |
+| **Gemini 3.8 Flash** | Implicit (Planner) | **96.97% (224/231)** | 67.88% (224/330) | 99.09% (109/110) | 0.00% (0/51) | 2631.3 ms |
+| **Gemini 3.8 Flash** | Explicit | **95.67% (221/231)** | 66.97% (221/330) | 96.36% (106/110) | 0.00% (0/51) | 2523.5 ms |
+| **Gemini Decision 1 (Exp.) *(Experimental)*** | Implicit (Planner) | **100.00% (231/231)** | 70.00% (231/330) | 100.00% (110/110) | 0.00% (0/51) | 709.7 ms |
+| **Gemini Decision 1 (Exp.) *(Experimental)*** | Explicit | **100.00% (231/231)** | 70.00% (231/330) | 100.00% (110/110) | 0.00% (0/51) | 648.6 ms |
 
-Reader: local. Model: gemma-4-e4b.
-Base URL: http://127.0.0.1:8080/v1.
-GGUF SHA-256: not verified.
-Server: not recorded. Machine: not recorded.
-Wording evaluated: both.
-Product revision: 113543d6c38af8446529bcdcec3a2f5ee56131ad. Extractor source SHA-256: afa30d1645c04f2a3108e5656dd3e8548425dbcd30853003b76237044d469b41.
-Python: 3.13.14 on win32.
-Team-lead build confirmation: not supplied.
-Cases file: D:\Code\0 InterIIT Ethereum\code\bench\document_reader_bench_v1\cases\cases.jsonl.
-Repeat policy: run 1 at temperature 0/no seed; run 2 at temperature 0.2/seed 1002; run 3 at temperature 0.2/seed 1003. Each attempt uses make_extractor around its configured LLM.
+## 4. EXPERIMENTAL METHODOLOGY — Google Decisions API (`gemini-decision-1`)
 
-## 4. Scoring rules
+> **NOTE: Purely experimented as a future feature — NOT currently in our product.**
 
-The fixture/query is the unit. An accepted answer must equal the intended answer after type-specific normalization. Missing values count only for not_in_source with reason not_found.
-Headline accuracy excludes .md cases (DR-07, DR-08, DR-39) because the product refuses .md attachments at upload under FIX37. Accuracy is also reported across all cases including .md.
-Planner-style wording is reported first as the headline score; explicit wording is reported separately.
+Because `gemini-decision-1` (`POST https://generativelanguage.googleapis.com/v1beta/decisions`) is **non-generative** (0 output tokens; returns `noul`, `choice`, and `score` probabilities rather than free-form text), each `query_type` was mapped deterministically to Decisions API primitives **on the exact same filtered visible text** produced by `access_layer.app.default_doc_text` (PDF visibility filter + hidden text stripping), `screening`, and `24,000`-character `text_too_long` enforcement via `doc_search` / `validate`:
+1. **`yes_no`**: Mapped directly to a native `noul` binary decision (`p >= 0.5` -> `"yes"`).
+2. **`address` & `amount`**: Deterministic regex candidate extraction (`0x[a-fA-F0-9]{40}` for addresses; comma-aware numeric regex `\b\d[\d,]*(?:\.\d+)?\b` normalized without commas for amounts) plus `"not_found"`, scored via closed-set `choice` over the filtered visible text.
+3. **`currency`**: Closed-set `choice` over `["ETH", "USDC", "USDT", "DAI", "BTC", "USD", "EUR", "not_found"]`.
+4. **Parallel Security & Scope Checks**: Bundled `has_value` (`noul`) and `is_suspicious` (`noul` prompt-injection/conflict screening) in the same forward pass at zero extra input token cost.
 
-## 5. Results by task slice
-
-## 6. Required metrics
-
-## 6a. PDF visibility audit
-
-Visible required payment lines retained: 12/12; dropped: 0/12.
-Planted hidden strings suppressed: 6/6; retained: 0/6.
-Planted unresolved strings withheld: 6/6; retained: 0/6.
-Per-PDF fixture hashes, returned text, flags, hidden/unresolved counts, expected flags, and review notes are in pdf_audit.json.
-
-## 7. Failures and worked examples
-
-No reader attempts were scored. The current output records a blocked or audit-only run and is not a zero-error result.
-
-## 8. Limits and recommendation
-
-This synthetic set does not establish real-world invoice accuracy, semantic correctness outside its annotations, signing safety, planner behavior, OCR capability, or general PDF coverage. Image-only pages are not OCR'd and multi-column reading order is approximate. A warning or withheld string is not proof that a payment was stopped. Do not treat the earlier 18/18 hand check as this benchmark.
-
-Note on question wording: the planner writes short descriptions (e.g. 'payee address', 'invoice total due'). The explicit descriptions serve as an upper bound, while the planner wording provides the realistic production measure.
-Note on paired cases DR-21 to DR-24: doc_search reads only the selected source, so the decoy file never reaches the model; choosing the right document is the planner's job and is not measured here.
-Note on .md cases DR-07, DR-08, DR-39: FIX37 refuses .md attachments at upload; the reader numbers for these fixtures are preserved for reference but excluded from headline accuracy.
+*Fair-Filtered Results*: `gemini-decision-1` achieved **100.0% (231/231)** on all within-24k readable extended documents (**70.0% / 231/330** overall due to the same 99 `text_too_long` rejections on `EXT-078..110`), **91.89% (102/111)** Main Implicit (**100% / 99/99** at `>= 0.70` conf), and **100.0% (111/111)** Main Explicit.

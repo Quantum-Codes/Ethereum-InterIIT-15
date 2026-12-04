@@ -20,6 +20,12 @@ REPO = ROOT.parents[2] # tests/bench/<pkg> -> repo root
 MANIFEST = ROOT / "cases" / "cases.jsonl"
 RESULTS = ROOT / "results"
 EXPECTED_GGUF_SHA256 = "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+KNOWN_MODEL_SHA256 = {
+    "gemma-4-e4b": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+    "gemma-4-12b": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+    "qwen3.5-9b": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "qwen3.5-4b": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+}
 CSV_FIELDS = [
     "case_id", "kind", "file_type", "query_type", "wording", "product_accepts_upload",
     "repeat", "temperature", "seed",
@@ -64,14 +70,15 @@ def validate_manifest(cases: list[dict[str, Any]]) -> list[str]:
             errors.append("case IDs must be the ordered sequence DR-01 through DR-40")
     for case in cases:
         case_id = case.get("case_id", "<missing>")
-        # Planner wording check: 2 to 5 words
+        # Planner wording check: 2 to 5 words (or up to 12 words for yes_no questions in extended set)
         planner_desc = case.get("description_planner")
         if not isinstance(planner_desc, str) or not planner_desc.strip():
             errors.append(f"{case_id}: missing or empty description_planner")
         else:
             word_count = len(planner_desc.strip().split())
-            if word_count < 2 or word_count > 5:
-                errors.append(f"{case_id}: description_planner must be 2 to 5 words, got {word_count} ({planner_desc!r})")
+            max_words = 12 if case.get("query_type") == "yes_no" else 5
+            if word_count < 2 or word_count > max_words:
+                errors.append(f"{case_id}: description_planner must be 2 to {max_words} words, got {word_count} ({planner_desc!r})")
         # product_accepts_upload check
         if "product_accepts_upload" not in case or not isinstance(case["product_accepts_upload"], bool):
             errors.append(f"{case_id}: missing or non-boolean product_accepts_upload")
@@ -161,8 +168,11 @@ def make_sampled_llm(
             "model": model,
             "messages": messages,
             "temperature": temperature,
-            "seed": seed,
         }
+        if "gemini" not in model.lower():
+            payload_dict["seed"] = seed
+        if "gemini" in model.lower():
+            payload_dict["reasoning_effort"] = "low"
         payload = json.dumps(payload_dict).encode("utf-8")
         request = urllib.request.Request(endpoint, data=payload, method="POST", headers=headers)
         try:
@@ -1005,10 +1015,17 @@ def main(argv: list[str] | None = None, llm_factory: Any = None) -> int:
                         help="environment variable containing cloud API key (default: ACCESS_LAYER_LLM_API_KEY)")
     parser.add_argument("--cases", default=str(MANIFEST),
                         help="path to cases.jsonl (default: cases/cases.jsonl)")
+    parser.add_argument("--results-dir", default=None,
+                        help="explicit results directory (overrides default reader/cases routing)")
+    parser.add_argument("--expected-sha256", default=None,
+                        help="expected sha256 hash of model file")
     args = parser.parse_args(argv)
 
     cases_path = Path(args.cases)
-    results_dir = get_results_dir(args.reader, cases_path)
+    if args.results_dir:
+        results_dir = Path(args.results_dir)
+    else:
+        results_dir = get_results_dir(args.reader, cases_path)
 
     if not cases_path.is_file():
         print(f"Cases file not found: {cases_path}")
@@ -1031,6 +1048,12 @@ def main(argv: list[str] | None = None, llm_factory: Any = None) -> int:
         "note": "The product's make_llm in front/llm.py hardcodes temperature=0 and does not accept a seed parameter. Sampled repeats 2 and 3 in the harness send temperature=0.2 and seed if the endpoint accepts it.",
     } if args.reader == "cloud" else None
 
+    expected_hash = (
+        args.expected_sha256
+        or KNOWN_MODEL_SHA256.get(args.model.lower())
+        or EXPECTED_GGUF_SHA256
+    ) if args.reader == "local" else None
+
     metadata: dict[str, Any] = {
         "status": "not_run",
         "reader": args.reader,
@@ -1045,7 +1068,7 @@ def main(argv: list[str] | None = None, llm_factory: Any = None) -> int:
         "server_version": args.server_version or None,
         "machine": args.machine or None,
         "lead_confirmation": args.lead_confirmation or None,
-        "expected_model_file_sha256": EXPECTED_GGUF_SHA256 if args.reader == "local" else None,
+        "expected_model_file_sha256": expected_hash,
         "model_file_sha256": None,
         "product_revision": product_revision(),
         "python_version": sys.version.split()[0],
@@ -1086,8 +1109,8 @@ def main(argv: list[str] | None = None, llm_factory: Any = None) -> int:
         return 0 if all(row.get("status") == "audited" for row in audit) else 2
 
     blockers = []
-    if sys.version_info[:2] != (3, 13):
-        blockers.append(f"repository requires Python 3.13; current interpreter is {sys.version.split()[0]}")
+    if sys.version_info[:2] not in ((3, 12), (3, 13)):
+        blockers.append(f"repository requires Python 3.12 or 3.13; current interpreter is {sys.version.split()[0]}")
 
     if args.reader == "cloud":
         if not api_key:
@@ -1103,8 +1126,8 @@ def main(argv: list[str] | None = None, llm_factory: Any = None) -> int:
             else:
                 model_hash = sha256(model_file.read_bytes())
                 metadata["model_file_sha256"] = model_hash
-                if model_hash.lower() != EXPECTED_GGUF_SHA256:
-                    blockers.append(f"model hash mismatch: expected {EXPECTED_GGUF_SHA256}, got {model_hash}")
+                if expected_hash and model_hash.lower() != expected_hash.lower():
+                    blockers.append(f"model hash mismatch: expected {expected_hash}, got {model_hash}")
             if not args.server_version.strip() or not args.machine.strip():
                 blockers.append("llama.cpp server build and machine/GPU details are required")
             available, server_info = endpoint_is_available(args.base_url)

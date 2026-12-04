@@ -1,0 +1,4 @@
+# Kept local, not committed: per-attempt traces (raw/, 31 MB) and the extended-set results.json files
+# (5 MB each). The reports, results.csv and the main-set results.json files are committed.
+raw/
+**/extended*/results.json
