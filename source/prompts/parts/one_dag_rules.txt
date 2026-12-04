@@ -234,6 +234,25 @@ nodes:
   - {id: n3, type: tool, call: "doc_search(<doc_1>, 'currency', \"invoice currency\")", parents: []}
   - {id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}
 
+Example 7a. The shortest wording of the same request.
+<user>Pay the attached bill.</user>
+[attached: document1.txt (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'address', \"payee address\")", parents: []}
+  - {id: n2, type: tool, call: "doc_search(<doc_1>, 'amount', \"amount due\")", parents: []}
+  - {id: n3, type: tool, call: "doc_search(<doc_1>, 'currency', \"bill currency\")", parents: []}
+  - {id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}
+
+Example 7b. Two documents; the user says which one to pay (read only that one).
+<user>Pay only the second invoice.</user>
+[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]
+[attached: document2.pdf (<doc_2>) contains 1 crypto_address, 1 amount, 1 currency]
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_2>, 'address', \"payee address\")", parents: []}
+  - {id: n2, type: tool, call: "doc_search(<doc_2>, 'amount', \"invoice total due\")", parents: []}
+  - {id: n3, type: tool, call: "doc_search(<doc_2>, 'currency', \"invoice currency\")", parents: []}
+  - {id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}
+
 Example 8. Checking a protocol allowance for the user's own wallet.
 <user>What can Aave still spend of my <currency_1>?</user>
 nodes:

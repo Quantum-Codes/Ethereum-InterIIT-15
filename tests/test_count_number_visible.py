@@ -18,6 +18,11 @@ BOOK = {"Alice": "0x" + "1" * 40}
         ("pay the 12 people", "pay the 12 people"),
         ("make 2 Payments", "make 2 Payments"),
         ("pay the first 2 rows", "pay the first 2 rows"),
+        ("send 3 times 20 DAI to Alice", "send 3 times <amount_1> <currency_1> to <name_1>"),
+        ("send 20 DAI 3 times to Alice", "send <amount_1> <currency_1> 3 times to <name_1>"),
+        ("send three times 20 DAI to Alice", "send 3 times <amount_1> <currency_1> to <name_1>"),
+        ("send 20 DAI to Alice three times", "send <amount_1> <currency_1> to <name_1> 3 times"),
+        ("pay 5 USDC 2 people", "pay <amount_1> <currency_1> 2 people"),
     ],
 )
 def test_count_before_count_word_stays_visible(typed, tagged):
@@ -33,6 +38,8 @@ def test_count_before_count_word_stays_visible(typed, tagged):
         ("pay 100 people", "pay <number_1> people"),
         ("if balance above 5 send 2 ETH", "if balance above <number_1> send <amount_1> <currency_1>"),
         ("pay both of the 2 of them", "pay both of the <number_1> of them"),
+        ("send 3 ETH people", "send <amount_1> <currency_1> people"),
+        ("send ETH 3", "send <currency_1> <amount_1>"),
     ],
 )
 def test_other_numbers_still_masked(typed, tagged):

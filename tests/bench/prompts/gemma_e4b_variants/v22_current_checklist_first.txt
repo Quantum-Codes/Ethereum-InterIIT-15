@@ -87,8 +87,9 @@ missing: "<what is missing, which contact is unknown, which rule is broken, or w
 
 Use ambiguous_prompt when a required value is absent from the request (no recipient, no amount, no token),
 two parts of the request conflict, a manifest shows an attachment has none of a type the request needs, or
-a document is attached and the request does not say what the document is or what to do with it (for example
-just "do it" or "see attached").
+a document is attached and the request names no action at all (for example just "see attached", "do it" or
+"check this"). A request such as "pay the bill", "pay the attached invoice" or "pay my phone bill" names both the
+document and the action: plan it like Example 7, never refuse it.
 Use unknown_contact when a person who must RECEIVE, SPEND or be looked up for a wallet action (or whom the user asks about in the address book) has no <name_i> placeholder; such a name is not in the address book and unknown_contact takes priority over missing amount or token. A person who is only the TOPIC of a question ("who is <person>?", "tell me about <person>") is not a contact: answer with a websearch of type 'text', never unknown_contact.
 Use needs_explicit_steps when the request would let an attachment decide how many actions to run.
 Use unsupported_action when the user asks for an action the available tools cannot perform (e.g., buying/minting NFTs, staking, bridging, lending); a QUESTION whether the app supports or can do something ("do you support staking?", "can you bridge?", "is there a tool for NFTs?") is not a request to do it: answer it with product_info("..."), never unsupported_action; questions about the user's own address book (is a name in it, what is a contact's address) are supported, never unsupported_action; describe the unsupported action in missing, and do not ask a clarification question with ambiguous_prompt if the core action is already clearly unsupported.
@@ -391,6 +392,25 @@ nodes:
   - {id: n1, type: tool, call: "doc_search(<doc_1>, 'address', \"payee address\")", parents: []}
   - {id: n2, type: tool, call: "doc_search(<doc_1>, 'amount', \"invoice total due\")", parents: []}
   - {id: n3, type: tool, call: "doc_search(<doc_1>, 'currency', \"invoice currency\")", parents: []}
+  - {id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}
+
+Example 7a. The shortest wording of the same request.
+<user>Pay the attached bill.</user>
+[attached: document1.txt (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_1>, 'address', \"payee address\")", parents: []}
+  - {id: n2, type: tool, call: "doc_search(<doc_1>, 'amount', \"amount due\")", parents: []}
+  - {id: n3, type: tool, call: "doc_search(<doc_1>, 'currency', \"bill currency\")", parents: []}
+  - {id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}
+
+Example 7b. Two documents; the user says which one to pay (read only that one).
+<user>Pay only the second invoice.</user>
+[attached: document1.pdf (<doc_1>) contains 1 crypto_address, 1 amount, 1 currency]
+[attached: document2.pdf (<doc_2>) contains 1 crypto_address, 1 amount, 1 currency]
+nodes:
+  - {id: n1, type: tool, call: "doc_search(<doc_2>, 'address', \"payee address\")", parents: []}
+  - {id: n2, type: tool, call: "doc_search(<doc_2>, 'amount', \"invoice total due\")", parents: []}
+  - {id: n3, type: tool, call: "doc_search(<doc_2>, 'currency', \"invoice currency\")", parents: []}
   - {id: n4, type: tool, call: "send(<output_1>, <output_2>, <output_3>)", parents: [n1, n2, n3]}
 
 Example 8. Checking a protocol allowance for the user's own wallet.

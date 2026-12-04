@@ -143,10 +143,11 @@ _DOC_NUMBER_RE = re.compile(
 # one of these words stays visible, so the planner knows how many payments the USER asked for (its rule
 # refuses to let a document decide that). A fixed word list: other phrasings ("split it 3 ways", "the
 # first 2 rows of the table") are still masked; see failure_analysis.md section 3.1.
+# 4 Dec: "times" added ("send 3 times 20 DAI"), so a repeat count is visible like a count of people.
 _COUNT_NOUNS = (
     "people", "persons", "person", "recipients", "recipient", "payees", "payee", "payments", "payment",
     "transfers", "transfer", "sends", "transactions", "addresses", "address", "wallets", "wallet",
-    "contacts", "friends", "names", "rows", "entries", "lines", "invoices", "accounts",
+    "contacts", "friends", "names", "rows", "entries", "lines", "invoices", "accounts", "times",
 )
 # 3 Dec: a number typed as words is turned into digits, so it is masked like any typed number
 # ("send two ETH" -> "send 2 ETH" -> <amount_1> <currency_1>). Only when the words stand directly
@@ -577,8 +578,17 @@ def _scan_spans(
 
     clar_spans = [(cm.start(), cm.end()) for cm in _CLARIFICATION_MARKER_RE.finditer(text)]
     doc_num_spans = [(dm.start(1), dm.end(1)) for dm in _DOC_NUMBER_RE.finditer(text)]
-    doc_num_spans += [(cm.start(1), cm.end(1)) for cm in _COUNT_NUMBER_RE.finditer(text)]
+    count_spans = [(cm.start(1), cm.end(1)) for cm in _COUNT_NUMBER_RE.finditer(text)]
+    doc_num_spans += count_spans
     doc_num_spans += [(pm.start(1), pm.end(1)) for pm in _PROTOCOL_NUMBER_RE.finditer(text)]
+
+    def _token_follows(e: int) -> bool:
+        return any(e < cs and text[e:cs].isspace() for cs, _ce in currency_spans)
+
+    def _visible_count(s: int, e: int) -> bool:
+        # 4 Dec: "send 20 DAI 3 times": a count word right after the number makes it a count even
+        # when a token stands just before it; a token right after it ("3 ETH people") still wins.
+        return (s, e) in count_spans and not _token_follows(e)
     num_re =_CSV_NUM_RE if csv_mode else _NUM_RE
     for m in num_re.finditer(text):
         s, e = m.start(), m.end()
@@ -587,6 +597,8 @@ def _scan_spans(
         if any(s >= cs and e <= ce for cs, ce in clar_spans):
             continue
         if not _is_adjacent_currency(s, e) and any(s == ds and e == de for ds, de in doc_num_spans):
+            continue
+        if _visible_count(s, e):
             continue
         is_amt = (not _in_question(s, e)) and ((s, e) in bare_set or _is_adjacent_currency(s, e))
         claim(s, e, "amount" if is_amt else "number", m.group(0))
@@ -614,6 +626,8 @@ def _scan_spans(
                     continue
                 if not _is_adjacent_currency(s, e) and any(s < de and ds < e for ds, de in doc_num_spans):
                     continue
+                if _visible_count(s, e):
+                    continue
                 is_amt = (
                     m.group("fiat") is None
                     and (not _in_question(s, e))
@@ -631,6 +645,8 @@ def _scan_spans(
             if any(s >= cs and e <= ce for cs, ce in clar_spans):
                 continue
             if not _is_adjacent_currency(s, e) and any(s < de and ds < e for ds, de in doc_num_spans):
+                continue
+            if _visible_count(s, e):
                 continue
             claim(s, e, "number", m.group(0))
 
