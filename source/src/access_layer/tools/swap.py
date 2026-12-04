@@ -162,7 +162,7 @@ class SwapTool(Tool):
             ArgSpec(name="from", accepted=["currency", "output:doc_search:currency"], description="token sold"),
             ArgSpec(name="to", accepted=["currency", "output:doc_search:currency"], description="token bought"),
             ArgSpec(name="amount",
-                    accepted=["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
+                    accepted=["amount", "number", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                     description="human-unit amount sold"),
             ArgSpec(name="slippage", accepted=["number"], optional=True,
                     description="max slippage in percent (e.g. 0.5 = 0.5%)"),

@@ -56,7 +56,7 @@ class SetPermit2AllowanceTool(Tool):
             ),
             ArgSpec(
                 name="amount",
-                accepted=["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"],
+                accepted=["amount", "number", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"],
                 description="exact human-unit amount below 2**160 - 1",
             ),
         ],

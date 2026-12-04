@@ -50,7 +50,7 @@ class TransferFromTool(Tool):
             ),
             ArgSpec(
                 name="amount",
-                accepted=["amount", "output:math", "output:allowance", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
+                accepted=["amount", "number", "output:math", "output:allowance", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                 description="human-unit amount to pull",
             ),
         ],

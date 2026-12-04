@@ -37,7 +37,7 @@ class ApprovePermit2Tool(Tool):
             ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"], description="ERC-20 token symbol"),
             ArgSpec(
                 name="amount",
-                accepted=["amount", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"],
+                accepted=["amount", "number", "output:math", "output:websearch:amount", "output:doc_search:amount", "output:get_bal"],
                 description="exact human-unit amount",
             ),
         ],

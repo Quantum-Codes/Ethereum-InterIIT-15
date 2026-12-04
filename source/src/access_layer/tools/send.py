@@ -18,7 +18,7 @@ class SendTool(Tool):
                               "output:websearch:address", "output:doc_search:address"],
                     description="recipient address or 'me'"),
             ArgSpec(name="amount",
-                    accepted=["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
+                    accepted=["amount", "number", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                     description="human-unit amount"),
             ArgSpec(name="token", accepted=["currency", "output:doc_search:currency"],
                     description="token symbol from the local list"),
