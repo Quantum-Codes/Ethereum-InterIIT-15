@@ -204,6 +204,7 @@ def test_deadline_default_30min_override_and_swap_10min():
         ("get_bal", "token", ["currency", "output:doc_search:currency"]),
         ("get_exchange_Rate", "base", ["currency", "output:doc_search:currency"]),
         ("get_exchange_Rate", "quote", ["currency", "output:doc_search:currency"]),
+        ("get_exchange_Rate", "amount", ["amount", "number", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"]),
         ("math", "expression", ["amount", "number", "literal", "output:get_bal", "output:get_exchange_Rate", "output:math", "output:ask_user", "output:websearch:yes_no", "output:websearch:amount", "output:doc_search:amount", "output:doc_search:yes_no", "output:allowance", "output:get_permit2_allowance", "output:get_permit2_expiry_time"]),
         # Section 5: new tools
         ("allowance", "token", ["currency", "output:doc_search:currency"]),

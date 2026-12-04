@@ -79,7 +79,7 @@ def test_every_signing_amount_accepts_number_and_amount_alike() -> None:
 def test_number_not_added_to_other_arguments() -> None:
     # Only the ten signing amounts and the existing number slots (math, slippage, list_approvals count).
     existing = {("math", "expression"), ("swap", "slippage"), ("swap_and_send", "slippage"), ("list_approvals", "count")}
-    widened = {(name, "amount") for name in AMOUNT_TOOLS}
+    widened = {(name, "amount") for name in AMOUNT_TOOLS} | {("get_exchange_Rate", "amount")}
     for name in TOOLS.names():
         for a in TOOLS.get(name).spec.args:
             if "number" in a.accepted:
@@ -99,10 +99,37 @@ def test_number_accepted_in_each_amount_slot(tool_name: str) -> None:
 @pytest.mark.parametrize(
     "call",
     [
+        "get_exchange_Rate(<currency_1>, <currency_2>, {amt})",
+        "get_exchange_Rate(<currency_1>, <currency_2>, {amt}, 'uniswap')",
+    ],
+)
+def test_number_accepted_as_quote_amount(call: str) -> None:
+    # 4 Dec follow-up: the quote amount takes <number_i> too (math(<number_i>) already let it through).
+    for amt in ("<number_1>", "<amount_1>"):
+        check_dag([Node(id="n1", type="tool", call=call.format(amt=amt), parents=[])], _entries())
+
+
+def test_quote_with_exchange_only_still_binds_the_exchange() -> None:
+    check_dag(
+        [Node(id="n1", type="tool", call="get_exchange_Rate(<currency_1>, <currency_2>, 'uniswap')", parents=[])],
+        _entries(),
+    )
+
+
+def test_quote_then_swap_with_a_number_amount_passes() -> None:
+    nodes = [
+        Node(id="n1", type="tool", call="get_exchange_Rate(<currency_2>, <currency_1>, <number_1>)", parents=[]),
+        Node(id="n2", type="tool", call="swap(<currency_2>, <currency_1>, <number_1>)", parents=["n1"]),
+    ]
+    check_dag(nodes, _entries())
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
         "send(<number_1>, <amount_1>, <currency_1>)",  # recipient
         "send(<crypto_address_1>, <amount_1>, <number_1>)",  # token
         "approve(<currency_2>, <number_1>, <amount_1>)",  # spender
-        "get_exchange_Rate(<currency_1>, <currency_2>, <number_1>)",  # quote amount: not widened
         "swap(<currency_1>, <currency_2>, <amount_1>, <amount_2>)",  # slippage stays number-only
     ],
 )

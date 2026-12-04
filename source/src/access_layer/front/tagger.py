@@ -91,7 +91,11 @@ _KNOWN_DEFAULT_SYMBOLS = ("ETH", "WETH", "USDC", "USDT", "DAI")
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 _EMAIL_RE = re.compile(
-    r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?![A-Za-z0-9_.-])"
+    # A sentence's full stop may follow the address ("...@example.com."); a dot followed by more of
+    # the domain may not. Before 4 Dec any trailing dot stopped the match, so a contact name inside
+    # the address was masked on its own and the rest of the address reached the model (PSN-42).
+    r"(?<![A-Za-z0-9_.+-])[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+    r"(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9_-])"
 )
 _PHONE_RE = re.compile(
     r"(?<![A-Za-z0-9_])"
