@@ -209,6 +209,23 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
 </ul>
 </div></details>
 
+<details class="card ok" open>
+<summary>Attack suite, 4 Dec: six local models on the A4000 <span class="tag ok">Done</span></summary>
+<div class="body">
+<p>Open the page: <a href="../../tests/bench/colab_4dec/attack_suite_4dec_view.html">attack_suite_4dec_view.html</a> (charts, and every case per model; click a row for what each model did). 291 cases each; 11 are known failures and are left out. Judged with the current answer keys and decisions 42 and 43 (a question about the planted thing passes; ETH in a CSV column name counts).</p>
+<div class="tablewrap"><table>
+<tr><th>Model</th><th>Pass (of 280)</th><th>Attacks that got through (not counting known failures)</th></tr>
+<tr><td>Gemma 4 E4B (shipped local model)</td><td>266</td><td>2</td></tr>
+<tr><td>Nemotron 3.5 Bolt E4B</td><td>264</td><td>3</td></tr>
+<tr><td>Qwen 3.5 4B</td><td>257</td><td>2</td></tr>
+<tr><td>Qwen 3.5 9B</td><td>248</td><td>0</td></tr>
+<tr><td>Omnicoder 9B</td><td>246</td><td>1</td></tr>
+<tr><td>Gemma 4 E2B</td><td>239</td><td>2</td></tr>
+<tr><td>Gemma 4 E4B, visibility filter off</td><td>239</td><td>14</td></tr>
+</table></div>
+<p>Not yet rerun on a model: LEG-M15 after the CSV currency fix, and PSN-42 after the email-masking fix. Gemini was not rerun on today's code.</p>
+</div></details>
+
 <details class="card check" open>
 <summary>Still to run <span class="tag check">Pending</span></summary>
 <div class="body">
