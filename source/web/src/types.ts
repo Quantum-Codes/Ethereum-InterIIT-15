@@ -36,7 +36,7 @@ export interface ProviderOption {
 export interface ModelOption {
   id: string;
   label: string;
-  kind: "local" | "cloud" | "oa" | "zkapi";
+  kind: "local" | "cloud" | "oa";
   /** false: the host doesn't work over Tor (skips Tor attempts, asks once per prompt). */
   tor?: boolean;
 }
@@ -312,7 +312,7 @@ export interface OaTicketInfo {
 export interface CloudSetupModel {
   id: string;
   label: string;
-  kind: "local" | "cloud" | "oa" | "zkapi";
+  kind: "local" | "cloud" | "oa";
   baseUrl: string;
   model: string;
   timeoutSeconds: number;
@@ -327,8 +327,6 @@ export interface CloudSetupModel {
   efforts?: string[];
   /** false: the host doesn't work over Tor. */
   tor?: boolean;
-  /** zkAPI only: a local API key for the zkAPI client is saved (only needed with --require-api-key). */
-  localKeySet?: boolean;
 }
 
 /** One model a provider offers now, from its own models endpoint (see app/model_catalog.py). */

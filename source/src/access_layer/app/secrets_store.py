@@ -38,7 +38,6 @@ KNOWN_API_KEY_ENVS: frozenset[str] = frozenset(
         "ACCESS_LAYER_OPENAI_API_KEY",
         "ACCESS_LAYER_XAI_API_KEY",
         "ACCESS_LAYER_ANTHROPIC_API_KEY",
-        "ACCESS_LAYER_ZKAPI_API_KEY",  # optional local key of the zkAPI client (zkapi-clientd --require-api-key)
         "TAVILY_API_KEY",
         "ANKR_API_KEY",
         "DRPC_API_KEY",

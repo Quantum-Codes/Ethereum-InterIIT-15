@@ -558,17 +558,6 @@ export const HELP_SECTIONS: HelpSection[] = [
         link: OPEN_AI,
       },
       {
-        id: "zkapi",
-        q: "What is zk-API?",
-        a: [
-          "zkAPI pays for each cloud model request from a private on-chain deposit, with a zero-knowledge proof that you have credit, so requests can't be linked to your deposit or to each other. The zkAPI client (`zkapi-clientd`) runs on your computer and holds the deposit; Kibo only talks to it, at `http://127.0.0.1:8787/v1` by default, and never sees your deposit or its keys.",
-          "To use it: install the zkAPI client, run `zkapi-clientd serve`, and fund the address it shows. Then choose **zkAPI** in AI Model Engine, load the client's models and save. A local API key is only needed if you set the client up with `--require-api-key`.",
-          "The client sends your masked request to the AI provider itself. Your IP address is hidden only if the client routes through Tor (its `--relay-url` setting). zkAPI is experimental: its maintainers run it on Sepolia test ETH only for now.",
-        ],
-        keywords: "zkapi zk api zero knowledge deposit proof anonymous zkapi-clientd",
-        link: OPEN_AI,
-      },
-      {
         id: "doc-reader",
         q: "Who reads my documents: local or cloud?",
         a: [

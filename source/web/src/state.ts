@@ -444,7 +444,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           : state.connection.searchDefault;
 
       const localIds = new Set(modelOptions.filter((o) => o.kind === "local").map((o) => o.id));
-      const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud" || o.kind === "oa" || o.kind === "zkapi").map((o) => o.id));
+      const cloudIds = new Set(modelOptions.filter((o) => o.kind === "cloud" || o.kind === "oa").map((o) => o.id));
 
       const nextRpc =
         rpcOptions.length > 0
@@ -466,7 +466,7 @@ export function reducer(state: AppState, action: AppAction): AppState {
           ? state.composer.cloudModel && cloudIds.has(state.composer.cloudModel)
             ? state.composer.cloudModel
             : cloudModelDefault ??
-              modelOptions.find((o) => o.kind === "cloud" || o.kind === "oa" || o.kind === "zkapi")?.id ??
+              modelOptions.find((o) => o.kind === "cloud" || o.kind === "oa")?.id ??
               null
           : state.composer.cloudModel;
       const nextExchange =
@@ -2451,24 +2451,6 @@ export function explainRunError(
   }
   if (code === "oa_tickets_missing") {
     return "No OA chat tickets are configured. Open Settings → AI Model Engine to paste a ticket code, configure a cloud API key, or switch to the local model.";
-  }
-  if (code === "zkapi_not_running") {
-    return "The zkAPI client isn't running on this computer. Start it with `zkapi-clientd serve`, or switch models in Settings → AI Model Engine.";
-  }
-  if (code === "zkapi_key_rejected") {
-    return "The zkAPI client refused the local API key. Paste the key `zkapi-clientd config --api-key` shows in Settings → AI Model Engine, or switch models.";
-  }
-  if (code === "zkapi_busy") {
-    return "The zkAPI client is settling a payment or withdrawing right now. Try again in a minute.";
-  }
-  if (code === "zkapi_no_balance") {
-    return "Your zkAPI balance can't pay for this request. Fund the address `zkapi-clientd serve` shows, or switch models in Settings → AI Model Engine.";
-  }
-  if (code === "zkapi_model_unavailable") {
-    return "The zkAPI client doesn't offer this model. Pick another one in Settings → AI Model Engine.";
-  }
-  if (code === "zkapi_failed") {
-    return message?.trim() || "The zkAPI client couldn't answer right now. Try again in a moment or switch models in Settings → AI Model Engine.";
   }
   if (moduleName === "front.llm" && code === "request_failed") {
     if (message && /local model server isn't running at /i.test(message)) {

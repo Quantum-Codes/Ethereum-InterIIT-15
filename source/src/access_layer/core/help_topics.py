@@ -60,7 +60,6 @@ HELP_SECTIONS: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
         ("local-model-setup", "How do I run the local model?"),
         ("api-keys", "Where do I put an API key, and where is it stored?"),
         ("oa-chat", "What is OA chat?"),
-        ("zkapi", "What is zk-API?"),
         ("doc-reader", "Who reads my documents: local or cloud?"),
     )),
     ("search", "Web search", (

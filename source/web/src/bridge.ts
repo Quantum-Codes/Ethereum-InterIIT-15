@@ -353,8 +353,8 @@ export interface BridgeController {
   getWalletProvider: () => Promise<EIP1193Provider | null>;
   /** Ask the wallet to switch to Anvil, Sepolia or Mainnet (adds the network if missing). Returns an error message or null. */
   switchNetwork: (chainId: number) => Promise<string | null>;
-  /** Models a provider offers now (target: oa, zkapi, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
-  listModels: (target: string, apiKey?: string, baseUrl?: string) => Promise<ModelListResult>;
+  /** Models a provider offers now (target: oa, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
+  listModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
   /** Look up an ERC-20 token contract on the given chain through the app's configured RPC node. */
   lookupToken: (chainId: number, address: string) => Promise<TokenLookupResult>;
   /** Ask the connected wallet to track an ERC-20 token (EIP-747 wallet_watchAsset). Returns an error message or null. */
@@ -1542,14 +1542,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   !isPlainRecord(item) ||
                   typeof item.id !== "string" ||
                   typeof item.label !== "string" ||
-                  (item.kind !== "cloud" && item.kind !== "oa" && item.kind !== "zkapi") ||
+                  (item.kind !== "cloud" && item.kind !== "oa") ||
                   typeof item.base_url !== "string" ||
                   typeof item.model !== "string" ||
                   typeof item.timeout_seconds !== "number"
                 ) {
                   return [];
                 }
-                const kind = item.kind === "oa" ? ("oa" as const) : item.kind === "zkapi" ? ("zkapi" as const) : ("cloud" as const);
+                const kind = item.kind === "oa" ? ("oa" as const) : ("cloud" as const);
                 return [
                   {
                     id: item.id,
@@ -1580,7 +1580,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                       ? item.efforts.filter((e: unknown): e is string => typeof e === "string")
                       : [],
                     ...(item.tor === false ? { tor: false } : {}),
-                    ...(item.kind === "zkapi" ? { localKeySet: item.local_key_set === true } : {}),
                   },
                 ];
               })
@@ -1811,7 +1810,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   isPlainRecord(o) &&
                   typeof o.id === "string" &&
                   typeof o.label === "string" &&
-                  (o.kind === "local" || o.kind === "cloud" || o.kind === "oa" || o.kind === "zkapi")
+                  (o.kind === "local" || o.kind === "cloud" || o.kind === "oa")
               )
               .map((o) => ({
                 id: String(o.id),
@@ -1819,9 +1818,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                 kind:
                   o.kind === "oa"
                     ? ("oa" as const)
-                    : o.kind === "zkapi"
-                      ? ("zkapi" as const)
-                      : o.kind === "cloud"
+                    : o.kind === "cloud"
                       ? ("cloud" as const)
                       : ("local" as const),
                 ...(o.tor === false ? { tor: false } : {}),
@@ -2230,7 +2227,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
       logLine(`using ${info.address ? walletName : "no wallet"} after restore`);
     },
 
-    listModels(target: string, apiKey?: string, baseUrl?: string) {
+    listModels(target: string, apiKey?: string) {
       return new Promise<ModelListResult>((resolve) => {
         if (!ws || ws.readyState !== WebSocket.OPEN) {
           resolve({ ok: false, models: [], message: "The bridge is not connected." });
@@ -2252,7 +2249,6 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
           request_id: rid,
           target,
           ...(apiKey && apiKey.trim() ? { api_key: apiKey.trim() } : {}),
-          ...(baseUrl && baseUrl.trim() ? { base_url: baseUrl.trim() } : {}),
         });
       });
     },

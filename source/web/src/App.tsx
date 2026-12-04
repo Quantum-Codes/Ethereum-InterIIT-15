@@ -445,7 +445,7 @@ export function App() {
   }, [state.run.doneMessages]);
   const nextStep = getNextStepHint(state);
   const listModels = useCallback(
-    (target: string, apiKey?: string, baseUrl?: string) => controllerRef.current!.listModels(target, apiKey, baseUrl),
+    (target: string, apiKey?: string) => controllerRef.current!.listModels(target, apiKey),
     []
   );
   const lookupToken = useCallback(
@@ -570,7 +570,7 @@ export function App() {
       reader: state.composer.reader === "cloud" ? "cloud" : "local",
       network: cloudSetup?.network?.mode ?? "tor",
     };
-    // Cloud counts as set up only with a saved API key, OA chat ticket or zkAPI client; planning and reading share it.
+    // Cloud counts as set up only with a saved API key or OA chat ticket; planning and reading share it.
     const readyCloud =
       cloudSetup?.models.find(
         (m) => m.kind !== "local" && m.id === state.connection.cloudModelDefault && (m.keySet || (m.activeTickets ?? 0) > 0)
@@ -578,7 +578,7 @@ export function App() {
       cloudSetup?.models.find((m) => m.kind !== "local" && (m.keySet || (m.activeTickets ?? 0) > 0)) ??
       null;
     const cloudReadyLabel = readyCloud
-      ? `${readyCloud.kind === "oa" ? "OA chat" : readyCloud.kind === "zkapi" ? "zkAPI" : readyCloud.label} · ${readyCloud.model}`
+      ? `${readyCloud.kind === "oa" ? "OA chat" : readyCloud.label} · ${readyCloud.model}`
       : null;
     return (
       <WelcomeWizard
@@ -956,14 +956,14 @@ export function App() {
     if (target?.kind === "oa") {
       return cloudSetup.models.some((m) => m.kind === "cloud" && m.keySet === true);
     }
-    return cloudSetup.models.some((m) => (m.kind === "oa" || m.kind === "zkapi") && m.keySet === true);
+    return cloudSetup.models.some((m) => m.kind === "oa" && m.keySet === true);
   };
 
   const resolveConfiguredCloudModel = (cloudModelId: string | null): string | null => {
     if (!cloudSetup) return cloudModelId;
     const target = getTargetCloudSetup(cloudModelId);
     if (target?.keySet === true) return cloudModelId;
-    const readyOa = cloudSetup.models.find((m) => (m.kind === "oa" || m.kind === "zkapi") && m.keySet === true);
+    const readyOa = cloudSetup.models.find((m) => m.kind === "oa" && m.keySet === true);
     if (readyOa) return readyOa.id;
     return cloudModelId;
   };

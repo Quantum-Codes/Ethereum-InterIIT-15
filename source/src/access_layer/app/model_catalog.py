@@ -4,7 +4,6 @@ Purpose:
     The settings page should not carry a hard-coded model list. This module asks each source:
     - OA chat: Open Anonymity's public ``/chat/model-tickets`` (every model OA sells keys for, with its
       ticket cost), labelled and dated from OpenRouter's public ``/api/v1/models`` when that answers.
-    - zkAPI: the zkAPI client on this computer (zkapi-clientd), ``GET <base_url>/models`` over loopback.
     - Gemini: ``GET /v1beta/models`` (header ``x-goog-api-key``), models that support generateContent.
     - OpenAI, xAI: ``GET /v1/models`` (``Authorization: Bearer``).
     - Anthropic: ``GET /v1/models`` (``x-api-key`` and ``anthropic-version``).
@@ -230,57 +229,6 @@ def list_oa_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> list[d
                 "label": _label(m.get("name")),
                 "created": _created(m.get("created")),
                 "tickets": cost,
-            }
-        )
-    return _sorted(out)[:MAX_MODELS]
-
-
-def list_zkapi_models(
-    base_url: str, api_key: Optional[str] = None, *, http: HttpFn = _http_get, timeout: float = 10.0
-) -> list[dict[str, Any]]:
-    """Models the zkAPI client on this computer (zkapi-clientd) offers: [{id, vendor, label, created}].
-
-    The client is a local OpenAI-compatible server (default http://127.0.0.1:8787/v1); its own
-    `zkapi-clientd list-models` reads the same public price list, so asking spends nothing. Loopback
-    only: this never contacts another computer. "client_not_running" when nothing answers there.
-    """
-    root = (base_url or "").strip().rstrip("/")
-    if not root:
-        raise _err("models_unavailable", "The zkAPI client address is empty.")
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    try:
-        status, data = http(root + "/models", headers, timeout)
-    except ModuleError as exc:
-        if exc.code == "models_unavailable":
-            raise _err(
-                "client_not_running",
-                f"The zkAPI client is not answering at {root}. Start it with `zkapi-clientd serve`.",
-            ) from None
-        raise
-    if status in (401, 403):
-        raise _err("models_unavailable", "The zkAPI client refused the local API key (see `zkapi-clientd config --api-key`).")
-    if status != 200 or not isinstance(data, (dict, list)):
-        raise _err(
-            "models_unavailable",
-            f"The zkAPI client's model list answered HTTP {status}. Type the model id instead "
-            "(`zkapi-clientd list-models` prints them).",
-        )
-    items = data.get("data") if isinstance(data, dict) else data
-    out = []
-    seen: set[str] = set()
-    for m in items if isinstance(items, list) else []:
-        raw_id = m.get("id") if isinstance(m, dict) else m
-        mid = _clean_id(raw_id)
-        if mid is None or mid in seen:
-            continue
-        seen.add(mid)
-        vendor = mid.lstrip("~").split("/")[0] if "/" in mid else "other"
-        out.append(
-            {
-                "id": mid,
-                "vendor": vendor,
-                "label": _label(m.get("name")) if isinstance(m, dict) else None,
-                "created": _created(m.get("created")) if isinstance(m, dict) else None,
             }
         )
     return _sorted(out)[:MAX_MODELS]

@@ -248,21 +248,14 @@ class EgressRecorder:
         label: str | None = None,
         unlinkable: bool = False,
         provider: str | None = None,
-        forwarded: bool = False,
     ) -> None:
-        """Record a model invocation (local loopback count or remote cloud record).
-
-        forwarded: the loopback address is a client that sends the prompt on to a provider (the zkAPI
-        client, zkapi-clientd), so the call is shown as leaving this computer.
-        """
+        """Record a model invocation (local loopback count or remote cloud record)."""
         host = extract_host(url) if url else ""
         has_real_host = bool(host)
         if host:
             if is_loopback_host(host):
-                if not forwarded:
-                    self.record_local_model_call()
-                    return
-                has_real_host = False  # no DNS lookup for 127.0.0.1
+                self.record_local_model_call()
+                return
         elif is_local is True:
             self.record_local_model_call()
             return
@@ -280,27 +273,16 @@ class EgressRecorder:
         ]
         payload = json.dumps(shown, ensure_ascii=False, indent=2)
         resolved_label = label or self.cloud_model_label
-        if forwarded and host:
-            shown_host = f"{self._scrub(host)} (zkAPI client on this computer) -> AI provider"
-            disclosed = (
-                "Masked prompt text, sent on by your zkAPI client to the AI provider with a short-lived key "
-                "paid from your private zkAPI deposit (not tied to the deposit or your other requests). "
-                "Your IP address is hidden only if the client routes through Tor (its --relay-url setting; "
-                "the app cannot check this)"
-            )
-        else:
-            shown_host = self._scrub(host)
-            disclosed = (
+        record: dict[str, Any] = {
+            "kind": "cloud_model",
+            "host": self._scrub(host),
+            "purpose": purpose,
+            "source": "access_layer",
+            "disclosed": (
                 "User IP address and masked prompt text (short-lived OA chat key: not tied to your payment or your other requests)"
                 if unlinkable
                 else "User IP address and masked prompt text"
-            )
-        record: dict[str, Any] = {
-            "kind": "cloud_model",
-            "host": shown_host,
-            "purpose": purpose,
-            "source": "access_layer",
-            "disclosed": disclosed,
+            ),
         }
         if unlinkable:
             record["unlinkable"] = True

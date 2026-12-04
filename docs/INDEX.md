@@ -19,7 +19,7 @@
 - **[team_lead/READ_FIRST.html](team_lead/READ_FIRST.html)** — Live team-lead status dashboard (`ad7d9c2`, product state, audit C1–C20 & Red-Team Round 1–2 scorecard, open rows `FL-001`–`FL-106`).
 - **[team_lead/SUBMISSION_STATUS_AND_PLAN.md](team_lead/SUBMISSION_STATUS_AND_PLAN.md)** — Freeze schedule, pre-freeze triage (`REDTEAM_3DEC.md`, `FIX85`–`90`, `C19`), post-freeze benchmark plan, rubric checklist, and clean-repo scrub list.
 - **[team_lead/DECISIONS_AND_RULINGS.md](team_lead/DECISIONS_AND_RULINGS.md)** — Organiser Discord rulings & source precedence, judging requirements, and settled product decisions.
-- **[team_lead/ZKAPI_TECHNICAL_REFERENCE.md](team_lead/ZKAPI_TECHNICAL_REFERENCE.md)** — Scrubbed technical reference for OA chat (built, Mode B) and zkAPI (planned, Mode A); Mode B (`oa_tickets.py` + `OaChatLlm`), Privacy Pass protocol, and residual correlation analysis (incl. `R2-D-1`).
+- **[team_lead/ZKAPI_TECHNICAL_REFERENCE.md](team_lead/ZKAPI_TECHNICAL_REFERENCE.md)** — Scrubbed technical reference for OA chat (built, Mode B) and zkAPI (not built, Mode A); Mode B (`oa_tickets.py` + `OaChatLlm`), Privacy Pass protocol, and residual correlation analysis (incl. `R2-D-1`).
 
 ---
 

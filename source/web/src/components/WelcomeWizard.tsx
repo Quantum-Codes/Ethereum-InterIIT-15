@@ -12,11 +12,11 @@ export interface WelcomeWizardProps {
   /** The app's settings have arrived after the PIN (the wizard starts from them). */
   ready: boolean;
   initial: WelcomeChoices;
-  /** A cloud model with a saved API key, OA chat ticket or zkAPI client exists; planning and reading both use it. */
+  /** A cloud model with a saved API key or OA chat ticket exists; planning and reading both use it. */
   cloudReady: boolean;
   /** That model, for the "ready" line (e.g. "Google (Gemini) · gemini-3.8-flash"). */
   cloudReadyLabel?: string | null;
-  /** The Settings "Cloud model setup" panel (Normal API / OA chat / zkAPI), shown when Cloud is picked. */
+  /** The Settings "Cloud model setup" panel (Normal API / OA chat), shown when Cloud is picked. */
   cloudSetupPanel: ReactNode;
   /** Tor status from the backend: true connected, false not reachable, undefined not checked yet. */
   torOk?: boolean;
@@ -120,7 +120,7 @@ export function WelcomeWizard({
           value: "cloud",
           label: "Cloud",
           tag: "Faster",
-          body: "Gemini, OpenAI, Claude, Grok, OA chat or zkAPI. The model gets your request with names, addresses and amounts replaced by placeholders.",
+          body: "Gemini, OpenAI, Claude, Grok or OA chat. The model gets your request with names, addresses and amounts replaced by placeholders.",
         },
       ],
     },

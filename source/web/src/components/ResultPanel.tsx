@@ -364,7 +364,6 @@ export function ResultPanel({
                       ) : (error.code === "cloud_unconfigured" ||
                         error.code === "missing_api_key" ||
                         error.code.startsWith("oa_") ||
-                        error.code.startsWith("zkapi_") ||
                         (error.module === "front.llm" &&
                           (error.code === "request_failed" ||
                             error.code === "timeout" ||

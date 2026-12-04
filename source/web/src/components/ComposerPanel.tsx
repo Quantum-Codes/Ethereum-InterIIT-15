@@ -286,7 +286,7 @@ export function ComposerPanel({
   }, [reader]);
 
   const localModelOptions = modelOptions.filter((o) => o.kind === "local");
-  const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud" || o.kind === "oa" || o.kind === "zkapi");
+  const cloudModelOptions = modelOptions.filter((o) => o.kind === "cloud" || o.kind === "oa");
   const selectedRpcOption =
     rpcOptions.find((o) => o.id === selectedRpc) ?? rpcOptions[0] ?? null;
   const selectedModelOption =

@@ -1,5 +1,5 @@
 """OA chat was called "zkAPI" before 4 Dec 2026. Settings, .env files, keystore keys and ticket files
-saved under the old names must keep working; the name "zkapi" is kept for the real zkAPI later."""
+saved under the old names must keep working. OA chat is the only anonymous model type."""
 from __future__ import annotations
 
 import json
@@ -72,8 +72,24 @@ def test_old_keystore_key_still_opens_ticket_files(monkeypatch: pytest.MonkeyPat
     assert secrets_store.get_file_key() == bytes.fromhex("cd" * 32)  # the new name wins
 
 
-def test_page_offers_oa_chat_and_zkapi() -> None:
-    panel = (REPO / "source" / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
-    assert '"OA chat"' in panel and '"zkAPI"' in panel
-    help_ts = (REPO / "source" / "web" / "src" / "helpContent.ts").read_text(encoding="utf-8")
-    assert 'q: "What is OA chat?"' in help_ts and 'q: "What is zk-API?"' in help_ts
+def test_page_offers_oa_chat_only() -> None:
+    web = REPO / "source" / "web" / "src"
+    panel = (web / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
+    assert '"OA chat"' in panel and "zkapi" not in panel.lower()
+    help_ts = (web / "helpContent.ts").read_text(encoding="utf-8")
+    assert 'q: "What is OA chat?"' in help_ts and "zkapi" not in help_ts.lower()
+
+
+def test_saved_zkapi_client_entry_is_ignored(tmp_path: Path) -> None:
+    """An entry saved for the removed zkAPI client must not stop the app from starting."""
+    data = _base_settings_data()
+    data["model_options"] = [
+        {"id": "local", "label": "Local", "kind": "local", "base_url": "http://127.0.0.1:8080/v1", "model": "m"},
+        {"id": "zkapi-client-m", "label": "m via zkAPI", "kind": "zkapi", "base_url": "http://127.0.0.1:8787/v1",
+         "model": "m", "api_key_env": "ACCESS_LAYER_ZKAPI_API_KEY"},
+    ]
+    data["model_default"] = "zkapi-client-m"
+    data["cloud_model_default"] = "zkapi-client-m"
+    settings = load_settings(_write_settings(tmp_path, data))
+    assert [o.id for o in settings.model_options] == ["local"]
+    assert settings.model_default == "local" and settings.cloud_model_default is None
