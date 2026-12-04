@@ -88,7 +88,7 @@ class _FakeBridge:
 def _make_rpc(
     txs: dict[str, dict[str, Any]],
     *,
-    chain_id_hex: str = "0x1",
+    chain_id_hex: str = "0x7a69",
     eth_balance_wei: int = 10 * 10**18,
     usdt_allowance: int = 0,
 ) -> FakeRpc:
@@ -170,7 +170,7 @@ def test_send_done_action_message_with_contact_and_hash():
         DictEntry(placeholder="<currency_1>", value="ETH", origins=frozenset({"user"})),
     ]
     nodes = [Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])]
-    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=1, policy=_policy(), run_id="run-1")
+    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=31337, policy=_policy(), run_id="run-1")
     report = run_dag(nodes, entries, ctx, approve=lambda *_: True, submit=lambda sid, sr: _record_submit(txs)("r1", sid, sr))
 
     msgs = build_messages(nodes, report, entries, {"Alice": ALICE})
@@ -193,7 +193,7 @@ def test_get_bal_alone_and_feeding_send():
         DictEntry(placeholder="<currency_1>", value="ETH", origins=frozenset({"user"})),
         DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins=frozenset({"address_book"})),
     ]
-    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=1, policy=_policy(), run_id="run-1")
+    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=31337, policy=_policy(), run_id="run-1")
 
     bal_only = [Node(id="n1", type="tool", call="get_bal(<currency_1>)", parents=[])]
     rep1 = run_dag(bal_only, entries, ctx)
@@ -218,7 +218,7 @@ def test_check_registry_leaf_message_and_planner_rules():
     rpc = _make_rpc({})
     entries = [DictEntry(placeholder="<name_1>", value="Alice", origins=frozenset({"user"}))]
     nodes = [Node(id="n1", type="tool", call="check_registry(<name_1>)", parents=[])]
-    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=1, policy=_policy(), address_book={"Alice": ALICE}, run_id="run-1")
+    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=31337, policy=_policy(), address_book={"Alice": ALICE}, run_id="run-1")
     report = run_dag(nodes, entries, ctx)
     msgs = build_messages(nodes, report, entries, {"Alice": ALICE})
     assert len(msgs) == 1
@@ -280,7 +280,7 @@ def test_websearch_and_doc_search_text_leaf_messages():
     ctx = ToolContext(
         rpc=rpc,
         account=ACCOUNT,
-        chain_id=1,
+        chain_id=31337,
         policy=_policy(),
         run_id="run-1",
         attachments={"<doc_1>": "Invoice total is 42 USDC."},
@@ -309,13 +309,13 @@ def test_websearch_and_doc_search_text_leaf_messages():
 
 def test_preview_and_approve_usdt_with_existing_allowance():
     txs: dict[str, dict[str, Any]] = {}
-    rpc = _make_rpc(txs, chain_id_hex="0x1", usdt_allowance=5 * 10**6)
+    rpc = _make_rpc(txs, chain_id_hex="0x7a69", usdt_allowance=5 * 10**6)
     entries = [
         DictEntry(placeholder="<crypto_address_1>", value=ALICE, origins=frozenset({"address_book"})),
         DictEntry(placeholder="<amount_1>", value="0.01", origins=frozenset({"user"})),
         DictEntry(placeholder="<currency_1>", value="ETH", origins=frozenset({"user"})),
     ]
-    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=1, policy=_policy(), run_id="run-1")
+    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=31337, policy=_policy(), run_id="run-1")
     send_nodes = [Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])]
     rep_prev = run_dag(send_nodes, entries, ctx, preview=True)
     msgs_prev = build_messages(send_nodes, rep_prev, entries, {"Alice": ALICE})
@@ -351,7 +351,7 @@ def test_denied_signing_step_message():
         DictEntry(placeholder="<currency_1>", value="ETH", origins=frozenset({"user"})),
     ]
     nodes = [Node(id="n1", type="tool", call="send(<crypto_address_1>, <amount_1>, <currency_1>)", parents=[])]
-    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=1, policy=_policy(), run_id="run-1")
+    ctx = ToolContext(rpc=rpc, account=ACCOUNT, chain_id=31337, policy=_policy(), run_id="run-1")
     rep = run_dag(nodes, entries, ctx, approve=lambda *_: False, submit=lambda *_: {"status": "rejected"})
     msgs = build_messages(nodes, rep, entries, {"Alice": ALICE})
     assert len(msgs) == 1
@@ -361,7 +361,7 @@ def test_denied_signing_step_message():
 
 def test_done_detail_has_messages_and_privacy_in_logs_and_run_record(tmp_path: Path, caplog: pytest.LogCaptureFixture):
     rpc = _make_rpc({})
-    bridge = _FakeBridge([BridgePrompt(id="p1", text="What is Alice's address?", account=ACCOUNT, chain_id=1)])
+    bridge = _FakeBridge([BridgePrompt(id="p1", text="What is Alice's address?", account=ACCOUNT, chain_id=31337)])
     turns = iter([
         'action: lookup\ncalls:\n  - "check_registry(<name_1>)"',
         'action: dag\nthought: "Return Alice address."\nnodes:\n  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}',
@@ -431,7 +431,7 @@ def test_mixed_contact_question_and_send():
         auto_approve_limit={"ETH": "0.05"},
     )
     bridge = _FakeBridge(
-        [BridgePrompt(id="p1", text="is Alice in my address book, tell me the address, then send her 1 ETH", account=ACCOUNT, chain_id=1)],
+        [BridgePrompt(id="p1", text="is Alice in my address book, tell me the address, then send her 1 ETH", account=ACCOUNT, chain_id=31337)],
         on_submit=_record_submit(txs),
     )
     session_turns = iter([
@@ -470,7 +470,7 @@ def test_mixed_contact_question_and_send():
 
     # 3. Same request with unknown name ("Dave") -> unknown_contact, nothing sent
     bridge_unknown = _FakeBridge(
-        [BridgePrompt(id="p2", text="is Dave in my address book, tell me the address, then send him 1 ETH", account=ACCOUNT, chain_id=1)],
+        [BridgePrompt(id="p2", text="is Dave in my address book, tell me the address, then send him 1 ETH", account=ACCOUNT, chain_id=31337)],
         on_submit=_record_submit(txs),
     )
     unknown_turns = iter([
@@ -546,7 +546,7 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
 
     # 1. Unknown first ("Bob"), known second ("Omkar")
     bridge1 = _FakeBridge(
-        [BridgePrompt(id="p-bob-omkar", text="Is Bob in my contacts? And is Omkar?", account=ACCOUNT, chain_id=1)]
+        [BridgePrompt(id="p-bob-omkar", text="Is Bob in my contacts? And is Omkar?", account=ACCOUNT, chain_id=31337)]
     )
     turns1 = iter(['action: error\nerror: unknown_contact\nmissing: "Bob"'])
     sess1 = AppSession(
@@ -575,7 +575,7 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
 
     # 2. Known first ("Omkar"), unknown second ("Bob") -> preserves prompt order
     bridge2 = _FakeBridge(
-        [BridgePrompt(id="p-omkar-bob", text="Is Omkar in my contacts? And is Bob?", account=ACCOUNT, chain_id=1)]
+        [BridgePrompt(id="p-omkar-bob", text="Is Omkar in my contacts? And is Bob?", account=ACCOUNT, chain_id=31337)]
     )
     turns2 = iter([
         'action: lookup\ncalls:\n  - "check_registry(<name_1>)"',
@@ -599,7 +599,7 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
 
     # 3. Action request with unknown + known contact ("Send 1 ETH to Bob and Omkar") -> no contact-answer messages
     bridge3 = _FakeBridge(
-        [BridgePrompt(id="p-send-mixed", text="Send 1 ETH to Bob and Omkar", account=ACCOUNT, chain_id=1)]
+        [BridgePrompt(id="p-send-mixed", text="Send 1 ETH to Bob and Omkar", account=ACCOUNT, chain_id=31337)]
     )
     turns3 = iter(['action: error\nerror: unknown_contact\nmissing: "Bob"'])
     sess3 = AppSession(

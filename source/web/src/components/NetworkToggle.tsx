@@ -4,6 +4,7 @@ import { WarnCard } from "./WarnCard";
 const NETWORKS: ReadonlyArray<{ chainId: number; label: string; hint: string }> = [
   { chainId: 31337, label: "Anvil", hint: "Local Anvil test chain (127.0.0.1:8545)" },
   { chainId: 11155111, label: "Sepolia", hint: "Sepolia testnet" },
+  { chainId: 1, label: "Mainnet", hint: "Ethereum mainnet: real ETH, real money" },
 ];
 
 export interface NetworkToggleProps {
@@ -15,7 +16,7 @@ export interface NetworkToggleProps {
 }
 
 /**
- * Anvil / Sepolia switch (Settings -> Providers & Toolchain). It switches the wallet's network at once
+ * Anvil / Sepolia / Mainnet switch (Settings -> Providers & Toolchain). It switches the wallet's network at once
  * (MetaMask keeps it), so it is not part of Save; the RPC node and exchange follow the wallet's chain.
  */
 export function NetworkToggle({ chainId, walletConnected, disabled, onSwitch }: NetworkToggleProps) {
@@ -40,7 +41,7 @@ export function NetworkToggle({ chainId, walletConnected, disabled, onSwitch }: 
           <h3 id="chain-toggle-title" className="planner-mode-title">
             Chain:
           </h3>
-          <div className="planner-mode-switch" role="radiogroup" aria-labelledby="chain-toggle-title">
+          <div className="planner-mode-switch planner-mode-switch-3" role="radiogroup" aria-labelledby="chain-toggle-title">
             {NETWORKS.map((n) => {
               const active = chainId === n.chainId;
               return (

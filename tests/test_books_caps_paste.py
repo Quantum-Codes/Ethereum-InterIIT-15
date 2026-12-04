@@ -27,9 +27,12 @@ BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
 
 def test_settings_have_a_book_per_network() -> None:
     s = load_settings(DEFAULT_SETTINGS)
-    assert set(s.address_books) == {31337, 11155111}
+    # Mainnet (1) always has its own book, empty when the settings list none for it.
+    assert set(s.address_books) == {1, 31337, 11155111}
     data = json.loads(DEFAULT_SETTINGS.read_text(encoding="utf-8"))
-    assert data["address_books"] == {
+    books = dict(data["address_books"])
+    assert books.pop("1", "send_eth/address_book.mainnet.json") == "send_eth/address_book.mainnet.json"
+    assert books == {
         "31337": "send_eth/address_book.anvil.json",
         "11155111": "send_eth/address_book.sepolia.json",
     }
@@ -77,8 +80,10 @@ def test_each_run_uses_its_networks_book(tmp_path: Path) -> None:
     assert session.address_book == {"Alice": OTHER}
     session._use_address_book_for(11155111)
     assert session.address_book == {"Sam": BOB}
-    session._use_address_book_for(1)  # no book of its own: the shared one
+    session._use_address_book_for(17000)  # no book of its own: the shared one
     assert session.address_book == {"Dee": OTHER}
+    session._use_address_book_for(1)  # mainnet never uses the shared (test-key) book
+    assert session.address_book == {}
 
 
 def test_page_edits_and_saves_only_that_networks_book(tmp_path: Path) -> None:

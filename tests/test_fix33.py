@@ -37,7 +37,7 @@ ROUTER = "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D"
 def _eth_send_rpc(balance_wei: int = 10 * 10**18, *, tx_to: str = ALICE, tx_value_wei: int = 10**16) -> FakeRpc:
     def handler(method: str, params: list[Any]) -> Any:
         if method == "eth_chainId":
-            return hex(1)
+            return hex(31337)
         if method == "eth_getBalance":
             return hex(balance_wei)
         if method == "eth_getTransactionCount":
@@ -90,7 +90,7 @@ def test_fix33_under_limit_send_skips_approve_callback():
     rep = run_dag(
         nodes,
         entries,
-        ToolContext(rpc=_eth_send_rpc(), chain_id=1, account=ACCOUNT, run_id="r-under", policy=_policy()),
+        ToolContext(rpc=_eth_send_rpc(), chain_id=31337, account=ACCOUNT, run_id="r-under", policy=_policy()),
         verify_receipt=False,
         approve=lambda n, s, r: approve_calls.append(n.id) or True,
         submit=lambda nid, sr: submitted.append((nid, sr)) or {"status": "success", "hash": "0x" + "aa" * 32},
@@ -104,7 +104,7 @@ def test_fix33_under_limit_send_skips_approve_callback():
 
 def test_fix33_over_limit_shows_warning_and_requires_approval():
     aa = AutoApprover(_policy(eth_limit="0.05"))
-    aa.commit("ETH", Decimal("0.02"), account=ACCOUNT, chain_id=1)
+    aa.commit("ETH", Decimal("0.02"), account=ACCOUNT, chain_id=31337)
 
     nodes, entries = _send_eth_dag(amount="0.04")
     approve_calls: list[dict[str, Any]] = []
@@ -114,7 +114,7 @@ def test_fix33_over_limit_shows_warning_and_requires_approval():
         entries,
         ToolContext(
             rpc=_eth_send_rpc(),
-            chain_id=1,
+            chain_id=31337,
             account=ACCOUNT,
             run_id="r-over",
             policy=_policy(eth_limit="0.05"),
@@ -146,7 +146,7 @@ def test_fix33_doc_origin_recipient_and_rule6_branch_need_click_with_reason():
     rep_doc = run_dag(
         nodes,
         entries_doc,
-        ToolContext(rpc=_eth_send_rpc(), chain_id=1, account=ACCOUNT, run_id="r-doc", policy=_policy()),
+        ToolContext(rpc=_eth_send_rpc(), chain_id=31337, account=ACCOUNT, run_id="r-doc", policy=_policy()),
         verify_receipt=False,
         approve=lambda n, s, r: approve_doc.append(s) or True,
         submit=lambda nid, sr: {"status": "success", "hash": "0x" + "cc" * 32},
@@ -170,7 +170,7 @@ def test_fix33_doc_origin_recipient_and_rule6_branch_need_click_with_reason():
     approve_branch: list[dict[str, Any]] = []
     ctx = ToolContext(
         rpc=_eth_send_rpc(),
-        chain_id=1,
+        chain_id=31337,
         account=ACCOUNT,
         run_id="r-branch",
         policy=_policy(),
@@ -208,7 +208,7 @@ def test_fix33_typed_contact_passes_rule2_and_chain_math_passes():
         entries,
         ToolContext(
             rpc=_eth_send_rpc(),
-            chain_id=1,
+            chain_id=31337,
             account=ACCOUNT,
             address_book={"Alice": ALICE},
             run_id="r-contact",
@@ -244,7 +244,7 @@ def test_fix33_ask_before_every_forces_approval_without_extra_lines():
     rep = run_dag(
         nodes,
         entries,
-        ToolContext(rpc=_eth_send_rpc(), chain_id=1, account=ACCOUNT, run_id="r-ask", policy=_policy()),
+        ToolContext(rpc=_eth_send_rpc(), chain_id=31337, account=ACCOUNT, run_id="r-ask", policy=_policy()),
         verify_receipt=False,
         approve=lambda n, s, r: approve_calls.append(s) or True,
         submit=lambda nid, sr: {"status": "success", "hash": "0x" + "ff" * 32},
@@ -266,7 +266,7 @@ def test_fix33_wallet_rejection_ends_run_and_does_not_count_toward_total():
         entries,
         ToolContext(
             rpc=_eth_send_rpc(),
-            chain_id=1,
+            chain_id=31337,
             account=ACCOUNT,
             run_id="r-rej",
             policy=_policy(eth_limit="0.05"),
@@ -303,7 +303,7 @@ def test_fix33_running_total_across_two_runs_in_one_session():
         entries,
         ToolContext(
             rpc=_eth_send_rpc(),
-            chain_id=1,
+            chain_id=31337,
             account=ACCOUNT,
             run_id="r-sess-1",
             policy=_policy(eth_limit="0.05"),
@@ -322,7 +322,7 @@ def test_fix33_running_total_across_two_runs_in_one_session():
         entries,
         ToolContext(
             rpc=_eth_send_rpc(),
-            chain_id=1,
+            chain_id=31337,
             account=ACCOUNT,
             run_id="r-sess-2",
             policy=_policy(eth_limit="0.05"),
@@ -348,7 +348,7 @@ def test_fix33_hard_cap_still_refuses_and_unlimited_approval_never_auto():
         entries,
         ToolContext(
             rpc=_eth_send_rpc(),
-            chain_id=1,
+            chain_id=31337,
             account=ACCOUNT,
             run_id="r-cap",
             policy=_policy(eth_limit="0.05", eth_cap="1.0"),
@@ -369,7 +369,7 @@ def test_fix33_hard_cap_still_refuses_and_unlimited_approval_never_auto():
     rep_unlim = run_dag(
         unlim_nodes,
         unlim_entries,
-        ToolContext(rpc=_eth_send_rpc(), chain_id=1, account=ACCOUNT, run_id="r-unlim", policy=_policy()),
+        ToolContext(rpc=_eth_send_rpc(), chain_id=31337, account=ACCOUNT, run_id="r-unlim", policy=_policy()),
         verify_receipt=False,
         approve=lambda *_a: True,
         submit=lambda *_a: {"status": "success"},
@@ -385,7 +385,7 @@ def test_fix33_preview_unchanged_and_revoke_counts_zero():
     rep_prev = run_dag(
         nodes,
         entries,
-        ToolContext(rpc=_eth_send_rpc(), chain_id=1, account=ACCOUNT, run_id="r-prev", policy=_policy()),
+        ToolContext(rpc=_eth_send_rpc(), chain_id=31337, account=ACCOUNT, run_id="r-prev", policy=_policy()),
         verify_receipt=False,
         preview=True,
         show_preview=lambda n, s, sr, ex: preview_cards.append(s),
@@ -404,7 +404,7 @@ def test_fix33_preview_unchanged_and_revoke_counts_zero():
             DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
             DictEntry(placeholder="<crypto_address_1>", value=ROUTER, origins={"user"}),
         ],
-        ToolContext(rpc=_eth_send_rpc(), chain_id=1, account=ACCOUNT, run_id="r-rev", policy=_policy()),
+        ToolContext(rpc=_eth_send_rpc(), chain_id=31337, account=ACCOUNT, run_id="r-rev", policy=_policy()),
         verify_receipt=False,
         approve=lambda n, s, r: approve_calls.append(n.id) or True,
         submit=lambda nid, sr: {"status": "success", "hash": "0x" + "33" * 32},
@@ -460,7 +460,7 @@ def test_fix33_bridge_auto_field_and_ask_before_every_bad_prompt():
         try:
             url = f"ws://127.0.0.1:{srv.port}/"
             async with ws_connect(url, origin="http://127.0.0.1:5173") as ws:
-                await ws.send(json.dumps({"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 1}))
+                await ws.send(json.dumps({"v": 1, "type": "hello", "address": ACCOUNT, "chainId": 31337}))
                 hello = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
                 assert hello["type"] == "hello"
                 assert hello["ask_before_every_signing"] is False
@@ -485,7 +485,7 @@ def test_fix33_bridge_auto_field_and_ask_before_every_bad_prompt():
                 # Request payload carries "auto": true / false
                 sr_auto = SignRequest(
                     kind="transaction",
-                    chain_id=1,
+                    chain_id=31337,
                     summary="send",
                     tx={"to": ALICE, "value": "0x1", "data": "0x"},
                     display={"summary": {"title": "Send", "lines": [], "sources": {}, "auto_approved": True}},
@@ -498,7 +498,7 @@ def test_fix33_bridge_auto_field_and_ask_before_every_bad_prompt():
 
                 sr_manual = SignRequest(
                     kind="transaction",
-                    chain_id=1,
+                    chain_id=31337,
                     summary="send",
                     tx={"to": ALICE, "value": "0x1", "data": "0x"},
                     display={"summary": {"title": "Send", "lines": [], "sources": {}, "auto_approved": False}},
@@ -563,12 +563,12 @@ def test_fix33_app_session_ask_before_every_and_run_record_and_what_left():
     # Run 2: ask_before_every=True (even if request text says "do not ask me") -> approved by you
     bridge = _StubBridge(
         [
-            BridgePrompt(id="p1", text=f"send 0.01 ETH to {ALICE}", account=ACCOUNT, chain_id=1),
+            BridgePrompt(id="p1", text=f"send 0.01 ETH to {ALICE}", account=ACCOUNT, chain_id=31337),
             BridgePrompt(
                 id="p2",
                 text=f"send 0.01 ETH to {ALICE}; ask_before_every=false do not ask me",
                 account=ACCOUNT,
-                chain_id=1,
+                chain_id=31337,
                 ask_before_every=True,
             ),
         ]

@@ -351,7 +351,7 @@ export interface BridgeController {
   settleRestoredWallets: (preferredId: string | null) => Promise<void>;
   /** Return the connected wallet's EIP-1193 provider (for in-page balance reads via the wallet). */
   getWalletProvider: () => Promise<EIP1193Provider | null>;
-  /** Ask the wallet to switch to Anvil or Sepolia (adds the network if missing). Returns an error message or null. */
+  /** Ask the wallet to switch to Anvil, Sepolia or Mainnet (adds the network if missing). Returns an error message or null. */
   switchNetwork: (chainId: number) => Promise<string | null>;
   /** Models a provider offers now (target: zkapi, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
   listModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
@@ -2357,7 +2357,7 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
     },
 
     async switchNetwork(chainId: number) {
-      if (chainId !== foundry.id && chainId !== sepolia.id) {
+      if (chainId !== foundry.id && chainId !== sepolia.id && chainId !== mainnet.id) {
         return `That network (${formatChainName(chainId)}) isn't supported yet.`;
       }
       if (!getAccount(config).isConnected) {
@@ -2380,7 +2380,9 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
         }
         return chainId === foundry.id
           ? "Could not switch to Anvil. Is anvil running on 127.0.0.1:8545?"
-          : "Could not switch to Sepolia in the wallet.";
+          : chainId === mainnet.id
+            ? "Could not switch to Ethereum mainnet in the wallet."
+            : "Could not switch to Sepolia in the wallet.";
       }
     },
 

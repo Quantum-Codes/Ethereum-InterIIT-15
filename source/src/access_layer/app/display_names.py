@@ -65,6 +65,7 @@ _KNOWN_TOOL_NAMES = frozenset({
 HOST_DISPLAY_NAMES: dict[str, str] = {
     "eth-sepolia-testnet.api.pocket.network": "Pocket Network",
     "ethereum-sepolia-rpc.publicnode.com": "PublicNode",
+    "ethereum-rpc.publicnode.com": "PublicNode",
     "rpc.ankr.com": "Ankr",
     "lb.drpc.org": "dRPC",
     "generativelanguage.googleapis.com": "Google Gemini",

@@ -185,7 +185,7 @@ def require_contract_code(tool: Tool, ctx: ToolContext, addr: str | None, label:
     if not isinstance(code, str) or code.strip().lower() in ("", "0x", "0x0"):
         raise tool.error(
             "no_contract_code",
-            f"No contract code at {label} ({addr}) on {chain_name(ctx.chain_id)}; approve and swap need an Anvil fork or Sepolia.",
+            f"No contract code at {label} ({addr}) on {chain_name(ctx.chain_id)}; approve and swap need Mainnet, an Anvil fork of it, or Sepolia.",
             address=addr,
             target=label,
             chain_id=ctx.chain_id,

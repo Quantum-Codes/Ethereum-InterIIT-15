@@ -277,7 +277,7 @@ def test_fix32_settings_remote_local_and_api_key_redaction(
     # 4. Example settings include Anvil default + Pocket, Ankr, dRPC Sepolia + helios
     ex = load_settings(REPO_ROOT / "examples" / "app_settings.json")
     assert ex.rpc_default == "anvil"
-    ids = [o.id for o in ex.rpc_options]
+    ids = [o.id for o in ex.rpc_options if o.chain_id != 1]  # mainnet nodes may follow
     assert ids == ["anvil", "publicnode-sepolia", "pocket-sepolia", "ankr-sepolia", "drpc-sepolia"]
     assert ex.helios is not None
     assert 11155111 in ex.helios.consensus_rpc

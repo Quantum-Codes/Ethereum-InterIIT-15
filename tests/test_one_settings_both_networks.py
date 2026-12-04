@@ -32,7 +32,9 @@ def test_main_file_covers_both_networks() -> None:
     rpc_chains = {o.chain_id for o in s.rpc_options}
     assert {31337, 11155111} <= rpc_chains
     exchange_chains = {o.chain_id for o in s.exchange_options}
-    assert exchange_chains == {31337, 11155111}  # no mainnet entries: the Anvil fork uses mainnet routers
+    # Anvil forks mainnet, so its routers are listed under 31337 or under 1 (which also serves mainnet).
+    assert 11155111 in exchange_chains and exchange_chains & {1, 31337}
+    assert exchange_chains <= {1, 31337, 11155111}
     assert s.search_options  # web search settings are in the one file
 
 
@@ -112,7 +114,7 @@ def test_single_node_settings_still_fail_fast() -> None:
 
 def test_page_has_network_toggle() -> None:
     toggle = (WEB / "components" / "NetworkToggle.tsx").read_text(encoding="utf-8")
-    assert "31337" in toggle and "11155111" in toggle
+    assert "31337" in toggle and "11155111" in toggle and 'label: "Mainnet"' in toggle
     bridge = (WEB / "bridge.ts").read_text(encoding="utf-8")
     assert "switchNetwork" in bridge and "switchChain(config" in bridge
     assert "<NetworkToggle" in (WEB / "App.tsx").read_text(encoding="utf-8")

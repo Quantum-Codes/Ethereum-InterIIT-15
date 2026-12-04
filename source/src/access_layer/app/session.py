@@ -66,6 +66,7 @@ from ..core.ens import ENS_RE as _ENS_RE
 from ..core.tokens import (
     BUILTIN_TOKEN_NAMES,
     KNOWN_CHAINS,
+    MAINNET_CHAIN_ID,
     MAX_CUSTOM_TOKENS_PER_CHAIN,
     Token,
     builtin_tokens,
@@ -355,7 +356,7 @@ class _HeliosProofErrors:
                     (
                         f"Helios could not verify {self._label}: the node does not serve eth_getProof for the "
                         f"blocks Helios checks ({exc.message}). Choose a node that keeps recent state, such as "
-                        "PublicNode (Sepolia), or untick Verify with Helios."
+                        "PublicNode, or untick Verify with Helios."
                     ),
                     method=method,
                 ) from exc
@@ -2347,6 +2348,9 @@ def load_settings(path: str | Path) -> AppSettings:
                 raise _err("bad_settings", f"address_books[{raw_cid}]: {exc.message}") from exc
             _validate_address_book_no_duplicates(book)
             address_books[cid] = book
+    # Mainnet never falls back to the default book: that one holds Anvil's public test-key accounts,
+    # and ETH sent to them on mainnet is taken at once. Without a "1" entry mainnet starts empty.
+    address_books.setdefault(MAINNET_CHAIN_ID, {})
     policy = load_policy_file(_resolve_rel_path(settings_dir, pol_raw))
     _validate_policy_deadline(policy)
 
@@ -3801,6 +3805,8 @@ class AppSession:
     def _address_book_for(self, chain_id: Any) -> dict[str, str]:
         if isinstance(chain_id, int) and not isinstance(chain_id, bool) and chain_id in self._address_books:
             return self._address_books[chain_id]
+        if chain_id == MAINNET_CHAIN_ID:
+            return {}  # never the default book (Anvil's public test-key accounts) on mainnet
         return self._fallback_address_book
 
     def _use_address_book_for(self, chain_id: Any) -> None:
@@ -5790,7 +5796,7 @@ class AppSession:
     def _startup_rpc_note(self) -> str:
         """Check the RPC nodes at start-up without requiring any one network.
 
-        One settings file covers Anvil and Sepolia, and each run uses the node that matches the
+        One settings file covers Anvil, Sepolia and Mainnet, and each run uses the node that matches the
         wallet's chain. So a node that does not answer now (Anvil not started, say) is only a
         warning: runs on its chain fail with rpc_unreachable until it is up. The start-up fails
         only when no node answers and there is a single node (a one-network settings file).
@@ -6476,7 +6482,7 @@ class AppSession:
                     (
                         f"{selected_rpc_opt.label} cannot be verified with Helios: it does not serve eth_getProof "
                         "for recent blocks (Helios needs those proofs). Choose a node marked for Helios, such as "
-                        "PublicNode (Sepolia), or untick Verify with Helios to use this node without verification."
+                        "PublicNode, or untick Verify with Helios to use this node without verification."
                     ),
                     rpc=selected_rpc_opt.id,
                 )

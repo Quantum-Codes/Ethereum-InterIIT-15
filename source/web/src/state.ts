@@ -20,8 +20,8 @@ import type { TxResult,
 } from "./types";
 
 export const EXPECTED_CHAIN_ID = 31337;
-// Chains the app has RPC options and contract tables for: local Anvil and Sepolia.
-export const SUPPORTED_CHAIN_IDS: readonly number[] = [31337, 11155111];
+// Chains the app has RPC options and contract tables for: local Anvil, Sepolia and Ethereum mainnet.
+export const SUPPORTED_CHAIN_IDS: readonly number[] = [31337, 11155111, 1];
 
 export function isSupportedChain(chainId: number | null): boolean {
   return chainId !== null && SUPPORTED_CHAIN_IDS.includes(chainId);
@@ -1161,7 +1161,7 @@ export function getNextStepHint(state: AppState): {
   if (!isSupportedChain(state.wallet.chainId)) {
     return {
       tone: "warning",
-      text: `Switch your wallet to the local test chain (Anvil) or Sepolia test network (currently on ${formatChainName(state.wallet.chainId)}).`,
+      text: `Switch your wallet to the local test chain (Anvil), the Sepolia test network or Ethereum mainnet (currently on ${formatChainName(state.wallet.chainId)}).`,
     };
   }
   if (state.run.active) {

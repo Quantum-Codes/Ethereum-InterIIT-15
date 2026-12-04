@@ -562,7 +562,7 @@ export function App() {
 
   const renderWelcome = (done: () => void) => {
     const rpcChain = state.connection.rpcOptions.find((o) => o.id === state.composer.rpc)?.chain_id;
-    const knownChain = (c: unknown): c is 31337 | 11155111 => c === 31337 || c === 11155111;
+    const knownChain = (c: unknown): c is WelcomeChoices["chainId"] => c === 31337 || c === 11155111 || c === 1;
     const initial: WelcomeChoices = {
       chainId: knownChain(walletChain) ? walletChain : knownChain(rpcChain) ? rpcChain : 11155111,
       planner: cloudSetup?.plannerMode ?? "local",

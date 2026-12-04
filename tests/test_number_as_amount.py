@@ -154,7 +154,7 @@ def _ctx(run_id: str) -> ToolContext:
     return ToolContext(
         run_id=run_id,
         rpc=rpc,
-        chain_id=1,
+        chain_id=31337,
         account=ACCOUNT,
         policy=CAP_POLICY,
         config={"auto_approver": AutoApprover(CAP_POLICY)},
