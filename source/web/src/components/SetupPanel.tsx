@@ -976,25 +976,29 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
         Default: every Permit2 permission uses the expiry below. Set every time: when your request names
         Permit2, Kibo shows a calendar and a clock before it runs, and you pick when that permission ends.
       </p>
-      <label className="setup-field" htmlFor="setup-permit-expiry-input">
-        <span>Default permit expiry (minutes)</span>
-        <input
-          id="setup-permit-expiry-input"
-          name="setupPermitExpiryMinutes"
-          type="number"
-          min={1}
-          max={Math.floor((setup?.maxPermitDeadlineSeconds ?? 86400) / 60)}
-          step={1}
-          value={expiryMinutes}
-          onChange={(event) => setExpiryMinutes(event.target.value)}
-        />
-      </label>
-      <p className="setup-note">
-        How long a signed permit, a signed Permit2 permit, or a Permit2 allowance given with
-        &quot;Give X a Permit2 allowance&quot; stays usable. Shorter is safer: a permission that ends on its own
-        limits the damage if the wrong spender was approved. The usual value is 30 minutes; the maximum is the
-        policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
-      </p>
+      {expiryMode === "default" ? (
+        <>
+          <label className="setup-field" htmlFor="setup-permit-expiry-input">
+            <span>Default permit expiry (minutes)</span>
+            <input
+              id="setup-permit-expiry-input"
+              name="setupPermitExpiryMinutes"
+              type="number"
+              min={1}
+              max={Math.floor((setup?.maxPermitDeadlineSeconds ?? 86400) / 60)}
+              step={1}
+              value={expiryMinutes}
+              onChange={(event) => setExpiryMinutes(event.target.value)}
+            />
+          </label>
+          <p className="setup-note">
+            How long a signed permit, a signed Permit2 permit, or a Permit2 allowance given with
+            &quot;Give X a Permit2 allowance&quot; stays usable. Shorter is safer: a permission that ends on its own
+            limits the damage if the wrong spender was approved. The usual value is 30 minutes; the maximum is the
+            policy file&apos;s <code>max_permit_deadline_seconds</code>. Saved to the policy file.
+          </p>
+        </>
+      ) : null}
 
       {!bridgeReady ? <p className="setup-note">The bridge is not connected yet.</p> : null}
       {runActive ? <p className="setup-note">Wait until the current run finishes before saving.</p> : null}

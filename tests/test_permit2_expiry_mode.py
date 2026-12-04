@@ -87,6 +87,8 @@ def test_bridge_carries_the_expiry() -> None:
 def test_page_has_the_switch_and_the_picker() -> None:
     signing = (WEB / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert "Set every time" in signing and "permitExpiryMode" in signing
+    # With "Set every time" the default expiry field is hidden.
+    assert signing.index('expiryMode === "default" ? (') < signing.index("setup-permit-expiry-input")
     picker = (WEB / "components" / "Permit2ExpiryPicker.tsx").read_text(encoding="utf-8")
     assert 'type="date"' in picker and 'type="time"' in picker
     assert picker.index("set a default expiry") < picker.index('type="date"')  # the hint sits above the calendar

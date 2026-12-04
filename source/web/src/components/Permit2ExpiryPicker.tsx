@@ -70,7 +70,7 @@ export function Permit2ExpiryPicker({ defaultSeconds, maxSeconds, onConfirm, onC
         <button type="button" className="kibo-permit2-link" onClick={onOpenSettings}>
           Settings → Signing
         </button>{" "}
-        so you are not asked every time.
+        (Permit2 expiry: Default) so you are not asked every time.
       </p>
       <h4 id="permit2-picker-title" className="settings-subhead">
         When should this Permit2 permission end?
