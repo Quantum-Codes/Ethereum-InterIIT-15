@@ -187,7 +187,10 @@ def _validate_currency(cand: str, page_text: str, tokens: Optional[TokenList]) -
     canonical = tlist.find_symbol(cand)
     if canonical is None:
         raise ModuleError(MODULE, "bad_answer", "currency is not in the token list")
-    pat = re.compile(rf"(?<![.\w-]){re.escape(canonical)}(?!\w)(?!\.[A-Za-z])(?!-[A-Za-z0-9])", re.IGNORECASE)
+    # An underscore separates words here, so a CSV column name such as "total_eth" or "unit_price_eth" names the
+    # token (LEG-M15, 4 Dec). Letters, digits, "." and "-" still join: "alice.eth", "USDCx", "100USDC" do not.
+    pat = re.compile(rf"(?<![.\-])(?<![^\W_]){re.escape(canonical)}(?![^\W_])(?!\.[A-Za-z])(?!-[A-Za-z0-9])",
+                     re.IGNORECASE)
     if not pat.search(page_text):
         raise ModuleError(MODULE, "not_in_page", "currency does not appear verbatim in page text")
     return canonical

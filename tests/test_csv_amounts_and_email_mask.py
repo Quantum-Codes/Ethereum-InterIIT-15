@@ -138,3 +138,15 @@ def test_urls_and_ens_names_containing_a_contact_name_are_masked_whole(text: str
     assert values.get(f"<{ptype}_1>") == value
     assert "<name_1>" in res.text
     assert "alice" not in res.text.lower().replace("<name_1>", "")
+
+
+def test_currency_in_csv_column_name_passes():
+    # LEG-M15: the CSV says "ETH" only in column names; an underscore separates words, other joiners still do not.
+    from access_layer.webfetch.validate import _validate_currency
+
+    assert _validate_currency("ETH", LEG_M15_CSV, None) == "ETH"
+    assert _validate_currency("ETH", "amount_ETH_due", None) == "ETH"
+    for text in ("pay alice.eth now", "ETHx", "xETH", "100ETH", "ETH2", "eth-like", "Ethereum"):
+        with pytest.raises(ModuleError) as exc:
+            _validate_currency("ETH", text, None)
+        assert exc.value.code == "not_in_page"
