@@ -1,6 +1,6 @@
 """FL-154: a model reply that trickles in must still end at `timeout_seconds`.
 
-`urlopen(timeout=...)` limits each socket wait only. In a browser test a zk-API planner call over Tor
+`urlopen(timeout=...)` limits each socket wait only. In a browser test an OA chat planner call over Tor
 sat on "Planning steps..." for 24 minutes. `make_llm` now reads the reply against one deadline.
 """
 from __future__ import annotations

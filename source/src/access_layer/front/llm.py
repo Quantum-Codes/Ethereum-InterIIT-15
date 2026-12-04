@@ -275,7 +275,7 @@ def _validate_messages(messages: list[dict[str, str]]) -> None:
 
 # Hosts whose newer models reject temperature 0 (or any value but the default).
 _NO_TEMPERATURE_HOSTS = frozenset({"api.openai.com", "api.anthropic.com", "api.x.ai"})
-# The same providers when reached through OpenRouter (zk-API), by model-id prefix.
+# The same providers when reached through OpenRouter (OA chat), by model-id prefix.
 _NO_TEMPERATURE_PREFIXES = ("openai/", "anthropic/", "x-ai/")
 
 # Optional sampling fields: name -> (min, max, integer?).
@@ -355,8 +355,13 @@ def make_llm(
     temperature: float | None = 0.0,
     sampling: dict[str, Any] | None = None,
     reasoning_effort: str | None = None,
+    local_server: bool | None = None,
 ) -> LlmCall:
     """Build a chat-completions callable without performing any network request.
+
+    local_server: None = decided by the host (loopback = a model server on this computer, such as
+    llama.cpp). False = a loopback client that forwards to a remote provider (the zkAPI client,
+    zkapi-clientd): remote-provider reply limits and error details, but http:// stays allowed.
 
     reasoning_effort, when set, is sent as the OpenAI-format ``reasoning_effort`` field (OpenAI,
     Gemini and xAI read it; see app/model_directory.effort_levels for the values per model).
@@ -403,7 +408,7 @@ def make_llm(
     temp = None if temperature is None else check_temperature(temperature)
     extra = check_sampling(sampling)
     effort = check_reasoning_effort(reasoning_effort)
-    is_local = _is_loopback(host)
+    is_local = _is_loopback(host) if local_server is None else bool(local_server)
     reply_limit = extra.get("max_tokens")
     default_limit: dict[str, int] = {}
     if is_local and reply_limit is None:
@@ -452,7 +457,7 @@ def make_llm(
                     f"The AI provider rejected the API key (HTTP {status}). Check or replace your key in Settings -> AI Model Engine.",
                     {"status": status, "key_rejected": True},
                 ) from None
-            if _is_loopback(host):
+            if is_local:
                 # The model server on this computer (llama.cpp): say so, so the page and the planner can
                 # give local advice (a 400 there usually means the request is longer than its context).
                 raise ModuleError(
@@ -473,16 +478,16 @@ def make_llm(
             ) from None
         except (TimeoutError, socket.timeout):
             # "local": the model runs on this computer, so the page can offer the cloud model instead.
-            raise ModuleError(MOD, "timeout", "LLM request timed out", {"local": _is_loopback(host)}) from None
+            raise ModuleError(MOD, "timeout", "LLM request timed out", {"local": is_local}) from None
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
-                raise ModuleError(MOD, "timeout", "LLM request timed out", {"local": _is_loopback(host)}) from None
+                raise ModuleError(MOD, "timeout", "LLM request timed out", {"local": is_local}) from None
             if _is_loopback(host) and _is_connection_refused(exc.reason):
                 raise ModuleError(
                     MOD,
                     "request_failed",
-                    _local_server_hint(trimmed),
-                    {"local": True, "url": trimmed, "connection_refused": True},
+                    _local_server_hint(trimmed) if is_local else f"Nothing is answering at {trimmed}",
+                    {"local": is_local, "url": trimmed, "connection_refused": True},
                 ) from None
             reason = _redact(str(exc.reason), api_key)
             raise ModuleError(MOD, "request_failed", f"LLM request failed: {reason}") from None
@@ -491,8 +496,8 @@ def make_llm(
                 raise ModuleError(
                     MOD,
                     "request_failed",
-                    _local_server_hint(trimmed),
-                    {"local": True, "url": trimmed, "connection_refused": True},
+                    _local_server_hint(trimmed) if is_local else f"Nothing is answering at {trimmed}",
+                    {"local": is_local, "url": trimmed, "connection_refused": True},
                 ) from None
             msg = _redact(str(exc), api_key)
             raise ModuleError(MOD, "request_failed", f"LLM request failed: {msg}") from None

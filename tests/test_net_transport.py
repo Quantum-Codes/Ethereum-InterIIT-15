@@ -422,8 +422,8 @@ def test_every_outbound_path_goes_through_tor(tor: FakeSocks, monkeypatch: pytes
         "cloud model": lambda: make_llm("https://api.openai.com/v1", "gpt-6.1-terra", "sk-test", temperature=None)(
             [{"role": "user", "content": "hi"}]
         ),
-        "model list": lambda: model_catalog.list_zkapi_models(),
-        "zkAPI ticket station": lambda: oa_tickets._http_json("GET", "https://org.openanonymity.ai/chat/model-tickets", None, 5),
+        "model list": lambda: model_catalog.list_oa_models(),
+        "OA ticket station": lambda: oa_tickets._http_json("GET", "https://org.openanonymity.ai/chat/model-tickets", None, 5),
         "RPC": lambda: HttpRpcClient("https://ethereum-sepolia-rpc.publicnode.com", timeout=5).call("eth_chainId", []),
         "web search": lambda: DuckDuckGoHtmlProvider().search("ethereum"),
         "page fetch": lambda: make_fetcher(timeout=5)("https://example.org/page"),

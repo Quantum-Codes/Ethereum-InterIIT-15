@@ -2,7 +2,7 @@
 
 Uses ``keyring`` (Windows Credential Manager, macOS Keychain, Linux Secret Service /
 KWallet) under one service name (``"access-layer"``). Values too large for a single
-keystore entry (such as zkAPI ticket files, which can exceed Windows Credential
+keystore entry (such as OA chat ticket files, which can exceed Windows Credential
 Manager's ~2.5 KB limit) are stored on disk encrypted with AES-256-GCM using a random
 256-bit file key held in the keystore.
 
@@ -27,7 +27,9 @@ log = logging.getLogger(__name__)
 
 SERVICE_NAME = "access-layer"
 PIN_SECRET_NAME = "KIBO_PIN_HASH"
-TICKETS_FILE_KEY_NAME = "ZKAPI_TICKETS_FILE_KEY"
+TICKETS_FILE_KEY_NAME = "OA_TICKETS_FILE_KEY"
+# Name used before OA chat was renamed from "zkAPI" (4 Dec 2026); still read so old ticket files open.
+LEGACY_TICKETS_FILE_KEY_NAME = "ZKAPI_TICKETS_FILE_KEY"
 FALLBACK_NOTICE = "No system keystore found; your keys are kept in files on this computer."
 
 KNOWN_API_KEY_ENVS: frozenset[str] = frozenset(
@@ -36,6 +38,7 @@ KNOWN_API_KEY_ENVS: frozenset[str] = frozenset(
         "ACCESS_LAYER_OPENAI_API_KEY",
         "ACCESS_LAYER_XAI_API_KEY",
         "ACCESS_LAYER_ANTHROPIC_API_KEY",
+        "ACCESS_LAYER_ZKAPI_API_KEY",  # optional local key of the zkAPI client (zkapi-clientd --require-api-key)
         "TAVILY_API_KEY",
         "ANKR_API_KEY",
         "DRPC_API_KEY",
@@ -203,7 +206,10 @@ def _decode_file_key(raw_hex: Optional[str]) -> Optional[bytes]:
 
 def get_file_key(key_name: str = TICKETS_FILE_KEY_NAME) -> Optional[bytes]:
     """Return the 256-bit file key from the keystore, or None if absent/unavailable."""
-    return _decode_file_key(get(key_name))
+    key = _decode_file_key(get(key_name))
+    if key is None and key_name == TICKETS_FILE_KEY_NAME:
+        key = _decode_file_key(get(LEGACY_TICKETS_FILE_KEY_NAME))
+    return key
 
 
 def get_or_create_file_key(key_name: str = TICKETS_FILE_KEY_NAME) -> Optional[bytes]:

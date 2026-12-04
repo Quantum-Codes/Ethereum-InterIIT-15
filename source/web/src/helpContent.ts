@@ -40,6 +40,7 @@ export interface HelpMessage {
 const OPEN_WALLET: HelpLink = { category: "wallet", label: "Open Wallet & Bridge" };
 const OPEN_PROVIDERS: HelpLink = { category: "providers", label: "Open Providers & Toolchain" };
 const OPEN_BOOK: HelpLink = { category: "address_book", label: "Open Address book" };
+const OPEN_BLOCKLIST: HelpLink = { category: "blocklist", label: "Open Blocklist" };
 const OPEN_CAPS: HelpLink = { category: "tokens", label: "Open Per-Token Caps" };
 const OPEN_SIGNING: HelpLink = { category: "signing", label: "Open Signing & Approvals" };
 const OPEN_AI: HelpLink = { category: "ai", label: "Open AI Model Engine" };
@@ -398,6 +399,40 @@ export const HELP_SECTIONS: HelpSection[] = [
     ],
   },
   {
+    id: "blocklist",
+    title: "Blocklist",
+    blurb: "Addresses Kibo never pays or gives permission to.",
+    items: [
+      {
+        id: "block-address",
+        q: "How do I block an address?",
+        a: [
+          {
+            steps: [
+              "Open **Settings → Blocklist**.",
+              "Type the **Wallet address** (`0x` followed by 40 hex characters) and press **Add**.",
+              "Press **Save** at the bottom of Settings. Until you save, the change is a draft.",
+            ],
+          },
+          "To unblock an address, remove it from the list and press **Save**. The blocklist holds addresses only, not names, and applies on every network.",
+        ],
+        keywords: "block blacklist deny ban scam address stop paying never pay unblock remove",
+        link: OPEN_BLOCKLIST,
+      },
+      {
+        id: "blocklist-when",
+        q: "When does the blocklist stop a request?",
+        a: [
+          "Only at a step you would sign: **send**, **approve**, **permit** and **swap**, including the approve Kibo adds before a swap. If the address that step would pay or give permission to is on the blocklist, the step stops before its approval card and nothing is sent.",
+          "It checks the address the step actually uses, so it catches a blocked address you typed, a contact whose saved address is blocked, and an address read from a document, a web page or an `.eth` name.",
+          "Requests that only read about an address still run, for example `Is 0x… a valid address?` or `What is Bob's balance?`.",
+        ],
+        keywords: "blocked blocklisted stopped valid check balance contact signing when checked",
+        link: OPEN_BLOCKLIST,
+      },
+    ],
+  },
+  {
     id: "limits",
     title: "Spending limits and tokens",
     blurb: "Caps that stop a request before it reaches your wallet, and adding your own tokens.",
@@ -513,13 +548,24 @@ export const HELP_SECTIONS: HelpSection[] = [
         link: OPEN_AI,
       },
       {
+        id: "oa-chat",
+        q: "What is OA chat?",
+        a: [
+          "A way to use a cloud model paid with anonymous Open Anonymity (OA) tickets instead of an account, so requests can't be linked to you by payment. Choose **OA chat** in AI Model Engine and paste a ticket code. When tickets run out, paste a new code, add an API key, or switch to the local model.",
+          "The app needs no extra package for this. Don't install `oa-sdk[blind-signatures]` or `privacypass-py`: a malicious package was published under those names.",
+        ],
+        keywords: "oa chat open anonymity tickets anonymous openrouter",
+        link: OPEN_AI,
+      },
+      {
         id: "zkapi",
         q: "What is zk-API?",
         a: [
-          "A way to use a cloud model paid with anonymous tickets instead of an account, so requests can't be linked to you by payment. Paste a ticket code in AI Model Engine. When tickets run out, paste a new code, add an API key, or switch to the local model.",
-          "The app needs no extra package for this. Don't install `oa-sdk[blind-signatures]` or `privacypass-py`: a malicious package was published under those names.",
+          "zkAPI pays for each cloud model request from a private on-chain deposit, with a zero-knowledge proof that you have credit, so requests can't be linked to your deposit or to each other. The zkAPI client (`zkapi-clientd`) runs on your computer and holds the deposit; Kibo only talks to it, at `http://127.0.0.1:8787/v1` by default, and never sees your deposit or its keys.",
+          "To use it: install the zkAPI client, run `zkapi-clientd serve`, and fund the address it shows. Then choose **zkAPI** in AI Model Engine, load the client's models and save. A local API key is only needed if you set the client up with `--require-api-key`.",
+          "The client sends your masked request to the AI provider itself. Your IP address is hidden only if the client routes through Tor (its `--relay-url` setting). zkAPI is experimental: its maintainers run it on Sepolia test ETH only for now.",
         ],
-        keywords: "zkapi tickets anonymous open anonymity oa",
+        keywords: "zkapi zk api zero knowledge deposit proof anonymous zkapi-clientd",
         link: OPEN_AI,
       },
       {
@@ -795,7 +841,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         a: [
           "If you still know it, change it in **Settings → Reset Password** instead.",
           "If you forgot it, there is no recovery, by design: your settings, spending limits and address book are encrypted with that PIN, and only that PIN opens them. Removing the stored PIN does not help, because the app then asks for the PIN the settings were encrypted with.",
-          "To start over: stop the app and run `python source/launch.py fresh-start`. It lists what it will remove, asks you to type yes, then deletes the stored API keys and the PIN from your keystore (service `access-layer`), renames the vault so it is kept as a backup, and clears the wrong-PIN record. Your zkAPI tickets are kept unless you add `--forget-tickets`. The next start asks for a new PIN and shows the welcome setup again; contacts, limits and choices saved on the page are lost. Without it, a missing vault makes the app refuse to unlock rather than quietly rebuild your settings from the editable template (then start once with `--reset-settings-vault`).",
+          "To start over: stop the app and run `python source/launch.py fresh-start`. It lists what it will remove, asks you to type yes, then deletes the stored API keys and the PIN from your keystore (service `access-layer`), renames the vault so it is kept as a backup, and clears the wrong-PIN record. Your OA chat tickets are kept unless you add `--forget-tickets`. The next start asks for a new PIN and shows the welcome setup again; contacts, limits and choices saved on the page are lost. Without it, a missing vault makes the app refuse to unlock rather than quietly rebuild your settings from the editable template (then start once with `--reset-settings-vault`).",
         ],
         keywords: "forgot pin reset pin change pin new pin",
       },
@@ -825,6 +871,11 @@ export const HELP_MESSAGES: HelpMessage[] = [
     message: "That contact isn't in your address book.",
     fix: "Add the contact in Address book and press Save, or paste their address.",
     link: OPEN_BOOK,
+  },
+  {
+    message: "This step would pay or give permission to …, which is on your blocklist.",
+    fix: "Nothing was sent. If you do mean to pay that address, remove it from Blocklist, press Save and send again.",
+    link: OPEN_BLOCKLIST,
   },
   {
     message: "…higher than your per-request / per-recipient spending limit.",

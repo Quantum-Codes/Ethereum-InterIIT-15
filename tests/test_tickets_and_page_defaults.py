@@ -1,4 +1,4 @@
-"""zk-API ticket summary for Settings, and composer choices remembered in the settings file."""
+"""OA chat ticket summary for Settings, and composer choices remembered in the settings file."""
 from __future__ import annotations
 
 import datetime as dt

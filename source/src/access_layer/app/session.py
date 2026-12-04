@@ -101,7 +101,7 @@ from ..front import (
 from ..front.ens_lookup import resolve_tagged_ens
 from ..front.llm import SAMPLING_LIMITS, check_reasoning_effort, check_sampling, check_temperature
 from ..net import transport as net_transport
-from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_provider_models, list_zkapi_models
+from .model_catalog import PROVIDER_ENDPOINTS, PROVIDER_HOSTS, list_oa_models, list_provider_models, list_zkapi_models
 from .model_directory import documented_models, effort_levels
 from .app_info import (
     APP_INFO_ID,
@@ -123,7 +123,7 @@ from ..runner import (
 )
 from ..tools import PERMIT_DEADLINE_SECONDS, TOOLS
 from ..tools.base import UNISWAP_V2_ROUTER, default_spenders_for_chain, mentions_permit2
-from .blocklist import blocklist_hit, parse_blocklist
+from .blocklist import parse_blocklist
 from ..visibility import PageLine, PdfRejected, PdfTooManyPages, pdf_visible_text
 from ..visibility import ocr
 from ..webfetch import SEARCH_PROVIDERS, SearXNGProvider, TavilyProvider, make_fetcher
@@ -193,7 +193,7 @@ _ERC20_SEL_SYMBOL = "0x95d89b41"
 _ERC20_SEL_NAME = "0x06fdde03"
 _ERC20_SEL_DECIMALS = "0x313ce567"
 _LLM_KEYS = frozenset({"base_url", "model", "api_key_env", "timeout_seconds"})
-# Default time limit for a whole cloud or zk-API model reply. Since FL-154 the limit covers the whole
+# Default time limit for a whole cloud or OA chat model reply. Since FL-154 the limit covers the whole
 # reply, not each wait for data; planner bench v3 saw Flash turns of up to 23.3k output tokens (mostly
 # thinking), about two minutes, and Tor adds to that. Local models keep 180 s.
 CLOUD_TIMEOUT_SECONDS = 300
@@ -379,10 +379,38 @@ def _get_api_key(env_name: str) -> Optional[str]:
     return None
 
 
+# OA chat was called "zkAPI" before 4 Dec 2026 (the real zkAPI comes later). The old names are still
+# read, so saved settings, .env files and paid ticket files keep working.
+OA_TICKETS_ENV = "OA_TICKETS_FILE"
+# Model kinds answered by a cloud provider. "oa" (OA chat) and "zkapi" are the anonymous ones: OA chat
+# buys a short-lived OpenRouter key with Open Anonymity tickets; zkAPI is the zkAPI client running on
+# this computer (zkapi-clientd), which pays from a private on-chain deposit with zero-knowledge proofs.
+CLOUD_KINDS = ("cloud", "oa", "zkapi")
+ANON_KINDS = ("oa", "zkapi")
+ZKAPI_DEFAULT_BASE_URL = "http://127.0.0.1:8787/v1"
+ZKAPI_API_KEY_ENV = "ACCESS_LAYER_ZKAPI_API_KEY"
+ZKAPI_ID_PREFIX = "zkapi-client-"
+OA_PROVIDER_NAME = "Open Anonymity (OA chat)"
+ZKAPI_PROVIDER_NAME = "zkAPI (zkapi-clientd on this computer)"
+
+
+def _anon_provider_name(kind: Optional[str]) -> Optional[str]:
+    return OA_PROVIDER_NAME if kind == "oa" else ZKAPI_PROVIDER_NAME if kind == "zkapi" else None
+LEGACY_TICKETS_ENV = "ZKAPI_TICKETS_FILE"
+OA_TICKETS_FILENAME = ".oa_tickets.json"
+LEGACY_TICKETS_FILENAME = ".zkapi_tickets.json"
+
+
+def _default_tickets_path(base_dir: Path) -> Path:
+    """The tickets file in ``base_dir``: the old-named one if only that exists."""
+    new, old = base_dir / OA_TICKETS_FILENAME, base_dir / LEGACY_TICKETS_FILENAME
+    return old if old.is_file() and not new.exists() else new
+
+
 def _collect_settings_secret_envs(settings_path: Path) -> tuple[set[str], set[str]]:
     """Return (api_key_env_names, tickets_env_names) referenced in ``settings_path``."""
     api_envs: set[str] = set()
-    ticket_envs: set[str] = {"ZKAPI_TICKETS_FILE"}
+    ticket_envs: set[str] = {OA_TICKETS_ENV, LEGACY_TICKETS_ENV}
     if not file_overlay.exists(settings_path):  # the vault's copy counts once it is open
         return api_envs, ticket_envs
     try:
@@ -414,7 +442,7 @@ def _collect_settings_secret_envs(settings_path: Path) -> tuple[set[str], set[st
 
 
 def migrate_secrets_on_start(settings_path: Path, env_path: Path) -> dict[str, Any]:
-    """Migrate plain-file secrets (.env, .pin.key, plain zkAPI tickets) to the OS keystore.
+    """Migrate plain-file secrets (.env, .pin.key, plain OA chat tickets) to the OS keystore.
 
     Every item is copied and read back to confirm before the old copy is removed or replaced.
     Does nothing (and logs the fallback notice once) when no system keystore is available.
@@ -441,7 +469,7 @@ def migrate_secrets_on_start(settings_path: Path, env_path: Path) -> dict[str, A
         raw_path = (os.environ.get(t_env) or env_values.get(t_env) or "").strip()
         if raw_path:
             candidate_tickets.append(Path(raw_path))
-    default_tickets = env_path.parent / ".zkapi_tickets.json"
+    default_tickets = _default_tickets_path(env_path.parent)
     if default_tickets.is_file():
         candidate_tickets.append(default_tickets)
 
@@ -483,6 +511,10 @@ def load_env_file(path: Path) -> list[str]:
         if value and not os.environ.get(name) and not secrets_store.get(name):
             os.environ[name] = value
             loaded.append(name)
+    old_tickets = os.environ.get(LEGACY_TICKETS_ENV) or values.get(LEGACY_TICKETS_ENV)
+    if old_tickets and not os.environ.get(OA_TICKETS_ENV):  # .env written before the rename
+        os.environ[OA_TICKETS_ENV] = old_tickets
+        loaded.append(OA_TICKETS_ENV)
     return loaded
 
 
@@ -1354,7 +1386,8 @@ class AppSettings:
     llm: LlmSettings
     # chain id -> its own address book (settings "address_books"); other chains use address_book.
     address_books: dict[int, dict[str, str]] = field(default_factory=dict)
-    # Blocklist (settings "blocklist", a list of 0x addresses): a request containing one is refused at the start.
+    # Blocklist (settings "blocklist", a list of 0x addresses): a signing step that would pay or give permission
+    # to one is stopped before its approval card (dag/executor.py _check_blocklist).
     blocklist: list[str] = field(default_factory=list)
     api_key: Optional[str] = field(default=None, repr=False)
     cloud_llm: Optional[LlmSettings] = None
@@ -1974,8 +2007,15 @@ def _parse_model_options(
             raise _err("bad_settings", f"model_options[{idx}].id must be a non-empty string")
         if not isinstance(label, str) or not label.strip():
             raise _err("bad_settings", f"model_options[{idx}].label must be a non-empty string")
-        if not isinstance(kind, str) or kind not in ("local", "cloud", "zkapi"):
-            raise _err("bad_settings", f"model_options[{idx}].kind must be 'local', 'cloud', or 'zkapi'")
+        if kind == "zkapi" and (
+            "tickets_env" in item
+            or (isinstance(item.get("base_url"), str) and not _is_loopback_url(item["base_url"]))
+        ):
+            # OA chat saved before 4 Dec 2026 was "zkapi" too: it always names a tickets file or the
+            # OpenRouter address. A real zkAPI option is the zkAPI client on this computer.
+            kind = "oa"
+        if not isinstance(kind, str) or kind not in ("local", *CLOUD_KINDS):
+            raise _err("bad_settings", f"model_options[{idx}].kind must be 'local', 'cloud', 'oa' or 'zkapi'")
         oid_clean = oid.strip()
         if oid_clean in seen_ids:
             raise _err("bad_settings", f"duplicate model_options id {oid_clean!r}", id=oid_clean)
@@ -1985,19 +2025,21 @@ def _parse_model_options(
         if not isinstance(raw_tor, bool):
             raise _err("bad_settings", f"model_options[{idx}].tor must be a boolean")
 
-        if kind == "zkapi":
+        if kind == "oa":
             if "api_key_env" in item:
-                raise _err("bad_settings", f"model_options[{idx}].api_key_env is not allowed for zkapi; use tickets_env instead")
+                raise _err("bad_settings", f"model_options[{idx}].api_key_env is not allowed for oa; use tickets_env instead")
             base_url = item.get("base_url")
             model = item.get("model")
             if not isinstance(base_url, str) or not base_url.strip():
                 raise _err("bad_settings", f"model_options[{idx}].base_url must be a non-empty string")
             if not isinstance(model, str) or not model.strip():
                 raise _err("bad_settings", f"model_options[{idx}].model must be a non-empty string")
-            raw_tickets_env = item.get("tickets_env", "ZKAPI_TICKETS_FILE")
+            raw_tickets_env = item.get("tickets_env", "OA_TICKETS_FILE")
             if not isinstance(raw_tickets_env, str):
                 raise _err("bad_settings", f"model_options[{idx}].tickets_env must be a string")
             tickets_env = raw_tickets_env.strip()
+            if tickets_env == LEGACY_TICKETS_ENV:
+                tickets_env = OA_TICKETS_ENV
             if not tickets_env or not _ENV_NAME_RE.fullmatch(tickets_env):
                 raise _err(
                     "key_in_settings_file",
@@ -2031,7 +2073,7 @@ def _parse_model_options(
             )
         else:
             if "tickets_env" in item:
-                raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for zkapi options")
+                raise _err("bad_settings", f"model_options[{idx}].tickets_env is only allowed for oa options")
             sampling_fields = _parse_sampling_fields(item, f"model_options[{idx}]")
             if item.get("reasoning_effort") is not None:
                 if kind != "cloud":
@@ -2041,10 +2083,19 @@ def _parse_model_options(
                 except ModuleError as exc:
                     raise _err("bad_settings", f"model_options[{idx}].{exc.message}") from exc
             llm_sub = {k: v for k, v in item.items() if k in _LLM_KEYS}
+            if kind == "zkapi":
+                # The zkAPI client on this computer; its local API key is optional (--require-api-key).
+                llm_sub.setdefault("base_url", ZKAPI_DEFAULT_BASE_URL)
+                llm_sub.setdefault("api_key_env", ZKAPI_API_KEY_ENV)
+                if not isinstance(llm_sub.get("base_url"), str) or not _is_loopback_url(llm_sub["base_url"]):
+                    raise _err(
+                        "bad_settings",
+                        f"model_options[{idx}].base_url must be the zkAPI client on this computer (such as {ZKAPI_DEFAULT_BASE_URL})",
+                    )
             llm_cfg, api_key = _parse_llm_entry(
                 llm_sub,
-                f"model_options[{idx}]" if kind == "local" else "cloud_llm",
-                allow_missing_key=(kind == "cloud"),
+                f"model_options[{idx}]" if kind in ("local", "zkapi") else "cloud_llm",
+                allow_missing_key=(kind in ("cloud", "zkapi")),
                 default_timeout=180 if kind == "local" else CLOUD_TIMEOUT_SECONDS,
             )
             options.append(
@@ -2063,7 +2114,7 @@ def _parse_model_options(
             )
 
     local_opts = [o for o in options if o.kind == "local"]
-    cloud_opts = [o for o in options if o.kind in ("cloud", "zkapi")]
+    cloud_opts = [o for o in options if o.kind in CLOUD_KINDS]
     if not local_opts:
         raise _err("bad_settings", "model_options must include at least one 'local' option")
 
@@ -2079,7 +2130,7 @@ def _parse_model_options(
 
     local_default = default_id if by_id[default_id].kind == "local" else local_opts[0].id
     if cloud_opts:
-        cloud_default: Optional[str] = default_id if (by_id[default_id].kind in ("cloud", "zkapi")) else cloud_opts[0].id
+        cloud_default: Optional[str] = default_id if (by_id[default_id].kind in CLOUD_KINDS) else cloud_opts[0].id
     else:
         cloud_default = None
     return tuple(options), local_default, cloud_default
@@ -2405,8 +2456,8 @@ def load_settings(path: str | Path) -> AppSettings:
         by_id = {o.id: o for o in model_options}
         if "cloud_model_default" in data:
             raw_cmd = data.get("cloud_model_default")
-            if not isinstance(raw_cmd, str) or raw_cmd.strip() not in by_id or by_id[raw_cmd.strip()].kind not in ("cloud", "zkapi"):
-                raise _err("bad_settings", "cloud_model_default must be the id of a cloud or zkapi entry in model_options")
+            if not isinstance(raw_cmd, str) or raw_cmd.strip() not in by_id or by_id[raw_cmd.strip()].kind not in CLOUD_KINDS:
+                raise _err("bad_settings", "cloud_model_default must be the id of a cloud or oa entry in model_options")
             cloud_model_default = raw_cmd.strip()
         local_opt = by_id[model_default]
         llm_settings = local_opt.to_llm_settings()
@@ -2458,19 +2509,19 @@ def load_settings(path: str | Path) -> AppSettings:
     else:
         raise _err("bad_settings", "missing required settings fields: ['llm']")
 
-    zkapi_ticket_secrets: list[str] = []
+    oa_ticket_secrets: list[str] = []
     for opt in model_options:
-        if opt.kind == "zkapi" and opt.tickets_env:
+        if opt.kind == "oa" and opt.tickets_env:
             tf = os.environ.get(opt.tickets_env, "").strip()
             if tf:
-                zkapi_ticket_secrets.extend(_extract_ticket_secrets_from_file(tf))
+                oa_ticket_secrets.extend(_extract_ticket_secrets_from_file(tf))
 
     all_secrets = tuple(
         dict.fromkeys(
             [opt.api_key for opt in model_options if opt.api_key]
             + [opt.api_key for opt in rpc_options if opt.api_key]
             + [opt.api_key for opt in search_options if opt.api_key]
-            + zkapi_ticket_secrets
+            + oa_ticket_secrets
         )
     )
 
@@ -2739,8 +2790,10 @@ class _RecordedLlm:
         label: str | None = None,
         unlinkable: bool = False,
         provider: str | None = None,
+        forwarded: bool = False,
     ) -> None:
         self._inner = inner
+        self._forwarded = forwarded
         self._recorder = recorder
         self._url = getattr(inner, "base_url", None) or url
         self._is_local = is_local
@@ -2758,6 +2811,7 @@ class _RecordedLlm:
             label=self._label,
             unlinkable=self._unlinkable,
             provider=self._provider,
+            forwarded=self._forwarded,
         )
         with suppress_llm_observer():
             return self._inner(messages)
@@ -2809,16 +2863,16 @@ def make_llm_for_option(opt: "ModelOption", api_key: Optional[str] = None) -> An
     )
 
 
-# Reply limit sent with every zk-API call when the model's settings set none. OpenRouter checks a
+# Reply limit sent with every OA chat call when the model's settings set none. OpenRouter checks a
 # request's worst case (prompt + max_tokens) against the ephemeral key's credit before it answers;
 # with no max_tokens it assumes the model's whole output window and a small ticket-bought key gets
 # HTTP 402 at once (FL-151). Thinking tokens count against this limit: in planner bench v3 (558
 # Gemini 3.8 Flash planner turns) the median turn used 594 output tokens, p99 10.6k and the largest
 # 23.3k, nearly all thinking. A key that cannot cover this gets one retry under what it can afford.
-ZKAPI_DEFAULT_MAX_TOKENS = 32768
+OA_DEFAULT_MAX_TOKENS = 32768
 # Smallest reply limit worth retrying with after OpenRouter says a key "can only afford" fewer tokens
 # (below this, Flash's thinking alone often fills the reply and the plan comes back cut off).
-ZKAPI_MIN_MAX_TOKENS = 2048
+OA_MIN_MAX_TOKENS = 2048
 _AFFORD_RE = re.compile(r"can only afford\s+(\d+)", re.IGNORECASE)
 
 
@@ -2829,7 +2883,67 @@ def _http_status(exc: ModuleError) -> Optional[int]:
     return status if isinstance(status, int) else None
 
 
+_ZKAPI_BUSY_WORDS = ("pending_settlement", "exit_locked", "ownership_proof_sent", "settlement", "escape")
+_ZKAPI_NO_BALANCE_WORDS = ("insufficient", "balance", "deposit", "fund", "nullifier_used", "tickets_unavailable", "payment")
+
+
 class ZkApiLlm:
+    """Chat-completions client for the zkAPI client on this computer (zkapi-clientd, OpenAI-compatible).
+
+    The client pays each request from the user's private on-chain zkAPI deposit with a zero-knowledge
+    proof and forwards it to the provider with a short-lived key; this app never sees the deposit,
+    the proof or the provider key. Failures become ``zkapi_*`` codes the page explains.
+    """
+
+    def __init__(self, opt: "ModelOption") -> None:
+        self.base_url = opt.base_url
+        self.model = opt.model
+        self.timeout_seconds = opt.timeout_seconds
+        sampling = dict(opt.sampling())
+        sampling.setdefault("max_tokens", OA_DEFAULT_MAX_TOKENS)
+        self._call = make_llm(
+            opt.base_url,
+            opt.model,
+            opt.api_key,
+            timeout=opt.timeout_seconds,
+            temperature=opt.effective_temperature(),
+            sampling=sampling,
+            reasoning_effort=None,
+            local_server=False,
+        )
+
+    def __call__(self, messages: list[dict[str, str]]) -> str:
+        try:
+            return self._call(messages)
+        except ModuleError as exc:
+            raise self._explain(exc) from None
+
+    def _explain(self, exc: ModuleError) -> ModuleError:
+        details = exc.details if isinstance(exc.details, dict) else {}
+        reason = details.get("provider_message")
+        extra = {"provider_message": reason} if reason else {}
+        if exc.code == "request_failed" and details.get("connection_refused"):
+            return _err(
+                "zkapi_not_running",
+                f"The zkAPI client is not running at {self.base_url}. Start it with `zkapi-clientd serve`.",
+                url=self.base_url,
+            )
+        if exc.code != "http_error":
+            return exc
+        status = details.get("status")
+        text = (str(reason or "") + " " + exc.message).lower()
+        if details.get("key_rejected") or status in (401, 403):
+            return _err("zkapi_key_rejected", "The zkAPI client refused the local API key.", status=status, **extra)
+        if status == 409 or any(w in text for w in _ZKAPI_BUSY_WORDS):
+            return _err("zkapi_busy", f"The zkAPI client is settling or withdrawing (HTTP {status}).", status=status, **extra)
+        if status == 402 or any(w in text for w in _ZKAPI_NO_BALANCE_WORDS):
+            return _err("zkapi_no_balance", f"The zkAPI balance cannot pay for this request (HTTP {status}).", status=status, **extra)
+        if status == 404 or "model" in text:
+            return _err("zkapi_model_unavailable", f"The zkAPI client does not offer {self.model} (HTTP {status}).", status=status, **extra)
+        return _err("zkapi_failed", f"The zkAPI client answered HTTP {status}.", status=status, **extra)
+
+
+class OaChatLlm:
     """OpenAI-compatible LLM client using unlinkable ephemeral keys bought with OA tickets (oa_tickets.py).
 
     One key lease (``cost`` tickets) lasts about 20 minutes and is reused for every call until it
@@ -2857,7 +2971,7 @@ class ZkApiLlm:
         # Left out for OpenAI / Anthropic / xAI models on OpenRouter, which reject 0.
         self.temperature = temperature
         self._sampling = {k: v for k, v in (sampling or {}).items() if k != "temperature"}
-        self._sampling.setdefault("max_tokens", ZKAPI_DEFAULT_MAX_TOKENS)
+        self._sampling.setdefault("max_tokens", OA_DEFAULT_MAX_TOKENS)
         self.reasoning_effort = reasoning_effort
         self._register_secret = register_secret
         self._on_tickets_changed = on_tickets_changed
@@ -2904,19 +3018,19 @@ class ZkApiLlm:
         )
 
     def _tickets_path(self) -> Path:
-        tickets_env = self.tickets_env or "ZKAPI_TICKETS_FILE"
+        tickets_env = self.tickets_env or "OA_TICKETS_FILE"
         tickets_path_raw = os.environ.get(tickets_env, "").strip()
         if not tickets_path_raw:
             raise _err(
-                "zkapi_tickets_missing",
-                f"zk-API tickets file environment variable {tickets_env!r} is not set",
+                "oa_tickets_missing",
+                f"OA chat tickets file environment variable {tickets_env!r} is not set",
                 tickets_env=tickets_env,
             )
         tickets_path = Path(tickets_path_raw)
         if not tickets_path.is_file():
             raise _err(
-                "zkapi_tickets_missing",
-                f"zk-API tickets file not found at {str(tickets_path)!r}",
+                "oa_tickets_missing",
+                f"OA chat tickets file not found at {str(tickets_path)!r}",
                 tickets_file=str(tickets_path),
             )
         return tickets_path
@@ -2960,29 +3074,29 @@ class ZkApiLlm:
             if not station_notified and outer_observer is not None:
                 outer_observer(
                     f"{oa_tickets.DEFAULT_ORG_API_BASE.rstrip('/')}/api/request_key",
-                    "redeeming a zk-API payment ticket for a short-lived key",
+                    "redeeming an OA chat payment ticket for a short-lived key",
                 )
             lease_failed = False
         except oa_tickets.TicketRedeemError as exc:
             code = {
-                "tickets_exhausted": "zkapi_exhausted",
-                "ticket_spent": "zkapi_exhausted",
-                "tickets_missing": "zkapi_tickets_missing",
-                "tickets_unreadable": "zkapi_tickets_unreadable",
-                "bad_tickets_file": "zkapi_tickets_unreadable",
-                "unreachable": "zkapi_unreachable",
-                "model_not_available": "zkapi_model_unavailable",
-            }.get(exc.code, "zkapi_failed")
+                "tickets_exhausted": "oa_exhausted",
+                "ticket_spent": "oa_exhausted",
+                "tickets_missing": "oa_tickets_missing",
+                "tickets_unreadable": "oa_tickets_unreadable",
+                "bad_tickets_file": "oa_tickets_unreadable",
+                "unreachable": "oa_unreachable",
+                "model_not_available": "oa_model_unavailable",
+            }.get(exc.code, "oa_failed")
             text = {
-                "zkapi_exhausted": f"zk-API credits exhausted: {exc}",
-                "zkapi_tickets_unreadable": f"zk-API tickets file {str(tickets_path)!r} is malformed: {exc}",
-                "zkapi_unreachable": f"zk-API station request failed: {exc}",
-            }.get(code, f"zk-API error: {exc}")
+                "oa_exhausted": f"OA chat credits exhausted: {exc}",
+                "oa_tickets_unreadable": f"OA chat tickets file {str(tickets_path)!r} is malformed: {exc}",
+                "oa_unreachable": f"OA ticket station request failed: {exc}",
+            }.get(code, f"OA chat error: {exc}")
             raise _err(code, text, error=str(exc)) from exc
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
-            raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} is malformed: {exc}", error=str(exc)) from exc
+            raise _err("oa_tickets_unreadable", f"OA chat tickets file {str(tickets_path)!r} is malformed: {exc}", error=str(exc)) from exc
         except OSError as exc:
-            raise _err("zkapi_tickets_unreadable", f"zk-API tickets file {str(tickets_path)!r} cannot be read: {exc}", error=str(exc)) from exc
+            raise _err("oa_tickets_unreadable", f"OA chat tickets file {str(tickets_path)!r} cannot be read: {exc}", error=str(exc)) from exc
         finally:
             if lease_failed:
                 self._notify_tickets_changed()  # tickets may have been archived; refresh Settings
@@ -2990,7 +3104,7 @@ class ZkApiLlm:
         key = lease.get("key") if isinstance(lease, dict) else None
         if not isinstance(key, str) or not key.strip():
             self._notify_tickets_changed()
-            raise _err("zkapi_failed", "zk-API station did not return an ephemeral key")
+            raise _err("oa_failed", "OA ticket station did not return an ephemeral key")
 
         key_clean = key.strip()
         if self._register_secret is not None:
@@ -3017,7 +3131,7 @@ class ZkApiLlm:
             if match is None:
                 raise
             affordable = int(int(match.group(1)) * 0.9)
-            if affordable < ZKAPI_MIN_MAX_TOKENS or affordable >= self._active_max_tokens:
+            if affordable < OA_MIN_MAX_TOKENS or affordable >= self._active_max_tokens:
                 raise
             # The key still has credit, just not for the full reply limit: keep the key, ask for less.
             self._active_max_tokens = affordable
@@ -3035,19 +3149,19 @@ class ZkApiLlm:
         detail = f": {reason}" if reason else ""
         if status in (401, 402) and active == 0:
             return _err(
-                "zkapi_exhausted",
-                f"zk-API key ran out of credit (HTTP {status}{detail}) and no tickets are left; "
+                "oa_exhausted",
+                f"OA chat key ran out of credit (HTTP {status}{detail}) and no tickets are left; "
                 "add a new ticket code, use a cloud API key, or switch to the local model.",
                 status=status,
                 active_tickets=active,
                 provider_message=reason,
             )
-        when = "a zk-API key bought just now" if fresh else "the zk-API key"
+        when = "an OA chat key bought just now" if fresh else "the OA chat key"
         tickets_note = (
             f" No more tickets were spent; {active} still unspent." if active is not None else " No more tickets were spent."
         )
         return _err(
-            "zkapi_key_rejected",
+            "oa_key_rejected",
             f"OpenRouter refused {when} with HTTP {status}{detail}.{tickets_note}",
             status=status,
             active_tickets=active,
@@ -3395,7 +3509,7 @@ class AppSession:
         self.connect_timeout = connect_timeout
         self._run_id_factory = run_id_factory or (lambda: f"run-{uuid.uuid4().hex[:12]}")
         self._write = write_line or print
-        # A list, not a copy, so a secret registered mid-run (the zk-API ephemeral
+        # A list, not a copy, so a secret registered mid-run (the OA chat ephemeral
         # key) is visible to the egress recorder and log capture created earlier.
         self._secret_values: list[str] = [s for s in secret_values if s]
         self._auto_approver = AutoApprover(policy)
@@ -3432,7 +3546,7 @@ class AppSession:
             assert model_options is not None
             self._model_options: tuple[ModelOption, ...] = tuple(model_options)
             local_opts = [o for o in self._model_options if o.kind == "local"]
-            cloud_opts = [o for o in self._model_options if o.kind in ("cloud", "zkapi")]
+            cloud_opts = [o for o in self._model_options if o.kind in CLOUD_KINDS]
             self._model_default: str = model_default or (local_opts[0].id if local_opts else self._model_options[0].id)
             self._cloud_model_default: Optional[str] = (
                 cloud_model_default if cloud_model_default is not None else (cloud_opts[0].id if cloud_opts else None)
@@ -3677,11 +3791,11 @@ class AppSession:
     def _get_llm_client(self, opt: ModelOption) -> Any:
         client = self._llm_clients.get(opt.id)
         if client is None:
-            if opt.kind == "zkapi":
-                client = ZkApiLlm(
+            if opt.kind == "oa":
+                client = OaChatLlm(
                     base_url=opt.base_url,
                     model=opt.model,
-                    tickets_env=opt.tickets_env or "ZKAPI_TICKETS_FILE",
+                    tickets_env=opt.tickets_env or "OA_TICKETS_FILE",
                     timeout_seconds=opt.timeout_seconds,
                     register_secret=self._register_secret,
                     temperature=opt.effective_temperature(),
@@ -3689,6 +3803,8 @@ class AppSession:
                     sampling=opt.sampling(),
                     reasoning_effort=opt.reasoning_effort,
                 )
+            elif opt.kind == "zkapi":
+                client = ZkApiLlm(opt)
             else:
                 client = make_llm_for_option(opt)
             self._llm_clients[opt.id] = client
@@ -3697,12 +3813,12 @@ class AppSession:
     def _cloud_setup_models(self) -> list[dict[str, Any]]:
         models: list[dict[str, Any]] = []
         for opt in self._model_options:
-            if opt.kind not in ("cloud", "zkapi"):
+            if opt.kind not in CLOUD_KINDS:
                 continue
             active_tickets: Optional[int] = None
             tickets_info: Optional[dict[str, Any]] = None
-            if opt.kind == "zkapi":
-                ticket_env = opt.tickets_env or "ZKAPI_TICKETS_FILE"
+            if opt.kind == "oa":
+                ticket_env = opt.tickets_env or "OA_TICKETS_FILE"
                 ticket_path = os.environ.get(ticket_env, "").strip() or (self._read_env_secret(ticket_env) or "").strip()
                 if ticket_path and Path(ticket_path).is_file():
                     os.environ.setdefault(ticket_env, ticket_path)
@@ -3717,7 +3833,7 @@ class AppSession:
                         }
                         zk_client = self._llm_clients.get(opt.id)
                         live_key = False
-                        if isinstance(zk_client, ZkApiLlm):
+                        if isinstance(zk_client, OaChatLlm):
                             live_key = zk_client.has_usable_key()
                             expires = zk_client.key_expires_at()
                             if expires is not None:
@@ -3733,6 +3849,8 @@ class AppSession:
                     key_set = active_tickets is None or active_tickets > 0 or live_key
                 else:
                     key_set = False
+            elif opt.kind == "zkapi":
+                key_set = True  # no secret needed: the client on this computer holds the deposit
             else:
                 key_set = bool(opt.api_key)
             models.append(
@@ -3751,6 +3869,7 @@ class AppSession:
                     if opt.kind == "cloud"
                     else [],
                     "tor": opt.tor,
+                    **({"local_key_set": bool(opt.api_key)} if opt.kind == "zkapi" else {}),
                 }
             )
         return models
@@ -3920,7 +4039,8 @@ class AppSession:
             local_model=_model(local_opt),
             cloud_model=_model(cloud_opt),
             cloud_kind=(
-                "zkAPI via Open Anonymity tickets" if getattr(cloud_opt, "kind", None) == "zkapi"
+                "OA chat (Open Anonymity tickets)" if getattr(cloud_opt, "kind", None) == "oa"
+                else "zkAPI (zkapi-clientd on this computer)" if getattr(cloud_opt, "kind", None) == "zkapi"
                 else "Normal API" if cloud_opt is not None else None
             ),
             cloud_effort=getattr(cloud_opt, "reasoning_effort", None),
@@ -3986,16 +4106,29 @@ class AppSession:
     def list_models_for_page(self, msg: dict[str, Any]) -> list[dict[str, Any]]:
         """Models a provider offers now, from its own endpoint (see model_catalog).
 
-        target is "zkapi" or a provider name (gemini, openai, xai, anthropic). The key is the one the
+        target is "oa" (OA chat), "zkapi" (the zkAPI client on this computer) or a provider name (gemini, openai, xai, anthropic). The key is the one the
         page sent with the request (pasted, not saved yet), else the key of a configured option for
         that provider, else the provider's environment variable. With no key at all, the list is the
         one from the provider's documentation (model_directory.py). Only fixed hosts are asked.
         """
         target = msg.get("target")
+        if target == "oa":
+            return list_oa_models()
         if target == "zkapi":
-            return list_zkapi_models()
+            raw_base = msg.get("base_url")
+            saved = next((o for o in self._model_options if o.kind == "zkapi"), None) if self is not None else None
+            base = raw_base.strip() if isinstance(raw_base, str) and raw_base.strip() else (
+                saved.base_url if saved is not None else ZKAPI_DEFAULT_BASE_URL
+            )
+            if not _is_loopback_url(base):
+                raise _err("bad_setup", "base_url must be the zkAPI client on this computer")
+            raw_local_key = msg.get("api_key")
+            local_key = raw_local_key.strip() if isinstance(raw_local_key, str) and raw_local_key.strip() else (
+                saved.api_key if saved is not None else None
+            )
+            return list_zkapi_models(base, local_key)
         if not isinstance(target, str) or target not in PROVIDER_ENDPOINTS:
-            raise _err("bad_setup", f"target must be zkapi or one of {sorted(PROVIDER_ENDPOINTS)}")
+            raise _err("bad_setup", f"target must be oa, zkapi or one of {sorted(PROVIDER_ENDPOINTS)}")
         raw_key = msg.get("api_key")
         key = raw_key.strip() if isinstance(raw_key, str) and raw_key.strip() else None
         if key is not None and (len(key) > 512 or any(c.isspace() for c in key)):
@@ -4262,7 +4395,7 @@ class AppSession:
                 raise _err("bad_setup", "cloud_model must be a non-empty string")
             cloud_id_raw = raw_cloud.strip()
             target = self._model_by_id.get(cloud_id_raw)
-            if target is not None and target.kind not in ("cloud", "zkapi"):
+            if target is not None and target.kind not in CLOUD_KINDS:
                 raise _err("bad_setup", "cloud_model must be a configured cloud model")
             if target is None:
                 if _MODEL_ID_RE.fullmatch(cloud_id_raw) is None:
@@ -4304,19 +4437,26 @@ class AppSession:
                 raise _err("bad_setup", "model is required to add a cloud model")
             if not isinstance(raw_url, str) or not raw_url.strip():
                 raise _err("bad_setup", "base_url is required to add a cloud model")
-            creating_zkapi = create_id.startswith("zkapi") or ticket_code is not None
+            # Ids the page builds: "oa-<model>" (OA chat; "zkapi-<model>" before 4 Dec 2026),
+            # "zkapi-client-<model>" (zkAPI), anything else a Normal API model.
+            creating_zkapi = create_id.startswith(ZKAPI_ID_PREFIX)
+            creating_oa = not creating_zkapi and (create_id.startswith(("oa-", "zkapi-")) or ticket_code is not None)
             raw_provider = msg.get("provider")
             provider: Optional[dict[str, str]] = None
             if raw_provider is not None:
                 if not isinstance(raw_provider, str) or raw_provider.strip() not in CLOUD_PROVIDERS:
                     raise _err("bad_setup", f"provider must be one of {sorted(CLOUD_PROVIDERS)}")
-                if creating_zkapi:
-                    raise _err("bad_setup", "zk-API models do not take a provider; choose the model id instead")
+                if creating_oa or creating_zkapi:
+                    raise _err("bad_setup", "OA chat and zkAPI models do not take a provider; choose the model id instead")
                 provider = CLOUD_PROVIDERS[raw_provider.strip()]
-            if not creating_zkapi and new_secret is None:
+            if creating_zkapi and ticket_code is not None:
+                raise _err("bad_setup", "ticket_code is only allowed for OA chat models")
+            if creating_zkapi and not _is_loopback_url(raw_url.strip()):
+                raise _err("bad_setup", f"base_url must be the zkAPI client on this computer (such as {ZKAPI_DEFAULT_BASE_URL})")
+            if not creating_oa and not creating_zkapi and new_secret is None:
                 raise _err("bad_setup", "api_key is required to add a cloud model")
-            if creating_zkapi and ticket_code is None:
-                raise _err("bad_setup", "ticket_code is required to add a zk-API model")
+            if creating_oa and ticket_code is None:
+                raise _err("bad_setup", "ticket_code is required to add an OA chat model")
             timeout = float(CLOUD_TIMEOUT_SECONDS)
             if "timeout_seconds" in msg:
                 raw_timeout = msg.get("timeout_seconds")
@@ -4332,15 +4472,27 @@ class AppSession:
             model_name = raw_model.strip()
             base_url = raw_url.strip()
             if creating_zkapi:
-                label = f"{model_name} via zkAPI (Open Anonymity)"
+                new_client = None
+                new_opt = ModelOption(
+                    id=create_id,
+                    label=f"{model_name} via zkAPI",
+                    kind="zkapi",
+                    base_url=base_url,
+                    model=model_name,
+                    api_key_env=ZKAPI_API_KEY_ENV,
+                    timeout_seconds=timeout,
+                    api_key=new_secret,
+                )
+            elif creating_oa:
+                label = f"{model_name} via OA chat (Open Anonymity)"
                 new_client = None
                 new_opt = ModelOption(
                     id=create_id,
                     label=label,
-                    kind="zkapi",
+                    kind="oa",
                     base_url=base_url,
                     model=model_name,
-                    tickets_env="ZKAPI_TICKETS_FILE",
+                    tickets_env="OA_TICKETS_FILE",
                     timeout_seconds=timeout,
                 )
             else:
@@ -4365,10 +4517,10 @@ class AppSession:
         elif target is not None and any(
             k in msg for k in ("model", "base_url", "timeout_seconds", "api_key", "clear_api_key", "ticket_code", "clear_ticket_code", "reasoning_effort")
         ):
-            if target.kind == "zkapi" and (new_secret is not None or clear_secret):
-                raise _err("bad_setup", "zk-API models use a tickets file, not an API key")
-            if target.kind != "zkapi" and (ticket_code is not None or clear_tickets):
-                raise _err("bad_setup", "ticket_code is only allowed for zk-API models")
+            if target.kind == "oa" and (new_secret is not None or clear_secret):
+                raise _err("bad_setup", "OA chat models use a tickets file, not an API key")
+            if target.kind != "oa" and (ticket_code is not None or clear_tickets):
+                raise _err("bad_setup", "ticket_code is only allowed for OA chat models")
             model_name = target.model
             base_url = target.base_url
             timeout = target.timeout_seconds
@@ -4383,6 +4535,8 @@ class AppSession:
                 if not isinstance(raw_url, str) or not raw_url.strip():
                     raise _err("bad_setup", "base_url must be a non-empty string")
                 base_url = raw_url.strip()
+                if target.kind == "zkapi" and not _is_loopback_url(base_url):
+                    raise _err("bad_setup", f"base_url must be the zkAPI client on this computer (such as {ZKAPI_DEFAULT_BASE_URL})")
             if "timeout_seconds" in msg:
                 raw_timeout = msg.get("timeout_seconds")
                 if (
@@ -4398,7 +4552,7 @@ class AppSession:
                 api_key = new_secret
             new_label = target.label
             if model_name != target.model and target.model and target.model in target.label:
-                # Labels the app wrote name the model ("... via zkAPI", "OpenAI: <model> (cloud)").
+                # Labels the app wrote name the model ("... via OA chat", "OpenAI: <model> (cloud)").
                 new_label = target.label.replace(target.model, model_name)
             new_opt = replace(
                 target,
@@ -4623,11 +4777,11 @@ class AppSession:
             if hidden_builtin_add is None:
                 with self._setup_lock:
                     self._check_custom_token_fits(add_token_obj)
-        zkapi_redeem_note = ""
+        oa_redeem_note = ""
         env_failed = False
         if new_opt is not None and target is not None:
-            if clear_tickets and target.kind == "zkapi":
-                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
+            if clear_tickets and target.kind == "oa":
+                tickets_env = target.tickets_env or "OA_TICKETS_FILE"
                 os.environ.pop(tickets_env, None)
                 try:
                     self._write_env_secret(tickets_env, None)
@@ -4635,14 +4789,14 @@ class AppSession:
                     env_failed = True
                     log.warning("page setup could not clear %s from env file", tickets_env)
                 existing_client = self._llm_clients.get(target.id)
-                if isinstance(existing_client, ZkApiLlm):
+                if isinstance(existing_client, OaChatLlm):
                     existing_client._active_key = None
                     existing_client._active_client = None
                     existing_client._expires_at_unix = None
-                zkapi_redeem_note = "Settings saved. Tickets unbound."
-            elif ticket_code is not None and target.kind == "zkapi":
-                tickets_env = target.tickets_env or "ZKAPI_TICKETS_FILE"
-                _, redeem_res = self._redeem_zkapi_ticket_code(ticket_code, tickets_env, model_id=target.id)
+                oa_redeem_note = "Settings saved. Tickets unbound."
+            elif ticket_code is not None and target.kind == "oa":
+                tickets_env = target.tickets_env or "OA_TICKETS_FILE"
+                _, redeem_res = self._redeem_oa_ticket_code(ticket_code, tickets_env, model_id=target.id)
                 self._register_secret(ticket_code)
                 try:
                     from . import oa_tickets
@@ -4651,7 +4805,7 @@ class AppSession:
                 except Exception:  # noqa: BLE001
                     total_active = None
                 if getattr(redeem_res, "already_redeemed", False):
-                    zkapi_redeem_note = (
+                    oa_redeem_note = (
                         f"This ticket code was already redeemed ({total_active} active tickets ready)."
                         if total_active is not None
                         else "This ticket code was already redeemed; your existing tickets are ready."
@@ -4981,8 +5135,8 @@ class AppSession:
             return "Settings saved. Saved API key cleared."
         if search_key_cleared:
             return "Settings saved. Search API key cleared."
-        if zkapi_redeem_note:
-            return zkapi_redeem_note
+        if oa_redeem_note:
+            return oa_redeem_note
         return "Settings saved."
 
     def _check_custom_token_fits(self, tok: Token) -> None:
@@ -5270,7 +5424,10 @@ class AppSession:
             return None
         path = Path(self._env_path)
         try:
-            return self._read_env_file(path).get(name)
+            values = self._read_env_file(path)
+            if name == OA_TICKETS_ENV and not values.get(name):
+                return values.get(LEGACY_TICKETS_ENV)  # .env written before the rename
+            return values.get(name)
         except (OSError, UnicodeError):
             log.warning("Could not read env file %s", path)
             return None
@@ -5296,7 +5453,7 @@ class AppSession:
             lines.append(f'{key}="{escaped}"')
         secrets_store._atomic_write_bytes(path, ("\n".join(lines) + "\n").encode("utf-8"))
 
-    def _redeem_zkapi_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> tuple[Path, Any]:
+    def _redeem_oa_ticket_code(self, code: str, tickets_env: str, *, model_id: str) -> tuple[Path, Any]:
         from . import oa_tickets
 
         code = code.strip()
@@ -5312,7 +5469,7 @@ class AppSession:
             tickets_path = Path(existing_path)
         else:
             base_dir = Path(self._env_path).parent if self._env_path else Path.cwd()
-            tickets_path = base_dir / ".zkapi_tickets.json"
+            tickets_path = _default_tickets_path(base_dir)
 
         tickets_path.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -5326,7 +5483,7 @@ class AppSession:
                         extra = f" (Note: you already have {existing_active} active tickets saved in {tickets_path.name}.)"
                 except Exception:  # noqa: BLE001
                     pass
-            raise _err("bad_setup", f"Could not redeem zk-API ticket code: {exc}{extra}") from exc
+            raise _err("bad_setup", f"Could not redeem OA chat ticket code: {exc}{extra}") from exc
 
         os.environ[tickets_env] = str(tickets_path)
         try:
@@ -5338,7 +5495,7 @@ class AppSession:
             self._register_secret(secret)
 
         existing_client = self._llm_clients.get(model_id)
-        if isinstance(existing_client, ZkApiLlm):
+        if isinstance(existing_client, OaChatLlm):
             existing_client._active_key = None
             existing_client._active_client = None
             existing_client._expires_at_unix = None
@@ -5568,7 +5725,7 @@ class AppSession:
                     f"{rpc_opt.label} needs the API key {rpc_opt.api_key_env}; save it in the system keystore or add it to .env first, then choose it.",
                 )
         model = _pick("model", {o.id for o in self._model_options if o.kind == "local"})
-        cloud_model = _pick("cloud_model", {o.id for o in self._model_options if o.kind in ("cloud", "zkapi")})
+        cloud_model = _pick("cloud_model", {o.id for o in self._model_options if o.kind in CLOUD_KINDS})
         exchange = _pick("exchange", {o.id for o in self._exchange_options})
         search = _pick("search", {o.id for o in self._search_options}) if self._has_explicit_search_options else None
         switches: dict[str, Any] = {}
@@ -6256,7 +6413,7 @@ class AppSession:
                     tor_impossible=self._tor_impossible_hosts(),
                 ),
                 oa_tickets.observe_station_calls(
-                    lambda url, purpose: recorder.record_zkapi_station(url=url, purpose=purpose)
+                    lambda url, purpose: recorder.record_oa_station(url=url, purpose=purpose)
                 ),
             ):
                 self._execute_prompt(run_id, prompt, recorder=recorder, tracking=tracking)
@@ -6411,31 +6568,6 @@ class AppSession:
                 self.bridge.end_run(run_id)
         return run_id
 
-    def _refuse_blocklisted_contacts(self, tagged: Any) -> None:
-        """A contact named in the request whose address-book address is on the blocklist stops the run.
-
-        Same lookup the planner uses to resolve contacts (front/planner.py _preresolve_contacts): every
-        `<name_i>` is an address-book name, matched exactly and case-insensitively. Deterministic, and done
-        before the model is called."""
-        if not self.blocklist:
-            return
-        blocked = {a.lower() for a in self.blocklist}
-        book = {name.strip().lower(): (name, addr) for name, addr in self.address_book.items()}
-        for entry in getattr(tagged, "entries", None) or []:
-            if not re.fullmatch(r"<name_\d+>", str(getattr(entry, "placeholder", ""))):
-                continue
-            value = getattr(entry, "value", None)
-            match = book.get(value.strip().lower()) if isinstance(value, str) else None
-            if match is not None and str(match[1]).lower() in blocked:
-                raise _err(
-                    "blocklisted",
-                    f"Your contact {match[0]} has the address {match[1]}, which is on your blocklist, so this "
-                    "request was stopped before it ran. Nothing was sent. To pay them, remove the address "
-                    "from Settings -> Blocklist.",
-                    blocked=match[1],
-                    contact=match[0],
-                )
-
     def _permit2_expiry_for(self, prompt: Any) -> Optional[int]:
         """Settings -> Permits "Set every time": a prompt that names Permit2 must carry the expiry the user
         picked on the page (a deterministic word check, no model). Returns the Unix time to use, or None
@@ -6476,15 +6608,9 @@ class AppSession:
         if recorder is None:
             recorder = EgressRecorder(secrets=self._secret_values)
         self._check_cancelled(run_id)
-        # Blocklist: a deterministic check of the typed request for blocked addresses, before anything runs.
-        hit = blocklist_hit(str(getattr(prompt, "text", "") or ""), self.blocklist)
-        if hit is not None:
-            raise _err(
-                "blocklisted",
-                f"The address {hit} is on your blocklist, so this request was stopped before it ran. "
-                "Nothing was sent. To pay it, remove it from Settings -> Blocklist.",
-                blocked=hit,
-            )
+        # Blocklist: checked only where a step would sign (dag/executor.py _check_blocklist), on the resolved
+        # addresses in the transaction or typed data. A request that only reads about a blocked address
+        # ("is 0x... valid?", a balance check) runs normally.
         self._use_address_book_for(getattr(prompt, "chain_id", None))
 
         raw_rpc_id = getattr(prompt, "rpc", None)
@@ -6628,7 +6754,7 @@ class AppSession:
             not isinstance(raw_cloud_id, str)
             or not raw_cloud_id.strip()
             or raw_cloud_id.strip() not in self._model_by_id
-            or self._model_by_id[raw_cloud_id.strip()].kind not in ("cloud", "zkapi")
+            or self._model_by_id[raw_cloud_id.strip()].kind not in CLOUD_KINDS
         ):
             raise _err("bad_prompt", f"unknown or invalid cloud_model option: {raw_cloud_id!r}")
         else:
@@ -6642,18 +6768,25 @@ class AppSession:
         )
         fallback_cloud_opt = (
             next((o for o in self._model_options if o.kind == "cloud" and bool(o.api_key)), None)
-            if selected_cloud_opt is not None and selected_cloud_opt.kind == "zkapi"
+            if selected_cloud_opt is not None and selected_cloud_opt.kind in ANON_KINDS
             else None
         )
-        if selected_cloud_opt is not None and selected_cloud_opt.kind == "zkapi" and fallback_cloud_opt is not None and selected_cloud_llm is not None:
-            zkapi_inner = selected_cloud_llm
+        if selected_cloud_opt is not None and selected_cloud_opt.kind in ANON_KINDS and fallback_cloud_opt is not None and selected_cloud_llm is not None:
+            anon_name = "OA chat" if selected_cloud_opt.kind == "oa" else "zkAPI"
+            oa_inner = selected_cloud_llm
             fallback_inner = self._get_llm_client(fallback_cloud_opt)
-            _zkapi_fallback_codes = frozenset({
-                "zkapi_tickets_missing",
-                "zkapi_tickets_unreadable",
-                "zkapi_exhausted",
+            _oa_fallback_codes = frozenset({
+                "oa_tickets_missing",
+                "oa_tickets_unreadable",
+                "oa_exhausted",
+                "oa_key_rejected",
+                "oa_unreachable",
+                "oa_model_unavailable",
+                "oa_failed",
+                "zkapi_not_running",
                 "zkapi_key_rejected",
-                "zkapi_unreachable",
+                "zkapi_busy",
+                "zkapi_no_balance",
                 "zkapi_model_unavailable",
                 "zkapi_failed",
             })
@@ -6665,24 +6798,28 @@ class AppSession:
                 if _using_fallback:
                     return fallback_inner(messages)
                 try:
-                    return zkapi_inner(messages)
+                    return oa_inner(messages)
                 except ModuleError as exc:
-                    if exc.code not in _zkapi_fallback_codes or _fallback_denied:
+                    if exc.code not in _oa_fallback_codes or _fallback_denied:
                         raise
-                    # The zk-API path is unlinkable; the keyed provider is tied to the user's
+                    # The OA chat / zkAPI path is unlinkable; the keyed provider is tied to the user's
                     # account. Never switch silently: ask first, default No (RT2 R2-D-1).
                     self._check_cancelled(run_id)
                     provider_reason = (
                         exc.details.get("provider_message") if isinstance(exc.details, dict) else None
                     )
                     q_text = (
-                        "The zk-API (anonymous) model failed "
+                        f"The {anon_name} (anonymous) model failed "
                         f"({exc.code})."
-                        + (f"\nOpenRouter said: {provider_reason}" if provider_reason else "")
+                        + (
+                            f"\n{'OpenRouter' if anon_name == 'OA chat' else 'The zkAPI client'} said: {provider_reason}"
+                            if provider_reason
+                            else ""
+                        )
                         + f"\n\nSend this request to {fallback_cloud_opt.label} "
                         "with your personal API key instead? That provider can link the request "
                         "to your account.\n"
-                        "What will be sent: the same text the zk-API model was given (your request with "
+                        f"What will be sent: the same text the {anon_name} model was given (your request with "
                         "addresses, amounts and names replaced by placeholders, or document text when the "
                         "cloud model reads your documents)."
                     )
@@ -6694,7 +6831,8 @@ class AppSession:
                         _fallback_denied = True
                         raise
                     log.warning(
-                        "zk-API unavailable (%s); user approved %s",
+                        "%s unavailable (%s); user approved %s",
+                        anon_name,
                         exc.code,
                         fallback_cloud_opt.label,
                     )
@@ -6706,7 +6844,7 @@ class AppSession:
                     recorder.record_model(
                         url=fallback_cloud_opt.base_url,
                         is_local=False,
-                        purpose="cloud model call (zk-API failed, your own key)",
+                        purpose=f"cloud model call ({anon_name} failed, your own key)",
                         messages=messages,
                         label=fallback_cloud_opt.label,
                         unlinkable=False,
@@ -6994,20 +7132,23 @@ class AppSession:
                 is_local: bool | None = False
                 resolved_url = url or selected_cloud_url
                 label = selected_cloud_opt.label if selected_cloud_opt is not None else None
-                is_unlinkable = bool(selected_cloud_opt and selected_cloud_opt.kind == "zkapi")
-                provider_name = "Open Anonymity zk-API" if is_unlinkable else None
+                is_unlinkable = bool(selected_cloud_opt and selected_cloud_opt.kind in ANON_KINDS)
+                provider_name = _anon_provider_name(selected_cloud_opt.kind) if is_unlinkable and selected_cloud_opt else None
+                is_forwarded = bool(selected_cloud_opt and selected_cloud_opt.kind == "zkapi")
             elif slot == "local":
                 is_local = selected_local_is_local
                 resolved_url = url or selected_local_url
                 label = selected_local_opt.label
                 is_unlinkable = False
                 provider_name = None
+                is_forwarded = False
             else:
                 is_local = None
                 resolved_url = url
                 label = None
                 is_unlinkable = False
                 provider_name = None
+                is_forwarded = False
             recorder.record_model(
                 url=resolved_url,
                 is_local=is_local,
@@ -7016,6 +7157,7 @@ class AppSession:
                 label=label,
                 unlinkable=is_unlinkable,
                 provider=provider_name,
+                forwarded=is_forwarded,
             )
 
         app_info_text, app_info_slots, static_app_info_text = self._app_info_bundle_for_run(
@@ -7031,7 +7173,6 @@ class AppSession:
             ask_before_every_signing=ask_before_every_run,
         )
         tagged = _run_tagging_stage(prompt.text, tagging_detail)
-        self._refuse_blocklisted_contacts(tagged)
         clarification_lines: list[str] = []
         user_clarifications: list[str] = []
         round_num = 0
@@ -7212,17 +7353,7 @@ class AppSession:
                 )
                 combined_text = "\n".join([prompt.text, *clarification_lines])
                 round_num = next_round
-                # An answer may type a blocked address or name a blocked contact too.
-                hit = blocklist_hit(combined_text, self.blocklist)
-                if hit is not None:
-                    raise _err(
-                        "blocklisted",
-                        f"The address {hit} is on your blocklist, so this request was stopped. Nothing was sent. "
-                        "To pay it, remove it from Settings -> Blocklist.",
-                        blocked=hit,
-                    )
                 tagged = _run_tagging_stage(combined_text, {})
-                self._refuse_blocklisted_contacts(tagged)
 
         self._log_transcript(run_id, getattr(plan_res, "transcript", []))
         self._check_cancelled(run_id)
@@ -7476,7 +7607,7 @@ class AppSession:
             if reader == "cloud"
             else _ReaderLocalLlm(selected_local_llm, cloud_ready=selected_cloud_llm is not None)
         )
-        is_cloud_zkapi = bool(reader == "cloud" and selected_cloud_opt and selected_cloud_opt.kind == "zkapi")
+        is_cloud_oa = bool(reader == "cloud" and selected_cloud_opt and selected_cloud_opt.kind in ANON_KINDS)
         recorded_extractor_llm = _RecordedLlm(
             raw_extractor_llm,
             recorder=recorder,
@@ -7484,8 +7615,9 @@ class AppSession:
             is_local=False if reader == "cloud" else selected_local_is_local,
             get_purpose=lambda: active_extract_purpose[0] or "reading a document",
             label=selected_cloud_opt.label if reader == "cloud" and selected_cloud_opt else selected_local_opt.label,
-            unlinkable=is_cloud_zkapi,
-            provider="Open Anonymity zk-API" if is_cloud_zkapi else None,
+            unlinkable=is_cloud_oa,
+            provider=_anon_provider_name(selected_cloud_opt.kind) if is_cloud_oa and selected_cloud_opt else None,
+            forwarded=bool(reader == "cloud" and selected_cloud_opt and selected_cloud_opt.kind == "zkapi"),
         )
         inner_extract_cb = self._extractor_factory(recorded_extractor_llm)
 

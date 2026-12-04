@@ -23,6 +23,7 @@ export interface ResultPanelProps {
   chainId?: number | null;
   displayNames?: Record<string, string>;
   onOpenCapSettings?: () => void;
+  onOpenBlocklistSettings?: () => void;
   onOpenAiSettings?: () => void;
   onOpenSearchSettings?: () => void;
   onRelogin?: () => void;
@@ -192,6 +193,7 @@ export function ResultPanel({
   chainId = null,
   displayNames,
   onOpenCapSettings,
+  onOpenBlocklistSettings,
   onOpenAiSettings,
   onOpenSearchSettings,
   onRelogin,
@@ -334,6 +336,18 @@ export function ResultPanel({
                           Adjust Caps in Settings
                         </button>
                       ) : null}
+                      {error.code === "blocklisted" && onOpenBlocklistSettings ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            setErrorOverlayOpen(false);
+                            onOpenBlocklistSettings();
+                          }}
+                        >
+                          Open Blocklist in Settings
+                        </button>
+                      ) : null}
                       {error.code === "missing_api_key" &&
                       /search provider|tavily/i.test(error.message || error.friendlyMessage || "") &&
                       onOpenSearchSettings ? (
@@ -349,6 +363,7 @@ export function ResultPanel({
                         </button>
                       ) : (error.code === "cloud_unconfigured" ||
                         error.code === "missing_api_key" ||
+                        error.code.startsWith("oa_") ||
                         error.code.startsWith("zkapi_") ||
                         (error.module === "front.llm" &&
                           (error.code === "request_failed" ||

@@ -1,4 +1,4 @@
-"""Cloud providers (OpenAI, Grok, Anthropic), zk-API model choice, and the llama.cpp settings panel.
+"""Cloud providers (OpenAI, Grok, Anthropic), OA chat model choice, and the llama.cpp settings panel.
 
 No real model or provider is contacted: model calls are captured in memory, and /props is served
 by a throwaway HTTP server on 127.0.0.1. Keys are fake.
@@ -245,7 +245,7 @@ def test_unknown_provider_refused(tmp_path: Path) -> None:
     assert e.value.code == "bad_setup"
 
 
-def test_zkapi_takes_any_offered_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_takes_any_offered_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session, sp = _session(tmp_path, [LOCAL])
     redeemed: list[tuple[str, str]] = []
     from types import SimpleNamespace
@@ -256,7 +256,7 @@ def test_zkapi_takes_any_offered_model(tmp_path: Path, monkeypatch: pytest.Monke
         # Same shape as the real method: (tickets file, redeem result).
         return out, SimpleNamespace(out_path=out, already_redeemed=False)
 
-    monkeypatch.setattr(session, "_redeem_zkapi_ticket_code", fake_redeem)
+    monkeypatch.setattr(session, "_redeem_oa_ticket_code", fake_redeem)
     session.apply_page_setup(
         {
             **BASE,
@@ -267,13 +267,13 @@ def test_zkapi_takes_any_offered_model(tmp_path: Path, monkeypatch: pytest.Monke
         }
     )
     opt = session._model_by_id["zkapi-anthropic-claude-haiku-5-5"]
-    assert opt.kind == "zkapi" and opt.model == "anthropic/claude-haiku-5.5"
-    assert opt.label == "anthropic/claude-haiku-5.5 via zkAPI (Open Anonymity)"
+    assert opt.kind == "oa" and opt.model == "anthropic/claude-haiku-5.5"
+    assert opt.label == "anthropic/claude-haiku-5.5 via OA chat (Open Anonymity)"
     assert opt.effective_temperature() is None
     assert redeemed == [("FAKE-TICKET", "zkapi-anthropic-claude-haiku-5-5")]
     # Changing the model later updates the label too.
     session.apply_page_setup({**BASE, "cloud_model": opt.id, "model": "x-ai/grok-4.3"})
-    assert session._model_by_id[opt.id].label == "x-ai/grok-4.3 via zkAPI (Open Anonymity)"
+    assert session._model_by_id[opt.id].label == "x-ai/grok-4.3 via OA chat (Open Anonymity)"
 
 
 def test_llama_settings_reach_the_backend_and_file(tmp_path: Path, capture: _Capture) -> None:
@@ -446,8 +446,8 @@ def test_bridge_set_runtime_setup_preserves_effort_and_strips_secrets() -> None:
             },
             {
                 "id": "zkapi-open",
-                "label": "grok-4.7 via zkAPI (Open Anonymity)",
-                "kind": "zkapi",
+                "label": "grok-4.7 via OA chat (Open Anonymity)",
+                "kind": "oa",
                 "base_url": "https://openrouter.ai/api/v1",
                 "model": "x-ai/grok-4.7",
                 "timeout_seconds": 60,

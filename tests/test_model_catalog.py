@@ -123,22 +123,22 @@ def test_provider_needs_a_known_provider_and_a_key() -> None:
     assert e.value.code == "missing_api_key"
 
 
-def test_zkapi_lists_every_offered_model_with_vendor_and_names() -> None:
+def test_oa_lists_every_offered_model_with_vendor_and_names() -> None:
     http = _Http(
         {
             mc.OA_MODEL_TICKETS_URL: (200, {"openai/gpt-6.1-terra": 3, "x-ai/grok-4.7": 3, "qwen/qwen-4": 1, "bad id!": 1, "free/x": 0, "google/gemini-3-pro-image": 3, "openai/gpt-4o": 1, "x-ai/grok-4.7:batch": 1, "anthropic/claude-opus-4.5": 3}),
             mc.OPENROUTER_MODELS_URL: (200, {"data": [{"id": "x-ai/grok-4.7", "name": "Grok 4.7", "created": 200}, {"id": "openai/gpt-6.1-terra", "name": "GPT-6.1 Terra", "created": 300}]}),
         }
     )
-    models = mc.list_zkapi_models(http=http)
+    models = mc.list_oa_models(http=http)
     assert [m["id"] for m in models] == ["openai/gpt-6.1-terra", "x-ai/grok-4.7", "qwen/qwen-4"]
     assert models[0] == {"id": "openai/gpt-6.1-terra", "vendor": "openai", "label": "GPT-6.1 Terra", "created": 300, "tickets": 3}
     assert models[2]["vendor"] == "qwen" and models[2]["label"] is None
 
 
-def test_zkapi_works_without_openrouter_names() -> None:
+def test_oa_works_without_openrouter_names() -> None:
     http = _Http({mc.OA_MODEL_TICKETS_URL: (200, {"google/gemini-3.8-flash": 1}), mc.OPENROUTER_MODELS_URL: (503, None)})
-    assert [m["id"] for m in mc.list_zkapi_models(http=http)] == ["google/gemini-3.8-flash"]
+    assert [m["id"] for m in mc.list_oa_models(http=http)] == ["google/gemini-3.8-flash"]
 
 
 class _Bridge:
@@ -219,7 +219,7 @@ async def test_bridge_list_models_round_trip() -> None:
         ws = await connect(f"ws://127.0.0.1:{srv.port}/", origin="http://127.0.0.1:5173")
         await ws.send(json.dumps({"v": 1, "type": "hello", "address": None, "chainId": None, "wallet": ""}))
         await asyncio.wait_for(ws.recv(), 2)  # hello reply
-        await ws.send(json.dumps({"v": 1, "type": "list_models", "request_id": "r1", "target": "zkapi"}))
+        await ws.send(json.dumps({"v": 1, "type": "list_models", "request_id": "r1", "target": "oa"}))
         ok = json.loads(await asyncio.wait_for(ws.recv(), 3))
         assert ok["type"] == "model_list" and ok["request_id"] == "r1" and ok["ok"] is True
         assert ok["models"][0]["id"] == "x-ai/grok-4.7"
@@ -234,14 +234,14 @@ async def test_bridge_list_models_round_trip() -> None:
 @pytest.mark.asyncio
 async def test_bridge_list_models_waits_for_session_after_pin() -> None:
     """Right after the PIN the session is still loading: the request waits for it instead of failing
-    with "Model lists are not available" (the page then showed only the saved zkAPI provider)."""
+    with "Model lists are not available" (the page then showed only the saved OA chat provider)."""
     srv = BridgeServer(port=0, cloud_reader_available=True)
     await srv.start()
     try:
         ws = await connect(f"ws://127.0.0.1:{srv.port}/", origin="http://127.0.0.1:5173")
         await ws.send(json.dumps({"v": 1, "type": "hello", "address": None, "chainId": None, "wallet": ""}))
         await asyncio.wait_for(ws.recv(), 2)
-        await ws.send(json.dumps({"v": 1, "type": "list_models", "request_id": "r1", "target": "zkapi"}))
+        await ws.send(json.dumps({"v": 1, "type": "list_models", "request_id": "r1", "target": "oa"}))
         await asyncio.sleep(0.3)  # the session registers its handler a moment later
         srv.set_models_handler(lambda msg: [{"id": "google/gemini-x", "vendor": "google", "label": None, "created": 1}])
         ok = json.loads(await asyncio.wait_for(ws.recv(), 3))
@@ -255,19 +255,19 @@ def test_bridge_list_models_gives_up_with_a_retry_message() -> None:
     sent: list[tuple] = []
     srv = BridgeServer(port=0)
     srv._send_model_list = lambda *a: sent.append(a)  # type: ignore[method-assign]
-    srv._run_list_models(None, {"request_id": "r1", "target": "zkapi"}, wait_seconds=0.01)
+    srv._run_list_models(None, {"request_id": "r1", "target": "oa"}, wait_seconds=0.01)
     assert sent and sent[0][2] is False and "still starting" in sent[0][4]
 
 
-def test_page_retries_a_failed_zkapi_list() -> None:
+def test_page_retries_a_failed_oa_list() -> None:
     panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
-    assert "ZK_AUTO_RETRIES" in panel and "onFocus={retryZkListIfFailed}" in panel
+    assert "OA_AUTO_RETRIES" in panel and "onFocus={retryOaListIfFailed}" in panel
 
 
 def test_page_has_no_hard_coded_model_list() -> None:
     panel = (REPO / "web" / "src" / "components" / "SetupPanel.tsx").read_text(encoding="utf-8")
     assert "ZKAPI_MODEL_SUGGESTIONS" not in panel
-    assert 'id="setup-api-type-select"' in panel  # Normal API or zkAPI first
+    assert 'id="setup-api-type-select"' in panel  # Normal API or OA chat first
     assert 'id="setup-provider-select"' in panel and 'id="setup-model-select"' in panel
     assert "onListModels" in panel
 

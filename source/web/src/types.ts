@@ -36,7 +36,7 @@ export interface ProviderOption {
 export interface ModelOption {
   id: string;
   label: string;
-  kind: "local" | "cloud" | "zkapi";
+  kind: "local" | "cloud" | "oa" | "zkapi";
   /** false: the host doesn't work over Tor (skips Tor attempts, asks once per prompt). */
   tor?: boolean;
 }
@@ -296,7 +296,7 @@ export interface AppState {
   displayNames: Record<string, string>;
 }
 
-export interface ZkTicketInfo {
+export interface OaTicketInfo {
   /** Unspent tickets in the local tickets file. */
   active: number;
   /** Tickets spent within the last window (one key lease, 20 minutes). */
@@ -312,21 +312,23 @@ export interface ZkTicketInfo {
 export interface CloudSetupModel {
   id: string;
   label: string;
-  kind: "local" | "cloud" | "zkapi";
+  kind: "local" | "cloud" | "oa" | "zkapi";
   baseUrl: string;
   model: string;
   timeoutSeconds: number;
   keySet: boolean;
-  /** zkAPI only: number of active unspent tickets in the local tickets file, if known. */
+  /** OA chat only: number of active unspent tickets in the local tickets file, if known. */
   activeTickets?: number | null;
-  /** zkAPI only: ticket counts and the current key lease (a key bought with tickets lasts ~20 min). */
-  tickets?: ZkTicketInfo;
+  /** OA chat only: ticket counts and the current key lease (a key bought with tickets lasts ~20 min). */
+  tickets?: OaTicketInfo;
   /** Normal API only: the reasoning_effort sent with each call (null = the provider's default). */
   reasoningEffort?: string | null;
   /** reasoning_effort values this model accepts ([] = none). */
   efforts?: string[];
   /** false: the host doesn't work over Tor. */
   tor?: boolean;
+  /** zkAPI only: a local API key for the zkAPI client is saved (only needed with --require-api-key). */
+  localKeySet?: boolean;
 }
 
 /** One model a provider offers now, from its own models endpoint (see app/model_catalog.py). */
@@ -334,7 +336,7 @@ export interface ListedModel {
   id: string;
   label: string | null;
   created: number | null;
-  /** zk-API only: the OpenRouter vendor prefix (google, anthropic, openai, x-ai, ...). */
+  /** OA chat only: the OpenRouter vendor prefix (google, anthropic, openai, x-ai, ...). */
   vendor?: string;
   /** Normal API without a key: from the provider's docs ("docs"); with a key the live list has no source. */
   source?: string;
@@ -447,7 +449,7 @@ export interface CloudSetupState {
   addressBook?: Record<string, string>;
   /** Per-network address books by chain id ("31337", "11155111"); other networks use addressBook. */
   addressBooks?: Record<string, Record<string, string>>;
-  /** Settings -> Blocklist: 0x addresses; a request containing one is refused before it runs. */
+  /** Settings -> Blocklist: 0x addresses; a signing step (send, approve, permit, swap) that would pay or give permission to one is stopped; reading about one is allowed. */
   blocklist?: string[];
   /** Known tokens per chain id ("1", "31337", "11155111"): built-in + user-added. */
   tokens?: Record<string, ChainTokenInfo[]>;
@@ -461,7 +463,7 @@ export type EgressKind =
   | "web_page"
   | "rpc"
   | "consensus_rpc"
-  | "zkapi_station"
+  | "oa_station"
   | "dns"
   | "wallet_rpc"
   | "wallet_broadcast";

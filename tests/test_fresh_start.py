@@ -45,12 +45,12 @@ def _seed(settings: Path) -> dict[str, Path]:
     tickets = source / "tickets.json"
     tickets.write_bytes(b"tickets")
     (source / ".env").write_text(
-        f'# comment\nACCESS_LAYER_LLM_API_KEY=abc\nZKAPI_TICKETS_FILE="{tickets}"\nOTHER_SETTING=1\n', encoding="utf-8"
+        f'# comment\nACCESS_LAYER_LLM_API_KEY=abc\nOA_TICKETS_FILE="{tickets}"\nOTHER_SETTING=1\n', encoding="utf-8"
     )
     for name in (
         "KIBO_PIN_HASH", "SAYIT_PIN_HASH", "KIBO_PIN_ATTEMPTS_KEY", "KIBO_PIN_ATTEMPTS_FAILURES",
         "SAYIT_PIN_ATTEMPTS_KEY", "KIBO_SETTINGS_VAULT_KEY", "ACCESS_LAYER_LLM_API_KEY",
-        "ACCESS_LAYER_OPENAI_API_KEY", "TAVILY_API_KEY", "MY_CUSTOM_RPC_KEY", "ZKAPI_TICKETS_FILE_KEY",
+        "ACCESS_LAYER_OPENAI_API_KEY", "TAVILY_API_KEY", "MY_CUSTOM_RPC_KEY", "OA_TICKETS_FILE_KEY",
         "SOMETHING_ELSE",
     ):
         keyring.set_password(SERVICE, name, "v")
@@ -64,12 +64,12 @@ def test_forgets_keys_and_pin_keeps_tickets_and_other_entries(tmp_path: Path) ->
     paths = _seed(settings)
     plan = fresh_start.build_plan(settings)
     assert fresh_start.apply_plan(plan) == []
-    assert _names() == {"ZKAPI_TICKETS_FILE_KEY", "SOMETHING_ELSE"}
+    assert _names() == {"OA_TICKETS_FILE_KEY", "SOMETHING_ELSE"}
     assert not paths["vault"].exists() and list(settings.parent.glob("app_settings.vault.before-fresh-start-*"))
     assert not Path(str(paths["vault"]) + ".new").exists()
     assert not (paths["source"] / "pin_attempts.json").exists() and not (paths["source"] / ".pin.key").exists()
     env = (paths["source"] / ".env").read_text(encoding="utf-8")
-    assert "ACCESS_LAYER_LLM_API_KEY" not in env and "ZKAPI_TICKETS_FILE=" in env and "OTHER_SETTING=1" in env
+    assert "ACCESS_LAYER_LLM_API_KEY" not in env and "OA_TICKETS_FILE=" in env and "OTHER_SETTING=1" in env
     assert paths["tickets"].exists()
 
 
@@ -79,7 +79,7 @@ def test_forget_tickets_drops_their_key_file_and_env_line(tmp_path: Path) -> Non
     assert fresh_start.apply_plan(fresh_start.build_plan(settings, forget_tickets=True)) == []
     assert _names() == {"SOMETHING_ELSE"}
     assert not paths["tickets"].exists() and list(paths["source"].glob("tickets.json.before-fresh-start-*"))
-    assert "ZKAPI_TICKETS_FILE" not in (paths["source"] / ".env").read_text(encoding="utf-8")
+    assert "OA_TICKETS_FILE" not in (paths["source"] / ".env").read_text(encoding="utf-8")
 
 
 def test_plan_lists_names_only_never_values(tmp_path: Path) -> None:

@@ -671,7 +671,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     f = sub.add_parser("fresh-start", help="forget stored keys and the PIN, so the next start is a first start")
     f.add_argument("--yes", action="store_true", help="do it without asking")
     f.add_argument("--dry-run", action="store_true", help="only show what would be removed")
-    f.add_argument("--forget-tickets", action="store_true", help="also forget the zkAPI tickets (they are lost)")
+    f.add_argument("--forget-tickets", action="store_true", help="also forget the OA chat tickets (they are lost)")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)  # keep our lines in order with the programs we run

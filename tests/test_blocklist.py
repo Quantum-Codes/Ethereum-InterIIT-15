@@ -1,4 +1,6 @@
-"""Settings -> Blocklist: a request containing a blocked address is refused before it runs (address only)."""
+"""Settings -> Blocklist (addresses only). The list is checked only on what a signing step would sign
+(dag/executor.py _check_blocklist, tests/test_blocklist_signing.py), never on the typed request, so
+"is <blocked address> valid?" or a balance check of it runs normally."""
 from __future__ import annotations
 
 import json
@@ -104,7 +106,7 @@ def _session(tmp_path: Path, sp: Path) -> tuple[AppSession, _Bridge]:
         tagger=lambda text, ab: (_ for _ in ()).throw(AssertionError("the tagger must not run")),
         planner=planner,
         llm=make_llm("http://127.0.0.1:8080/v1", "local-model", None),
-        rpc=FakeRpc(lambda m, p: "0x1"),
+        rpc=FakeRpc(lambda m, p: "0x7a69"),
         address_book=settings.address_book,
         blocklist=settings.blocklist,
         policy=settings.policy,
@@ -114,14 +116,26 @@ def _session(tmp_path: Path, sp: Path) -> tuple[AppSession, _Bridge]:
     return session, bridge
 
 
-def test_settings_file_loads_the_blocklist_and_a_request_naming_one_stops_first(tmp_path: Path) -> None:
+class _Planned(Exception):
+    """Raised by the test planner: the request got past the start and reached planning."""
+
+
+def test_a_request_that_only_mentions_a_blocked_address_is_not_stopped_at_the_start(tmp_path: Path) -> None:
+    from access_layer.front.tagger import tag_request
+
     sp = _settings(tmp_path, {"blocklist": BLOCK})
     assert load_settings(sp).blocklist == BLOCK
     session, _ = _session(tmp_path, sp)
-    prompt = BridgePrompt(id="p", text=f"send 0.1 ETH to {MALLORY.lower()}", account=ACCOUNT, chain_id=31337)
-    with pytest.raises(ModuleError) as exc:
-        session._execute_prompt("run-1", prompt)
-    assert exc.value.code == "blocklisted" and MALLORY in exc.value.message
+    session.tagger = tag_request
+
+    def planner(*a: Any, **k: Any) -> None:
+        raise _Planned()
+
+    session.planner = planner
+    for text in (f"check if {MALLORY.lower()} is a valid address", f"send 0.1 ETH to {MALLORY}"):
+        prompt = BridgePrompt(id="p", text=text, account=ACCOUNT, chain_id=31337)
+        with pytest.raises(_Planned):
+            session._execute_prompt("run-1", prompt)
 
 
 def test_page_saves_the_blocklist_and_shows_it(tmp_path: Path) -> None:
@@ -149,24 +163,23 @@ def test_settings_has_a_blocklist_tab_like_the_address_book() -> None:
     assert "blocklistSlot={blocklistElement}" in app and "blocklistSectionRef" in app
 
 
-def test_a_contact_whose_address_is_blocked_is_refused_before_planning(tmp_path: Path) -> None:
-    """'pay 10 USDC to omkar': Omkar's address-book address is on the blocklist -> stopped, no model call."""
+def test_a_contact_whose_address_is_blocked_is_not_stopped_at_the_start(tmp_path: Path) -> None:
+    """'what is omkar's balance': Omkar's address is blocked, but nothing is signed, so the run goes ahead.
+    A send to Omkar is stopped later, at the signing step, once the name is resolved to the address."""
     from access_layer.front.tagger import tag_request
 
     sp = _settings(tmp_path, {"blocklist": [MALLORY]})
     (tmp_path / "address_book.json").write_text(json.dumps({"Bob": BOB, "Omkar": MALLORY}))
     settings = load_settings(sp)
-    calls: list[str] = []
 
     def planner(*a: Any, **k: Any) -> None:
-        calls.append("planner")
-        raise AssertionError("the planner must not run for a blocked contact")
+        raise _Planned()
 
     session = AppSession(
         bridge=_Bridge(),
         tagger=tag_request,
         planner=planner,
-        llm=lambda msgs: calls.append("llm") or "",
+        llm=lambda msgs: "",
         rpc=FakeRpc(lambda m, p: "0x7a69"),
         address_book=settings.address_book,
         blocklist=settings.blocklist,
@@ -174,12 +187,27 @@ def test_a_contact_whose_address_is_blocked_is_refused_before_planning(tmp_path:
         settings_path=str(sp),
         env_path=str(tmp_path / ".env"),
     )
-    prompt = BridgePrompt(id="p", text="pay 10 USDC to omkar", account=ACCOUNT, chain_id=31337)
-    with pytest.raises(ModuleError) as exc:
-        session._execute_prompt("run-1", prompt)
-    assert exc.value.code == "blocklisted"
-    assert "Omkar" in exc.value.message and MALLORY in exc.value.message
-    assert calls == []
+    assert not hasattr(session, "_refuse_blocklisted_contacts")
+    for text in ("what is omkar's balance", "pay 10 USDC to omkar"):
+        prompt = BridgePrompt(id="p", text=text, account=ACCOUNT, chain_id=31337)
+        with pytest.raises(_Planned):
+            session._execute_prompt("run-1", prompt)
 
-    # Bob's address is not blocked: naming Bob passes this check.
-    session._refuse_blocklisted_contacts(tag_request("pay 10 USDC to bob", session.address_book))
+
+def test_help_and_app_info_explain_the_blocklist_and_link_to_settings() -> None:
+    from access_layer.app.app_info import build_static_app_info, help_link
+    from access_layer.core.help_topics import HELP_TOPIC_IDS
+
+    for topic in ("blocklist", "block-address", "blocklist-when"):
+        assert topic in HELP_TOPIC_IDS
+    doc = build_static_app_info()
+    line = next(ln for ln in doc.splitlines() if ln.startswith("Blocklist:"))
+    assert "Settings -> Blocklist" in line and help_link("blocklist") in line
+    assert "valid" in line and MALLORY not in doc  # blocked addresses themselves are never listed
+    help_ts = (WEB / "helpContent.ts").read_text(encoding="utf-8")
+    assert 'const OPEN_BLOCKLIST: HelpLink = { category: "blocklist", label: "Open Blocklist" };' in help_ts
+    assert help_ts.count("link: OPEN_BLOCKLIST") >= 3  # two answers and the blocklisted message
+    result = (WEB / "components" / "ResultPanel.tsx").read_text(encoding="utf-8")
+    assert 'error.code === "blocklisted" && onOpenBlocklistSettings' in result
+    app = (WEB / "App.tsx").read_text(encoding="utf-8")
+    assert 'onOpenBlocklistSettings={() => openSettingsCategory("blocklist")}' in app

@@ -70,7 +70,7 @@ class EgressRecorder:
         search_label: str | None = None,
     ) -> None:
         # A list argument is kept live so secrets registered after construction
-        # (the zk-API ephemeral key) are scrubbed from later records.
+        # (the OA chat ephemeral key) are scrubbed from later records.
         if isinstance(secrets, list):
             self._secrets = secrets
         else:
@@ -216,20 +216,20 @@ class EgressRecorder:
         record.update(self._sent_fields(hostname))
         self._append_record(record)
 
-    def record_zkapi_station(
+    def record_oa_station(
         self,
         *,
         url: str,
-        purpose: str = "redeeming a zk-API payment ticket for a short-lived key",
+        purpose: str = "redeeming an OA chat payment ticket for a short-lived key",
     ) -> None:
-        """Record a non-loopback call to the zk-API ticket station."""
+        """Record a non-loopback call to the OA chat ticket station."""
         host = extract_host(url)
         if not host or is_loopback_host(host):
             return
         record: dict[str, Any] = {
-            "kind": "zkapi_station",
+            "kind": "oa_station",
             "host": self._scrub(host),
-            "label": "Open Anonymity zk-API station",
+            "label": "Open Anonymity OA station",
             "purpose": purpose,
             "source": "access_layer",
             "disclosed": "User IP address and a one-time payment ticket (not linked to your payment)",
@@ -248,14 +248,21 @@ class EgressRecorder:
         label: str | None = None,
         unlinkable: bool = False,
         provider: str | None = None,
+        forwarded: bool = False,
     ) -> None:
-        """Record a model invocation (local loopback count or remote cloud record)."""
+        """Record a model invocation (local loopback count or remote cloud record).
+
+        forwarded: the loopback address is a client that sends the prompt on to a provider (the zkAPI
+        client, zkapi-clientd), so the call is shown as leaving this computer.
+        """
         host = extract_host(url) if url else ""
         has_real_host = bool(host)
         if host:
             if is_loopback_host(host):
-                self.record_local_model_call()
-                return
+                if not forwarded:
+                    self.record_local_model_call()
+                    return
+                has_real_host = False  # no DNS lookup for 127.0.0.1
         elif is_local is True:
             self.record_local_model_call()
             return
@@ -273,16 +280,27 @@ class EgressRecorder:
         ]
         payload = json.dumps(shown, ensure_ascii=False, indent=2)
         resolved_label = label or self.cloud_model_label
-        record: dict[str, Any] = {
-            "kind": "cloud_model",
-            "host": self._scrub(host),
-            "purpose": purpose,
-            "source": "access_layer",
-            "disclosed": (
-                "User IP address and masked prompt text (short-lived zk-API key: not tied to your payment or your other requests)"
+        if forwarded and host:
+            shown_host = f"{self._scrub(host)} (zkAPI client on this computer) -> AI provider"
+            disclosed = (
+                "Masked prompt text, sent on by your zkAPI client to the AI provider with a short-lived key "
+                "paid from your private zkAPI deposit (not tied to the deposit or your other requests). "
+                "Your IP address is hidden only if the client routes through Tor (its --relay-url setting; "
+                "the app cannot check this)"
+            )
+        else:
+            shown_host = self._scrub(host)
+            disclosed = (
+                "User IP address and masked prompt text (short-lived OA chat key: not tied to your payment or your other requests)"
                 if unlinkable
                 else "User IP address and masked prompt text"
-            ),
+            )
+        record: dict[str, Any] = {
+            "kind": "cloud_model",
+            "host": shown_host,
+            "purpose": purpose,
+            "source": "access_layer",
+            "disclosed": disclosed,
         }
         if unlinkable:
             record["unlinkable"] = True

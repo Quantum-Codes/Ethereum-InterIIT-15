@@ -7,7 +7,7 @@ Purpose:
     (llama-server, Anvil, Helios's local RPC) always go direct and never through Tor.
 
     - Circuit isolation: Tor's default IsolateSOCKSAuth gives each distinct SOCKS username/password
-      its own circuit. Each run gets a new random credential (new_run_isolation); a zk-API key mint
+      its own circuit. Each run gets a new random credential (new_run_isolation); an OA chat key mint
       uses a credential of its own (fresh_isolation). Credentials are never logged.
     - Tor not reachable: the request fails with `tor_unavailable`. Never a silent direct connection.
     - Blocked by the site (HTTP 403 / 429, a 503 with a Cloudflare or captcha page, a TLS or
@@ -92,7 +92,7 @@ OWN_IP_ASK_PURPOSES: frozenset[str] = frozenset({
     "web search DuckDuckGo",
     "web search SearXNG",
     "web search Tavily",
-    "zkAPI ticket station",
+    "OA ticket station",
     "watching transaction receipt",
 })
 DEFAULT_SOCKS = "socks5h://127.0.0.1:9050"
@@ -314,7 +314,7 @@ def own_ip_allowed(host: str) -> bool:
 
 
 def fresh_isolation() -> str:
-    """A credential used once (e.g. one zk-API key mint) so it gets a circuit of its own."""
+    """A credential used once (e.g. one OA chat key mint) so it gets a circuit of its own."""
     return secrets.token_hex(16)
 
 

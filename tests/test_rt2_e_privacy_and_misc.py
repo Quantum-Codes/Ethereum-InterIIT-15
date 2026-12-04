@@ -1,4 +1,4 @@
-"""Red-team round 2, agent E: zk-API fallback consent, error text, Stop after broadcast, small fixes."""
+"""Red-team round 2, agent E: OA chat fallback consent, error text, Stop after broadcast, small fixes."""
 from __future__ import annotations
 
 import io

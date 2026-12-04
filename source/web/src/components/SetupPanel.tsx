@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
-import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ModelOption, ZkTicketInfo } from "../types";
+import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ModelOption, OaTicketInfo } from "../types";
 import {
   DURATIONS,
   DurationButtons,
@@ -21,18 +21,41 @@ const DIRECT_PROVIDERS: { provider: string; id: string; label: string; baseUrl: 
   { provider: "xai", id: "xai-grok", label: "Grok (xAI)", baseUrl: "https://api.x.ai/v1", timeout: 300 },
   { provider: "anthropic", id: "anthropic-claude", label: "Anthropic (Claude)", baseUrl: "https://api.anthropic.com/v1", timeout: 300 },
 ];
-const ZKAPI_BASE_URL = "https://openrouter.ai/api/v1";
+const OA_BASE_URL = "https://openrouter.ai/api/v1";
+/** The zkAPI client (zkapi-clientd) on this computer: a local OpenAI-compatible API. */
+const ZKAPI_BASE_URL = "http://127.0.0.1:8787/v1";
 
-/** zkAPI list: automatic retries after a failure, and the wait between them. */
-const ZK_AUTO_RETRIES = 3;
-const ZK_RETRY_MS = 4000;
+/** The three API types: a provider account, Open Anonymity tickets, or the zkAPI client. */
+type ApiType = "normal" | "oa" | "zkapi";
+const API_TYPES: Array<[ApiType, string]> = [
+  ["normal", "Normal API"],
+  ["oa", "OA chat"],
+  ["zkapi", "zkAPI"],
+];
 
-/** Provider dropdown value: "cloud:<provider>" or "zkapi:<vendor>". */
+/** OA chat list: automatic retries after a failure, and the wait between them. */
+const OA_AUTO_RETRIES = 3;
+const OA_RETRY_MS = 4000;
+
+/** Provider dropdown value: "cloud:<provider>", "oa:<vendor>" or "zkapi:<vendor>". */
 type ProviderKey = string;
 
+function slugOf(model: string): string {
+  return model.trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function oaIdFor(model: string): string {
+  return `oa-${slugOf(model)}`.slice(0, 64);
+}
+
+/** "zkapi-client-": the app tells these apart from OA chat ids saved as "zkapi-<model>" before 4 Dec 2026. */
 function zkapiIdFor(model: string): string {
-  const slug = model.trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-  return `zkapi-${slug}`.slice(0, 64);
+  return `zkapi-client-${slugOf(model)}`.slice(0, 64);
+}
+
+function isLoopbackUrl(url: string): boolean {
+  const host = hostOf(url);
+  return host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1";
 }
 
 function hostOf(url: string): string {
@@ -70,6 +93,7 @@ function directFor(option: CloudSetupModel): (typeof DIRECT_PROVIDERS)[number] |
 }
 
 function providerKeyFor(option: CloudSetupModel): ProviderKey | null {
+  if (option.kind === "oa") return `oa:${vendorOf(option.model)}`;
   if (option.kind === "zkapi") return `zkapi:${vendorOf(option.model)}`;
   if (option.kind === "cloud") {
     const direct = directFor(option);
@@ -98,8 +122,8 @@ export interface SetupPanelProps {
   selectedCloudModel?: string | null;
   torOn?: boolean;
   setupNotice: { ok: boolean; message: string; code?: string } | null;
-  /** Ask the app for the models a provider offers now (target: zkapi or a provider name). */
-  onListModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
+  /** Ask the app for the models a provider offers now (target: oa, zkapi or a provider name). */
+  onListModels: (target: string, apiKey?: string, baseUrl?: string) => Promise<ModelListResult>;
   onModelSecretAction: (
     action: "save" | "delete",
     payload: Partial<SetupPayload>,
@@ -180,23 +204,34 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     setTimeoutSeconds(String(match.timeoutSeconds));
   }, [setup, seeded, selectedCloudModel]);
 
-  const [zkList, setZkList] = useState<ListedModel[] | null>(null);
-  const [zkError, setZkError] = useState<string | null>(null);
-  // Bumped to ask for the zkAPI list again after a failure (automatic retries, or opening the provider list).
-  const [zkAttempt, setZkAttempt] = useState(0);
+  const [oaList, setOaList] = useState<ListedModel[] | null>(null);
+  const [oaError, setOaError] = useState<string | null>(null);
+  // Bumped to ask for the OA chat list again after a failure (automatic retries, or opening the provider list).
+  const [oaAttempt, setOaAttempt] = useState(0);
   const [providerLists, setProviderLists] = useState<Record<string, ListedModel[]>>({});
   const [listNote, setListNote] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(false);
 
+  // zkAPI: the model list comes from the zkAPI client on this computer, asked when zkAPI is chosen.
+  const [zkList, setZkList] = useState<ListedModel[] | null>(null);
+  const [zkError, setZkError] = useState<string | null>(null);
+  const [zkLoading, setZkLoading] = useState(false);
+
+  const isOa = providerKey.startsWith("oa:");
   const isZkapi = providerKey.startsWith("zkapi:");
-  const direct = isZkapi ? undefined : DIRECT_PROVIDERS.find((p) => `cloud:${p.provider}` === providerKey);
-  const zkVendor = isZkapi ? providerKey.slice("zkapi:".length) : "";
+  // OA chat and zkAPI pick a model by its OpenRouter vendor ("google/...") and need no provider key.
+  const isAnon = isOa || isZkapi;
+  const apiType: ApiType = isOa ? "oa" : isZkapi ? "zkapi" : "normal";
+  const direct = isAnon ? undefined : DIRECT_PROVIDERS.find((p) => `cloud:${p.provider}` === providerKey);
+  const oaVendor = isAnon ? providerKey.slice(providerKey.indexOf(":") + 1) : "";
+  const anonList = isZkapi ? zkList : oaList;
+  const anonError = isZkapi ? zkError : oaError;
 
   // The option this provider already has in the running app, if any.
   const existing: CloudSetupModel | undefined = setup
-    ? isZkapi
-      ? setup.models.find((m) => m.kind === "zkapi" && m.model === modelName.trim()) ??
-        setup.models.find((m) => m.kind === "zkapi")
+    ? isAnon
+      ? setup.models.find((m) => m.kind === apiType && m.model === modelName.trim()) ??
+        setup.models.find((m) => m.kind === apiType)
       : direct
         ? setup.models.find((m) => m.kind === "cloud" && directFor(m)?.provider === direct.provider)
         : undefined
@@ -206,23 +241,23 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   const blocksTor =
     existing?.tor === false ||
     matchedModelOption?.tor === false ||
-    (!isZkapi && direct?.tor === false);
+    (!isAnon && direct?.tor === false);
   const effectiveTorOn = setup?.network ? setup.network.mode === "tor" : torOn;
   const activeTickets = typeof existing?.activeTickets === "number" ? existing.activeTickets : null;
 
-  const zkVendors = useMemo(() => {
+  const oaVendors = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const m of zkList ?? []) {
+    for (const m of anonList ?? []) {
       const v = m.vendor ?? vendorOf(m.id);
       counts.set(v, (counts.get(v) ?? 0) + 1);
     }
-    if (zkVendor && !counts.has(zkVendor)) counts.set(zkVendor, 0);
+    if (oaVendor && !counts.has(oaVendor)) counts.set(oaVendor, 0);
     return [...counts.entries()].sort((a, b) => vendorLabel(a[0]).localeCompare(vendorLabel(b[0])));
-  }, [zkList, zkVendor]);
+  }, [anonList, oaVendor]);
 
   const modelChoices: ListedModel[] = useMemo(() => {
-    const list = isZkapi
-      ? (zkList ?? []).filter((m) => (m.vendor ?? vendorOf(m.id)) === zkVendor)
+    const list = isAnon
+      ? (anonList ?? []).filter((m) => (m.vendor ?? vendorOf(m.id)) === oaVendor)
       : direct
         ? providerLists[direct.provider] ?? []
         : [];
@@ -231,7 +266,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     return current && !list.some((m) => m.id === current)
       ? [{ id: current, label: null, created: null }, ...list]
       : list;
-  }, [isZkapi, zkList, zkVendor, direct, providerLists, modelName]);
+  }, [isAnon, anonList, oaVendor, direct, providerLists, modelName]);
 
   // reasoning_effort values the chosen Normal API model accepts.
   const allowedEfforts: string[] = direct
@@ -249,35 +284,61 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     if (!modelName.trim() && modelChoices.length > 0) setModelName(modelChoices[0].id);
   }, [modelChoices, modelName]);
 
-  // zk-API: Open Anonymity's list is public, so load it once when the bridge is up.
+  // OA chat: Open Anonymity's list is public, so load it once when the bridge is up.
   // A failed load is tried again: right after the PIN the app may still be starting, and a single
   // failure used to leave only the saved provider in the list until the page was reloaded.
   useEffect(() => {
-    if (!bridgeReady || zkList !== null) return;
+    if (!bridgeReady || oaList !== null) return;
     let live = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    void onListModels("zkapi").then((res) => {
+    void onListModels("oa").then((res) => {
       if (!live) return;
       if (res.ok) {
-        setZkList(res.models);
-        setZkError(null);
+        setOaList(res.models);
+        setOaError(null);
       } else {
-        setZkError(res.message || "Could not load the zkAPI model list.");
-        if (zkAttempt < ZK_AUTO_RETRIES) retry = setTimeout(() => setZkAttempt((n) => n + 1), ZK_RETRY_MS);
+        setOaError(res.message || "Could not load the OA chat model list.");
+        if (oaAttempt < OA_AUTO_RETRIES) retry = setTimeout(() => setOaAttempt((n) => n + 1), OA_RETRY_MS);
       }
     });
     return () => {
       live = false;
       if (retry) clearTimeout(retry);
     };
-  }, [bridgeReady, zkList, onListModels, zkAttempt]);
+  }, [bridgeReady, oaList, onListModels, oaAttempt]);
 
-  const retryZkListIfFailed = () => {
-    if (isZkapi && zkList === null && zkError) {
-      setZkError(null);
-      setZkAttempt((n) => n + 1);
+  const retryOaListIfFailed = () => {
+    if (isOa && oaList === null && oaError) {
+      setOaError(null);
+      setOaAttempt((n) => n + 1);
     }
   };
+
+  // Answers that arrive after the user moved on (another API type or client address) are dropped.
+  const zkRequestRef = useRef(0);
+  const loadZkapiModels = (url?: string, key?: string) => {
+    const seq = ++zkRequestRef.current;
+    setZkLoading(true);
+    setZkError(null);
+    void onListModels("zkapi", key, url).then((res) => {
+      if (seq !== zkRequestRef.current) return;
+      setZkLoading(false);
+      if (res.ok) {
+        setZkList(res.models);
+        setZkError(res.models.length ? null : "The zkAPI client lists no models. Type the model id below.");
+      } else {
+        setZkList(null);
+        setZkError(res.message || "Could not reach the zkAPI client.");
+      }
+    });
+  };
+
+  // The client may be started after the page: ask it when zkAPI is chosen (and on Reload).
+  useEffect(() => {
+    if (!bridgeReady || !isZkapi || zkList !== null || zkLoading || zkError) return;
+    loadZkapiModels(baseUrl.trim() || undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridgeReady, isZkapi]);
 
   useEffect(() => {
     if (!setupNotice || !pendingSecretRef.current) return;
@@ -328,13 +389,14 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridgeReady, direct?.provider]);
 
-  const chooseApiType = (type: "normal" | "zkapi") => {
-    if ((type === "zkapi") === isZkapi) return;
-    if (type === "zkapi") {
-      const saved = setup?.models.find((m) => m.kind === "zkapi");
-      const vendors = zkVendors.map(([v]) => v);
+  const chooseApiType = (type: ApiType) => {
+    if (type === apiType) return;
+    if (type === "oa" || type === "zkapi") {
+      const saved = setup?.models.find((m) => m.kind === type);
+      const list = type === "oa" ? oaList : zkList;
+      const vendors = [...new Set((list ?? []).map((m) => m.vendor ?? vendorOf(m.id)))];
       const vendor = saved ? vendorOf(saved.model) : vendors.includes("google") ? "google" : vendors[0] ?? "google";
-      chooseProvider(`zkapi:${vendor}`);
+      chooseProvider(`${type}:${vendor}`);
       return;
     }
     const saved = setup?.models.find((m) => m.kind === "cloud" && directFor(m));
@@ -349,14 +411,16 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     setSecretBusy(null);
     setSecretError(null);
     setListNote(null);
-    if (key.startsWith("zkapi:")) {
-      const vendor = key.slice("zkapi:".length);
-      const saved = setup?.models.find((m) => m.kind === "zkapi" && vendorOf(m.model) === vendor);
-      const first = (zkList ?? []).find((m) => (m.vendor ?? vendorOf(m.id)) === vendor);
+    if (key.startsWith("oa:") || key.startsWith("zkapi:")) {
+      const kind = key.startsWith("oa:") ? "oa" : "zkapi";
+      const vendor = key.slice(key.indexOf(":") + 1);
+      const savedAny = setup?.models.find((m) => m.kind === kind);
+      const saved = setup?.models.find((m) => m.kind === kind && vendorOf(m.model) === vendor);
+      const first = ((kind === "oa" ? oaList : zkList) ?? []).find((m) => (m.vendor ?? vendorOf(m.id)) === vendor);
       setModelName(saved?.model ?? first?.id ?? "");
       setEffort("");
-      setBaseUrl(ZKAPI_BASE_URL);
-      setTimeoutSeconds(String(saved?.timeoutSeconds ?? 300));
+      setBaseUrl(kind === "oa" ? OA_BASE_URL : savedAny?.baseUrl ?? ZKAPI_BASE_URL);
+      setTimeoutSeconds(String(saved?.timeoutSeconds ?? savedAny?.timeoutSeconds ?? 300));
       return;
     }
     const p = DIRECT_PROVIDERS.find((d) => `cloud:${d.provider}` === key);
@@ -376,31 +440,36 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     const model = modelName.trim();
 
     const addingDirect = Boolean(direct && !existing && apiKey.trim());
-    const addingZkapi = Boolean(isZkapi && !existing && ticketCode.trim());
+    const addingOa = Boolean(isOa && !existing && ticketCode.trim());
+    // zkAPI needs no secret: choosing a model and saving adds it (the client holds the deposit).
+    const addingZkapi = Boolean(isZkapi && !existing && model);
     const modelEdited = Boolean(
       existing &&
         (model !== existing.model ||
-          (!isZkapi && baseUrl.trim() !== existing.baseUrl) ||
+          (!isOa && baseUrl.trim() !== existing.baseUrl) ||
           parsedTimeout !== existing.timeoutSeconds ||
           (direct && effort !== (existing.reasoningEffort ?? "")))
     );
     const switchedModel = Boolean(existing && existing.id !== baselineModelIdRef.current);
-    const newKey = Boolean(direct && existing && apiKey.trim());
-    const newTickets = Boolean(isZkapi && existing && ticketCode.trim());
-    const providerName = isZkapi ? "zkAPI" : direct?.label ?? "Cloud";
-    if (addingDirect || addingZkapi) changes.push(`Cloud model: add ${providerName} ${model}`.trim());
+    const newKey = Boolean((direct || isZkapi) && existing && apiKey.trim());
+    const newTickets = Boolean(isOa && existing && ticketCode.trim());
+    const providerName = isOa ? "OA chat" : isZkapi ? "zkAPI" : direct?.label ?? "Cloud";
+    if (addingDirect || addingOa || addingZkapi) changes.push(`Cloud model: add ${providerName} ${model}`.trim());
     else if (switchedModel) changes.push(`Cloud model: ${providerName} ${model}`.trim());
     if (modelEdited) changes.push(`${providerName} model settings: ${model}`);
     if (newKey) changes.push(`${providerName} API key: new key`);
-    if (newTickets) changes.push("zkAPI: redeem a ticket code");
+    if (newTickets) changes.push("OA chat: redeem a ticket code");
     if (changes.length === 0) return { changes };
 
-    const touchesModel = addingDirect || addingZkapi || modelEdited || switchedModel || newKey || newTickets;
+    const touchesModel = addingDirect || addingOa || addingZkapi || modelEdited || switchedModel || newKey || newTickets;
     if (touchesModel && (!Number.isFinite(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 900)) {
       return { changes, error: "Cloud model timeout must be a number from 5 to 900 seconds." };
     }
     if (touchesModel && !model) {
-      return { changes, error: isZkapi ? "Choose a zkAPI model." : "Choose a cloud model from the list." };
+      return { changes, error: isOa ? "Choose an OA chat model." : isZkapi ? "Choose or type a zkAPI model." : "Choose a cloud model from the list." };
+    }
+    if (touchesModel && isZkapi && !isLoopbackUrl(baseUrl.trim() || ZKAPI_BASE_URL)) {
+      return { changes, error: `The zkAPI client address must be on this computer, such as ${ZKAPI_BASE_URL}.` };
     }
 
     const payload: Partial<SetupPayload> = {
@@ -410,7 +479,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       Object.assign(payload, {
         cloudModel: existing.id,
         model,
-        baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
+        baseUrl: (isOa ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
         timeoutSeconds: parsedTimeout,
       });
     }
@@ -423,12 +492,20 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
         timeoutSeconds: parsedTimeout,
       });
     }
+    if (addingOa) {
+      Object.assign(payload, { cloudModel: oaIdFor(model), model, baseUrl: OA_BASE_URL, timeoutSeconds: parsedTimeout });
+    }
     if (addingZkapi) {
-      Object.assign(payload, { cloudModel: zkapiIdFor(model), model, baseUrl: ZKAPI_BASE_URL, timeoutSeconds: parsedTimeout });
+      Object.assign(payload, {
+        cloudModel: zkapiIdFor(model),
+        model,
+        baseUrl: baseUrl.trim() || ZKAPI_BASE_URL,
+        timeoutSeconds: parsedTimeout,
+      });
     }
     if (direct && (modelEdited || addingDirect || newKey) ) payload.reasoningEffort = effort;
-    if (direct && apiKey.trim()) payload.apiKey = apiKey;
-    if (isZkapi && ticketCode.trim()) payload.ticketCode = ticketCode.trim();
+    if ((direct || isZkapi) && apiKey.trim()) payload.apiKey = apiKey;
+    if (isOa && ticketCode.trim()) payload.ticketCode = ticketCode.trim();
     return { setup: payload, changes };
   };
 
@@ -440,7 +517,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
     } else {
       setTicketCode("");
     }
-    const label = kind === "apiKey" ? `${direct?.label ?? "Cloud"} API key` : "zkAPI bound tickets";
+    const label = kind === "apiKey" ? `${isZkapi ? "zkAPI client local" : direct?.label ?? "Cloud"} API key` : "OA chat bound tickets";
     const payload: Partial<SetupPayload> = {
       cloudModel: existing.id,
       ...(kind === "apiKey" ? { clearApiKey: true } : { clearTicketCode: true }),
@@ -465,7 +542,9 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       return;
     }
     if (!model) {
-      setSecretError(kind === "ticketCode" ? "Choose a zkAPI model." : "Choose a cloud model from the list.");
+      setSecretError(
+        kind === "ticketCode" ? "Choose an OA chat model." : isZkapi ? "Choose or type a zkAPI model." : "Choose a cloud model from the list."
+      );
       return;
     }
     setSecretError(null);
@@ -476,7 +555,14 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       Object.assign(payload, {
         cloudModel: existing.id,
         model,
-        baseUrl: (isZkapi ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
+        baseUrl: (isOa ? existing.baseUrl : baseUrl.trim()) || existing.baseUrl,
+        timeoutSeconds: parsedTimeout,
+      });
+    } else if (kind === "apiKey" && isZkapi) {
+      Object.assign(payload, {
+        cloudModel: zkapiIdFor(model),
+        model,
+        baseUrl: baseUrl.trim() || ZKAPI_BASE_URL,
         timeoutSeconds: parsedTimeout,
       });
     } else if (kind === "apiKey" && direct) {
@@ -489,19 +575,19 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       });
     } else if (kind === "ticketCode") {
       Object.assign(payload, {
-        cloudModel: zkapiIdFor(model),
+        cloudModel: oaIdFor(model),
         model,
-        baseUrl: ZKAPI_BASE_URL,
+        baseUrl: OA_BASE_URL,
         timeoutSeconds: parsedTimeout,
       });
     }
     if (kind === "apiKey") {
-      payload.reasoningEffort = effort;
+      if (direct) payload.reasoningEffort = effort;
       payload.apiKey = raw;
     } else {
       payload.ticketCode = raw;
     }
-    const label = kind === "apiKey" ? `${direct?.label ?? "Cloud"} API key` : "zkAPI ticket code";
+    const label = kind === "apiKey" ? `${isZkapi ? "zkAPI client local" : direct?.label ?? "Cloud"} API key` : "OA chat ticket code";
     const sent = onModelSecretAction("save", payload, label);
     if (sent) {
       pendingSecretRef.current = { action: "save", kind };
@@ -532,22 +618,24 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       {setup ? (
         <div className="settings-switch-block settings-switch-inline">
           <h4 id="setup-api-type-title" className="planner-mode-title">API type:</h4>
-          <div id="setup-api-type-select" className="planner-mode-switch" role="radiogroup" aria-labelledby="setup-api-type-title">
-            {(["normal", "zkapi"] as const).map((type) => {
-              const active = (type === "zkapi") === isZkapi;
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className={active ? "planner-mode-btn is-active" : "planner-mode-btn"}
-                  onClick={() => chooseApiType(type)}
-                >
-                  {type === "zkapi" ? "zkAPI" : "Normal API"}
-                </button>
-              );
-            })}
+          <div
+            id="setup-api-type-select"
+            className="planner-mode-switch planner-mode-switch-3"
+            role="radiogroup"
+            aria-labelledby="setup-api-type-title"
+          >
+            {API_TYPES.map(([type, text]) => (
+              <button
+                key={type}
+                type="button"
+                role="radio"
+                aria-checked={type === apiType}
+                className={type === apiType ? "planner-mode-btn is-active" : "planner-mode-btn"}
+                onClick={() => chooseApiType(type)}
+              >
+                {text}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
@@ -555,22 +643,26 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
       {setup ? (
         <div className="setup-grid">
           <label className="setup-field" htmlFor="setup-provider-select">
-            <span>{isZkapi ? "Provider on OpenRouter" : "Provider"}</span>
+            <span>{isAnon ? "Provider on OpenRouter" : "Provider"}</span>
             <select
               id="setup-provider-select"
               name="setupProvider"
               value={providerKey}
-              onFocus={retryZkListIfFailed}
+              onFocus={retryOaListIfFailed}
               onChange={(event) => chooseProvider(event.target.value)}
             >
-              {isZkapi ? (
-                zkVendors.length === 0 ? (
+              {isAnon ? (
+                oaVendors.length === 0 ? (
                   <option value={providerKey} disabled>
-                    {zkError ? "zkAPI list unavailable" : "Loading providers..."}
+                    {anonError
+                      ? `${isZkapi ? "zkAPI" : "OA chat"} list unavailable`
+                      : isZkapi && !zkLoading
+                        ? "No list yet"
+                        : "Loading providers..."}
                   </option>
                 ) : (
-                  zkVendors.map(([vendor, count]) => (
-                    <option key={vendor} value={`zkapi:${vendor}`}>
+                  oaVendors.map(([vendor, count]) => (
+                    <option key={vendor} value={`${apiType}:${vendor}`}>
                       {vendorLabel(vendor)}
                       {count ? ` (${count} models)` : ""}
                     </option>
@@ -603,8 +695,8 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
             >
               {modelChoices.length === 0 ? (
                 <option value="">
-                  {isZkapi
-                    ? zkError ?? "Loading models..."
+                  {isAnon
+                    ? anonError ?? (isZkapi && !zkLoading ? "Type the model id below" : "Loading models...")
                     : listLoading
                       ? "Loading models..."
                       : "Press Load models"}
@@ -729,7 +821,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
             {listNote ? <span className="setup-note">{listNote}</span> : null}
           </div>
         </>
-      ) : setup && isZkapi ? (
+      ) : setup && isOa ? (
         <div className="setup-field">
           <span>
             Ticket code{" "}
@@ -742,7 +834,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                 : "(not set)"}
           </span>
           {keySet ? (
-            <div className="kibo-masked-key-box" aria-label="zkAPI tickets are bound">
+            <div className="kibo-masked-key-box" aria-label="OA chat tickets are bound">
               <span className="kibo-masked-key-dots" aria-hidden="true">
                 ••••••••••••••••••••••••
               </span>
@@ -750,7 +842,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                 type="button"
                 className="btn btn-danger btn-sm"
                 disabled={!bridgeReady || runActive || secretBusy !== null}
-                title="Delete the bound zkAPI tickets"
+                title="Delete the bound OA chat tickets"
                 onClick={() => handleDeleteSecret("ticketCode")}
               >
                 {secretBusy?.action === "delete" && secretBusy.kind === "ticketCode" ? "Deleting..." : "Delete"}
@@ -778,7 +870,7 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
                   type="button"
                   className="btn btn-primary btn-sm"
                   disabled={!bridgeReady || runActive || secretBusy !== null || !ticketCode.trim()}
-                  title="Save zkAPI ticket code"
+                  title="Save OA chat ticket code"
                   onClick={() => handleSaveSecret("ticketCode")}
                 >
                   {secretBusy?.action === "save" && secretBusy.kind === "ticketCode" ? "Saving..." : "Save"}
@@ -786,8 +878,87 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
               </div>
             </>
           )}
-          {existing?.tickets ? <ZkTicketSummary info={existing.tickets} /> : null}
+          {existing?.tickets ? <OaTicketSummary info={existing.tickets} /> : null}
         </div>
+      ) : setup && isZkapi ? (
+        <>
+          <p className="setup-note">
+            zkAPI pays each request from your private deposit with a zero-knowledge proof, so requests can&apos;t be
+            linked to your deposit or to each other. The zkAPI client on this computer holds the deposit: start it with{" "}
+            <code>zkapi-clientd serve</code> and fund the address it shows. Kibo never sees your deposit or its keys.
+          </p>
+          <label className="setup-field" htmlFor="setup-zkapi-model-input">
+            <span>Model id</span>
+            <input
+              id="setup-zkapi-model-input"
+              name="setupZkapiModel"
+              autoComplete="off"
+              placeholder="provider/model, e.g. google/gemini-2.5-flash"
+              value={modelName}
+              onChange={(event) => setModelName(event.target.value)}
+            />
+          </label>
+          <div className="setup-field">
+            <span>
+              Local API key {existing?.localKeySet ? "(saved)" : "(optional: only if the client was set up with --require-api-key)"}
+            </span>
+            {existing?.localKeySet ? (
+              <div className="kibo-masked-key-box" aria-label="zkAPI client local API key is set">
+                <span className="kibo-masked-key-dots" aria-hidden="true">
+                  ••••••••••••••••••••••••
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={!bridgeReady || runActive || secretBusy !== null}
+                  title="Delete the saved zkAPI client local API key"
+                  onClick={() => handleDeleteSecret("apiKey")}
+                >
+                  {secretBusy?.action === "delete" && secretBusy.kind === "apiKey" ? "Deleting..." : "Delete"}
+                </button>
+              </div>
+            ) : (
+              <div className="kibo-key-input-row">
+                <input
+                  id="setup-zkapi-key-input"
+                  name="setupZkapiKey"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Paste the key `zkapi-clientd config --api-key` shows"
+                  value={apiKey}
+                  disabled={!bridgeReady || runActive || secretBusy !== null}
+                  onChange={(event) => setApiKey(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!bridgeReady || runActive || secretBusy !== null || !apiKey.trim()}
+                  title="Save the zkAPI client local API key"
+                  onClick={() => handleSaveSecret("apiKey")}
+                >
+                  {secretBusy?.action === "save" && secretBusy.kind === "apiKey" ? "Saving..." : "Save"}
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="setup-inline-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={!bridgeReady || zkLoading}
+              onClick={() => loadZkapiModels(baseUrl.trim() || undefined, apiKey.trim() || undefined)}
+            >
+              {zkLoading ? "Asking the client..." : zkList ? "Reload models" : "Load models"}
+            </button>
+            {zkError ? (
+              <span className="setup-note" role="status">
+                {zkError}
+              </span>
+            ) : zkList ? (
+              <span className="setup-note">{zkList.length} models from the zkAPI client.</span>
+            ) : null}
+          </div>
+        </>
       ) : null}
 
       {setup ? (
@@ -809,9 +980,18 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
             <input
               id="setup-base-url-input"
               name="setupBaseUrl"
-              value={isZkapi ? ZKAPI_BASE_URL : baseUrl}
-              readOnly={isZkapi || !existing}
-              onChange={(event) => setBaseUrl(event.target.value)}
+              value={isOa ? OA_BASE_URL : baseUrl}
+              readOnly={isOa || (!existing && !isZkapi)}
+              onChange={(event) => {
+                setBaseUrl(event.target.value);
+                if (isZkapi) {
+                  // A list from the old address no longer applies; Load models asks the new one.
+                  zkRequestRef.current += 1;
+                  setZkList(null);
+                  setZkError(null);
+                  setZkLoading(false);
+                }
+              }}
             />
           </label>
         </div>
@@ -828,8 +1008,8 @@ export const SetupPanel = forwardRef<SettingsSectionHandle, SetupPanelProps>(fun
   );
 });
 
-/** zk-API tickets at a glance: what is left, the live 20-minute key, and what the last 20 minutes spent. */
-function ZkTicketSummary({ info }: { info: ZkTicketInfo }) {
+/** OA chat tickets at a glance: what is left, the live 20-minute key, and what the last 20 minutes spent. */
+function OaTicketSummary({ info }: { info: OaTicketInfo }) {
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now() / 1000), 15000);
@@ -842,29 +1022,29 @@ function ZkTicketSummary({ info }: { info: ZkTicketInfo }) {
   const leases = info.keyCost && info.keyCost > 0 ? Math.floor(info.active / info.keyCost) : null;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   return (
-    <div className="zk-tickets" aria-label="zk-API tickets">
-      <div className="zk-tickets-stat">
-        <span className="zk-tickets-label">Active tickets</span>
-        <strong className="zk-tickets-value">{info.active}</strong>
-        <span className="zk-tickets-sub">
+    <div className="oa-tickets" aria-label="OA chat tickets">
+      <div className="oa-tickets-stat">
+        <span className="oa-tickets-label">Active tickets</span>
+        <strong className="oa-tickets-value">{info.active}</strong>
+        <span className="oa-tickets-sub">
           {leases !== null ? `about ${plural(leases, "key")} of ${windowMin} min` : "unspent"}
         </span>
       </div>
-      <div className="zk-tickets-stat">
-        <span className="zk-tickets-label">Current key</span>
-        <strong className={keyLive ? "zk-tickets-value zk-tickets-live" : "zk-tickets-value"}>
+      <div className="oa-tickets-stat">
+        <span className="oa-tickets-label">Current key</span>
+        <strong className={keyLive ? "oa-tickets-value oa-tickets-live" : "oa-tickets-value"}>
           {keyLive ? `${minutesLeft} min left` : "None"}
         </strong>
-        <span className="zk-tickets-sub">
+        <span className="oa-tickets-sub">
           {keyLive
             ? `of ${windowMin} min${info.keyCost ? `, cost ${plural(info.keyCost, "ticket")}` : ""}`
             : "bought on the next cloud request"}
         </span>
       </div>
-      <div className="zk-tickets-stat">
-        <span className="zk-tickets-label">Spent in last {windowMin} min</span>
-        <strong className="zk-tickets-value">{info.spentRecent}</strong>
-        <span className="zk-tickets-sub">{plural(info.spentTotal, "ticket")} spent in total</span>
+      <div className="oa-tickets-stat">
+        <span className="oa-tickets-label">Spent in last {windowMin} min</span>
+        <strong className="oa-tickets-value">{info.spentRecent}</strong>
+        <span className="oa-tickets-sub">{plural(info.spentTotal, "ticket")} spent in total</span>
       </div>
     </div>
   );

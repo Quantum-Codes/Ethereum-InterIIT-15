@@ -77,7 +77,7 @@ _STATUSES = ("success", "reverted", "rejected", "pending", "error")
 _FINAL_STATUSES = frozenset(("success", "reverted", "rejected"))
 _STATUS_PHASES = ("tagging", "planning", "checking", "running", "done", "error")
 _PROMPT_KEYS = frozenset({"v", "type", "id", "text", "attachments", "reader", "preview", "ask_before_every", "rpc", "rpc_verify", "model", "cloud_model", "exchange", "search", "permit2_expiry"})
-_LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "option_id"})
+_LIST_MODELS_KEYS = frozenset({"v", "type", "request_id", "target", "api_key", "option_id", "base_url"})
 _TOKEN_LOOKUP_KEYS = frozenset({"v", "type", "request_id", "chain_id", "address"})
 # Remembered composer choices (page -> app); ids are checked against the configured options.
 _DEFAULTS_KEYS = frozenset(
@@ -624,7 +624,7 @@ class BridgeServer:
                         else []
                     ),
                     **({"tor": False} if item.get("tor") is False else {}),
-                    # zk-API ticket counts and the live key lease's end time (numbers only, no ticket or key).
+                    # OA chat ticket counts and the live key lease's end time (numbers only, no ticket or key).
                     **(
                         {
                             "tickets": {
@@ -795,7 +795,7 @@ class BridgeServer:
         try:
             models = handler(msg)
         except ModuleError as exc:
-            self._send_model_list(request_id, target, False, [], exc.message)
+            self._send_model_list(request_id, target, False, [], exc.message, code=exc.code)
             return
         except Exception:
             log.warning("bridge: list_models failed")
@@ -1314,7 +1314,7 @@ class BridgeServer:
                         return
                     cloud_model_val = raw_cloud_model.strip()
                     if self._model_options is not None:
-                        cloud_ids = {o["id"] for o in self._model_options if o["kind"] in ("cloud", "zkapi")}
+                        cloud_ids = {o["id"] for o in self._model_options if o["kind"] in ("cloud", "oa", "zkapi")}
                         if cloud_model_val not in cloud_ids:
                             log.warning("bridge: prompt with unknown cloud_model rejected")
                             self._send_prompt_error("bad_prompt", f"unknown cloud_model option: {cloud_model_val!r}")

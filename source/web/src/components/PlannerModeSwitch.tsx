@@ -30,7 +30,7 @@ export function PlannerModeSwitch({
   onCloudPlannerAskChange,
 }: PlannerModeSwitchProps) {
   const mode = setup?.plannerMode === "cloud" ? "cloud" : "local";
-  const hasCloud = (setup?.models ?? []).some((m) => m.kind === "cloud" || m.kind === "zkapi");
+  const hasCloud = (setup?.models ?? []).some((m) => m.kind === "cloud" || m.kind === "oa" || m.kind === "zkapi");
   const plannerOptions: { value: "local" | "cloud"; label: string }[] = [
     { value: "local", label: "Local" },
     { value: "cloud", label: "Cloud" },

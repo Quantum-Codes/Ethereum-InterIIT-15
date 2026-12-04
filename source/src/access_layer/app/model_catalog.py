@@ -2,13 +2,14 @@
 
 Purpose:
     The settings page should not carry a hard-coded model list. This module asks each source:
-    - zk-API: Open Anonymity's public ``/chat/model-tickets`` (every model OA sells keys for, with its
+    - OA chat: Open Anonymity's public ``/chat/model-tickets`` (every model OA sells keys for, with its
       ticket cost), labelled and dated from OpenRouter's public ``/api/v1/models`` when that answers.
+    - zkAPI: the zkAPI client on this computer (zkapi-clientd), ``GET <base_url>/models`` over loopback.
     - Gemini: ``GET /v1beta/models`` (header ``x-goog-api-key``), models that support generateContent.
     - OpenAI, xAI: ``GET /v1/models`` (``Authorization: Bearer``).
     - Anthropic: ``GET /v1/models`` (``x-api-key`` and ``anthropic-version``).
     Only current text chat models are listed (no image, audio, video, embedding or deprecated
-    models; see _is_listed), newest first. zk-API entries carry their vendor
+    models; see _is_listed), newest first. OA chat entries carry their vendor
     (the OpenRouter prefix: google, anthropic, openai, x-ai, ...) so the page can group them.
 
 Security:
@@ -192,10 +193,10 @@ def list_provider_models(provider: str, api_key: Optional[str], *, http: HttpFn 
 
 
 # OpenRouter vendor -> provider, to drop models the provider's docs mark deprecated.
-_ZKAPI_VENDOR_PROVIDER = {"google": "gemini", "openai": "openai", "x-ai": "xai", "anthropic": "anthropic"}
+_OA_VENDOR_PROVIDER = {"google": "gemini", "openai": "openai", "x-ai": "xai", "anthropic": "anthropic"}
 
 
-def list_zkapi_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> list[dict[str, Any]]:
+def list_oa_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> list[dict[str, Any]]:
     """Every model Open Anonymity sells keys for: [{id, vendor, label, created, tickets}], newest first."""
     status, data = http(OA_MODEL_TICKETS_URL, {}, timeout)
     if status != 200 or not isinstance(data, dict):
@@ -216,7 +217,7 @@ def list_zkapi_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> lis
             continue
         vendor = mid.lstrip("~").split("/")[0] if "/" in mid else "other"
         native = mid.split("/", 1)[-1]
-        provider = _ZKAPI_VENDOR_PROVIDER.get(vendor, "")
+        provider = _OA_VENDOR_PROVIDER.get(vendor, "")
         if provider == "anthropic":
             native = native.replace(".", "-")
         if not _is_listed(provider, native):
@@ -229,6 +230,57 @@ def list_zkapi_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> lis
                 "label": _label(m.get("name")),
                 "created": _created(m.get("created")),
                 "tickets": cost,
+            }
+        )
+    return _sorted(out)[:MAX_MODELS]
+
+
+def list_zkapi_models(
+    base_url: str, api_key: Optional[str] = None, *, http: HttpFn = _http_get, timeout: float = 10.0
+) -> list[dict[str, Any]]:
+    """Models the zkAPI client on this computer (zkapi-clientd) offers: [{id, vendor, label, created}].
+
+    The client is a local OpenAI-compatible server (default http://127.0.0.1:8787/v1); its own
+    `zkapi-clientd list-models` reads the same public price list, so asking spends nothing. Loopback
+    only: this never contacts another computer. "client_not_running" when nothing answers there.
+    """
+    root = (base_url or "").strip().rstrip("/")
+    if not root:
+        raise _err("models_unavailable", "The zkAPI client address is empty.")
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    try:
+        status, data = http(root + "/models", headers, timeout)
+    except ModuleError as exc:
+        if exc.code == "models_unavailable":
+            raise _err(
+                "client_not_running",
+                f"The zkAPI client is not answering at {root}. Start it with `zkapi-clientd serve`.",
+            ) from None
+        raise
+    if status in (401, 403):
+        raise _err("models_unavailable", "The zkAPI client refused the local API key (see `zkapi-clientd config --api-key`).")
+    if status != 200 or not isinstance(data, (dict, list)):
+        raise _err(
+            "models_unavailable",
+            f"The zkAPI client's model list answered HTTP {status}. Type the model id instead "
+            "(`zkapi-clientd list-models` prints them).",
+        )
+    items = data.get("data") if isinstance(data, dict) else data
+    out = []
+    seen: set[str] = set()
+    for m in items if isinstance(items, list) else []:
+        raw_id = m.get("id") if isinstance(m, dict) else m
+        mid = _clean_id(raw_id)
+        if mid is None or mid in seen:
+            continue
+        seen.add(mid)
+        vendor = mid.lstrip("~").split("/")[0] if "/" in mid else "other"
+        out.append(
+            {
+                "id": mid,
+                "vendor": vendor,
+                "label": _label(m.get("name")) if isinstance(m, dict) else None,
+                "created": _created(m.get("created")) if isinstance(m, dict) else None,
             }
         )
     return _sorted(out)[:MAX_MODELS]

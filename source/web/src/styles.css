@@ -7578,15 +7578,15 @@ pre {
   }
 }
 
-/* zk-API ticket summary (Settings > AI model) */
-.zk-tickets {
+/* OA chat ticket summary (Settings > AI model) */
+.oa-tickets {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-top: 10px;
 }
 
-.zk-tickets-stat {
+.oa-tickets-stat {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -7597,7 +7597,7 @@ pre {
   min-width: 0;
 }
 
-.zk-tickets-label {
+.oa-tickets-label {
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -7605,22 +7605,22 @@ pre {
   color: #9ca3af;
 }
 
-.zk-tickets-value {
+.oa-tickets-value {
   font-size: 1.25rem;
   color: #f3f4f6;
 }
 
-.zk-tickets-live {
+.oa-tickets-live {
   color: #00bf63;
 }
 
-.zk-tickets-sub {
+.oa-tickets-sub {
   font-size: 0.76rem;
   color: #9ca3af;
 }
 
 @media (max-width: 560px) {
-  .zk-tickets {
+  .oa-tickets {
     grid-template-columns: 1fr;
   }
 }
