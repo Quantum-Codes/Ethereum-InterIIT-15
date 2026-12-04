@@ -6342,8 +6342,7 @@ class AppSession:
         if raw > now + longest:
             raise _err(
                 "bad_prompt",
-                f"The Permit2 expiry you picked is too far away: at most {longest // 60} minutes from now "
-                "(the policy file's max_permit_deadline_seconds).",
+                "The Permit2 expiry you picked is too far away to be stored by Permit2. Pick an earlier date.",
             )
         return raw
 

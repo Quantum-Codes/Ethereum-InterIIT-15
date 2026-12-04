@@ -8650,10 +8650,8 @@ pre {
    Settings -> Signing -> Permits.
    ========================================================================== */
 .kibo-permit2-picker {
-  /* Same width as the prompt box below it (.scs-composer-wrapper). */
+  /* Rendered inside the prompt box's container (.scs-composer-wrapper), so it is exactly as wide. */
   width: 100%;
-  max-width: 1080px;
-  margin: 8px auto;
   box-sizing: border-box;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -8831,4 +8829,12 @@ pre {
 
 .kibo-permit2-custom input {
   width: 120px;
+}
+
+.kibo-permit2-warn .warn-card {
+  margin-top: 0;
+}
+
+.kibo-permit2-default .warn-card {
+  margin-top: 10px;
 }

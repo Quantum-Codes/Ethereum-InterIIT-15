@@ -54,6 +54,12 @@ class TokenCap(BaseModel):
         return _check_positive_decimal(v, info.field_name or "cap")
 
 
+# No user-facing limit on how long a permit, Permit2 permit or Permit2 allowance lasts (4 Dec 2026: the user
+# picks it; the page warns above 24 hours). The only bound is technical: the end time must still fit
+# Permit2's 48-bit expiration, so it is never unlimited. 2**47 s is about 4.4 million years.
+PERMIT_EXPIRY_LIMIT_SECONDS = 2**47
+
+
 class PolicyConfig(BaseModel):
     """Validated runtime policy configuration."""
 
@@ -62,7 +68,9 @@ class PolicyConfig(BaseModel):
     slippage_default_bps: int = 50
     slippage_max_bps: int = 100
     enabled_tools: Optional[set[str]] = None
-    max_permit_deadline_seconds: int = 86400
+    # The user picks the expiry (Settings or per request), so there is no limit beyond the technical one:
+    # a value in an older policy file is read but no longer narrows it (decision of 4 Dec 2026).
+    max_permit_deadline_seconds: int = PERMIT_EXPIRY_LIMIT_SECONDS
     # How long a permit, Permit2 permit or Permit2 allowance the app builds stays valid.
     permit_expiry_seconds: int = 1800
     # "default": Permit2 permissions use permit_expiry_seconds. "ask": a prompt that names Permit2 must
@@ -124,13 +132,15 @@ class PolicyConfig(BaseModel):
                 "bad_policy",
                 f"{name} must be an integer, got {v!r}",
             )
-        if not (60 <= v <= 31536000):
+        if not (60 <= v <= PERMIT_EXPIRY_LIMIT_SECONDS):
             raise ModuleError(
                 MOD,
                 "bad_policy",
-                f"{name} must be between 60 and 31536000, got {v}",
+                f"{name} must be at least 60 seconds (and fit a Permit2 expiry), got {v}",
                 {name: v},
             )
+        if name == "max_permit_deadline_seconds":
+            return PERMIT_EXPIRY_LIMIT_SECONDS
         return v
 
     @field_validator("permit_expiry_mode", mode="before")

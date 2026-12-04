@@ -2457,15 +2457,6 @@ export function App() {
                 </main>
 
                 <div className="kibo-composer-slot">
-                  {permit2ExpiryPrompt ? (
-                    <Permit2ExpiryPicker
-                      defaultSeconds={cloudSetup?.permitExpirySeconds ?? 1800}
-                      maxSeconds={cloudSetup?.maxPermitDeadlineSeconds ?? 86400}
-                      onConfirm={(expiry) => submitPromptNow({ ...permit2ExpiryPrompt, permit2Expiry: expiry })}
-                      onCancel={() => setPermit2ExpiryPrompt(null)}
-                      onOpenSettings={() => openSettingsCategory("signing")}
-                    />
-                  ) : null}
                   {missingApiKeyPrompt ? (
                     (() => {
                       const targetCloud = getTargetCloudSetup(missingApiKeyPrompt.cloudModel);
@@ -2523,6 +2514,17 @@ export function App() {
                     </WarnCard>
                   ) : null}
                   <ComposerPanel
+                    aboveComposer={
+                      permit2ExpiryPrompt ? (
+                        <Permit2ExpiryPicker
+                          defaultSeconds={cloudSetup?.permitExpirySeconds ?? 1800}
+                          maxSeconds={cloudSetup?.maxPermitDeadlineSeconds ?? 2 ** 47}
+                          onConfirm={(expiry) => submitPromptNow({ ...permit2ExpiryPrompt, permit2Expiry: expiry })}
+                          onCancel={() => setPermit2ExpiryPrompt(null)}
+                          onOpenSettings={() => openSettingsCategory("signing")}
+                        />
+                      ) : null
+                    }
                     text={state.composer.text}
                     pastes={state.composer.pastes}
                     docs={state.composer.docs}

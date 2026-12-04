@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { WarnCard } from "./WarnCard";
 
 /** Same word check as the app (tools/base.py mentions_permit2): "permit2", "Permit 2", "permit-2". */
 const PERMIT2_WORD = /permit\s*-?\s*2/i;
@@ -8,14 +9,33 @@ export function mentionsPermit2(text: string): boolean {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const toDateInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const toTimeInput = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const LONG_EXPIRY_SECONDS = 86400;
+
+/** The warning shown (popup and Settings) when a permission would last more than 24 hours. */
+export function LongExpiryWarning() {
+  return (
+    <WarnCard role="status" title="Longer than 24 hours">
+      <p>
+        The spender can use this permission for that whole time. If you approved the wrong spender, a long
+        expiry gives it longer to take your tokens. Shorter is safer.
+      </p>
+    </WarnCard>
+  );
+}
+
+export const toDateInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const toTimeInput = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 export function describeDuration(seconds: number): string {
   const mins = Math.round(seconds / 60);
   if (mins < 60) return `${mins} min`;
   const days = Math.floor(mins / 1440);
-  if (days >= 1 && mins % 1440 === 0) return days === 1 ? "1 day" : `${days} days`;
+  if (days >= 365) {
+    const years = Math.round((days / 365) * 10) / 10;
+    return years === 1 ? "1 year" : `${years} years`;
+  }
+  if (days >= 2) return `${days} days`;
+  if (days >= 1 && mins % 1440 === 0) return "1 day";
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return m ? `${h} h ${m} min` : `${h} h`;
@@ -94,7 +114,7 @@ export function Permit2ExpiryPicker({ defaultSeconds, maxSeconds, onConfirm, onC
       : left < 60
         ? "That time is too soon or has passed: pick at least 1 minute from now."
         : left > maxSeconds
-          ? `Too far away: at most ${describeDuration(maxSeconds)} from now (your policy's limit).`
+          ? "That date is too far away to be stored by Permit2. Pick an earlier date."
           : null;
 
   const pickDuration = (seconds: number) => {
@@ -133,7 +153,6 @@ export function Permit2ExpiryPicker({ defaultSeconds, maxSeconds, onConfirm, onC
               type="date"
               value={date}
               min={toDateInput(new Date(now))}
-              max={toDateInput(new Date(now + maxSeconds * 1000))}
               onChange={(e) => {
                 setDate(e.target.value);
                 setDuration(null);
@@ -154,6 +173,12 @@ export function Permit2ExpiryPicker({ defaultSeconds, maxSeconds, onConfirm, onC
           </label>
         </div>
       </div>
+
+      {error === null && left !== null && left > LONG_EXPIRY_SECONDS ? (
+        <div className="kibo-permit2-section kibo-permit2-warn">
+          <LongExpiryWarning />
+        </div>
+      ) : null}
 
       <div className="kibo-permit2-section kibo-permit2-footer">
         <p className={error ? "kibo-permit2-ends is-error" : "kibo-permit2-ends"} role="status">

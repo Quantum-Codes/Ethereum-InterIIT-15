@@ -135,7 +135,7 @@ def test_set_permit2_allowance_verify_catches_tampering():
         # a bigger amount
         "0x87517c45" + enc_address(USDC) + enc_address(BOB) + enc_uint(9_000_000) + enc_uint(exp),
         # an expiry far beyond the policy window
-        "0x87517c45" + enc_address(USDC) + enc_address(BOB) + enc_uint(2_000_000) + enc_uint(exp + 10**7),
+        "0x87517c45" + enc_address(USDC) + enc_address(BOB) + enc_uint(2_000_000) + enc_uint(exp + 2**47),
     ]
     for data in tampered:
         bad = sr.model_copy(update={"tx": {**sr.tx, "data": data}, "display": {**sr.display, "expiration": None}})

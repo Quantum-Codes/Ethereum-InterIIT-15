@@ -17,6 +17,10 @@ REPO = Path(__file__).resolve().parents[1]
 WEB = REPO / "source" / "web" / "src"
 
 
+def picker_src() -> str:
+    return (WEB / "components" / "Permit2ExpiryPicker.tsx").read_text(encoding="utf-8")
+
+
 def _policy(mode: str = "ask") -> PolicyConfig:
     return PolicyConfig.model_validate({"permit_expiry_mode": mode, "permit_expiry_seconds": 1800})
 
@@ -64,7 +68,8 @@ def test_picked_expiry_must_be_in_the_window() -> None:
     with pytest.raises(ModuleError):
         _check("ask", "permit2 please", now - 10)
     with pytest.raises(ModuleError):
-        _check("ask", "permit2 please", now + 86400 * 3)  # policy max is 1 day
+        _check("ask", "permit2 please", now + 2**48)  # beyond what Permit2 can store
+    assert _check("ask", "permit2 please", now + 86400 * 365 * 5) == now + 86400 * 365 * 5  # years are fine
 
 
 def test_permit2_tools_use_the_picked_expiry_else_the_default() -> None:
@@ -94,8 +99,10 @@ def test_page_has_the_switch_and_the_picker() -> None:
     assert "set a default expiry" in picker and "1 year" in picker  # Duration buttons and the Settings hint
     assert "DurationButtons" in signing  # Settings uses the same Duration buttons
     assert "setup-permit-expiry-custom" in signing  # and a field to type the duration by hand
+    assert "setup-permit-expiry-date" in signing and "setup-permit-expiry-time" in signing  # and a date and time
+    assert "LongExpiryWarning" in signing and "LongExpiryWarning" in picker_src()  # warning above 24 hours
     css = (WEB / "styles.css").read_text(encoding="utf-8")
     picker_css = css[css.index(".kibo-permit2-picker {"):]
-    assert "max-width: 1080px" in picker_css[:300]  # as wide as the prompt box
+    assert "aboveComposer" in (WEB / "App.tsx").read_text(encoding="utf-8")  # inside the prompt box container: same width
     app = (WEB / "App.tsx").read_text(encoding="utf-8")
     assert "mentionsPermit2(" in app and "permit2Expiry" in app

@@ -1,7 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { SettingsSectionHandle, SetupPayload } from "../bridge";
 import type { CloudSetupModel, CloudSetupState, ListedModel, ModelListResult, ModelOption, ZkTicketInfo } from "../types";
-import { DURATIONS, DurationButtons, describeDuration } from "./Permit2ExpiryPicker";
+import {
+  DURATIONS,
+  DurationButtons,
+  LONG_EXPIRY_SECONDS,
+  LongExpiryWarning,
+  describeDuration,
+  toDateInput,
+  toTimeInput,
+} from "./Permit2ExpiryPicker";
 import { WarnCard } from "./WarnCard";
 
 /** Cloud providers the page can use directly. All use the OpenAI chat format; ids match examples/app_settings.json.
@@ -879,6 +887,17 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
   const [expiryMinutes, setExpiryMinutes] = useState("30");
   const [expiryMode, setExpiryMode] = useState<"default" | "ask">("default");
   const [expiryUnit, setExpiryUnit] = useState<keyof typeof EXPIRY_UNITS>("minutes");
+  // The date and time fields show when a permission given now would end; picking one sets the duration.
+  const expiryMins = Number(expiryMinutes);
+  const expiryEnd = Number.isFinite(expiryMins) && expiryMins > 0 ? new Date(Date.now() + expiryMins * 60000) : null;
+  const setExpiryFromEnd = (date: string, time: string) => {
+    if (!date) return;
+    const end = new Date(`${date}T${time || "00:00"}`);
+    if (Number.isNaN(end.getTime())) return;
+    const mins = Math.max(1, Math.round((end.getTime() - Date.now()) / 60000));
+    setExpiryMinutes(String(mins));
+    setExpiryUnit(mins % 1440 === 0 ? "days" : mins % 60 === 0 ? "hours" : "minutes");
+  };
   const [seeded, setSeeded] = useState(false);
 
   useEffect(() => {
@@ -896,7 +915,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
   const buildDraft = (): { setup?: Partial<SetupPayload>; changes: string[]; loosened?: boolean; error?: string } => {
     if (!setup || !seeded) return { changes: [] };
     const changes: string[] = [];
-    const maxExpiry = setup.maxPermitDeadlineSeconds ?? 86400;
+    const maxExpiry = setup.maxPermitDeadlineSeconds ?? 2 ** 47;
     const parsedExpiryMinutes = Number(expiryMinutes);
     const expirySeconds = Math.round(parsedExpiryMinutes * 60);
 
@@ -920,7 +939,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
       return {
         changes,
         loosened: askLoosened,
-        error: `Permit expiry must be from 1 to ${Math.floor(maxExpiry / 60)} minutes (the policy file's max_permit_deadline_seconds).`,
+        error: "Permit expiry must be at least 1 minute, and not so far away that Permit2 cannot store it.",
       };
     }
 
@@ -990,7 +1009,7 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
           </span>
           <DurationButtons
             selected={Math.round(Number(expiryMinutes) * 60)}
-            maxSeconds={setup?.maxPermitDeadlineSeconds ?? 86400}
+            maxSeconds={setup?.maxPermitDeadlineSeconds ?? 2 ** 47}
             disabled={runActive}
             labelId="setup-permit-expiry-label"
             onPick={(seconds) => {
@@ -1033,11 +1052,36 @@ export const SigningPanel = forwardRef<SettingsSectionHandle, SigningPanelProps>
               </select>
             </label>
           </div>
+          <div className="kibo-permit2-fields">
+            <label className="kibo-permit2-field" htmlFor="setup-permit-expiry-date">
+              <span className="kibo-permit2-label">Or pick a date</span>
+              <input
+                id="setup-permit-expiry-date"
+                type="date"
+                disabled={runActive}
+                value={expiryEnd ? toDateInput(expiryEnd) : ""}
+                min={toDateInput(new Date())}
+                onChange={(event) => setExpiryFromEnd(event.target.value, expiryEnd ? toTimeInput(expiryEnd) : "")}
+              />
+            </label>
+            <label className="kibo-permit2-field" htmlFor="setup-permit-expiry-time">
+              <span className="kibo-permit2-label">Time</span>
+              <input
+                id="setup-permit-expiry-time"
+                type="time"
+                disabled={runActive}
+                value={expiryEnd ? toTimeInput(expiryEnd) : ""}
+                onChange={(event) => setExpiryFromEnd(expiryEnd ? toDateInput(expiryEnd) : "", event.target.value)}
+              />
+            </label>
+          </div>
           {Number(expiryMinutes) > 0 ? (
             <p className="setup-note">
-              Permissions end {describeDuration(Math.round(Number(expiryMinutes) * 60))} after they are given.
+              Permissions end {describeDuration(Math.round(Number(expiryMinutes) * 60))} after they are given
+              {expiryEnd ? ` (one given now would end ${expiryEnd.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })})` : ""}.
             </p>
           ) : null}
+          {Number(expiryMinutes) * 60 > LONG_EXPIRY_SECONDS ? <LongExpiryWarning /> : null}
         </div>
       ) : null}
 

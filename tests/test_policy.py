@@ -1195,8 +1195,8 @@ def test_wp8_sign_permit2_permit_verify_summary_caps_and_deadlines(monkeypatch):
             spend_of("sign_permit2_permit", {"token": "USDC", "spender": "uniswap", "amount": "30"}, bad_sr)
         assert exc_td.value.code == "request_mismatch"
 
-    # Expiration > 24h ahead or in the past -> bad_deadline
-    for bad_exp in [fixed_now + 24 * 3600 + 1, fixed_now - 1]:
+    # Expiration past the technical limit or in the past -> bad_deadline
+    for bad_exp in [fixed_now + 2**47 + 1, fixed_now - 1]:
         bad_ctx = ToolContext(rpc=rpc, chain_id=1, account=ACCOUNT, config={"deadline_ts": bad_exp})
         bad_res = TOOLS.get("sign_permit2_permit").run(
             {"token": "USDC", "spender": "uniswap", "amount": "30"}, bad_ctx
@@ -1590,8 +1590,8 @@ def test_fix3a_permit_owner_and_deadline_bounds(monkeypatch: pytest.MonkeyPatch)
         spend_of("permit", args, _permit_sr(owner=BOB), account=ACCOUNT)
     assert e_own.value.module == "policy.caps" and e_own.value.code == "request_mismatch"
 
-    # Past deadline or > 24h deadline -> bad_deadline
-    for bad_dl in (1_699_999_999, 1_700_000_000 + 86401):
+    # Past deadline or past the technical limit -> bad_deadline
+    for bad_dl in (1_699_999_999, 1_700_000_000 + 2**47 + 1):
         with pytest.raises(ModuleError) as e_dl:
             spend_of("permit", args, _permit_sr(dl=bad_dl), account=ACCOUNT)
         assert e_dl.value.module == "policy.caps" and e_dl.value.code == "bad_deadline"
@@ -1822,12 +1822,13 @@ def test_fix10_max_permit_deadline_seconds_bounds_permit_and_permit2(monkeypatch
     raw_args = {"token": "USDC", "spender": "uniswap", "amount": "10"}
     val_args = {"token": _u("USDC"), "spender": _u("uniswap"), "amount": _u("10")}
 
-    # 1) Default (86400) behaves as before: accepts 24h, rejects 24h + 1s and past
-    sr_at_24h, sr_p2_at_24h = _build_requests(fixed_now + 86400)
+    # 1) Default (no user-facing limit, 4 Dec 2026): accepts up to 2**47 s, rejects beyond and past
+    one_year = 2**47
+    sr_at_24h, sr_p2_at_24h = _build_requests(fixed_now + one_year)
     assert spend_of("permit", raw_args, sr_at_24h)[1] == Decimal("10")
     assert spend_of("sign_permit2_permit", raw_args, sr_p2_at_24h)[1] == Decimal("10")
 
-    sr_over_24h, sr_p2_over_24h = _build_requests(fixed_now + 86400 + 1)
+    sr_over_24h, sr_p2_over_24h = _build_requests(fixed_now + one_year + 1)
     sr_past, sr_p2_past = _build_requests(fixed_now - 1)
     for tname, bad_sr in (
         ("permit", sr_over_24h),
@@ -1897,8 +1898,9 @@ def test_fix10_max_permit_deadline_seconds_bounds_permit_and_permit2(monkeypatch
                 chain_id=1,
                 account=ACCOUNT,
                 run_id=f"run-bad-{tname}",
+                # A policy file's lower maximum no longer narrows it; past the technical limit is still refused.
                 policy=PolicyConfig(caps=caps, max_permit_deadline_seconds=3600),
-                config={"deadline_ts": fixed_now + 7200},
+                config={"deadline_ts": fixed_now + one_year + 7200},
             ),
             verify_receipt=False,
             approve=lambda *_args: True,
