@@ -46,7 +46,7 @@ Tool table (`tool(params) [class]: param=kind1|kind2, ...`; `?` = optional):
   get_permit2_allowance(token, owner, spender) [read]: token=currency|output:doc_search:currency, owner=string|crypto_address|name|output:websearch:address|output:doc_search:address, spender=string|crypto_address|name|output:websearch:address|output:doc_search:address
   get_permit2_expiry_time(token, owner, spender, display) [read]: token=currency|output:doc_search:currency, owner=string|crypto_address|name|output:websearch:address|output:doc_search:address, spender=string|crypto_address|name|output:websearch:address|output:doc_search:address, display=string
   list_approvals(period, kind, count?) [read]: period=string, kind=string, count=number
-  get_exchange_Rate(base, quote, amount?, exchange?) [read]: base=currency|output:doc_search:currency, quote=currency|output:doc_search:currency, amount=amount|output:math|output:get_bal|output:websearch:amount|output:doc_search:amount, exchange=string
+  get_exchange_Rate(base, quote, amount?, exchange?) [read]: base=currency|output:doc_search:currency, quote=currency|output:doc_search:currency, amount=amount|number|output:math|output:get_bal|output:websearch:amount|output:doc_search:amount, exchange=string
   websearch(source, type, description?) [read]: source=url|string, type=string, description=string
   doc_search(source, type, description) [read]: source=doc, type=string, description=string
   product_info(question) [read]: question=string

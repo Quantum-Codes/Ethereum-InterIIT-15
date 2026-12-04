@@ -33,7 +33,7 @@ class GetExchangeRateTool(Tool):
             ArgSpec(name="quote", accepted=["currency", "output:doc_search:currency"], description="token bought"),
             ArgSpec(
                 name="amount",
-                accepted=["amount", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
+                accepted=["amount", "number", "output:math", "output:get_bal", "output:websearch:amount", "output:doc_search:amount"],
                 optional=True,
                 description="human-unit amount of base to quote (default 1)",
             ),
