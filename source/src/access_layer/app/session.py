@@ -7046,7 +7046,9 @@ class AppSession:
                         exc.details,
                     ) from None
                 if question_text is None:
-                    raise
+                    # The model's "missing" text is unfit to show (too long, a placeholder not in the request, a
+                    # URL...). Ask a generic question that shows none of it, instead of ending the run (4 Dec).
+                    question_text = "I need one more detail. What exactly should I do?"
                 next_round = round_num + 1
                 log.info("Run %s clarification round %d asked", run_id, next_round)
                 self._check_cancelled(run_id)

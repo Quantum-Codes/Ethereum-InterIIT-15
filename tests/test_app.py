@@ -3657,7 +3657,7 @@ def test_fix21_empty_and_invalid_missing_handling():
     ]
     assert bridge_empty.statuses[-1][1] == "done"
 
-    # Invalid missing values -> no question asked, ends with ordinary planner_error refusal
+    # Invalid missing values -> a generic question that repeats none of the model's text
     invalid_missings = [
         "line1\nline2",
         "x" * 201,
@@ -3686,9 +3686,9 @@ def test_fix21_empty_and_invalid_missing_handling():
             run_id_factory=lambda _i=idx: f"run-bad-{_i}",
         )
         s.run_once(timeout=5.0)
-        assert b.text_questions == []
-        assert b.statuses[-1][1] == "error"
-        assert b.statuses[-1][2]["code"] == "planner_error"
+        # 4 Dec: an unfit "missing" text no longer ends the run; a generic question that shows none of it is asked.
+        assert b.text_questions[0][1] == "I need one more detail. What exactly should I do?"
+        assert all(_m_text not in q for _r, q in b.text_questions for _m_text in [bad_missing])
 
 
 def test_fix21_answer_screening_cancel_timeout_and_limits():
