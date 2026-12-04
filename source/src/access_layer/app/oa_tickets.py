@@ -16,7 +16,7 @@ This module does the same job as the OA web app (oa-chat, MIT licence,
    the file shape oa-sdk reads (``{"data": {"tickets": {"active": [...], "archived": [...]}}}``).
 
 Spending tickets for a key (``/api/request_key``) still goes through ``oa.request_unlinkable_key``
-in ``session.ZkApiLlm``; that path is plain HTTP and never imports ``privacypass_py``.
+in ``session.OaChatLlm``; that path is plain HTTP and never imports ``privacypass_py``.
 
 The blinding secrets are written to ``<out>.pending.json`` before the code is sent. The code is
 single use, so if the process dies after the server signs, running the same command again
@@ -24,7 +24,7 @@ finishes from that file instead of losing the tickets.
 
 Command line::
 
-    python -m access_layer.app.oa_tickets <code-or-share-link> --out .zkapi_tickets.json
+    python -m access_layer.app.oa_tickets <code-or-share-link> --out .oa_tickets.json
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ _STATION_OBSERVER: contextvars.ContextVar[Optional[Callable[[str, str], None]]] 
 
 @contextmanager
 def observe_station_calls(observer: Callable[[str, str], None]) -> Iterator[None]:
-    """Install a per-context observer notified when the zk-API station is contacted."""
+    """Install a per-context observer notified when the OA ticket station is contacted."""
     token = _STATION_OBSERVER.set(observer)
     try:
         yield
@@ -71,7 +71,7 @@ def observe_station_calls(observer: Callable[[str, str], None]) -> Iterator[None
 
 
 def notify_station_call(url: str, purpose: str) -> None:
-    """Notify any active station observer of an outbound zk-API station call."""
+    """Notify any active station observer of an outbound OA ticket station call."""
     observer = _STATION_OBSERVER.get()
     if observer is not None:
         observer(url, purpose)
@@ -395,7 +395,7 @@ def _http_json(
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
-        with transport.urlopen(req, timeout=timeout, purpose="zkAPI ticket station", isolation=isolation) as resp:
+        with transport.urlopen(req, timeout=timeout, purpose="OA ticket station", isolation=isolation) as resp:
             status, raw = resp.status, resp.read()
     except ModuleError as exc:
         if exc.code in ("tor_unavailable", "tor_blocked"):
@@ -625,7 +625,7 @@ def redeem_ticket_code(
         record, resumed = existing, True
 
     if record is None or "response" not in record:
-        notify_station_call(f"{org}/api/alpha-register", "redeeming a zk-API ticket code")
+        notify_station_call(f"{org}/api/alpha-register", "redeeming an OA chat ticket code")
         call_http: HttpFn = (
             functools.partial(_http_json, isolation=transport.fresh_isolation())
             if http is _http_json
@@ -819,7 +819,7 @@ def request_unlinkable_key(
         header = f"InferenceTicket {'token' if ticket_count == 1 else 'tokens'}={tokens}"
         if not notified:
             notified = True
-            notify_station_call(url, "redeeming a zk-API payment ticket for a short-lived key")
+            notify_station_call(url, "redeeming an OA chat payment ticket for a short-lived key")
         status, data = _http_with_headers(
             "POST", url, {"Authorization": header}, http, timeout, isolation=isolation
         )
@@ -860,7 +860,7 @@ def _http_with_headers(
     for k, v in headers.items():
         req.add_header(k, v)
     try:
-        with transport.urlopen(req, timeout=timeout, purpose="zkAPI ticket station", isolation=isolation) as resp:
+        with transport.urlopen(req, timeout=timeout, purpose="OA ticket station", isolation=isolation) as resp:
             status, raw = resp.status, resp.read()
     except ModuleError as exc:
         if exc.code in ("tor_unavailable", "tor_blocked"):
@@ -882,7 +882,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         description="Redeem an Open Anonymity ticket code into an oa-sdk tickets file (stdlib only).",
     )
     parser.add_argument("code", help="24-character ticket code, or the ?tickets=... share link")
-    parser.add_argument("--out", default=".zkapi_tickets.json", help="tickets file (default: .zkapi_tickets.json)")
+    parser.add_argument("--out", default=".oa_tickets.json", help="tickets file (default: .oa_tickets.json)")
     parser.add_argument("--org", default=DEFAULT_ORG_API_BASE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
@@ -893,7 +893,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(
         f"Redeemed {result.tickets_issued} tickets ({result.tickets_added} new) into {result.out_path}"
         + (f"; they expire {result.expires_at}" if result.expires_at else "")
-        + f".\nPaste a ticket code in Settings or set ZKAPI_TICKETS_FILE={result.out_path.resolve()} in .env to use them."
+        + f".\nPaste a ticket code in Settings or set OA_TICKETS_FILE={result.out_path.resolve()} in .env to use them."
     )
     return 0
 

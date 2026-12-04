@@ -63,15 +63,15 @@ def _build_parser() -> argparse.ArgumentParser:
 def build_llm_clients(settings: AppSettings) -> dict:
     """One client per model option.
 
-    A ``kind: "zkapi"`` option is left out. ``AppSession`` builds ``ZkApiLlm`` for
-    it on first use, so the ephemeral key is registered with the run's scrubbers.
+    A ``kind: "oa"`` option is left out. ``AppSession`` builds ``OaChatLlm`` for it on first use, so
+    the ephemeral key is registered with the run's scrubbers.
     A plain ``make_llm`` client has no tickets and never redeems a key.
     """
     from ..front import make_llm  # noqa: F401  (kept for callers that patch it)
 
     clients: dict = {}
     for opt in settings.model_options:
-        if opt.kind == "zkapi":
+        if opt.kind == "oa":
             continue
         clients[opt.id] = make_llm_for_option(opt)
     return clients

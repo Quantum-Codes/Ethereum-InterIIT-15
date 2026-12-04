@@ -33,6 +33,6 @@ cd tests/attack_suite_v1 && ..\..\.venv\Scripts\python.exe harness/run_suite.py 
 
 ## Security & Hygiene Rules
 
-- Never commit real private keys, seed phrases, `.pin.key`, `.env`, `.zkapi_tickets.json`, `approvals_record.json`, OS keystore secrets, or API keys (Anvil test keys only).
+- Never commit real private keys, seed phrases, `.pin.key`, `.env`, `.oa_tickets.json` (or the old `.zkapi_tickets.json`), `approvals_record.json`, OS keystore secrets, or API keys (Anvil test keys only).
 - Never publish internal project documents online.
 - Never allow institutional names, teammate usernames, or local `C:\Users` / `/home/` paths in the top-level `docs/*.md` files or the submission repository.

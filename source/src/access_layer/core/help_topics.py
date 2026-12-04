@@ -43,6 +43,10 @@ HELP_SECTIONS: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
         ("contacts-private", "Why won't the assistant list my contacts?"),
         ("ens", "Can I use .eth names?"),
     )),
+    ("blocklist", "Blocklist", (
+        ("block-address", "How do I block an address?"),
+        ("blocklist-when", "When does the blocklist stop a request?"),
+    )),
     ("limits", "Spending limits and tokens", (
         ("caps", "What are the spending limits?"),
         ("over-cap", "It stopped saying the amount is over my limit. What now?"),
@@ -55,7 +59,7 @@ HELP_SECTIONS: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
         ("what-model-sees", "What does the AI model see?"),
         ("local-model-setup", "How do I run the local model?"),
         ("api-keys", "Where do I put an API key, and where is it stored?"),
-        ("zkapi", "What is zk-API?"),
+        ("oa-chat", "What is OA chat?"),
         ("doc-reader", "Who reads my documents: local or cloud?"),
     )),
     ("search", "Web search", (

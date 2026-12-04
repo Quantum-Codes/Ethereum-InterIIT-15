@@ -2,6 +2,7 @@
 page or name lookup is stopped too)."""
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -55,3 +56,48 @@ def test_other_addresses_and_an_empty_blocklist_pass() -> None:
 def test_session_hands_the_blocklist_to_the_executor() -> None:
     src = (REPO / "source" / "src" / "access_layer" / "app" / "session.py").read_text(encoding="utf-8")
     assert '"blocklist": list(self.blocklist),' in src
+
+
+def _run_with_blocked_omkar(dag_text: str, entries: dict):
+    from access_layer.core import PolicyConfig, TokenCap, ToolContext
+    from access_layer.dag import DictEntry, parse_dag, run_dag
+    from access_layer.tools import TOOLS
+
+    sent: list[str] = []
+    ctx = ToolContext(
+        run_id="r",
+        chain_id=31337,
+        address_book={**BOOK, "Omkar": BLOCKED},
+        policy=PolicyConfig(caps={"ETH": TokenCap(per_request=Decimal(10), per_recipient=Decimal(10))}),
+        config={"blocklist": [BLOCKED]},
+    )
+    d = [DictEntry(placeholder=k, value=v) for k, v in entries.items()]
+    rep = run_dag(parse_dag(dag_text), d, ctx, TOOLS, approve=lambda n, s, r: True,
+                  submit=lambda nid, req: sent.append(nid) or {"status": "success"})
+    return rep, sent
+
+
+def test_a_send_to_a_contact_with_a_blocked_address_is_stopped_at_signing() -> None:
+    """'send 0.1 ETH to Omkar': the name is resolved to the blocked address, and the send step stops."""
+    rep, sent = _run_with_blocked_omkar(
+        """
+nodes:
+  - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}
+  - {id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}
+""",
+        {"<name_1>": "Omkar", "<amount_1>": Decimal("0.1"), "<currency_1>": "ETH"},
+    )
+    assert sent == []
+    assert rep.outputs["n1"] == BLOCKED  # the look-up itself is not blocked
+    assert rep.cancelled and "blocklist" in str(rep.cancel_reason)
+
+
+def test_a_typed_blocked_address_is_stopped_only_when_signing() -> None:
+    rep, sent = _run_with_blocked_omkar(
+        """
+nodes:
+  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}
+""",
+        {"<crypto_address_1>": BLOCKED.lower(), "<amount_1>": Decimal("0.1"), "<currency_1>": "ETH"},
+    )
+    assert sent == [] and rep.cancelled and "blocklist" in str(rep.cancel_reason)

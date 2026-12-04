@@ -227,12 +227,12 @@ def test_pin_set_and_verify_through_keystore(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. zkAPI ticket file round trip encrypted with keystore-held key
+# 3. OA chat ticket file round trip encrypted with keystore-held key
 # ---------------------------------------------------------------------------
 
 
 def test_ticket_file_roundtrip_encrypted_on_disk(tmp_path: Path) -> None:
-    ticket_path = tmp_path / ".zkapi_tickets.json"
+    ticket_path = tmp_path / ".oa_tickets.json"
     payload = {
         "data": {
             "tickets": {
@@ -286,7 +286,7 @@ def test_migration_moves_env_pin_and_tickets_after_readback(
     monkeypatch.delenv("CUSTOM_RPC_KEY", raising=False)
     sp = _write_minimal_settings(tmp_path, extra_rpc_env="CUSTOM_RPC_KEY")
 
-    tickets_path = tmp_path / ".zkapi_tickets.json"
+    tickets_path = tmp_path / ".oa_tickets.json"
     tickets_payload = {
         "data": {"tickets": {"active": [{"finalized_ticket": "TOK_MIGRATE_1", "status": "active"}], "archived": []}}
     }
@@ -303,7 +303,7 @@ def test_migration_moves_env_pin_and_tickets_after_readback(
                 "# Existing comment",
                 'ACCESS_LAYER_LLM_API_KEY="mig-gemini-secret"',
                 'CUSTOM_RPC_KEY="mig-custom-rpc"',
-                f'ZKAPI_TICKETS_FILE="{tickets_path}"',
+                f'OA_TICKETS_FILE="{tickets_path}"',
                 'UNRELATED_VAR="stay-in-env"',
             ]
         )
@@ -327,7 +327,7 @@ def test_migration_moves_env_pin_and_tickets_after_readback(
     assert "# CUSTOM_RPC_KEY moved to the system keystore" in new_env
     assert "mig-gemini-secret" not in new_env
     assert "mig-custom-rpc" not in new_env
-    assert f'ZKAPI_TICKETS_FILE="{tickets_path}"' in new_env
+    assert f'OA_TICKETS_FILE="{tickets_path}"' in new_env
     assert 'UNRELATED_VAR="stay-in-env"' in new_env
 
     # .pin.key deleted.
@@ -348,7 +348,7 @@ def test_migration_leaves_old_copies_intact_on_readback_failure(tmp_path: Path) 
     env_path.write_text('ACCESS_LAYER_LLM_API_KEY="must-not-be-lost"\n', encoding="utf-8")
     pin_file = tmp_path / ".pin.key"
     pin_file.write_text(_hash_pin("112233") + "\n", encoding="utf-8")
-    tickets_path = tmp_path / ".zkapi_tickets.json"
+    tickets_path = tmp_path / ".oa_tickets.json"
     plain_json = json.dumps({"data": {"tickets": {"active": [{"finalized_ticket": "T1"}], "archived": []}}})
     tickets_path.write_text(plain_json, encoding="utf-8")
 
@@ -392,7 +392,7 @@ def test_fallback_without_keystore_behaves_like_before_and_warns_once(
         assert (tmp_path / ".pin.key").is_file()
 
         # Ticket file falls back to plain JSON as before.
-        tickets_path = tmp_path / ".zkapi_tickets.json"
+        tickets_path = tmp_path / ".oa_tickets.json"
         encrypted = secrets_store.write_encrypted_json(
             tickets_path, {"data": {"tickets": {"active": [{"finalized_ticket": "PLAIN_T1"}], "archived": []}}}
         )

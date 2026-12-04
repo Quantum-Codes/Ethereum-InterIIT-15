@@ -353,7 +353,7 @@ export interface BridgeController {
   getWalletProvider: () => Promise<EIP1193Provider | null>;
   /** Ask the wallet to switch to Anvil, Sepolia or Mainnet (adds the network if missing). Returns an error message or null. */
   switchNetwork: (chainId: number) => Promise<string | null>;
-  /** Models a provider offers now (target: zkapi, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
+  /** Models a provider offers now (target: oa, gemini, openai, xai, anthropic). apiKey: a pasted key, not saved. */
   listModels: (target: string, apiKey?: string) => Promise<ModelListResult>;
   /** Look up an ERC-20 token contract on the given chain through the app's configured RPC node. */
   lookupToken: (chainId: number, address: string) => Promise<TokenLookupResult>;
@@ -1542,14 +1542,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   !isPlainRecord(item) ||
                   typeof item.id !== "string" ||
                   typeof item.label !== "string" ||
-                  (item.kind !== "cloud" && item.kind !== "zkapi") ||
+                  (item.kind !== "cloud" && item.kind !== "oa") ||
                   typeof item.base_url !== "string" ||
                   typeof item.model !== "string" ||
                   typeof item.timeout_seconds !== "number"
                 ) {
                   return [];
                 }
-                const kind = item.kind === "zkapi" ? ("zkapi" as const) : ("cloud" as const);
+                const kind = item.kind === "oa" ? ("oa" as const) : ("cloud" as const);
                 return [
                   {
                     id: item.id,
@@ -1810,14 +1810,14 @@ export function createBridgeController(dispatch: Dispatch): BridgeController {
                   isPlainRecord(o) &&
                   typeof o.id === "string" &&
                   typeof o.label === "string" &&
-                  (o.kind === "local" || o.kind === "cloud" || o.kind === "zkapi")
+                  (o.kind === "local" || o.kind === "cloud" || o.kind === "oa")
               )
               .map((o) => ({
                 id: String(o.id),
                 label: String(o.label),
                 kind:
-                  o.kind === "zkapi"
-                    ? ("zkapi" as const)
+                  o.kind === "oa"
+                    ? ("oa" as const)
                     : o.kind === "cloud"
                       ? ("cloud" as const)
                       : ("local" as const),

@@ -12,3 +12,5 @@ PySocks==1.7.1   # Tor: SOCKS5 with remote DNS (socks5h), FIX44
 keyring==25.6.0  # OS keystore for API keys, PIN hash, and ticket file key, FIX55
 rapidocr==3.10.0   # OCR of rendered PDF pages and image uploads (FIX64); models ship inside the package, no download
 onnxruntime==1.32.0  # ONNX runtime backend required by rapidocr (FIX78)
+presidio-analyzer==2.2.366  # personal-data masking next to the tagger's regexes (front/ner.py), 5 Dec
+spacy==3.8.18                # NLP engine Presidio uses; runs offline. Its model (en_core_web_md) is installed by launch.py setup

@@ -1,4 +1,4 @@
-"""Tests for Fix F1: zk-API (Open Anonymity) second cloud model path."""
+"""Tests for Fix F1: OA chat (Open Anonymity) second cloud model path."""
 
 from __future__ import annotations
 
@@ -125,7 +125,7 @@ def _base_settings_data() -> dict[str, Any]:
 def _install_oa(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stub the network calls of access_layer.app.oa_tickets, and block oa-sdk.
 
-    oa-sdk is no longer used. Blocking ``oa`` and ``oa_sdk`` proves the zk-API path never
+    oa-sdk is no longer used. Blocking ``oa`` and ``oa_sdk`` proves the OA chat path never
     imports them (their ticket-code path needs the malicious ``privacypass-py``).
     """
     import sys
@@ -174,10 +174,10 @@ def _sample_tickets_json() -> dict[str, Any]:
 # =============================================================================
 
 
-def test_zkapi_settings_valid_and_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_settings_valid_and_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     data = _base_settings_data()
     data["model_options"] = [
@@ -190,8 +190,8 @@ def test_zkapi_settings_valid_and_defaults(tmp_path: Path, monkeypatch: pytest.M
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -200,8 +200,8 @@ def test_zkapi_settings_valid_and_defaults(tmp_path: Path, monkeypatch: pytest.M
     settings = load_settings(_write_settings(tmp_path, data))
     assert len(settings.model_options) == 2
     zk_opt = next(o for o in settings.model_options if o.id == "zkapi-gemini")
-    assert zk_opt.kind == "zkapi"
-    assert zk_opt.tickets_env == "ZKAPI_TICKETS_FILE"
+    assert zk_opt.kind == "oa"
+    assert zk_opt.tickets_env == "OA_TICKETS_FILE"
     assert zk_opt.timeout_seconds == 300  # whole-reply limit since FL-154
     assert settings.cloud_model_default == "zkapi-gemini"
 
@@ -211,7 +211,7 @@ def test_zkapi_settings_valid_and_defaults(tmp_path: Path, monkeypatch: pytest.M
     assert "tk_active_secret_001_AABBCCDDEEFF" not in repr_str
 
 
-def test_zkapi_settings_custom_tickets_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_settings_custom_tickets_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tickets_file = tmp_path / "my_tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
     monkeypatch.setenv("CUSTOM_ZKAPI_TICKETS", str(tickets_file))
@@ -227,8 +227,8 @@ def test_zkapi_settings_custom_tickets_env(tmp_path: Path, monkeypatch: pytest.M
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
             "tickets_env": "CUSTOM_ZKAPI_TICKETS",
@@ -243,7 +243,7 @@ def test_zkapi_settings_custom_tickets_env(tmp_path: Path, monkeypatch: pytest.M
     assert "tk_active_secret_001_AABBCCDDEEFF" in settings.all_secrets
 
 
-def test_zkapi_settings_rejects_unknown_fields(tmp_path: Path) -> None:
+def test_oa_settings_rejects_unknown_fields(tmp_path: Path) -> None:
     data = _base_settings_data()
     data["model_options"] = [
         {
@@ -255,8 +255,8 @@ def test_zkapi_settings_rejects_unknown_fields(tmp_path: Path) -> None:
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
             "unexpected_field": "disallowed",
@@ -268,7 +268,7 @@ def test_zkapi_settings_rejects_unknown_fields(tmp_path: Path) -> None:
     assert "unknown model_options[1] fields" in exc_info.value.message
 
 
-def test_zkapi_settings_rejects_api_key_env_on_zkapi(tmp_path: Path) -> None:
+def test_oa_settings_rejects_api_key_env_on_zkapi(tmp_path: Path) -> None:
     data = _base_settings_data()
     data["model_options"] = [
         {
@@ -280,8 +280,8 @@ def test_zkapi_settings_rejects_api_key_env_on_zkapi(tmp_path: Path) -> None:
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
             "api_key_env": "SOME_KEY",
@@ -292,7 +292,7 @@ def test_zkapi_settings_rejects_api_key_env_on_zkapi(tmp_path: Path) -> None:
     assert exc_info.value.code == "bad_settings"
 
 
-def test_zkapi_settings_rejects_tickets_env_on_local_or_cloud(tmp_path: Path) -> None:
+def test_oa_settings_rejects_tickets_env_on_local_or_cloud(tmp_path: Path) -> None:
     data = _base_settings_data()
     data["model_options"] = [
         {
@@ -301,7 +301,7 @@ def test_zkapi_settings_rejects_tickets_env_on_local_or_cloud(tmp_path: Path) ->
             "kind": "local",
             "base_url": "http://127.0.0.1:8080/v1",
             "model": "local-model",
-            "tickets_env": "ZKAPI_TICKETS_FILE",
+            "tickets_env": "OA_TICKETS_FILE",
         }
     ]
     with pytest.raises(ModuleError) as exc_info:
@@ -309,7 +309,7 @@ def test_zkapi_settings_rejects_tickets_env_on_local_or_cloud(tmp_path: Path) ->
     assert exc_info.value.code == "bad_settings"
 
 
-def test_zkapi_settings_rejects_secrets_or_paths_in_settings_file(tmp_path: Path) -> None:
+def test_oa_settings_rejects_secrets_or_paths_in_settings_file(tmp_path: Path) -> None:
     # 1. Secret field name like "tickets" or "ticket_file" directly in settings JSON
     data = _base_settings_data()
     data["model_options"] = [
@@ -322,8 +322,8 @@ def test_zkapi_settings_rejects_secrets_or_paths_in_settings_file(tmp_path: Path
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
             "ticket": "secret_ticket_123",
@@ -345,8 +345,8 @@ def test_zkapi_settings_rejects_secrets_or_paths_in_settings_file(tmp_path: Path
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
             "tickets_env": "/path/to/tickets.json",
@@ -357,10 +357,10 @@ def test_zkapi_settings_rejects_secrets_or_paths_in_settings_file(tmp_path: Path
     assert exc2.value.code == "key_in_settings_file"
 
 
-def test_zkapi_hello_message_does_not_leak_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_hello_message_does_not_leak_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     data = _base_settings_data()
     data["model_options"] = [
@@ -373,8 +373,8 @@ def test_zkapi_hello_message_does_not_leak_secrets(tmp_path: Path, monkeypatch: 
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -403,7 +403,7 @@ def test_zkapi_hello_message_does_not_leak_secrets(tmp_path: Path, monkeypatch: 
     model_opts = opts["model_options"]
     assert len(model_opts) == 2
     zk_entry = next(o for o in model_opts if o["id"] == "zkapi-gemini")
-    assert zk_entry == {"id": "zkapi-gemini", "label": "Gemini via zk-API", "kind": "zkapi"}
+    assert zk_entry == {"id": "zkapi-gemini", "label": "Gemini via OA chat", "kind": "oa"}
     assert "tickets_env" not in zk_entry
     assert "base_url" not in zk_entry
 
@@ -413,10 +413,10 @@ def test_zkapi_hello_message_does_not_leak_secrets(tmp_path: Path, monkeypatch: 
 # =============================================================================
 
 
-def test_zkapi_model_not_offered_by_oa_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_model_not_offered_by_oa_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     _install_oa(monkeypatch)
     from access_layer.app import oa_tickets
@@ -437,8 +437,8 @@ def test_zkapi_model_not_offered_by_oa_refusal(tmp_path: Path, monkeypatch: pyte
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -488,15 +488,15 @@ def test_zkapi_model_not_offered_by_oa_refusal(tmp_path: Path, monkeypatch: pyte
 
     assert bridge.statuses[-1][1] == "error"
     err = bridge.statuses[-1][2]
-    assert err["code"] == "zkapi_model_unavailable"
+    assert err["code"] == "oa_model_unavailable"
     assert "google/gemini-2.0-flash" in err["message"]
     assert not standard_llm_called  # NO fallback to Gemini / standard key
 
 
-def test_zkapi_missing_tickets_file_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_missing_tickets_file_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install_oa(monkeypatch)
     # 1. Env var unset
-    monkeypatch.delenv("ZKAPI_TICKETS_FILE", raising=False)
+    monkeypatch.delenv("OA_TICKETS_FILE", raising=False)
 
     data = _base_settings_data()
     data["model_options"] = [
@@ -509,8 +509,8 @@ def test_zkapi_missing_tickets_file_refusal(tmp_path: Path, monkeypatch: pytest.
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -558,16 +558,16 @@ def test_zkapi_missing_tickets_file_refusal(tmp_path: Path, monkeypatch: pytest.
 
     assert bridge.statuses[-1][1] == "error"
     err = bridge.statuses[-1][2]
-    assert err["code"] == "zkapi_tickets_missing"
-    assert "ZKAPI_TICKETS_FILE" in err["message"]
+    assert err["code"] == "oa_tickets_missing"
+    assert "OA_TICKETS_FILE" in err["message"]
     assert not standard_called  # NO fallback to Gemini / standard key
 
 
-def test_zkapi_tickets_file_unreadable_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_tickets_file_unreadable_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install_oa(monkeypatch)
     bad_file = tmp_path / "corrupt_tickets.json"
     bad_file.write_text("this is not json {{{", encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(bad_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(bad_file))
 
     data = _base_settings_data()
     data["model_options"] = [
@@ -580,8 +580,8 @@ def test_zkapi_tickets_file_unreadable_refusal(tmp_path: Path, monkeypatch: pyte
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -629,15 +629,15 @@ def test_zkapi_tickets_file_unreadable_refusal(tmp_path: Path, monkeypatch: pyte
 
     assert bridge.statuses[-1][1] == "error"
     err = bridge.statuses[-1][2]
-    assert err["code"] == "zkapi_tickets_unreadable"
+    assert err["code"] == "oa_tickets_unreadable"
     assert not standard_called
 
 
-def test_zkapi_credits_exhausted_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_credits_exhausted_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     from access_layer.app import oa_tickets as oa
 
@@ -657,8 +657,8 @@ def test_zkapi_credits_exhausted_refusal(tmp_path: Path, monkeypatch: pytest.Mon
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -706,16 +706,16 @@ def test_zkapi_credits_exhausted_refusal(tmp_path: Path, monkeypatch: pytest.Mon
 
     assert bridge.statuses[-1][1] == "error"
     err = bridge.statuses[-1][2]
-    assert err["code"] == "zkapi_exhausted"
+    assert err["code"] == "oa_exhausted"
     assert "credits exhausted" in err["message"].lower()
     assert not standard_called
 
 
-def test_zkapi_server_unreachable_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_server_unreachable_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     from access_layer.app import oa_tickets as oa
 
@@ -735,8 +735,8 @@ def test_zkapi_server_unreachable_refusal(tmp_path: Path, monkeypatch: pytest.Mo
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -784,7 +784,7 @@ def test_zkapi_server_unreachable_refusal(tmp_path: Path, monkeypatch: pytest.Mo
 
     assert bridge.statuses[-1][1] == "error"
     err = bridge.statuses[-1][2]
-    assert err["code"] == "zkapi_unreachable"
+    assert err["code"] == "oa_unreachable"
     assert not standard_called
 
 
@@ -793,13 +793,13 @@ def test_zkapi_server_unreachable_refusal(tmp_path: Path, monkeypatch: pytest.Mo
 # =============================================================================
 
 
-def test_zkapi_planning_success_and_egress_and_redaction(
+def test_oa_planning_success_and_egress_and_redaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     ephemeral_key = "oa-ephemeral-key-xyz987"
     received_auth_headers: list[str] = []
@@ -865,8 +865,8 @@ def test_zkapi_planning_success_and_egress_and_redaction(
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini 2.0 Flash via zkAPI (Open Anonymity)",
-            "kind": "zkapi",
+            "label": "Gemini 2.0 Flash via OA chat (Open Anonymity)",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -953,13 +953,13 @@ def test_zkapi_planning_success_and_egress_and_redaction(
     assert "tk_active_secret_001_AABBCCDDEEFF" not in sent_text
 
 
-def test_zkapi_consent_declined_aborts_without_network_call(
+def test_oa_consent_declined_aborts_without_network_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     from access_layer.app import oa_tickets as oa
 
@@ -983,8 +983,8 @@ def test_zkapi_consent_declined_aborts_without_network_call(
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini 2.0 Flash via zkAPI",
-            "kind": "zkapi",
+            "label": "Gemini 2.0 Flash via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -1036,11 +1036,11 @@ def test_zkapi_consent_declined_aborts_without_network_call(
     assert not request_key_called
 
 
-def test_zkapi_cloud_reader_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_cloud_reader_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     ephemeral_key = "oa-ephemeral-reader-key-123"
     from access_layer.app import oa_tickets as oa
@@ -1089,8 +1089,8 @@ def test_zkapi_cloud_reader_success(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -1148,10 +1148,10 @@ def test_zkapi_cloud_reader_success(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert ephemeral_key not in cloud_rec["sent"]
 
 
-def test_app_main_leaves_zkapi_for_the_session(tmp_path: Path) -> None:
+def test_app_main_leaves_oa_for_the_session(tmp_path: Path) -> None:
     """python -m access_layer.app must not build a keyless client for kind zkapi."""
     from access_layer.app.__main__ import build_llm_clients
-    from access_layer.app.session import ZkApiLlm
+    from access_layer.app.session import OaChatLlm
 
     data = _base_settings_data()
     data["model_options"] = [
@@ -1164,8 +1164,8 @@ def test_app_main_leaves_zkapi_for_the_session(tmp_path: Path) -> None:
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.0-flash",
         },
@@ -1187,17 +1187,17 @@ def test_app_main_leaves_zkapi_for_the_session(tmp_path: Path) -> None:
         cloud_model_default=settings.cloud_model_default,
         llm_clients=clients,
     )
-    opt = next(o for o in settings.model_options if o.kind == "zkapi")
+    opt = next(o for o in settings.model_options if o.kind == "oa")
     client = session._get_llm_client(opt)
-    assert isinstance(client, ZkApiLlm)
+    assert isinstance(client, OaChatLlm)
     assert client._register_secret == session._register_secret
 
 
-def test_zkapi_ticket_code_redemption_via_setup(
+def test_oa_ticket_code_redemption_via_setup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _install_oa(monkeypatch)
-    monkeypatch.delenv("ZKAPI_TICKETS_FILE", raising=False)
+    monkeypatch.delenv("OA_TICKETS_FILE", raising=False)
     added_calls: list[tuple[str, Path]] = []
 
     from access_layer.app import oa_tickets
@@ -1228,8 +1228,8 @@ def test_zkapi_ticket_code_redemption_via_setup(
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.5-flash",
         },
@@ -1259,36 +1259,36 @@ def test_zkapi_ticket_code_redemption_via_setup(
     assert msg_out == "Settings saved."
     assert len(added_calls) == 1
     assert added_calls[0][0] == "Dw2NgNdQ7NpdWhHP6eyD0002"
-    expected_path = tmp_path / ".zkapi_tickets.json"
+    expected_path = tmp_path / ".oa_tickets.json"
     assert expected_path.is_file()
     import os
-    assert os.environ.get("ZKAPI_TICKETS_FILE") == str(expected_path)
-    assert "ZKAPI_TICKETS_FILE=" in env_path.read_text(encoding="utf-8")
+    assert os.environ.get("OA_TICKETS_FILE") == str(expected_path)
+    assert "OA_TICKETS_FILE=" in env_path.read_text(encoding="utf-8")
     zk_setup = next(m for m in session._cloud_setup_models() if m["id"] == "zkapi-gemini")
     assert zk_setup["key_set"] is True
     assert "tk_active_secret_001_AABBCCDDEEFF" in session._secret_values
     assert "Dw2NgNdQ7NpdWhHP6eyD0002" in session._secret_values
 
 
-def test_zkapi_stays_ready_while_its_key_is_live_after_the_last_ticket(
+def test_oa_stays_ready_while_its_key_is_live_after_the_last_ticket(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """FL-157: spending the last ticket on a key must not make the page switch to another cloud model."""
     import time
 
-    from access_layer.app.session import ZkApiLlm
+    from access_layer.app.session import OaChatLlm
 
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     spent =_sample_tickets_json()
     spent["data"]["tickets"]["active"] = []  # the last ticket went on the live key
     tickets_file.write_text(json.dumps(spent), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
     data = _base_settings_data()
     data["model_options"] = [
         {"id": "gemma-e4b", "label": "Gemma (local)", "kind": "local",
          "base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
-        {"id": "zkapi-gemini", "label": "Gemini via zk-API", "kind": "zkapi",
+        {"id": "zkapi-gemini", "label": "Gemini via OA chat", "kind": "oa",
          "base_url": "https://openrouter.ai/api/v1", "model": "google/gemini-2.5-flash"},
     ]
     settings = load_settings(_write_settings(tmp_path, data))
@@ -1305,8 +1305,8 @@ def test_zkapi_stays_ready_while_its_key_is_live_after_the_last_ticket(
     assert zk_entry()["active_tickets"] == 0
     assert zk_entry()["key_set"] is False  # no tickets, no key
 
-    client = session._get_llm_client(next(o for o in settings.model_options if o.kind == "zkapi"))
-    assert isinstance(client, ZkApiLlm)
+    client = session._get_llm_client(next(o for o in settings.model_options if o.kind == "oa"))
+    assert isinstance(client, OaChatLlm)
     client._active_key = "sk-or-live-key"
     client._expires_at_unix = time.time() + 600
     assert zk_entry()["key_set"] is True  # the last ticket bought this key; prompts still run on it
@@ -1321,7 +1321,7 @@ def _run_exhausted_fallback(
     _install_oa(monkeypatch)
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps({"tickets": []}), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
     monkeypatch.setenv("ACCESS_LAYER_LLM_API_KEY", "sk-fallback-cloud-key")
 
     from access_layer.app import oa_tickets
@@ -1363,8 +1363,8 @@ def _run_exhausted_fallback(
         },
         {
             "id": "zkapi-gemini",
-            "label": "Gemini via zk-API",
-            "kind": "zkapi",
+            "label": "Gemini via OA chat",
+            "kind": "oa",
             "base_url": "https://openrouter.ai/api/v1",
             "model": "google/gemini-2.5-flash",
         },
@@ -1421,19 +1421,19 @@ def _run_exhausted_fallback(
     return bridge, lambda: fallback_called
 
 
-def test_zkapi_falls_back_to_cloud_api_key_only_when_user_approves(
+def test_oa_falls_back_to_cloud_api_key_only_when_user_approves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bridge, called = _run_exhausted_fallback(tmp_path, monkeypatch, ["Use my key"])
     assert called()
     assert any("personal API key" in q for _, q, _ in bridge.questions)
     assert not any(
-        isinstance(d, dict) and d.get("code") == "zkapi_exhausted"
+        isinstance(d, dict) and d.get("code") == "oa_exhausted"
         for _, _, d in bridge.statuses
     )
 
 
-def test_zkapi_failure_does_not_switch_to_keyed_cloud_by_default(
+def test_oa_failure_does_not_switch_to_keyed_cloud_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # No answer given: the fake bridge picks the first choice, which must be the safe one (Deny).
@@ -1441,12 +1441,12 @@ def test_zkapi_failure_does_not_switch_to_keyed_cloud_by_default(
     assert bridge.questions and bridge.questions[0][2][0] == "Deny"
     assert not called()
     assert bridge.statuses[-1][1] == "error"
-    assert bridge.statuses[-1][2]["code"] == "zkapi_exhausted"
+    assert bridge.statuses[-1][2]["code"] == "oa_exhausted"
 
 
 
 
-def test_zkapi_402_on_cached_key_rotates_and_notifies_ui(
+def test_oa_402_on_cached_key_rotates_and_notifies_ui(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from access_layer.app import oa_tickets
@@ -1454,7 +1454,7 @@ def test_zkapi_402_on_cached_key_rotates_and_notifies_ui(
 
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     keys = iter(["sk-ephemeral-1", "sk-ephemeral-2"])
     monkeypatch.setattr(oa_tickets, "fetch_model_ticket_cost", lambda model: 1)
@@ -1483,10 +1483,10 @@ def test_zkapi_402_on_cached_key_rotates_and_notifies_ui(
         nonlocal ui_refreshes
         ui_refreshes += 1
 
-    llm = sess_mod.ZkApiLlm(
+    llm = sess_mod.OaChatLlm(
         base_url="https://openrouter.ai/api/v1",
         model="google/gemini-2.5-flash",
-        tickets_env="ZKAPI_TICKETS_FILE",
+        tickets_env="OA_TICKETS_FILE",
         timeout_seconds=30.0,
         on_tickets_changed=on_changed,
     )
@@ -1501,7 +1501,7 @@ def test_zkapi_402_on_cached_key_rotates_and_notifies_ui(
     assert ui_refreshes == 2
 
 
-def test_zkapi_402_on_fresh_key_is_refused_without_buying_another(
+def test_oa_402_on_fresh_key_is_refused_without_buying_another(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from access_layer.app import oa_tickets
@@ -1509,7 +1509,7 @@ def test_zkapi_402_on_fresh_key_is_refused_without_buying_another(
 
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(_sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     leases = 0
 
@@ -1530,17 +1530,17 @@ def test_zkapi_402_on_fresh_key_is_refused_without_buying_another(
         ),
     )
 
-    llm = sess_mod.ZkApiLlm(
+    llm = sess_mod.OaChatLlm(
         base_url="https://openrouter.ai/api/v1",
         model="google/gemini-2.5-flash",
-        tickets_env="ZKAPI_TICKETS_FILE",
+        tickets_env="OA_TICKETS_FILE",
         timeout_seconds=30.0,
     )
 
     with pytest.raises(ModuleError) as exc:
         llm([{"role": "user", "content": "hi"}])
     # Tickets are still left, so this is not "exhausted": OpenRouter refused a key bought just now (FL-151).
-    assert exc.value.code == "zkapi_key_rejected"
+    assert exc.value.code == "oa_key_rejected"
     assert exc.value.details["active_tickets"] == 2
     assert "No more tickets were spent" in exc.value.message
     assert leases == 1
@@ -1560,13 +1560,13 @@ def _zk_client(
     tickets: dict[str, Any] | None = None,
     **client_kwargs: Any,
 ) -> tuple[Any, dict[str, Any]]:
-    """A ZkApiLlm whose key purchases and model calls are faked; returns (client, record)."""
+    """A OaChatLlm whose key purchases and model calls are faked; returns (client, record)."""
     from access_layer.app import oa_tickets
     from access_layer.app import session as sess_mod
 
     tickets_file = tmp_path / "tickets.json"
     tickets_file.write_text(json.dumps(tickets or _sample_tickets_json()), encoding="utf-8")
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
     record: dict[str, Any] = {"leases": 0, "calls": [], "clients": []}
 
     def fake_lease(path: Any, ticket_count: int = 1) -> dict[str, Any]:
@@ -1586,10 +1586,10 @@ def _zk_client(
     monkeypatch.setattr(oa_tickets, "fetch_model_ticket_cost", lambda model: 1)
     monkeypatch.setattr(oa_tickets, "request_unlinkable_key", fake_lease)
     monkeypatch.setattr(sess_mod, "make_llm", fake_make_llm)
-    llm = sess_mod.ZkApiLlm(
+    llm = sess_mod.OaChatLlm(
         base_url="https://openrouter.ai/api/v1",
         model="google/gemini-2.5-flash",
-        tickets_env="ZKAPI_TICKETS_FILE",
+        tickets_env="OA_TICKETS_FILE",
         timeout_seconds=30.0,
         **client_kwargs,
     )
@@ -1603,15 +1603,15 @@ def _http(status: int, provider_message: str | None = None) -> ModuleError:
     return ModuleError("front.llm", "http_error", f"LLM endpoint returned HTTP {status}", details)
 
 
-def test_zkapi_sends_a_reply_limit_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_sends_a_reply_limit_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from access_layer.app import session as sess_mod
 
     llm, record = _zk_client(tmp_path, monkeypatch, lambda key, limit, n: "ok")
     assert llm([{"role": "user", "content": "hi"}]) == "ok"
-    assert record["clients"][0]["sampling"]["max_tokens"] == sess_mod.ZKAPI_DEFAULT_MAX_TOKENS
+    assert record["clients"][0]["sampling"]["max_tokens"] == sess_mod.OA_DEFAULT_MAX_TOKENS
 
 
-def test_zkapi_uses_the_model_settings_sampling_and_effort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_uses_the_model_settings_sampling_and_effort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     llm, record = _zk_client(
         tmp_path,
         monkeypatch,
@@ -1625,7 +1625,7 @@ def test_zkapi_uses_the_model_settings_sampling_and_effort(tmp_path: Path, monke
     assert built["reasoning_effort"] == "low"
 
 
-def test_zkapi_402_can_only_afford_retries_smaller_on_the_same_key(
+def test_oa_402_can_only_afford_retries_smaller_on_the_same_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     msg = "This request requires more credits, or fewer max_tokens. You requested up to 32768 tokens, but can only afford 3000."
@@ -1644,7 +1644,7 @@ def test_zkapi_402_can_only_afford_retries_smaller_on_the_same_key(
     assert [c[1] for c in record["calls"]] == [32768, 2700, 2700]
 
 
-def test_zkapi_402_too_little_credit_keeps_the_provider_reason(
+def test_oa_402_too_little_credit_keeps_the_provider_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     msg = "You requested up to 32768 tokens, but can only afford 40."
@@ -1655,13 +1655,13 @@ def test_zkapi_402_too_little_credit_keeps_the_provider_reason(
     llm, record = _zk_client(tmp_path, monkeypatch, behaviour)
     with pytest.raises(ModuleError) as exc:
         llm([{"role": "user", "content": "hi"}])
-    assert exc.value.code == "zkapi_key_rejected"
+    assert exc.value.code == "oa_key_rejected"
     assert "can only afford 40" in exc.value.message
     assert exc.value.details["provider_message"] == msg
     assert record["leases"] == 1
 
 
-def test_zkapi_402_with_no_tickets_left_is_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_402_with_no_tickets_left_is_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     empty = _sample_tickets_json()
     empty["data"]["tickets"]["active"] = []
 
@@ -1671,11 +1671,11 @@ def test_zkapi_402_with_no_tickets_left_is_exhausted(tmp_path: Path, monkeypatch
     llm, record = _zk_client(tmp_path, monkeypatch, behaviour, tickets=empty)
     with pytest.raises(ModuleError) as exc:
         llm([{"role": "user", "content": "hi"}])
-    assert exc.value.code == "zkapi_exhausted"
+    assert exc.value.code == "oa_exhausted"
     assert record["leases"] == 1
 
 
-def test_zkapi_403_keeps_the_key_for_the_next_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_oa_403_keeps_the_key_for_the_next_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def behaviour(key: str, limit: int, n: int) -> str:
         if n == 1:
             raise _http(403, "Access denied")
@@ -1684,14 +1684,14 @@ def test_zkapi_403_keeps_the_key_for_the_next_prompt(tmp_path: Path, monkeypatch
     llm, record = _zk_client(tmp_path, monkeypatch, behaviour)
     with pytest.raises(ModuleError) as exc:
         llm([{"role": "user", "content": "hi"}])
-    assert exc.value.code == "zkapi_key_rejected"
+    assert exc.value.code == "oa_key_rejected"
     assert llm._active_key == "sk-ephemeral-1"
     # The next prompt reuses the key it already paid for instead of buying another.
     assert llm([{"role": "user", "content": "again"}]) == "ok:sk-ephemeral-1"
     assert record["leases"] == 1
 
 
-def test_zkapi_key_rejected_asks_before_the_keyed_fallback_and_says_why(
+def test_oa_key_rejected_asks_before_the_keyed_fallback_and_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from access_layer.app.display_names import ERROR_MESSAGES
@@ -1700,11 +1700,11 @@ def test_zkapi_key_rejected_asks_before_the_keyed_fallback_and_says_why(
     bridge, called = _run_exhausted_fallback(tmp_path, monkeypatch, None, key_refused=reason)
     assert bridge.questions, "the user must be asked before the keyed provider is used"
     question = bridge.questions[0][1]
-    assert "zkapi_key_rejected" in question
+    assert "oa_key_rejected" in question
     assert f"OpenRouter said: {reason}" in question
     assert not called()
-    assert bridge.statuses[-1][2]["code"] == "zkapi_key_rejected"
-    assert "zkapi_key_rejected" in ERROR_MESSAGES
+    assert bridge.statuses[-1][2]["code"] == "oa_key_rejected"
+    assert "oa_key_rejected" in ERROR_MESSAGES
 
 
 def test_provider_error_message_is_short_and_has_no_key() -> None:

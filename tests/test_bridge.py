@@ -2063,7 +2063,7 @@ def test_runtime_setup_passes_ticket_counts_only():
             {
                 "id": "zk",
                 "label": "zk",
-                "kind": "zkapi",
+                "kind": "oa",
                 "base_url": "https://openrouter.ai/api/v1",
                 "model": "m",
                 "timeout_seconds": 60,

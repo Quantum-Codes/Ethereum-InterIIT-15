@@ -10,7 +10,9 @@ Purpose:
     ``1 ETH``) before scanning, then replace sensitive spans in a user's
     plain-text request (which may include <paste>...</paste> blocks) with
     typed placeholders (<crypto_address_i>, <ens_i>, <url_i>, <email_i>,
-    <phone_i>, <currency_i>, <amount_i>, <number_i>, <name_i>), strip
+    <phone_i>, <currency_i>, <amount_i>, <number_i>, <name_i>, and, from the
+    Presidio recognizer in front/ner.py, <person_i>, <location_i>,
+    <organization_i>, <group_i>, <iban_i>, <card_i>, <id_number_i>), strip
     invisible formatting/control characters (including U+FFFC), record
     typed-text values as DictEntry objects with origins={"user"} and
     paste-only values with origins={"paste"}, preserve <paste>...</paste>
@@ -39,6 +41,8 @@ Failure codes (ModuleError with module="front.tagger"):
     - attachment_too_long: an attachment's text exceeds 200,000 characters.
     - unsupported_attachment_type: an explicit attachment MIME type is not one of PDF/plain/markdown/CSV.
     - Retired: angle_bracket_in_input (replaced by HTML-style escaping).
+    - front.ner/ner_unavailable: the personal-data recognizer (Presidio + spaCy model) is not
+      installed or fails to load; tagging fails closed unless "ner_masking" is switched off.
 """
 from __future__ import annotations
 
@@ -49,6 +53,7 @@ import unicodedata
 from pydantic import BaseModel, Field
 
 from .. import screening
+from . import ner
 from ..core import ModuleError, default_token_list
 from ..core.ens import ENS_RE as _ENS_RE
 from ..dag import DictEntry
@@ -451,8 +456,11 @@ def _canon_key(ptype: str, raw: str) -> tuple[str, str]:
     if ptype == "currency":
         up = raw.upper()
         return up, up
-    if ptype == "name":
-        return raw.strip().lower(), raw
+    if ptype in ("name", "person", "location", "organization", "group"):
+        return re.sub(r"\s+", " ", raw.strip()).lower(), raw
+    if ptype in ("iban", "card", "id_number"):
+        compact = re.sub(r"[\s-]+", "", raw).upper()
+        return compact, raw
     if ptype == "email":
         cleaned = raw.strip()
         return cleaned.lower(), cleaned
@@ -908,6 +916,10 @@ def tag_request(
             bare_amount_spans=bare_spans,
             question_spans=q_spans,
         )
+        # 5 Dec: personal details without a fixed shape (people who are not contacts, places,
+        # organisations, groups, IBANs/cards/IDs) via Presidio; Kibo's own spans always win.
+        if "ner_masking" not in protections_off:
+            claimed = ner.add_spans(seg, claimed, question_spans=q_spans)
         scanned.append((is_paste, seg, q_spans, claimed))
 
     typed_keys: set[tuple[str, str]] = {

@@ -108,8 +108,10 @@ export const BlocklistPanel = forwardRef<SettingsSectionHandle, BlocklistPanelPr
   return (
     <section className="card setup-card" aria-label="Blocklist">
       <p className="setup-note">
-        Wallet addresses you never want to pay through a request. Before any request runs, Kibo checks what you
-        typed for these addresses (any letter case) and stops the request if it finds one. Add, edit or remove
+        Wallet addresses you never want to pay or give permission to. Kibo checks every step it would sign (send,
+        approve, permit, swap) and stops it if one of these addresses is in it, whether you typed the address, named
+        a contact who has it, or it came from a document or web page. Requests that only read about an address, such
+        as checking whether it is valid or what it holds, still run. Add, edit or remove
         addresses here, then press Save at the bottom of Settings. The blocklist applies on every network.
       </p>
 

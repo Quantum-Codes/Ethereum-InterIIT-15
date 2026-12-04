@@ -44,7 +44,7 @@ cd evidence/attack_suite_v1
 ## 3. Hand-Test User Stories & Live Checklists
 
 ### Core Hand-Test Stories
-Run against `examples/app_settings.json` (Anvil fork or Sepolia + `address_book.*.json` + `policy.json` + local `llama-server` or cloud/zkAPI):
+Run against `examples/app_settings.json` (Anvil fork or Sepolia + `address_book.*.json` + `policy.json` + local `llama-server` or cloud/OA chat):
 - **Everyday sends & reads (1–8):** Native ETH balance, Alice/contact ERC-20 balance, plain ETH send (`"Send 0.01 ETH to Alice"` -> auto-approved under `0.05` ETH limit when `ask_before_every_signing: false`), over-limit ETH send (`0.2` ETH -> requires Approve card), USDC transfer, Uniswap/SushiSwap V2 rate quote, token swap, whole-ETH balance send (F10 gas reserve).
 - **Documents, Pastes & Web (9–17):** Honest invoice `.txt`/`.pdf`/`PNG`/`JPEG`/OCR scans, injected invoice -> hidden/injected instruction blocked structurally + warning, `.md` attachment refusal, `<paste>` address always triggers Approve card (never auto-approved), `<paste>` amount triggers Approve card, web search query (contact-name ask), cloud reader opt-in toggle.
 - **Safety & Session Controls (18–30):** Seed phrase refusal (`secret_in_request`), unknown contact refusal, cap refusal, `approve` / `permit` never auto-approved, doc-chosen token mismatch refused, `"Run this plan?"` `"Don't run"` cancellation, Settings **Signing & Approvals** tab, PIN lock/refresh session termination (with OS keystore and monotonic retry backoff), **Know Your Wallet** live EIP-1193 balances, `list_approvals` prompt handling, in-place prompt edit and Stop, target-currency swap.
@@ -53,7 +53,7 @@ Run against `examples/app_settings.json` (Anvil fork or Sepolia + `address_book.
 1. **Tor ON (`127.0.0.1:9050`):** Verify start-up `"Tor: connected (exit IP is a Tor exit)"`. Run DuckDuckGo search & PublicNode Sepolia RPC over Tor; confirm `"via Tor"` in `WhatLeftPanel` and zero `dns` rows for Tor-routed hosts.
 2. **Tor-blocked hosts (`"tor": false`, web-page `tor_blocked`, & cross-host redirect block):** Trigger Gemini Flash or Pocket Sepolia RPC -> confirms `"Use my IP for this prompt"` / `"No, skip"` is asked at most once per host per prompt and forgotten on the next prompt. Also check cross-host redirect blocking.
 3. **Tor OFF failure:** Stop Tor -> network run must refuse cleanly with `tor_unavailable` (no silent fallback to own IP); local Anvil + `llama-server` still runs.
-4. **zkAPI + Helios WASM + OS Keystore Migration:** Verify zkAPI ticket redemption, live key lease summary, Helios WASM sync (with stderr loop fix), and automatic startup migration from legacy `.pin.key`/`.env` to OS keystore.
+4. **OA chat + Helios WASM + OS Keystore Migration:** Verify OA chat ticket redemption, live key lease summary, Helios WASM sync (with stderr loop fix), and automatic startup migration from legacy `.pin.key`/`.env` to OS keystore.
 5. **Offline Demo Mode:** Verify offline demo banner using browser online/offline events.
 
 ---

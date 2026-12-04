@@ -244,7 +244,7 @@ export function WhatLeftPanel({
                           ) : null}
                           {rec.unlinkable ? (
                             <p className="what-left-overlay-note">
-                              Sent unlinkably via {rec.provider ?? "Open Anonymity (zk-API)"}.
+                              Sent unlinkably via {rec.provider ?? "Open Anonymity (OA chat)"}.
                             </p>
                           ) : null}
                         </td>

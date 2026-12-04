@@ -275,7 +275,7 @@ def _validate_messages(messages: list[dict[str, str]]) -> None:
 
 # Hosts whose newer models reject temperature 0 (or any value but the default).
 _NO_TEMPERATURE_HOSTS = frozenset({"api.openai.com", "api.anthropic.com", "api.x.ai"})
-# The same providers when reached through OpenRouter (zk-API), by model-id prefix.
+# The same providers when reached through OpenRouter (OA chat), by model-id prefix.
 _NO_TEMPERATURE_PREFIXES = ("openai/", "anthropic/", "x-ai/")
 
 # Optional sampling fields: name -> (min, max, integer?).

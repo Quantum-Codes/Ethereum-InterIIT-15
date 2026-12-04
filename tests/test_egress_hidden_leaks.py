@@ -1,4 +1,4 @@
-"""Tests for FIX45: hidden leaks in 'What left this computer' (DNS, MetaMask, zkAPI station)."""
+"""Tests for FIX45: hidden leaks in 'What left this computer' (DNS, MetaMask, OA chat station)."""
 
 from __future__ import annotations
 
@@ -409,11 +409,11 @@ def test_receipt_source_wallet_adds_receipt_watching_row_public_does_not(
 
 
 # ---------------------------------------------------------------------------
-# 4. zkAPI station recording
+# 4. OA chat station recording
 # ---------------------------------------------------------------------------
 
 
-def test_zkapi_request_key_records_station_host_and_dns(
+def test_oa_request_key_records_station_host_and_dns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tickets_file = tmp_path / "tickets.json"
@@ -430,20 +430,20 @@ def test_zkapi_request_key_records_station_host_and_dns(
         ),
         encoding="utf-8",
     )
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
 
     def fake_http(method: str, url: str, body: Any, timeout: float) -> tuple[int, Any]:
         return 200, {"key": "sk-or-ephemeral-999", "expires_at_unix": 9999999999}
 
     rec = EgressRecorder(secrets=("tk_secret_one_12345", "sk-or-ephemeral-999"))
     with oa_tickets.observe_station_calls(
-        lambda url, purpose: rec.record_zkapi_station(url=url, purpose=purpose)
+        lambda url, purpose: rec.record_oa_station(url=url, purpose=purpose)
     ):
         lease = oa_tickets.request_unlinkable_key(tickets_file, http=fake_http)
 
     assert lease["key"] == "sk-or-ephemeral-999"
     records = rec.to_dict()["records"]
-    station_rows = [r for r in records if r["kind"] == "zkapi_station"]
+    station_rows = [r for r in records if r["kind"] == "oa_station"]
     assert len(station_rows) == 1
     assert station_rows[0]["host"] == "org.openanonymity.ai"
     assert station_rows[0]["disclosed"] == (
@@ -454,7 +454,7 @@ def test_zkapi_request_key_records_station_host_and_dns(
     assert any(r["kind"] == "dns" and r["host"] == "org.openanonymity.ai" for r in records)
 
 
-def test_zkapi_session_run_records_station_host(
+def test_oa_session_run_records_station_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tickets_file = tmp_path / "tickets.json"
@@ -471,7 +471,7 @@ def test_zkapi_session_run_records_station_host(
         ),
         encoding="utf-8",
     )
-    monkeypatch.setenv("ZKAPI_TICKETS_FILE", str(tickets_file))
+    monkeypatch.setenv("OA_TICKETS_FILE", str(tickets_file))
     monkeypatch.setattr(oa_tickets, "fetch_model_ticket_cost", lambda model, **kw: 1)
     monkeypatch.setattr(
         oa_tickets,
@@ -500,11 +500,11 @@ def test_zkapi_session_run_records_station_host(
     )
     zk_opt = ModelOption(
         id="zkapi-gemini",
-        label="Gemini via zkAPI",
-        kind="zkapi",
+        label="Gemini via OA chat",
+        kind="oa",
         base_url="https://openrouter.ai/api/v1",
         model="google/gemini-2.5-flash",
-        tickets_env="ZKAPI_TICKETS_FILE",
+        tickets_env="OA_TICKETS_FILE",
     )
     bridge = _FakeBridge(
         [BridgePrompt(id="p-zk", text="check my ETH balance", account=ACCOUNT, chain_id=31337)]
@@ -529,7 +529,7 @@ def test_zkapi_session_run_records_station_host(
     done_details = [d for rid, phase, d in bridge.statuses if rid == run_id and phase == "done"]
     assert len(done_details) == 1, bridge.statuses[-1]
     records = done_details[0]["egress"]["records"]
-    assert any(r["kind"] == "zkapi_station" and r["host"] == "org.openanonymity.ai" for r in records)
+    assert any(r["kind"] == "oa_station" and r["host"] == "org.openanonymity.ai" for r in records)
     assert any(r["kind"] == "dns" and r["host"] == "org.openanonymity.ai" for r in records)
     assert any(r["kind"] == "dns" and r["host"] == "openrouter.ai" for r in records)
 
@@ -547,9 +547,9 @@ def test_panel_shows_new_kinds_and_not_controlled_tag() -> None:
 
     assert "not controlled by this app" in panel_src
     assert '"dns"' in types_src
-    assert '"zkapi_station"' in types_src
+    assert '"oa_station"' in types_src
     assert 'kind === "dns"' in state_src
-    assert 'kind === "zkapi_station"' in state_src
+    assert 'kind === "oa_station"' in state_src
 
 
 # ---------------------------------------------------------------------------

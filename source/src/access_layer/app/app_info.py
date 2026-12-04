@@ -43,7 +43,7 @@ MANIFEST_LINE = (
     "the connected wallet address, network, RPC node, exchange, web search provider, AI models, "
     "settings, planner mode, transaction tracking, outbound network mode, the tools and their count, "
     "token caps, supported tokens and their contract addresses, built-in router and spender addresses, "
-    "and guidance to Settings -> Help for the address book or any info not available in this document]"
+    "and guidance to Settings -> Help for the address book, the blocklist or any info not available in this document]"
 )
 
 ABOUT = (
@@ -65,6 +65,10 @@ STATIC_PLACEHOLDER_NOTE = (
 ADDRESS_BOOK_AND_HELP_LINES: tuple[str, ...] = (
     "# Address book and Help section",
     f"Address book and saved contacts: {HELP_SECTION_GUIDANCE} {help_link('contacts')}",
+    "Blocklist: addresses you never pay or give permission to. Add or remove them in Settings -> Blocklist, "
+    "then press Save. It is checked only at signing steps (send, approve, permit, swap) on the address the "
+    "step would use, so asking whether a blocked address is valid or checking its balance still runs. "
+    f"Blocked addresses are not listed in this document. {help_link('blocklist')}",
     f"Anything else not listed above: {HELP_SECTION_GUIDANCE} {HELP_LINK_MARKER}",
 )
 

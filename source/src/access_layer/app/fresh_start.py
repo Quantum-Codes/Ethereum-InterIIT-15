@@ -3,7 +3,7 @@
     python -m access_layer.app.fresh_start              # show what would go, then ask "yes"
     python -m access_layer.app.fresh_start --yes        # no question
     python -m access_layer.app.fresh_start --dry-run    # only show
-    python -m access_layer.app.fresh_start --forget-tickets   # also the zkAPI tickets (they are then lost)
+    python -m access_layer.app.fresh_start --forget-tickets   # also the OA chat tickets (they are then lost)
 
 What it removes from the OS keystore (service "access-layer"):
     - model and search API keys (ACCESS_LAYER_*_API_KEY, TAVILY_API_KEY, ANKR/DRPC keys, and every
@@ -14,7 +14,7 @@ What it removes from the OS keystore (service "access-layer"):
 Files: the settings vault is renamed (kept as a backup, though without its key it no longer opens), and
 the wrong-PIN record, .pin.key, a half-written vault (.new) and API key lines in .env are removed.
 
-Kept unless --forget-tickets: the zkAPI tickets and the key their file is encrypted with. Tickets are paid
+Kept unless --forget-tickets: the OA chat tickets and the key their file is encrypted with. Tickets are paid
 for; without that key the tickets file cannot be read, so they would be lost.
 
 Nothing is printed of any value: only names, and whether each one exists.
@@ -127,7 +127,7 @@ def build_plan(settings_path: Path, *, forget_tickets: bool = False) -> Plan:
     vault_names = [DEVICE_KEY_NAME, MADE_KEY_PREFIX + _folder_tag(vault)]
     candidates = sorted(api_names) + _with_old_names(pin_names + vault_names)
     if forget_tickets:
-        candidates.append(secrets_store.TICKETS_FILE_KEY_NAME)
+        candidates += [secrets_store.TICKETS_FILE_KEY_NAME, secrets_store.LEGACY_TICKETS_FILE_KEY_NAME]
 
     if plan.keystore_available:
         # The "made" marker holds the vault id, which names the vault's version counter.
@@ -151,7 +151,7 @@ def build_plan(settings_path: Path, *, forget_tickets: bool = False) -> Plan:
 
     env_drop = set(api_names) | {secrets_store.PIN_SECRET_NAME}
     if forget_tickets:
-        env_drop.add("ZKAPI_TICKETS_FILE")
+        env_drop |= {"OA_TICKETS_FILE", "ZKAPI_TICKETS_FILE"}
     if env_path.is_file():
         present = []
         for line in env_path.read_text(encoding="utf-8").splitlines():
@@ -172,7 +172,7 @@ def _tickets_file(env_path: Path) -> Optional[Path]:
     if not env_path.is_file():
         return None
     for line in env_path.read_text(encoding="utf-8").splitlines():
-        if line.strip().startswith("ZKAPI_TICKETS_FILE="):
+        if line.strip().startswith(("OA_TICKETS_FILE=", "ZKAPI_TICKETS_FILE=")):
             raw = line.split("=", 1)[1].strip().strip('"').strip("'")
             return Path(raw).expanduser() if raw else None
     return None
@@ -250,7 +250,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--yes", action="store_true", help="do it without asking")
     ap.add_argument("--dry-run", action="store_true", help="only show what would be removed")
     ap.add_argument("--forget-tickets", action="store_true",
-                    help="also forget the zkAPI tickets (paid for: they are lost)")
+                    help="also forget the OA chat tickets (paid for: they are lost)")
     args = ap.parse_args(argv)
 
     if backend_running() and not args.dry_run:
@@ -262,7 +262,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
     print(_describe(plan))
     if not args.forget_tickets:
-        print("Kept: your zkAPI tickets and the key that unlocks them (use --forget-tickets to drop them too).")
+        print("Kept: your OA chat tickets and the key that unlocks them (use --forget-tickets to drop them too).")
     print("Note: the PIN and the vault key are shared by every Kibo folder on this computer.")
     if args.dry_run:
         return 0

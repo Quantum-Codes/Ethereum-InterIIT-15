@@ -6,7 +6,7 @@
 
 ## 1. Submission Documentation (top of `docs/`) — Clean, Publication-Ready
 *Zero institutional names, teammate usernames, or local user paths. Prepared to fold directly into the final private submission repository's `docs/` folder.*
-- **[README.md](README.md)** — Setup (`requirements.lock.txt`, Gemma 4 E4B `llama-server` flags), dependencies (Tor, Helios WASM, RapidOCR/ONNX, zk-API, OS keystore, relative-path/generation-pinned `app_settings.vault`, `pin_attempts.json`), 11-stage flow (`23` tools, `<= 5` clarification rounds, 15 MB OCR), `210`-case attack suite, supported chains/DEXs/tokens, and resource/latency baseline.
+- **[README.md](README.md)** — Setup (`requirements.lock.txt`, Gemma 4 E4B `llama-server` flags), dependencies (Tor, Helios WASM, RapidOCR/ONNX, OA chat, OS keystore, relative-path/generation-pinned `app_settings.vault`, `pin_attempts.json`), 11-stage flow (`23` tools, `<= 5` clarification rounds, 15 MB OCR), `210`-case attack suite, supported chains/DEXs/tokens, and resource/latency baseline.
 - **[components.md](components.md)** — Reused vs. team-built components, signing custody boundary, 23-tool authority table (incl. `list_approvals` & `product_info`), "Who sees what" & "If a provider fails/turns bad" matrices.
 - **[failure_analysis.md](failure_analysis.md)** — Paired design/fix comparisons (Planner v1–v3, Prompt Variants v1–v2 `FIX87`–`90`, Retry vs. DRY, Remover v2, DeBERTa removal, Visibility Filter + OCR, Tor vs. Direct), reproduced failures (`FL-001`–`FL-150`, `210`-case attack suite with `C19` harness fix & `11` `RT2-*` cases, Red-Team Round 1 & Round 2 fixes `7a03c4c`, live Gemini Flash 2 Dec suite & Sepolia hand tests), and remaining P2 weaknesses (`FL-137`–`FL-150`).
 - **[THREAT_MODEL.md](THREAT_MODEL.md)** — Comprehensive, professor-ready threat model at `7464b67`: security invariants, cryptographic vault/backoff assets, trust boundaries, 5 adversary surfaces (reflecting Round-2 fixes `b8048d0`/`7a03c4c` & remaining P2 limits), and empirical audit results.
@@ -19,7 +19,7 @@
 - **[team_lead/READ_FIRST.html](team_lead/READ_FIRST.html)** — Live team-lead status dashboard (`ad7d9c2`, product state, audit C1–C20 & Red-Team Round 1–2 scorecard, open rows `FL-001`–`FL-106`).
 - **[team_lead/SUBMISSION_STATUS_AND_PLAN.md](team_lead/SUBMISSION_STATUS_AND_PLAN.md)** — Freeze schedule, pre-freeze triage (`REDTEAM_3DEC.md`, `FIX85`–`90`, `C19`), post-freeze benchmark plan, rubric checklist, and clean-repo scrub list.
 - **[team_lead/DECISIONS_AND_RULINGS.md](team_lead/DECISIONS_AND_RULINGS.md)** — Organiser Discord rulings & source precedence, judging requirements, and settled product decisions.
-- **[team_lead/ZKAPI_TECHNICAL_REFERENCE.md](team_lead/ZKAPI_TECHNICAL_REFERENCE.md)** — Scrubbed technical reference for Mode B (`oa_tickets.py` + `ZkApiLlm`), Privacy Pass protocol, and residual correlation analysis (incl. `R2-D-1`).
+- **[team_lead/ZKAPI_TECHNICAL_REFERENCE.md](team_lead/ZKAPI_TECHNICAL_REFERENCE.md)** — Scrubbed technical reference for OA chat (built, Mode B) and zkAPI (not built, Mode A); Mode B (`oa_tickets.py` + `OaChatLlm`), Privacy Pass protocol, and residual correlation analysis (incl. `R2-D-1`).
 
 ---
 

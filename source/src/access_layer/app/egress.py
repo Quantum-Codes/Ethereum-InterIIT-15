@@ -70,7 +70,7 @@ class EgressRecorder:
         search_label: str | None = None,
     ) -> None:
         # A list argument is kept live so secrets registered after construction
-        # (the zk-API ephemeral key) are scrubbed from later records.
+        # (the OA chat ephemeral key) are scrubbed from later records.
         if isinstance(secrets, list):
             self._secrets = secrets
         else:
@@ -216,20 +216,20 @@ class EgressRecorder:
         record.update(self._sent_fields(hostname))
         self._append_record(record)
 
-    def record_zkapi_station(
+    def record_oa_station(
         self,
         *,
         url: str,
-        purpose: str = "redeeming a zk-API payment ticket for a short-lived key",
+        purpose: str = "redeeming an OA chat payment ticket for a short-lived key",
     ) -> None:
-        """Record a non-loopback call to the zk-API ticket station."""
+        """Record a non-loopback call to the OA chat ticket station."""
         host = extract_host(url)
         if not host or is_loopback_host(host):
             return
         record: dict[str, Any] = {
-            "kind": "zkapi_station",
+            "kind": "oa_station",
             "host": self._scrub(host),
-            "label": "Open Anonymity zk-API station",
+            "label": "Open Anonymity OA station",
             "purpose": purpose,
             "source": "access_layer",
             "disclosed": "User IP address and a one-time payment ticket (not linked to your payment)",
@@ -279,7 +279,7 @@ class EgressRecorder:
             "purpose": purpose,
             "source": "access_layer",
             "disclosed": (
-                "User IP address and masked prompt text (short-lived zk-API key: not tied to your payment or your other requests)"
+                "User IP address and masked prompt text (short-lived OA chat key: not tied to your payment or your other requests)"
                 if unlinkable
                 else "User IP address and masked prompt text"
             ),

@@ -28,6 +28,9 @@ docs/WORK_SPLIT.md
 *.zkapi_tickets.json
 *tickets.json.pending.json
 .zkapi_tickets.json.pending.json
+.oa_tickets.json
+*.oa_tickets.json
+.oa_tickets.json.pending.json
 
 # Local record of approvals and permits given through the app (docs/approvals_record.md)
 approvals_record.json

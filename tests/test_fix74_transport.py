@@ -389,7 +389,7 @@ def test_d3_redeem_ticket_code_uses_one_fresh_circuit_separate_from_last_run(
     # Step 1: run a prompt so run_credential is active for org.station.test.
     t.new_run_isolation()
     with t.run_scope(None, None):
-        with t.urlopen("http://org.station.test/prior", timeout=5, purpose="zkAPI ticket station") as resp:
+        with t.urlopen("http://org.station.test/prior", timeout=5, purpose="OA ticket station") as resp:
             assert resp.read() == b"ok"
     prior_user = tor.connects[0].username
 
@@ -428,7 +428,7 @@ def test_e1_fetch_model_ticket_cost_uses_fresh_isolation_inside_run(tor: FakeSoc
     ]
     t.new_run_isolation()
     with t.run_scope(None, None):
-        with t.urlopen("http://org.station.test/other", timeout=5, purpose="zkAPI ticket station") as resp:
+        with t.urlopen("http://org.station.test/other", timeout=5, purpose="OA ticket station") as resp:
             assert resp.read() == b"ok"
         cost = oa_tickets.fetch_model_ticket_cost("google/gemini-2.5-pro", org_api_base="http://org.station.test")
     assert cost == 2

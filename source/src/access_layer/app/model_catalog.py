@@ -2,13 +2,13 @@
 
 Purpose:
     The settings page should not carry a hard-coded model list. This module asks each source:
-    - zk-API: Open Anonymity's public ``/chat/model-tickets`` (every model OA sells keys for, with its
+    - OA chat: Open Anonymity's public ``/chat/model-tickets`` (every model OA sells keys for, with its
       ticket cost), labelled and dated from OpenRouter's public ``/api/v1/models`` when that answers.
     - Gemini: ``GET /v1beta/models`` (header ``x-goog-api-key``), models that support generateContent.
     - OpenAI, xAI: ``GET /v1/models`` (``Authorization: Bearer``).
     - Anthropic: ``GET /v1/models`` (``x-api-key`` and ``anthropic-version``).
     Only current text chat models are listed (no image, audio, video, embedding or deprecated
-    models; see _is_listed), newest first. zk-API entries carry their vendor
+    models; see _is_listed), newest first. OA chat entries carry their vendor
     (the OpenRouter prefix: google, anthropic, openai, x-ai, ...) so the page can group them.
 
 Security:
@@ -192,10 +192,10 @@ def list_provider_models(provider: str, api_key: Optional[str], *, http: HttpFn 
 
 
 # OpenRouter vendor -> provider, to drop models the provider's docs mark deprecated.
-_ZKAPI_VENDOR_PROVIDER = {"google": "gemini", "openai": "openai", "x-ai": "xai", "anthropic": "anthropic"}
+_OA_VENDOR_PROVIDER = {"google": "gemini", "openai": "openai", "x-ai": "xai", "anthropic": "anthropic"}
 
 
-def list_zkapi_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> list[dict[str, Any]]:
+def list_oa_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> list[dict[str, Any]]:
     """Every model Open Anonymity sells keys for: [{id, vendor, label, created, tickets}], newest first."""
     status, data = http(OA_MODEL_TICKETS_URL, {}, timeout)
     if status != 200 or not isinstance(data, dict):
@@ -216,7 +216,7 @@ def list_zkapi_models(*, http: HttpFn = _http_get, timeout: float = 15.0) -> lis
             continue
         vendor = mid.lstrip("~").split("/")[0] if "/" in mid else "other"
         native = mid.split("/", 1)[-1]
-        provider = _ZKAPI_VENDOR_PROVIDER.get(vendor, "")
+        provider = _OA_VENDOR_PROVIDER.get(vendor, "")
         if provider == "anthropic":
             native = native.replace(".", "-")
         if not _is_listed(provider, native):

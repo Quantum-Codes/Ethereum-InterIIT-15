@@ -570,7 +570,7 @@ export function App() {
       reader: state.composer.reader === "cloud" ? "cloud" : "local",
       network: cloudSetup?.network?.mode ?? "tor",
     };
-    // Cloud counts as set up only with a saved API key or zkAPI ticket; planning and reading share it.
+    // Cloud counts as set up only with a saved API key or OA chat ticket; planning and reading share it.
     const readyCloud =
       cloudSetup?.models.find(
         (m) => m.kind !== "local" && m.id === state.connection.cloudModelDefault && (m.keySet || (m.activeTickets ?? 0) > 0)
@@ -578,7 +578,7 @@ export function App() {
       cloudSetup?.models.find((m) => m.kind !== "local" && (m.keySet || (m.activeTickets ?? 0) > 0)) ??
       null;
     const cloudReadyLabel = readyCloud
-      ? `${readyCloud.kind === "zkapi" ? "zkAPI" : readyCloud.label} · ${readyCloud.model}`
+      ? `${readyCloud.kind === "oa" ? "OA chat" : readyCloud.label} · ${readyCloud.model}`
       : null;
     return (
       <WelcomeWizard
@@ -953,18 +953,18 @@ export function App() {
     if (cloudSetup === null) return true;
     const target = getTargetCloudSetup(cloudModelId);
     if (target?.keySet === true) return true;
-    if (target?.kind === "zkapi") {
+    if (target?.kind === "oa") {
       return cloudSetup.models.some((m) => m.kind === "cloud" && m.keySet === true);
     }
-    return cloudSetup.models.some((m) => m.kind === "zkapi" && m.keySet === true);
+    return cloudSetup.models.some((m) => m.kind === "oa" && m.keySet === true);
   };
 
   const resolveConfiguredCloudModel = (cloudModelId: string | null): string | null => {
     if (!cloudSetup) return cloudModelId;
     const target = getTargetCloudSetup(cloudModelId);
     if (target?.keySet === true) return cloudModelId;
-    const readyZkapi = cloudSetup.models.find((m) => m.kind === "zkapi" && m.keySet === true);
-    if (readyZkapi) return readyZkapi.id;
+    const readyOa = cloudSetup.models.find((m) => m.kind === "oa" && m.keySet === true);
+    if (readyOa) return readyOa.id;
     return cloudModelId;
   };
 
@@ -2428,6 +2428,7 @@ export function App() {
                     chainId={state.wallet.chainId}
                     displayNames={state.displayNames}
                     onOpenCapSettings={() => openSettingsCategory("tokens")}
+                    onOpenBlocklistSettings={() => openSettingsCategory("blocklist")}
                     onOpenAiSettings={() => openSettingsCategory("ai")}
                     onOpenSearchSettings={() => openSettingsCategory("search")}
                     onRelogin={handleRelogin}
@@ -2482,15 +2483,15 @@ export function App() {
                   {missingApiKeyPrompt ? (
                     (() => {
                       const targetCloud = getTargetCloudSetup(missingApiKeyPrompt.cloudModel);
-                      const zkapiExhausted =
-                        targetCloud?.kind === "zkapi" && targetCloud.activeTickets === 0;
-                      const heading = zkapiExhausted
-                        ? "zkAPI tickets exhausted"
+                      const oaExhausted =
+                        targetCloud?.kind === "oa" && targetCloud.activeTickets === 0;
+                      const heading = oaExhausted
+                        ? "OA chat tickets exhausted"
                         : "API key not set up";
                       const description =
-                        zkapiExhausted
-                          ? `All zkAPI tickets are exhausted (0 active left) for ${targetCloud.label}. Enter a new ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
-                          : targetCloud?.kind === "zkapi"
+                        oaExhausted
+                          ? `All OA chat tickets are exhausted (0 active left) for ${targetCloud.label}. Enter a new ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
+                          : targetCloud?.kind === "oa"
                             ? `No tickets file is configured for ${targetCloud.label}. Enter your ticket code in Settings → AI Model Engine (or configure a cloud API key) before running your prompt.`
                             : targetCloud
                               ? `No API key is set up for ${targetCloud.label}. Add your API key in Settings → AI Model Engine before running your prompt.`

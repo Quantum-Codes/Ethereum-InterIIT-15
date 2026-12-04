@@ -59,6 +59,15 @@ TOR_SHA256 = {
     "macos-x86_64": "57b86966733bc1abf7f2aedaad95a94f4dd79517bdadf9028260f2ac97204a8a",
 }
 
+# spaCy English model for personal-data masking (front/ner.py, 5 Dec). Installed from its pinned
+# release wheel after the hash check, so requirements.txt stays "==" pins only.
+SPACY_MODEL = "en_core_web_md"
+SPACY_MODEL_URL = (
+    "https://github.com/explosion/spacy-models/releases/download/"
+    "en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl"
+)
+SPACY_MODEL_SHA256 = "5e6329fe3fecedb1d1a02c3ea2172ee0fede6cea6e4aefb6a02d832dba78a310"
+
 # llama.cpp release b9873, the build the local-model tests ran on. Hashes from the GitHub release.
 LLAMA_TAG = "b9873"
 LLAMA_URL = "https://github.com/ggml-org/llama.cpp/releases/download/{tag}/{name}"
@@ -277,6 +286,18 @@ def setup_python() -> None:
     if subprocess.run([str(py), "-m", "pip", "--version"], capture_output=True).returncode != 0:
         run([py, "-m", "ensurepip", "--upgrade"])  # a venv made by uv has no pip
     run([py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", SOURCE / "requirements.txt"])
+    setup_spacy_model(py)
+
+
+def setup_spacy_model(py: Path) -> None:
+    """Install the spaCy model the personal-data masking needs (about 33 MB, hash-checked)."""
+    if subprocess.run([str(py), "-c", f"import spacy.util,sys; sys.exit(0 if spacy.util.is_package({SPACY_MODEL!r}) else 1)"],
+                      capture_output=True).returncode == 0:
+        print(f"  {SPACY_MODEL}: already installed")
+        return
+    wheel = download(SPACY_MODEL_URL, data_dir() / "downloads" / SPACY_MODEL_URL.rsplit("/", 1)[1],
+                     SPACY_MODEL_SHA256, f"spaCy model {SPACY_MODEL}")
+    run([py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "--no-deps", wheel])
 
 
 def node_major(version: str) -> int:
@@ -671,7 +692,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     f = sub.add_parser("fresh-start", help="forget stored keys and the PIN, so the next start is a first start")
     f.add_argument("--yes", action="store_true", help="do it without asking")
     f.add_argument("--dry-run", action="store_true", help="only show what would be removed")
-    f.add_argument("--forget-tickets", action="store_true", help="also forget the zkAPI tickets (they are lost)")
+    f.add_argument("--forget-tickets", action="store_true", help="also forget the OA chat tickets (they are lost)")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)  # keep our lines in order with the programs we run

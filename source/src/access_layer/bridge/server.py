@@ -624,7 +624,7 @@ class BridgeServer:
                         else []
                     ),
                     **({"tor": False} if item.get("tor") is False else {}),
-                    # zk-API ticket counts and the live key lease's end time (numbers only, no ticket or key).
+                    # OA chat ticket counts and the live key lease's end time (numbers only, no ticket or key).
                     **(
                         {
                             "tickets": {
@@ -1314,7 +1314,7 @@ class BridgeServer:
                         return
                     cloud_model_val = raw_cloud_model.strip()
                     if self._model_options is not None:
-                        cloud_ids = {o["id"] for o in self._model_options if o["kind"] in ("cloud", "zkapi")}
+                        cloud_ids = {o["id"] for o in self._model_options if o["kind"] in ("cloud", "oa")}
                         if cloud_model_val not in cloud_ids:
                             log.warning("bridge: prompt with unknown cloud_model rejected")
                             self._send_prompt_error("bad_prompt", f"unknown cloud_model option: {cloud_model_val!r}")

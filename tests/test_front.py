@@ -144,9 +144,18 @@ def test_tagger_splits_amount_glued_to_known_currency():
 
 
 def test_tagger_unknown_name_and_outside_grammar_stay_plain():
+    # 5 Dec: with personal-data masking (front/ner.py) an unknown person and a place are masked
+    # as <person_i> / <location_i>; the regex grammar alone (ner_masking off) leaves them plain.
+    masked = tag_request(
+        "Send 100LINK to Charlie in Wonderland with 1,000 and 100. Also vitalik.eth.",
+        {"Alice": ALICE},
+    )
+    assert masked.text == "<user>Send <number_1> to <person_1> in <location_1> with <number_2> and <number_3>. Also <ens_1>.</user>"
+    assert {e.placeholder: e.value for e in masked.entries}["<person_1>"] == "Charlie"
     res = tag_request(
         "Send 100LINK to Charlie in Wonderland with 1,000 and 100. Also vitalik.eth.",
         {"Alice": ALICE},
+        protections_off=frozenset({"ner_masking"}),
     )
     assert "Charlie" in res.text
     assert "Wonderland" in res.text
@@ -1091,13 +1100,14 @@ def test_planner_test_cases_1_through_8():
             (
                 'action: dag\nthought: "c4"\nnodes:\n'
                 '  - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}\n'
-                '  - {id: n2, type: tool, call: "websearch(\\"<name_2> in Wonderland\\", \'text\')", parents: []}\n'
+                '  - {id: n2, type: tool, call: "websearch(\\"<name_2> in <location_1>\\", \'text\')", parents: []}\n'
             ),
         ]),
         lambda q, opts: None,
     )
+    # 5 Dec: "Wonderland" is now masked as <location_1> (front/ner.py), so the model writes the placeholder.
     assert len(res4.nodes) == 2
-    assert res4.nodes[1].call == 'websearch("<name_2> in Wonderland", \'text\')'
+    assert res4.nodes[1].call == 'websearch("<name_2> in <location_1>", \'text\')'
     _assert_no_entry_values_in_transcript(res4)
 
     # Case 5: Missing information
