@@ -726,6 +726,10 @@ def _verify_pin_hash(pin: str, stored: str) -> bool:
     return hmac.compare_digest(derived, digest_hex)
 
 
+# Above this the page shows a warning (and the log notes it); there is no limit (4 Dec 2026).
+_LONG_PERMIT_EXPIRY_SECONDS = 86400
+
+
 def _validate_policy_deadline(policy: PolicyConfig) -> None:
     """The expiry the tools use must fit inside the window the policy check allows."""
     expiry = getattr(policy, "permit_expiry_seconds", PERMIT_DEADLINE_SECONDS)
@@ -4392,13 +4396,12 @@ class AppSession:
                 )
             except ModuleError as exc:
                 raise _err("bad_setup", exc.message) from exc
-            if new_policy.permit_expiry_seconds > new_policy.max_permit_deadline_seconds:
-                raise _err(
-                    "bad_setup",
-                    (
-                        f"permit_expiry_seconds ({new_policy.permit_expiry_seconds}) must be at most "
-                        f"max_permit_deadline_seconds ({new_policy.max_permit_deadline_seconds}) from the policy file"
-                    ),
+            # No limit on the expiry the user sets (4 Dec 2026); only a warning above 24 hours.
+            if new_policy.permit_expiry_seconds > _LONG_PERMIT_EXPIRY_SECONDS:
+                log.warning(
+                    "Permit expiry set to %s s (more than 24 hours): a long expiry gives a wrongly approved "
+                    "spender longer to use the permission",
+                    new_policy.permit_expiry_seconds,
                 )
             for sym, auto_lim in sorted(new_policy.auto_approve_limit.items()):
                 cap = new_policy.caps.get(sym)
@@ -6339,6 +6342,8 @@ class AppSession:
         longest = int(self.policy.max_permit_deadline_seconds)
         if raw <= now + 30:
             raise _err("bad_prompt", "The Permit2 expiry you picked has already passed. Pick a later time.")
+        if raw - now > _LONG_PERMIT_EXPIRY_SECONDS:
+            log.warning("Permit2 expiry picked for this request is more than 24 hours away")
         if raw > now + longest:
             raise _err(
                 "bad_prompt",
