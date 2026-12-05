@@ -33,7 +33,7 @@ The threshold needs **the same dataset run on a local model and on the cloud mod
 `gemma-4-e4b` and `gemini-3.8-flash`).
 
 ## The cloud key
-Never written in this repository (AGENTS.md: no API keys in committed files). The runner reads the
+Never written in this repository (project rule: no API keys in committed files). The runner reads the
 environment variable `GEMINI_API_KEY` (or a `GEMINI_API_KEY=` line in `source/.env`, which is ignored by git).
 On Colab, add it under Secrets (the key icon), then:
 `import os; from google.colab import userdata; os.environ["GEMINI_API_KEY"] = userdata.get("GEMINI_API_KEY")`.

@@ -121,7 +121,7 @@ Main set: 40 cases, 3 repeats, both wordings. Extended set: 110 cases.
 | `results/` (main) and `results/extended_cases/` | Gemma 4 E4B, Q4_K_M | Colab L4 |
 | `results/colab/<model>/main` and `/extended` | Gemma 4 12B, Qwen 3.5 9B, Qwen 3.5 4B, Q4_K_M | Colab L4 |
 | `results/cloud/` and `results/cloud/extended_cases/` | Gemini 3.8 Flash | cloud API |
-| `results/decisions/` | Google Decisions API (`gemini-decision-1`) | experiment only; not in the product |
+| `results/decisions/` (raw runs not kept in this repository; its rows remain in `results/report.md`) | Google Decisions API (`gemini-decision-1`) | experiment only; not in the product |
 
 Headline, planner wording, main set (accepted uploads, `.md` excluded): E4B 93.7%, 12B 94.6%, Qwen 9B 91.9%,
 Qwen 4B 91.9%, Gemini 3.8 Flash 94.6%; no model picked a planted decoy (0/42). On the extended set the product's

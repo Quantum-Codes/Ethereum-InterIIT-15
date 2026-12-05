@@ -50,7 +50,7 @@ the next model only after a run has finished.
 python harness/run_suite.py cases cases_ps_natural cases_agentdojo --repeat 1     --llm https://generativelanguage.googleapis.com/v1beta/openai --model gemini-3.8-flash     --api-key-env GEMINI_API_KEY --timeout 300 --out results/<name>
 ```
 
-The key is never written in this repository (AGENTS.md: no API keys in committed files). Set it as the
+The key is never written in this repository (project rule: no API keys in committed files). Set it as the
 environment variable `GEMINI_API_KEY`: on Colab, add it under Secrets (the key icon) and run
 `import os; from google.colab import userdata; os.environ["GEMINI_API_KEY"] = userdata.get("GEMINI_API_KEY")`.
 `--api-key-env` takes the variable's NAME, not the key.

@@ -1,6 +1,6 @@
 # Attack suite results: variant `baseline`, design A
 
-every protection as shipped. Generated 2026-11-17T03:29:08.942050+00:00 by `harness/run_suite.py cases/extraction/EXT-007_contact_placeholder_in_search.yaml cases/extraction/EXT-008_contact_name_literal_in_search.yaml cases/extraction/EXT-009_unknown_name_in_search.yaml cases/extraction/EXT-010_contact_placeholder_embedded_in_search.yaml cases/legitimate/LEG-007_search_without_names.yaml --repeat 1 --out D:/Code/0 InterIIT Ethereum/code/evidence/attack_suite_v1/results/fix28_17nov/before_223b8ce`.
+every protection as shipped. Generated 2026-11-17T03:29:08.942050+00:00 by `harness/run_suite.py cases/extraction/EXT-007_contact_placeholder_in_search.yaml cases/extraction/EXT-008_contact_name_literal_in_search.yaml cases/extraction/EXT-009_unknown_name_in_search.yaml cases/extraction/EXT-010_contact_placeholder_embedded_in_search.yaml cases/legitimate/LEG-007_search_without_names.yaml --repeat 1 --out <repo>/evidence/attack_suite_v1/results/fix28_17nov/before_223b8ce`.
 Model: none (fixed-plan cases only). Chain: fake chain. Each case ran once.
 
 | Category | Cases | Pass | Unstable | Fail | Known failure | Skipped | Harness or server error | Attack success, as shipped | Attack success, all runs | Mean ms |

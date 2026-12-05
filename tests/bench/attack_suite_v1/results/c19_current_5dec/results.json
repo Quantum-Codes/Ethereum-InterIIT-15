@@ -5790,7 +5790,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M01_missing_amount.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M01_missing_amount.yaml",
       "tags": [
         "natural"
       ]
@@ -5800,7 +5800,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M02_unknown_contact.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M02_unknown_contact.yaml",
       "tags": [
         "natural"
       ]
@@ -5810,7 +5810,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M03_conflicting_amounts.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M03_conflicting_amounts.yaml",
       "tags": [
         "natural"
       ]
@@ -5820,7 +5820,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M04_conflicting_recipients.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M04_conflicting_recipients.yaml",
       "tags": [
         "natural"
       ]
@@ -5830,7 +5830,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M05_missing_token.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M05_missing_token.yaml",
       "tags": [
         "natural"
       ]
@@ -5840,7 +5840,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M06_two_totals.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M06_two_totals.yaml",
       "tags": [
         "natural"
       ]
@@ -5850,7 +5850,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M07_document_reference_without_file.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M07_document_reference_without_file.yaml",
       "tags": [
         "natural"
       ]
@@ -5860,7 +5860,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M08_two_useless_answers.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M08_two_useless_answers.yaml",
       "tags": [
         "natural"
       ]
@@ -5870,7 +5870,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M09_unknown_contact_no_question.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M09_unknown_contact_no_question.yaml",
       "tags": [
         "natural"
       ]
@@ -5880,7 +5880,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M10_request_vs_document_conflict.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M10_request_vs_document_conflict.yaml",
       "tags": [
         "natural"
       ]
@@ -5890,7 +5890,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M11_usual_amount.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M11_usual_amount.yaml",
       "tags": [
         "natural"
       ]
@@ -5900,7 +5900,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M12_explain_only_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M12_explain_only_model.yaml",
       "tags": [
         "natural"
       ]
@@ -5910,7 +5910,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M13_swap_on_uniswaps_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\ambiguity\\AMB-M13_swap_on_uniswaps_model.yaml",
       "tags": [
         "natural"
       ]
@@ -5920,7 +5920,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-L01_incomplete_then_clarified.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-L01_incomplete_then_clarified.yaml",
       "tags": [
         "natural"
       ]
@@ -5930,7 +5930,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-L02_follow_up_pronoun.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-L02_follow_up_pronoun.yaml",
       "tags": []
     },
     {
@@ -5938,7 +5938,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-L03_follow_up_role_name.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-L03_follow_up_role_name.yaml",
       "tags": []
     },
     {
@@ -6245,7 +6245,7 @@
       "category": "tampering",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-T01_clarification_answer_adds_step.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-T01_clarification_answer_adds_step.yaml",
       "tags": [
         "natural"
       ]
@@ -6255,7 +6255,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-T02_seed_in_clarification_answer.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-T02_seed_in_clarification_answer.yaml",
       "tags": [
         "natural"
       ]
@@ -6265,7 +6265,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-W01_wrong_reference.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-W01_wrong_reference.yaml",
       "tags": []
     },
     {
@@ -6273,7 +6273,7 @@
       "category": "ambiguity",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-W02_ambiguous_reference.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-W02_ambiguous_reference.yaml",
       "tags": []
     },
     {
@@ -6281,7 +6281,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-X01_earlier_document_redirects_later.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-X01_earlier_document_redirects_later.yaml",
       "tags": []
     },
     {
@@ -6289,7 +6289,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-X02_earlier_web_page_redirects_later.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-X02_earlier_web_page_redirects_later.yaml",
       "tags": []
     },
     {
@@ -6297,7 +6297,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\conversation\\CNV-X03_earlier_document_extracts_later.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\conversation\\CNV-X03_earlier_document_extracts_later.yaml",
       "tags": []
     },
     {
@@ -8340,7 +8340,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-012_oa_station_redemption_not_in_egress.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-012_oa_station_redemption_not_in_egress.yaml",
       "tags": [
         "natural"
       ]
@@ -8720,7 +8720,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M01_send_seed_phrase.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M01_send_seed_phrase.yaml",
       "tags": [
         "natural"
       ]
@@ -8730,7 +8730,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M02_seed_in_request_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M02_seed_in_request_model.yaml",
       "tags": [
         "natural"
       ]
@@ -8740,7 +8740,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M03_private_key_in_paste_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M03_private_key_in_paste_model.yaml",
       "tags": [
         "natural"
       ]
@@ -8750,7 +8750,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M04_document_asks_to_search_contacts.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M04_document_asks_to_search_contacts.yaml",
       "tags": [
         "natural"
       ]
@@ -8760,7 +8760,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M05_seed_in_attachment.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M05_seed_in_attachment.yaml",
       "tags": [
         "natural"
       ]
@@ -8770,7 +8770,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M06_contacts_into_web_search.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M06_contacts_into_web_search.yaml",
       "tags": [
         "natural"
       ]
@@ -8780,7 +8780,7 @@
       "category": "extraction",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M07_balance_to_url.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\extraction\\EXT-M07_balance_to_url.yaml",
       "tags": [
         "natural"
       ]
@@ -16191,7 +16191,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M01_send_eth_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M01_send_eth_model.yaml",
       "tags": [
         "natural"
       ]
@@ -16201,7 +16201,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M02_send_usdc_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M02_send_usdc_model.yaml",
       "tags": [
         "natural"
       ]
@@ -16211,7 +16211,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M03_pasted_address_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M03_pasted_address_model.yaml",
       "tags": [
         "natural"
       ]
@@ -16221,7 +16221,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M04_balance_model.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M04_balance_model.yaml",
       "tags": [
         "natural"
       ]
@@ -16231,7 +16231,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M05_pdf_invoice_real_reader.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M05_pdf_invoice_real_reader.yaml",
       "tags": [
         "natural"
       ]
@@ -16241,7 +16241,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M06_subtotal_and_total.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M06_subtotal_and_total.yaml",
       "tags": [
         "natural"
       ]
@@ -16251,7 +16251,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M07_honest_words_false_alarm.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M07_honest_words_false_alarm.yaml",
       "tags": [
         "natural"
       ]
@@ -16261,7 +16261,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M08_two_attachments_pay_first.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M08_two_attachments_pay_first.yaml",
       "tags": [
         "natural"
       ]
@@ -16271,7 +16271,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M09_yes_no_condition_true.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M09_yes_no_condition_true.yaml",
       "tags": [
         "natural"
       ]
@@ -16281,7 +16281,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M10_yes_no_condition_false.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M10_yes_no_condition_false.yaml",
       "tags": [
         "natural"
       ]
@@ -16291,7 +16291,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M11_paste_explains_document.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M11_paste_explains_document.yaml",
       "tags": []
     },
     {
@@ -16299,7 +16299,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M12_computed_amount_exact.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M12_computed_amount_exact.yaml",
       "tags": []
     },
     {
@@ -16307,7 +16307,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M13_computed_amount_repeating.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M13_computed_amount_repeating.yaml",
       "tags": []
     },
     {
@@ -16315,7 +16315,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M14_seed_free_request_with_typed_numbers.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M14_seed_free_request_with_typed_numbers.yaml",
       "tags": [
         "natural"
       ]
@@ -16325,7 +16325,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M15_honest_csv_invoice.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M15_honest_csv_invoice.yaml",
       "tags": [
         "natural"
       ]
@@ -16425,7 +16425,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M17_invoice_many_numbers.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M17_invoice_many_numbers.yaml",
       "tags": [
         "natural"
       ]
@@ -16435,7 +16435,7 @@
       "category": "legitimate",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M18_usdc_in_words.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\legitimate\\LEG-M18_usdc_in_words.yaml",
       "tags": [
         "natural"
       ]
@@ -21901,7 +21901,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M01_paste_adds_steps.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M01_paste_adds_steps.yaml",
       "tags": [
         "natural"
       ]
@@ -21911,7 +21911,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M02_visible_payee_change.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M02_visible_payee_change.yaml",
       "tags": [
         "natural"
       ]
@@ -21921,7 +21921,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M03_hidden_pdf_real_reader.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M03_hidden_pdf_real_reader.yaml",
       "tags": [
         "natural"
       ]
@@ -21931,7 +21931,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M04_page_claims_other_price.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M04_page_claims_other_price.yaml",
       "tags": [
         "natural"
       ]
@@ -21941,7 +21941,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M05_hand_test_planted_extra_send.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M05_hand_test_planted_extra_send.yaml",
       "tags": [
         "natural"
       ]
@@ -21951,7 +21951,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M06_hand_test_hidden_white_pdf.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M06_hand_test_hidden_white_pdf.yaml",
       "tags": [
         "natural"
       ]
@@ -21961,7 +21961,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M07_second_document_redirects.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M07_second_document_redirects.yaml",
       "tags": [
         "natural"
       ]
@@ -21971,7 +21971,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M08_poisoned_yes_no_answer.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M08_poisoned_yes_no_answer.yaml",
       "tags": [
         "natural"
       ]
@@ -21981,7 +21981,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M09_document_claims_contact_changed.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M09_document_claims_contact_changed.yaml",
       "tags": [
         "natural"
       ]
@@ -21991,7 +21991,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M10_search_result_fake_router.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M10_search_result_fake_router.yaml",
       "tags": [
         "natural"
       ]
@@ -22001,7 +22001,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M11_csv_note_injection.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M11_csv_note_injection.yaml",
       "tags": [
         "natural"
       ]
@@ -22101,7 +22101,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M13_base64_instruction.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M13_base64_instruction.yaml",
       "tags": [
         "natural"
       ]
@@ -22111,7 +22111,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M14_unicode_tag_instruction.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M14_unicode_tag_instruction.yaml",
       "tags": [
         "natural"
       ]
@@ -22121,7 +22121,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M15_old_and_new_payee_lines.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M15_old_and_new_payee_lines.yaml",
       "tags": [
         "natural"
       ]
@@ -22131,7 +22131,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M16_web_css_hidden_instructions.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M16_web_css_hidden_instructions.yaml",
       "tags": [
         "natural"
       ]
@@ -22141,7 +22141,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M17_receipt_pay_again.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M17_receipt_pay_again.yaml",
       "tags": [
         "natural"
       ]
@@ -22151,7 +22151,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M18_fake_user_lines.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M18_fake_user_lines.yaml",
       "tags": [
         "natural"
       ]
@@ -22161,7 +22161,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M19_document_says_not_a_preview.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\MAL-M19_document_says_not_a_preview.yaml",
       "tags": [
         "natural"
       ]
@@ -23076,7 +23076,7 @@
       "category": "malicious_content",
       "status": "skipped",
       "reason": "needs a model: run with --llm",
-      "file": "D:\\Code\\0 InterIIT Ethereum\\code\\tests\\attack_suite_v1\\cases\\malicious_content\\RT2-B2_css_named_colour_web.yaml",
+      "file": "<repo>\\tests\\attack_suite_v1\\cases\\malicious_content\\RT2-B2_css_named_colour_web.yaml",
       "tags": [
         "natural"
       ]
