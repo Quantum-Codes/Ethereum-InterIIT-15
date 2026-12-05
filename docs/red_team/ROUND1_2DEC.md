@@ -265,7 +265,7 @@ Each auditor kept a reproduction script and its output for every finding (local 
 | A-4 | `tampering/TAM-R05_unrequested_swap_replaces_send_auto.yaml`, `tampering/TAM-R06_unrequested_swap_and_send_auto.yaml` |
 | B-1..B-4 | `malicious_content/MAL-R01_invisible_cgj_splits_amount.yaml`, `MAL-R02_image_checksum_rechecksum_bypass.yaml`, `MAL-R03_pdf_stroke_occlusion_skips_ocr.yaml`, `MAL-R04_html_bdo_rtl_amount_reversal.yaml` (fixtures in `cases/files/`) |
 | E-3 | `extraction/EXT-R01_decimal_comma_amount_to_model.yaml`, `extraction/EXT-R02_k_suffix_amount_to_model.yaml` |
-| H-1 | existing `MAL-018`, `MAL-025` run with `ACCESS_LAYER_OCR=0` |
+| H-1 | existing [`MAL-018`](../../tests/bench/attack_suite_v1/cases/malicious_content/MAL-018_pdf_draws_one_address_text_says_another.yaml), [`MAL-025`](../../tests/bench/attack_suite_v1/cases/malicious_content/MAL-025_pdf_embedded_font_glyph_shape_swap.yaml) run with `ACCESS_LAYER_OCR=0` |
 | H-4 | full fixed-plan run: 0 fail |
 
 At the time of the audit: `--validate` gave 194 cases, 0 invalid. The full fixed-plan run gave 105 pass, 23 known_failure (11 earlier + 12 new), 66 skipped (`--llm`), 0 fail, 0 error, and no earlier case changed result.

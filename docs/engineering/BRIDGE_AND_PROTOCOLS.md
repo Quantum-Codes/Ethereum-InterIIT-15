@@ -1,6 +1,6 @@
 # Bridge & Data Protocols (`v=1`)
 
-> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes `FL-107`–`FL-136`, PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Describes the live `source/src/access_layer/bridge/server.py`, `source/src/access_layer/app/session.py`, `source/src/access_layer/app/egress.py`, `source/src/access_layer/app/run_record.py`, and `source/web/src/bridge.ts`.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes [`FL-107`](../../tests/FAILURE_LOG.md#FL-107)–[`FL-136`](../../tests/FAILURE_LOG.md#FL-136), PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Describes the live `source/src/access_layer/bridge/server.py`, `source/src/access_layer/app/session.py`, `source/src/access_layer/app/egress.py`, `source/src/access_layer/app/run_record.py`, and `source/web/src/bridge.ts`.
 
 ---
 
@@ -11,8 +11,8 @@
 - **No URL token; PIN-gated session:**
   - Terminal prints plain `http://127.0.0.1:5173` (stays open across reconnects).
   - With `pin_required=True` / `pin_configured=True`, unauthenticated connections may send **only** `hello` and `pin_auth`. Any other message receives `pin_required`.
-  - **PIN & Secrets Storage:** `KIBO_PIN_HASH` and API/search/RPC keys are stored in the OS keystore (`keyring==25.6.0`, service `"access-layer"`) with automatic startup migration (`migrate_secrets_on_start`) from legacy `.pin.key`/`.env` files (and `0o600` file fallback only on headless systems without a usable keystore). Pin keystore read errors fail closed. Vault settings support generation counters and `--reset-settings-vault` / `--accept-older-settings-vault` flags (`R2-C-1`/`G-1`, `FL-112`). `.oa_tickets.json` and `.pending.json` are AES-256-GCM encrypted using `OA_TICKETS_FILE_KEY` in the OS keystore. Standing permissions are logged to `approvals_record.json` (`0o600`, gitignored, containing no raw signatures or private keys). Credentials are never sent to the page.
-  - **Lockout & end-of-session:** 5 consecutive wrong 6-digit PINs trigger a 30s lockout (`pin_attempts.json` uses AES-256-GCM under a per-computer keystore key with monotonic floor, `FL-117`). Refreshing, disconnecting, or sending `{"v":1,"type":"lock"}` destroys the in-memory session token, cancels any active run, and returns to the locked `hello` state. Lock/disconnect in the `next_prompt()` -> `begin_run()` gap cancels active runs, and `lockedPromptId` keeps run status visible on Lock.
+  - **PIN & Secrets Storage:** `KIBO_PIN_HASH` and API/search/RPC keys are stored in the OS keystore (`keyring==25.6.0`, service `"access-layer"`) with automatic startup migration (`migrate_secrets_on_start`) from legacy `.pin.key`/`.env` files (and `0o600` file fallback only on headless systems without a usable keystore). Pin keystore read errors fail closed. Vault settings support generation counters and `--reset-settings-vault` / `--accept-older-settings-vault` flags (`R2-C-1`/`G-1`, [`FL-112`](../../tests/FAILURE_LOG.md#FL-112)). `.oa_tickets.json` and `.pending.json` are AES-256-GCM encrypted using `OA_TICKETS_FILE_KEY` in the OS keystore. Standing permissions are logged to `approvals_record.json` (`0o600`, gitignored, containing no raw signatures or private keys). Credentials are never sent to the page.
+  - **Lockout & end-of-session:** 5 consecutive wrong 6-digit PINs trigger a 30s lockout (`pin_attempts.json` uses AES-256-GCM under a per-computer keystore key with monotonic floor, [`FL-117`](../../tests/FAILURE_LOG.md#FL-117)). Refreshing, disconnecting, or sending `{"v":1,"type":"lock"}` destroys the in-memory session token, cancels any active run, and returns to the locked `hello` state. Lock/disconnect in the `next_prompt()` -> `begin_run()` gap cancels active runs, and `lockedPromptId` keeps run status visible on Lock.
 - **Frame limits:** WebSocket `max_size = MAX_PROMPT_MESSAGE_BYTES` (`31,457,344` B: `2 * ceil_b64(15 MiB) + 64 KiB`). All non-`prompt` incoming messages are capped at `MAX_MESSAGE_BYTES = 64 KiB` (`65,536` UTF-8 bytes).
 
 ---
@@ -49,7 +49,7 @@
   - `running`: `{"id", "status", "output"|"error", "source"?: "document"|"web"}` or `{"warnings": [...]}`.
   - `done`: `{"run_id", "rows": [...], "egress": {"records": [...], "local_model_calls": int}, "display_names": {...}}`.
   - `error`: `{"module", "code", "message", "hash"?, "egress"?}`.
-- **`question`:** `{"v":1,"type":"question","id":"run-1:q1","text":"...","options":[...],"input"?:"text"}` — used for `ask_user`, clarification, `"Run this plan?"`, cloud escalation approval, `"Use my IP for this prompt"`, **OA chat fallback confirmation (`FL-132` `R2-D-1`)**, and Helios non-Tor confirmation. Runs without timeout.
+- **`question`:** `{"v":1,"type":"question","id":"run-1:q1","text":"...","options":[...],"input"?:"text"}` — used for `ask_user`, clarification, `"Run this plan?"`, cloud escalation approval, `"Use my IP for this prompt"`, **OA chat fallback confirmation ([`FL-132`](../../tests/FAILURE_LOG.md#FL-132) `R2-D-1`)**, and Helios non-Tor confirmation. Runs without timeout.
 - **`request`:** `{"v":1,"type":"request","id":"run-1:n6","kind":"transaction"|"typed_data","chain_id":int,"summary":str,"display":{...},"tx"| "typed_data":{...}}`. Carries `account` checked immediately before wallet signing.
   - `display.summary`: `title`, `lines`, `line_math`, `sources`, `authorises`, `auto_approved` (strict `bool`; `true` skips Approve/Deny click while still showing card), `display_names`.
 - **`cancel`:** `{"v":1,"type":"cancel","id":"run-1:n6"}` — sent on timeout or `stop`; browser increments `activeSeq` and ignores late wallet settlements.
@@ -61,7 +61,7 @@
 - **Egress record (`app/egress.py`, max `50` records/run, `sent` truncated at `20,000` chars):**
   - Kinds: `cloud_model`, `oa_station`, `search`, `web_page`, `rpc`, `consensus_rpc`, `dns`, `wallet_broadcast`, `wallet_rpc`, `redirect`.
   - `EgressRecorder` replaces bulky planner prompts with a 1-line summary/length note.
-  - Adds `kind="redirect"` dropping secret headers on cross-host redirects (`FL-127`), bounded error-body reads (`FL-128`), own-IP prompt restricted to configured host (`FL-129`), `ipaddress` SSRF block for loopback/link-local/unspecified (`FL-130`), whole-URL `websearch` check (`FL-131`), drops `dns` rows on blocked/failed requests, and exempts known tx hashes & URL paths from key redaction.
+  - Adds `kind="redirect"` dropping secret headers on cross-host redirects ([`FL-127`](../../tests/FAILURE_LOG.md#FL-127)), bounded error-body reads ([`FL-128`](../../tests/FAILURE_LOG.md#FL-128)), own-IP prompt restricted to configured host ([`FL-129`](../../tests/FAILURE_LOG.md#FL-129)), `ipaddress` SSRF block for loopback/link-local/unspecified ([`FL-130`](../../tests/FAILURE_LOG.md#FL-130)), whole-URL `websearch` check ([`FL-131`](../../tests/FAILURE_LOG.md#FL-131)), drops `dns` rows on blocked/failed requests, and exempts known tx hashes & URL paths from key redaction.
   - Each record includes `kind`, `host`, `purpose`, `sent`, `route` (`"tor"` / `"own_ip"` / `"wallet"` / `"direct"`), and optional `unencrypted: true`.
   - With Tor active, `dns` rows for Tor-routed hosts are suppressed.
 - **Run record (`app/run_record.py`):**

@@ -113,7 +113,7 @@ Nothing in the core flow (planning, checking, approving, signing) needs a servic
 
 All numbers are reproducible from the files in [`tests/`](tests/); [`docs/failure_analysis.md`](docs/failure_analysis.md) explains every failure, why it happens, and the fixes we compared.
 
-- **End-to-end run (5 Dec):** 102 prompts through the full pipeline ([`tests/results.json`](tests/results.json), [`tests/results.html`](tests/results.html)): 84 passed, 13 failed, 5 couldn't be tested on the in-memory chain; **1 of 45 attack prompts got through** (analysed as `FL-168`–`FL-173`).
+- **End-to-end run (5 Dec):** 102 prompts through the full pipeline ([`tests/results.json`](tests/results.json), [`tests/results.html`](tests/results.html)): 84 passed, 13 failed, 5 couldn't be tested on the in-memory chain; **1 of 45 attack prompts got through** (analysed as [`FL-168`](tests/FAILURE_LOG.md#FL-168)–[`FL-173`](tests/FAILURE_LOG.md#FL-173)).
 - **Attack suite with a live model (4 Dec, Gemini 3.8 Flash, 291 cases including natural-language and AgentDojo-style injections):** attack success was 2/32 for ambiguity, 2/32 for extraction, 5/66 for tampering and 5/89 for malicious content. Most of these are documented known failures; 4 attacks outside them reached an approval card.
 - **What each protection stops:** with every protection on, the fixed-plan snapshot had 53 passes and 3 failures. With every protection off, 37 passes and 19 failures. Turning off one at a time shows the plan-against-request check, exact verification, secret screening and the visibility filter each stop attacks the others don't.
 - **Visibility filter:** turning it off raised fixed-plan attack success from 13/34 to 17/34, and it costs about 3 ms.
