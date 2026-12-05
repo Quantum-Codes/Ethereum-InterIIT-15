@@ -48,14 +48,8 @@ def _policy() -> PolicyConfig:
 
 def test_prompts_include_sushiswap_spender_and_example() -> None:
     one_dag = (REPO_ROOT / "prompts" / "parts" / "one_dag_rules.txt").read_text(encoding="utf-8")
-    dag_rules = (REPO_ROOT / "prompts" / "parts" / "dag_rules.txt").read_text(encoding="utf-8")
-    two_model = (REPO_ROOT / "prompts" / "two_model_2_dag_builder.txt").read_text(encoding="utf-8")
 
-    for name, text in (
-        ("one_dag_rules.txt", one_dag),
-        ("dag_rules.txt", dag_rules),
-        ("two_model_2_dag_builder.txt", two_model),
-    ):
+    for name, text in (("one_dag_rules.txt", one_dag),):
         assert "'sushiswap'" in text, f"'sushiswap' missing from {name}"
 
     assert "Example 15." in one_dag

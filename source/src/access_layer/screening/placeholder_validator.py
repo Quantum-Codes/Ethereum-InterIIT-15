@@ -1,4 +1,4 @@
-# Source: reference_experiments/Code Experiments/placeholder_validator.py (15 Nov 2026)
+# Ported from the team prototype placeholder_validator.py (15 Nov 2026).
 
 """
 placeholder_validator.py -- Module 6 (Deterministic Placeholder & Provenance Validator)

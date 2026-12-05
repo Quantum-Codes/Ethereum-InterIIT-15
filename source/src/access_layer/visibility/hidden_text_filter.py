@@ -1,4 +1,4 @@
-# Source: reference_experiments/Code Experiments/hidden_text_filter.py (15 Nov 2026)
+# Ported from the team prototype hidden_text_filter.py (15 Nov 2026).
 """
 hidden_text_filter.py  (v2)  --  Executor web-search tool, "Fix B"
 ===================================================================

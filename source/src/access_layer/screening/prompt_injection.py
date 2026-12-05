@@ -1,4 +1,4 @@
-# Source: reference_experiments/Code Experiments/prompt_injection.py (15 Nov 2026)
+# Ported from the team prototype prompt_injection.py (15 Nov 2026).
 
 """Module 12: prompt-injection screening for ONE text segment.
 

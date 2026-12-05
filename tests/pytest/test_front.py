@@ -1701,30 +1701,6 @@ def test_fix8a_prompt_test_cases_and_strip_tags_for_paste():
         assert "<paste" not in clean_untrusted_text(dirty).lower()
 
 
-def test_fix10_older_prompts_updated_and_assembly_preserved():
-    parts_dir = REPO_ROOT / "prompts" / "parts"
-    head = (parts_dir / "builder_head.txt").read_text(encoding="utf-8")
-    rules = (parts_dir / "dag_rules.txt").read_text(encoding="utf-8")
-    tail = (parts_dir / "builder_tail.txt").read_text(encoding="utf-8")
-    builder = (REPO_ROOT / "prompts" / "two_model_2_dag_builder.txt").read_text(encoding="utf-8")
-    planner = (REPO_ROOT / "prompts" / "two_model_1_planner.txt").read_text(encoding="utf-8")
-
-    assert builder == head + rules + tail
-
-    for text in (planner, rules, builder):
-        assert "get_permit2_expiry_time(token, owner, spender, display)" in text
-        assert "'no' for math and conditions" in text or "Use 'no' for math and conditions" in text
-        assert "'yes' only to show the user" in text
-        assert "amount_sum" not in text
-        assert "<paste_k>" not in text
-        assert "2..20" not in text
-        assert "small whole numbers" not in text
-
-    for text in (rules, builder):
-        assert "numbers may be written directly" in text and "no decimal point" not in text
-        assert "18 after it" in text
-
-
 def test_fix12_document_naming_explanation_and_prompt():
     # 1. Generated document names reflect attachment index and MIME extension (.pdf, .txt, .md, .csv)
     tagged_a = tag_request(

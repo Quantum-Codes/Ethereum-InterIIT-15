@@ -1,4 +1,4 @@
-# Source: reference_experiments/Code Experiments/secret_scanner.py (15 Nov 2026)
+# Ported from the team prototype secret_scanner.py (15 Nov 2026).
 
 """
 secret_scanner.py -- Module 3 (Preprocessing) + logging

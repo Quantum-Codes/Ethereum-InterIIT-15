@@ -1,4 +1,4 @@
-# Source: reference_experiments/Code Experiments/pdf_visibility_filter.py (15 Nov 2026)
+# Ported from the team prototype pdf_visibility_filter.py (15 Nov 2026).
 """
 pdf_visibility_filter.py -- PDF counterpart of hidden_text_filter.py
 

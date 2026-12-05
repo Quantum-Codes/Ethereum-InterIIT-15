@@ -9,7 +9,7 @@ Pipeline position (per segment, BEFORE the Module 2 merger wraps it in tags):
 Patched v2:
   1. Accepts both "web" and "websearch_untrusted" (aligned with module_contracts.py).
   2. Expands WEB3_TERMS ("sepolia", "permit2", "erc20", etc.) and exempts Title-Case
-     proper nouns in check_english_vocab() so Indian names ("Rahul", "Omkar") aren't
+     proper nouns in check_english_vocab() so Indian names ("Rahul", "Nikhil") aren't
      falsely blocked as Hinglish.
   3. Separates hard-block Unicode smuggling (Tag chars U+E0000..E007F, Bidi controls,
      or >=8 zero-width chars) from single benign ZWSP/ZWJ characters in copy-pastes.

@@ -1,4 +1,4 @@
-"""Shared typed contracts for tools. Style follows Modules/module_contracts_v2.py (pydantic models).
+"""Shared typed contracts for tools. Style follows the team prototype module_contracts_v2.py (pydantic models).
 
 Purpose:
     Define tool specifications, unsigned sign requests, tool results, and ToolContext.
