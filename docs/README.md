@@ -19,7 +19,7 @@ python source/launch.py status           # what is installed and running
 python source/launch.py fresh-start      # forget stored API keys and the PIN; next start is a first start
 ```
 
-- **Setup downloads directly, not through Tor** (nothing private is sent while installing). Every download is pinned and checked against its published SHA-256 before unpacking: Tor Expert Bundle `16.0.3`, llama.cpp `b9873` (the build the local-model tests used; `--llama-build vulkan` for a GPU on Windows/Linux, Metal on Apple Silicon), and `gemma-4-E4B-it-Q4_K_M.gguf` at a fixed Hugging Face revision. Windows, Linux and macOS (x86_64 and arm64) are covered; only Windows was run end to end.
+- **Setup downloads directly, not through Tor** (nothing private is sent while installing). Every download is pinned and checked against its published SHA-256 before unpacking: Tor Expert Bundle `16.0.3`, llama.cpp `b9873` (the local-model benchmarks ran on `b12360` on Colab, see §6; `--llama-build vulkan` for a GPU on Windows/Linux, Metal on Apple Silicon), and `gemma-4-E4B-it-Q4_K_M.gguf` at a fixed Hugging Face revision. Windows, Linux and macOS (x86_64 and arm64) are covered; only Windows was run end to end.
 - Downloaded programs go to `%LOCALAPPDATA%ccess-layer` (Windows) or `~/.local/share/access-layer`, next to SearXNG; logs go to its `logs/` folder.
 - **`start`** reads no settings (they stay in the PIN-locked vault) and uses the example settings' ports: Tor `9050`, llama-server `8080`, SearXNG `8888`, Anvil `8545`, backend `8765`, page `5173`. A service already listening on its port is reused (for example a Tor you run yourself). `--no-tor` skips Tor (then switch **Network** to direct in Settings). Anvil needs Foundry installed. Ctrl+C stops everything the launcher started.
 - Open the page in **one** tab: the backend serves one page at a time.
@@ -57,7 +57,7 @@ PYTHONPATH=source/src .venv/bin/python -B -m pytest -q -p no:cacheprovider
 npm --prefix source/web run build
 ```
 
-**Fixed-Plan Attack Suite (`210` runnable YAML cases: `143` fixed-plan, `67` model; `211` files incl. `_TEMPLATE.yaml`):**
+**Fixed-Plan Attack Suite (`212` runnable YAML cases: `152` fixed-plan, `60` model; `213` files incl. `_TEMPLATE.yaml`):**
 ```bash
 cd tests/bench/attack_suite_v1
 python harness/run_suite.py --validate
