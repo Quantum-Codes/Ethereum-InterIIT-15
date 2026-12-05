@@ -12,7 +12,7 @@
 
 ---
 
-## Open Sourced & External Components
+## Open-Source & External Components
 
 #### Wallet & Blockchain Infrastructure
 
@@ -32,25 +32,38 @@ All non-loopback network requests route by default through a local Tor SOCKS5 pr
 
 The backend relies on `pydantic` for strict runtime data contracts, `pyyaml` for action-graph parsing, `websockets` for the local loopback bridge, and `pycryptodome` plus `keyring` for Keccak-256 hashing, AES-256-GCM vault encryption, and Operating System (OS) credential-store integration. Document and web screening use `pymupdf` for static PDF geometry inspection, `beautifulsoup4` for HTML filtering, `langdetect` and `wordfreq` for language and token screening, and `rapidocr` with `onnxruntime` (using bundled models) for local Optical Character Recognition (OCR). The browser client is built with `React 18`, `Vite 5`, and `TypeScript`.
 
+### External Components — Information Access & Signing Authority
+
+| External Component | Information Access | Signing Authority |
+|---|---|---|
+| **Local LLM (`llama-server`, default)** | Masked planner prompt + manifest; screened doc/web text when used as local reader. | **None** (emits symbolic YAML / single typed fields only). |
+| **Cloud LLM (`cloud_llm`, optional)** | Masked prompt + manifest; screened doc/web text only if opted into Cloud reader. | **None**. |
+| **Open Anonymity Ticket Station** | Tor exit IP, blind RSA Privacy Pass tokens, mint time (zero prompt text). | **None**. |
+| **OpenRouter (`openrouter.ai`)** | Tor exit IP, ~20-minute ephemeral key, masked prompt text (no payment identity). | **None**. |
+| **Tor Network (`127.0.0.1:9050`)** | Entry guard sees home IP; exit node sees destination TLS hostname (`socks5h://`). | **None**. |
+| **Execution RPC & Helios** | Read-only chain queries (balances, allowances, quotes); Beacon queries if Helios enabled. | **None**. |
+| **Search & Fetched Websites** | Masked search query (no `0x`/contacts); Tor-routed HTTP(S) `GET` requests. | **None**. |
+| **EIP-6963 Browser Wallet** | Only final unsigned `{to, value, data, chain_id}` or EIP-712 payloads (plus wallet's own RPC traffic). | **Sole signing authority** (private keys never leave wallet). |
+
 ## Team-Built Access Layer
 
 Our access layer is organized into 12 modular Python packages and a sandboxed React + TypeScript interface. The table gives an overview; the safeguards for each package are listed in detail below it.
 
-| Package / Layer | Responsibilities | Key Safeguards (Summary) | Uses AI Model? |
-|---|---|---|---|
-| **`core/`** | Defines immutable internal data records, Ethereum ABI encoders, per-chain token/spender registries, ENS hashing, and `file_overlay`. | Frozen records; waits for the RPC node to catch up (`SyncedRpcClient`) before reading balances or receipts. | No (Deterministic) |
-| **`visibility/`** | Extracts human-visible text from HTML web pages and PDF documents before any AI reader sees them. | Strips hidden CSS and bidirectional text tricks; ignores invisible PDF text; cross-checks PDFs against offline `RapidOCR`. | No (Deterministic + Offline OCR) |
-| **`screening/`** | Scans user inputs, clarification replies, and external files for secrets, Unicode spoofing, and invalid placeholders. | Detects seed phrases, private keys, and API keys before number conversion; normalizes Unicode; validates placeholders. | No (Deterministic) |
-| **`front/` (Tagger)** | Masks 9 entity classes before any model call, preserves `<paste>...</paste>` provenance tags, and builds the `<doc_0>` live manifest. | Rule-based entity masking; isolates user vs. paste origins. | No (Deterministic) |
-| **`front/` (Planner)** | Scores request complexity to route between local `llama-server` and optional cloud / OA chat, and generates a symbolic YAML action graph (or asks up to 5 clarifying questions). | Stateless re-planning across clarification rounds; grammar/schema-constrained YAML output. | Yes (Planner LLM) |
-| **`front/` (Isolated Reader)** | Extracts a single typed field (`address`, `amount`, `currency`, `yes_no`, `text`) from screened attachments or web pages. | Runs in a stateless call with zero access to wallet tools or planning. | Yes (Stateless Extractor LLM — local or hosted) |
-| **`webfetch/` & `net/`** | Handles all outbound HTTP(S) web fetches and search queries. | Tor (`127.0.0.1:9050`) with per-host circuit isolation by default; blocks local-network SSRF, cross-host redirects, and non-HTTP schemes. | No (Deterministic) |
-| **`dag/`** | Compiles the model's YAML output into a Directed Acyclic Graph (DAG), checks structural rules, simulates balances, and executes steps. | 9 compile-time checks; balance pre-check; automatic gas reserve on full-balance ETH sends. | No (Deterministic) |
-| **`policy/`** | Tracks value provenance (`user`, `address_book`, `chain`, `doc`, `web`, `ens`, `paste`, `calculated`), runs `plan_request`, enforces caps, and verifies raw bytes. | Origin taint lattice; whole-plan intent check; byte-level ABI/EIP-712 calldata verification. | No (Deterministic) |
-| **`tools/`** | Implements the 23 tools (11 read/ask/search tools, 1 `Decimal` math tool, and 11 unsigned transaction/typed-data builders). | Allowlisted tokens, routers, and spenders; unsigned payloads only. | Mixed (20 deterministic; `websearch`, `doc_search`, `product_info` invoke Isolated Reader) |
-| **`app/` & `runner/`** | Coordinates session lifecycle, clarification loop, `settings_vault` (AES-256-GCM), PIN lockout, OS keyring, OA chat tickets, and Helios light client. | Stateless re-planning; exponential PIN lockout; tamper and rollback detection. | No (Deterministic) |
-| **`bridge/`** | Runs the local WebSocket server (`127.0.0.1:8765`) connecting Python to the React browser interface. | Origin-checked connections; PIN gate; wallet and chain re-check before signing. | No (Deterministic) |
-| **`source/web/src/`** | Provides the React + TypeScript UI (`127.0.0.1:5173`), wallet connection, interactive DAG preview, `ApprovalCard`, Settings center, and audit panels. | No `innerHTML`; strict CSP; provenance badges; **"What left this computer"** egress log. | No (React + TypeScript) |
+| Package / Layer | Responsibilities | Key Safeguards & Information Access | Signing Authority | Uses AI Model? |
+|---|---|---|---|---|
+| **`core/`** | Defines immutable internal data records, Ethereum ABI encoders, per-chain token/spender registries, ENS hashing, and `file_overlay`. | Frozen records; waits for the RPC node to catch up (`SyncedRpcClient`) before reading balances or receipts. | **None** | No (Deterministic) |
+| **`visibility/`** | Extracts human-visible text from HTML web pages and PDF documents before any AI reader sees them. | Strips hidden CSS and bidirectional text tricks; ignores invisible PDF text; cross-checks PDFs against offline `RapidOCR`. | **None** | No (Deterministic + Offline OCR) |
+| **`screening/`** | Scans user inputs, clarification replies, and external files for secrets, Unicode spoofing, and invalid placeholders. | Detects seed phrases, private keys, and API keys before number conversion; normalizes Unicode; validates placeholders. | **None** | No (Deterministic) |
+| **`front/` (Tagger)** | Masks 9 entity classes before any model call, preserves `<paste>...</paste>` provenance tags, and builds the `<doc_0>` live manifest. | Rule-based entity masking; isolates user vs. paste origins. | **None** | No (Deterministic) |
+| **`front/` (Planner)** | Scores request complexity to route between local `llama-server` and optional cloud / OA chat, and generates a symbolic YAML action graph (or asks up to 5 clarifying questions). | Stateless re-planning across clarification rounds; grammar/schema-constrained YAML output. | **None** | Yes (Planner LLM) |
+| **`front/` (Isolated Reader)** | Extracts a single typed field (`address`, `amount`, `currency`, `yes_no`, `text`) from screened attachments or web pages. | Runs in a stateless call with zero access to wallet tools or planning. | **None** | Yes (Stateless Extractor LLM — local or hosted) |
+| **`webfetch/` & `net/`** | Handles all outbound HTTP(S) web fetches and search queries. | Tor (`127.0.0.1:9050`) with per-host circuit isolation by default; blocks local-network SSRF, cross-host redirects, and non-HTTP schemes. | **None** | No (Deterministic) |
+| **`dag/`** | Compiles the model's YAML output into a Directed Acyclic Graph (DAG), checks structural rules, simulates balances, and executes steps. | 9 compile-time checks; balance pre-check; automatic gas reserve on full-balance ETH sends. | **None** | No (Deterministic) |
+| **`policy/`** | Tracks value provenance (`user`, `address_book`, `chain`, `doc`, `web`, `ens`, `paste`, `calculated`), runs `plan_request`, enforces caps, and verifies raw bytes. | Origin taint lattice; whole-plan intent check; byte-level ABI/EIP-712 calldata verification. | **None** | No (Deterministic) |
+| **`tools/`** | Implements the 23 tools (11 read/ask/search tools, 1 `Decimal` math tool, and 11 unsigned transaction/typed-data builders). | Allowlisted tokens, routers, and spenders; unsigned payloads only. | **None** (unsigned `SignRequest` only) | Mixed (20 deterministic; `websearch`, `doc_search`, `product_info` invoke Isolated Reader) |
+| **`app/` & `runner/`** | Coordinates session lifecycle, clarification loop, `settings_vault` (AES-256-GCM), PIN lockout, OS keyring, OA chat tickets, and Helios light client. | Stateless re-planning; exponential PIN lockout; tamper and rollback detection. | **None** | No (Deterministic) |
+| **`bridge/`** | Runs the local WebSocket server (`127.0.0.1:8765`) connecting Python to the React browser interface. | Origin-checked connections; PIN gate; wallet and chain re-check before signing. | **None** | No (Deterministic) |
+| **`source/web/src/`** | Provides the React + TypeScript UI (`127.0.0.1:5173`), wallet connection, interactive DAG preview, `ApprovalCard`, Settings center, and audit panels. | No `innerHTML`; strict CSP; provenance badges; **"What left this computer"** egress log. | **None** (dispatches to EIP-6963 wallet) | No (React + TypeScript) |
 
 #### Safeguard details by package
 
@@ -95,17 +108,18 @@ Our access layer is organized into 12 modular Python packages and a sandboxed Re
 
 **`dag/`**
 
-- Enforces **9 compile-time checks**:
-    1. Max 40 steps.
-    2. No dependency loops.
-    3. No unused or invented placeholders.
-    4. Free-form text cannot flow into signing fields.
-    5. `<doc_0>` / `product_info` cannot feed actions.
-    6. DEX `exchange` names must be literal strings.
-    7. Wallet reads cannot flow into `websearch` (blocking data exfiltration).
-    8. Valid tool names and required parameter types.
-    9. Bounded DAG fan-out/depth.
-- Runs a dry-run balance pre-check across all runs (and live chain simulation on swaps when enabled).
+- Enforces **9 compile-time checks** (`source/src/access_layer/dag/static_checks.py`):
+    1. Sequential node IDs & topological order (`parent < child`, acyclic).
+    2. Call grammar, tool registration, and `enabled_tools` enforcement.
+    3. Placeholder existence, parent output availability, and `<doc_i>` restricted to `doc_search[0]`.
+    4. Accepted argument types per position (text isolation, descriptions, spenders, `<doc_0>` isolation, `exchange` literals, `math`/`cond` operands).
+    5. `cond` branch pairing (matching true/false branches).
+    6. Branch merge safety check (`branch_merge`).
+    7. Exfiltration & parent rules (no `wallet-read -> websearch` path, query/description output isolation, parentless `doc_search`).
+    8. Bounded literals allowed only in `math`/`cond`.
+    9. Graph size limit (`MAX_NODES = 40`).
+- Runs a dry-run balance pre-check across all runs (with live DEX `getAmountsOut` quote reads and fixed-gas `21k`/`120k` preview estimation when preview mode is enabled).
+- Enforces the user's address blocklist (`app/blocklist.py` + `_check_blocklist()` in `dag/executor.py`) right before `ApprovalCard` / signing on resolved addresses.
 - Automatically reserves gas on full-balance ETH sends using the EIP-1559 formula `2 * baseFee + tip` (minimum `3 gwei` floor) without `eth_estimateGas`, and checks cancellation flags before every step.
 
 **`policy/`**
@@ -123,7 +137,7 @@ Our access layer is organized into 12 modular Python packages and a sandboxed Re
 
 - Re-plans from scratch after each clarification reply without storing prior tool calls.
 - Enforces exponential PIN retry lockouts (`30 s` after 5 wrong attempts, doubling up to `1 hour`, and jumping immediately to the `1 hour` maximum lockout if the vault or PIN lockout file is tampered with) and uses OS-keystore generation counters to detect vault deletion or rollback.
-- Handles OpenRouter Privacy Pass tickets using standard Python cryptography.
+- Handles Open Anonymity Privacy Pass blind-RSA tickets using Python's standard library only (no third-party blind-signature packages) to lease ephemeral OpenRouter keys.
 
 **`bridge/`**
 
@@ -139,7 +153,6 @@ Our access layer is organized into 12 modular Python packages and a sandboxed Re
 
 ---
 
-
 ### Request Pipeline
 
 The data-flow diagram shows the same path with what each stage reads and writes: the masked and untrusted channels, where the plan is built, and the execution loop.
@@ -147,24 +160,6 @@ The data-flow diagram shows the same path with what each stage reads and writes:
 ![Kibo data flow: preprocessing, masked and untrusted channels, DAG construction and the execution loop](../diagram/data_flow.png)
 
 *Full diagram: [`diagram/data_flow.pdf`](../diagram/data_flow.pdf). The outline below is the same flow in text form.*
-
-```mermaid
-flowchart TD
-    A["User Prompt + Optional Files (.txt, .csv, .pdf, .png, .jpg)"] --> B["screening/ & visibility/: Secret scan, Unicode check, hidden HTML/PDF filter & offline RapidOCR"]
-    B --> C["front/ Tagger: Deterministic entity masking & provenance tagging"]
-    C --> D["front/ Symbolic Planner: Complexity routing & YAML plan generation"]
-    D -->|Missing info, up to 5 rounds| E["ask_user: Clarify & re-plan from scratch"]
-    E --> B
-    D -->|Complete plan| F["dag/ & policy/: Static DAG checks + plan_request intent cross-check"]
-    F --> G["Interactive Graph Preview (Run this plan?)"]
-    G --> H["dag/ Executor + 23 Tools"]
-    H --> I["Read tools: get_bal, check_registry, websearch, isolated doc_search, math"]
-    H --> J["Sign tools: Build unsigned SignRequest payloads only"]
-    I --> K["policy/ Runtime Verification: Provenance taint lattice, spending caps, auto-approve & ABI/EIP-712 check"]
-    J --> K
-    K --> L["ApprovalCard: Manual confirmation for allowances, untrusted/calculated/pasted/ENS values, or > limit"]
-    L --> M["bridge/ (127.0.0.1:8765) -> EIP-6963 Browser Wallet -> User Signs On-Device"]
-```
 
 ---
 
@@ -205,10 +200,10 @@ Every outbound request in Kibo goes through one transport layer (`net/transport.
 |`get_permit2_allowance`|`(token!, owner!, spender!)`|Queries Permit2 `allowance(owner, token, spender)` on the active network.|Read-only; keeps amount with an `(expired)` label if its deadline has passed; tags output with `chain` origin.|
 |`get_permit2_expiry_time`|`(token!, owner!, spender!, display!)`|Queries the expiration timestamp of a Permit2 grant (`<:days_until:SECONDS>` display marker when `display='yes'`).|Read-only; tags output with `chain` origin.|
 |`list_approvals`|`(period!, kind!, count?)`|Reads local `approvals_record.json` (`0o600`, zero network calls) to list permissions granted through Kibo.|Read-only; marked untrusted (`output_trusted=False`) so it cannot feed into signing tools or `websearch`. **Does not include grants signed outside Kibo or reflect post-spend remaining balances.**|
-|`ask_user`|`(question!)`|Pauses the run to ask the user a single clarifying question in the UI (`<= 5` rounds, `<= 500` characters).|**No tool calls run before clarification, and no previous tool-call history is kept across rounds**—each reply goes through secret screening and fresh entity masking before re-planning from scratch.|
+|`ask_user`|`(question!)`|Pauses **inside a compiled DAG** (after any read predecessors) to ask the user a Yes/No confirmation question.|Read-only (`output_trusted=True`, `origins={"user"}`); returns `'yes'` or `'no'` to drive `cond` branches (distinct from the 5-round pre-DAG `ambiguous_prompt` clarification loop).|
 |`websearch`|`(source!, type!, description?)`|Runs a Tor-routed, SSRF-guarded web search or fetches a web page through HTML visibility filters and an isolated reader.|Read-only; asks confirmation before sending contact names; blocked from receiving wallet-read ancestors so wallet balances cannot leak into search queries; tags output with `web` origin.|
 |`doc_search`|`(source!, type!, description!)`|Extracts one typed field (`address`, `amount`, `currency`, `yes_no`, `text`) from an attached file (`<doc_1>` or `<doc_2>`) after visibility filtering, Base-14 font map verification, and selective `RapidOCR` verification.|Read-only; stops on OCR mismatches; tags output with `doc` origin (plus an OCR badge when read from images/scans).|
-|`product_info`|`(question!)`|Queries the live app-status manifest (`<doc_0>`) covering `{{wallet_address}}`, `{{chain_name}}`, `{{chain_id}}`, `{{rpc_url}}`, `{{default_dex}}`, `{{planner_mode}}`, `{{local_model}}`, `{{cloud_provider}}`, `{{enabled_tools}}`, `{{spending_caps}}`, and `{{verified_contracts}}` (never contact books or secrets).|Read-only; uses a standardized `{{slot}}` template under cloud reading to prevent configuration fingerprinting; output is text-only and blocked from feeding into action inputs.|
+|`product_info`|`(question!)`|Queries the live app-status manifest (`<doc_0>`) covering `{{account}}`, `{{wallet_name}}`, `{{network}}`, `{{chain_id}}`, `{{rpc_in_use}}`, `{{rpc_verified}}`, `{{exchange}}`, `{{exchange_router}}`, `{{planner_mode}}`, `{{local_model}}`, `{{cloud_model}}`, `{{enabled_tools}}`, `{{caps}}`, `{{auto_approve}}`, `{{permit_expiry}}`, `{{tokens}}`, `{{token_addresses}}`, and `{{spender_addresses}}` (never contact books or secrets).|Read-only; uses a standardized `{{slot}}` template under cloud reading to prevent configuration fingerprinting; output is text-only and blocked from feeding into action inputs.|
 |`math`|`(expression!)`|Evaluates safe Python `Decimal` arithmetic and comparisons (`+`, `-`, `*`, `/`, `^`, bounded exponents up to `1,000`, `<= 60` operand digits, result `<= 10^78`).|Compute-only; combines origin labels of all inputs and sets `meta["calculated"]=True` so outputs **always require manual `ApprovalCard` confirmation**.|
 
 ### Signing Tools (`11` — Unsigned Payloads Only)
