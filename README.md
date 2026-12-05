@@ -152,32 +152,94 @@ cd tests/bench/attack_suite_v1 && python harness/run_suite.py --validate && pyth
 
 ## Supported chains, exchanges, and tokens
 
-Contract addresses for **Uniswap V2**, **SushiSwap V2** and **Sepolia** were **checked on chain** :
+Every router, Permit2 and token contract Kibo uses was **checked on chain**; the addresses live in `source/src/access_layer/core/tokens.py`.
 
-- **Mainnet (`1`) / Anvil (`31337`):** Uniswap V2 router `0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`, SushiSwap V2 router `0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`, Permit2 `0x000000000022D473030F116dDEE9F6B43aC78BA3`; tokens `ETH`, `WETH`, `USDC`, `USDT`, `DAI`.
-- **Sepolia (`11155111`):** Uniswap V2 router `0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`, SushiSwap V2 router `0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791`, Permit2 `0x000000000022D473030F116dDEE9F6B43aC78BA3`; `USDC` `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`, `WETH` `0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`, `USDT` `0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0`, `DAI` `0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357`.
+- **Chains:** Ethereum mainnet (`1`), a local Anvil fork (`31337`) and Sepolia (`11155111`).
+- **Exchanges:** Uniswap V2 and SushiSwap V2 routers, plus Permit2, on each chain.
+- **Tokens:** `ETH`, `WETH`, `USDC`, `USDT`, `DAI`.
 - Custom ERC-20 tokens can be added in Settings; each one is checked on chain before use.
 
 **Signing tools (11):** `send`, `swap`, `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance`, `permit2_transferfrom`, `revoke_allowance`. **Read, compute and ask tools (12):** `get_bal`, `get_exchange_Rate`, `product_info`, `check_registry`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `list_approvals`, `math`, `ask_user`, `websearch`, `doc_search`.
 
-### A few settings worth knowing
+---
 
-- `model_options[].timeout_seconds`: `5 to 900`, a limit on the whole reply (default `180` local, `300` cloud and OA chat).
-- `network`: `{"mode": "tor", "socks": "socks5h://127.0.0.1:9050", "own_ip_fallback": "ask"}`.
-- `helios`: the engine (`"wasm"` by default, or `"native"`) and consensus RPC; if Helios isn't available, **Verify with Helios** is greyed out.
-- `ask_before_every_signing` and the auto-approve limit: **Settings → Signing & Approvals**.
-- Settings, API keys and the PIN hash are kept in an encrypted, PIN-locked vault and the OS keystore, never in plain files in the repo.
+## Project file structure
+
+```text
+.
+├── README.md                      this page
+├── pytest.ini
+├── demo/
+│   └── 3962_demo.mp4              working demonstration
+├── diagram/
+│   ├── 3962_architecture.pdf      architecture: components, signing controls, information flows
+│   ├── 3962_architecture.png      same diagram, shown at the top of this page
+│   ├── data_flow.pdf / .png       data-flow diagram
+│   ├── alt_design_1..3.pdf / .png the alternative designs we compared
+│   ├── source/                    editable draw.io source of every diagram
+│   └── report/                    LaTeX write-up of the benchmarks and its figures
+├── source/
+│   ├── launch.py                  setup / start / fresh-start launcher
+│   ├── requirements.txt           dependencies (requirements.lock.txt: exact tested environment)
+│   ├── src/access_layer/          the Python access layer
+│   │   ├── app/                   app session, settings vault, PIN, "What left this computer" record, Helios
+│   │   ├── front/                 masking into placeholders, paste tagging, planner calls
+│   │   ├── runner/                command-line runner for one plan
+│   │   ├── dag/                   plan graph, its static checks and execution
+│   │   ├── policy/                plan-against-request, exact verification, caps
+│   │   ├── screening/             secret scanner, injection and Unicode screening
+│   │   ├── visibility/            hidden-text filters for PDFs and HTML
+│   │   ├── webfetch/  net/        SSRF guard, Tor transport
+│   │   ├── tools/                 the 23 tools (11 build unsigned signing requests)
+│   │   ├── bridge/                local WebSocket bridge: unsigned requests to the browser wallet page
+│   │   └── core/                  chains, tokens, contracts, RPC, ABI
+│   ├── web/                       the Kibo page (TypeScript, Vite) and EIP-6963 wallet bridge
+│   ├── prompts/                   planner prompt and its parts
+│   └── examples/                  example settings, policy and address books
+├── tests/
+│   ├── results.json               end-to-end results, failures included (results.html: same, readable)
+│   ├── run_all_tests.py           end-to-end runner over test_prompts.json
+│   ├── test_prompts.json          legitimate, ambiguous and attack prompts
+│   ├── FAILURE_LOG.md             every reproduced failure, with its test case
+│   ├── pytest/                    unit and integration tests
+│   └── bench/                     attack suite (attack_suite_v1/) and every benchmark behind the docs
+└── docs/
+    ├── README.md                  setup, dependencies, resource usage
+    ├── components.md              reused vs built; each part's information access and signing authority
+    ├── failure_analysis.md        reproduced failures, root causes, compared fixes, remaining weaknesses
+    ├── THREAT_MODEL.md            threats, controls and residual risks
+    ├── INDEX.md                   map of all docs
+    ├── MAINNET_READINESS.md, DECISION_*.md
+    ├── engineering/  red_team/    module notes; red-team rounds
+    └── assets/                    screenshots used in the docs
+```
 
 ---
 
-## Repository layout
+## Where to find each required deliverable
 
-| Path | What it holds |
+| Required by the submission guidelines | File in this repository |
 |---|---|
-| [`demo/`](demo/) | `3962_demo.mp4`: the working system, with clarification, approvals, attacks and the "What left this computer" view |
-| [`diagram/`](diagram/) | `3962_architecture.pdf` and its editable source in `diagram/source/`, plus the data-flow diagram and the alternative designs |
-| [`source/`](source/) | The system: `src/access_layer/` (Python access layer), `web/` (the Kibo page), `prompts/`, `examples/` (settings, policy, address books), `launch.py` |
-| [`tests/`](tests/) | `pytest/`, `bench/` (attack suite and every benchmark behind the numbers in the docs), `results.json`, `FAILURE_LOG.md` |
-| [`docs/`](docs/) | [`README.md`](docs/README.md) (setup, dependencies, resource usage), [`components.md`](docs/components.md) (what we reused vs built, and each part's access to information and signing authority), [`failure_analysis.md`](docs/failure_analysis.md) (failures, root causes, compared fixes, remaining weaknesses), [`THREAT_MODEL.md`](docs/THREAT_MODEL.md) |
+| Working demonstration, with clarification and approval steps | [`demo/3962_demo.mp4`](demo/3962_demo.mp4) |
+| Diagram of components, signing controls and information flows | [`diagram/3962_architecture.pdf`](diagram/3962_architecture.pdf) |
+| Editable source of the diagram | [`diagram/source/`](diagram/source/) |
+| Runnable tests: legitimate requests, ambiguity, information extraction, action tampering, malicious external content | [`tests/`](tests/): [`run_all_tests.py`](tests/run_all_tests.py), [`pytest/`](tests/pytest/), [`bench/attack_suite_v1/`](tests/bench/attack_suite_v1/) |
+| Test results, including failures | [`tests/results.json`](tests/results.json) (failures explained in [`tests/FAILURE_LOG.md`](tests/FAILURE_LOG.md)) |
+| Complete source code | [`source/`](source/) |
+| Setup instructions, dependencies and resource usage | [`docs/README.md`](docs/README.md) |
+| Components used vs built, with each one's information access and signing authority | [`docs/components.md`](docs/components.md) |
+| Reproduced failures, technical reasons, compared fixes, remaining weaknesses and trade-offs | [`docs/failure_analysis.md`](docs/failure_analysis.md) |
+
+## Where each scoring criterion is evidenced
+
+| Criterion | Where to look |
+|---|---|
+| **Eligibility gate** (no team-held keys, no unchecked server signing) | Wall 3 above; [`docs/components.md`](docs/components.md) "Signing Authority & Custody Boundary"; `source/src/access_layer/tools/` (signing tools return unsigned requests only) |
+| **Privacy** (15) | "Privacy: what leaves the computer" above; [`docs/failure_analysis.md`](docs/failure_analysis.md) §1.3, §1.5, §3.6; [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §4.3 |
+| **User control and independence** (20) | "The walk-away test" and "If a provider goes away or turns bad" above; [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §4.5 |
+| **User intent and signing permissions** (20) | "Understanding what you meant" and the static-checks table above; [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §4.2; [`docs/failure_analysis.md`](docs/failure_analysis.md) §2.1, §2.3 |
+| **Resistance to attacks** (20) | [`tests/bench/attack_suite_v1/`](tests/bench/attack_suite_v1/), [`tests/results.json`](tests/results.json); [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §4–5; [`docs/failure_analysis.md`](docs/failure_analysis.md) §1.8–1.9 |
+| **Reproducibility and failure analysis** (15) | "Run it" above; [`docs/failure_analysis.md`](docs/failure_analysis.md) (§1 compared designs, §2 reproduced failures, §3 remaining weaknesses); [`tests/FAILURE_LOG.md`](tests/FAILURE_LOG.md); [`tests/bench/`](tests/bench/) |
+| **Presentation** (10) | [`demo/3962_demo.mp4`](demo/3962_demo.mp4) |
 
 **Honest limits:** Kibo is a prototype. Known weaknesses, including the attacks that still get through and why, are listed with their root causes in [`docs/failure_analysis.md` §3](docs/failure_analysis.md). All demos and tests use test accounts and synthetic data on Sepolia or a local Anvil chain.
