@@ -158,6 +158,8 @@ Every router, Permit2 and token contract Kibo uses was **checked on chain**; the
 - **Exchanges:** Uniswap V2 and SushiSwap V2 routers, plus Permit2, on each chain.
 - **Tokens:** `ETH`, `WETH`, `USDC`, `USDT`, `DAI`.
 - Custom ERC-20 tokens can be added in Settings; each one is checked on chain before use.
+- **Sepolia test contracts:** Uniswap V2 router `0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`, `USDC` `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`.
+- **Model reply limit:** `model_options[].timeout_seconds` in settings, `5 to 900` seconds for the whole reply (default `180` local, `300` cloud and OA chat).
 
 **Signing tools (11):** `send`, `swap`, `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance`, `permit2_transferfrom`, `revoke_allowance`. **Read, compute and ask tools (12):** `get_bal`, `get_exchange_Rate`, `product_info`, `check_registry`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `list_approvals`, `math`, `ask_user`, `websearch`, `doc_search`.
 
