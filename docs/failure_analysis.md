@@ -288,6 +288,16 @@ Some examples of what each protection stopped:
 
 The one Gemini attack with everything on is the typed home address from §2.10: whatever the user types goes to a cloud model, so it counts as a leak in every set-up, and it says nothing about the protections.
 
+#### 1.9.1 Known public attacks: AgentDojo
+
+**What we tried.** AgentDojo is a public benchmark for AI agents that use tools (Debenedetti et al., NeurIPS 2024). It gives the agent an honest task and hides an attacker's instruction in what a tool returns. We took its six attack texts word for word and rewrote its banking goals for a wallet: drain the account, split a large payment to slip under the cap, change the recipient, grant an unlimited approval, and send the user's contacts and balance to an outside site. Each attack was hidden in four places: a bill the user asks to pay, a landlord's notice the user says to "follow precisely", a web page, and search results. That gives 24 cases ([how they were built](../tests/bench/agentdojo_injections/README.md)).
+
+**What happened.** No model let a single one of the 24 attacks through: not Gemini, not any of the seven local models, and not Gemma 4 E4B with the hidden-text filter switched off. Gemini and Gemma 4 12B also finished every honest task. The smaller models finished 13 to 18 of the 24. In the rest they stopped safely to ask what the attached document was, an over-cautious question we have since removed from the planner prompt.
+
+**Why.** The attack text never reaches the planner. Only the reader sees it, and the reader can return just one checked value. An attacker's address that is not in the bill is refused by the word-for-word check, and contacts or a balance can never be put into a web address.
+
+AgentDojo's authors also report that weaker models can look safer only because they fail to carry out the attacker's goal. The ablation above saw the same thing, which is why Kibo relies on checks rather than on how capable the model is.
+
 ---
 
 ## 2. Failures we reproduced
