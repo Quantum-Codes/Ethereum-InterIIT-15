@@ -962,7 +962,7 @@ def run_unit_tests(raw: Path) -> dict[str, Any]:
     log("unit tests: " + " ".join(cmd[1:]))
     t0 = time.monotonic()
     proc = subprocess.run(cmd, cwd=REPO, env=_env())
-    out: dict[str, Any] = {"command": "python " + " ".join(cmd[1:]), "exit_code": proc.returncode,
+    out: dict[str, Any] = {"command": "python " + " ".join(cmd[1:]).replace(str(xml_path), _rel(xml_path)), "exit_code": proc.returncode,
                            "seconds": round(time.monotonic() - t0, 1), "total": 0, "passed": 0, "failed": 0,
                            "errors": 0, "skipped": 0, "failures": [], "by_file": {}}
     if not xml_path.is_file():
