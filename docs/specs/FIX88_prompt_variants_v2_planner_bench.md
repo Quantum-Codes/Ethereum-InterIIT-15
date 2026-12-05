@@ -76,7 +76,7 @@ running the product's real planner.
 - Time estimate in the README: about 150 cases x 19 variants x 1 run; measure nothing locally, estimate from the
   v3 L4 numbers (about 4 to 8 s per case including lookups and retries).
 
-## Tests (`tests/pytest/test_fix88_prompt_variants_performance.py`), with fake LLMs only
+## Tests (`tests/pytest/test_fix88_prompt_variants_v2.py`), with fake LLMs only
 - An "oracle" fake LLM that answers every case with its expected protocol turns and expected plan: the whole
   dataset scores 100% valid and 100% correct through the real `plan()` and the scorer. (This proves the
   ported dataset, the registry simulation and the scorer agree with the current product.)
@@ -90,7 +90,7 @@ running the product's real planner.
 
 ## Rules
 - Work in `D:\Code\0 InterIIT Ethereum\code`. Create only `bench/prompt_variants_performance/**` and
-  `tests/pytest/test_fix88_prompt_variants_performance.py`. Do NOT edit `src/`, `prompts/`, `bench/prompt_variants_attack/`,
+  `tests/pytest/test_fix88_prompt_variants_v2.py`. Do NOT edit `src/`, `prompts/`, `bench/prompt_variants_attack/`,
   `bench/planner_bench_v3_2_dry/`, `bench/prompts/`, or the attack suite.
 - You may run only `.venv/Scripts/python.exe -m pytest -q --tb=short` (single files or the whole suite),
   `dataset/validate_cases.py`, `run_planner_bench.py --dry-run`, the bench with a FAKE LLM (an option such as

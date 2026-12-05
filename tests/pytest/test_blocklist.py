@@ -1,5 +1,5 @@
 """Settings -> Blocklist (addresses only). The list is checked only on what a signing step would sign
-(dag/executor.py _check_blocklist, tests/test_blocklist_signing.py), never on the typed request, so
+(dag/executor.py _check_blocklist, tests/pytest/test_blocklist_signing.py), never on the typed request, so
 "is <blocked address> valid?" or a balance check of it runs normally."""
 from __future__ import annotations
 

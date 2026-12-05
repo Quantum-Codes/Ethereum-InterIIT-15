@@ -64,7 +64,7 @@ FIX88 built `bench/prompt_variants_performance/` (read `docs/surfaced/FIX88.md`)
   variants and 66 cases. Do not change v1 code.
 
 ## Tests
-- Extend `tests/pytest/test_fix88_prompt_variants_performance.py` (or add `tests/pytest/test_fix90_variants_product_info.py`):
+- Extend `tests/pytest/test_fix88_prompt_variants_v2.py` (or add `tests/pytest/test_fix90_variants_product_info.py`):
   every variant file contains `product_info(` and a `product_info` tool row; no variant tells the planner to
   write `doc_search(<doc_0>`; v21/v22 contain the new one_model.txt text plus their checklist; scorer equivalence
   of the two forms; both oracle passes.

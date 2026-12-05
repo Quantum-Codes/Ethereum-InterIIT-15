@@ -61,7 +61,7 @@ unchanged. One argument instead of three, no `<doc_0>` in what the planner has t
 
 ## Rules
 - Work in `D:\Code\0 InterIIT Ethereum\code`. ANOTHER AGENT is building `bench/prompt_variants_performance/` and
-  `tests/pytest/test_fix88_prompt_variants_performance.py` at the same time: do not touch those, and if a FIX88 test fails in the
+  `tests/pytest/test_fix88_prompt_variants_v2.py` at the same time: do not touch those, and if a FIX88 test fails in the
   full run, report it without editing it. Do not edit `bench/` at all (the prompt variants there keep the old
   doc_search form, which stays accepted).
 - Never start llama-server or any real model; never send a request to a model (the developer's laptop

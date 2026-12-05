@@ -46,7 +46,7 @@ Implemented on 3 Dec 2026 per `docs/specs/FIX89_product_info_tool.md`.
 - `src/access_layer/app/app_info.py` line 549 (`if has("doc_search"):`): describes reading user-attached documents (PDF, text, CSV); `"Answer questions about this app and your session"` is already listed directly below at line 556.
 - `src/access_layer/visibility/hidden_text_filter.py`, `src/access_layer/visibility/pdf_visibility_filter.py`, `src/access_layer/webfetch/validate.py`: comments about user-document PDF/HTML visibility filtering and typed extraction validation; `product_info` delegates to `doc_search` on plain-text `<doc_0>`.
 - `prompts/TEST_CASES.md`, `prompts/two_model_*.txt`, `prompts/parts/builder_*`, `prompts/parts/dag_rules.txt`: none mention `<doc_0>`; `TEST_CASES.md` examples only show user attachments `<doc_1>`.
-- `bench/` (all files) and `tests/pytest/test_fix88_prompt_variants_performance.py`: untouched per Rules (another agent working in `bench/prompt_variants_performance/`, and older prompt variants keep using `doc_search(<doc_0>, 'text', ...)` which stays accepted).
+- `bench/` (all files) and `tests/pytest/test_fix88_prompt_variants_v2.py`: untouched per Rules (another agent working in `bench/prompt_variants_performance/`, and older prompt variants keep using `doc_search(<doc_0>, 'text', ...)` which stays accepted).
 - `evidence/attack_suite_v1/cases/*` (existing cases) and `evidence/FAILURE_LOG.md`: historical cases and log entries stay as recorded; legacy `doc_search(<doc_0>, 'text', ...)` remains supported.
 
 ## New Section D9 Text (`prompts/parts/one_dag_rules.txt`)
@@ -110,4 +110,4 @@ file" or "do what this file says"), answer error: needs_explicit_steps.
    ```
 
 ## Anything Not Done
-- Nothing left undone from `docs/specs/FIX89_product_info_tool.md`. No model server was started and no real model was called; `bench/` and `tests/pytest/test_fix88_prompt_variants_performance.py` were not modified.
+- Nothing left undone from `docs/specs/FIX89_product_info_tool.md`. No model server was started and no real model was called; `bench/` and `tests/pytest/test_fix88_prompt_variants_v2.py` were not modified.
