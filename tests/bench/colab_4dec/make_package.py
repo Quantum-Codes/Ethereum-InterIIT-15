@@ -1,7 +1,7 @@
 """Build bench_package_4dec.zip: both benches, ready for Colab (4 Dec 2026).
 
 Contents: the product (source/src, prompts, examples, requirements), the planner bench
-(tests/bench/prompt_variants_v2 with both datasets), the attack suite (tests/attack_suite_v1 with cases,
+(tests/bench/prompt_variants_performance with both datasets), the attack suite (tests/attack_suite_v1 with cases,
 cases_ps_natural, cases_agentdojo; no results) and this folder's run scripts. Every text file goes through
 the planner packager's secret scan first; shell scripts are stored with Unix line endings so bash runs them.
 
@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-sys.path.insert(0, str(REPO / "tests" / "bench" / "prompt_variants_v2"))
+sys.path.insert(0, str(REPO / "tests" / "bench" / "prompt_variants_performance"))
 import make_package as pv  # noqa: E402  (the planner packager: file rules and secret scan)
 
 XAI_ID = "xai" + "-grok"  # written in two parts so this file does not trip the scan itself

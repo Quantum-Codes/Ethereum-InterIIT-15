@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
 HERE="$ROOT/tests/bench/colab_4dec"
-PV="$ROOT/tests/bench/prompt_variants_v2"
+PV="$ROOT/tests/bench/prompt_variants_performance"
 MODEL="${1:-gemma-4-e4b}"
 VARIANT="${2:-baseline}"
 REPEAT="${REPEAT:-1}"

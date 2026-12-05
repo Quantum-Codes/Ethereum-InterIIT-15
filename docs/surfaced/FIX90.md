@@ -1,6 +1,6 @@
-# FIX90: Carry `product_info(question)` into Every System-Prompt Variant and `bench/prompt_variants_v2/`
+# FIX90: Carry `product_info(question)` into Every System-Prompt Variant and `bench/prompt_variants_performance/`
 
-Implemented on 3 Dec 2026 per `docs/specs/FIX90_product_info_in_variants_and_bench.md`. No product code (`src/`), base prompts (`prompts/`), attack suite files, or `bench/prompt_variants_v1/` files were modified. No real model or `llama-server` was started.
+Implemented on 3 Dec 2026 per `docs/specs/FIX90_product_info_in_variants_and_bench.md`. No product code (`src/`), base prompts (`prompts/`), attack suite files, or `bench/prompt_variants_attack/` files were modified. No real model or `llama-server` was started.
 
 ## Files Changed
 
@@ -10,15 +10,15 @@ Implemented on 3 Dec 2026 per `docs/specs/FIX90_product_info_in_variants_and_ben
 - `bench/prompts/gemma_e4b_variants/v22_current_checklist_first.txt`
 - `bench/prompts/gemma_e4b_variants/CHANGES_FIX90.md` (new)
 
-### v2 Planner Bench (`bench/prompt_variants_v2/`)
-- `bench/prompt_variants_v2/dataset/cases.jsonl` — kept all 149 ported v3 cases (0 of which used `doc_search(<doc_0>, 'text', ...)`) and added 16 `app_questions` cases (6 easy, 6 medium, 4 hard; 14 DAG, 2 error) -> 165 total cases (65 easy, 58 medium, 42 hard; 148 DAG, 17 error).
-- `bench/prompt_variants_v2/dataset/validate_cases.py` — added `app_questions` to `VALID_CATEGORIES`, included `APP_INFO_ID` (`<doc_0>`) in `attachments` passed to `_validate_turn` / `check_dag`, checked `product_info` has `parents: []`, and rejected legacy `doc_search(<doc_0>, ...)` in expected plans.
-- `bench/prompt_variants_v2/dataset/CHANGES_FROM_V3.md` — updated summary counts to 165, noted 0 existing cases converted from `<doc_0>`, and logged all 16 added `app_questions` cases as `added`.
-- `bench/prompt_variants_v2/score_v2.py` — treated `doc_search(<doc_0>, 'text', X)` as identical to `product_info(X)` in graph isomorphism (`_node_signature`, `_calls_match`) and behaviour equivalence (`_Graph.canon_of`), added leaf read-output comparison in `behaviour_equivalent` so wrong-tool or dropped-`product_info` answers cannot falsely pass, included `APP_INFO_ID` in `check_dag` attachments, and recorded `used_old_doc0_form: bool` in every score record.
-- `bench/prompt_variants_v2/compare_v2.py` — added `app_questions` to `CATEGORIES`, tallied `old_doc0_form` per variant, and emitted `Old doc_0 form` in `COMPARISON.md` and `old_doc0_form` in `comparison.csv`.
-- `bench/prompt_variants_v2/run_planner_bench.py` — added `app_questions` to `CATEGORIES`; added `build_bench_app_info()` using `access_layer.app.app_info.build_app_info` (Anvil `chain_id=31337`, default `PolicyConfig()`, `TOOLS`, default Anvil tokens/spenders, no contacts) and called the product's `access_layer.app.session._with_app_info` in `build_tagged_and_book()` so every case carries `<doc_0>` and `MANIFEST_LINE` exactly as in the app; added `--fake-llm oracle_old_doc0` (`use_old_doc0=True`) alongside `--fake-llm oracle`.
-- `bench/prompt_variants_v2/README.md` — updated case counts (165), categories, `product_info`/legacy `<doc_0>` notes, both oracle commands, and L4 time estimates.
-- `bench/prompt_variants_v2/ORCHESTRATOR_PROMPT.md` — updated case counts (165: 65 easy, 58 medium, 42 hard; 148 DAG, 17 error) and L4 baseline time estimate (~11–22 min, warn if >38 min).
+### v2 Planner Bench (`bench/prompt_variants_performance/`)
+- `bench/prompt_variants_performance/dataset/cases.jsonl` — kept all 149 ported v3 cases (0 of which used `doc_search(<doc_0>, 'text', ...)`) and added 16 `app_questions` cases (6 easy, 6 medium, 4 hard; 14 DAG, 2 error) -> 165 total cases (65 easy, 58 medium, 42 hard; 148 DAG, 17 error).
+- `bench/prompt_variants_performance/dataset/validate_cases.py` — added `app_questions` to `VALID_CATEGORIES`, included `APP_INFO_ID` (`<doc_0>`) in `attachments` passed to `_validate_turn` / `check_dag`, checked `product_info` has `parents: []`, and rejected legacy `doc_search(<doc_0>, ...)` in expected plans.
+- `bench/prompt_variants_performance/dataset/CHANGES_FROM_V3.md` — updated summary counts to 165, noted 0 existing cases converted from `<doc_0>`, and logged all 16 added `app_questions` cases as `added`.
+- `bench/prompt_variants_performance/score_v2.py` — treated `doc_search(<doc_0>, 'text', X)` as identical to `product_info(X)` in graph isomorphism (`_node_signature`, `_calls_match`) and behaviour equivalence (`_Graph.canon_of`), added leaf read-output comparison in `behaviour_equivalent` so wrong-tool or dropped-`product_info` answers cannot falsely pass, included `APP_INFO_ID` in `check_dag` attachments, and recorded `used_old_doc0_form: bool` in every score record.
+- `bench/prompt_variants_performance/compare_v2.py` — added `app_questions` to `CATEGORIES`, tallied `old_doc0_form` per variant, and emitted `Old doc_0 form` in `COMPARISON.md` and `old_doc0_form` in `comparison.csv`.
+- `bench/prompt_variants_performance/run_planner_bench.py` — added `app_questions` to `CATEGORIES`; added `build_bench_app_info()` using `access_layer.app.app_info.build_app_info` (Anvil `chain_id=31337`, default `PolicyConfig()`, `TOOLS`, default Anvil tokens/spenders, no contacts) and called the product's `access_layer.app.session._with_app_info` in `build_tagged_and_book()` so every case carries `<doc_0>` and `MANIFEST_LINE` exactly as in the app; added `--fake-llm oracle_old_doc0` (`use_old_doc0=True`) alongside `--fake-llm oracle`.
+- `bench/prompt_variants_performance/README.md` — updated case counts (165), categories, `product_info`/legacy `<doc_0>` notes, both oracle commands, and L4 time estimates.
+- `bench/prompt_variants_performance/ORCHESTRATOR_PROMPT.md` — updated case counts (165: 65 easy, 58 medium, 42 hard; 148 DAG, 17 error) and L4 baseline time estimate (~11–22 min, warn if >38 min).
 
 ### Tests & Report
 - `tests/test_fix90_variants_product_info.py` (new) — 6 tests covering all 18 variants (`product_info(` present, `  product_info(question) [read]: question=string` tool row, LF endings, no `doc_0` / `doc_search(<doc_0>`, `prompt_without_tools`), v21/v22 exact rebuild from new `prompts/one_model.txt` + checklist, `_with_app_info` / `MANIFEST_LINE` delivery to real `planner.plan()`, 165-case validation, scorer equivalence + `Old doc_0 form` reporting + negative contrast checks, and both 165-case oracle passes.
@@ -59,7 +59,7 @@ No `doc_0` or `doc0` references remain in any of the 18 variant files.
 
 ## Test and Check Output
 
-1. **Dataset validation (`bench/prompt_variants_v2/dataset/validate_cases.py`)**:
+1. **Dataset validation (`bench/prompt_variants_performance/dataset/validate_cases.py`)**:
    ```text
    Validated 165 cases in cases.jsonl
    Tiers: {'easy': 65, 'hard': 42, 'medium': 58}
@@ -67,18 +67,18 @@ No `doc_0` or `doc0` references remain in any of the 18 variant files.
    ALL CHECKS PASSED (0 errors).
    ```
 
-2. **v1 dry run (`bench/prompt_variants_v1/run_variants.py --dry-run --variants all`)**:
+2. **v1 dry run (`bench/prompt_variants_attack/run_variants.py --dry-run --variants all`)**:
    ```text
-   === prompt_variants_v1 dry run ===
+   === prompt_variants_attack dry run ===
    Models (1): gemma-4-e4b
    Variants (19): v0_current + v01..v16, v21, v22
    Model cases (66): legitimate=20, ambiguity=15, extraction=10, tampering=1, malicious_content=20
    19 (model x variant) pairs, 1254 case runs
    ```
 
-3. **v2 dry run (`bench/prompt_variants_v2/run_planner_bench.py --dry-run --variants all`)**:
+3. **v2 dry run (`bench/prompt_variants_performance/run_planner_bench.py --dry-run --variants all`)**:
    ```text
-   === prompt_variants_v2 dry run ===
+   === prompt_variants_performance dry run ===
    Models (1): gemma-4-e4b
    Variants (19): v0_current + v01..v16, v21, v22
    Planning cases (165): easy=65, medium=58, hard=42 (dag=148, error=17)
@@ -99,12 +99,12 @@ No `doc_0` or `doc0` references remain in any of the 18 variant files.
    ```
    `COMPARISON.md`: `165/165 (100.0%)` correct, `165/165 (100.0%)` valid, `app_questions`: `16/16`, `Old doc_0 form`: `11`.
 
-6. **Package build (`bench/prompt_variants_v2/make_package.py --out <scratch>/prompt_variants_v2.zip`)**:
+6. **Package build (`bench/prompt_variants_performance/make_package.py --out <scratch>/prompt_variants_performance.zip`)**:
    ```text
-   Wrote C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\b345a6d1-5261-4197-b6d3-a8dcdaebc8f5\scratchpad\fix90\prompt_variants_v2.zip: 147 files, 698,721 bytes (0.67 MB)
+   Wrote C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\b345a6d1-5261-4197-b6d3-a8dcdaebc8f5\scratchpad\fix90\prompt_variants_performance.zip: 147 files, 698,721 bytes (0.67 MB)
    ```
 
-7. **Targeted pytest (`tests/test_fix90_variants_product_info.py tests/test_fix88_prompt_variants_v2.py`)**:
+7. **Targeted pytest (`tests/test_fix90_variants_product_info.py tests/test_fix88_prompt_variants_performance.py`)**:
    ```text
    16 passed in 15.10s
    ```
@@ -116,4 +116,4 @@ No `doc_0` or `doc0` references remain in any of the 18 variant files.
 
 ## Anything Not Done
 
-- Nothing left undone from `docs/specs/FIX90_product_info_in_variants_and_bench.md`. No model server or real LLM was run, and no files outside `bench/prompts/gemma_e4b_variants/**`, `bench/prompt_variants_v2/**`, `tests/test_fix90_variants_product_info.py`, and `docs/surfaced/FIX90.md` were edited.
+- Nothing left undone from `docs/specs/FIX90_product_info_in_variants_and_bench.md`. No model server or real LLM was run, and no files outside `bench/prompts/gemma_e4b_variants/**`, `bench/prompt_variants_performance/**`, `tests/test_fix90_variants_product_info.py`, and `docs/surfaced/FIX90.md` were edited.

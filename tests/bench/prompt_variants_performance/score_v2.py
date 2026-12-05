@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scoring engine for prompt_variants_v2 (ported from planner_bench_v3_2_dry).
+"""Scoring engine for prompt_variants_performance (ported from planner_bench_v3_2_dry).
 
 Imports the CURRENT product from ``src/access_layer`` (no vendor copy) and scores
 per-run JSONL records produced by ``run_planner_bench.py``:

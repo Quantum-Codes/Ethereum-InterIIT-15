@@ -24,10 +24,10 @@ both benches. Each Colab session runs one script. Do not run models on the lapto
 
 Session 1 must have a local model and the cloud model in the same command: the threshold compares them
 case by case. If they ran in separate sessions, combine the two result folders afterwards:
-`python tests/bench/prompt_variants_v2/complexity_threshold.py main_A main_B --out main_A`.
+`python tests/bench/prompt_variants_performance/complexity_threshold.py main_A main_B --out main_A`.
 
 Every local model is the Q4_K_M file, downloaded and hash-checked by the scripts. Model lists:
-`tests/bench/prompt_variants_v2/MODELS.md` (planner) and `tests/attack_suite_v1/MODELS.md` (suite).
+`tests/bench/prompt_variants_performance/MODELS.md` (planner) and `tests/attack_suite_v1/MODELS.md` (suite).
 The suite runs each case once (`REPEAT=3 bash ...` for three runs); the planner runs the shipped prompt only.
 
 ## What comes back

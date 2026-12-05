@@ -1703,7 +1703,7 @@ def main():
     ]
 
     cases = [b() for b in builders]
-    output_path = Path(r"D:\Code\0 InterIIT Ethereum\bench_specs\generated\docs_8_pages.jsonl")
+    output_path = Path(__file__).resolve().parents[1] / "docs_8_pages.jsonl"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     print(f"Generated {len(cases)} cases.")

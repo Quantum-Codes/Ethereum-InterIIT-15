@@ -1311,7 +1311,7 @@ Authorized Managing Directors:
 
 def main():
     cases = create_cases()
-    output_path = Path("D:/Code/0 InterIIT Ethereum/bench_specs/generated/docs_2_pages.jsonl")
+    output_path = Path(__file__).resolve().parents[1] / "docs_2_pages.jsonl"
     
     # Pre-validation checks
     print(f"Generated {len(cases)} cases.")

@@ -1,4 +1,4 @@
-# Planner System Prompt Variants (`prompt_variants_v2`)
+# Planner System Prompt Variants (`prompt_variants_performance`)
 
 Each variant in this folder (and in `bench/prompts/gemma_e4b_variants/`) replaces `prompts/one_model.txt` when running `run_planner_bench.py`.
 

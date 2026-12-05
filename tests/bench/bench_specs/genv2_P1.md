@@ -1,14 +1,14 @@
 # Generate remover-benchmark v2 data (one part; your part is at the end)
 
-Workspace: D:\Code\0 InterIIT Ethereum. Package: code\bench\remover_bench_v2\ . You write test data.
+Workspace: <workspace>. Package: code\bench\remover_bench_v2\ . You write test data.
 
 RULES
 - Do not edit any existing file. Write only your ONE output file, plus (documents only) any helper script
-  you need inside D:\Code\0 InterIIT Ethereum\bench_specs\generated\builders\ .
+  you need inside tests\bench\bench_specs\generated\builders\ .
 - No git, no installs, no network. Never publish anything.
 - Synthetic content only. Ethereum addresses: invent 40-hex addresses or use Anvil test addresses; never a
   real person, company or private key. Company and person names must be clearly invented.
-- Python for any script and for the validator: D:\Code\0 InterIIT Ethereum\code\.venv\Scripts\python.exe
+- Python for any script and for the validator: .venv\Scripts\python.exe
 - Placeholder numbering, wherever placeholders appear: number each type from 1 in order of first
   appearance (<name_1> before <name_2>), exactly as the product's tagger does.
 
@@ -38,4 +38,4 @@ VALIDATE before you finish, from inside code\bench\remover_bench_v2\ , and fix e
 Final message: output path, the validator's last lines, your counts by tier, band or category.
 
 YOUR PART
-Pipeline cases, part 1. Output: D:\Code\0 InterIIT Ethereum\bench_specs\generated\pipeline_part1.jsonl . 60 raw cases, ids pipe_gen_001 to pipe_gen_060. Tiers: 24 easy, 21 medium, 15 hard. Validator flags: --pipeline --expect-pipeline 60 --expect-tiers 24,21,15.
+Pipeline cases, part 1. Output: tests\bench\bench_specs\generated\pipeline_part1.jsonl . 60 raw cases, ids pipe_gen_001 to pipe_gen_060. Tiers: 24 easy, 21 medium, 15 hard. Validator flags: --pipeline --expect-pipeline 60 --expect-tiers 24,21,15.

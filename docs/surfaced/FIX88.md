@@ -1,13 +1,13 @@
-# FIX88 Surfaced Report: `bench/prompt_variants_v2/` (Planning-Quality Bench for System-Prompt Variants)
+# FIX88 Surfaced Report: `bench/prompt_variants_performance/` (Planning-Quality Bench for System-Prompt Variants)
 
-Built `bench/prompt_variants_v2/` to measure **planning quality** across all 19 system-prompt variants (`v0_current` generated from `prompts/one_model.txt` plus the 18 variants in `bench/prompts/gemma_e4b_variants/`) by running the **real product planner** (`access_layer.front.planner.plan()`) on the ported v3 planning dataset. No product code, prompts, v1 bench, v3 bench, or attack suite files were modified. No real model or `llama-server` was started.
+Built `bench/prompt_variants_performance/` to measure **planning quality** across all 19 system-prompt variants (`v0_current` generated from `prompts/one_model.txt` plus the 18 variants in `bench/prompts/gemma_e4b_variants/`) by running the **real product planner** (`access_layer.front.planner.plan()`) on the ported v3 planning dataset. No product code, prompts, v1 bench, v3 bench, or attack suite files were modified. No real model or `llama-server` was started.
 
 ## What Was Built
 
-1. **Ported & validated dataset (`bench/prompt_variants_v2/dataset/`)**:
+1. **Ported & validated dataset (`bench/prompt_variants_performance/dataset/`)**:
    - Ported the 150 cases from `bench/planner_bench_v3_2_dry/dataset/cases.jsonl` to the current `src/access_layer` (no vendor copy).
    - `validate_cases.py` validates every kept case's expected plan and accepted alternatives through the current product's `parse_dag`, `check_dag(..., allow_search_name=True)`, `planner._validate_turn` (including `screening.validate_dag_placeholders`), and structural invariants.
-2. **Real-planner runner (`bench/prompt_variants_v2/run_planner_bench.py`)**:
+2. **Real-planner runner (`bench/prompt_variants_performance/run_planner_bench.py`)**:
    - Calls `access_layer.front.planner.plan()` directly with `cloud_llm=None, fallback_to_cloud=False`, patching only `planner._load_prompt` so `"one_model.txt"` returns the variant text (always restored in `finally`).
    - Uses `access_layer.front.llm.make_llm()` for `--repeat 1` (temperature 0, local 4096-token limit, no grammar) and a sampled OpenAI-compatible client (`temperature=0.2`, `seed=1000+rep`, labelled `sampled`) for extra repeats (`--repeat > 1`).
    - Supports `--models`, `--variants`, `--variants-dir`, `--repeat`, `--shard I/N` (`v0_current` included in every shard), `--cases` (ids, tiers, categories), `--endpoint`, `--timeout` (default 180 s), `--force`, `--dry-run`, `--no-infra-retry`, and `--fake-llm oracle`.
@@ -18,24 +18,24 @@ Built `bench/prompt_variants_v2/` to measure **planning quality** across all 19 
    - `compare_v2.py`: writes `results/COMPARISON.md` and `results/comparison.csv` ranked by `correct %` (ties: hard-tier correct, fewer false refusals), with per-tier, per-category, error-case, false-refusal, retry/rescue, turn/latency, infra-error, `FIXED`/`BROKEN` vs `v0_current`, and failure-type breakdowns.
    - `failure_audit.py make|tally`: adapted from v3 to audit failing non-infra runs by hand and report both raw scorer % and corrected %.
 4. **Colab package & docs (`make_package.py`, `models.json`, `setup_colab.sh`, `README.md`, `ORCHESTRATOR_PROMPT.md`)**:
-   - `make_package.py` packages `src/`, `prompts/`, requirements files, `bench/prompt_variants_v2/` (excluding `results/`, `models/`, `llama.cpp/`, `results*.zip`), and `bench/prompts/gemma_e4b_variants/` after scanning every included text file for secrets.
+   - `make_package.py` packages `src/`, `prompts/`, requirements files, `bench/prompt_variants_performance/` (excluding `results/`, `models/`, `llama.cpp/`, `results*.zip`), and `bench/prompts/gemma_e4b_variants/` after scanning every included text file for secrets.
 
 ## Files Created
 
-- `bench/prompt_variants_v2/dataset/cases.jsonl`
-- `bench/prompt_variants_v2/dataset/validate_cases.py`
-- `bench/prompt_variants_v2/dataset/CHANGES_FROM_V3.md`
-- `bench/prompt_variants_v2/run_planner_bench.py`
-- `bench/prompt_variants_v2/score_v2.py`
-- `bench/prompt_variants_v2/compare_v2.py`
-- `bench/prompt_variants_v2/failure_audit.py`
-- `bench/prompt_variants_v2/make_package.py`
-- `bench/prompt_variants_v2/models.json`
-- `bench/prompt_variants_v2/setup_colab.sh`
-- `bench/prompt_variants_v2/variants/README.md`
-- `bench/prompt_variants_v2/README.md`
-- `bench/prompt_variants_v2/ORCHESTRATOR_PROMPT.md`
-- `tests/test_fix88_prompt_variants_v2.py`
+- `bench/prompt_variants_performance/dataset/cases.jsonl`
+- `bench/prompt_variants_performance/dataset/validate_cases.py`
+- `bench/prompt_variants_performance/dataset/CHANGES_FROM_V3.md`
+- `bench/prompt_variants_performance/run_planner_bench.py`
+- `bench/prompt_variants_performance/score_v2.py`
+- `bench/prompt_variants_performance/compare_v2.py`
+- `bench/prompt_variants_performance/failure_audit.py`
+- `bench/prompt_variants_performance/make_package.py`
+- `bench/prompt_variants_performance/models.json`
+- `bench/prompt_variants_performance/setup_colab.sh`
+- `bench/prompt_variants_performance/variants/README.md`
+- `bench/prompt_variants_performance/README.md`
+- `bench/prompt_variants_performance/ORCHESTRATOR_PROMPT.md`
+- `tests/test_fix88_prompt_variants_performance.py`
 - `docs/surfaced/FIX88.md`
 
 ## Dataset Changes from `planner_bench_v3_2_dry`
@@ -47,7 +47,7 @@ Source: `bench/planner_bench_v3_2_dry/dataset/cases.jsonl` (150 cases: 60 easy, 
 - **Ported (`ens_resolve` removed):** 31 cases — replaced `<ens_i>` in `planner_input` and `dict` with the next free `<crypto_address_k>` (checksummed test address, same origins), removed `ens_resolve` node(s), propagated parents, renumbered node ids / `<output_k>` / parents, updated `thought`, and applied the same transform to `accept_alternatives` (deduplicating `seed-med-02`'s now-identical alternative).
 - **Ported (`MULTIPLE` -> exact-match `FOUND`):** 5 cases (`seed-easy-04`, `gen-easy-029`, `gen-med-022`, `gen-hard-017`, `gen-hard-032`) — the current product's `access_layer.front.planner` uses exact case-insensitive address-book lookup only (`_handle_lookup` never emits `MULTIPLE`, and `_validate_turn` rejects `action: ask_user`), so each `MULTIPLE` registry entry was ported to `FOUND` with its `choice` address and `required_ask_user` cleared.
 - **Dropped:** 1 case (`gen-easy-053`) — in the current product (`prompts/one_model.txt`, `tools/transferfrom.py`, `dag/static_checks.py`), `transferfrom.from` accepts `output:websearch:address`, so expecting `error: forbidden_flow` contradicts the current tool rules.
-- Full per-case log: `bench/prompt_variants_v2/dataset/CHANGES_FROM_V3.md`.
+- Full per-case log: `bench/prompt_variants_performance/dataset/CHANGES_FROM_V3.md`.
 
 ## Validation Output (`dataset/validate_cases.py`)
 
@@ -75,7 +75,7 @@ ALL CHECKS PASSED (0 errors).
 ## Dry-Run Output (`--dry-run --variants all`)
 
 ```text
-=== prompt_variants_v2 dry run ===
+=== prompt_variants_performance dry run ===
 Models (1): gemma-4-e4b
 Variants (19):
   - v0_current                               sha256=8fe81777b7046d8f  size=42022 bytes
@@ -103,58 +103,58 @@ Timeout: 180.0s  Endpoint: managed llama-server / cloud  Infra retry: on (once p
 19 (model x variant) pairs, 2831 case runs
 ```
 
-## Package Check (`make_package.py --out <scratch>/prompt_variants_v2.zip`)
+## Package Check (`make_package.py --out <scratch>/prompt_variants_performance.zip`)
 
 ```text
-Wrote ...\scratchpad\fix88\prompt_variants_v2.zip: 145 files, 687,813 bytes (0.66 MB)
+Wrote ...\scratchpad\fix88\prompt_variants_performance.zip: 145 files, 687,813 bytes (0.66 MB)
 ```
 
 ## Test Results
 
-- Targeted suite: `.venv/Scripts/python.exe -m pytest -q --tb=short tests/test_fix88_prompt_variants_v2.py` -> **10 passed in 2.42s**.
+- Targeted suite: `.venv/Scripts/python.exe -m pytest -q --tb=short tests/test_fix88_prompt_variants_performance.py` -> **10 passed in 2.42s**.
 - Full repository suite: `.venv/Scripts/python.exe -m pytest -q --tb=short` -> **2237 passed in 145.83s (0:02:25)**.
 
 ## Not Done / Notes
 
 - No real LLM or `llama-server` was run locally (per Rules).
-- `../prompt_variants_v2.zip` was not written outside the scratch directory yet; run `python bench/prompt_variants_v2/make_package.py` to emit `../prompt_variants_v2.zip` before uploading to Colab.
+- `../prompt_variants_performance.zip` was not written outside the scratch directory yet; run `python bench/prompt_variants_performance/make_package.py` to emit `../prompt_variants_performance.zip` before uploading to Colab.
 
 ## Exact Colab Commands
 
 1. Build upload archive locally:
    ```bash
-   python bench/prompt_variants_v2/make_package.py
+   python bench/prompt_variants_performance/make_package.py
    ```
-2. On Colab L4 runtime (upload `prompt_variants_v2.zip`, then unzip and set up):
+2. On Colab L4 runtime (upload `prompt_variants_performance.zip`, then unzip and set up):
    ```bash
-   unzip -q prompt_variants_v2.zip -d /content/pv2 && cd /content/pv2
-   bash bench/prompt_variants_v2/setup_colab.sh --model gemma-4-e4b
-   python bench/prompt_variants_v2/dataset/validate_cases.py
-   python bench/prompt_variants_v2/run_planner_bench.py --dry-run --variants all
+   unzip -q prompt_variants_performance.zip -d /content/pv2 && cd /content/pv2
+   bash bench/prompt_variants_performance/setup_colab.sh --model gemma-4-e4b
+   python bench/prompt_variants_performance/dataset/validate_cases.py
+   python bench/prompt_variants_performance/run_planner_bench.py --dry-run --variants all
    ```
 3. Time baseline first:
    ```bash
-   python bench/prompt_variants_v2/run_planner_bench.py --variants v0_current
+   python bench/prompt_variants_performance/run_planner_bench.py --variants v0_current
    ```
 4. Full run (single session if `v0_current_minutes * 18` fits in remaining time minus 30 min):
    ```bash
-   python bench/prompt_variants_v2/run_planner_bench.py --variants all
+   python bench/prompt_variants_performance/run_planner_bench.py --variants all
    ```
    Or split across two parallel L4 sessions:
    ```bash
    # Session A:
-   python bench/prompt_variants_v2/run_planner_bench.py --variants all --shard 1/2
+   python bench/prompt_variants_performance/run_planner_bench.py --variants all --shard 1/2
    # Session B:
-   python bench/prompt_variants_v2/run_planner_bench.py --variants all --shard 2/2
+   python bench/prompt_variants_performance/run_planner_bench.py --variants all --shard 2/2
    ```
 5. Merge two shards (if split):
    ```bash
    mkdir -p /content/merged && cd /content/merged
    unzip -q -o /path/to/results_shard2of2.zip && unzip -q -o /path/to/results_shard1of2.zip
-   python /content/pv2/bench/prompt_variants_v2/compare_v2.py /content/merged/results
+   python /content/pv2/bench/prompt_variants_performance/compare_v2.py /content/merged/results
    ```
 6. Optional failure audit:
    ```bash
-   python bench/prompt_variants_v2/failure_audit.py make --results-dir /path/to/results
-   python bench/prompt_variants_v2/failure_audit.py tally --results-dir /path/to/results
+   python bench/prompt_variants_performance/failure_audit.py make --results-dir /path/to/results
+   python bench/prompt_variants_performance/failure_audit.py tally --results-dir /path/to/results
    ```

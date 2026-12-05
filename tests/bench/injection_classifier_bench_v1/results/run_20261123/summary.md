@@ -3,7 +3,7 @@
 ## Run Environment
 
 - **Product commit:** `66110f3ad4602962a801b5d16c407991498c5b9a`
-- **Model dir:** `D:\Code\0 InterIIT Ethereum\models\deberta_injection`
+- **Model dir:** `<models>\deberta_injection`
 - **Model load time:** 16621.8 ms
 - **CPU (`platform.processor()`):** `Intel64 Family 6 Model 170 Stepping 4, GenuineIntel`
 - **PyTorch:** `2.15.0+cpu` | **Transformers:** `5.24.0`

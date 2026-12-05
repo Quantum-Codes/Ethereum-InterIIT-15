@@ -1,8 +1,8 @@
 ### Output Path
-[docs_30_pages.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/docs_30_pages.jsonl)
+[docs_30_pages.jsonl](tests/bench/bench_specs/generated/docs_30_pages.jsonl)
 
 Builder Script:
-[build_docs_30_pages.py](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/builders/build_docs_30_pages.py)
+[build_docs_30_pages.py](tests/bench/bench_specs/generated/builders/build_docs_30_pages.py)
 
 ---
 

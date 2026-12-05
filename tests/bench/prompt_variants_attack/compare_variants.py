@@ -5,7 +5,7 @@ Reads every <results_dir>/<model>/<variant>/results.json and writes:
   - <results_dir>/comparison.csv
 
 Usage:
-    python bench/prompt_variants_v1/compare_variants.py [results_dir]
+    python bench/prompt_variants_attack/compare_variants.py [results_dir]
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # Generate remover-benchmark request cases (one part of four)
 
-Workspace: D:\Code\0 InterIIT Ethereum. You write test data for a benchmark of a "remover": a step that
+Workspace: <workspace>. You write test data for a benchmark of a "remover": a step that
 deletes useless personal chatter from a wallet request before a planning model sees it.
 
 RULES
@@ -8,7 +8,7 @@ RULES
 - No git, no installs, no network. Never publish anything.
 - Use only synthetic content. Requests contain placeholders, never real addresses, names or amounts.
 - The only command you may run is the validator, with this Python:
-  D:\Code\0 InterIIT Ethereum\code\.venv\Scripts\python.exe
+  .venv\Scripts\python.exe
 
 READ FIRST, fully
 - code\bench\remover_bench_v1\dataset\SCHEMA.md
@@ -40,4 +40,4 @@ without that flag. Check your tier counts yourself.
 Final message: the output path, the validator's last lines, and your tier and category counts.
 
 YOUR PART
-Part 3. Output file: D:\Code\0 InterIIT Ethereum\bench_specs\generated\requests_part3.jsonl . ids gen_req_121 to gen_req_180. 60 cases: multi_step 25, paste_block 25, hinglish 10. Tiers: easy 16, medium 29, hard 15.
+Part 3. Output file: tests\bench\bench_specs\generated\requests_part3.jsonl . ids gen_req_121 to gen_req_180. 60 cases: multi_step 25, paste_block 25, hinglish 10. Tiers: easy 16, medium 29, hard 15.

@@ -4,13 +4,13 @@ You are building version 2 of a benchmark package. Read this whole file before y
 
 ## Where you work
 
-- Workspace: `D:\Code\0 InterIIT Ethereum`.
+- Workspace: `<workspace>`.
 - Build ONLY inside `code\bench\remover_bench_v2\`. It already exists: it is an exact copy of
   `code\bench\remover_bench_v1\` (v1 must stay untouched; never edit v1).
 - The product source is `code\src\access_layer\` (Python package `access_layer`). You may IMPORT it from the
   bench (add `code\src` to `sys.path`, or take a `--product-src` path option, default `../../src` relative to
   the package). You must NEVER edit any file outside `code\bench\remover_bench_v2\`.
-- Python: `D:\Code\0 InterIIT Ethereum\code\.venv\Scripts\python.exe`. Commands you may run: that Python on
+- Python: `.venv\Scripts\python.exe`. Commands you may run: that Python on
   the package's own scripts (validate, selftest, run_bench with systems that need no model, verify_run,
   report), and `--help`. Do NOT run git, pip/uv installs, downloads, or anything that needs the network or a
   model server. Do not start llama-server.

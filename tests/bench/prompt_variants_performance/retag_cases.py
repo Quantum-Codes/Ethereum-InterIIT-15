@@ -15,7 +15,7 @@ Literals that became placeholders (a plain "2" that is now <number_1>) are liste
 Every case's "complexity" is also recomputed with the product's complexity() (the cloud-routing score),
 since the hand-written values did not always match it. Safe to run again: a second run changes nothing.
 
-Run: python tests/bench/prompt_variants_v2/retag_cases.py [--write]   (dry run without --write)
+Run: python tests/bench/prompt_variants_performance/retag_cases.py [--write]   (dry run without --write)
 """
 from __future__ import annotations
 

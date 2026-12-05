@@ -278,7 +278,7 @@ def _is_english_or_proper_noun(word: str, is_sentence_start: bool, vocab: frozen
     w = word.lower()
     if w in vocab or w.replace("'", "") in vocab or w.split("'")[0] in vocab:
         return True
-    # Allow Title-Case proper nouns (e.g. "Rahul", "Omkar", "Tirupati") if not in _HINGLISH_MARKERS
+    # Allow Title-Case proper nouns (e.g. "Rahul", "Nikhil", "Alderbrook") if not in _HINGLISH_MARKERS
     if not is_sentence_start and word[0].isupper() and word[1:].islower():
         return True
     return False

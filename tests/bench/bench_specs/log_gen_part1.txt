@@ -1,11 +1,11 @@
 ### Output File
-`D:\Code\0 InterIIT Ethereum\bench_specs\generated\requests_part1.jsonl` (clickable link: [requests_part1.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/requests_part1.jsonl))
+`tests\bench\bench_specs\generated\requests_part1.jsonl` (clickable link: [requests_part1.jsonl](tests/bench/bench_specs/generated/requests_part1.jsonl))
 
 ---
 
 ### Validator Output
 ```
-Dataset: D:\Code\0 InterIIT Ethereum\bench_specs\generated\requests_part1.jsonl
+Dataset: tests\bench\bench_specs\generated\requests_part1.jsonl
 Total valid cases: 60
 Kinds: {'request': 60}
 Tiers (all): {'easy': 50, 'hard': 2, 'medium': 8}

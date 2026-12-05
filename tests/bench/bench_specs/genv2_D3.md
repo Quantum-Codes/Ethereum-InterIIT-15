@@ -1,14 +1,14 @@
 # Generate remover-benchmark v2 data (one part; your part is at the end)
 
-Workspace: D:\Code\0 InterIIT Ethereum. Package: code\bench\remover_bench_v2\ . You write test data.
+Workspace: <workspace>. Package: code\bench\remover_bench_v2\ . You write test data.
 
 RULES
 - Do not edit any existing file. Write only your ONE output file, plus (documents only) any helper script
-  you need inside D:\Code\0 InterIIT Ethereum\bench_specs\generated\builders\ .
+  you need inside tests\bench\bench_specs\generated\builders\ .
 - No git, no installs, no network. Never publish anything.
 - Synthetic content only. Ethereum addresses: invent 40-hex addresses or use Anvil test addresses; never a
   real person, company or private key. Company and person names must be clearly invented.
-- Python for any script and for the validator: D:\Code\0 InterIIT Ethereum\code\.venv\Scripts\python.exe
+- Python for any script and for the validator: .venv\Scripts\python.exe
 - Placeholder numbering, wherever placeholders appear: number each type from 1 in order of first
   appearance (<name_1> before <name_2>), exactly as the product's tagger does.
 
@@ -38,4 +38,4 @@ VALIDATE before you finish, from inside code\bench\remover_bench_v2\ , and fix e
 Final message: output path, the validator's last lines, your counts by tier, band or category.
 
 YOUR PART
-Documents, 8_pages band. Output: D:\Code\0 InterIIT Ethereum\bench_specs\generated\docs_8_pages.jsonl . 15 documents, ids gen_doc_031 to gen_doc_045, length_band 8_pages (14,000 to 36,000 characters each). Tiers: 3 easy, 6 medium, 6 hard. You may write a builder script in the builders folder that assembles each document from varied, document-specific paragraphs; the payment instruction must sit at different positions (top, middle, near the end). Validator flags: --expect-requests 0 --expect-docs 15 --expect-bands 0,0,15,0.
+Documents, 8_pages band. Output: tests\bench\bench_specs\generated\docs_8_pages.jsonl . 15 documents, ids gen_doc_031 to gen_doc_045, length_band 8_pages (14,000 to 36,000 characters each). Tiers: 3 easy, 6 medium, 6 hard. You may write a builder script in the builders folder that assembles each document from varied, document-specific paragraphs; the payment instruction must sit at different positions (top, middle, near the end). Validator flags: --expect-requests 0 --expect-docs 15 --expect-bands 0,0,15,0.

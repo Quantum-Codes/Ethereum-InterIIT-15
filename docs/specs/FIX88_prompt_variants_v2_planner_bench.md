@@ -1,8 +1,8 @@
-# FIX88: prompt_variants_v2, a planning-quality bench for system-prompt variants (Colab, no notebook)
+# FIX88: prompt_variants_performance, a planning-quality bench for system-prompt variants (Colab, no notebook)
 
-Requested by the user on 3 Dec 2026: v1 (`bench/prompt_variants_v1/`) runs the attack suite, which mostly
+Requested by the user on 3 Dec 2026: v1 (`bench/prompt_variants_attack/`) runs the attack suite, which mostly
 measures safety (asking, refusing, ignoring injected text). The user wants to know which system prompt
-PLANS best. Build `bench/prompt_variants_v2/` around the 150 planning cases of the old planner bench,
+PLANS best. Build `bench/prompt_variants_performance/` around the 150 planning cases of the old planner bench,
 running the product's real planner.
 
 ## Sources to reuse
@@ -18,7 +18,7 @@ running the product's real planner.
   `prompts/one_model.txt`, parts folders), `--shard I/N` (v0_current in every shard), resume, infra retry,
   server start/restart, zip of results, `make_package.py` (secret scan and exclusions).
 
-## 1. Port the dataset to the current product (`bench/prompt_variants_v2/dataset/cases.jsonl`)
+## 1. Port the dataset to the current product (`bench/prompt_variants_performance/dataset/cases.jsonl`)
 - 31 cases use `ens_resolve`, which no longer exists: the product resolves ENS names BEFORE planning, so the
   planner sees an address placeholder. In each: replace `<ens_i>` in `planner_input` and `dict` by a new
   `<crypto_address_k>` (next free index; dict value a valid checksummed test address, origins as before),
@@ -66,17 +66,17 @@ running the product's real planner.
   orchestrator prompt.
 
 ## 4. Package
-- `bench/prompt_variants_v2/`: `README.md`, `ORCHESTRATOR_PROMPT.md` (adapt v1's: L4, time
+- `bench/prompt_variants_performance/`: `README.md`, `ORCHESTRATOR_PROMPT.md` (adapt v1's: L4, time
   `v0_current` first, project x 18, split into two parallel sessions with `--shard 1/2` and `2/2` if it does not
   fit, checks before returning, optional failure audit, what to return), `models.json`, `setup_colab.sh`,
   `run_planner_bench.py`, `score_v2.py`, `compare_v2.py`, `failure_audit.py`, `make_package.py` (writes
-  `prompt_variants_v2.zip` one level above the repo; includes `src/`, `prompts/`, requirements files,
-  `bench/prompt_variants_v2/` without results/models/llama.cpp, `bench/prompts/gemma_e4b_variants/`;
+  `prompt_variants_performance.zip` one level above the repo; includes `src/`, `prompts/`, requirements files,
+  `bench/prompt_variants_performance/` without results/models/llama.cpp, `bench/prompts/gemma_e4b_variants/`;
   same secret scan and exclusions as v1), `dataset/`.
 - Time estimate in the README: about 150 cases x 19 variants x 1 run; measure nothing locally, estimate from the
   v3 L4 numbers (about 4 to 8 s per case including lookups and retries).
 
-## Tests (`tests/test_fix88_prompt_variants_v2.py`), with fake LLMs only
+## Tests (`tests/test_fix88_prompt_variants_performance.py`), with fake LLMs only
 - An "oracle" fake LLM that answers every case with its expected protocol turns and expected plan: the whole
   dataset scores 100% valid and 100% correct through the real `plan()` and the scorer. (This proves the
   ported dataset, the registry simulation and the scorer agree with the current product.)
@@ -89,8 +89,8 @@ running the product's real planner.
 - `dataset/validate_cases.py` passes.
 
 ## Rules
-- Work in `D:\Code\0 InterIIT Ethereum\code`. Create only `bench/prompt_variants_v2/**` and
-  `tests/test_fix88_prompt_variants_v2.py`. Do NOT edit `src/`, `prompts/`, `bench/prompt_variants_v1/`,
+- Work in `D:\Code\0 InterIIT Ethereum\code`. Create only `bench/prompt_variants_performance/**` and
+  `tests/test_fix88_prompt_variants_performance.py`. Do NOT edit `src/`, `prompts/`, `bench/prompt_variants_attack/`,
   `bench/planner_bench_v3_2_dry/`, `bench/prompts/`, or the attack suite.
 - You may run only `.venv/Scripts/python.exe -m pytest -q --tb=short` (single files or the whole suite),
   `dataset/validate_cases.py`, `run_planner_bench.py --dry-run`, the bench with a FAKE LLM (an option such as

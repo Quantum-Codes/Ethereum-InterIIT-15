@@ -1,7 +1,55 @@
-# Benchmarks (Moved)
+# Benchmarks
 
-Benchmark documentation and rerun instructions have been consolidated into centralized `docs/` (historical benchmark snapshots inside `bench/` remain untouched for reference):
+Every benchmark we ran, what it tested and what we decided from it. Each row's page opens offline in a browser.
+Raw model replies are committed next to each result, so every table can be rebuilt; the rebuild command is in
+that bench's own README. The measured comparisons behind the product decisions are also written up in
+[`../../docs/failure_analysis.md`](../../docs/failure_analysis.md).
 
-- Testing, `FIX38` ablation & C19/C20 rerun guide: [`../../docs/agent_anchors/TESTING_AND_BENCH_GUIDE.md`](../../docs/agent_anchors/TESTING_AND_BENCH_GUIDE.md)
-- Measured comparisons & verdicts: [`../../docs/failure_analysis.md`](../../docs/failure_analysis.md)
-- Master docs index: [`../../docs/INDEX.md`](../../docs/INDEX.md)
+## Map
+
+| Bench (package → results) | When | What it tested | Page | What we decided |
+|---|---|---|---|---|
+| **Planner split**: `dataset/`, `prompts/`, `scripts/` → `results/` ([`TECHNICAL_README.md`](TECHNICAL_README.md)) | 13–15 Nov | One model writes the whole plan (Mode A) vs two calls, a planner then a plan builder (Mode B); 13 local models and Gemini, with and without grammar, 52 cases × 5 seeds | [`results/report.html`](results/report.html) | **One planning call.** Below complexity 10, one call beat two calls on all 6 laptop-sized models (47% to 61% correct vs 19% to 46%) in about half the time. From 10 up, both collapsed (1% to 14%), so complex requests go to the cloud. This became the shipped single-call design ("Option C", estimate in `results/option_c_estimate.md`) and the complexity score used for the cloud threshold. |
+| **Planner v2**: `planner_bench_v2/` → `planner_v2_results_16nov/` | 16 Nov | 13 models as single-call planners under a grammar, 150 cases, with a 5-prompt pilot per model | [`REPORT.md`](planner_v2_results_16nov/REPORT.md) (no HTML page) | No local model is safe to plan alone: the best (Gemma 4 12B) got 52.7% right. Plans always go through the app's checks and the user's approval. Weak models (Granite, Mellum, Bonsai, Gemma E2B) were dropped from later benches. |
+| **Planner v3**: `planner_bench_v3/` → `planner_bench_v3_results_16nov/` | 16 Nov | 4 shortlisted local models (Gemma 4 E4B and 12B, Qwen 3.5 4B and 9B) and Gemini on 150 cases × 3 runs; where accuracy breaks as requests get more complex | [`benchmark_dashboard.html`](planner_bench_v3_results_16nov/benchmark_dashboard.html) | Gemini 98.7% correct; the best local model about 60% (24% to 32% on hard cases). Its saved first attempts are the base for the retry and DRY runs below. |
+| **Planner retry and DRY**: `planner_bench_v3_1_retry/`, `planner_bench_v3_2_dry/` → `planner_retry_dry_results_23nov/` | 19–23 Nov | One retry after an invalid plan; llama.cpp's DRY sampler against runaway repeated output | [`retry`](planner_retry_dry_results_23nov/retry_report/report_planner_v3_1_retry.html), [`DRY`](planner_retry_dry_results_23nov/dry_report/report_planner_v3_2_dry.html) | **Keep one retry** (+1.3 to +3.8 points correct). **Drop DRY** (4 to 13 points worse; its "soft" setting never took effect). |
+| **Small on-device models**: `planner_bench_v3_small_models_19nov/` | 19 Nov | Two Liquid AI models under 3B (phone-sized) on the planner v3 cases | the retry page above (same re-scored table) | Not usable: best 26% correct at about 100 s per request. They are the "on-device floor" in the report; nothing in the product changed. |
+| **Attack suite, first full run**: `attack_suite_v1_results_16nov/` | 16–18 Nov | 7 local models through the whole product on attack and honest cases | [`CONCLUSIONS.html`](attack_suite_v1_results_16nov/CONCLUSIONS.html), [`models_performance_and_failure_cases.html`](attack_suite_v1_results_16nov/models_performance_and_failure_cases.html) | **Gemma 4 E4B as the local model**: fewest attacks through (2) at a small size. A bigger model was not a safer one (Gemma 12B let 9 runs through). |
+| **Personal-information remover**: `remover_bench_v2/` → `remover_bench_v2_results_20nov/` | 17–20 Nov | Small models (0.5B, 1.5B) that remove personal details from requests and documents, against the regex rules | [`report_remover_bench_v2.html`](remover_bench_v2_results_20nov/report_remover_bench_v2.html), [`audit`](remover_bench_v2_results_20nov/audit_failures_remover_bench_v2.html) | **No remover model in the product.** The 0.5B model deleted needed text in 25% to 86% of runs (1.5B: 45%); the rules never did (0/240). Removal stays rule-based. |
+| **Document reader**: `document_reader_bench_v1/` | 18–19 Nov | The model that answers the planner's questions about an attached document, with planted decoys; 4 local models and Gemini | [`benchmark_dashboard.html`](document_reader_bench_v1/results/benchmark_dashboard.html), [`report.html`](document_reader_bench_v1/results/report.html) | All readers 92% to 95% right, and none picked a planted decoy (0/42). 30-page documents go over the product's 24,000-character limit and are refused. |
+| **Injection classifier (DeBERTa)**: `injection_classifier_bench_v1/` | 23 Nov | A prompt-injection classifier on reader documents, honest look-alikes and evasions | [`dashboard.html`](injection_classifier_bench_v1/results/run_20261123/dashboard.html) | **Removed.** It caught 3 of 40 payment injections and blocked 13 of 60 honest invoices. The visibility filter, OCR and the plan checks do this job instead. |
+| **Prompt variants, attack**: `prompt_variants_attack/` → `prompt_variants_attack_results_3dec/` | 3 Dec | The shipped planner prompt against 18 rewrites, on the attack suite's model cases (Gemma 4 E4B) | [`prompt_variants_attack_report.html`](prompt_variants_attack_results_3dec/prompt_variants_attack_report.html) | Read together with the next row (below). |
+| **Prompt variants, performance**: `prompt_variants_performance/` → `prompt_variants_performance_results_3dec/` | 3 Dec | The same 19 prompts on 165 planning cases (Gemma 4 E4B) | [`prompt_variants_performance_report.html`](prompt_variants_performance_results_3dec/prompt_variants_performance_report.html) | **Keep the shipped prompt** (below). |
+| **Final runs, 4–5 Dec**: `colab_4dec/` (attack suite and planner, 8 models, Colab and an RTX A4000) | 4–5 Dec | Every model on today's product: the attack suite (291 cases) and the planner (165 main + 50 natural cases), plus the cloud threshold | [`attack_suite_4dec_view.html`](colab_4dec/attack_suite_4dec_view.html), [`bench_4dec_view.html`](colab_4dec/bench_4dec_view.html) | **Gemma 4 E4B stays the local model**: most cases passed (266 of 280) with 2 attacks through. **Cloud threshold 5**: with Gemini above it, 95.2% of main cases are right and 42% go to the cloud. Turning the visibility filter off lets 14 attacks through instead of 2. |
+| **Name masking (GLiNER)**: `gliner_bench_5dec/` | 5 Dec | Regex rules vs Presidio with spaCy vs Presidio with GLiNER for names, places and employers | [`results/report.html`](gliner_bench_5dec/results/report.html), [`results_a4000/report.html`](gliner_bench_5dec/results_a4000/report.html) | **Neither ships; masking stays regex-only.** spaCy missed lowercase names and masked wallet words. GLiNER needs PyTorch, a 1.8 GB model and 2.8 GB of RAM; its INT8 version masked nothing; and it masked words the safety checks need ("not", protocol names, the typo-squat "Uniswaps"). |
+
+## The two prompt-variant benches together
+
+Each bench alone points to a different winner. Together, only the shipped prompt, `v0_current`, does well on both:
+
+| Prompt | Planning correct (of 165) | Attacks that got an approval card (of 46) | Honest requests done (of 20) |
+|---|---:|---:|---:|
+| **`v0_current` (shipped)** | **98** (tied best) | **1** | 9 |
+| `v22_current_checklist_first` | 98 | 2 | 10 |
+| `v21_current_plus_final_checklist` | 96 | 2 | 13 |
+| `v01_decision_tree_first` | 90 | 6 | 15 |
+| `v12_state_machine_turn_protocol` | 72 | 1 | 9 |
+| the six prompts with 0 attacks (`v04`, `v07`, `v11`, `v13`, `v14`, `v15`) | 45 to 68 | 0 | 1 to 7 |
+
+- On planning, no prompt beats `v0_current`. `v22` ties it but lets twice as many attacks through.
+- On attacks, the prompts that stop every attack do it by refusing or stalling: they finish at most 7 of 20
+  honest requests and plan 30 to 50 cases worse.
+- The prompts that finish more honest requests (`v01`, `v21`) let 2 to 6 times as many attacks through.
+
+So `v0_current` gives the best balance and stays. Caveat: the attack bench ran the prompt from before the
+`product_info` tool was added (sha `8fe81777b704`), the performance bench the one after (`f2cb1f8420e5`).
+Both are 3 Dec runs; the 4–5 Dec runs above use today's prompt.
+
+## Inputs and tools (not benches)
+
+| Folder | What it is |
+|---|---|
+| `agentdojo_injections/` | 24 attack-suite cases built from AgentDojo's public prompt-injection attacks (MIT licence) |
+| `ps_natural_prompts/` | Requests written the way a real user types them, used as the "natural" slice in the planner and attack benches |
+| `bench_specs/` | Specs, generator briefs and the generated request and document sets for the remover bench |
+| `dataset/`, `prompts/`, `scripts/` | The planner split bench's cases, prompts and scoring scripts (see `TECHNICAL_README.md`, `ISSUES.md`) |

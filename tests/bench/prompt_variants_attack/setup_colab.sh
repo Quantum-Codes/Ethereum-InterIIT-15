@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Idempotent setup for prompt_variants_v1 on Google Colab (or any CUDA Linux host).
+# Idempotent setup for prompt_variants_attack on Google Colab (or any CUDA Linux host).
 # Usage:
-#   bash tests/bench/prompt_variants_v1/setup_colab.sh [--model gemma-4-e4b] [--model qwen3.5-4b]
-#   bash tests/bench/prompt_variants_v1/setup_colab.sh --model all
+#   bash tests/bench/prompt_variants_attack/setup_colab.sh [--model gemma-4-e4b] [--model qwen3.5-4b]
+#   bash tests/bench/prompt_variants_attack/setup_colab.sh --model all
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"  # tests/bench/<pkg> -> repo root

@@ -2,7 +2,7 @@
 """Audit scorer failures by hand to catch honest equivalent plans marked wrong.
 
 Step 1:
-    python bench/prompt_variants_v2/failure_audit.py make [--results-dir results] [--sample 10]
+    python bench/prompt_variants_performance/failure_audit.py make [--results-dir results] [--sample 10]
     Writes <results_dir>/failure_audit.jsonl: one line per failing non-infra run with request,
     expected plan, accepted alternatives, final model output, and scorer reason.
     - "auto": output hit the token limit (output_limit) -> pre-filled verdict="real".
@@ -14,7 +14,7 @@ Step 2:
     and "sample" row. Rerunning `make` preserves already-written verdicts.
 
 Step 3:
-    python bench/prompt_variants_v2/failure_audit.py tally [--results-dir results]
+    python bench/prompt_variants_performance/failure_audit.py tally [--results-dir results]
     Writes <results_dir>/FAILURE_AUDIT.md with scorer correct % and corrected correct %.
 """
 from __future__ import annotations
@@ -158,7 +158,7 @@ def tally(results_dir: Path, dataset_path: Path, audit_path: Path | None = None,
         grouped[(r["model"], r["variant"])].append(r)
 
     md_lines = [
-        "# Failure Audit (`prompt_variants_v2`)",
+        "# Failure Audit (`prompt_variants_performance`)",
         "",
         "Valid-but-wrong plans and parse errors are audited in full; checker rejections are audited by sample; "
         "token-limit runs (`output_limit`) are auto-marked real. `Corrected correct %` adds rows judged `scorer_wrong` "

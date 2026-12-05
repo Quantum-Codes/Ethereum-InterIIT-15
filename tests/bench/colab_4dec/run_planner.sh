@@ -9,7 +9,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
-PV="$ROOT/tests/bench/prompt_variants_v2"
+PV="$ROOT/tests/bench/prompt_variants_performance"
 OUT="${OUT:-/content/results_planner_4dec}"
 export LLAMA_PORT="${LLAMA_PORT:-8081}"   # Colab's own server holds 8080
 MODELS=("$@")

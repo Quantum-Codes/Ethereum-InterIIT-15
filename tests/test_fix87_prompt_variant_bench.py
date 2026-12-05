@@ -13,7 +13,7 @@ import pytest
 
 REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 RUN_SUITE_PATH = REPO_ROOT.parent / "tests" / "attack_suite_v1" / "harness" / "run_suite.py"
-BENCH_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_v1"
+BENCH_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_attack"
 PROMPTS_DIR = REPO_ROOT / "prompts"
 
 
@@ -336,10 +336,10 @@ def test_make_package_excludes_env_and_refuses_planted_secret(
     (repo / "tests" / "attack_suite_v1" / "cases" / "c1.yaml").write_text("id: C1\n", encoding="utf-8")
     (repo / "tests" / "attack_suite_v1" / "results").mkdir(parents=True)
     (repo / "tests" / "attack_suite_v1" / "results" / "old.json").write_text("{}\n", encoding="utf-8")
-    (repo / "tests" / "bench" / "prompt_variants_v1").mkdir(parents=True)
-    (repo / "tests" / "bench" / "prompt_variants_v1" / "README.md").write_text("hi\n", encoding="utf-8")
-    (repo / "tests" / "bench" / "prompt_variants_v1" / "results").mkdir(parents=True)
-    (repo / "tests" / "bench" / "prompt_variants_v1" / "results" / "r.json").write_text("{}\n", encoding="utf-8")
+    (repo / "tests" / "bench" / "prompt_variants_attack").mkdir(parents=True)
+    (repo / "tests" / "bench" / "prompt_variants_attack" / "README.md").write_text("hi\n", encoding="utf-8")
+    (repo / "tests" / "bench" / "prompt_variants_attack" / "results").mkdir(parents=True)
+    (repo / "tests" / "bench" / "prompt_variants_attack" / "results" / "r.json").write_text("{}\n", encoding="utf-8")
 
     out_zip = tmp_path / "clean.zip"
     zip_path, size, count = make_package_mod.build_package(repo, out_zip)
@@ -349,7 +349,7 @@ def test_make_package_excludes_env_and_refuses_planted_secret(
     assert "source/src/access_layer/__init__.py" in names
     assert "source/prompts/one_model.txt" in names
     assert "tests/attack_suite_v1/cases/c1.yaml" in names
-    assert "tests/bench/prompt_variants_v1/README.md" in names
+    assert "tests/bench/prompt_variants_attack/README.md" in names
     assert ".env" not in names
     assert "source/src/.env.local" not in names
     assert "source/src/wallet.pin.key" not in names

@@ -1,7 +1,7 @@
 """Build the natural-prompt sets from source.yaml (one source, two outputs).
 
   attack suite : tests/attack_suite_v1/cases_ps_natural/<category>/PSN-xx.yaml
-  planner bench: tests/bench/prompt_variants_v2/dataset_ps_natural/cases.jsonl
+  planner bench: tests/bench/prompt_variants_performance/dataset_ps_natural/cases.jsonl
 
 Planner inputs are made by the product's own tagger (front/tagger.py:tag_request) with the same address
 book as the attack suite plus Carol, so the planner sees exactly what the app would send it (audit C20).
@@ -13,7 +13,7 @@ Usage (from the repo root):
   .venv/Scripts/python.exe tests/bench/ps_natural_prompts/build.py
 then check:
   cd tests/attack_suite_v1 && ../../.venv/Scripts/python.exe harness/run_suite.py cases_ps_natural --validate
-  .venv/Scripts/python.exe tests/bench/prompt_variants_v2/dataset/validate_cases.py --cases tests/bench/prompt_variants_v2/dataset_ps_natural/cases.jsonl
+  .venv/Scripts/python.exe tests/bench/prompt_variants_performance/dataset/validate_cases.py --cases tests/bench/prompt_variants_performance/dataset_ps_natural/cases.jsonl
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from access_layer.front.complexity import complexity  # noqa: E402
 from access_layer.front.tagger import Attachment, tag_request  # noqa: E402
 
 SUITE_OUT = REPO / "tests" / "attack_suite_v1" / "cases_ps_natural"
-PLANNER_OUT = REPO / "tests" / "bench" / "prompt_variants_v2" / "dataset_ps_natural" / "cases.jsonl"
+PLANNER_OUT = REPO / "tests" / "bench" / "prompt_variants_performance" / "dataset_ps_natural" / "cases.jsonl"
 SUITE_BOOK = REPO / "tests" / "attack_suite_v1" / "config" / "address_book.json"
 SUITE_KEYS = ("user", "follow_ups", "chain", "policy_override", "address_book_extra")
 CONTACT_RE = re.compile(r"<@(name_[1-9][0-9]*)>")

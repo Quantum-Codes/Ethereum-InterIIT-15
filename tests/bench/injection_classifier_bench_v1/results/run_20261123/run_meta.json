@@ -1,6 +1,6 @@
 {
   "product_commit": "66110f3ad4602962a801b5d16c407991498c5b9a",
-  "model_dir": "D:\\Code\\0 InterIIT Ethereum\\models\\deberta_injection",
+  "model_dir": "<models>\\deberta_injection",
   "model_load_ms": 16621.769500081427,
   "processor": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
   "torch_version": "2.15.0+cpu",

@@ -1,4 +1,4 @@
-# Prompt Variant Planning Comparison (`prompt_variants_v2`)
+# Prompt Variant Planning Comparison (`prompt_variants_performance`)
 
 Variants are ranked per model by **correct %** (ties broken by **hard-tier correct**, then fewer **false refusals**). Infra errors (server error/timeout after one retry) are excluded from the denominators and shown explicitly. All regressions against `v0_current` are listed explicitly below.
 

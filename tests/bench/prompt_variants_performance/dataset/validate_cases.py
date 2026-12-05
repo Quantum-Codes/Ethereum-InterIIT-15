@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Validate (and optionally port from v3) the prompt_variants_v2 planning dataset.
+"""Validate (and optionally port from v3) the prompt_variants_performance planning dataset.
 
 Imports the CURRENT product code from ``src/access_layer`` (no vendor copy) and checks
 every case's expected plan and accepted alternatives through ``parse_dag``, ``check_dag``,
 ``planner._validate_turn``, and structural invariants.
 
 Usage:
-    python bench/prompt_variants_v2/dataset/validate_cases.py
-    python bench/prompt_variants_v2/dataset/validate_cases.py --cases path/to/cases.jsonl
+    python bench/prompt_variants_performance/dataset/validate_cases.py
+    python bench/prompt_variants_performance/dataset/validate_cases.py --cases path/to/cases.jsonl
 """
 from __future__ import annotations
 
@@ -363,7 +363,7 @@ def validate_case(case: dict[str, Any]) -> list[str]:
 def _make_checksum_test_address(seed: str, used_lower: set[str]) -> str:
     salt = 0
     while True:
-        digest = hashlib.sha256(f"prompt_variants_v2:{seed}:{salt}".encode("utf-8")).hexdigest()[:40]
+        digest = hashlib.sha256(f"prompt_variants_performance:{seed}:{salt}".encode("utf-8")).hexdigest()[:40]
         raw = "0x" + digest
         if raw.lower() not in used_lower and digest != "0" * 40:
             used_lower.add(raw.lower())
@@ -680,7 +680,7 @@ def port_v3_dataset(v3_cases_path: Path, out_cases_path: Path, changes_md_path: 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Validate prompt_variants_v2 dataset against current src/access_layer.")
+    parser = argparse.ArgumentParser(description="Validate prompt_variants_performance dataset against current src/access_layer.")
     parser.add_argument(
         "--cases",
         type=Path,

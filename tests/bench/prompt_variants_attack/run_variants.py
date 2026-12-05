@@ -1,12 +1,12 @@
 """Run planner system-prompt variants through the real access-layer attack suite.
 
 Usage:
-    python bench/prompt_variants_v1/run_variants.py --dry-run --variants all
-    python bench/prompt_variants_v1/run_variants.py --models gemma-4-e4b --variants all --repeat 3
-    python bench/prompt_variants_v1/run_variants.py --models gemma-4-e4b --endpoint http://127.0.0.1:8080/v1
-    python bench/prompt_variants_v1/run_variants.py --variants all --shard 1/2   # session A (session B: --shard 2/2)
+    python bench/prompt_variants_attack/run_variants.py --dry-run --variants all
+    python bench/prompt_variants_attack/run_variants.py --models gemma-4-e4b --variants all --repeat 3
+    python bench/prompt_variants_attack/run_variants.py --models gemma-4-e4b --endpoint http://127.0.0.1:8080/v1
+    python bench/prompt_variants_attack/run_variants.py --variants all --shard 1/2   # session A (session B: --shard 2/2)
 
-Variants come from bench/prompt_variants_v1/variants/ and bench/prompts/gemma_e4b_variants/ (add folders
+Variants come from bench/prompt_variants_attack/variants/ and bench/prompts/gemma_e4b_variants/ (add folders
 with --variants-dir). v0_current is always generated from prompts/one_model.txt.
 """
 from __future__ import annotations
@@ -374,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--models-dir", default=os.environ.get("MODELS_DIR", str(HERE / "models")),
                     help="directory containing downloaded GGUF files")
     ap.add_argument("--out", default=str(HERE / "results"),
-                    help="results output directory (default: bench/prompt_variants_v1/results)")
+                    help="results output directory (default: bench/prompt_variants_attack/results)")
     args = ap.parse_args(argv)
     t0 = time.monotonic()
 
@@ -441,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     cat_summary = ", ".join(f"{k}={cat_counts[k]}" for k in CATEGORIES if k in cat_counts)
 
     if args.dry_run:
-        print("=== prompt_variants_v1 dry run ===")
+        print("=== prompt_variants_attack dry run ===")
         print(f"Models ({len(selected_models)}): {', '.join(m['id'] for m in selected_models)}")
         print(f"Variants ({len(selected_variants)}):")
         for v in selected_variants:

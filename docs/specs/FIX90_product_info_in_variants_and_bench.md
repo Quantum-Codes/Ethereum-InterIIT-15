@@ -4,7 +4,7 @@ Requested by the user on 3 Dec 2026: "change every sys prompt properly to includ
 FIX89 (read `docs/specs/FIX89_product_info_tool.md` and `docs/surfaced/FIX89.md` first) added the tool
 `product_info(question) [read]: question=string`, an alias of `doc_search(<doc_0>, 'text', question)`, and
 rewrote `prompts/one_model.txt` (section D9, tool rows, examples, manifest line) to teach only `product_info`.
-FIX88 built `bench/prompt_variants_v2/` (read `docs/surfaced/FIX88.md`).
+FIX88 built `bench/prompt_variants_performance/` (read `docs/surfaced/FIX88.md`).
 
 ## 1. Every variant in `bench/prompts/gemma_e4b_variants/` (v01 to v16, v21, v22)
 - Each variant must teach `product_info` exactly as the new `prompts/one_model.txt` does, in the variant's
@@ -28,7 +28,7 @@ FIX88 built `bench/prompt_variants_v2/` (read `docs/surfaced/FIX88.md`).
   "Argument sources and constraints:" marker) if it did before; check with the v1/v2 dry runs.
 - Write `bench/prompts/gemma_e4b_variants/CHANGES_FIX90.md`: per variant, the lines changed (short diff summary).
 
-## 2. The v2 planner bench (`bench/prompt_variants_v2/`)
+## 2. The v2 planner bench (`bench/prompt_variants_performance/`)
 - Dataset: every expected plan and accepted alternative that uses `doc_search(<doc_0>, 'text', X)` now uses
   `product_info(X)` (keep the rest of the node). Note the count in `dataset/CHANGES_FROM_V3.md`.
 - Scorer: a model that still writes `doc_search(<doc_0>, 'text', X)` gets the SAME score as `product_info(X)`
@@ -60,23 +60,23 @@ FIX88 built `bench/prompt_variants_v2/` (read `docs/surfaced/FIX88.md`).
   updated.
 
 ## 3. v1 package
-- `bench/prompt_variants_v1/` reads the same variants folder; only check that its dry run still finds 19
+- `bench/prompt_variants_attack/` reads the same variants folder; only check that its dry run still finds 19
   variants and 66 cases. Do not change v1 code.
 
 ## Tests
-- Extend `tests/test_fix88_prompt_variants_v2.py` (or add `tests/test_fix90_variants_product_info.py`):
+- Extend `tests/test_fix88_prompt_variants_performance.py` (or add `tests/test_fix90_variants_product_info.py`):
   every variant file contains `product_info(` and a `product_info` tool row; no variant tells the planner to
   write `doc_search(<doc_0>`; v21/v22 contain the new one_model.txt text plus their checklist; scorer equivalence
   of the two forms; both oracle passes.
 
 ## Rules
 - Work in `D:\Code\0 InterIIT Ethereum\code`. Edit only `bench/prompts/gemma_e4b_variants/**`,
-  `bench/prompt_variants_v2/**` and the test files named above. Do not edit `src/`, `prompts/`, the attack suite or
-  `bench/prompt_variants_v1/`.
+  `bench/prompt_variants_performance/**` and the test files named above. Do not edit `src/`, `prompts/`, the attack suite or
+  `bench/prompt_variants_attack/`.
 - Never start llama-server or any real model; never send a request to a model (the developer's laptop
   overheated). Fake LLMs only. No git, no installs, no network.
 - Never write an API key, private key or seed phrase anywhere.
 - Done = whole pytest suite passes; v1 and v2 dry runs list 19 variants; v2 oracle self-checks 100% (both forms);
-  `bench/prompt_variants_v2/make_package.py --out <scratch folder in your prompt>` succeeds.
+  `bench/prompt_variants_performance/make_package.py --out <scratch folder in your prompt>` succeeds.
 - Write `docs/surfaced/FIX90.md`: files changed, per-variant summary, grep result, test and check output,
   anything not done.

@@ -1,11 +1,11 @@
 ### Output File
-[pipeline_part1.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/pipeline_part1.jsonl)
+[pipeline_part1.jsonl](tests/bench/bench_specs/generated/pipeline_part1.jsonl)
 
 ---
 
 ### Validator Output
 ```
-Dataset: D:\Code\0 InterIIT Ethereum\bench_specs\generated\pipeline_part1.jsonl (pipeline)
+Dataset: tests\bench\bench_specs\generated\pipeline_part1.jsonl (pipeline)
 Total valid cases: 60
 Tiers: {'easy': 24, 'hard': 15, 'medium': 21}
 Categories:

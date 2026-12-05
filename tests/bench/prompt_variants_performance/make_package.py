@@ -1,12 +1,13 @@
-"""Build prompt_variants_v1.zip for uploading to Colab.
+#!/usr/bin/env python3
+"""Build prompt_variants_performance.zip for uploading to Colab.
 
-Default output: ../prompt_variants_v1.zip (one level above the repo folder).
+Default output: ../prompt_variants_performance.zip (one level above the repo folder).
 Scans every included text file for secret patterns before writing the zip and
 refuses to write the archive if any potential secret is detected.
 
 Usage:
-    python bench/prompt_variants_v1/make_package.py
-    python bench/prompt_variants_v1/make_package.py --out /path/to/prompt_variants_v1.zip
+    python bench/prompt_variants_performance/make_package.py
+    python bench/prompt_variants_performance/make_package.py --out /path/to/prompt_variants_performance.zip
 """
 from __future__ import annotations
 
@@ -20,7 +21,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DEFAULT_REPO = HERE.parents[2] # tests/bench/<pkg> -> repo root
 
-# Secret patterns to reject in any included text file
 NAMED_SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("Google API key (AIza...)", re.compile(r"AIza[0-9A-Za-z_-]{20,}")),
     ("Tavily API key (tvly-...)", re.compile(r"tvly-[0-9A-Za-z_-]+")),
@@ -30,10 +30,7 @@ NAMED_SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 HEX64_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])")
 
-# Known public 64-hex values that are safe to include (Anvil default test keys, Ethereum constants,
-# zero/max uint256, ERC-20/Permit2 topic/type hashes, etc.)
 KNOWN_PUBLIC_HEX64: set[str] = {
-    # Zero / sentinel / max uint256 values
     "0" * 64,
     "f" * 64,
     "1" * 64,
@@ -88,7 +85,7 @@ def _is_excluded_path(rel_path: Path) -> bool:
 
 
 def collect_package_files(repo_root: Path) -> list[Path]:
-    """Return sorted relative paths of every file to include in prompt_variants_v1.zip."""
+    """Return sorted relative paths of every file to include in prompt_variants_performance.zip."""
     files: list[Path] = []
 
     def add_file(rel: Path) -> None:
@@ -111,33 +108,30 @@ def collect_package_files(repo_root: Path) -> list[Path]:
                 continue
             files.append(rel)
 
-    # Top-level product & config files
+    # Current product source, prompts, and requirements files
     add_tree(Path("source") / "src")
     add_tree(Path("source") / "prompts")
     for top_file in ("requirements.txt", "requirements.lock.txt", "pyproject.toml"):
         add_file(Path("source") / top_file)
 
-    # tests/attack_suite_v1/ (only cases, harness, config, requirements.txt, CASE_FORMAT.md, README.md)
-    suite_rel = Path("tests") / "attack_suite_v1"
-    for sub in ("cases", "harness", "config"):
-        add_tree(suite_rel / sub)
-    for fname in ("requirements.txt", "CASE_FORMAT.md", "README.md"):
-        add_file(suite_rel / fname)
-
-    # tests/bench/prompt_variants_v1/ (not results/, models/, llama.cpp/, results.zip)
-    bench_rel = Path("tests") / "bench" / "prompt_variants_v1"
+    # tests/bench/prompt_variants_performance/ (excluding results/, models/, llama.cpp/, results*.zip)
+    bench_rel = Path("tests") / "bench" / "prompt_variants_performance"
     add_tree(bench_rel, extra_exclude_dirs={"models", "llama.cpp"})
-    files = [f for f in files if f != bench_rel / "results.zip"]
-    # The team's prompt variants (run_variants.py reads this folder too).
+    files = [
+        f
+        for f in files
+        if not (f.parent == bench_rel and f.name.startswith("results") and f.suffix == ".zip")
+    ]
+
+    # Shared prompt variants folder
     add_tree(Path("tests") / "bench" / "prompts" / "gemma_e4b_variants")
 
-    # Deduplicate preserving sort order
     return sorted(set(files))
 
 
 def _load_allowed_hex64(repo_root: Path) -> set[str]:
     allowed = set(KNOWN_PUBLIC_HEX64)
-    models_json = repo_root / "tests" / "bench" / "prompt_variants_v1" / "models.json"
+    models_json = repo_root / "tests" / "bench" / "prompt_variants_performance" / "models.json"
     if models_json.is_file():
         try:
             cfg = json.loads(models_json.read_text(encoding="utf-8"))
@@ -163,9 +157,9 @@ def scan_file_for_secrets(path: Path, rel_label: str, allowed_hex64: set[str]) -
     text = raw.decode("utf-8", errors="replace")
 
     findings: list[str] = []
-    # Allow make_package.py's own regex pattern definitions to avoid self-matching
-    is_self = Path(rel_label).as_posix().endswith("bench/prompt_variants_v1/make_package.py")
-    is_secret_scanner = Path(rel_label).as_posix() == "source/src/access_layer/screening/secret_scanner.py"
+    posix = Path(rel_label).as_posix()
+    is_self = posix.endswith("bench/prompt_variants_performance/make_package.py")
+    is_secret_scanner = posix == "source/src/access_layer/screening/secret_scanner.py"
     for lineno, line in enumerate(text.splitlines(), start=1):
         if is_self:
             continue
@@ -208,11 +202,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--out",
         default=None,
-        help="output zip path (default: <repo>/../prompt_variants_v1.zip)",
+        help="output zip path (default: <repo>/../prompt_variants_performance.zip)",
     )
     args = ap.parse_args(argv)
     repo_root = Path(args.repo).resolve()
-    out_zip = Path(args.out).resolve() if args.out else (repo_root.parent / "prompt_variants_v1.zip")
+    out_zip = Path(args.out).resolve() if args.out else (repo_root.parent / "prompt_variants_performance.zip")
 
     try:
         zip_path, size_bytes, file_count = build_package(repo_root, out_zip)

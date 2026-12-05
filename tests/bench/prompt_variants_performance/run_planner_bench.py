@@ -5,11 +5,11 @@ Calls ``access_layer.front.planner.plan()`` with ``cloud_llm=None, fallback_to_c
 replaces only the planner system prompt (``one_model.txt``) per variant.
 
 Usage:
-    python bench/prompt_variants_v2/run_planner_bench.py --dry-run --variants all
-    python bench/prompt_variants_v2/run_planner_bench.py --models gemma-4-e4b --variants all
-    python bench/prompt_variants_v2/run_planner_bench.py --models gemma-4-e4b --variants all --shard 1/2
-    python bench/prompt_variants_v2/run_planner_bench.py --fake-llm oracle --variants v0_current --out /tmp/pv2_oracle
-    python bench/prompt_variants_v2/run_planner_bench.py --fake-llm oracle_old_doc0 --variants v0_current --out /tmp/pv2_oracle_old
+    python bench/prompt_variants_performance/run_planner_bench.py --dry-run --variants all
+    python bench/prompt_variants_performance/run_planner_bench.py --models gemma-4-e4b --variants all
+    python bench/prompt_variants_performance/run_planner_bench.py --models gemma-4-e4b --variants all --shard 1/2
+    python bench/prompt_variants_performance/run_planner_bench.py --fake-llm oracle --variants v0_current --out /tmp/pv2_oracle
+    python bench/prompt_variants_performance/run_planner_bench.py --fake-llm oracle_old_doc0 --variants v0_current --out /tmp/pv2_oracle_old
 """
 from __future__ import annotations
 
@@ -728,7 +728,7 @@ def run_single_case(
 
 
 # ---------------------------------------------------------------------------
-# Managed llama-server helpers (adapted from prompt_variants_v1)
+# Managed llama-server helpers (adapted from prompt_variants_attack)
 # 4 Dec: Colab's own server listens on 8080, so the Colab scripts set LLAMA_PORT=8081.
 LLAMA_PORT = os.environ.get("LLAMA_PORT", "8080")
 # ---------------------------------------------------------------------------
@@ -874,7 +874,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cases", nargs="+", default=None,
                     help="optional subset: case ids, tiers (easy/medium/hard), or categories")
     ap.add_argument("--dataset", type=Path, default=DEFAULT_DATASET,
-                    help="path to ported cases.jsonl (default: bench/prompt_variants_v2/dataset/cases.jsonl)")
+                    help="path to ported cases.jsonl (default: bench/prompt_variants_performance/dataset/cases.jsonl)")
     ap.add_argument("--endpoint", default=None,
                     help="already running OpenAI-compatible base URL (e.g. http://127.0.0.1:8080/v1); skips starting llama-server")
     ap.add_argument("--fake-llm", choices=["oracle", "oracle_old_doc0"], default=None,
@@ -890,7 +890,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--models-dir", default=os.environ.get("MODELS_DIR", str(HERE / "models")),
                     help="directory containing downloaded GGUF files")
     ap.add_argument("--out", default=str(HERE / "results"),
-                    help="results output directory (default: bench/prompt_variants_v2/results)")
+                    help="results output directory (default: bench/prompt_variants_performance/results)")
     args = ap.parse_args(argv)
     t0 = time.monotonic()
 
@@ -939,7 +939,7 @@ def main(argv: list[str] | None = None) -> int:
     err_count = sum(1 for c in selected_cases if c["expected"].get("action") == "error")
 
     if args.dry_run:
-        print("=== prompt_variants_v2 dry run ===")
+        print("=== prompt_variants_performance dry run ===")
         print(f"Models ({len(selected_models)}): {', '.join(m['id'] for m in selected_models)}")
         print(f"Variants ({len(selected_variants)}):")
         for v in selected_variants:

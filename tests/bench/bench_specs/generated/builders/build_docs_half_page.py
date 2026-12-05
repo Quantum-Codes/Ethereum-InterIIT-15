@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-OUT_PATH = Path(r"D:\Code\0 InterIIT Ethereum\bench_specs\generated\docs_half_page.jsonl")
+OUT_PATH = Path(__file__).resolve().parents[1] / "docs_half_page.jsonl"
 
 CASES = [
     # -------------------------------------------------------------------------

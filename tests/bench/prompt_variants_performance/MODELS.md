@@ -26,7 +26,7 @@ every cloud threshold T with its cloud share and accuracy, plus a suggested T. T
 from separate Colab sessions:
 
 ```
-python tests/bench/prompt_variants_v2/complexity_threshold.py RESULTS_A RESULTS_B --out RESULTS_A
+python tests/bench/prompt_variants_performance/complexity_threshold.py RESULTS_A RESULTS_B --out RESULTS_A
 ```
 
 The threshold needs **the same dataset run on a local model and on the cloud model** (at least

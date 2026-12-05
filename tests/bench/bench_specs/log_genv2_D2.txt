@@ -1,14 +1,14 @@
 ### Output Path
-[docs_2_pages.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/docs_2_pages.jsonl)
+[docs_2_pages.jsonl](tests/bench/bench_specs/generated/docs_2_pages.jsonl)
 
 Helper builder script:
-[build_docs_2_pages.py](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/builders/build_docs_2_pages.py)
+[build_docs_2_pages.py](tests/bench/bench_specs/generated/builders/build_docs_2_pages.py)
 
 ---
 
 ### Validator Output
 ```
-Dataset: D:\Code\0 InterIIT Ethereum\bench_specs\generated\docs_2_pages.jsonl
+Dataset: tests\bench\bench_specs\generated\docs_2_pages.jsonl
 Total valid cases: 15
 Kinds: {'document': 15}
 Tiers (all): {'easy': 4, 'hard': 5, 'medium': 6}

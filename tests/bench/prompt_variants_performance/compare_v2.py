@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare prompt_variants_v2 planning results across models and variants.
+"""Compare prompt_variants_performance planning results across models and variants.
 
 Reads every ``<results_dir>/<model>/<variant>/runs.jsonl`` (rescoring against
 ``dataset/cases.jsonl`` when provided so scores are always reproducible) and writes:
@@ -7,7 +7,7 @@ Reads every ``<results_dir>/<model>/<variant>/runs.jsonl`` (rescoring against
   - ``<results_dir>/comparison.csv``
 
 Usage:
-    python bench/prompt_variants_v2/compare_v2.py [results_dir] [--dataset dataset/cases.jsonl]
+    python bench/prompt_variants_performance/compare_v2.py [results_dir] [--dataset dataset/cases.jsonl]
 """
 from __future__ import annotations
 
@@ -414,7 +414,7 @@ def compare_results(
 
     # Write Markdown
     lines: list[str] = [
-        "# Prompt Variant Planning Comparison (`prompt_variants_v2`)",
+        "# Prompt Variant Planning Comparison (`prompt_variants_performance`)",
         "",
         "Variants are ranked per model by **correct %** (ties broken by **hard-tier correct**, then fewer **false refusals**). "
         "Infra errors (server error/timeout after one retry) are excluded from the denominators and shown explicitly. "

@@ -1,7 +1,7 @@
 {
   "model": "gemini-3.8-flash",
   "variant": "v0_baseline",
-  "raw_dir": "/mnt/c/Users/Ankit Sinha/Downloads/planner_bench_v3/planner_bench_v3/results/colab_final_results_contents/results/raw/gemini-3.8-flash/v0_baseline",
+  "raw_dir": "<downloads>/planner_bench_v3/planner_bench_v3/results/colab_final_results_contents/results/raw/gemini-3.8-flash/v0_baseline",
   "files_seen": 450,
   "loaded_records": 450,
   "expected_runs": 450,

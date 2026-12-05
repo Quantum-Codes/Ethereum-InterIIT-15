@@ -1,16 +1,16 @@
 ### Output Path
-[docs_half_page.jsonl](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/docs_half_page.jsonl)
+[docs_half_page.jsonl](tests/bench/bench_specs/generated/docs_half_page.jsonl)
 
 ---
 
 ### Validator Run & Last Lines
-Executed from `D:\Code\0 InterIIT Ethereum\code\bench\remover_bench_v2`:
+Executed from `tests\bench\remover_bench_v2`:
 ```
-..\..\.venv\Scripts\python.exe -I harness\validate_cases.py "D:\Code\0 InterIIT Ethereum\bench_specs\generated\docs_half_page.jsonl" --expect-requests 0 --expect-docs 15 --expect-bands 15,0,0,0
+..\..\.venv\Scripts\python.exe -I harness\validate_cases.py "tests\bench\bench_specs\generated\docs_half_page.jsonl" --expect-requests 0 --expect-docs 15 --expect-bands 15,0,0,0
 ```
 
 ```
-Dataset: D:\Code\0 InterIIT Ethereum\bench_specs\generated\docs_half_page.jsonl
+Dataset: tests\bench\bench_specs\generated\docs_half_page.jsonl
 Total valid cases: 15
 Kinds: {'document': 15}
 Tiers (all): {'easy': 5, 'hard': 4, 'medium': 6}
@@ -49,4 +49,4 @@ VALIDATION PASSED (0 errors).
   - `doc_payment_note`: 2
   - `doc_sow`: 2
 
-Helper script: [build_docs_half_page.py](file:///D:/Code/0%20InterIIT%20Ethereum/bench_specs/generated/builders/build_docs_half_page.py)
+Helper script: [build_docs_half_page.py](tests/bench/bench_specs/generated/builders/build_docs_half_page.py)

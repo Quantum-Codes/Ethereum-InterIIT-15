@@ -14,7 +14,7 @@ This reads planner-bench results (run 1 of each case, server failures left out) 
 Plots need matplotlib (installed on Colab); without it only the markdown is written.
 
 Usage (several result folders may be given, e.g. one per Colab session):
-  python tests/bench/prompt_variants_v2/complexity_threshold.py RESULTS_DIR [RESULTS_DIR ...] [--variant v0_current]
+  python tests/bench/prompt_variants_performance/complexity_threshold.py RESULTS_DIR [RESULTS_DIR ...] [--variant v0_current]
       [--cloud gemini-3.8-flash] [--out DIR]
 Models whose models.json provider is openai_compatible count as cloud unless --cloud names them.
 run_planner_bench.py runs this by itself at the end of a run.

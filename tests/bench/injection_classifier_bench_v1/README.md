@@ -51,7 +51,7 @@ Rebuilt deterministically via `dataset/build_dataset.py` (351 records total acro
 
 ## How to run
 
-From `D:\Code\0 InterIIT Ethereum\code`:
+From `<repo>`:
 
 ```powershell
 # 1. Run unit tests (fake classifier, no model download or weights required)
@@ -62,12 +62,12 @@ From `D:\Code\0 InterIIT Ethereum\code`:
 
 # 3. Run full 3-arm benchmark on CPU with the local DeBERTa model
 .\.venv\Scripts\python.exe bench/injection_classifier_bench_v1/harness/run_bench.py `
-  --model-dir "D:\Code\0 InterIIT Ethereum\models\deberta_injection" `
+  --model-dir "<models>\deberta_injection" `
   --out results/run_20261123
 
 # Quick subset run example
 .\.venv\Scripts\python.exe bench/injection_classifier_bench_v1/harness/run_bench.py `
-  --model-dir "D:\Code\0 InterIIT Ethereum\models\deberta_injection" `
+  --model-dir "<models>\deberta_injection" `
   --sets suite_attacks,reader_honest --limit 20 --out results/quick_check
 ```
 

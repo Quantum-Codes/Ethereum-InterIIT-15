@@ -1,4 +1,4 @@
-"""Tests for FIX90: product_info(question) in all prompt variants and prompt_variants_v2 (fake LLMs only)."""
+"""Tests for FIX90: product_info(question) in all prompt variants and prompt_variants_performance (fake LLMs only)."""
 from __future__ import annotations
 
 import csv
@@ -7,7 +7,7 @@ import sys
 
 REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
 VARIANTS_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompts" / "gemma_e4b_variants"
-V2_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_v2"
+V2_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_performance"
 V2_DATASET_DIR = V2_DIR / "dataset"
 for _p in (str(V2_DIR), str(V2_DATASET_DIR)):
     if _p not in sys.path:

@@ -1,4 +1,4 @@
-"""Tests for FIX88: bench/prompt_variants_v2/ (fake LLMs only, no model server)."""
+"""Tests for FIX88: bench/prompt_variants_performance/ (fake LLMs only, no model server)."""
 from __future__ import annotations
 
 import csv
@@ -11,7 +11,7 @@ import zipfile
 import pytest
 
 REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
-V2_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_v2"
+V2_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_performance"
 V2_DATASET_DIR = V2_DIR / "dataset"
 for _p in (str(V2_DIR), str(V2_DATASET_DIR)):
     if _p not in sys.path:
@@ -493,7 +493,7 @@ def test_make_package_refuses_planted_secret_and_builds_clean_tree(tmp_path: Pat
     (fake_repo / "source" / "prompts").mkdir(parents=True)
     (fake_repo / "source" / "prompts" / "one_model.txt").write_text("prompt text\n", encoding="utf-8")
     (fake_repo / "source" / "requirements.txt").write_text("pyyaml\n", encoding="utf-8")
-    v2 = fake_repo / "tests" / "bench" / "prompt_variants_v2"
+    v2 = fake_repo / "tests" / "bench" / "prompt_variants_performance"
     v2.mkdir(parents=True)
     (v2 / "models.json").write_text('{"models": []}\n', encoding="utf-8")
     (v2 / "results").mkdir()

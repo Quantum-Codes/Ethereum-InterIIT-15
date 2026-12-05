@@ -21,7 +21,7 @@ The planner reads its system prompt only from `prompts/one_model.txt`
    `prompt_without_tools`, as is). Refuse an empty or unreadable file. Record in `results.json` and at the
    top of `summary.md`: the prompt file name, its sha256 and its size. Add `--model-cases-only` (run only cases
    that need a model, i.e. without `proposal.nodes`) if no equivalent exists. Without the flags nothing changes.
-2. **New package `bench/prompt_variants_v1/`**:
+2. **New package `bench/prompt_variants_attack/`**:
    - `README.md`: what it measures; exact steps for Colab CLI: upload the zip, unzip,
      `bash setup_colab.sh`, `python run_variants.py ...`, download `results.zip`. Also how to run locally with
      an existing llama-server. Time estimates (cases x repeats x variants x models). Say plainly that the cases
@@ -64,10 +64,10 @@ The planner reads its system prompt only from `prompts/one_model.txt`
      mean and p90 model latency, prompt sha256; per category; and a per-case table of cases FIXED and BROKEN
      versus `v0_current` for the same model. Mark the best variant per model only by legit pass rate with zero
      extra attack successes; never hide a regression.
-   - `make_package.py` (run on the dev machine): writes `prompt_variants_v1.zip` one level above the repo
+   - `make_package.py` (run on the dev machine): writes `prompt_variants_attack.zip` one level above the repo
      folder (`D:\Code\0 InterIIT Ethereum\`), containing ONLY: `src/`, `prompts/`, `requirements.txt`,
      `requirements.lock.txt`, `pyproject.toml` if present, `evidence/attack_suite_v1/` (cases, harness,
-     config, requirements.txt, CASE_FORMAT.md, README.md; NOT results/), `bench/prompt_variants_v1/` (NOT
+     config, requirements.txt, CASE_FORMAT.md, README.md; NOT results/), `bench/prompt_variants_attack/` (NOT
      results/). Exclude `__pycache__`, `.env*`, `*.pin.key`, `*.vault`, `.zkapi_tickets.json`,
      `approvals_record.json`, any `results/`. Before writing, scan every included text file for secret
      patterns (`AIza[0-9A-Za-z_-]{20,}`, `tvly-`, `sk-[A-Za-z0-9]{20,}`, `xai-`, `-----BEGIN`, 64-hex strings
@@ -85,12 +85,12 @@ The planner reads its system prompt only from `prompts/one_model.txt`
   parts folder gives exactly `one_model.txt`); `compare_variants.py` on two small synthetic results folders
   gives the right fixed/broken lists; `make_package.py` refuses a planted fake key in a temp tree and excludes
   `.env` (run it against a temp tree, not the real repo, in the test).
-- Also run `python bench/prompt_variants_v1/run_variants.py --dry-run --variants all` and paste its output in
+- Also run `python bench/prompt_variants_attack/run_variants.py --dry-run --variants all` and paste its output in
   your report.
 
 ## Rules
 - Work in `D:\Code\0 InterIIT Ethereum\code`. Edit only `evidence/attack_suite_v1/harness/run_suite.py`
-  (the two flags), new files under `bench/prompt_variants_v1/`, and tests. Do NOT edit `src/` or `prompts/`.
+  (the two flags), new files under `bench/prompt_variants_attack/`, and tests. Do NOT edit `src/` or `prompts/`.
 - You may run only `.venv/Scripts/python.exe -m pytest -q --tb=short`, the attack suite
   (`--validate` and `--out results/scratch`, from `evidence/attack_suite_v1`), `run_variants.py --dry-run`,
   and `make_package.py` with `--out` pointing into the session scratch folder you are given, never the real
