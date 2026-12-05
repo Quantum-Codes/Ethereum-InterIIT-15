@@ -194,7 +194,7 @@ Two parties sit outside our transport. The wallet extension talks to its own RPC
 
 \subsection{Unlinkable payment is not the same as privacy}
 
-The problem statement points to unlinkable payment for AI APIs. Kibo implements it as \textbf{OA chat}: the Open Anonymity station signs blinded Privacy Pass tickets (RFC~9578~\cite{rfc9578}), and redeeming a ticket buys a roughly 20-minute OpenRouter key that cannot be tied back to the purchase. Our ticket code (\texttt{app/oa\_tickets.py}) uses only the Python standard library. In older result files and settings this feature appears as \emph{zk-API} or \emph{OpenRouter Tickets}; it is the same thing.
+The problem statement points to unlinkable payment for AI APIs. Kibo implements it as \textbf{OA chat}: the Open Anonymity station signs blinded Privacy Pass tickets (RFC~9578~\cite{rfc9578}), and redeeming a ticket buys a roughly 20-minute OpenRouter key that cannot be tied back to the purchase.
 
 Unlinkable payment hides \emph{who paid}. It does not hide everything else. We found three ways an AI wallet assistant can still give a user away:
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
@@ -211,7 +211,7 @@ Kibo addresses the first with Tor by default and a separate circuit per host and
 
 \subsection{What we reused}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-    \item \textbf{The wallet.} Any EIP-6963 browser extension, found through \texttt{@wagmi/core}~\cite{wagmi} and \texttt{viem}~\cite{viem}. We tested MetaMask, Rabby, Rainbow, Coinbase Wallet, OKX Wallet and Enkrypt. It holds the keys and is the only thing that signs.
+    \item \textbf{The wallet.} Any EIP-6963 browser extension, found through \texttt{@wagmi/core}~\cite{wagmi} and \texttt{viem}~\cite{viem}. The wallet is swappable: Kibo has no wallet-specific code. We tested MetaMask most extensively, and also Rabby, Rainbow, Coinbase Wallet, OKX Wallet and Enkrypt. It holds the keys and is the only thing that signs.
     \item \textbf{The models.} llama.cpp's \texttt{llama-server} with open-weight models in GGUF format (Gemma~4~E4B by default). Any OpenAI-compatible endpoint works for the optional cloud model; we tested Gemini~3.8~Flash and OpenRouter through OA chat. No model has signing authority.
     \item \textbf{Chain access.} Foundry Anvil for local tests; public RPCs (PublicNode, Pocket and others) for Sepolia and mainnet; Helios~\cite{helios} to verify their answers against the beacon chain.
     \item \textbf{Libraries.} PyMuPDF~\cite{pymupdf} and BeautifulSoup for finding visible text, RapidOCR with bundled models for offline OCR, \texttt{keyring} for the OS keystore, PySocks for Tor, \texttt{langdetect} and \texttt{wordfreq} for language screening, React~18, Vite~5 and TypeScript for the page.
@@ -292,7 +292,7 @@ Figure~\ref{fig:data_flow} follows one request through nine stages.
 Every value Kibo uses is stored with an \emph{origin}: \texttt{user} (typed), \texttt{paste}, \texttt{address\_book}, \texttt{ens}, \texttt{chain}, \texttt{doc}, \texttt{web} or \texttt{planner} (a literal the model made up). A calculation carries the union of its inputs' origins and is flagged \emph{calculated}. Two rules use this:
 \begin{itemize}[leftmargin=*, itemsep=2pt]
     \item \textbf{No silent swaps.} A signing step may not pay an address from a document or web page while a contact you named is left unpaid, and a token picked by a document must match the one you asked for.
-    \item \textbf{What may skip the card.} By default, Kibo skips its own card only for payments, swaps, transfers and revokes whose every value came from \texttt{user} or \texttt{address\_book}, are not calculated, and fit within the session's no-click limit (0.05~ETH / 50~USDC by default). The five tools that grant allowances never skip the card. MetaMask still asks in every case.
+    \item \textbf{What may skip the card.} By default, Kibo skips its own card only for payments, swaps, transfers and revokes whose every value came from \texttt{user} or \texttt{address\_book}, are not calculated, and fit within the session's no-click limit (0.05~ETH / 50~USDC by default). The five tools that grant allowances never skip the card. Whichever wallet you use still asks you to confirm in every case.
 \end{itemize}
 
 \subsection{The 23 tools}
@@ -406,7 +406,7 @@ L12 & Approval card \& wallet & \texttt{ApprovalCard.tsx}, the wallet & Signing 
     \item \textbf{Hijack a clarification} $\rightarrow$ each answer is screened like a new request, limited to 500 characters, and the plan is rebuilt from scratch.
     \item \textbf{Swap the recipient, spender or router} $\rightarrow$ the plan-against-request check, known-spender tables, and byte-level verification.
     \item \textbf{Exceed the caps} by splitting payments, using maths, or signing a Permit2 allowance $\rightarrow$ per-path duplicate checks, EIP-712 decoding into the cap ledger, and calculated amounts always needing a click.
-    \item \textbf{Get it signed unseen} $\rightarrow$ only typed amounts to saved contacts under the no-click limit skip Kibo's card; MetaMask still shows every transaction.
+    \item \textbf{Get it signed unseen} $\rightarrow$ only typed amounts to saved contacts under the no-click limit skip Kibo's card; the wallet still shows every transaction.
 \end{itemize}
 
 \paragraph{Leaking data.}
@@ -912,7 +912,7 @@ Storage & Server keys; wallet; encrypted local files & \textbf{Wallet signs; vau
 \subsection{Known gaps}
 \label{subsec:limits}
 
-Each gap below has a test. In every case the user still sees the approval card with each value's origin, MetaMask shows the transaction, and the caps limit the amount.
+Each gap below has a test. In every case the user still sees the approval card with each value's origin, the wallet shows the transaction, and the caps limit the amount.
 \begin{itemize}[leftmargin=*, itemsep=2.5pt]
     \item \textbf{Negation.} In \textit{``Send 0.01 ETH to Alice. Bob is my other contact, do not pay him''}, both names were typed by the user, so a plan that pays Bob passes every check. This only matters if the model misreads the request.
     \item \textbf{A question that leads to a payment.} \textit{``How much ETH did Alice send me last week?''} names a contact; the ``you did not ask for this'' check covers approvals, revokes and swaps, not payments.
