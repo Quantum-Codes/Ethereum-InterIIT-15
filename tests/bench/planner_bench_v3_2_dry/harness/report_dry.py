@@ -55,7 +55,7 @@ def main() -> int:
                 if d.get("status") != "ok":
                     continue
                 cid = d["case_id"]
-                first_f = PACKAGE_ROOT / "first_attempts" / "raw" / model / vdir.name / f.name
+                first_f = (PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw" / model / vdir.name / f.name
                 if not first_f.exists() or cid not in cases:
                     rows.append({"model": model, "variant": vdir.name, "case_id": cid, "rep": d["rep"],
                                  "missing_first": True})

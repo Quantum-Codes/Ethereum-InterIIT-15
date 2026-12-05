@@ -17,7 +17,7 @@ from run_bench import _simulate_lookup_reply, load_cases  # noqa: E402
 
 def main() -> int:
     cases = {c["id"]: c for c in load_cases(PACKAGE_ROOT / "dataset" / "cases.jsonl")}
-    raw_root = PACKAGE_ROOT / "first_attempts" / "raw" / "gemma-4-12b" / "v1_small_model"
+    raw_root = (PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw" / "gemma-4-12b" / "v1_small_model"
     shown = 0
     for p in sorted(raw_root.glob("*.json")):
         rec = json.loads(p.read_text(encoding="utf-8"))

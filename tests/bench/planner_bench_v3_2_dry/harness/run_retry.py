@@ -256,7 +256,7 @@ def main() -> int:
     parser.add_argument(
         "--first-attempts-dir",
         type=Path,
-        default=PACKAGE_ROOT / "first_attempts" / "raw",
+        default=(PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw",
         help="Directory containing saved first-attempt JSONs.",
     )
     parser.add_argument(

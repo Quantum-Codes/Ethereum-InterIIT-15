@@ -58,7 +58,7 @@ def make(preset: str, sample: int) -> int:
     for dry_f in sorted(dry_root.glob("*/*/*.json")):
         model, variant = dry_f.parent.parent.name, dry_f.parent.name
         cap = int(models.get(model, {}).get("max_tokens") or 1024)
-        first_f = PACKAGE_ROOT / "first_attempts" / "raw" / model / variant / dry_f.name
+        first_f = (PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw" / model / variant / dry_f.name
         for side, f in (("first", first_f), ("dry", dry_f)):
             if not f.exists():
                 continue
@@ -116,7 +116,7 @@ def tally(preset: str) -> int:
     correct: Counter = Counter()
     for dry_f in (PACKAGE_ROOT / "results" / "raw_dry" / preset / "raw").glob("*/*/*.json"):
         model, variant = dry_f.parent.parent.name, dry_f.parent.name
-        for side, f in (("first", PACKAGE_ROOT / "first_attempts" / "raw" / model / variant / dry_f.name),
+        for side, f in (("first", (PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw" / model / variant / dry_f.name),
                         ("dry", dry_f)):
             if f.exists():
                 rec = json.loads(f.read_text(encoding="utf-8"))

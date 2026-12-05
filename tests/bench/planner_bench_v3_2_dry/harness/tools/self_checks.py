@@ -51,7 +51,7 @@ def check_dry_runs() -> None:
 def check_report_matches_rescore() -> None:
     cases = {c["id"]: c for c in load_cases(PACKAGE_ROOT / "dataset" / "cases.jsonl")}
     md_path, csv_path = generate_report(
-        PACKAGE_ROOT / "first_attempts" / "raw",
+        (PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw",
         PACKAGE_ROOT / "results",
     )
     assert md_path.exists() and csv_path.exists()
@@ -64,7 +64,7 @@ def check_report_matches_rescore() -> None:
         }
 
     for mid, var in LOCAL_CONFIGS:
-        vdir = PACKAGE_ROOT / "first_attempts" / "raw" / mid / var
+        vdir = (PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw" / mid / var
         direct_valid = 0
         direct_correct = 0
         direct_rescued = 0

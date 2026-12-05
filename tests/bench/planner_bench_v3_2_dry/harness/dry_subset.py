@@ -24,7 +24,7 @@ def repeats_a_tool(case: dict[str, Any]) -> bool:
 
 def hit_token_cap(root: Path, model: str, variants: list[str], case_id: str, max_tokens: int) -> bool:
     for v in variants:
-        for f in (root / "first_attempts" / "raw" / model / v).glob(f"{case_id}__rep*.json"):
+        for f in (root.parent / "planner_bench_v3_1_retry" / "first_attempts" / "raw" / model / v).glob(f"{case_id}__rep*.json"):
             d = json.loads(f.read_text(encoding="utf-8"))
             if any((t.get("completion_tokens") or 0) >= max_tokens for t in d.get("turns", [])):
                 return True

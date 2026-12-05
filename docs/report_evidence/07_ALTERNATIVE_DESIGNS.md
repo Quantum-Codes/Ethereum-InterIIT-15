@@ -109,7 +109,7 @@ Every claim below is tagged with its evidence status:
 *(Note: this 17 Nov 2026 run predates FIX39/40/42, which changed the planner prompt and node shape; planner benchmarks are scheduled to be rerun after the code freeze.)*
 
 - **Setup & Disk Provenance** (`MEASURED`): **450 runs** (`150` cases × `3` repetitions, seeds `1001..1003`, `temperature=0.2`, `top_p=0.95`, `max_tokens=1024`) per configuration across **5 local configs** (`gemma-4-12b` `v1_small_model` and `v0_baseline`, `gemma-4-e4b`, `qwen3.5-9b`, `qwen3.5-4b` on `llama.cpp b12360` with `--parallel 1 -c 65536 --reasoning off --reasoning-budget 0`, GBNF-constrained) plus the **`gemini-3.8-flash`** (`v0_baseline`, `reasoning_effort: medium`, `json_schema`) cloud reference (`2,700` total runs; `models.json:2-147`; `code/bench/planner_bench_v3_1_retry/PROVENANCE.md:16-22`).
-  - Raw v3 outputs live in `code/bench/planner_bench_v3_1_retry/first_attempts/raw/` (and identically in `code/bench/planner_bench_v3_2_dry/first_attempts/raw/`), while `code/bench/planner_bench_v3/results/` contains only `.gitkeep`.
+  - Raw v3 outputs live in `code/bench/planner_bench_v3_1_retry/first_attempts/raw/`, while `code/bench/planner_bench_v3/results/` contains only `.gitkeep`.
   - Rescored by `code/bench/planner_bench_v3_1_retry/harness/report_retry.py` using the **behaviour-equivalence judge** (`score.py:7-13`: same signing actions, questions, computed args, conditions, and signing order) against post-FIX36 `vendor/access_layer/` (commit `1df0b08`, `PROVENANCE.md:4-5`).
 - **Overall First-Attempt Results & FIX36 Checker Rescue (`REPORT_retry.md:7-14`; `summary_retry.csv:2-6`; `BENCH5.md:34-41`; `PROVENANCE.md:22`)** (`MEASURED`):
 

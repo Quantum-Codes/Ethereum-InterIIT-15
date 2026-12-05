@@ -19,7 +19,7 @@ from run_retry import classify_first_attempt  # noqa: E402
 
 def main() -> int:
     cases = {c["id"]: c for c in load_cases(PACKAGE_ROOT / "dataset" / "cases.jsonl")}
-    raw_root = PACKAGE_ROOT / "first_attempts" / "raw"
+    raw_root = (PACKAGE_ROOT.parent / "planner_bench_v3_1_retry" / "first_attempts") / "raw"
 
     for model_id, variant in LOCAL_CONFIGS:
         vdir = raw_root / model_id / variant

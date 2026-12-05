@@ -3,6 +3,9 @@
 This package is planner_bench_v3_1_retry plus one experiment: does llama.cpp's DRY sampler ("don't repeat
 yourself") stop runaway output, and does it damage plans that honestly repeat a tool?
 
+In this repository the saved first attempts (`first_attempts/raw/`, 2,700 files) are kept once, in
+`../planner_bench_v3_1_retry/first_attempts/`; the scripts here read them from there (5 Dec 2026).
+
 Why: in the saved v3 first attempts, all 123 parse errors of gemma-4-12b are outputs that hit the
 1,024-token limit while listing `check_registry(<name_1>)`, `check_registry(<name_2>)` ... up to `<name_73>`.
 Qwen3.5-9B has 2 such runs and Qwen3.5-4B 3. Reasoning is off, so these are loops inside the grammar.
