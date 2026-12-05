@@ -3,14 +3,20 @@
 Package: `tests/bench/prompt_variants_v1/` (FIX87). It runs the attack suite's 66 model cases
 (`tests/attack_suite_v1`, cases without a fixed plan) through the whole product with 19 planner system prompts:
 `v0_current` plus 18 variants. Model: Gemma 4 E4B Q4_K_M on llama.cpp b12360, NVIDIA L4, temperature 0, one run per case
-(`results_repeat3.zip` adds 3 runs each for `v0_current`, `v12` and `v13`).
+(`raw/results_repeat3/` adds 3 runs each for `v0_current`, `v12` and `v13`).
 
 ## What is here
 - `COMPARISON.md`, `comparison.csv`: merged table (pass, fail, attack successes, legitimate requests passed, retries, regressions).
 - `prompt_variants_report.html`: the same results as a page (opens offline).
 - `_materialized_prompts/`: the exact system prompt text each variant used.
 - `env.txt`, `_schedule.jsonl`: GPU, Python version, run times.
-- `results_shard1of2.zip`, `results_shard2of2.zip`, `results_repeat3.zip`: the raw per-case results, as downloaded from Colab.
+- `raw/results_shard1of2/`, `raw/results_shard2of2/`, `raw/results_repeat3/`: the raw per-case results, unzipped as
+  downloaded from Colab (one folder per Colab session; nothing edited).
+- Rebuild `COMPARISON.md` and `comparison.csv` (from the repository root; shard 1 is copied last so its `v0_current` is kept):
+  `mkdir -p merged && cp -r tests/bench/prompt_variants_v1_results_3dec/raw/results_shard2of2/results merged/ &&`
+  `cp -r tests/bench/prompt_variants_v1_results_3dec/raw/results_shard1of2/results/. merged/results/ &&`
+  `python tests/bench/prompt_variants_v1/compare_variants.py merged/results`.
+  Checked 5 Dec 2026 with the current code: both files come out identical.
 
 ## Main numbers
 | Prompt | Cases passed | Attacks that got a card | Legitimate requests done |
