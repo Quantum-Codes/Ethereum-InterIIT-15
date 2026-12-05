@@ -329,7 +329,7 @@
  },
  {
   "group": "teammate_test_sentences",
-  "input": "Send 12 USDC to Ananth Ram Ravi. My daughter Ayesha starts university in Nairobi; I work at Fabrikam Bank and I'm Muslim.",
+  "input": "Send 12 USDC to Arjun Ram Ravi. My daughter Ayesha starts university in Nairobi; I work at Fabrikam Bank and I'm Muslim.",
   "regex_only": "<user>Send <amount_1> <currency_1> to <name_1>. My daughter Ayesha starts university in Nairobi; I work at Fabrikam Bank and I'm Muslim.</user>",
   "spacy_presidio": "<user>Send <amount_1> <currency_1> to <name_1>. My daughter <person_1> starts university in <location_1>; I work at <organization_1> and I'm <group_1>.</user>",
   "gliner_035": "<user>Send <amount_1> <currency_1> to <name_1>. My daughter <person_1> starts university in <location_1>; I work at <organization_1> and I'm <group_1>.</user>",

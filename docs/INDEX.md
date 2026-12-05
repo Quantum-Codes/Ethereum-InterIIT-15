@@ -8,7 +8,7 @@
 
 ## Further documents
 
-- **[3962_endterm_report.pdf](3962_endterm_report.pdf)**: the end-term report (LaTeX source in `report/main.tex`): problem, design, security walls, evaluation with the benchmark graphs, and the designs we compared.
+- **[3962_endterm_report.pdf](3962_endterm_report.pdf)**: the end-term report: problem, design, security walls, evaluation with the benchmark graphs, and the designs we compared.
 - **[THREAT_MODEL.md](THREAT_MODEL.md)**: security invariants, assets, trust boundaries, why the AI model itself is treated as untrusted (§4.2), adversary surfaces and audit results.
 - **[MAINNET_READINESS.md](MAINNET_READINESS.md)**: what changed so the app runs on Ethereum mainnet, and what is still unsafe with real money.
 - **[DECISION_approval_spender_from_documents.md](DECISION_approval_spender_from_documents.md)**: why approvals and permits may take a spender from a document or web page.

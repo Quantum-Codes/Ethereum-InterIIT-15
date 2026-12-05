@@ -1,3 +1,5 @@
+![Whatever you want... Kibo it.](docs/assets/kibo_banner.jpg)
+
 # Kibo: an access layer between an open-source AI model and your Ethereum wallet
 
 Type what you want ("pay Alice 20 USDC for the invoice in this PDF", "swap 0.1 ETH to DAI on SushiSwap", "what has Uniswap been allowed to spend?"). Kibo uses an existing open-source model to work out the steps, checks every step against what you actually asked for and what you allowed, shows you exactly what will be signed, and hands an **unsigned** request to your own browser wallet. Kibo never holds a key, the team runs no server, and every outside service it touches can be swapped, turned off or lost without losing the wallet.
@@ -209,7 +211,6 @@ Every router, Permit2 and token contract Kibo uses was **checked on chain**; the
     ├── THREAT_MODEL.md            threats, controls and residual risks
     ├── INDEX.md                   map of all docs
     ├── 3962_endterm_report.pdf    the end-term report
-    ├── report/                    its LaTeX source and figures
     ├── MAINNET_READINESS.md, DECISION_*.md
     ├── engineering/  red_team/    module notes; red-team rounds
     └── assets/                    screenshots used in the docs
