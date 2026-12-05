@@ -94,7 +94,7 @@
         <mxCell id="59" parent="2" style="html=1;whiteSpace=wrap;overflow=width;ellipse;fillColor=#A5B4FC;strokeColor=#3730A3;strokeWidth=1.8;fontSize=14;fontColor=#A5B4FC;align=center;verticalAlign=middle;fontFamily=Inter;spacing=2;" value="" vertex="1">
           <mxGeometry height="32" width="175" x="278" y="204" as="geometry" />
         </mxCell>
-        <mxCell id="60" parent="2" style="html=1;whiteSpace=wrap;overflow=width;rounded=1;arcSize=15.63;fillColor=#F8FAFC;strokeColor=#64748B;strokeWidth=1.5;fontSize=14.0;fontColor=#0F172A;align=center;verticalAlign=middle;fontStyle=1;fontFamily=Inter;spacing=2;" value="EgressRecorder (7 Channels)&lt;br/&gt;&amp; run_record/1 Redacted Audit" vertex="1">
+        <mxCell id="60" parent="2" style="html=1;whiteSpace=wrap;overflow=width;rounded=1;arcSize=15.63;fillColor=#F8FAFC;strokeColor=#64748B;strokeWidth=1.5;fontSize=14.0;fontColor=#0F172A;align=center;verticalAlign=middle;fontStyle=1;fontFamily=Inter;spacing=2;" value="EgressRecorder (10 Channels)&lt;br/&gt;&amp; run_record/1 Redacted Audit" vertex="1">
           <mxGeometry height="64" width="276" x="284" y="366" as="geometry" />
         </mxCell>
         <mxCell id="79" parent="2" style="html=1;whiteSpace=wrap;overflow=width;rounded=1;arcSize=17.24;fillColor=#534FDE;strokeColor=none;fontSize=14.0;fontColor=#FFFFFF;align=center;verticalAlign=middle;fontStyle=1;fontFamily=Inter;spacing=2;" value="Modified Kahn Scheduler&lt;br/&gt;Reads First + Stray Branch Cull" vertex="1">
@@ -245,7 +245,7 @@
         <mxCell id="GkMNwejgyhQ3g-gFqrd3-325" parent="GkMNwejgyhQ3g-gFqrd3-324" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;fillColor=none;collapsible=0;dropTarget=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;top=0;left=0;right=0;bottom=1;strokeColor=#CBD5E1;fontFamily=Inter;textOpacity=90;" value="" vertex="1">
           <mxGeometry height="28" width="292" as="geometry" />
         </mxCell>
-        <mxCell id="GkMNwejgyhQ3g-gFqrd3-326" parent="GkMNwejgyhQ3g-gFqrd3-325" style="shape=partialRectangle;collapsible=0;dropTarget=0;pointerEvents=0;fillColor=#433BC4;fontColor=#FFFFFF;strokeColor=#CBD5E1;top=0;left=0;bottom=1;right=0;align=center;verticalAlign=middle;whiteSpace=wrap;html=1;fontFamily=Inter;fontSize=14;fontStyle=1;spacingTop=0;spacingBottom=0;" value="1. Read Tools (9)" vertex="1">
+        <mxCell id="GkMNwejgyhQ3g-gFqrd3-326" parent="GkMNwejgyhQ3g-gFqrd3-325" style="shape=partialRectangle;collapsible=0;dropTarget=0;pointerEvents=0;fillColor=#433BC4;fontColor=#FFFFFF;strokeColor=#CBD5E1;top=0;left=0;bottom=1;right=0;align=center;verticalAlign=middle;whiteSpace=wrap;html=1;fontFamily=Inter;fontSize=14;fontStyle=1;spacingTop=0;spacingBottom=0;" value="1. Read Tools (8 + 3 reader)" vertex="1">
           <mxGeometry height="28" width="292" as="geometry">
             <mxRectangle height="28" width="292" as="alternateBounds" />
           </mxGeometry>
@@ -460,7 +460,7 @@
         <mxCell id="PkhyUthVnZyAMFZfFAj7-171" parent="OI89S1T9-BFUwauoozzw-193" style="rounded=0;whiteSpace=wrap;html=1;fontSize=13.5;fontStyle=1;fontFamily=Inter;" value="doc_search" vertex="1">
           <mxGeometry height="60" width="80" x="107" y="60" as="geometry" />
         </mxCell>
-        <mxCell id="PkhyUthVnZyAMFZfFAj7-172" parent="OI89S1T9-BFUwauoozzw-193" style="rounded=0;whiteSpace=wrap;html=1;fontSize=13.5;fontStyle=1;fontFamily=Inter;" value="product_info" vertex="1">
+        <mxCell id="PkhyUthVnZyAMFZfFAj7-172" parent="OI89S1T9-BFUwauoozzw-193" style="rounded=0;whiteSpace=wrap;html=1;fontSize=11.5;fontStyle=1;fontFamily=Inter;" value="product_info" vertex="1">
           <mxGeometry height="60" width="80" x="197" y="60" as="geometry" />
         </mxCell>
         <mxCell id="GkMNwejgyhQ3g-gFqrd3-410" edge="1" parent="2" style="edgeStyle=none;html=1;endArrow=classic;startArrow=classic;strokeColor=#D97706;strokeWidth=2;dashed=1;dashPattern=6 4;exitX=1;exitY=0.5;entryX=0;entryY=0.25;fontSize=12;fontStyle=1;fontColor=#B45309;" target="OI89S1T9-BFUwauoozzw-193" value="">
@@ -546,7 +546,7 @@
         <mxCell id="162" edge="1" parent="2" source="89" style="html=1;edgeStyle=none;curved=0;rounded=0;endCap=flat;startCap=flat;endArrow=classic;startArrow=none;endFill=1;startFill=1;endSize=6;startSize=6;strokeColor=#1E293B;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.519;entryY=-0.014;entryPerimeter=0;exitDx=0;exitDy=0;entryDx=0;entryDy=0;" target="90" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="GkMNwejgyhQ3g-gFqrd3-413" parent="2" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;fillStyle=solid;direction=west;gradientDirection=north;shadow=1;size=20;fontSize=14.5;fontStyle=2;fontFamily=Inter;fillColor=#d5e8d4;gradientColor=#97d077;strokeColor=#82b366;spacing=10;" value="Web retrieval uses Tor/SOCKS5h; RPC verification uses Helios (WASM/native) per config. Planning supports Local LLM, Personal-Key Cloud, or optional zk-API. Browser wallet RPC uses a separate non-Tor path." vertex="1">
+        <mxCell id="GkMNwejgyhQ3g-gFqrd3-413" parent="2" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;fillStyle=solid;direction=west;gradientDirection=north;shadow=1;size=20;fontSize=14.5;fontStyle=2;fontFamily=Inter;fillColor=#d5e8d4;gradientColor=#97d077;strokeColor=#82b366;spacing=10;" value="Web retrieval uses Tor/SOCKS5h; RPC verification uses Helios (WASM/native) per config. Planning supports Local LLM, Personal-Key Cloud, or optional OA chat. Browser wallet RPC uses a separate non-Tor path." vertex="1">
           <mxGeometry height="174" width="288" x="1239" y="910" as="geometry" />
         </mxCell>
         <mxCell id="GkMNwejgyhQ3g-gFqrd3-414" parent="2" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;" value="" vertex="1">
@@ -561,7 +561,7 @@
         <mxCell id="GkMNwejgyhQ3g-gFqrd3-417" parent="2" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=17;fontStyle=1;fontFamily=Inter;" value="Legend" vertex="1">
           <mxGeometry height="30" width="80" x="1369" y="440" as="geometry" />
         </mxCell>
-        <mxCell id="GkMNwejgyhQ3g-gFqrd3-418" parent="2" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;shapeInside=1;fixedSize=1;fillColor=#634DEF;fontColor=#FFFFFF;fontFamily=Inter;fontSize=13.5;fontWeight=700;fontStyle=1;" value="Local / Cloud Key / zk-API&lt;br&gt;≤6 Turns • ≤5 Clarify • 1x Retry" vertex="1">
+        <mxCell id="GkMNwejgyhQ3g-gFqrd3-418" parent="2" style="shape=parallelogram;perimeter=parallelogramPerimeter;whiteSpace=wrap;html=1;shapeInside=1;fixedSize=1;fillColor=#634DEF;fontColor=#FFFFFF;fontFamily=Inter;fontSize=13.5;fontWeight=700;fontStyle=1;" value="Local / Cloud Key / OA chat&lt;br&gt;≤6 Turns • ≤5 Clarify • 1x Retry" vertex="1">
           <mxGeometry height="60" width="234" x="16" y="841" as="geometry" />
         </mxCell>
         <mxCell id="GkMNwejgyhQ3g-gFqrd3-419" parent="2" style="html=1;whiteSpace=wrap;overflow=width;rounded=1;arcSize=33.33;fillColor=#433BC4;strokeColor=none;fontSize=17.0;fontColor=#FFFFFF;align=center;verticalAlign=middle;fontStyle=1;fontFamily=Inter;spacing=2;" value="" vertex="1">

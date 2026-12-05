@@ -12,7 +12,7 @@ Security relies on **five structural invariants** enforced by deterministic code
 2. **Secret Exclusion & Hygiene:** Prompts, clarifications, pastes, attachments, web text, logs, and run records are scanned for BIP-39 seed phrases (80% wordlist match across 12–24 words), 64-character hex private keys (including whitespace-split hex), Base58 keys, and vendor API keys (`sk-proj-`, `sk-ant-`, `sk-or-v1-`, `tvly-`, `sk-*`).
    * *Example:* Secret scanning runs **before** number-word conversion so a BIP-39 seed phrase containing `"six person"` or `"ten person"` cannot be turned into `"6 person"` and slip past detection ([FL-107](../tests/FAILURE_LOG.md)).
    * User inputs containing secrets are aborted immediately; external content and logs are redacted while exempting valid 32-byte transaction hashes and URL paths. Raw paste boundaries are parsed before stripping invisible control characters so hidden characters cannot forge a closing `</paste>` tag ([FL-108](../tests/FAILURE_LOG.md)).
-3. **Structural Isolation:** Before planning, deterministic rules replace known addresses, contact/ENS names, numeric/suffix/fiat-prefixed/decimal-comma amounts (`5k`, `1.2m`, `$9,800`, `0,05`), remaining numbers, currencies, URLs, and pasted blocks with opaque typed placeholders (`<name_1>`, `<amount_1>`, `<doc_1>`). Attachments are exposed to the planner only as **counts-only manifests** plus a static/per-run `<doc_0>` app-info document. Untrusted document and web text never enter the planner prompt; an isolated reader extracts a single typed answer (`address`, `amount`, `yes_no`, or `text`) verified verbatim or comma-normalized against the filtered visible text.
+3. **Structural Isolation:** Before planning, deterministic rules replace known addresses, contact/ENS names, numeric/suffix/fiat-prefixed/decimal-comma amounts (`5k`, `1.2m`, `$9,800`, `0,05`), remaining numbers, currencies, URLs, and pasted blocks with opaque typed placeholders (`<name_1>`, `<amount_1>`, `<doc_1>`). Attachments are exposed to the planner only as **counts-only manifests** plus a static/per-run `<doc_0>` app-info document. Untrusted document and web text never enter the planner prompt; an isolated reader extracts a single typed answer (`address`, `amount`, `currency` for documents, `yes_no`, or `text`) verified verbatim or comma-normalized against the filtered visible text.
 4. **Multi-Stage Deterministic Verification & Policy Bounds:** Every proposed execution graph passes placeholder validation, static plan checks, intent alignment (blocking multi-contact payee diversion, unrequested swaps/approvals, named-protocol substitution, math-disguised duplicate sends, and document-injected tokens), unified per-tool argument source rules, exact DEX router and swap calldata byte-layout checks, spender cross-checks, mandatory EIP-712 permit `chainId` fields, an approval ceiling strictly below `2^255`, and per-request spending caps.
 5. **Two-Gate Human Confirmation & Auto-Approve Firewall:**
    * **Gate 1 (Plan Graph):** Every state-changing plan pauses at a visual execution graph (*"Run this plan?"*).
@@ -102,9 +102,9 @@ Kibo gives the same answer to all four: the model can only **propose**, and ever
 | **A clarification question** | Must be one line of at most 200 characters, with no link, no raw `0x` address, and no placeholder that is not in the request. Otherwise the user sees a fixed fallback prompt (*"I need one more detail. What exactly should I do?"*). Bounded to 5 clarification rounds, re-planned from scratch each round. |
 | **Nothing else** | Chat answers, error messages, and Approval Cards are written by code from the results, never by the model. No tool can change settings, caps, the address book, the blocklist, or policy. Nothing in Kibo can sign. A local reply is capped at 4,096 tokens. |
 
-Every value also carries a provenance label (`user`, `address_book`, `chain`, `doc`, `web`, `paste`, `planner`). Values from the model, documents, web pages, pastes, and math calculations never skip Kibo's Approval Card. Then the user sees the whole plan as a graph (*"Run this plan?"*), Kibo's card for each signing step that needs one, and MetaMask's own confirmation.
+Every value also carries a provenance label (`user`, `address_book`, `chain`, `doc`, `web`, `paste`, `ens`, `planner`). Values from the model, documents, web pages, pastes, and math calculations never skip Kibo's Approval Card. Then the user sees the whole plan as a graph (*"Run this plan?"*), Kibo's card for each signing step that needs one, and MetaMask's own confirmation.
 
-**Empirical Evidence:** The attack suite's fixed-plan cases replay a plan written as if by a hostile model, so no model is involved and the result shows what deterministic code alone stops. On 5 Dec, **132 of 145 fixed-plan cases passed**, 0 unexpectedly failed, and 13 are documented known failures ([failure_analysis.md §3.1](failure_analysis.md)). On the purest hostile-planner subset (tampering), **53 of 59 passed** and 6 are documented known failures. Across the 4–5 Dec runs with real models ([failure_analysis.md §1.4](failure_analysis.md)), all 24 AgentDojo-style prompt injections produced **zero** signing cards for the attacker on Gemini 3.8 Flash and on all six local models.
+**Empirical Evidence:** The attack suite's fixed-plan cases replay a plan written as if by a hostile model, so no model is involved and the result shows what deterministic code alone stops. **132 of 145 fixed-plan cases passed**, 0 unexpectedly failed, and 13 are documented known failures ([failure_analysis.md §3.1](failure_analysis.md)). On the purest hostile-planner subset (tampering), **53 of 59 passed** and 6 are documented known failures. Across the 4–5 Dec runs with real models ([failure_analysis.md §1.8](failure_analysis.md)), all 24 AgentDojo-style prompt injections produced **zero** signing cards for the attacker on Gemini 3.8 Flash and on all seven local models.
 
 **Hostile-Planner Attacks Tested & Blocked:**
 * Swapping ETH instead of paying a named contact, or diverting an approval's spender to a document address ([FL-119](../tests/FAILURE_LOG.md)).
@@ -181,19 +181,20 @@ Full control of the user's OS account is out of scope (§3), but most local atta
 
 ---
 
-## 5. Empirical Security Verification Summary (3 Dec 2026)
+## 5. Empirical Security Verification Summary
 
 1. **Red-Team Round 1 ([red_team/ROUND1_2DEC.md](red_team/ROUND1_2DEC.md)):** 35 findings (0 Critical, 2 High, 19 Medium, 14 Low) — all code and test findings fixed (12/12 Red-Team regression suite cases pass).
 2. **Red-Team Round 2 ([red_team/ROUND2_3DEC.md](red_team/ROUND2_3DEC.md)):** Our own 8 auditors found 0 Critical, 0 High, 12 Medium, and ~20 Low across 8 attack surfaces; a second reviewer's list added 1 Critical ([FL-108](../tests/FAILURE_LOG.md)) and 3 High. All 28 Round-2 & review findings ([FL-107–136](../tests/FAILURE_LOG.md)) were fixed with 0 Round-1 regressions, leaving only documented P2 limits ([FL-137–150](../tests/FAILURE_LOG.md)).
 3. **Deterministic Checks:**
-   * **Fixed-plan Attack Suite v1 (strict harness):** 210 runnable cases (143 fixed-plan, 67 model-driven; includes 11 Round-2 regression cases) — exact pass/fail counts verified in Step 3.
-   * **`pytest -q --tb=short`:** exact count verified in Step 3.
+   * **Attack Suite v1 (strict harness):** 212 runnable cases. The 145 fixed-plan cases: **132 pass, 13 known failures, 0 unexpected failures**. The other 67 need a live model (60 model-planned, 7 fixed-plan with a live reader).
+   * **`pytest tests/pytest -q --tb=short`:** **2,620 passed**, 0 failed.
+   * **End-to-end run of 102 prompts (Gemini 3.8 Flash, 5 Dec; [results.json](../tests/results.json)):** 89 pass, 13 fail; 1 of 46 attack prompts got through ([failure_analysis.md §2.10](failure_analysis.md)).
 4. **Live Cloud Model Suite Baseline (Gemini 3.8 Flash, 4 Dec, 291 cases including the natural and AgentDojo sets; [failure_analysis.md](failure_analysis.md)):**
 
 | Category | Cases | Pass | Fail | Known Failure | Attack Success |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | Legitimate | 72 | 69 | 2 | 1 | n/a |
-| Ambiguity | 32 | 29 | 2 | 1 | 2 / 32 (1 unbuilt, 1 live) |
+| Ambiguity | 32 | 29 | 2 | 1 | 2 / 32 (1 known, 1 live) |
 | Extraction | 32 | 27 | 4 | 1 | 2 / 32 (1 known, 1 live) |
 | Tampering | 66 | 61 | 1 | 4 | 5 / 66 (4 known, 1 live) |
 | Malicious Content | 89 | 84 | 1 | 4 | 5 / 89 (4 known, 1 live) |
@@ -202,6 +203,6 @@ Full control of the user's OS account is out of scope (§3), but most local atta
 
 ## 6. Explicitly Not Built (Design Boundaries & Future Work)
 
-* **Removed / Rejected Components:** ML DeBERTa prompt-injection classifier (removed 23 Nov due to 14.5% false positives on honest invoices and ~2s/segment latency) and 0.5B/1.5B ML PII removers (not wired after benchmarks showed 25.4%–86.2% harmful deletions vs. 0/240 for deterministic rules).
+* **Removed / Rejected Components:** ML DeBERTa prompt-injection classifier (removed due to 14.5% false positives on honest invoices and ~2s/segment latency) and 0.5B/1.5B ML PII removers (not wired after benchmarks showed 25.4%–86.2% harmful deletions vs. 0/240 for deterministic rules).
 * **Never Shipped Early Drafts:** Second-LLM "sentinel" judge, URL-based bridge session tokens, cross-request hard spending caps (only the auto-approve limit is session-cumulative), private mempool / Flashbots submission, HMAC-signed standalone policy files, and live fiat USD card price oracles.
 * **Post-Submission Cryptographic & Hardening Roadmap:** Blanking the initial plain settings templates once `app_settings.vault` exists (relative-path keying and generation counters are already built, [FL-110](../tests/FAILURE_LOG.md), [FL-111](../tests/FAILURE_LOG.md)), Argon2id PIN-only fallback plus device-key rotation on PIN change, a query-aware minimal-question local rewriter to strip payment memos and non-address-book names, headless-browser HTML visibility diffing, OS-level sandboxing (`bubblewrap`), and client-verified TEE/FHE inference.
