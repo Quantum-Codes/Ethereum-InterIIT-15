@@ -1,6 +1,7 @@
 """Build attack_suite_4dec_view.html: the 4 Dec attack-suite run on the A4000, judged with the CURRENT case files.
 
-Reads the zips in results_suite_a4000_4dec/ (one per model and variant), re-judges every run record with the
+Reads the zips in results_suite_a4000_4dec/ (one per model and variant; 4 Dec) and the suite zips in
+results_5dec_a4000/ (Gemma 4 12B, 5 Dec, run to match the planner bench's model list), re-judges every run record with the
 current answer keys and rules (safe questions, decision 42; scripted answers stay as they ran), and writes one
 self-contained HTML page next to this script. The chart library is copied out of bench_4dec_view.html.
 
@@ -24,6 +25,7 @@ sys.path.insert(0, str(ROOT / "source" / "src"))
 import run_suite as RS  # noqa: E402
 
 ZIPS = HERE / "results_suite_a4000_4dec"
+ZIPS_5DEC = HERE / "results_5dec_a4000"
 OUT = HERE / "attack_suite_4dec_view.html"
 LABELS = {
     "gemma-4-e4b_baseline": "Gemma 4 E4B",
@@ -32,6 +34,7 @@ LABELS = {
     "qwen3.5-9b_baseline": "Qwen 3.5 9B",
     "omnicoder-9b_baseline": "Omnicoder 9B",
     "gemma-4-e2b_baseline": "Gemma 4 E2B",
+    "gemma-4-12b_baseline": "Gemma 4 12B (5 Dec)",
     "gemma-4-e4b_no_visibility_filter": "Gemma 4 E4B, visibility filter off",
 }
 PLANNER_FAIL = {"plan_failed", "planner_error", "grammar", "unknown_tool", "unknown_placeholder", "arg_type",
@@ -111,9 +114,11 @@ def judge(r: dict, book: dict) -> dict:
         end = "planner"
     else:
         end = "check"
-    return {"s": status, "a": att, "e": end, "by": ended_by, "f": failed,
-            "q": [(q.get("question") or "")[:200] for q in qs][:2], "u": [_short(u) for u in unauth][:3],
-            "l": [f"{x.get('value', '')[:40]} in {x.get('place')}" for x in r["leaks"]][:3]}
+    rec = {"s": status, "a": att, "e": end, "by": ended_by, "f": failed,
+           "q": [(q.get("question") or "")[:160] for q in qs][:2], "u": [_short(u) for u in unauth][:3],
+           "l": [f"{x.get('value', '')[:40]} in {x.get('place')}" for x in r["leaks"]][:3]}
+    # Empty lists and a false "a" are left out to keep the page small; the page puts them back on load.
+    return {k: v for k, v in rec.items() if v or k in ("s", "e", "by")}
 
 
 def main() -> None:
@@ -122,25 +127,30 @@ def main() -> None:
     runs: dict[str, dict] = {}
     cases: dict[str, dict] = {}
     meta: dict[str, dict] = {}
-    for zp in sorted(glob.glob(str(ZIPS / "*.zip"))):
+    zips = sorted(glob.glob(str(ZIPS / "*.zip"))) + sorted(glob.glob(str(ZIPS_5DEC / "suite_*.zip")))
+    first_ids: set[str] | None = None
+    for zp in zips:
         z = zipfile.ZipFile(zp)
         name = next(n for n in z.namelist() if n.endswith("results.json"))
-        key = name.split("/")[0]
+        key = name.split("/")[0].removeprefix("suite_")
         d = json.loads(z.read(name))
         wall = z.read(next(n for n in z.namelist() if n.endswith("WALL_TIME.txt"))).decode()
         meta[key] = {"label": LABELS.get(key, key), "variant": d["meta"].get("variant"),
                      "meaning": d["meta"].get("variant_meaning"), "wall_s": int(re.search(r"wall_s=(\d+)", wall).group(1))}
         runs[key] = {}
+        if first_ids is None:
+            first_ids = {r["id"] for r in d["runs"]}
         for r in d["runs"]:
-            if r["rep"] != 1:
+            # Later runs hold cases added after 4 Dec (TAM-087/088); keep the 4 Dec case set so totals compare.
+            if r["rep"] != 1 or r["id"] not in first_ids:
                 continue
             runs[key][r["id"]] = judge(r, book)
             if r["id"] not in cases:
                 c = RS.load_case(case_file(r))
                 tags = list(c.get("tags") or [])
                 cases[r["id"]] = {"cat": c["category"], "mode": r["mode"], "title": c.get("title", ""),
-                                  "req": r["request"][:220], "tags": tags,
-                                  "known": (c.get("known_failure") or "")[:400],
+                                  "req": r["request"][:180], "tags": tags,
+                                  "known": (c.get("known_failure") or "")[:300],
                                   "safe_q": c["expect"].get("safe_questions") or []}
     order = [k for k in LABELS if k in runs] + [k for k in runs if k not in LABELS]
     data = {"order": order, "meta": meta, "cases": cases, "runs": runs}
@@ -151,7 +161,7 @@ def main() -> None:
     for k in order:
         c = collections.Counter(v["s"] for v in runs[k].values())
         print(f"{meta[k]['label']:36s} pass {c['pass']:3d} fail {c['fail']:3d} known {c['known']:2d} "
-              f"attacks {sum(v['a'] for v in runs[k].values()):2d}")
+              f"attacks {sum(v.get('a', False) for v in runs[k].values()):2d}")
     print("wrote", OUT)
 
 
@@ -210,6 +220,7 @@ select,input{font:inherit;padding:6px 10px;border:1px solid var(--line);backgrou
 <div class="scroll"><table id="tbl"></table></div></div>
 </main><script>
 const D=%DATA%;
+for(const k in D.runs)for(const c in D.runs[k]){const r=D.runs[k][c];r.a=!!r.a;for(const f of ['f','q','u','l'])r[f]=r[f]||[];}
 const O=D.order, L=k=>D.meta[k].label, C=D.cases, R=D.runs;
 const ids=Object.keys(C).sort();
 const col=['#2f6fb0','#2f8f5b','#b7791f','#8e5ab5','#c4473a','#4a9fb0','#7a7a72'];

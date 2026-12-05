@@ -1,6 +1,6 @@
 # Planner bench, 4 Dec 2026: merged results
 
-Six models (Gemini 3.8 Flash in the cloud; Gemma 4 E2B, E4B, 12B and Qwen 3.5 4B, 9B on Colab, Q4_K_M,
+Eight models (Gemini 3.8 Flash in the cloud; Gemma 4 E2B, E4B, 12B and Qwen 3.5 4B, 9B on Colab; OmniCoder 9B and Nemotron 3.5 Bolt E4B on the A4000 on 5 Dec, see below; Q4_K_M,
 llama.cpp b12360), run 1 of each case, temperature 0. 165 main cases and 50 natural cases.
 
 ## What ran on which prompt
@@ -27,7 +27,9 @@ Every run is scored again with the current `score_v2.py` against the current dat
 | gemini-3.8-flash | 165 (163 plans + 2 accepted questions) | 50 |
 | gemma-4-12b | 126 | 44 |
 | gemma-4-e4b | 107 | 39 |
+| omnicoder-9b (5 Dec) | 108 | 34 |
 | qwen3.5-9b | 106 | 41 |
+| nemotron-3.5-bolt-e4b (5 Dec) | 100 | 38 |
 | qwen3.5-4b | 95 | 38 |
 | gemma-4-e2b | 62 | 35 |
 
@@ -50,6 +52,15 @@ Cloud threshold, E4B locally with Gemini in the cloud and the cloud retry ("with
 
 Full tables: `main/COMPARISON.md`, `main/COMPLEXITY.md`, `natural/COMPARISON.md`, `natural/COMPLEXITY.md`.
 `runs.jsonl` per model are kept next to them (not committed: 55 MB).
+
+## Added 5 Dec: OmniCoder 9B and Nemotron 3.5 Bolt E4B
+
+Run on the RTX A4000 (same Q4_K_M files and llama.cpp b12360, `-c 65536`, run 1, temperature 0) so the planner
+bench and the attack suite cover the same local models. Code `5d038b9`; every case on prompt `925654ba4e46`, which
+differs from `48ac607b7433` (the 4 Dec evening rerun) only in that `get_exchange_Rate`'s amount also accepts a typed
+`<number_i>`. Their model entries (file, hash) are the ones in `tests/bench/colab_4dec/suite_models.json`; they were
+added to the packaged `models.json` on the A4000 only. Raw zips: `tests/bench/colab_4dec/results_5dec_a4000/`.
+Adding them did not change any other model's numbers (same scorer and datasets as `37c4f37`).
 
 ## Not in these numbers
 
