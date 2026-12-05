@@ -227,6 +227,8 @@ The table summarizes each external party. Full details on what each can see, and
 
 ### Details by external party
 
+Every AI model below, local or cloud, planner or reader, is treated as untrusted. The safeguards are the same whether the model makes a mistake or is hostile (prompt-injected, run by a hacked provider, or loaded from tampered weights); [`THREAT_MODEL.md` §4.2](THREAT_MODEL.md) gives the full account.
+
 #### Self-Hosted AI Model (`llama-server`, default)
 
 **What it can see**

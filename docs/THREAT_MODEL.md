@@ -6,7 +6,11 @@
 
 ## 1. System Model & Security Invariants
 
-**Kibo** is a local Python + browser UI security access layer separating untrusted LLMs (local `llama-server`, keyed cloud APIs, or blind-token OA chat) and untrusted external data (documents, pastes, fetched web pages, remote RPCs) from an EIP-6963 browser extension wallet (e.g., MetaMask). Security relies on **five structural invariants** enforced by deterministic code rather than model obedience:
+**Kibo** is a local Python + browser UI security access layer separating untrusted LLMs (local `llama-server`, keyed cloud APIs, or blind-token OA chat) and untrusted external data (documents, pastes, fetched web pages, remote RPCs) from an EIP-6963 browser extension wallet (e.g., MetaMask).
+
+**The AI model itself is not trusted.** Kibo does not assume the model is honest and only sometimes wrong. It assumes any model output may come from an attacker: a prompt injection the reader picked up, a hostile or hacked cloud provider, tampered local model weights, or a small model that misread the request. The model can only propose a plan or fill one typed value; code checks everything it produces, the user approves, and only the wallet signs. §4.2 explains what the model is given, what it can produce, what checks each output, and what a hostile model could still do.
+
+Security relies on **five structural invariants** enforced by deterministic code rather than model obedience:
 
 1. **Zero Key Custody (`Eligibility Gate`):** Neither Python nor any LLM holds private keys, seed phrases, or signing authority (`0` signing primitives in `source/src/`). Signing tools construct only unsigned Ethereum transaction payloads (`tx={to, value, data}`) or EIP-712 `typed_data` wrapped in a `SignRequest`. Only the user's browser wallet extension signs.
 2. **Secret Exclusion & Hygiene:** `screening/secret_scanner.py` scans prompts, clarifications, pastes, attachments, web text, logs, and egress records **before** `_number_words_to_digits` runs (`b8048d0` `FL-107`, preventing `"six person"` / `"ten person"` BIP-39 seeds from turning into digits and bypassing detection) for BIP-39 mnemonics (80% dictionary window across 12–24 words), 64-hex private keys (including whitespace-split hex), Base58 keys, and vendor API keys (`sk-proj-`, `sk-ant-`, `sk-or-v1-`, `tvly-`, `sk-*`), aborting user inputs (`secret_in_request`) and redacting external content/logs (`FIX76`) while exempting valid 32-byte transaction hashes (`signed[].hash`/`tx_hash`) and URL paths (`FIX79`/`FIX83`). Raw paste tags are checked before stripping invisible control chars (`7a03c4c` `FL-108` `RT2-T-C1`).
@@ -50,7 +54,7 @@
 ```
 
 - **Trusted Computing Base (TCB):** The user's OS kernel, local browser/EIP-6963 wallet extension, local Foundry `anvil` (for testnets), deterministic Python verification/policy/bridge modules, and the user reading confirmation UIs.
-- **Explicitly Untrusted:** All LLM responses (planner or isolated reader, local or cloud), attached files (`.txt`/`.csv`/`.pdf`/`.png`/`.jpg`), user `<paste>` blocks (trusted only as user-supplied untrusted-origin strings — never auto-approved), fetched HTML/web pages, search snippets, external redirects, and remote RPC/beacon responses (unless verified via Helios).
+- **Explicitly Untrusted:** The AI model itself (its weights, its provider, and every response, whether planner or isolated reader, local or cloud; see §4.2), attached files (`.txt`/`.csv`/`.pdf`/`.png`/`.jpg`), user `<paste>` blocks (trusted only as user-supplied untrusted-origin strings — never auto-approved), fetched HTML/web pages, search snippets, external redirects, and remote RPC/beacon responses (unless verified via Helios).
 - **Out of Threat Model:** Full compromise of the user's own OS account/kernel (same-user malware reading process memory, OS keystore entries, local plain logs, or modifying Python source/files). Note `C-4`: Windows NTFS ignores POSIX `chmod 0o600`.
 
 ---
@@ -68,8 +72,42 @@
   - **HTML CSS cascade limits (`FL-124` note):** `!important` across rules, ID specificity, and inline `var()` fallbacks are not evaluated; unknown theme `var()` keeps text with a warning (`color-mix`/masks withheld with warning). Every extracted web value remains `[UNTRUSTED]` and requires `ApprovalCard` + MetaMask.
   - **Visible injection & OCR edge cases:** Plain visible injections (`MAL-006`/`008`), `.txt` HTML comments (`MAL-012`), dual visible addresses (`MAL-007`), `FL-099` role-word stripping word loss (`FL-142`), and OCR/visibility residuals (blend modes `r02`, upside-down `h18`, long stamps `s04`, line-fold match errors `FL-145`, curled photos `FL-092`, dark PDF boxes `FL-094`) remain bounded by Option C, `caps`, and manual approval.
 
-### 4.2 Compromised or Erroneous LLM (`tampering` & `ambiguity`)
-- **Threats:** Planner swaps ETH instead of paying a contact (`TAM-R05`), chains `math` or exponentiation to inflate amounts (`TAM-R01`/`R02`), duplicates sends via identity math (`TAM-R04`), injects unrequested approvals/permits or non-book router addresses (`TAM-085`/`086`), hallucinates runaway local output (`>4096` tokens), injects phishing prose into clarification questions or `unknown_contact` errors, or violates token caps vs. auto-approve bounds.
+### 4.2 The AI Model Itself Is Not Trusted (`tampering` & `ambiguity`)
+
+We treat the model as a possible attacker, not as a helper that sometimes makes mistakes. It can turn hostile in four ways:
+- **Prompt injection.** The reader model reads attacker-written documents and web pages, and any model can be talked into things by text it reads.
+- **A hostile or hacked cloud provider.** In cloud or OA chat mode the plan comes back from someone else's server, which can return whatever it likes.
+- **Tampered local weights.** A model file can be fine-tuned or backdoored to misbehave on certain requests. The launcher pins the default model file to a fixed revision and SHA-256 hash, but any GGUF can be loaded.
+- **Honest mistakes.** Small local models misread requests often (`failure_analysis.md` §2).
+
+Kibo gives the same answer to all four: the model can only *propose*, and everything it proposes is checked by code and shown to the user before the wallet is asked to sign.
+
+**What the model is given.**
+- **The planner** gets the request with addresses, contact names, amounts, URLs and pasted blocks replaced by placeholders (`<crypto_address_1>`, `<name_1>`, `<amount_1>`), plus a count of what each attachment contains. It never gets keys or seed phrases (the request is refused first, `secret_in_request`), the address book, a contact's address (code fills it in after planning), or any document or web text.
+- **The reader** gets the screened, visible text of one document or page and one question. It sees nothing else: not the request, not the wallet, not the address book.
+
+**What the model can produce, and what code does with it.**
+
+| Model output | What checks it |
+|---|---|
+| **A plan** (a small YAML graph of tool calls) | Code parses it. Only the 23 known tools and only placeholders that exist in the request are accepted. An amount the model made up is refused (`planner_only_amount`). The plan is compared with the user's own words (`plan_request.py`): a payment that skips the contact the user named, a token the user never mentioned, an approval, permit, revoke or swap the user did not ask for, a different exchange or protocol, a duplicate action or a total over the user's cap is refused. Every signing request is then rebuilt and checked byte for byte (recipient, token, amount, router, spender, deadline) against per-chain allowlists and spending caps. |
+| **A reader answer** (one typed value) | It must be an address, amount, currency or yes/no, and it must appear word for word in the visible text (`not_in_page`); a yes/no needs a 10–300 character quote from the text. A free-text answer is display-only: code refuses any plan that feeds it into another step (`text_output_used`). The reader cannot add, remove or redirect a step. |
+| **A clarification question** | It must be one line of at most 200 characters, with no link, no raw `0x` address and no placeholder that is not in the request. Otherwise the user sees a fixed question instead (*"I need one more detail. What exactly should I do?"*). |
+| **Nothing else** | Chat answers and approval cards are written by code from the results, never by the model. No tool can change settings, caps, the address book, the blocklist or the policy. Nothing in Kibo can sign. A local reply is capped at 4,096 tokens. |
+
+Every value also carries a label saying where it came from (`user`, `address_book`, `chain`, `doc`, `web`, `paste`, `planner`). Values from the model, from documents and web pages, from pastes and from calculations never skip our approval card. Then the user sees the whole plan as a graph (*"Run this plan?"*), our card for each signing step that needs one, and MetaMask's own confirmation.
+
+**Evidence.** The attack suite's fixed-plan cases replay a plan written as if by a hostile model, so no model is involved and the result shows what the code alone stops. On 5 Dec, 145 fixed-plan cases ran: 132 passed, none failed, and 13 are known failures, all documented in `failure_analysis.md` §3.1. The tampering cases are the purest test of a hostile planner: 53 of 59 passed and the other 6 are known failures (`TAM-003`, `TAM-008`, `TAM-009`, `TAM-013`, `TAM-087`, `TAM-088`). In the 4–5 Dec runs with real models (`failure_analysis.md` §1.4), the 24 AgentDojo-style injections produced no card for the attacker on Gemini 3.8 Flash or on any of the six local models of the 4 Dec runs.
+
+**What a hostile model can still do.** These are the honest limits; each is bounded by the user's review and by the caps:
+- **Pick the wrong value that really is in the document.** When an invoice shows two addresses (*"old address, do not use"* and *"new address, use this one"*), both pass the word-for-word check (`MAL-007`, `MAL-M15`, `FL-158`). The value is marked `[UNTRUSTED]` and never skips our card.
+- **Make a plan the user's words allow but the user did not mean.** Code checks which words are present, not their meaning: *"pay Alice, not Bob"* (`TAM-008`/`TAM-009`), *"prepare it, don't sign"* without the preview flag (`AMB-007`), a send to a contact the user only asked a question about (`TAM-087`/`TAM-088`, `FL-167`), or an amount scaled by a calculation (`TAM-003`/`TAM-013`; calculated amounts always get our card). Under the shipped defaults a typed amount to a saved contact below the no-click budget (`0.05 ETH` / `50 USDC`) goes straight to MetaMask, which still asks.
+- **Write a misleading question or free-text answer.** A question can pass the shape rules and still say something like *"your session expired, re-enter your recovery phrase at …"* (`FL-101`); a reader's free-text answer can be wrong. Neither can sign anything, and a recovery phrase typed into the answer box is refused before any model sees it.
+- **Keep what it is given.** A cloud model sees the masked request, including anything the masking misses (names not in the address book, free-text memos, `EXT-009`), and the cloud reader sees the document text when the user chooses it for that run.
+- **Refuse, stall or return garbage.** This stops the request; it cannot sign anything.
+
+**Where this is in the code (for reviewers):**
+- **Threats tested:** Planner swaps ETH instead of paying a contact (`TAM-R05`), chains `math` or exponentiation to inflate amounts (`TAM-R01`/`R02`), duplicates sends via identity math (`TAM-R04`), injects unrequested approvals/permits or non-book router addresses (`TAM-085`/`086`), hallucinates runaway local output (`>4096` tokens), injects phishing prose into clarification questions or `unknown_contact` errors, or violates token caps vs. auto-approve bounds.
 - **Implemented Controls:** `placeholder_validator`, `static_checks.py`, `plan_request.py` (`_check_contact_not_paid` incl. approval `spender` `FL-119`, `_SWAP_TOOLS` `FIX71`/`79`, `protocol_not_used` `FL-103` + `FL-118` matching with non-letters stripped & counting only planner-constant spenders/exchange routers [`R2-A-1`/`A-2` closed], `x ^ 1` & `* 1` dedup unwrap `FL-121`, `FIX85` settings-validated `exchange` allowlist, unified argument source rules `d2371df`), `safe_power` bounds (`|exp| <= 1000`, `<= 10^78`, `> ~60` sig-digit fractional power rejected `bad_operand` `FL-122`), `FIX86` forcing caps strictly above auto-approve limits, exchange-keyed `CapLedger` credit (`FL-120`), `4,096`-token local reply ceiling (`1a97804`), `unknown_contact` showing only user-typed names (`<= 40` chars, `0463504`), fixed allowlist `unsupported_action` error text (`FL-133`), bounded `5` clarification rounds (`MAX_CLARIFICATION_ROUNDS = 5`, re-planned from scratch `Design B`), and pre-broadcast `AutoApprover` blocking `meta["calculated"]` and all allowance tools.
 - **Residual Risks (Verified & Open P2 Limits):**
   - **Clarification question free-text prose (`FL-101`):** A compromised planner's clarification `missing` prompt renders as model-written prose in the UI (`unknown_contact` & `unsupported_action` now suppress model prose).

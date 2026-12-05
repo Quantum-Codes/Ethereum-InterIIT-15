@@ -8,7 +8,7 @@
 
 ## Further documents
 
-- **[THREAT_MODEL.md](THREAT_MODEL.md)**: security invariants, assets, trust boundaries, adversary surfaces and audit results.
+- **[THREAT_MODEL.md](THREAT_MODEL.md)**: security invariants, assets, trust boundaries, why the AI model itself is treated as untrusted (§4.2), adversary surfaces and audit results.
 - **[MAINNET_READINESS.md](MAINNET_READINESS.md)**: what changed so the app runs on Ethereum mainnet, and what is still unsafe with real money.
 - **[DECISION_approval_spender_from_documents.md](DECISION_approval_spender_from_documents.md)**: why approvals and permits may take a spender from a document or web page.
 - **[red_team/ROUND1_2DEC.md](red_team/ROUND1_2DEC.md)**: red-team round 1 (2 Dec 2026). It has 35 findings, each with where, why, fix and test; all code findings are fixed in FIX71–FIX79.
