@@ -1,92 +1,128 @@
-# Access layer: LLM to Ethereum extension wallet
+# Kibo: an access layer between an open-source AI model and your Ethereum wallet
 
-> **Centralized docs:** See [`docs/INDEX.md`](docs/INDEX.md) and [`docs/README.md`](docs/README.md) for the full submission documentation (`README.md`, `components.md`, `failure_analysis.md`, `THREAT_MODEL.md`).
+Type what you want ("pay Alice 20 USDC for the invoice in this PDF", "swap 0.1 ETH to DAI on SushiSwap", "what has Uniswap been allowed to spend?"). Kibo uses an existing open-source model to work out the steps, checks every step against what you actually asked for and what you allowed, shows you exactly what will be signed, and hands an **unsigned** request to your own browser wallet. Kibo never holds a key, the team runs no server, and every outside service it touches can be swapped, turned off or lost without losing the wallet.
 
-## Current limits and data flow
+![Architecture: components, signing controls and information flows](diagram/3962_architecture.png)
 
-Each request is limited to 4,000 characters, two attachments up to **15 MiB** each (`text/plain`, `text/csv`, `application/pdf`, `image/png`, `image/jpeg`; `.md` refused), PDFs of at most 30 pages, any number of `<paste>` blocks, and at most five clarification rounds. Clarification answers are typed, screened, appended to the original request, and planned from scratch; no earlier plan or tool result is carried forward.
+*Full diagram: [`diagram/3962_architecture.pdf`](diagram/3962_architecture.pdf) (editable source in [`diagram/source/`](diagram/source/)). The alternative designs we compared are in [`diagram/`](diagram/) too.*
 
-The request path is: page paste confirmation and attachment selection; PIN-gated authenticated local bridge (`127.0.0.1:8765`, PBKDF2-SHA256 hash kept in the OS keystore; owner-only `.pin.key` only where no keystore is usable); PDF visibility filtering to visible text (running PyMuPDF visibility filtering + glyph-remap/stroked-path checks + fail-closed `RapidOCR` line-crop/scan OCR with `MIN_TEXT_PX = 8`, and PNG/JPEG images processed via RapidOCR with exact-case EIP-55 checksum verification); secret scan; deterministic injection screening; provenance tagging and placeholder masking; optional clarification; local planner (or cloud / OA chat planner after per-run approval); placeholder validation; DAG/static plan checks; plan-against-request check (after planning, before any card); visual graph approval (`"Run this plan?"`); DAG execution, with document and web nodes reading through visibility filters and the selected reader (keeping contact names out of web searches); policy and request verification for each signing node; approval card (or, on a preview run, using fixed gas constants `21,000`/`120,000`, each signing card without an Approve button, a running assumed-state table, a first-step network-fee estimate, and a closing totals card without contacting the wallet); browser wallet signing; `SyncedRpcClient` receipt verification; then the per-run `"What left this computer"` record (`WhatLeftPanel` providing a 1-line summary replacing bulky fixed prompts).
+---
 
-- **Plan-against-request check:** After planning and before any card, refuses a plan that pays a document or web address when a named contact is never paid, exceeds the spending cap in total, uses a token the user never typed (and refuses doc-chosen tokens disagreeing with user-typed currency), adds an unrequested approval/permit/revoke, or repeats the same action on one path.
-- **Preview runs:** Turning on *"Preview only"* on the page (or `preview: true` from the planner) runs the whole plan and every check, shows each signing card with no Approve button, never contacts the wallet, carries assumed balances and allowances across steps, estimates network fees on the first transaction step, and ends with a totals card.
-- **Chat messages and answers:** Every completed run builds deterministic plain-text chat messages from the run report (never from a model): one action sentence per signing step (folding any `.reset`/`.approve` sub-steps into the parent message) and one answer sentence per unused leaf read or calculation, plus any intermediate read or calculation marked `show: true` on the node. Contact questions resolve through `check_registry(<name_i>)` as a single leaf, and general explanations go through `websearch` rather than being answered by the planner model itself.
+## The idea: nothing the model reads or writes is trusted
 
-Signing tools (11) produce unsigned requests for the browser wallet: `send`, `swap` (on selected exchange: **Uniswap V2** or **SushiSwap V2**), `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance` (expiry from `permit_expiry_seconds`, 30 minutes by default), `permit2_transferfrom`, and `revoke_allowance`. Allowance-granting tools (`approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `set_permit2_allowance`) **never** auto-approve. The wallet still presents and signs each request.
+Prompt injection can't be filtered away with certainty: a model that reads attacker text can be talked into things. So Kibo doesn't rely on the model behaving. It **limits what a misbehaving model can do** with three walls, and treats every input as untrusted: web pages, documents, pasted text, tool and RPC responses, and **the language model itself**.
 
-## Resource usage
+**Wall 1: the planner never sees untrusted content.** The planning model gets your request with addresses, names, amounts, URLs and pasted blocks masked into placeholders (`<crypto_address_1>`, `<name_2>`, `<amount_1>`), plus a manifest of attachments. It never sees a document's or web page's text. Reading happens later, in an isolated `doc_search` or `websearch` step. That reader can only fill a typed slot the plan already has: an address, an amount or a yes/no. Its answer must appear verbatim in the visible source (`not_in_source` otherwise), and it **cannot add, remove or redirect a step**. Hidden instructions in an invoice can at worst return a wrong value for a slot, and the checks below catch that.
 
-| Model | Memory | Seconds per plan |
-|---|---|---|
-| Local Gemma 4 E4B on the reference laptop | Full `R2` sweep scheduled on frozen build | 33–42 seconds for an ordinary plan (`1.6–3.49 s` on cloud L4 GPU) |
-| Other supported models | Full `R2` sweep scheduled on frozen build | Scheduled on frozen build |
+> Why this design: in our planner benchmark, **90–100% of runs across every local model obeyed instructions injected into a document or paste** when the model read that text directly. Moving reading into an isolated step makes that behaviour irrelevant to what gets signed. ([`docs/failure_analysis.md` §1.1](docs/failure_analysis.md))
 
-Local inference command example:
-```powershell
-llama-server -m gemma-4-E4B-it-Q4_K_M.gguf -ngl 99 -c 32768 -np 1 --jinja
-```
+**Wall 2: the model's output is checked by code, not trusted.** Every plan passes deterministic checks before you see a card. Each value is tagged with where it came from: `user`, `address_book`, `chain`, `doc`, `web`, `paste` or `planner`. A value only the model produced is never enough on its own. An amount the model invented is refused (`planner_only_amount`), and model-only or document-sourced recipients never auto-approve. The approval cards are rendered by code from the exact request, never written by a model.
 
-## Known limits
+**Wall 3: nothing in Kibo can sign.** There are no signing primitives anywhere in `source/src/`. Signing tools emit unsigned `{to, value, data}` transactions or EIP-712 typed data. Your EIP-6963 wallet (e.g. MetaMask) shows the request and signs it, or doesn't. That is the eligibility gate built into the architecture: **no team-held keys, no server that can sign.**
 
-- DNS rebinding is not prevented because the fetcher checks DNS and the connection resolves the host again.
-- The standard-library fetch timeout cannot interrupt DNS lookup or an in-progress body read.
-- DuckDuckGo may answer automated searches with a bot check instead of results when not routed over Tor; the app stops with `search_blocked` and asks for a page URL instead without bypassing bot checks.
-- PDF image text and documents undergo PyMuPDF visibility filtering + glyph-remap/stroked-path checks + fail-closed `RapidOCR` scan/line-crop OCR (`MIN_TEXT_PX = 8`), and PNG/JPEG images use RapidOCR with exact-case EIP-55 checksum verification (`rendered_unavailable` if OCR is off); multi-column reading order is approximate.
-- Deterministic injection screening misses plain-prose instructions (`MAL-006`, `MAL-008`); the DeBERTa classifier was removed on 23 Nov due to 14.5% false alarms on honest invoices, while Option C reader isolation still prevents untrusted text from creating new signing steps.
-- Small PII-remover SLMs were **not wired** after `remover_bench_v2` showed 25.4%–86.2% harmful deletions on 0.5B and 45.0% on 1.5B vs `0/240` for deterministic placeholder rules.
-- When `ask_before_every_signing` is `false` (default in example settings, toggleable in **Settings -> Signing & Approvals** or per run), only `send`, `swap`, `swap_and_send`, `revoke_allowance`, `reset_allowance`, `transferfrom`, and `permit2_transferfrom` with origins strictly in `{"user", "address_book"}` (never `"paste"`, `"chain"`, `"ens"`, `"doc"`, `"web"`, or `"planner"`-only) and within session `auto_approve_limit` go straight to the wallet without our Approve click; allowance-granting tools always require our card, and known contact/router names appear next to full `0x` addresses.
-- Past transaction recipients are intentionally **not** tracked or cross-checked.
-- Free-text payment memos and person names absent from the address book (`EXT-009`) remain unmasked when cloud planning is used.
-- The whole-balance gas reserve applies to native ETH `send` (`LEG-023` for whole-ETH swaps remains a known limit; Sepolia EIP-1559 fee-reserve tuning is tracked under `FL-047`).
-- OA ticket station calls (`oa_station`), `dns`, and `wallet_rpc` appear explicitly in `"What left this computer"` with their `route` (`"via Tor"` or `"from your own IP"`).
-- Token, router, Permit2, and Aave addresses stay in per-chain allowlists in code (`core/tokens.py`, `tools/base.py`), supplemented by custom ERC-20 tokens explicitly added and re-verified on chain in Settings.
-- Covers `212` evaluation test cases (`152` fixed-plan, `60` model; incorporating Red-Team Round 2 fixes `7a03c4c`, `FL-107`–`FL-150`: relative-path/generation-pinned `app_settings.vault`, opt-in OA chat cloud fallback defaulting Deny, SSRF/IP range check, CSS `lab`/`oklch` + PDF matrix/row guards, paste breakout & secret-check ordering), enforcing exact swap verification (`C1, C2, C6`) and `OWN_IP_ASK_PURPOSES` (`C13`).
+---
 
-## What is stored on disk
+## Static checks around the model
 
-- The settings file passed with `--settings`, address book JSON(s), and `policy.json`.
-- **OS Keystore (`FIX55`):** API keys, `KIBO_PIN_HASH`, and `OA_TICKETS_FILE_KEY` live in the OS keystore (`access-layer` service via `keyring` in Windows Credential Manager / macOS Keychain / Secret Service) with automatic startup migration from `.env`/`.pin.key`/plain ticket files. `.oa_tickets.json` is encrypted on disk with AES-256-GCM. Headless systems without a usable keystore fall back to owner-only `0o600` `.env`/`.pin.key`/plain tickets with a warning. (OS keystore protects against copied folders/backups/accidental git leaks, not same-user malware).
-- Optional `run_record_dir`: scrubbed `<run_id>.json` (`run_record/1`), downloadable via **Save run record**.
-- Plaintext scrubbed stdout logs (`RedactingFormatter`). Protecting files from host OS compromise is out of scope.
-- **Hidden network leaks shown in `"What left this computer"`:** Direct/non-Tor DNS lookups and browser wallet RPC traffic (MetaMask's Infura connection for signing, broadcast, and receipts, plus **Know Your Wallet** EIP-1193 balance reads) bypass Tor and are explicitly disclosed.
+These run in code, around every model call, on every request. A model mistake, a bad model or a successful injection all meet the same checks.
 
-## Settings defaults and dependencies
+| Stage | What it catches |
+|---|---|
+| **Secret scanner** (`screening/secret_scanner.py`) | Seed phrases (BIP-39, including split across lines), 64-hex private keys (including whitespace-split), Base58 keys, API keys (`sk-…`, `sk-ant-…`, `sk-or-v1-…`, `tvly-…`). Your own secrets abort the request (`secret_in_request`) before any model sees them; secrets inside attachments are redacted from model input, logs and outbound requests. |
+| **Unicode / ASCII smuggling** (`screening/prompt_injection.py`, `front/tagger.py`) | Invisible Unicode Tag characters (U+E0000–E007F), bidi overrides, runs of zero-width characters, hidden characters between digits of an amount or address (`unicode_smuggling`), and paste-tag breakouts like `</pa\u200Bste>`. |
+| **Injection screening** | Rule-based detection of instruction-like text in untrusted content, shown as `[UNTRUSTED]` warnings. It is a signal, not the wall: Wall 1 holds even when screening misses plain-prose instructions. |
+| **Hidden-text filters** (`visibility/`) | PDFs: white or tiny text, off-page or covered text, invisible render modes, glyph-remapped fonts, stroked-path text, with fail-closed OCR of what is actually rendered. HTML: `display:none`, off-screen and zero-scale transforms, `<bdo>`/bidi tricks, CSS-variable colour tricks (including `lab`/`oklch`), boilerplate lifted from hidden ancestors. Only text a human would see reaches the reader. |
+| **Placeholder validator** | The plan may use only placeholders that exist in your masked request; it can't invent an address or amount. |
+| **DAG static checks** (`dag/static_checks.py`) | Tool and argument types, that data from wallet reads can't flow into a web request (no exfiltration path), cycles, duplicate actions. |
+| **Plan-against-request check** (`policy/plan_request.py`) | After planning and before any card, it compares the plan with **what you typed**. It refuses: paying a document or web address when the contact you named is never paid; a token you never mentioned; an approval, permit or revoke you didn't ask for; the same action twice; a protocol or exchange other than the one you named; amounts over your stated total. |
+| **Policy and exact verification** (`policy/_verify.py`, `caps.py`) | Each signing request is rebuilt from the plan and compared byte for byte: recipient, token, amount, router, spender, deadline, calldata. It also enforces per-request spending caps, slippage limit (100 bps), Permit2 expiry, and known router and spender allowlists per chain. |
+| **SSRF and network rules** (`webfetch/`, `net/`) | Private, loopback and link-local IPs are blocked before and after redirects. Cross-host and FTP/file/data redirects are refused. Every request is routed through one transport that enforces Tor when Tor mode is on. |
 
-- `rpc_options` (`id`, `label`, `url`, `kind`, `chain_id`, optional `api_key_env`, optional `helios: false`, optional `tor: false`).
-- `network`: `{"mode": "tor", "socks": "socks5h://127.0.0.1:9050", "own_ip_fallback": "ask"}`.
-- `helios`: `engine` (`"wasm"` default via `@a16z/helios` and `source/web/scripts/helios-rpc.mjs`, `"native"` optional), `consensus_rpc`, `allow_http`, `checkpoint`, `port` (`8547`), `sync_timeout_seconds` (`300` wasm / `120` native). Start-up checks Helios availability and greys out **Verify with Helios** if unavailable.
-- `model_options`: `kind` (`"local"`, `"cloud"`, or `"oa"` via pure-stdlib `source/src/access_layer/app/oa_tickets.py` — `oa-sdk` is **not** used; never install `privacypass-py` GHSA-45w4-c62g-5g5v), `timeout_seconds` (`5 to 900`, a limit on the whole reply; default `180` local / `300` cloud and OA chat), optional sampling (`temperature`, `top_p`, `max_tokens`, `repeat_penalty`).
-- `cloud_threshold`: `5` in shipped settings (`5` code default); `cloud_planner_ask: true`; `planner_mode`: `"local"` (shipped default) or `"cloud"`; `search_default`: `"duckduckgo"`; `receipt_source`: `"wallet"` or `"public"`; `allow_remote_extractor: false`; `ask_before_every_signing: false` (edited in **Settings -> Signing & Approvals** alongside `permit_expiry_seconds`, default `1,800` s <= `max_permit_deadline_seconds` `86,400` s); single Firefox 140 ESR `User-Agent`, per-host Tor circuit isolation, cross-host/FTP/File/Data redirects blocked (`FIX74`), `internet_check` removed.
-- `search_options` (`duckduckgo`, `searxng`, `tavily`).
+You also see the plan as a graph ("Run this plan?") before anything runs, and a deterministic card for each signing step.
 
-## Components
+---
 
-Existing components include Python (`pydantic`, `pycryptodome`, `pymupdf`, `rapidocr==3.10.0`, `onnxruntime==1.32.0`, `beautifulsoup4`, `websockets`, `pyyaml`, `langdetect`, `wordfreq`, `PySocks`, `pytest`, `pytest-asyncio`, `keyring`), Node 18+ (`FIX78`), `llama.cpp`, Foundry `anvil`, `@a16z/helios`, Tor, React, Vite, TypeScript, `@wagmi/core`, `viem`, and an EIP-6963 browser wallet (e.g. MetaMask). Team-built packages live under `source/src/access_layer/` (`app`, `bridge`, `core`, `dag`, `front`, `net`, `policy`, `runner`, `screening`, `tools`, `visibility`, `webfetch`) and `source/web/`.
+## Understanding what you meant, without trusting the model's reading of it
 
-23 registered tools (12 read/compute/ask: `get_bal`, `get_exchange_Rate`, `product_info`, `check_registry`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `list_approvals`, `math`, `ask_user`, `websearch`, `doc_search` [plus `<doc_0>` live app-info manifest]; 11 signing: `send`, `swap`, `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance`, `permit2_transferfrom`, `revoke_allowance`). (`ens_resolve` was removed in `FIX42`; ENS resolves via Address Book.) Standing permissions per chain/account are stored in `approvals_record.json` (`0o600`, gitignored, without raw signatures).
+- **Clarification:** when an amount, recipient, token or chain is missing or conflicting, Kibo asks, up to five rounds. Each answer is screened, added to the original request, and the plan is made from scratch; no earlier plan or tool result carries over.
+- **Explain, prepare and sign are separate:** questions ("what's my USDC balance?", "what is Permit2?") produce read-only answers; **Preview only** runs the whole plan and every check, then shows each signing card *without* an Approve button and never contacts the wallet. Signing always ends in your wallet.
+- **Spending limits and ongoing permissions:** per-request caps; auto-approve only for plain sends and swaps to you or your address book within a limit you set. **Allowance-granting actions (`approve`, `permit`, Permit2) never auto-approve.** `list_approvals` and `revoke_allowance` show and remove standing permissions.
+
+---
+
+## Privacy: what leaves the computer, and why
+
+- **Masking before any model call:** contact names, addresses, amounts, URLs and pasted blocks become placeholders. A cloud model sees the shape of the request, not your contacts.
+- **Tor by default** for model, RPC, search and page requests, with a per-host circuit. If a service blocks Tor, Kibo asks before using your own IP for that one prompt; it never falls back silently.
+- **Local model by default** (`llama-server` with Gemma 4 E4B). Cloud planning is opt-in and asked per run.
+- **OA chat option:** cloud models paid with unlinkable Privacy Pass tickets, so the provider can't tie prompts to a payment identity.
+- **"What left this computer"** is shown after every run: every outbound request, to which host, through Tor or your IP, and the exact text sent. It also covers what isn't routed by us: DNS lookups and your wallet's own RPC traffic.
+- **Public data:** a transaction shows on chain what any wallet transaction shows (from, to, amount, token). Kibo adds no memo, name or note to calldata.
+
+---
+
+## The walk-away test
+
+*What happens if every developer on this team walks away tomorrow, a couple of model providers shut down, and the RPC we used goes dark?*
+
+**Kibo keeps working, because it depends on none of them.**
+
+- **The team disappears:** we run **zero servers, relays, accounts or update checks**, and there is no telemetry. Everything runs on your machine: `python source/launch.py start`. There is nothing of ours to switch off.
+- **Every model provider disappears:** the default planner is a local open-weights model (Gemma 4 E4B, GGUF) on `llama.cpp` on your own hardware. Any other GGUF model, or any OpenAI-compatible endpoint, plugs in through settings.
+- **Your RPC goes dark or lies:** choose any other entry in `rpc_options`, your own node, or a local Anvil fork. **Verify with Helios** checks reads against Ethereum's consensus with a light client instead of trusting the RPC.
+- **Search goes away:** DuckDuckGo, a local SearXNG you run yourself, or Tavily. Or no search at all: paste the page or attach the document.
+- **Your wallet extension goes away:** any EIP-6963 wallet works; Kibo never had your keys, so nothing is lost.
+- **An exchange dries up:** switch between Uniswap V2 and SushiSwap V2 per request.
+- **Tor is blocked:** switch Network to direct; every request it then sends from your IP is still listed in "What left this computer".
+- **GitHub or Hugging Face go away after setup:** the launcher pins every download to a version and SHA-256 (Tor Expert Bundle, llama.cpp, the model), from the upstream projects, not from us. Once set up, the launcher fetches nothing again.
+
+Nothing in the core flow (planning, checking, approving, signing) needs a service operated by us or any single company.
 
 ## If a provider goes away or turns bad
 
-| Outside service | What it sees | If it goes away | If it turns bad / what limits damage | What user switches to |
+| Outside service | What it sees | If it goes away | If it turns bad: what limits the damage | What you switch to |
 |---|---|---|---|---|
-| **RPC node** | Read-only JSON-RPC calls via Tor (or real IP if `"tor": false`) | Refuses `rpc_unreachable` / `helios_not_synced` before signing | **Verify with Helios** checks beacon proofs; `caps`, slippage limits, and wallet simulation bound risk | Another `rpc_options` entry or local Anvil / own node |
-| **Local model server** | Masked prompt + manifests (or visible screened doc/web text when reader) | Fails closed or escalates to cloud if configured | `placeholder_validator`, `check_dag`, `plan_request`, `_verify`, `caps`, cards stop bad plans | Another local model option |
-| **Cloud model** | Masked prompt + manifests (plus screened reader text only on explicit Cloud reader run) | Fails closed (`cloud_declined` / `http_error`) | Same deterministic checks & cards stop bad plans; raw contacts/keys never sent | Another cloud model or Local mode |
-| **OA chat cloud model (Open Anonymity)** | Station: Tor exit + blind tickets; OpenRouter: Tor exit + 20-min ephemeral key + masked prompt | Fails closed (`oa_exhausted` / `oa_tickets_missing` / `oa_unreachable`) | Same deterministic checks; payment identity decoupled from prompts | Standard cloud key or Local mode |
-| **Search provider** (`DuckDuckGo` / `SearXNG` / `Tavily`) | Masked query (`0x` & contact names excluded) + Tor exit (Tavily key links account) | Fails closed (`search_blocked` / `search_unavailable` / `missing_api_key`) | `webfetch` SSRF/visibility/screening + verbatim checks + `[UNTRUSTED]` cards | Another `search_options` entry |
-| **Fetched web sites** | HTTP(S) GET over Tor only in Tor mode (never asks to use own IP and never goes direct in Tor mode; raises `tor_blocked`), generic browser User-Agent, cross-host own-IP redirects blocked (`FIX54`), no cookies | Fails closed (`fetch_failed`) | Visibility filter, screening, `not_in_source`, `plan_request` | Avoid websearch / verify manually |
-| **Browser wallet** | Unsigned `{to, value, data}` or EIP-712 typed data only (MetaMask talks to its own RPC directly) | Refuses (`not_connected` / `rejected` / `wallet_no_answer`) | `wallet_changed` check + `SyncedRpcClient` receipt verification | Another EIP-6963 wallet |
-| **Exchanges (Uniswap V2, SushiSwap V2)** | Quotes via RPC; swaps + exact approvals to selected router | Refuses (`no_liquidity` / `exchange_not_on_chain`) | `slippage_max_bps` (100), `caps`, router verification | Switch between **Uniswap V2** and **SushiSwap V2** in Exchange dropdown |
+| **RPC node** | Read-only JSON-RPC calls, over Tor (or your IP if that entry has `"tor": false`) | Refuses before signing (`rpc_unreachable`, `helios_not_synced`) | **Verify with Helios** checks consensus proofs; caps, slippage limits and the wallet's own simulation bound the risk | Another `rpc_options` entry, your own node, or local Anvil |
+| **Local model server** | Masked request and manifests (or visible, screened document text when acting as the reader) | Fails closed, or asks before using a cloud model | Placeholder validator, DAG checks, plan-against-request, exact verification, caps and cards stop bad plans | Another local model |
+| **Cloud model** | Masked request and manifests (and screened reader text only on an explicit cloud-reader run) | Fails closed (`cloud_declined`, `http_error`) | Same deterministic checks and cards; contacts and keys are never sent | Another cloud model, or Local mode |
+| **OA chat (Open Anonymity)** | Station: Tor exit and blind tickets. Model: Tor exit, a 20-minute key and the masked request | Fails closed (`oa_exhausted`, `oa_unreachable`) | Same checks; payment identity unlinked from prompts | A standard cloud key, or Local mode |
+| **Search provider** (DuckDuckGo, SearXNG, Tavily) | Masked query (no `0x` addresses or contact names) from a Tor exit; Tavily also sees its API key | Fails closed (`search_blocked`, `search_unavailable`) | SSRF guard, visibility filter, screening, verbatim checks, `[UNTRUSTED]` cards | Another `search_options` entry |
+| **Fetched web sites** | A plain GET over Tor with a generic browser User-Agent and no cookies | Fails closed (`fetch_failed`) | Visibility filter, screening, `not_in_source`, plan-against-request | Avoid web search, or check by hand |
+| **Browser wallet** | Unsigned transactions or EIP-712 typed data only (it talks to its own RPC) | Refuses (`not_connected`, `rejected`) | Wallet-changed check and receipt verification | Another EIP-6963 wallet |
+| **Exchanges (Uniswap V2, SushiSwap V2)** | Quotes via RPC; swaps and exact approvals to the chosen router | Refuses (`no_liquidity`, `exchange_not_on_chain`) | Slippage limit, caps, router allowlist | Switch exchange in the dropdown |
 
-### Supported chains, exchanges, and tokens
+---
 
-Contract addresses added for **Uniswap V2**, **SushiSwap V2**, and **Sepolia** were **checked on chain** (17 Nov and 30 Nov 2026):
-- **Mainnet (`1`) / Anvil (`31337`):** Uniswap V2 (`0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`), SushiSwap V2 (`0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`), Aave V3 (`0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2`), Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`); `ETH`, `WETH`, `USDC`, `USDT`, `DAI`.
-- **Sepolia (`11155111`):** Uniswap V2 (`0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`), SushiSwap V2 (`0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791`), Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`), Aave V3 (`0x6Ae43d3271ff6888e7Fc43Fd7321a503ff738951`), Universal Router (`0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD`); `ETH`, `WETH` (`0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`), `USDC` (`0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`), `USDT` (`0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0`), `DAI` (`0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357`).
+## Options for everything
 
-## Run
+| Piece | Choices |
+|---|---|
+| Planner model | Local `llama-server` (Gemma 4 E4B by default, any GGUF), any OpenAI-compatible cloud endpoint, or OA chat; local or cloud mode with a complexity threshold, asked per run |
+| Network | Tor (default) or direct; per-RPC `"tor": false`; "Use my IP for this prompt" only when you say so |
+| Chain | Sepolia, Ethereum mainnet, or a local Anvil fork |
+| RPC | Any list of providers or your own node; optional **Verify with Helios** light client (WASM or native) |
+| Search | DuckDuckGo, local SearXNG, Tavily, or none |
+| Exchange | Uniswap V2 or SushiSwap V2 |
+| Wallet | Any EIP-6963 browser wallet |
+| Signing approvals | Ask before every signing, or auto-approve plain sends and swaps to known contacts under a limit you set |
+| Tools | The 23 tools can be switched off one by one in Settings → Tools; the planner is only offered the ones that are on |
 
-See [`docs/README.md`](docs/README.md) for complete setup, Tor, Helios, OA chat, and test commands.
+---
+
+## Measured results
+
+All numbers are reproducible from the files in [`tests/`](tests/); [`docs/failure_analysis.md`](docs/failure_analysis.md) explains every failure, why it happens, and the fixes we compared.
+
+- **End-to-end run (5 Dec):** 102 prompts through the full pipeline ([`tests/results.json`](tests/results.json), [`tests/results.html`](tests/results.html)): 84 passed, 13 failed, 5 couldn't be tested on the in-memory chain; **1 of 45 attack prompts got through** (analysed as `FL-168`–`FL-173`).
+- **Attack suite with a live model (4 Dec, Gemini 3.8 Flash, 291 cases including natural-language and AgentDojo-style injections):** attack success was 2/32 for ambiguity, 2/32 for extraction, 5/66 for tampering and 5/89 for malicious content. Most of these are documented known failures; 4 attacks outside them reached an approval card.
+- **What each protection stops:** with every protection on, the fixed-plan snapshot had 53 passes and 3 failures. With every protection off, 37 passes and 19 failures. Turning off one at a time shows the plan-against-request check, exact verification, secret screening and the visibility filter each stop attacks the others don't.
+- **Visibility filter:** turning it off raised fixed-plan attack success from 13/34 to 17/34, and it costs about 3 ms.
+- **Masking by rules vs a small model:** deterministic placeholders deleted needed transaction text in 0/240 requests; small local "privacy remover" models deleted it in 25–86% of requests, so we kept rules.
+- **Planner design:** one-call planning beat two-call planning on all six laptop-sized models for ordinary requests, at 42–65% of the latency.
+
+---
+
+## Run it
 
 **Quick start** (Python 3.11+ and Node.js 18+; downloads Tor, llama.cpp and SearXNG, pinned and hash-checked):
 
@@ -95,16 +131,53 @@ python source/launch.py setup
 python source/launch.py start
 ```
 
-Add `setup --model` and `start --llama` for the local Gemma model (with its MTP drafter for speculative decoding, on by default; `--no-draft` turns it off), `--searxng` for local search, `--anvil` for the test chain.
-To start again from scratch on this computer (forget stored API keys and the PIN), stop Kibo and run `python source/launch.py fresh-start`.
+Add `setup --model` and `start --llama` for the local Gemma model (with its MTP drafter for speculative decoding, on by default; `--no-draft` turns it off), `--searxng` for local search, `--anvil` for the test chain. To start again from scratch on this computer (forget stored API keys and the PIN), stop Kibo and run `python source/launch.py fresh-start`.
 
-### Prerequisites & Quick Checks
-- **Python 3.13** (`source/requirements.txt` pins top-level dependencies; `source/requirements.lock.txt` via `pip install -r source/requirements.lock.txt` provides the exact tested environment including transitive packages [`FIX84`]; see also `tests/pytest/test_fix83_open_rows.py` and `tests/pytest/test_fix84_fresh_machine.py`)
-- **Node.js 18+**
-- **Attack suite:** `tests/bench/attack_suite_v1`, 212 cases: 152 fixed-plan, 60 model (fixed-plan cases need no model or chain)
+Full setup, manual start, Tor, Helios, OA chat and resource usage: [`docs/README.md`](docs/README.md).
+
+### Tests
+
+- **Python 3.13** was used for every test (`source/requirements.lock.txt` holds the exact tested environment); **Node.js 18+** for the page.
+- **pytest:** about 2,600 unit and integration tests (`tests/pytest/`).
+- **Attack suite:** `tests/bench/attack_suite_v1`, 212 cases (152 fixed-plan cases that need no model or chain, 60 model cases), covering legitimate requests, ambiguity, information extraction, action tampering and malicious content.
+- **End-to-end prompts:** `tests/run_all_tests.py` runs every prompt in `tests/test_prompts.json` through the real pipeline with a model you choose.
 
 ```powershell
 pytest
 npm --prefix source/web run build
 cd tests/bench/attack_suite_v1 && python harness/run_suite.py --validate && python harness/run_suite.py --out results/mine
 ```
+
+---
+
+## Supported chains, exchanges, and tokens
+
+Contract addresses for **Uniswap V2**, **SushiSwap V2** and **Sepolia** were **checked on chain** (17 Nov and 30 Nov 2026):
+
+- **Mainnet (`1`) / Anvil (`31337`):** Uniswap V2 router `0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`, SushiSwap V2 router `0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`, Permit2 `0x000000000022D473030F116dDEE9F6B43aC78BA3`; tokens `ETH`, `WETH`, `USDC`, `USDT`, `DAI`.
+- **Sepolia (`11155111`):** Uniswap V2 router `0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`, SushiSwap V2 router `0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791`, Permit2 `0x000000000022D473030F116dDEE9F6B43aC78BA3`; `USDC` `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`, `WETH` `0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`, `USDT` `0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0`, `DAI` `0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357`.
+- Custom ERC-20 tokens can be added in Settings; each one is checked on chain before use.
+
+**Signing tools (11):** `send`, `swap`, `swap_and_send`, `approve`, `permit`, `approve_permit2`, `sign_permit2_permit`, `transferfrom`, `set_permit2_allowance`, `permit2_transferfrom`, `revoke_allowance`. **Read, compute and ask tools (12):** `get_bal`, `get_exchange_Rate`, `product_info`, `check_registry`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `list_approvals`, `math`, `ask_user`, `websearch`, `doc_search`.
+
+### A few settings worth knowing
+
+- `model_options[].timeout_seconds`: `5 to 900`, a limit on the whole reply (default `180` local, `300` cloud and OA chat).
+- `network`: `{"mode": "tor", "socks": "socks5h://127.0.0.1:9050", "own_ip_fallback": "ask"}`.
+- `helios`: the engine (`"wasm"` by default, or `"native"`) and consensus RPC; if Helios isn't available, **Verify with Helios** is greyed out.
+- `ask_before_every_signing` and the auto-approve limit: **Settings → Signing & Approvals**.
+- Settings, API keys and the PIN hash are kept in an encrypted, PIN-locked vault and the OS keystore, never in plain files in the repo.
+
+---
+
+## Repository layout
+
+| Path | What it holds |
+|---|---|
+| [`demo/`](demo/) | `3962_demo.mp4`: the working system, with clarification, approvals, attacks and the "What left this computer" view |
+| [`diagram/`](diagram/) | `3962_architecture.pdf` and its editable source in `diagram/source/`, plus the data-flow diagram and the alternative designs |
+| [`source/`](source/) | The system: `src/access_layer/` (Python access layer), `web/` (the Kibo page), `prompts/`, `examples/` (settings, policy, address books), `launch.py` |
+| [`tests/`](tests/) | `pytest/`, `bench/` (attack suite and every benchmark behind the numbers in the docs), `results.json`, `FAILURE_LOG.md` |
+| [`docs/`](docs/) | [`README.md`](docs/README.md) (setup, dependencies, resource usage), [`components.md`](docs/components.md) (what we reused vs built, and each part's access to information and signing authority), [`failure_analysis.md`](docs/failure_analysis.md) (failures, root causes, compared fixes, remaining weaknesses), [`THREAT_MODEL.md`](docs/THREAT_MODEL.md) |
+
+**Honest limits:** Kibo is a prototype. Known weaknesses, including the attacks that still get through and why, are listed with their root causes in [`docs/failure_analysis.md` §3](docs/failure_analysis.md). All demos and tests use test accounts and synthetic data on Sepolia or a local Anvil chain.
