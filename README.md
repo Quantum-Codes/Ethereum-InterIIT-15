@@ -95,7 +95,7 @@ python source/launch.py setup
 python source/launch.py start
 ```
 
-Add `setup --model` and `start --llama` for the local Gemma model, `--searxng` for local search, `--anvil` for the test chain.
+Add `setup --model` and `start --llama` for the local Gemma model (with its MTP drafter for speculative decoding, on by default; `--no-draft` turns it off), `--searxng` for local search, `--anvil` for the test chain.
 To start again from scratch on this computer (forget stored API keys and the PIN), stop Kibo and run `python source/launch.py fresh-start`.
 
 ### Prerequisites & Quick Checks

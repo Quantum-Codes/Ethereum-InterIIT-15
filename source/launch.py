@@ -2,7 +2,7 @@
 """Kibo launcher: set up once, then start everything with one command. Standard library only.
 
     python source/launch.py setup              # Python and web packages, Tor, llama.cpp, SearXNG
-    python source/launch.py setup --model      # ...and the Gemma 4 E4B model file (about 5 GB)
+    python source/launch.py setup --model      # ...and the Gemma 4 E4B model (about 5 GB) and its MTP drafter
     python source/launch.py start              # Tor, the backend and the page; opens the browser
     python source/launch.py start --llama --searxng --anvil
     python source/launch.py status             # what is installed and what is running
@@ -81,8 +81,18 @@ MODEL_URL = "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c38
 MODEL_SHA256 = "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
 MODEL_SIZE = 4_977_171_584
 
+# The Gemma 4 E4B MTP drafter from the same pinned revision: a small "assistant" model that guesses a few
+# tokens ahead; the main model checks every guessed token, so answers are the same, only (often) faster.
+# Needs llama.cpp with ggml-org/llama.cpp#24282 (merged 8 Jun 2026; b9873 has it). On by default; --no-draft turns it off.
+DRAFT_FILE = "mtp-gemma-4-E4B-it.gguf"
+DRAFT_URL = "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/" + DRAFT_FILE
+DRAFT_SHA256 = "b6a723115efa510d3b3215db1e26790dae84cd08c2134a764f3d194f1f0c3376"
+DRAFT_SIZE = 98_653_248
+
 # llama-server flags the planner was tested with (see README "Resource usage").
 LLAMA_FLAGS = ["-c", "32768", "-np", "1", "--jinja"]
+# Added only when the drafter is used. The planner benchmarks ran without it.
+DRAFT_FLAGS = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "4"]
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 IS_WINDOWS = os.name == "nt"
 
@@ -325,13 +335,18 @@ def setup_searxng() -> None:
     run([venv_python(), SEARXNG_SCRIPT, "install", "--no-tor"])
 
 
-def setup_model() -> None:
+def setup_model(draft: bool = True) -> None:
     free = shutil.disk_usage(data_dir() if data_dir().exists() else Path.home()).free
     dest = data_dir() / "models" / MODEL_FILE
-    if not dest.exists() and free < MODEL_SIZE * 1.1:
-        raise LaunchError(f"The model needs about {MODEL_SIZE / 1e9:.1f} GB free; only {free / 1e9:.1f} GB is free.")
+    draft_dest = data_dir() / "models" / DRAFT_FILE
+    need = (0 if dest.exists() else MODEL_SIZE) + (DRAFT_SIZE if draft and not draft_dest.exists() else 0)
+    if need and free < need * 1.1:
+        raise LaunchError(f"The model needs about {need / 1e9:.1f} GB free; only {free / 1e9:.1f} GB is free.")
     download(MODEL_URL, dest, MODEL_SHA256, "Gemma 4 E4B model")
     write_manifest({"model": str(dest)})
+    if draft:
+        download(DRAFT_URL, draft_dest, DRAFT_SHA256, "Gemma 4 E4B MTP drafter")
+        write_manifest({"draft": str(draft_dest)})
 
 
 def cmd_setup(args: argparse.Namespace) -> None:
@@ -344,7 +359,8 @@ def cmd_setup(args: argparse.Namespace) -> None:
     if not args.skip_searxng:
         steps.append(("SearXNG", setup_searxng))
     if args.model:
-        steps.append(("Gemma 4 E4B model", setup_model))
+        draft = not getattr(args, "no_draft", False)
+        steps.append(("Gemma 4 E4B model" + (" and MTP drafter" if draft else ""), lambda: setup_model(draft)))
     for i, (label, step) in enumerate(steps, 1):
         print(f"[{i}/{len(steps)}] {label}")
         step()
@@ -394,11 +410,33 @@ def tor_command(tor: Path, data: Path) -> list[str]:
     return cmd
 
 
-def llama_command(server: Path, model: Path, build: str) -> list[str]:
+def llama_command(server: Path, model: Path, build: str, draft: Optional[Path] = None) -> list[str]:
     cmd = [str(server), "-m", str(model), "--host", HOST, "--port", str(PORTS["llama"]), *LLAMA_FLAGS]
     if build in GPU_BUILDS:
         cmd += ["-ngl", "99"]
+    if draft is not None:
+        cmd += ["-md", str(draft), *DRAFT_FLAGS]
+        if build in GPU_BUILDS:
+            cmd += ["-ngld", "99"]
     return cmd
+
+
+def pick_draft(args: argparse.Namespace, manifest: dict) -> tuple[Optional[Path], Optional[str]]:
+    """The drafter to use with --llama (on by default), and a note when it is left out."""
+    if getattr(args, "no_draft", False):
+        return None, "llama-server: MTP drafter off (--no-draft)"
+    if getattr(args, "draft_path", None):
+        draft = Path(args.draft_path)
+        if not draft.exists():
+            raise LaunchError(f"No drafter file at {draft}.")
+        return draft, None
+    if args.model_path:
+        return None, "llama-server: MTP drafter off (it fits only the Gemma 4 E4B model; pass --draft-path to use one with --model-path)"
+    draft = Path(manifest["draft"]) if manifest.get("draft") else None
+    if draft is None or not draft.exists():
+        raise LaunchError("No MTP drafter file: run  python source/launch.py setup --model  again "
+                          "(it keeps the model and fetches the drafter), or start with --no-draft.")
+    return draft, None
 
 
 def backend_command() -> tuple[list[str], dict]:
@@ -563,7 +601,10 @@ def plan_services(args: argparse.Namespace, manifest: dict) -> tuple[list[Servic
             model = Path(args.model_path) if args.model_path else (Path(manifest["model"]) if manifest.get("model") else None)
             if model is None or not model.exists():
                 raise LaunchError("No model file: run  python source/launch.py setup --model  (or pass --model-path FILE.gguf).")
-            services.append(Service("llama", llama_command(server, model, info.get("build", "cpu")), PORTS["llama"],
+            draft, note = pick_draft(args, manifest)
+            if note:
+                notes.append(note)
+            services.append(Service("llama", llama_command(server, model, info.get("build", "cpu"), draft), PORTS["llama"],
                                     env=lib_env(server.parent), wait_seconds=180))
 
     if args.searxng:
@@ -646,6 +687,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
     print(f"llama.cpp:       {llama['tag'] + ' ' + llama['build'] if llama else 'missing'}")
     print(f"SearXNG:         {'installed' if searxng_installed() else 'missing'}")
     print(f"Model:           {m.get('model') or 'not downloaded (setup --model)'}")
+    print(f"MTP drafter:     {m.get('draft') or 'not downloaded (setup --model)'}")
     print()
     for name, port in PORTS.items():
         print(f"{name:8} {HOST}:{port}  {'running' if port_open(port) else '-'}")
@@ -656,13 +698,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="launch.py", description="Set up and start Kibo.")
     sub = ap.add_subparsers(dest="command", required=True)
     s = sub.add_parser("setup", help="install packages and download Tor, llama.cpp and SearXNG")
-    s.add_argument("--model", action="store_true", help="also download the Gemma 4 E4B model (about 5 GB)")
+    s.add_argument("--model", action="store_true",
+                   help="also download the Gemma 4 E4B model (about 5 GB) and its MTP drafter (about 0.1 GB)")
+    s.add_argument("--no-draft", action="store_true", help="with --model: do not download the MTP drafter")
     s.add_argument("--llama-build", choices=["cpu", "vulkan", "metal"],
                    help="llama.cpp build (default: cpu; metal on Apple Silicon). vulkan uses the GPU on Windows/Linux")
     s.add_argument("--skip-searxng", action="store_true", help="do not install SearXNG")
     t = sub.add_parser("start", help="start Tor, the backend and the page (plus any extras)")
     t.add_argument("--llama", action="store_true", help="also start llama-server with the local model")
     t.add_argument("--model-path", help="GGUF file for --llama (default: the one setup --model downloaded)")
+    t.add_argument("--no-draft", action="store_true",
+                   help="start llama-server without the MTP drafter (speculative decoding is on by default)")
+    t.add_argument("--draft-path", help="drafter GGUF for --llama (default: the one setup --model downloaded)")
     t.add_argument("--searxng", action="store_true", help="also start the local SearXNG search")
     t.add_argument("--anvil", action="store_true", help="also start the Anvil test chain (needs Foundry)")
     t.add_argument("--no-tor", action="store_true", help="do not start Tor")

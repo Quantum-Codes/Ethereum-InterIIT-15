@@ -4,7 +4,7 @@ An access layer between an AI model and an EIP-6963 Ethereum extension wallet.
 
 ## Repository Layout (submission layout, 3 Dec 2026)
 
-- **`source/`** — the system: `src/` (Python access layer), `web/` (page), `prompts/`, `examples/` (settings, policy, address books, SearXNG), `reference_experiments/`, `requirements*.txt`, `launch.py` (one-command setup and start; downloads go to `%LOCALAPPDATA%ccess-layer` or `~/.local/share/access-layer`). The app's `.env` lives in `source/` (next to `examples/`).
+- **`source/`** — the system: `src/` (Python access layer), `web/` (page), `prompts/`, `examples/` (settings, policy, address books, SearXNG), `reference_experiments/`, `requirements*.txt`, `launch.py` (one-command setup and start; downloads go to `%LOCALAPPDATA%\access-layer` or `~/.local/share/access-layer`). The app's `.env` lives in `source/` (next to `examples/`).
 - **`tests/`** — `pytest/` (the pytest suite, its `conftest.py` and `fixtures/`), `bench/` (every bench, including `bench/attack_suite_v1/`), `FAILURE_LOG.md`, and `browser_tests_20261201/` (the real-wallet browser run).
 - **`docs/`** — `README.md`, `components.md`, `failure_analysis.md`, `THREAT_MODEL.md`, `PDF_REPORT_MASTER.md` at the top; internal folders below.
 

@@ -12,16 +12,17 @@ Needs only **Python 3.11+** (3.13 tested) and **Node.js 18+** with npm; the laun
 
 ```powershell
 python source/launch.py setup            # Python and web packages, Tor, llama.cpp, SearXNG
-python source/launch.py setup --model    # optional: also the Gemma 4 E4B Q4_K_M model (about 5 GB)
+python source/launch.py setup --model    # optional: also the Gemma 4 E4B Q4_K_M model (about 5 GB) and its MTP drafter (0.1 GB)
 python source/launch.py start            # Tor, backend and page; opens http://127.0.0.1:5173
 python source/launch.py start --llama --searxng --anvil   # add the local model, local search, test chain
 python source/launch.py status           # what is installed and running
 python source/launch.py fresh-start      # forget stored API keys and the PIN; next start is a first start
 ```
 
-- **Setup downloads directly, not through Tor** (nothing private is sent while installing). Every download is pinned and checked against its published SHA-256 before unpacking: Tor Expert Bundle `16.0.3`, llama.cpp `b9873` (the local-model benchmarks ran on `b12360` on Colab, see §6; `--llama-build vulkan` for a GPU on Windows/Linux, Metal on Apple Silicon), and `gemma-4-E4B-it-Q4_K_M.gguf` at a fixed Hugging Face revision. Windows, Linux and macOS (x86_64 and arm64) are covered; only Windows was run end to end.
-- Downloaded programs go to `%LOCALAPPDATA%ccess-layer` (Windows) or `~/.local/share/access-layer`, next to SearXNG; logs go to its `logs/` folder.
+- **Setup downloads directly, not through Tor** (nothing private is sent while installing). Every download is pinned and checked against its published SHA-256 before unpacking: Tor Expert Bundle `16.0.3`, llama.cpp `b9873` (the local-model benchmarks ran on `b12360` on Colab, see §6; `--llama-build vulkan` for a GPU on Windows/Linux, Metal on Apple Silicon), and `gemma-4-E4B-it-Q4_K_M.gguf` plus its MTP drafter `mtp-gemma-4-E4B-it.gguf` at a fixed Hugging Face revision. Windows, Linux and macOS (x86_64 and arm64) are covered; only Windows was run end to end.
+- Downloaded programs go to `%LOCALAPPDATA%\access-layer` (Windows) or `~/.local/share/access-layer`, next to SearXNG; logs go to its `logs/` folder.
 - **`start`** reads no settings (they stay in the PIN-locked vault) and uses the example settings' ports: Tor `9050`, llama-server `8080`, SearXNG `8888`, Anvil `8545`, backend `8765`, page `5173`. A service already listening on its port is reused (for example a Tor you run yourself). `--no-tor` skips Tor (then switch **Network** to direct in Settings). Anvil needs Foundry installed. Ctrl+C stops everything the launcher started.
+- **MTP speculative decoding is on by default with `--llama`:** llama-server gets `-md mtp-gemma-4-E4B-it.gguf --spec-type draft-mtp --spec-draft-n-max 4`. The small drafter guesses a few tokens ahead and the main model checks every one, so the plan text is the same as without it; only speed changes, and published runs on small GPUs show it can go either way (faster when most guesses are accepted, slower when few are). `start --llama --no-draft` (or `setup --model --no-draft`) leaves it out; `--draft-path FILE` picks another drafter. With `--model-path` the drafter is off unless `--draft-path` is given, because it fits only Gemma 4 E4B. **Not measured by us:** every local-model number in §6 and in `failure_analysis.md` was taken without the drafter, and this switch was not run with a model on our machines.
 - Open the page in **one** tab: the backend serves one page at a time.
 
 The manual steps below do the same by hand.

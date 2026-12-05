@@ -66,9 +66,25 @@ def test_missing_llama_build_names_the_choices():
 
 
 def test_pinned_hashes_are_hex_sha256():
-    shas = list(launch.TOR_SHA256.values()) + [s for _, s in launch.LLAMA_ASSETS.values()] + [launch.MODEL_SHA256]
+    shas = list(launch.TOR_SHA256.values()) + [s for _, s in launch.LLAMA_ASSETS.values()] + [launch.MODEL_SHA256, launch.DRAFT_SHA256]
     assert all(len(s) == 64 and int(s, 16) >= 0 for s in shas)
     assert "/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/" in launch.MODEL_URL  # pinned revision, not main
+    assert "/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/" in launch.DRAFT_URL  # same revision as the model
+    assert launch.DRAFT_URL.endswith("/" + launch.DRAFT_FILE)
+
+
+def test_setup_model_fetches_the_drafter_by_default(data, monkeypatch):
+    got = []
+    monkeypatch.setattr(launch, "download", lambda url, dest, sha, label: got.append((url, sha)) or dest)
+    monkeypatch.setattr(launch.shutil, "disk_usage", lambda p: type("U", (), {"free": 10**12})())
+    launch.setup_model()
+    assert got == [(launch.MODEL_URL, launch.MODEL_SHA256), (launch.DRAFT_URL, launch.DRAFT_SHA256)]
+    m = launch.read_manifest()
+    assert m["model"].endswith(launch.MODEL_FILE) and m["draft"].endswith(launch.DRAFT_FILE)
+    got.clear()
+    launch.write_manifest({"draft": None})
+    launch.setup_model(draft=False)
+    assert got == [(launch.MODEL_URL, launch.MODEL_SHA256)] and launch.read_manifest()["draft"] is None
 
 
 # ---------- downloads ----------
@@ -175,6 +191,15 @@ def test_llama_command_matches_tested_flags(build, gpu):
     assert cmd[cmd.index("--host") + 1] == "127.0.0.1" and cmd[cmd.index("--port") + 1] == "8080"
     assert ["-c", "32768", "-np", "1", "--jinja"] == cmd[cmd.index("-c"):cmd.index("--jinja") + 1]
     assert ("-ngl" in cmd) is gpu
+    assert "-md" not in cmd and "--spec-type" not in cmd  # no drafter unless one is given
+
+
+@pytest.mark.parametrize("build,gpu", [("cpu", False), ("vulkan", True)])
+def test_llama_command_with_drafter_turns_on_mtp(build, gpu):
+    cmd = launch.llama_command(Path("llama-server"), Path("m.gguf"), build, Path("d.gguf"))
+    assert cmd[cmd.index("-md") + 1] == "d.gguf"
+    assert cmd[cmd.index("--spec-type") + 1] == "draft-mtp" and cmd[cmd.index("--spec-draft-n-max") + 1] == "4"
+    assert ("-ngld" in cmd) is gpu
 
 
 def test_backend_runs_from_source_src():
@@ -198,7 +223,8 @@ def test_node_major():
 # ---------- start plan ----------
 
 def _args(**kw):
-    base = dict(llama=False, model_path=None, searxng=False, anvil=False, no_tor=False, no_browser=True)
+    base = dict(llama=False, model_path=None, no_draft=False, draft_path=None, searxng=False, anvil=False,
+                no_tor=False, no_browser=True)
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -258,6 +284,48 @@ def test_llama_needs_a_model(installed, monkeypatch, tmp_path):
     services, _ = launch.plan_services(_args(llama=True, model_path=str(model)), manifest)
     llama = services[0]
     assert llama.name == "llama" and str(model) in llama.cmd and not llama.critical
+
+
+@pytest.fixture
+def llama_installed(installed, monkeypatch, tmp_path):
+    monkeypatch.setattr(launch, "port_open", lambda port, host="127.0.0.1": port == 9050)
+    server = tmp_path / "llama" / ("llama-server.exe" if os.name == "nt" else "llama-server")
+    server.parent.mkdir()
+    server.write_text("")
+    model, draft = tmp_path / "m.gguf", tmp_path / "d.gguf"
+    model.write_text("")
+    draft.write_text("")
+    return {"llama": {"dir": str(server.parent), "build": "cpu"}, "model": str(model), "draft": str(draft)}
+
+
+def test_llama_uses_the_drafter_by_default(llama_installed):
+    services, notes = launch.plan_services(_args(llama=True), llama_installed)
+    cmd = services[0].cmd
+    assert cmd[cmd.index("-md") + 1] == llama_installed["draft"] and "draft-mtp" in cmd
+    assert not any("drafter" in n for n in notes)
+
+
+def test_no_draft_starts_without_mtp(llama_installed):
+    services, notes = launch.plan_services(_args(llama=True, no_draft=True), llama_installed)
+    assert "-md" not in services[0].cmd and any("--no-draft" in n for n in notes)
+
+
+def test_missing_drafter_says_run_setup_or_no_draft(llama_installed):
+    del llama_installed["draft"]
+    with pytest.raises(launch.LaunchError, match="setup --model.*--no-draft"):
+        launch.plan_services(_args(llama=True), llama_installed)
+
+
+def test_custom_model_skips_the_drafter_unless_draft_path(llama_installed, tmp_path):
+    other = tmp_path / "other.gguf"
+    other.write_text("")
+    services, notes = launch.plan_services(_args(llama=True, model_path=str(other)), llama_installed)
+    assert "-md" not in services[0].cmd and any("--draft-path" in n for n in notes)
+    services, _ = launch.plan_services(_args(llama=True, model_path=str(other), draft_path=llama_installed["draft"]),
+                                       llama_installed)
+    assert services[0].cmd[services[0].cmd.index("-md") + 1] == llama_installed["draft"]
+    with pytest.raises(launch.LaunchError, match="No drafter file"):
+        launch.plan_services(_args(llama=True, draft_path=str(tmp_path / "missing.gguf")), llama_installed)
 
 
 def test_searxng_runs_through_tor_unless_no_tor(installed, monkeypatch):
