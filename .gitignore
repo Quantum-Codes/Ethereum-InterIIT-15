@@ -3,13 +3,11 @@ __pycache__/
 .pytest_cache/
 node_modules/
 source/web/dist/
-tests/bench/results/raw/
 tests/bench/models/
 *.gguf
 .env
 *.pyc
-# Bench: packages and results are tracked; raw planner-v2 traces (527 MB) and scratch binaries are not.
-tests/bench/results/raw/
+# Bench: packages, results and raw traces are tracked (5 Dec: raw kept so every bench can be rebuilt); scratch binaries are not.
 tests/bench/scratch/
 # Zips duplicate tracked folders.
 docs/handoffs.zip

@@ -291,3 +291,4 @@ nodes:
   - `results/per_case.csv` — Full per-case outcomes, validity, failure reasons, token counts, and latencies across all 4,317 recorded traces
   - `results/failures.md` — Ranked failure taxonomy and verbatim examples across all 2,168 failing `rep=0` traces
   - `results/raw/<model_id>/<variant>/<case_id>__rep<rep>.json` — Complete saved raw model responses and scorer outputs
+- **In this repository** the files above sit directly in `tests/bench/planner_v2_results_16nov/` (raw traces in `raw/`, 4,317 files). Rebuild `summary.md`, `summary.csv`, `per_case.csv` and `failures.md` from them with `python tests/bench/planner_bench_v2/harness/report.py --results-dir tests/bench/planner_v2_results_16nov` (checked 5 Dec 2026: output identical).
