@@ -24,7 +24,7 @@ Per the 30 Nov end-term guidelines and organiser Discord rulings (`DECISIONS_AND
   - `source/` — all product code (`src/`, `web/`, `prompts/`, `examples/`, `requirements.txt`).
   - `docs/` — the three mandatory Markdown files (`README.md`, `components.md`, `failure_analysis.md` — each complete on its own) **plus** allowed extra files: our **storytelling PDF** (rendered from `../submission/PDF_REPORT_MASTER.md`), `THREAT_MODEL.md`, and any supporting figures.
   - **No `LICENSE` file** (team lead decision).
-- **Strict anonymity penalty:** Zero institute names, city names, event names, teammate usernames, or local `C:\Users` / `/home/` paths anywhere in code, docs, PDF, diagram, demo video, git author metadata, or commit messages.
+- **Strict anonymity penalty:** Zero institute names, city names, teammate usernames, or local `C:\Users` / `/home/` paths anywhere in code, docs, PDF, diagram, demo video, git author metadata, or commit messages.
 - **Rubric weights (100 pts + Eligibility Gate):**
   - **Eligibility Gate (Pass/Fail):** No team-held user private keys/seeds; no unchecked server signing.
   - **User Control & Independence (20 pts):** Local core, swappable/optional third parties (5/20 cap removed if documented), inspectability.
@@ -85,4 +85,4 @@ Per the 30 Nov end-term guidelines and organiser Discord rulings (`DECISIONS_AND
    - Create fresh repository `<team_code>_endterm_submission` (squash/new initial commit, neutral git `user.name` / `user.email`).
    - Exclude all internal working dirs (`team_lead/`, `agent_anchors/`, `external_audits/`, `project_docs/`, `gap_check/`, `research/`, `specs/`, `surfaced/`, `agent_logs/`, `report_evidence/`, `submission_archive_18nov/`).
    - **Check binary/UTF-16 logs:** Exclude or scrub `evidence/browser_tests_20261201/logs/app_terminal_part1.log` & `part2.log` (UTF-16 files committed on `main` in `5ac611c`) so raw `C:\Users\...` tracebacks and local workspace folder names cannot leak into the fresh submission repo!
-   - Run full anonymity grep (`IIT`, `Inter IIT`, the institute's name and email domain, teammate names, GitHub usernames and emails, roll numbers, `C:\Users`, `/home/`, organiser email) across **every file (UTF-8 and UTF-16) and commit**; run pytest from the fresh clone and save `tests/results.json`.
+   - Run full anonymity grep (`IIT`, the institute's name and email domain, teammate names, GitHub usernames and emails, roll numbers, `C:\Users`, `/home/`, organiser email) across **every file (UTF-8 and UTF-16) and commit**; run pytest from the fresh clone and save `tests/results.json`.
