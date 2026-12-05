@@ -33,6 +33,9 @@ def collect() -> list[Path]:
             rel = p.relative_to(REPO)
             if any(part in pv.EXCLUDED_DIR_NAMES for part in rel.parts[:-1]) or pv._is_excluded_file(rel):
                 continue
+            # Run outputs (results*/ folders here and in the attack suite) are not needed to run a bench.
+            if any(part.startswith("results") for part in rel.parts[:-1]):
+                continue
             if p.name.startswith(".env") or p.suffix == ".zip":
                 continue
             files.add(rel)
