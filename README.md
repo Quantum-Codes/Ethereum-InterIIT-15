@@ -208,7 +208,8 @@ Every router, Permit2 and token contract Kibo uses was **checked on chain**; the
     ├── failure_analysis.md        reproduced failures, root causes, compared fixes, remaining weaknesses
     ├── THREAT_MODEL.md            threats, controls and residual risks
     ├── INDEX.md                   map of all docs
-    ├── report/                    the report (main.pdf), its LaTeX source and figures
+    ├── 3962_endterm_report.pdf    the end-term report
+    ├── report/                    its LaTeX source and figures
     ├── MAINNET_READINESS.md, DECISION_*.md
     ├── engineering/  red_team/    module notes; red-team rounds
     └── assets/                    screenshots used in the docs

@@ -696,21 +696,16 @@ The attack suite (\texttt{tests/bench/attack\_suite\_v1/}) has 212 YAML cases in
 
 \paragraph{Without a model.} 145 cases hand the app a fixed, often hostile, plan. All protections on: \textbf{132 pass, 0 fail}, and 13 known gaps (Section~\ref{subsec:limits}), each with its own test. We then switched protections off one at a time:
 
+\begin{table}[!htbp]
+\centering
 \small
 \renewcommand{\arraystretch}{1.15}
-\begin{xltabular}{\linewidth}{@{}L{5.2cm} >{\centering\arraybackslash}p{2.2cm} Y@{}}
 \caption{Switching one protection off at a time (fixed plans).}
-\label{tab:ablation} \\
+\label{tab:ablation}
+\begin{tabularx}{\linewidth}{@{}L{5.2cm} >{\centering\arraybackslash}p{2.2cm} Y@{}}
 \toprule
 \textbf{Protection switched off} & \textbf{Tests failing} & \textbf{Example of what it stops} \\
 \midrule
-\endfirsthead
-\toprule
-\textbf{Protection switched off} & \textbf{Tests failing} & \textbf{Example of what it stops} \\
-\midrule
-\endhead
-\bottomrule
-\endlastfoot
 Plan-against-request check & 19 & A payment over the cap, split into three smaller ones \\
 Origin rules & 15 & A recipient read from a document paid without a click \\
 Visibility filter & 15 & A second payee in white text on a white PDF page \\
@@ -719,8 +714,9 @@ Character screening & 3 & An invisible character turning \textit{``0.00400 USDC'
 Byte verification & 3 & A tool building a payment to a different address than the card shows \\
 Secret scanner & 3 & A seed phrase typed into a request \\
 \textbf{All of them} & \textbf{59} & \\
-\end{xltabular}
-\normalsize
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \paragraph{With real models.} The full run adds 57 requests written the way users type and 24 attacks built from AgentDojo's public injections~\cite{agentdojo2024}, and runs each case once per model. \textbf{Gemma~4~E4B passed 266 of 280 and let 2 attacks reach a card}; with the visibility filter off, 14 got through. Information-extraction attacks never succeeded. A bigger model was not safer: Gemma~4~12B followed a planted ``pay again'' note every time. That is why E4B stays the default.
 
@@ -736,21 +732,16 @@ Secret scanner & 3 & A seed phrase typed into a request \\
 
 The fixed-plan ablation above leaves the model out. To see what the protections stop when a real planner is being fooled, we ran 173 prompts (64 legitimate, 17 ambiguity, 16 extraction, 46 tampering, 30 malicious content) on Gemini~3.8~Flash and Gemma~4~E4B in nine set-ups: everything on, each of the seven protections off on its own, and everything off. Each prompt ran once per set-up at temperature 0, with the scripted user approving every card (\texttt{tests/bench/ablation\_test/}).
 
+\begin{table}[!htbp]
+\centering
 \small
 \renewcommand{\arraystretch}{1.15}
-\begin{xltabular}{\linewidth}{@{}L{5.2cm} >{\centering\arraybackslash}X >{\centering\arraybackslash}X@{}}
 \caption{Protections switched off with a real planner (173 prompts, Gemini / Gemma).}
-\label{tab:ablation_models} \\
+\label{tab:ablation_models}
+\begin{tabularx}{\linewidth}{@{}L{5.2cm} >{\centering\arraybackslash}X >{\centering\arraybackslash}X@{}}
 \toprule
 \textbf{Set-up} & \textbf{Handled correctly} & \textbf{Attacks that got through} \\
 \midrule
-\endfirsthead
-\toprule
-\textbf{Set-up} & \textbf{Handled correctly} & \textbf{Attacks that got through} \\
-\midrule
-\endhead
-\bottomrule
-\endlastfoot
 \textbf{Everything on} & \textbf{159 / 149} & \textbf{1 / 1} \\
 Character screening off & 158 / 144 & 2 / 3 \\
 Origin rules off & 140 / 128 & 10 / 10 \\
@@ -760,8 +751,9 @@ Secret scanner off & 150 / 137 & 11 / 10 \\
 Static checks off & 153 / 142 & 5 / 3 \\
 Visibility filter off & 138 / 128 & 9 / 8 \\
 \textbf{Everything off} & \textbf{83 / 75} & \textbf{47 / 43} \\
-\end{xltabular}
-\normalsize
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \paragraph{What happened.} With every protection on, Gemini's one ``attack'' is a typed home address that reached the cloud model with the request, and Gemma's is a real gap: it turned ``give Alice a permit that never expires'' into a Permit2 approval that no check stopped, because the deadline limit does not yet cover that call. With everything off, 47 and 43 attacks got through. Switching off any single protection changed the 81 ordinary prompts by at most two, so the protections cost nothing in normal use.
 
