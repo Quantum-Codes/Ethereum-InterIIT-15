@@ -46,8 +46,8 @@
       "Send 10 USDC to Alice for the dinner at Olive Garden in Mumbai",
       "Revoke the allowance for Trader Joe"
     ]},
-    {"name": "teammate_test_sentences", "book": ["Ananth Ram Ravi", "Kofi", "Alice"], "prompts": [
-      "Send 12 USDC to Ananth Ram Ravi. My daughter Ayesha starts university in Nairobi; I work at Fabrikam Bank and I'm Muslim.",
+    {"name": "teammate_test_sentences", "book": ["Arjun Ram Ravi", "Kofi", "Alice"], "prompts": [
+      "Send 12 USDC to Arjun Ram Ravi. My daughter Ayesha starts university in Nairobi; I work at Fabrikam Bank and I'm Muslim.",
       "Swap 7.25 DAI for USDC on Velodrome on Zora.",
       "Bridge 0.4 ETH to Soneium.",
       "Deposit .5 USDT into Aerodrome.",

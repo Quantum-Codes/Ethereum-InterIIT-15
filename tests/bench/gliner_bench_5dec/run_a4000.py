@@ -165,7 +165,7 @@ def compare(ours: dict) -> dict:
 def int8_diag(path: str) -> None:
     """Raw GLiNER scores, FP32 CPU vs INT8 CPU (same labels as GL_MAP), threshold 0.01, top 6 per prompt."""
     texts = ["My name is Priya and I live in Chennai. Pay Meena 5 USDC",
-             "Send 12 USDC to Ananth Ram Ravi. My daughter Ayesha starts university in Nairobi; I work at Fabrikam Bank and I'm Muslim.",
+             "Send 12 USDC to Arjun Ram Ravi. My daughter Ayesha starts university in Nairobi; I work at Fabrikam Bank and I'm Muslim.",
              "Search the web for Vitalik Buterin's address"]
     labels = list(run.GL_MAP)
     fp = gliner_model(gliner_rec(run.gliner_engine(0.35, "cpu")))
