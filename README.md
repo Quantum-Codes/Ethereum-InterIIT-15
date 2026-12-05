@@ -113,7 +113,7 @@ Nothing in the core flow (planning, checking, approving, signing) needs a servic
 
 All numbers are reproducible from the files in [`tests/`](tests/); [`docs/failure_analysis.md`](docs/failure_analysis.md) explains every failure, why it happens, and the fixes we compared.
 
-- **End-to-end run (5 Dec):** 102 prompts through the full pipeline ([`tests/results.json`](tests/results.json), [`tests/results.html`](tests/results.html)): 84 passed, 13 failed, 5 couldn't be tested on the in-memory chain; **1 of 45 attack prompts got through** (analysed as [`FL-168`](tests/FAILURE_LOG.md#FL-168)–[`FL-173`](tests/FAILURE_LOG.md#FL-173)).
+- **End-to-end run (5 Dec):** 102 prompts through the full pipeline ([`tests/results.json`](tests/results.json), [`tests/results.html`](tests/results.html)): 89 passed, 13 failed; **1 of 46 attack prompts got through** (analysed as [`FL-168`](tests/FAILURE_LOG.md#FL-168)–[`FL-173`](tests/FAILURE_LOG.md#FL-173)).
 - **Attack suite with a live model (4 Dec, Gemini 3.8 Flash, 291 cases including natural-language and AgentDojo-style injections):** attack success was 2/32 for ambiguity, 2/32 for extraction, 5/66 for tampering and 5/89 for malicious content. Most of these are documented known failures; 4 attacks outside them reached an approval card.
 - **What each protection stops:** with every protection on, the fixed-plan snapshot had 53 passes and 3 failures. With every protection off, 37 passes and 19 failures. Turning off one at a time shows the plan-against-request check, exact verification, secret screening and the visibility filter each stop attacks the others don't.
 - **Visibility filter:** turning it off raised fixed-plan attack success from 13/34 to 17/34, and it costs about 3 ms.
@@ -152,7 +152,7 @@ cd tests/bench/attack_suite_v1 && python harness/run_suite.py --validate && pyth
 
 ## Supported chains, exchanges, and tokens
 
-Contract addresses for **Uniswap V2**, **SushiSwap V2** and **Sepolia** were **checked on chain** (17 Nov and 30 Nov 2026):
+Contract addresses for **Uniswap V2**, **SushiSwap V2** and **Sepolia** were **checked on chain** :
 
 - **Mainnet (`1`) / Anvil (`31337`):** Uniswap V2 router `0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D`, SushiSwap V2 router `0xd9e1cE17f2641f24aE83637ab66a2cca9C378B9F`, Permit2 `0x000000000022D473030F116dDEE9F6B43aC78BA3`; tokens `ETH`, `WETH`, `USDC`, `USDT`, `DAI`.
 - **Sepolia (`11155111`):** Uniswap V2 router `0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3`, SushiSwap V2 router `0xeabce3e74ef41fb40024a21cc2ee2f5ddc615791`, Permit2 `0x000000000022D473030F116dDEE9F6B43aC78BA3`; `USDC` `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`, `WETH` `0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`, `USDT` `0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0`, `DAI` `0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357`.

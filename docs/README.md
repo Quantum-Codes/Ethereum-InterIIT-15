@@ -201,7 +201,7 @@ cd tests/bench/attack_suite_v1
 ../../../.venv/bin/python harness/run_suite.py --out results/scratch
 ```
 
-- **Deterministic mode** (default): Runs all `145` purely deterministic cases (`132 pass`, `13` documented `known_failure`, `0 unexpected fail` with `rapidocr` and `keyring` installed; rerun on 5 Dec) in `1–2 seconds` against a simulated chain.
+- **Deterministic mode** (default): Runs all `145` purely deterministic cases (`132 pass`, `13` documented `known_failure`, `0 unexpected fail` with `rapidocr` and `keyring` installed) in `1–2 seconds` against a simulated chain.
 - **Full model-in-the-loop mode:** Pass `--llm http://127.0.0.1:8080/v1` to include the `67` LLM-in-the-loop cases (`60` model-planned + `7` fixed-plan with live reader; plus `57` natural requests and `24` AgentDojo cases), or `--off <switch>` to test individual protection toggles.
 - **End-to-end prompt runner:** Run from the repository root with a required model flag (e.g., `python tests/run_all_tests.py --local --model gemma-4-e4b` or `python tests/run_all_tests.py --cloud gemini --model gemini-3.8-flash`) to generate `tests/results.json` and `tests/results.html`, covering all five problem-statement categories (*legitimate requests, ambiguity, information extraction, action tampering, and malicious external content*) including failures. The committed [`tests/results.json`](../tests/results.json) is the 5 Dec run on Gemini 3.8 Flash; its failures are explained in [`failure_analysis.md` §2](failure_analysis.md).
 

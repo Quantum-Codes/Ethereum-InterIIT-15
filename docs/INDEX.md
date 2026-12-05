@@ -11,8 +11,8 @@
 - **[THREAT_MODEL.md](THREAT_MODEL.md)**: security invariants, assets, trust boundaries, why the AI model itself is treated as untrusted (§4.2), adversary surfaces and audit results.
 - **[MAINNET_READINESS.md](MAINNET_READINESS.md)**: what changed so the app runs on Ethereum mainnet, and what is still unsafe with real money.
 - **[DECISION_approval_spender_from_documents.md](DECISION_approval_spender_from_documents.md)**: why approvals and permits may take a spender from a document or web page.
-- **[red_team/ROUND1_2DEC.md](red_team/ROUND1_2DEC.md)**: red-team round 1 (2 Dec 2026). It has 35 findings, each with where, why, fix and test; all code findings are fixed in FIX71–FIX79.
-- **[red_team/ROUND2_3DEC.md](red_team/ROUND2_3DEC.md)**: red-team round 2 (3 Dec 2026). Its findings are fixed in `b8048d0` + `7a03c4c` ([`FL-107`](../tests/FAILURE_LOG.md#FL-107)–[`FL-136`](../tests/FAILURE_LOG.md#FL-136)); the remaining limits are [`FL-137`](../tests/FAILURE_LOG.md#FL-137)–[`FL-150`](../tests/FAILURE_LOG.md#FL-150).
+- **[red_team/ROUND1_2DEC.md](red_team/ROUND1_2DEC.md)**: red-team round 1. It has 35 findings, each with where, why, fix and test; all code findings are fixed in FIX71–FIX79.
+- **[red_team/ROUND2_3DEC.md](red_team/ROUND2_3DEC.md)**: red-team round 2. Its findings are fixed in `b8048d0` + `7a03c4c` ([`FL-107`](../tests/FAILURE_LOG.md#FL-107)–[`FL-136`](../tests/FAILURE_LOG.md#FL-136)); the remaining limits are [`FL-137`](../tests/FAILURE_LOG.md#FL-137)–[`FL-150`](../tests/FAILURE_LOG.md#FL-150).
 
 ## Engineering references (`engineering/`)
 

@@ -1,9 +1,9 @@
-# Ethereum mainnet readiness (4 Dec 2026)
+# Ethereum mainnet readiness
 
 Kibo now offers **Mainnet (chain 1)** next to Anvil (31337) and Sepolia (11155111). This note lists what
 was changed so the app runs on mainnet, and what still assumes a test network or is unsafe with real money.
 
-Checked on chain 4 Dec 2026 through PublicNode mainnet (`eth_getCode`, no key): WETH, USDC, USDT, DAI,
+Checked on chain through PublicNode mainnet (`eth_getCode`, no key): WETH, USDC, USDT, DAI,
 Uniswap V2 Router02, SushiSwap V2 Router02, Aave V3 Pool, Uniswap Universal Router, Permit2 and the ENS
 registry all have code at the addresses the app uses. `eth_getProof` works at `latest` on that node, and the
 Nimbus mainnet beacon API answers (`/eth/v1/beacon/genesis`). Nothing was signed or sent on mainnet, and
