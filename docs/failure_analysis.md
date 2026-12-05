@@ -2,7 +2,7 @@
 
 > **Evaluation Scope:** Covers the submitted `Kibo` codebase (`main`, 5 Dec 2026): paired design comparisons, reproduced failures with their root causes and fixes, local and cloud attack-suite results on the frozen build, and the remaining weaknesses and trade-offs. The attack suite has `212` runnable YAML cases. The frozen-build reruns were done on 4–5 Dec (`tests/bench/colab_4dec/`, overview in `tests/bench/README.md`): the attack suite on Gemini 3.8 Flash and seven local models, and the planner benchmark. The earlier multi-model planner sweeps (`v1`–`v3`, 15–17 Nov) predate some late changes (`list_approvals`, named DEX `exchange` routing, `product_info`, stricter harness checks) and are kept because they compare designs under the same conditions.
 
-> **A note on naming:** the cloud option paid with unlinkable Privacy Pass tickets appears in this repository under three names. **OA chat** is its current name in the app; **OpenRouter Tickets** and **zk-API / zkAPI** are earlier names that some sections, settings and result files still use. All three mean the same feature: tickets from the Open Anonymity station buy short-lived OpenRouter keys, and the model runs on OpenRouter.
+> **A note on naming:** **OA chat** is the cloud option paid with unlinkable Privacy Pass tickets: tickets from Open Anonymity's **OA ticket station** buy short-lived OpenRouter keys, and the model runs on OpenRouter. This document uses those names, as the app does. Settings saved before 4 Dec (`kind: "zkapi"`, now `kind: "oa"`) and some older result files still say zk-API; it is the same feature.
 
 ---
 
@@ -112,7 +112,7 @@ The regex tagger masks values with a fixed shape (addresses, contacts, ENS names
 ### 1.5 Tor SOCKS5h vs. Direct Connections & RPC Block Sync
 | Network Endpoint (30 Nov Linux Run) | Tor Time / Result | Direct Time / Result | Operational Trade-Off |
 |---|---|---|---|
-| zkAPI model list / ticket station | `13.7 s` / `5.3 s` (**PASS**) | `5.8 s` / `0.9 s` (PASS) | `+4.4–7.9 s` per request; protects IP across zk-API leases |
+| OA chat model list / OA ticket station | `13.7 s` / `5.3 s` (**PASS**) | `5.8 s` / `0.9 s` (PASS) | `+4.4–7.9 s` per request; protects IP across OA chat key leases |
 | PublicNode Sepolia RPC | `2.2 s` (**PASS**) | `0.2 s` (PASS) | Isolated per host inside each run via `IsolateSOCKSAuth` |
 | Google Gemini / Pocket Sepolia RPC | `8.2 s` / `6.8 s` (**HTTP 403**) | `2.5 s` / `6.0 s` (PASS) | Marked `"tor": false`; requires explicit per-prompt own-IP consent |
 | DuckDuckGo Search / `ethereum.org` | `4.2 s` / `8.5 s` (**PASS**) | Bot check FAIL / `0.7 s` | Tor bypasses home-IP DDG bot blocks |
@@ -137,7 +137,7 @@ The regex tagger masks values with a fixed shape (addresses, contacts, ENS names
 
 ### Session Vault, Bridge Auth & Network Isolation
 - **Vault Rollback & Moved-Folder Bypass:** Earlier vault encryption keyed files by absolute path (dropping encryption cleanly if a folder moved) and fell back to plain template files if `app_settings.vault` was deleted. *Fix:* Keyed vault entries by relative path, added monotonically increasing OS-keystore generation counters preventing deleted vaults (`--reset-settings-vault`) or older copies (`--accept-older-settings-vault`) from loading silently, stored PIN lockout state under a computer-wide AES-256-GCM key (`pin_attempts.json`), removed URL hash auth tokens, verified `account`/`chainId` right before MetaMask signing, and ensured Cancel/Stop checks run immediately after `eth_chainId` while continuing to track already-broadcast receipts.
-- **Network Redirects & Silent zk-API Downgrade Risk:** `302 -> ftp://` or cross-host search redirects risked triggering own-IP prompts or leaking request headers. *Fix:* Stripped non-HTTP(S) handlers, blocked cross-host and loopback redirects, stripped secret headers across redirects, restricted own-IP prompts strictly to user-configured hosts, standardized Firefox 140 ESR User-Agent headers, isolated per-host Tor circuits via `hmac(run_credential, host)[:32]`, and switched zk-API failure behavior to prompt explicitly rather than silently switching to a keyed provider.
+- **Network Redirects & Silent OA chat Downgrade Risk:** `302 -> ftp://` or cross-host search redirects risked triggering own-IP prompts or leaking request headers. *Fix:* Stripped non-HTTP(S) handlers, blocked cross-host and loopback redirects, stripped secret headers across redirects, restricted own-IP prompts strictly to user-configured hosts, standardized Firefox 140 ESR User-Agent headers, isolated per-host Tor circuits via `hmac(run_credential, host)[:32]`, and switched OA chat failure behavior to prompt explicitly rather than silently switching to a keyed provider.
 
 
 ### Red-Team Reviews
@@ -193,7 +193,7 @@ Schema validation passes cleanly (`212` cases loaded, `0` invalid: `52` legitima
 | **Headless vault without OS keystore** | Without a system keyring, vault protection relies on the 6-digit PBKDF2 PIN (`200,000` rounds, `10^6` space), `pin_attempts.json` is unkeyed, and changing the PIN does not rotate the keystore `device_key`. | Require longer passphrases with Argon2id, rotate `device_key` on password reset, or fail closed if no keystore exists. |
 | **Approvals file outside vault** | `approvals_record.json` sits outside `app_settings.vault` (`0o600`), and NTFS ACLs do not enforce POSIX `0o600` on Windows. | Move `approvals_record.json` inside the AES-256-GCM vault. |
 | **Static CSS & complex PDF edges** | `!important` specificity rules, ID selectors, inline `var()` fallbacks, gradients, PDF blend modes, upside-down text, and curled photos approximate rendering rather than inspecting painted pixels. | Extract text from rendered frames inside a sandboxed headless browser (`<= 10` pages). |
-| **Prompt fingerprint & TLS parity** | Settings-disabled tools appear in system prompt off-lists across zk-API keys; stdlib Python TLS (`JA3`/`JA4`) differs from native Firefox; `oa_tickets` CLI/price lookup lack uniform isolation. | Send canonical prompt remotely and enforce disabled tools locally; use `curl_cffi` TLS impersonation. |
+| **Prompt fingerprint & TLS parity** | Settings-disabled tools appear in system prompt off-lists across OA chat keys; stdlib Python TLS (`JA3`/`JA4`) differs from native Firefox; `oa_tickets` CLI/price lookup lack uniform isolation. | Send canonical prompt remotely and enforce disabled tools locally; use `curl_cffi` TLS impersonation. |
 | **Per-run tx counts, calldata & off-chain OS trust** | Per-run signature counts, calldata byte ceilings, off-DEX price oracles, and MetaMask/Helios own-IP traffic remain outside Python enforcement. | Add configurable max signatures per run, `bubblewrap`/OS sandboxing, and client-verified TEE/FHE inference as ecosystems mature. |
 
 
@@ -218,7 +218,7 @@ The table summarizes each external party. Full details on what each can see, and
 |---|---|---|---|
 |**Self-Hosted AI Model (`llama-server`, default)**|The masked planner request; screened document/web text if used as reader.|Stops cleanly before any signing step; can ask once to switch to a configured cloud planner.|Choose a different local model in **Settings → AI Model Engine**.|
 |**Cloud AI Model (`cloud_llm`, optional)**|The masked prompt and placeholder counts; screened document/web text only if you select the Cloud reader.|Stops cleanly before signing (`cloud_declined`, `cloud_reader_unavailable`, or HTTP error).|Switch Planner back to **Local**, pick another cloud provider, or switch to **OpenRouter Tickets**.|
-|**OpenRouter Tickets (`oa_tickets.py` + OpenRouter)**|Ticket Station: Tor exit IP, blind signature tokens, mint time. OpenRouter: Tor exit IP, ephemeral key, masked prompt.|Stops cleanly before signing and prompts you when tickets are missing or exhausted.|Switch back to **Local** or a standard API provider in Settings.|
+|**OA chat (`oa_tickets.py` + OpenRouter)**|OA ticket station: Tor exit IP, blind signature tokens, mint time. OpenRouter: Tor exit IP, ephemeral key, masked prompt.|Stops cleanly before signing and prompts you when tickets are missing or exhausted.|Switch back to **Local** or a standard API provider in Settings.|
 |**Tor Network (`127.0.0.1:9050`)**|Entry guard sees your home IP; exit node sees the destination TLS hostname.|Network-dependent requests stop with `tor_unavailable`; the app never silently uses your own IP. Local model runs keep working offline.|Switch **Network** to `"Use my own IP"` in Settings or point to another SOCKS5 port.|
 |**Execution RPC & Helios Light Client**|Blockchain queries (balances, allowances, ENS namehashes, swap quotes); with Helios, the Beacon node sees light-client queries.|Pre-run health checks stop the run (`rpc_unreachable`, `rpc_chain_mismatch`, `helios_not_synced`).|Switch RPC endpoints in the header dropdown, run local `anvil` or your own node, or disable Helios.|
 |**Web Search & Fetched Websites**|Search engines see the masked query; fetched sites see Tor-routed `GET` requests.|Stops cleanly before signing (`search_blocked`, `search_unavailable`, `tor_blocked`, `fetch_failed`).|Switch search provider (**DuckDuckGo** / **SearXNG** / **Tavily**) or omit web tools.|
@@ -264,11 +264,11 @@ The safeguards cover different questions:
 - It never learns private keys, address-book entries, or raw `0x` addresses (aside from unmasked non-book names, free-text memos, or spelled-out word amounts).
 - All deterministic verification gates still apply.
 
-#### OpenRouter Tickets (`oa_tickets.py` + OpenRouter)
+#### OA chat (`oa_tickets.py` + OpenRouter)
 
 **What it can see**
 
-- **Open Anonymity Ticket Station:** Tor exit IP, blind RSA (Rivest–Shamir–Adleman) signature tokens, and ticket mint time (zero prompt text).
+- **OA ticket station (Open Anonymity):** Tor exit IP, blind RSA (Rivest–Shamir–Adleman) signature tokens, and ticket mint time (zero prompt text).
 - **OpenRouter:** Tor exit IP, a ~20-minute ephemeral API key, and masked prompt text.
 
 **Safeguards if it misbehaves**
