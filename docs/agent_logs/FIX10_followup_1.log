@@ -1,7 +1,0 @@
-Fixed the single failure reported in [FIX10_failures_1.txt](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/FIX10_failures_1.txt):
-
-### `tests/test_dag.py::test_wp7_executor_new_sign_tools_with_patched_policy`
-- **Why the test was wrong per spec**: Per [FIX10_deadline_setting_old_prompts.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/specs/FIX10_deadline_setting_old_prompts.md), `max_permit_deadline_seconds` must reach every permit deadline / Permit2 expiration check the same way other settings do. [executor.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/dag/executor.py#L244-L264) passes `max_permit_deadline_seconds=ctx.policy.max_permit_deadline_seconds` to `spend_of` and `summarize` alongside `account` and `tokens`, matching [caps.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/caps.py#L108-L116) and [summaries.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/policy/summaries.py#L63-L71). The WP7 test's monkeypatched stubs (`fake_spend_of` and `fake_summarize`) still had the older signature without `max_permit_deadline_seconds`.
-- **Change made**: Updated `fake_spend_of` and `fake_summarize` in [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py#L1978-L2009) to accept `max_permit_deadline_seconds=None` in addition to `account=None` and `tokens=None`.
-
-*(Shell commands were not run, so pytest still needs to be re-run to verify the fix.)*

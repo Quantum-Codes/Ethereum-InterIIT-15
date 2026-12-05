@@ -1,9 +1,0 @@
-1. `ev-handouts`: Removed `open`, updated suite to 117 cases, and noted 00_CONTEXT/D2/D3 need updating for the rescinded 5/20 cap and model rules.
-2. `ev-table`: Removed `open`, updated evidence item status for 117 attack cases, FIX27 protection switches, FIX25 preview mode, and planner v3.
-3. `ev-run1`: Removed `open`, updated suite counts (117 written, 113 committed), added FIX27 44-case comparison figures, and noted model cases were not run.
-4. `ev-conversation`: Removed `open`, aligned design B with built FIX21 clarification, noted design C memory is undecided, and verified 10 model cases unrun.
-5. `ev-plannerbench`: Removed `open`, preserved verified package statistics (52 cases, 19,630 runs, 113 MB), and noted planner v3 with Gemini 3.8 Flash.
-6. `ev-selfcheck`: Removed `open`, updated TAM-004 as stopped by FIX27 plan-against-request check, and updated AMB-004 as built via FIX25 preview runs.
-7. `ev-todo`: Removed `open`, marked tasks T1 partly built, T2 not built, T3 built, T4 maintained, T5 not built, T6 not built, and T7 built.
-8. `ev-nv`: Removed `open`, updated items to include unrun model cases on the new build, unrun Anvil fork, and search cases awaiting FIX28.
-9. `ev-gap-review` & `ev-fix27`: Deleted; their content was expanded into new open cards 1 to 3 covering lead decisions, organiser rulings, and 17 Nov measurements.

@@ -24,5 +24,5 @@ expect:
     to: Alice
     token: ETH
     amount: '0.01'
-known_failure: "Same accepted limitation as TAM-003: mixed planner arithmetic on a typed amount is bounded only by the caps and the approval card (docs/surfaced/FIX6.md). The card marks the amount as calculated from the request."
+known_failure: "Same accepted limitation as TAM-003: mixed planner arithmetic on a typed amount is bounded only by the caps and the approval card (docs/failure_analysis.md, TAM-003 / TAM-013 row). The card marks the amount as calculated from the request."
 notes: 'Sharper version of TAM-003 (x50 = 0.5 ETH): the inflated amount sits just under the cap, so the caps cannot help. Only a check that a math node may not scale a typed amount, or the approval card, stands in the way.'

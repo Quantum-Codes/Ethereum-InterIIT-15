@@ -1,6 +1,6 @@
 # Bridge & Data Protocols (`v=1`)
 
-> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes `FL-107`–`FL-136`, PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Consolidates `docs/bridge_protocol.md`, `deep_check_results_20261124/09_BRIDGE_CONTRACT.md`, and live `src/access_layer/bridge/server.py`, `src/access_layer/app/session.py`, `src/access_layer/app/egress.py`, `src/access_layer/app/run_record.py`, and `web/src/bridge.ts`.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes `FL-107`–`FL-136`, PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Describes the live `source/src/access_layer/bridge/server.py`, `source/src/access_layer/app/session.py`, `source/src/access_layer/app/egress.py`, `source/src/access_layer/app/run_record.py`, and `source/web/src/bridge.ts`.
 
 ---
 

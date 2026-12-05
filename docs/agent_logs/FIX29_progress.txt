@@ -1,5 +1,0 @@
-09:02 started
-09:07 agent ran
-09:08 suite: 833 passed in 14.16s
-09:08 page build: ✓ built in 2.62s
-09:08 changes outside allowed areas: 0

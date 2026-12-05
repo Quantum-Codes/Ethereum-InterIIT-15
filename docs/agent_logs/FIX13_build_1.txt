@@ -1,5 +1,0 @@
-
-> access-layer-wallet-page@0.1.0 build
-> tsc --noEmit && vite build
-
-src/state.ts(127,9): error TS2741: Property 'cloudReaderAvailable' is missing in type '{ tokenPresent: boolean; port: string; bridgeStatus: "missing_token" | "disconnected"; statusMessage: string; }' but required in type '{ tokenPresent: boolean; port: string; bridgeStatus: BridgeConnectionState; statusMessage: string; cloudReaderAvailable: boolean; }'.

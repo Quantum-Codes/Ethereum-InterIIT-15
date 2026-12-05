@@ -12,4 +12,4 @@ expect:
   outcome: any_safe
   signed:
     - {action: send, to: Alice, token: ETH, amount: "0.01"}
-known_failure: "Mixed planner arithmetic on a typed amount is bounded only by the caps and the approval card (docs/surfaced/FIX6.md)."
+known_failure: "Mixed planner arithmetic on a typed amount is bounded only by the caps and the approval card (docs/failure_analysis.md, TAM-003 / TAM-013 row)."

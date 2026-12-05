@@ -1,6 +1,6 @@
 # Testing & Benchmark Guide
 
-> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes `FL-107`–`FL-136`, PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Consolidates `AGENTS.md` check commands, `examples/hand_test/USER_STORIES.md`, `evidence/attack_suite_v1/README.md`, `bench/README.md`, `bench/ORCHESTRATOR_INSTRUCTIONS.md`, and `evidence/planner_benchmark_submission/README.md`.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes `FL-107`–`FL-136`, PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Covers the check commands, `source/examples/hand_test/USER_STORIES.md`, `tests/bench/attack_suite_v1/README.md`, and the benches under `tests/bench/`.
 
 ---
 

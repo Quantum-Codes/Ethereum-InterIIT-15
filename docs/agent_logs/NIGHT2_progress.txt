@@ -1,9 +1,0 @@
-21:58 chain started
-22:17 FIX20: 780 passed in 14.73s; build exit 0
-22:17 committed: 4dcd68b Fix the PDF filter quirks, filter web pages, show chained math steps (FIX20, this time with code)
-22:17 BENCH3b: ran
-22:17 bench package checked and zipped
-22:17 status written: 780 passed in 12.78s
-22:22 READ_FIRST updated
-READ_FIRST parses; broken links: []
-22:22 chain finished

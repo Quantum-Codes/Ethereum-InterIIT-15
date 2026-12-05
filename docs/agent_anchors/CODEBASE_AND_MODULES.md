@@ -1,6 +1,6 @@
 # Codebase & Modules Reference (`src/access_layer/` & `web/`)
 
-> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes `FL-107`–`FL-136`, PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Consolidates the 12 legacy module docs (`docs/modules/*.md`), `web/README.md`, and live code under `src/access_layer/` and `web/src/`.
+> **Verified baseline:** `main` @ `7464b67` (3 Dec 2026, incorporating Red-Team Round 2 Fixes `FL-107`–`FL-136`, PIN-Encrypted Vault, Exponential-Backoff Rate Limiter, 23 Tools). Describes the live code under `source/src/access_layer/` and `source/web/src/`.
 
 ---
 

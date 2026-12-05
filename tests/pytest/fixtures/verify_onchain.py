@@ -1,7 +1,7 @@
 """On-chain verification helper for Uniswap V2-compatible routers and ERC-20 tokens.
 
 Usage:
-    python docs/agent_logs/verify_onchain.py <rpc_url> <router> [<expected_weth>] [--token <address> ...]
+    python tests/pytest/fixtures/verify_onchain.py <rpc_url> <router> [<expected_weth>] [--token <address> ...]
 
 Stdlib only (urllib, json). Do not run without a target RPC; test with a fake transport.
 """

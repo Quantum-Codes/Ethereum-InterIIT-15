@@ -1,1 +1,0 @@
-NOTE: THIS IS RAW RESEARCH. IF YOU WERE NOT SAID TO READ THESE THEN DONT, YOU WILL EXCEED YOUR CONTEXT WINDOW DOING THIS. if you do need, then proceed (if you are fable or opus then better delegate this to sonnet or flash or haiku and get its summary if the file you want to read is too large)

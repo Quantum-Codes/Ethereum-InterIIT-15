@@ -1276,7 +1276,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.design != "A":
         print(f"Design {args.design} ({DESIGNS[args.design]}) needs a switch in the product that does not exist "
-              "yet (TODO_FOR_CODE.md T5). Only A (the product as built) can run today.")
+              "yet. Only A (the product as built) can run today.")
         return 2
     book = load_address_book_file(Path(args.config) / "address_book.json")
     policy = load_policy_file(Path(args.config) / "policy.json")

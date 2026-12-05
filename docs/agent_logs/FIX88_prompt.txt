@@ -1,1 +1,0 @@
-Read docs/specs/FIX88_prompt_variants_v2_planner_bench.md in this folder and do exactly what it says, following its Rules section. Never start a model server or call a real model. The scratch folder for make_package.py --out is C:/Users/user/AppData/Local/Temp/claude/c6e889722ed14821/b345a6d1-5261-4197-b6d3-a8dcdaebc8f5/scratchpad/fix88 . Finish by writing docs/surfaced/FIX88.md.

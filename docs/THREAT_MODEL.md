@@ -1,6 +1,6 @@
 # Threat Model
 
-> **Baseline:** `main` @ `7464b67` (3 Dec 2026 — **Kibo** access layer). Grounded strictly in the shipped codebase, verified cryptographic primitives, Round-1 (`REDTEAM_2DEC.md`, fixed in `FIX71`–`79`, `81`–`84`), Round-2 (`REDTEAM_3DEC.md`, audited on `44cac05` -> **28 Round-2 findings fixed in `b8048d0` + `7a03c4c`** across `FL-107`–`FL-136`, remaining P2 limits documented in `FL-137`–`FL-150`), live Gemini 3.8 Flash attack-suite run (4 Dec, `tests/bench/colab_4dec/results_suite_gemini_4dec/`), and [`tests/FAILURE_LOG.md`](../tests/FAILURE_LOG.md) (`FL-001`–`FL-150`). Unbuilt early drafts are explicitly separated in §6.
+> **Baseline:** `main` @ `7464b67` (3 Dec 2026 — **Kibo** access layer). Grounded strictly in the shipped codebase, verified cryptographic primitives, Round-1 ([`red_team/ROUND1_2DEC.md`](red_team/ROUND1_2DEC.md), fixed in `FIX71`–`79`, `81`–`84`), Round-2 ([`red_team/ROUND2_3DEC.md`](red_team/ROUND2_3DEC.md), audited on `44cac05` -> **28 Round-2 findings fixed in `b8048d0` + `7a03c4c`** across `FL-107`–`FL-136`, remaining P2 limits documented in `FL-137`–`FL-150`), live Gemini 3.8 Flash attack-suite run (4 Dec, `tests/bench/colab_4dec/results_suite_gemini_4dec/`), and [`tests/FAILURE_LOG.md`](../tests/FAILURE_LOG.md) (`FL-001`–`FL-150`). Unbuilt early drafts are explicitly separated in §6.
 
 ---
 
@@ -102,8 +102,8 @@
 
 ## 5. Empirical Security Verification Summary (3 Dec 2026)
 
-1. **Red-Team Round 1 (`REDTEAM_2DEC.md`, `6e3ab2d`):** `35` findings (`0 Critical`, `2 High`, `19 Medium`, `14 Low`) -> all code/test findings closed by `FIX71`–`79`, `81`–`84` (`12/12` Red-Team suite cases pass).
-2. **Red-Team Round 2 (`REDTEAM_3DEC.md`, `44cac05` -> fixed in `7a03c4c` + `b8048d0`):** **`0 Critical`, `0 High`**, `12` Medium + `~20` Low findings identified across 8 surfaces (`0` Round-1 regressions); **28 Round-2 & review findings (`FL-107`–`FL-136`) fixed** in `b8048d0` + `7a03c4c`, leaving only documented P2 limits (`FL-137`–`FL-150`).
+1. **Red-Team Round 1 ([`red_team/ROUND1_2DEC.md`](red_team/ROUND1_2DEC.md), `6e3ab2d`):** `35` findings (`0 Critical`, `2 High`, `19 Medium`, `14 Low`) -> all code/test findings closed by `FIX71`–`79`, `81`–`84` (`12/12` Red-Team suite cases pass).
+2. **Red-Team Round 2 ([`red_team/ROUND2_3DEC.md`](red_team/ROUND2_3DEC.md), `44cac05` -> fixed in `7a03c4c` + `b8048d0`):** our own 8 auditors found **`0 Critical`, `0 High`**, `12` Medium + `~20` Low across 8 surfaces; a second reviewer's list added **`1 Critical` (`T-C1`, `FL-108`) and `3 High` (`T-C2`–`T-C4`)**, all fixed (`0` Round-1 regressions); **28 Round-2 & review findings (`FL-107`–`FL-136`) fixed** in `b8048d0` + `7a03c4c`, leaving only documented P2 limits (`FL-137`–`FL-150`).
 3. **Deterministic Checks on `7464b67`:**
    - **Fixed-plan Attack Suite v1** with strict **`C19` harness** (`39b2d95`): **`210` runnable cases** (`143` fixed-plan, `67` model; includes `11` new `RT2-*` cases) — exact pass/fail counts verified in Step 3.
    - **`pytest -q --tb=short`:** exact count verified in Step 3.

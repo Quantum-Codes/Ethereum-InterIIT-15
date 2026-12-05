@@ -1,8 +1,0 @@
-Some decisions:
-suppose we limit to laptops; even then we have a choice to connect either through extension or the desktop app wallet.
- Both have different connection methods. extensions exposes window.ethereum so then we need to have a website (our frontend) open and send all requrests to the frontend, it gets response from the wallet and then returns back the response to our py server
- Another option for desktop apps is to use a wallet sdk. this mean that since we are making a whole new wallet (wallet sdk) separate from the already present wallet (desktop app/extension), we are effective holding keys since wallet sdk may be counted wtihin our own system and now we violate the constraints. SO WE ARE LIMITING ONLY TO EXTENSIONS ON LAPTOPS. (we are not doing mobiles simply by choice, anyway extensions are highest used wallets)
-We are not doing multilingual since local models are highly vulnerable to other language prompt injections. We will have a function that checks will
-We are not doing cross chain
-We are not using WalletConnect or Metamask Connect as its only useful when you want to connect another wallet to an existing one, which doesn’t satisfy our requirements to integrate with existing one.
-Even if a remote TEE is allowed, we will not host something ourselves. Having a zero trust system (users dont trust even the team who built it itself, they can read the access layer code and then use, dont need to depend on us at all. only depend on company providers having their own internal security teams and official audits) -- this is much much stronger than just flatly claiming "oh yeah we are security guys, trust me bro i wont get your data"

@@ -1,5 +1,0 @@
-15:31 started
-15:55 agent ran
-15:55 suite: 842 passed in 28.02s
-15:55 page build: ✓ built in 6.49s
-15:55 changes outside allowed areas: 0
