@@ -4,9 +4,9 @@
 
 Kibo is a local-first security access layer between AI models (local or optional cloud / OA chat) and an EIP-6963 Ethereum browser extension wallet (such as MetaMask). It never holds private keys or signs transactions: models only propose plans or extract typed facts from isolated untrusted inputs, while deterministic code verifies every step, enforces user-set caps, and sends unsigned requests over a PIN-gated loopback bridge for wallet approval.
 
-![Kibo architecture: components, signing controls and information flows](../diagram/3962_architecture.png)
+![[kibo_login.png|Kibo architecture: components, signing controls and information flows]]
 
-*The full architecture diagram is [`diagram/3962_architecture.pdf`](../diagram/3962_architecture.pdf); its editable source is in [`diagram/source/`](../diagram/source/). [`components.md`](components.md) walks through each component and what it can see, and [`failure_analysis.md`](failure_analysis.md) covers the failures, the design comparisons and the remaining weaknesses.*
+![[dag_01.png]]
 
 ---
 
