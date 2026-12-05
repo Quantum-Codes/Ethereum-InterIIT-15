@@ -40,7 +40,7 @@ Tests planner system-prompt variants through the **real access-layer product** e
    - Default `--repeat 1`: one run per case at temperature 0, as the product ships. `--repeat 3` adds two sampled runs (temperature 0.2) per case.
    - Two sessions at once: `--shard 1/2` on one runtime and `--shard 2/2` on another; `v0_current` runs in both.
    - The product's planner retries once after an invalid reply; COMPARISON.md shows how often the first reply was valid and how often the retry rescued the run. A case that hits a model-server error or timeout is rerun once (`infra_retry/`), and a crashed server is restarted.
-   - Variants are read from `variants/` and `bench/prompts/gemma_e4b_variants/`.
+   - Variants are read from `variants/` and `bench/prompt_variants_prompts/`.
    - Runs resume automatically: finished `(model, variant)` pairs with a complete `results.json` are skipped unless `--force` is passed.
    - To run a quick subset first: add `--cases legitimate` or `--cases L01 L02 M01`.
    - To include the optional cloud reference model (`gemini-flash`): export `GEMINI_API_KEY` in the shell (never put keys in files) and pass `--models gemma-4-e4b gemini-flash`.

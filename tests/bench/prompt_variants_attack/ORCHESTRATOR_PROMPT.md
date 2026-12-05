@@ -10,7 +10,7 @@ The time limit for the whole job is about 5 hours, including setup. Work through
 
 ## Rules
 - Do not edit anything in `src/`, `prompts/`, `evidence/attack_suite_v1/cases/`, the variants
-  (`bench/prompts/gemma_e4b_variants/`, `bench/prompt_variants_attack/variants/`) or the harness. If something
+  (`bench/prompt_variants_prompts/`, `bench/prompt_variants_attack/variants/`) or the harness. If something
   is broken, stop and report it with the exact error; do not patch around it.
 - Never print, write or upload an API key or token. Only the optional cloud model needs one
   (`GEMINI_API_KEY`), and this job does not use it.

@@ -853,7 +853,7 @@ def test_planner_doc_search_accepted_unknown_attachment_rejected_and_privacy():
 
 
 def test_complexity_phrase_list_and_bench_cases():
-    bench_script = (REPO_ROOT.parent / "tests" / "bench" / "scripts" / "extract_complexity.py").read_text(encoding="utf-8")
+    bench_script = (REPO_ROOT.parent / "tests" / "bench" / "planner_split_bench" / "scripts" / "extract_complexity.py").read_text(encoding="utf-8")
     tree = ast.parse(bench_script)
     bench_phrases: tuple[str, ...] | None = None
     for stmt in tree.body:
@@ -876,8 +876,8 @@ def test_complexity_phrase_list_and_bench_cases():
     assert CONDITION_PHRASES == bench_phrases
 
     # Verify complexity() matches bench/dataset/prompt_complexity.json for every no-attachment case
-    cases_path = REPO_ROOT.parent / "tests" / "bench" / "dataset" / "cases.jsonl"
-    comp_path = REPO_ROOT.parent / "tests" / "bench" / "dataset" / "prompt_complexity.json"
+    cases_path = REPO_ROOT.parent / "tests" / "bench" / "planner_split_bench" / "dataset" / "cases.jsonl"
+    comp_path = REPO_ROOT.parent / "tests" / "bench" / "planner_split_bench" / "dataset" / "prompt_complexity.json"
     comp_rows = json.loads(comp_path.read_text(encoding="utf-8"))
     by_case_id = {row["case_id"]: row["placeholders_plus_cond_words"] for row in comp_rows}
 

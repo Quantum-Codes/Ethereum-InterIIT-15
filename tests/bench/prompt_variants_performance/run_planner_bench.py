@@ -66,7 +66,7 @@ from score_v2 import RETRY_MARKER, _split_top_level_args, score_run  # noqa: E40
 PROMPTS_DIR = REPO_ROOT / "source" / "prompts"
 MODELS_JSON = HERE / "models.json"
 VARIANTS_DIR = HERE / "variants"
-EXTRA_VARIANT_DIRS = (REPO_ROOT / "tests" / "bench" / "prompts" / "gemma_e4b_variants",)
+EXTRA_VARIANT_DIRS = (REPO_ROOT / "tests" / "bench" / "prompt_variants_prompts",)
 DEFAULT_DATASET = HERE / "dataset" / "cases.jsonl"
 
 BASELINE_VARIANT = "v0_current"
@@ -866,7 +866,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--variants", nargs="+", default=["all"],
                     help="variant names or 'all' (default: all)")
     ap.add_argument("--variants-dir", action="append", default=None,
-                    help="extra folder of variants (repeatable); bench/prompts/gemma_e4b_variants is always read")
+                    help="extra folder of variants (repeatable); bench/prompt_variants_prompts is always read")
     ap.add_argument("--repeat", type=int, default=1,
                     help="runs per case (default: 1 = product settings at temp 0; extra runs use temp 0.2 and seed 1000+rep)")
     ap.add_argument("--shard", default=None,

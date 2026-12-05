@@ -124,7 +124,7 @@ def collect_package_files(repo_root: Path) -> list[Path]:
     ]
 
     # Shared prompt variants folder
-    add_tree(Path("tests") / "bench" / "prompts" / "gemma_e4b_variants")
+    add_tree(Path("tests") / "bench" / "prompt_variants_prompts")
 
     return sorted(set(files))
 

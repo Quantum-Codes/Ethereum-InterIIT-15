@@ -11,7 +11,7 @@ The time limit for the whole job is about 5 hours, including setup. Work through
 
 ## Rules
 - Do not edit anything in `src/`, `prompts/`, `bench/prompt_variants_performance/dataset/`, the variants
-  (`bench/prompts/gemma_e4b_variants/`, `bench/prompt_variants_performance/variants/`), or the harness scripts. If
+  (`bench/prompt_variants_prompts/`, `bench/prompt_variants_performance/variants/`), or the harness scripts. If
   something is broken, stop and report it with the exact error; do not patch around it.
 - Never print, write or upload an API key or token. This job uses local `gemma-4-e4b` only.
 - Use an **L4** runtime (A100 is fine too). Do not use a T4 unless no L4 is available; if you must, say so in

@@ -129,7 +129,7 @@ def collect_package_files(repo_root: Path) -> list[Path]:
     add_tree(bench_rel, extra_exclude_dirs={"models", "llama.cpp"})
     files = [f for f in files if f != bench_rel / "results.zip"]
     # The team's prompt variants (run_variants.py reads this folder too).
-    add_tree(Path("tests") / "bench" / "prompts" / "gemma_e4b_variants")
+    add_tree(Path("tests") / "bench" / "prompt_variants_prompts")
 
     # Deduplicate preserving sort order
     return sorted(set(files))

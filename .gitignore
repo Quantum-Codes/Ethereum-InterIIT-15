@@ -3,12 +3,12 @@ __pycache__/
 .pytest_cache/
 node_modules/
 source/web/dist/
-tests/bench/models/
+tests/bench/planner_split_bench/models/
 *.gguf
 .env
 *.pyc
 # Bench: packages, results and raw traces are tracked (5 Dec: raw kept so every bench can be rebuilt); scratch binaries are not.
-tests/bench/scratch/
+tests/bench/planner_split_bench/scratch/
 # Zips duplicate tracked folders.
 docs/handoffs.zip
 # Agent run markers and throwaway outputs (the .log files and progress files are kept).

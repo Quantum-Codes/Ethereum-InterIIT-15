@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 BENCH_DIR = Path(__file__).resolve().parent.parent
-CODE_ROOT = BENCH_DIR.parents[1]  # tests/bench -> repo root
+CODE_ROOT = BENCH_DIR.parents[2]  # tests/bench/planner_split_bench -> repo root
 sys.path.insert(0, str(CODE_ROOT / "source" / "src"))
 sys.path.insert(0, str(BENCH_DIR))
 

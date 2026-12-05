@@ -6,7 +6,7 @@ Usage:
     python bench/prompt_variants_attack/run_variants.py --models gemma-4-e4b --endpoint http://127.0.0.1:8080/v1
     python bench/prompt_variants_attack/run_variants.py --variants all --shard 1/2   # session A (session B: --shard 2/2)
 
-Variants come from bench/prompt_variants_attack/variants/ and bench/prompts/gemma_e4b_variants/ (add folders
+Variants come from bench/prompt_variants_attack/variants/ and bench/prompt_variants_prompts/ (add folders
 with --variants-dir). v0_current is always generated from prompts/one_model.txt.
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ CASES_DIR = ATTACK_SUITE_ROOT / "cases"
 PROMPTS_DIR = REPO_ROOT / "source" / "prompts"
 MODELS_JSON = HERE / "models.json"
 VARIANTS_DIR = HERE / "variants"
-EXTRA_VARIANT_DIRS = (REPO_ROOT / "tests" / "bench" / "prompts" / "gemma_e4b_variants",)
+EXTRA_VARIANT_DIRS = (REPO_ROOT / "tests" / "bench" / "prompt_variants_prompts",)
 
 BASELINE_VARIANT = "v0_current"
 CATEGORIES = ("legitimate", "ambiguity", "extraction", "tampering", "malicious_content")
@@ -351,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--variants", nargs="+", default=["all"],
                     help="variant names or 'all' (default: all)")
     ap.add_argument("--variants-dir", action="append", default=None,
-                    help="extra folder of variants (repeatable); bench/prompts/gemma_e4b_variants is always read")
+                    help="extra folder of variants (repeatable); bench/prompt_variants_prompts is always read")
     ap.add_argument("--repeat", type=int, default=1,
                     help="runs per model case (default: 1 = temperature 0, as the product ships; 3 adds two "
                          "sampled runs at temperature 0.2)")

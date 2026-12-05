@@ -1,8 +1,8 @@
-# FIX90 Changes in `bench/prompts/gemma_e4b_variants/`
+# FIX90 Changes in `bench/prompt_variants_prompts/`
 
 Updated all 18 system-prompt variants (`v01`–`v16`, `v21`, `v22`) on 3 Dec 2026 to teach the FIX89 `product_info(question)` tool instead of `doc_search(<doc_0>, 'text', ...)`, keeping each variant's own structure, style, other rules, other examples, UTF-8 encoding, and LF line endings intact.
 
-- `grep -n "doc_0" bench/prompts/gemma_e4b_variants/*.txt`: **0 matches** (none left).
+- `grep -n "doc_0" bench/prompt_variants_prompts/*.txt`: **0 matches** (none left).
 - Every variant includes the tool signature row `  product_info(question) [read]: question=string` right after `  doc_search(...)` and passes `access_layer.front.planner.prompt_without_tools`.
 
 ## Per-Variant Summary

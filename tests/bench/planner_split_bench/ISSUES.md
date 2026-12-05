@@ -1,5 +1,10 @@
 # Issues, Contradictions, and Ambiguities in the System Prompts
 
+> **Scope:** this file belongs to the planner split bench (13–15 Nov 2026) only. It records ambiguities in this
+> bench's own frozen copies of the prompts (`prompts/`) and how its dataset and scorer resolved them. It does
+> not describe the current product: the two-call design (Mode B) was never shipped, and the shipped prompt and
+> plan checks have changed many times since (for example `get_bal` now feeds send and swap amounts directly).
+
 This document records ambiguities and contradictions discovered across `prompts/one_model.txt`, `prompts/two_model_1_planner.txt`, `prompts/two_model_2_dag_builder.txt`, and `prompts/TEST_CASES.md`. Per benchmark rules, the three system prompts were **not** edited; instead, each issue is documented here with the options and the resolution used in the dataset and scorer (following `prompts/TEST_CASES.md` wherever applicable).
 
 ---

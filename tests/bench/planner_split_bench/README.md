@@ -1,5 +1,8 @@
 # On-Device vs. Cloud Wallet-Planning Benchmark
 
+Planner split bench, 13–15 Nov 2026 (`tests/bench/planner_split_bench/`): one planning call (Mode A) vs two calls (Mode B).
+Run the commands below from this folder. `ISSUES.md` covers only this bench's frozen prompts, not the current product.
+
 Evaluation suite measuring how reliably compact open-weight local language models (`<= 8 GB` `Q4_K_M` GGUF) plan multi-step Ethereum wallet execution DAGs compared to a cloud reference (`gemini-3.8-flash-medium`), and identifying the prompt-complexity switchover threshold where requests must escalate to the cloud.
 
 ## Start Here
@@ -49,7 +52,7 @@ Running new local GGUF models on a GPU host with `llama-server` uses [`scripts/c
 ## Repository Layout
 
 ```text
-bench/
+planner_split_bench/
 ├── README.md
 ├── ISSUES.md                        # System-prompt ambiguities & accepted-variant rulings
 ├── score.py                         # Deterministic scorer + graph-isomorphism checker (--self-test)
