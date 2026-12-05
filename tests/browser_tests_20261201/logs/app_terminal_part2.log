@@ -1,4 +1,4 @@
-2026-12-01 11:40:53,812 INFO access_layer.app: Loaded from C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\.env: SAYIT_PIN_HASH, TAVILY_API_KEY
+2026-12-01 11:40:53,812 INFO access_layer.app: Loaded from C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\.env: SAYIT_PIN_HASH, TAVILY_API_KEY
 2026-12-01 11:40:54,028 WARNING access_layer.app: Helios: The Helios package is not installed. Run: npm --prefix web install
 2026-12-01 11:40:54,040 INFO websockets.server: server listening on 127.0.0.1:8765
 Open the page: http://127.0.0.1:5173
@@ -8365,7 +8365,7 @@ nodes:
 2026-12-01 12:08:45,019 INFO access_layer.app: Run run-cb1c497d60c0 egress item [sent by access layer]: cloud_model host=generativelanguage.googleapis.com disclosed=User IP address and masked prompt text
 2026-12-01 12:08:45,020 INFO access_layer.app: Run run-cb1c497d60c0 egress item [leaked by wallet]: wallet_rpc host=wallet RPC provider (e.g. MetaMask / Infura) disclosed=Your IP address, account address, and the transaction you are asked to sign (MetaMask's own node, by default Infura). This app cannot route or hide this traffic.
 2026-12-01 12:09:22,587 INFO access_layer.app: Page setup added custom token LINK (0x779877A7B0D9E8603169DdbD7836e478b4624789, 18 decimals) on chain 11155111
-2026-12-01 12:09:22,594 INFO access_layer.app: Complexity score and switches written to C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
+2026-12-01 12:09:22,594 INFO access_layer.app: Complexity score and switches written to C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
 2026-12-01 12:09:40,995 INFO access_layer.net: generativelanguage.googleapis.com (cloud model): the user allowed your own IP for this prompt
 2026-12-01 12:09:46,570 INFO access_layer.app: Run run-47bfdc95f387 planner transcript (3 messages):
 2026-12-01 12:09:46,570 INFO access_layer.app:   [run-47bfdc95f387 #1 system] You are the planner inside a local Ethereum wallet assistant. You turn one user request into a directed acyclic graph (DAG) of tool calls. You never execute anything. A deterministic scheduler runs your DAG, and a human approves every signing step.
@@ -9327,9 +9327,9 @@ nodes:
 2026-12-01 12:10:31,934 INFO access_layer.app: Run run-ccbf695c2d18 egress item [sent by access layer]: dns host=ethereum-sepolia-rpc.publicnode.com disclosed=The site name, from your IP address (your DNS server, usually your router or internet provider)
 2026-12-01 12:10:31,934 INFO access_layer.app: Run run-ccbf695c2d18 egress item [sent by access layer]: cloud_model host=generativelanguage.googleapis.com disclosed=User IP address and masked prompt text
 2026-12-01 12:10:31,934 INFO access_layer.app: Run run-ccbf695c2d18 egress item [sent by access layer]: dns host=generativelanguage.googleapis.com disclosed=The site name, from your IP address (your DNS server, usually your router or internet provider)
-2026-12-01 12:10:53,223 INFO access_layer.app: Cleared search API key in TAVILY_API_KEY and C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\.env (not written to settings file)
-2026-12-01 12:10:53,228 INFO access_layer.app: Complexity score and switches written to C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
-2026-12-01 12:11:28,492 INFO access_layer.app: Composer choices written to C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
+2026-12-01 12:10:53,223 INFO access_layer.app: Cleared search API key in TAVILY_API_KEY and C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\.env (not written to settings file)
+2026-12-01 12:10:53,228 INFO access_layer.app: Complexity score and switches written to C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
+2026-12-01 12:11:28,492 INFO access_layer.app: Composer choices written to C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
 2026-12-01 12:11:36,616 INFO access_layer.net: generativelanguage.googleapis.com (cloud model): the user allowed your own IP for this prompt
 2026-12-01 12:11:58,548 INFO access_layer.app: Run run-a3d5dcc4b21c planner transcript (3 messages):
 2026-12-01 12:11:58,549 INFO access_layer.app:   [run-a3d5dcc4b21c #1 system] You are the planner inside a local Ethereum wallet assistant. You turn one user request into a directed acyclic graph (DAG) of tool calls. You never execute anything. A deterministic scheduler runs your DAG, and a human approves every signing step.
@@ -11271,8 +11271,8 @@ nodes:
 2026-12-01 12:14:03,479 INFO access_layer.app: Run run-f23b945718d5 egress item [sent by access layer]: dns host=generativelanguage.googleapis.com disclosed=The site name, from your IP address (your DNS server, usually your router or internet provider)
 2026-12-01 12:14:03,480 INFO access_layer.app: Run run-f23b945718d5 egress item [sent by access layer]: cloud_model host=generativelanguage.googleapis.com disclosed=User IP address and masked prompt text
 2026-12-01 12:14:03,481 INFO access_layer.app: Run run-f23b945718d5 egress item [leaked by wallet]: wallet_rpc host=wallet RPC provider (e.g. MetaMask / Infura) disclosed=Your IP address, account address, and the transaction you are asked to sign (MetaMask's own node, by default Infura). This app cannot route or hide this traffic.
-2026-12-01 12:14:46,876 INFO access_layer.app: Composer choices written to C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
-2026-12-01 12:15:02,947 INFO access_layer.app: Composer choices written to C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
+2026-12-01 12:14:46,876 INFO access_layer.app: Composer choices written to C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
+2026-12-01 12:15:02,947 INFO access_layer.app: Composer choices written to C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\9d56ab40-5cfd-4de7-8264-4b5ea6ffc58b\scratchpad\run\settings_sepolia.json
 2026-12-01 12:15:27,147 WARNING access_layer.app: Run run-a34710d4e318 warning: reader_cloud
 2026-12-01 12:15:28,358 INFO access_layer.net: generativelanguage.googleapis.com (cloud model): the user allowed your own IP for this prompt
 2026-12-01 12:15:39,401 INFO access_layer.app: Run run-a34710d4e318 planner transcript (3 messages):

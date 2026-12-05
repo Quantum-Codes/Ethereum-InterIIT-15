@@ -3,7 +3,7 @@
 - **Setup:** the app was restarted from `0c3e85a` and the page reloaded. Real Chrome + MetaMask, Sepolia, Gemini Flash as the cloud planner, the reader set to Cloud, Tor on unless noted. Keys are only in the OS keystore. SearXNG was left running.
 - **Not changed:** no code, no tracked settings, not `examples/send_eth/policy.json`, nothing committed.
 - **Tracked files changed:** only screenshot 28 and this report. No new FAILURE_LOG rows, because no new product failure was found.
-- **Spent:** one 0.0001 SepoliaETH send to Kartik (`0x7b41…c366`) plus its fee. Everything else was a preview or a read.
+- **Spent:** one 0.0001 SepoliaETH send to Rohan (`0x7b41…c366`) plus its fee. Everything else was a preview or a read.
 - **pytest:** `.venv/Scripts/python.exe -m pytest -q` gives **1713 passed**.
 
 ## Results
@@ -16,7 +16,7 @@
 | 1c | Run record file | **Reported: still REDACTED.** In `run-db11088a21d3.json`, `signed[0].hash` is `[REDACTED:hex_private_key]` (the only REDACTED in the file); the shortened hash `0x7b41` appears once elsewhere. So FL-051 still holds for the record's "signed" section. |
 | 1d | Header labels | **PASS for three of four:** <ul><li>Plain send planned by the cloud model: header shows only RPC node, Cloud model and Signing actions. No Model, Exchange or Web search.</li><li>Swap preview: "Exchange: Uniswap V2 (Sepolia)" appears.</li><li>"Search the web: …": "Web search: DuckDuckGo (no key)" appears.</li><li>**Not tested:** the "Model" label with the local planner, because the local model server (127.0.0.1:8080) is not running here.</li></ul> |
 | 2 | Recipient line, payee not in the address book | **PASS.** Preview of an attached invoice paying `0x…dEaD`: "Recipient: 0x000000000000000000000000000000000000dEaD (from document) [UNTRUSTED]". Amount and Token lines also keep "[UNTRUSTED]", and it never reads "Recipient: UNTRUSTED (0x…)". |
-| 2 | Recipient line, a contact's address from a document | **PASS.** Kartik's address was used, since this Sepolia address book has no Alice. Preview: "Recipient: Kartik (0xD6023f0297af27B47Dc557E1ffC529b364B997F2) (from document) [UNTRUSTED]". |
+| 2 | Recipient line, a contact's address from a document | **PASS.** Rohan's address was used, since this Sepolia address book has no Alice. Preview: "Recipient: Rohan (0xD6023f0297af27B47Dc557E1ffC529b364B997F2) (from document) [UNTRUSTED]". |
 | 3 | FL-088 | **PASS.** Settings > Web Search shows "Key saved in your system keystore" above the Tavily key field (screenshot 28). |
 | 4 | FIX62b offline overlay | **PASS.** DevTools "Offline": "NO INTERNET CONNECTION" appears. Back online, it clears without a reload. The console has no error about `internet_check` or `internet_status`: only MetaMask's own warnings, one StrictMode WebSocket warning and the expected `ERR_INTERNET_DISCONNECTED` while offline. |
 | 5 | DuckDuckGo over Tor | **PASS.** Results on the first try. |

@@ -8,8 +8,8 @@
   - `evidence/FAILURE_LOG.md`: 2 rows added, FL-085 and FL-086.
   - Screenshots 18–24 in `evidence/browser_tests_20261201/screenshots/`.
 - **Spent:**
-  - One 0.0001 SepoliaETH send to Kartik (`0x852f…a568`, mined in about 15 s).
-  - One USDC `approve` of 1 USDC to Kartik (`0xda15…4ade`), made so the approvals list had something to show.
+  - One 0.0001 SepoliaETH send to Rohan (`0x852f…a568`, mined in about 15 s).
+  - One USDC `approve` of 1 USDC to Rohan (`0xda15…4ade`), made so the approvals list had something to show.
   - Gas for both.
 
 ## Results
@@ -25,16 +25,16 @@
 | 1c | Egress wording for DuckDuckGo over Tor | **PASS.** "A Tor exit IP address (not yours) and search query … via Tor", and there is no DNS line for `html.duckduckgo.com`. (The app's terminal log line still says "User IP address", because it is written before the Tor rewrite.) |
 | 1c | Settings model list | **PASS.** With Tor on, "Load models" for Gemini says "Google Gemini doesn't work over Tor; you'll be asked…" as designed. With Tor off: "20 models from the provider (live list for your key)". Nothing was saved from that list. |
 | 1d | Tavily without a key | **PASS (unchanged).** After Delete + Save the option reads "Tavily (API key) (needs TAVILY_API_KEY)" and stays selectable. Choosing it shows "Web search needs an API key … Set up API key". **FL-049 still present:** with Tavily selected and no key, even "Check my ETH balance." does not start. The real key was then put back into the keystore from the backup (not typed), and the search choice reset to DuckDuckGo. |
-| 2 | FIX57 network fee | **PASS.** Preview of 0.0001 ETH to Kartik: "You: -0.0001 ETH, up to about -0.000063 ETH network fee" (21,000 × 3 gwei). Screenshot 19. |
+| 2 | FIX57 network fee | **PASS.** Preview of 0.0001 ETH to Rohan: "You: -0.0001 ETH, up to about -0.000063 ETH network fee" (21,000 × 3 gwei). Screenshot 19. |
 | 2 | FIX57 no stuck transaction | **PASS.** The real 0.0001 ETH send was mined in about 15 s, with MetaMask's "Market" fee. The whole-balance send was not tried, because it would empty the test wallet. |
 | 2 | FIX58 stale-transaction banner | **PASS.** No "late wallet transaction" banner after the send or the approve. The stop-after-confirm case (FL-077) was not repeated. |
 | 2 | FIX58 reader choice | **PASS.** "Read documents and web pages with: Cloud" is still selected after an app restart, a page reload and a PIN login. |
 | 2 | FIX58 no timeline loop | **PASS.** 0 "Maximum update depth exceeded" in the console after 13 runs, including 2 stopped runs, 1 blocked by caps, and idle time. |
 | 2 | FIX58 other texts | **PASS.** "Search API key cleared." appears only on the save that cleared it. No duplicate user bubble seen. |
-| 2 | FIX59 list_approvals names | **PASS.** "Approval to Kartik (0xD602…97F2), 1 USDC, tx …". Nit: "1 approvals and permits…" (in FL-086). Screenshot 20. |
+| 2 | FIX59 list_approvals names | **PASS.** "Approval to Rohan (0xD602…97F2), 1 USDC, tx …". Nit: "1 approvals and permits…" (in FL-086). Screenshot 20. |
 | 2 | FIX59 relative times | **PASS.** The approvals list says "just now (1 Dec 2026, 20:58)". The activity log shows "just now / 1 minute ago / 5 minutes ago", updating while the page stays open. Screenshot 23. |
 | 2 | FIX60 "1,500" | **PASS.** An attached invoice with "Total due: 1,500 USDC" was read as 1500 (not refused as `not_in_page`). The preview then stopped at "USDC run total 1500 exceeds per_request cap 500", as it should. Screenshot 21. |
-| 2 | FL-069 (from FIX52) | The preview result now reads "Here's what would happen: I'd send 0.0001 ETH to Kartik (0xD602…97F2)." instead of the raw "status: preview…". |
+| 2 | FL-069 (from FIX52) | The preview result now reads "Here's what would happen: I'd send 0.0001 ETH to Rohan (0xD602…97F2)." instead of the raw "status: preview…". |
 | 3 | TESTFIX01 | **PASS.** `.venv/Scripts/python.exe -m pytest -q` → **1699 passed** in 32 s. |
 | 4 | 8f078e6 account selector | **PASS.** Settings > Wallet & Bridge: "ACTIVE ACCOUNT", a dropdown "Account 1 · 0xcEaE…63f0", then "Refresh wallets" and "Disconnect wallet" on one row, and "Only one account is shared with this app…". Screenshot 22. |
 | 4 | b2974d5 sidebar footer | **PASS.** Footer order: Disconnect, Lock, Settings, Your Wallet; all work. Screenshot 18. |

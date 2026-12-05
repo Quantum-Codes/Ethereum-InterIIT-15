@@ -1,7 +1,7 @@
 # How the EF Academic Secretariat thinks & grades (research profile, 2026-11-09)
 
 Confidence legend: **[V]** verified from a primary page fetched today; **[S]** secondary/news only; **[UNVERIFIED]** not confirmed.
-Raw material (transcripts, Vitalik post HTML/text, README, CDX dump): `C:\Users\ANKITS~1\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track4\`
+Raw material (transcripts, Vitalik post HTML/text, README, CDX dump): `C:\Users\user\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track4\`
 
 ## 0. Honest caveats
 - Wayback Machine returned "Internet Archive: Temporarily Offline" on every CDX call today; a one-off CDX pull for `esp.ethereum.foundation/*` returned only an error page. **Item 3 (archived/deleted rounds, 2022-2026 wishlists) is NOT done.** Retry later with `curl "https://web.archive.org/cdx/search/cdx?url=esp.ethereum.foundation/academic-grants*&output=txt&fl=timestamp,original&collapse=urlkey"`.
@@ -161,7 +161,7 @@ Rubric mapping to your problem statement:
 
 # Follow-up pass (retries), 2026-11-09
 
-Raw files in `C:\Users\ANKITS~1\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track4\`: `zkapi_blog.html`/`zkapi_blog.txt` (full blog), `cdx_*.txt`, `wb_*.html`, transcripts `wDp8WDMQAK4.txt`, `JkRnJODAATU.txt`, `h-LI7aXYhuc.txt`, `oDVB_WxraGk.txt`, `dm4Ylzu3oHo.txt`, `F5OY5HZk6fo.txt`, `roYQfAuJ2Jc.txt`, `W2Qj6y5o4uY.txt`.
+Raw files in `C:\Users\user\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track4\`: `zkapi_blog.html`/`zkapi_blog.txt` (full blog), `cdx_*.txt`, `wb_*.html`, transcripts `wDp8WDMQAK4.txt`, `JkRnJODAATU.txt`, `h-LI7aXYhuc.txt`, `oDVB_WxraGk.txt`, `dm4Ylzu3oHo.txt`, `F5OY5HZk6fo.txt`, `roYQfAuJ2Jc.txt`, `W2Qj6y5o4uY.txt`.
 
 ## F1. Wayback retries (partially recovered)
 - Wayback CDX worked intermittently (some queries returned "Temporarily Offline", others succeeded). `esp.ethereum.foundation/*` still failed; `blog.ethereum.org/*academic*` returned nothing. archive.ph and cache mirrors were not tried.

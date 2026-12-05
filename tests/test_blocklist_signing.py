@@ -58,7 +58,7 @@ def test_session_hands_the_blocklist_to_the_executor() -> None:
     assert '"blocklist": list(self.blocklist),' in src
 
 
-def _run_with_blocked_omkar(dag_text: str, entries: dict):
+def _run_with_blocked_nikhil(dag_text: str, entries: dict):
     from access_layer.core import PolicyConfig, TokenCap, ToolContext
     from access_layer.dag import DictEntry, parse_dag, run_dag
     from access_layer.tools import TOOLS
@@ -67,7 +67,7 @@ def _run_with_blocked_omkar(dag_text: str, entries: dict):
     ctx = ToolContext(
         run_id="r",
         chain_id=31337,
-        address_book={**BOOK, "Omkar": BLOCKED},
+        address_book={**BOOK, "Nikhil": BLOCKED},
         policy=PolicyConfig(caps={"ETH": TokenCap(per_request=Decimal(10), per_recipient=Decimal(10))}),
         config={"blocklist": [BLOCKED]},
     )
@@ -78,14 +78,14 @@ def _run_with_blocked_omkar(dag_text: str, entries: dict):
 
 
 def test_a_send_to_a_contact_with_a_blocked_address_is_stopped_at_signing() -> None:
-    """'send 0.1 ETH to Omkar': the name is resolved to the blocked address, and the send step stops."""
-    rep, sent = _run_with_blocked_omkar(
+    """'send 0.1 ETH to Nikhil': the name is resolved to the blocked address, and the send step stops."""
+    rep, sent = _run_with_blocked_nikhil(
         """
 nodes:
   - {id: n1, type: tool, call: "check_registry(<name_1>)", parents: []}
   - {id: n2, type: tool, call: "send(<output_1>, <amount_1>, <currency_1>)", parents: [n1]}
 """,
-        {"<name_1>": "Omkar", "<amount_1>": Decimal("0.1"), "<currency_1>": "ETH"},
+        {"<name_1>": "Nikhil", "<amount_1>": Decimal("0.1"), "<currency_1>": "ETH"},
     )
     assert sent == []
     assert rep.outputs["n1"] == BLOCKED  # the look-up itself is not blocked
@@ -93,7 +93,7 @@ nodes:
 
 
 def test_a_typed_blocked_address_is_stopped_only_when_signing() -> None:
-    rep, sent = _run_with_blocked_omkar(
+    rep, sent = _run_with_blocked_nikhil(
         """
 nodes:
   - {id: n1, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: []}

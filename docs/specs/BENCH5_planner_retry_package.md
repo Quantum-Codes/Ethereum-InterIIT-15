@@ -9,7 +9,7 @@ GPU from a zip. Nothing inside may refer to a path outside it. Read this whole f
 - Run ONLY `.venv/Scripts/python.exe -I <script inside the new folder>` and
   `.venv/Scripts/python.exe -I -m py_compile <files>`, from `code/` or inside the package. No git, installs
   or network. You may copy files with a Python script you write inside the new folder.
-- Source package (read-only): `C:\Users\Ankit Sinha\Downloads\planner_bench_v3\planner_bench_v3\`
+- Source package (read-only): `C:\Users\user\Downloads\planner_bench_v3\planner_bench_v3\`
   (call it SRC). Its raw results are in `SRC\results\colab_final_results_contents\results\raw\`.
 
 ## 1. Why

@@ -8,9 +8,9 @@
   restarted at 11:40, so **everything from Story 1 on ran on `b28796b`**.
 - **Chain:** the user moved the test from Anvil to **Sepolia testnet** (Anvil is not installed on this machine).
   MetaMask: the user's own test account `0xcEaE…63f0` (0.979 SepoliaETH at start), not the Anvil key.
-- **Address book (Sepolia):** only the user's three teammates, at the user's request: Kartik
-  `0xD6023f0297af27B47Dc557E1ffC529b364B997F2`, Baishalli `0x72c8198C8AFC2935f5F16Af58e2D7f6f88B98F3e`,
-  Omkar `0x349270D776Cb3a36f266816C76D09B3e7FEfF4EC`. Every confirmed transaction went to one of them;
+- **Address book (Sepolia):** only the user's three teammates, at the user's request: Rohan
+  `0xD6023f0297af27B47Dc557E1ffC529b364B997F2`, Shallini `0x72c8198C8AFC2935f5F16Af58e2D7f6f88B98F3e`,
+  Nikhil `0x349270D776Cb3a36f266816C76D09B3e7FEfF4EC`. Every confirmed transaction went to one of them;
   every card that paid any other address (invoices, ENS) was **denied**.
 - **Settings:** a temporary copy outside git (`settings_sepolia.json` in the tester's scratch folder) with
   `rpc_default: publicnode-sepolia`, `model_default: gemini-flash`, `planner_mode: cloud`, copies of

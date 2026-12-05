@@ -65,7 +65,7 @@ None of these need restoring for the product, but they're gone from the local fi
    - Removed; it's out of date anyway.
    - The current prompt is `code/src/access_layer/front/prompts/one_model.txt`.
 4. **Headings only, content kept:**
-   - "Prompt testing dataset" (Shreyansh's competitor review and links);
+   - "Prompt testing dataset" (a teammate's competitor review and links);
    - "Example prompts and expected DAGs";
    - "Open attacks (WIP)";
    - "Open corrections (fable)".

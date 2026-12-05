@@ -75,7 +75,7 @@ _DEFAULT_APP_INFO_NOT_FOUND_REPLY = "You can check Help in Settings (Settings ->
 # FL-099 (2 Dec hand test): the planner sometimes describes a value by a document role the text
 # does not use ("invoice total due" on a page that is not an invoice), and the reader replies
 # not_found. One retry drops ONLY these role words and keeps every other word (names included),
-# so "Omkar's invoice address" is retried as "Omkar's address", never as a bare "recipient address".
+# so "Nikhil's invoice address" is retried as "Nikhil's address", never as a bare "recipient address".
 _ROLE_WORD_RE = re.compile(
     r"\b(?:invoices?|invoiced|bills?|billed|totals?|due|payable|payee|payment|outstanding|grand)\b",
     re.IGNORECASE,

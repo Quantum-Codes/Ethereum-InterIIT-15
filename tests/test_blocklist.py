@@ -164,12 +164,12 @@ def test_settings_has_a_blocklist_tab_like_the_address_book() -> None:
 
 
 def test_a_contact_whose_address_is_blocked_is_not_stopped_at_the_start(tmp_path: Path) -> None:
-    """'what is omkar's balance': Omkar's address is blocked, but nothing is signed, so the run goes ahead.
-    A send to Omkar is stopped later, at the signing step, once the name is resolved to the address."""
+    """'what is nikhil's balance': Nikhil's address is blocked, but nothing is signed, so the run goes ahead.
+    A send to Nikhil is stopped later, at the signing step, once the name is resolved to the address."""
     from access_layer.front.tagger import tag_request
 
     sp = _settings(tmp_path, {"blocklist": [MALLORY]})
-    (tmp_path / "address_book.json").write_text(json.dumps({"Bob": BOB, "Omkar": MALLORY}))
+    (tmp_path / "address_book.json").write_text(json.dumps({"Bob": BOB, "Nikhil": MALLORY}))
     settings = load_settings(sp)
 
     def planner(*a: Any, **k: Any) -> None:
@@ -188,7 +188,7 @@ def test_a_contact_whose_address_is_blocked_is_not_stopped_at_the_start(tmp_path
         env_path=str(tmp_path / ".env"),
     )
     assert not hasattr(session, "_refuse_blocklisted_contacts")
-    for text in ("what is omkar's balance", "pay 10 USDC to omkar"):
+    for text in ("what is nikhil's balance", "pay 10 USDC to nikhil"):
         prompt = BridgePrompt(id="p", text=text, account=ACCOUNT, chain_id=31337)
         with pytest.raises(_Planned):
             session._execute_prompt("run-1", prompt)

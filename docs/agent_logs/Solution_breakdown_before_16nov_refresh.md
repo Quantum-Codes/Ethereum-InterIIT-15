@@ -271,7 +271,7 @@ This is a complete breakdown of the pipeline depicted on the blackboard, mapped 
 
 # To think about:
 
-- We were supposed to even anonymize the amount we send because using this amount any LLM provider can link our transaction to the public blockchain. So presidio alone wont work, we also need to mask numbers somehow. And other data that we need to think about. – We can use regexes for this number extraction and whatever omkar thinks of   
+- We were supposed to even anonymize the amount we send because using this amount any LLM provider can link our transaction to the public blockchain. So presidio alone wont work, we also need to mask numbers somehow. And other data that we need to think about. – We can use regexes for this number extraction and whatever a teammate thinks of   
 - How do we use the sources info?
 
 ### ACTION TASKS think
@@ -1087,7 +1087,7 @@ Stays local: the Dict, real values, the PIN, logs, the address book.
 
 (apparently some of these have datasets we can use against our system)
 
-Shreyansh competitor review 
+Teammate competitor review 
 
 1) Coinbase agent kit uses docling for structured data we can use it in our docs ingestion pipeline. It preserves the docs structure so reduces llm hallucinations. Link \= [https\://github.com/docling-project/docling](https://github.com/docling-project/docling)  
 2) Tool registry link \= [https\://github.com/coinbase/agentkit/blob/main/python/coinbase-agentkit/README.md](https://github.com/coinbase/agentkit/blob/main/python/coinbase-agentkit/README.md)

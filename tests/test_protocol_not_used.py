@@ -12,7 +12,7 @@ from access_layer.policy import check_plan_against_request
 from access_layer.tools.base import DEFAULT_SPENDERS
 
 POLICY = PolicyConfig(caps={"USDC": TokenCap(per_request="100", per_recipient="100")})
-BOOK = {"Omkar": "0x349270D776Cb3a36f266816C76D09B3e7FEfF4EC"}
+BOOK = {"Nikhil": "0x349270D776Cb3a36f266816C76D09B3e7FEfF4EC"}
 ENTRIES = [
     DictEntry(placeholder="<amount_1>", value="1", origins={"user"}),
     DictEntry(placeholder="<currency_1>", value="USDC", origins={"user"}),
@@ -71,12 +71,12 @@ def test_document_spender_without_a_named_protocol_passes():
 
 
 def test_contact_spender_passes():
-    entries = ENTRIES + [DictEntry(placeholder="<name_1>", value="Omkar", origins={"user"})]
+    entries = ENTRIES + [DictEntry(placeholder="<name_1>", value="Nikhil", origins={"user"})]
     nodes = [
         Node(id="n1", type="tool", call="check_registry(<name_1>)", parents=[]),
         Node(id="n2", type="tool", call="approve(<currency_1>, <output_1>, <amount_1>)", parents=["n1"]),
     ]
-    _check("let Omkar spend 1 USDC", nodes, entries)
+    _check("let Nikhil spend 1 USDC", nodes, entries)
 
 
 def test_named_protocol_plus_its_own_use_and_a_document_spender_passes():

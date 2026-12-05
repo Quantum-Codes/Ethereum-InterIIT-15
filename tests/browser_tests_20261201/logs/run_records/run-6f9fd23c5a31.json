@@ -28,7 +28,7 @@
       "card_lines": [
         "Amount: <amount_1> ETH (typed by you)",
         "Token: ETH (native) (typed by you)",
-        "Recipient: Omkar (<crypto_address_1>) (pasted by you)",
+        "Recipient: Nikhil (<crypto_address_1>) (pasted by you)",
         "Network: Sepolia test network (Chain ID: 11155111)",
         "Needs your click: to has a pasted address.",
         "Chain data from PublicNode (Sepolia), not verified"

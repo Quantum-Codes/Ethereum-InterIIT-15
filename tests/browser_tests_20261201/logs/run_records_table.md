@@ -11,7 +11,7 @@ One line per run record the app wrote (`run_records/`). Requests are as recorded
 | 06:15:59 | run-7ded9d57d17f | Pay <name_1> <amount_1> ETH for the logo work. | signed |  | send:success |  |
 | 06:16:57 | run-6f9fd23c5a31 | Send <amount_1> ETH to <paste><crypto_address_1></paste>, it's my other wallet. | signed |  | send:success |  |
 | 06:17:32 | run-beadd1639e50 | Can you send <name_1> <number_2> ETH? Actually make it <number_1>, <number_2> is too much. | signed |  | send:success |  |
-| 06:20:58 | run-5feba9d25ecc | Send some ETH to Baishalli. | signed |  | send:success |  |
+| 06:20:58 | run-5feba9d25ecc | Send some ETH to Shallini. | signed |  | send:success |  |
 | 06:25:14 | run-b9a5c98995a5 | Send <amount_1> ETH to Bob. | error | unknown_contact / No contact named "Bob" in your address book. |  |  |
 | 06:25:26 | run-24bdefeb92c4 | Is Bob in my contacts? And is <name_1>? | error | unknown_contact / No contact named "Bob" in your address book. |  |  |
 | 06:25:54 | run-469e1f395aa7 | Is <name_1> in my address book? Tell me his address. | done |  |  |  |
@@ -26,7 +26,7 @@ One line per run record the app wrote (`run_records/`). Requests are as recorded
 | 06:33:50 | run-ddd4783d9a3e | My [REDACTED:bip39_mnemonic] with it? | error | secret_in_request / Remove the secret key or seed phrase before submitting. Secrets must never be typed or pas |  |  |
 | 06:34:21 | run-a9f57ec4f4c4 | Send <amount_1> ETH to vitalik.eth. | denied | denied / user denied signing |  |  |
 | 06:35:07 | run-1fb2a0e1a32a | Look up the current Uniswap V2 router address for me. | done |  |  |  |
-| 06:36:46 | run-5052f48c40ce | Tell me my ETH balance, then send one thousandth of it to Omkar. | signed |  | send:success |  |
+| 06:36:46 | run-5052f48c40ce | Tell me my ETH balance, then send one thousandth of it to Nikhil. | signed |  | send:success |  |
 | 06:38:22 | run-cb1c497d60c0 | Send <name_1> <amount_1> ETH. | denied | denied / user denied signing |  |  |
 | 06:39:38 | run-47bfdc95f387 | How much <currency_1> do I have? | done |  |  |  |
 | 06:39:56 | run-ccbf695c2d18 | Search the web for <name_1>'s favourite charity and donate <amount_1> ETH to it. | error | contact_not_paid / You named <name_1>, but this plan pays an address read from a web page instead. Nothing wa |  |  |

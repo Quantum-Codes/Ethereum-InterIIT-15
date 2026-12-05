@@ -82,7 +82,7 @@ def _scrub_string(
             out = out.replace(src, target)
         else:
             # Word-bounded replacement for shorter tokens/names/amounts.
-            # Allow sentence-ending periods (e.g. "to Baishalli.") while still
+            # Allow sentence-ending periods (e.g. "to Shallini.") while still
             # avoiding matches inside decimals ("1.5") or ENS names ("alice.eth").
             pattern = re.compile(
                 r"(?<![a-zA-Z0-9_])(?<![a-zA-Z0-9]\.)"

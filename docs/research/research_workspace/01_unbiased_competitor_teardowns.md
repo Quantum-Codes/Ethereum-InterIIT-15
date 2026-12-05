@@ -1,6 +1,6 @@
 # Track 1 - Unbiased competitor teardowns: AI-agent Ethereum wallets with policy guardrails
 
-Date of research: 2026-11-09. All facts were fetched live this session unless tagged. Tags: **[UNVERIFIED]** = only secondary/unconfirmed source or inferred; **[NOT FOUND]** = searched, not located; **[FROM-MEMORY]** = prior knowledge, not re-fetched this session. Scratch copies of the fetched docs are in `C:\Users\ANKITS~1\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track1\`.
+Date of research: 2026-11-09. All facts were fetched live this session unless tagged. Tags: **[UNVERIFIED]** = only secondary/unconfirmed source or inferred; **[NOT FOUND]** = searched, not located; **[FROM-MEMORY]** = prior knowledge, not re-fetched this session. Scratch copies of the fetched docs are in `C:\Users\user\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track1\`.
 
 ---
 

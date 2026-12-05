@@ -7,7 +7,7 @@ Pipeline position (per segment, BEFORE the Module 2 merger wraps it in tags):
 Patched v2:
   1. Accepts both "web" and "websearch_untrusted" (aligned with module_contracts.py).
   2. Expands WEB3_TERMS ("sepolia", "permit2", "erc20", etc.) and exempts Title-Case
-     proper nouns in check_english_vocab() so Indian names ("Rahul", "Omkar") aren't
+     proper nouns in check_english_vocab() so Indian names ("Rahul", "Nikhil") aren't
      falsely blocked as Hinglish.
   3. Separates hard-block Unicode smuggling (Tag chars U+E0000..E007F, Bidi controls,
      or >=8 zero-width chars) from single benign ZWSP/ZWJ characters in copy-pastes.
@@ -276,7 +276,7 @@ def _is_english_or_proper_noun(word: str, is_sentence_start: bool, vocab: frozen
     w = word.lower()
     if w in vocab or w.replace("'", "") in vocab or w.split("'")[0] in vocab:
         return True
-    # Allow Title-Case proper nouns (e.g. "Rahul", "Omkar", "Tirupati") if not in _HINGLISH_MARKERS
+    # Allow Title-Case proper nouns (e.g. "Rahul", "Nikhil", "Indore") if not in _HINGLISH_MARKERS
     if not is_sentence_start and word[0].isupper() and word[1:].islower():
         return True
     return False

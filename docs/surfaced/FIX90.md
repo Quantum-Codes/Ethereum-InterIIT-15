@@ -101,7 +101,7 @@ No `doc_0` or `doc0` references remain in any of the 18 variant files.
 
 6. **Package build (`bench/prompt_variants_v2/make_package.py --out <scratch>/prompt_variants_v2.zip`)**:
    ```text
-   Wrote C:\Users\Ankit Sinha\AppData\Local\Temp\claude\c6e889722ed14821\b345a6d1-5261-4197-b6d3-a8dcdaebc8f5\scratchpad\fix90\prompt_variants_v2.zip: 147 files, 698,721 bytes (0.67 MB)
+   Wrote C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\b345a6d1-5261-4197-b6d3-a8dcdaebc8f5\scratchpad\fix90\prompt_variants_v2.zip: 147 files, 698,721 bytes (0.67 MB)
    ```
 
 7. **Targeted pytest (`tests/test_fix90_variants_product_info.py tests/test_fix88_prompt_variants_v2.py`)**:

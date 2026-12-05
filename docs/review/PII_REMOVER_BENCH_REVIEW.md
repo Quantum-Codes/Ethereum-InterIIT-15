@@ -28,7 +28,7 @@ The folder mixes two different tasks under one header in [BENCHMARK_RESULTS.md](
 **Prompting recorded vs. missing:**
 - [BENCHMARK_RESULTS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/reference_experiments/personal_info_remover/personal%20info%20remover/BENCHMARK_RESULTS.md#L62-L65) records one system prompt for Stage 3 (`Qwen2.5-0.5B-Instruct`):
   > `"Extract only core financial transaction action, recipient, and conditions. Completely remove all personal reasons, celebrations, and chatter. CRITICAL: Keep all __ADDR_*__ and __AMT_*__ tokens unchanged."`
-- No user-prompt wrapper, chat template, few-shot examples, document-extraction prompt (for Section 5's Generative LLM baseline), or runnable code is in the folder. The Artifact Index ([BENCHMARK_RESULTS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/reference_experiments/personal_info_remover/personal%20info%20remover/BENCHMARK_RESULTS.md#L236-L243)) links to files on another author's machine (`file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/...`), including `benchmark_results_100.json` and `dataset_docs_invoices.json`, which are absent here.
+- No user-prompt wrapper, chat template, few-shot examples, document-extraction prompt (for Section 5's Generative LLM baseline), or runnable code is in the folder. The Artifact Index ([BENCHMARK_RESULTS.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/reference_experiments/personal_info_remover/personal%20info%20remover/BENCHMARK_RESULTS.md#L236-L243)) links to files on another author's machine (`file:///c:/Users/user/Downloads/inter_iit/...`), including `benchmark_results_100.json` and `dataset_docs_invoices.json`, which are absent here.
 
 ---
 

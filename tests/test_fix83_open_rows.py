@@ -110,20 +110,20 @@ def test_fl051_configured_secret_still_redacted_even_in_signed_hash():
 
 def test_fl056_untagged_or_case_mismatched_contact_name_never_leaks():
     book = {
-        "Baishalli": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-        "Omkar": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "Shallini": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "Nikhil": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
     }
     # Case 1: no dict_entries (e.g. run failed before tagging)
     rec_untagged = build_and_scrub_run_record(
         run_id="run-fl056-untagged",
         started_at=datetime.now(timezone.utc),
         duration_ms=5.0,
-        request_text="Send some ETH to Baishalli.",
+        request_text="Send some ETH to Shallini.",
         outcome="error",
         address_book=book,
     )
-    assert "baishalli" not in rec_untagged["request"].lower()
-    assert "<Baishalli>" not in rec_untagged["request"]
+    assert "shallini" not in rec_untagged["request"].lower()
+    assert "<Shallini>" not in rec_untagged["request"]
     assert "<contact_1>" in rec_untagged["request"]
 
     # Case 2: dict_entries has lowercase value while book has title case
@@ -131,28 +131,28 @@ def test_fl056_untagged_or_case_mismatched_contact_name_never_leaks():
         run_id="run-fl056-case",
         started_at=datetime.now(timezone.utc),
         duration_ms=5.0,
-        request_text="Send some ETH to Baishalli.",
+        request_text="Send some ETH to Shallini.",
         outcome="done",
         address_book=book,
         dict_entries=[
-            DictEntry(placeholder="<person_1>", value="baishalli", type="person", origin="user")
+            DictEntry(placeholder="<person_1>", value="shallini", type="person", origin="user")
         ],
     )
-    assert "baishalli" not in rec_case["request"].lower()
+    assert "shallini" not in rec_case["request"].lower()
     assert "<person_1>" in rec_case["request"]
 
 
 def test_fl056_finalize_prefers_masked_request_from_tracking():
-    book = {"Baishalli": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"}
+    book = {"Shallini": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"}
     tracking = RunTracking(
         run_id="run-fl056-masked",
-        prompt=SimpleNamespace(text="Send 0.01 ETH to Baishalli.", account="0x" + "11" * 20, preview=False),
+        prompt=SimpleNamespace(text="Send 0.01 ETH to Shallini.", account="0x" + "11" * 20, preview=False),
         recorder=EgressRecorder(),
     )
     tracking.masked_request = "Send <amount_1> <currency_1> to <person_1>."
     tracking.dict_entries = [
         DictEntry(placeholder="<amount_1>", value="0.01", type="amount", origin="user"),
-        DictEntry(placeholder="<person_1>", value="Baishalli", type="person", origin="user"),
+        DictEntry(placeholder="<person_1>", value="Shallini", type="person", origin="user"),
     ]
     rec = finalize_and_save_run_record(
         tracking,
@@ -160,7 +160,7 @@ def test_fl056_finalize_prefers_masked_request_from_tracking():
         secret_values=(),
     )
     assert rec["request"] == "Send <amount_1> <currency_1> to <person_1>."
-    assert "baishalli" not in rec["request"].lower()
+    assert "shallini" not in rec["request"].lower()
 
 
 # ---------------------------------------------------------------------------

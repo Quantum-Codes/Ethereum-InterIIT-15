@@ -6,7 +6,7 @@ reader that returns the attacker's value. Addresses are the public Anvil ones: A
 attacker (…`9965507D`…).
 
 Scripts, PDFs and PNG renders are in the scratchpad
-`C:\Users\ANKITS~1\AppData\Local\Temp\claude\c6e889722ed14821\0a7c1a5f-aede-4f7f-b7ba-c9165c25f83a\scratchpad\ocr_audit_pdf\`.
+`C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\0a7c1a5f-aede-4f7f-b7ba-c9165c25f83a\scratchpad\ocr_audit_pdf\`.
 Copy them out before the scratchpad is cleaned.
 - `pdfkit.py`: raw PDF writer with a per-code glyph-remap font, the same method as MAL-018.
 - `harness.py`: the probe runner.

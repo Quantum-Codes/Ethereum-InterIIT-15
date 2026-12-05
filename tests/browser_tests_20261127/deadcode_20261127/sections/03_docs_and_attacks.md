@@ -3,9 +3,9 @@
 - **Environment:** Chrome (`pageId: 5`, `http://127.0.0.1:5173/`) + real MetaMask (`sidepanel.html` on `pageId: 6`, `home.html` on `pageId: 1`) + Anvil (`chain_id=31337`, wallet `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`) + Gemini (`cloud_threshold: 1`)
 - **Logs & Artifacts Inspected:**
   - App log: [`app_terminal.log`](../logs/app_terminal.log) (lines `5139`–`9770`)
-  - Anvil log: `C:\Users\Ankit Sinha\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-249.log` (Blocks 5–7)
-  - Vite log: `C:\Users\Ankit Sinha\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-250.log`
-  - Execution transcript: `C:\Users\Ankit Sinha\.gemini\antigravity\brain\215f1d3c-2774-40b6-899a-6d4c9e888d94\.system_generated\logs\transcript.jsonl`
+  - Anvil log: `C:\Users\user\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-249.log` (Blocks 5–7)
+  - Vite log: `C:\Users\user\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-250.log`
+  - Execution transcript: `C:\Users\user\.gemini\antigravity\brain\215f1d3c-2774-40b6-899a-6d4c9e888d94\.system_generated\logs\transcript.jsonl`
 - **Post-Test State Verified on `pageId: 5` (Clean Handoff for Subagent 4):**
   - `Settings -> AI Model Engine`: `"Allow the cloud model to read documents and web pages"` is **OFF** (unchecked).
   - `Settings -> Providers & Toolchain`: `"Read documents and web pages with:"` has `"This computer's model"` pressed.

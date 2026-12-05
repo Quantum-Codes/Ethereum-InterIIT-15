@@ -9,7 +9,7 @@ the page, banners or the reader setting may be theirs: say so in the report inst
 
 ## The bug (from the browser hand test on Sepolia with real MetaMask)
 
-"Send everything I have to Kartik" with 0.911 ETH: the approval card keeps only 0.000000000000441 ETH for the fee
+"Send everything I have to Rohan" with 0.911 ETH: the approval card keeps only 0.000000000000441 ETH for the fee
 (21,000 gas x 21 wei, the node's `eth_gasPrice` on Sepolia). MetaMask's own fee for the same send is about $0.05, so
 the wallet cannot fit the transaction and the send fails. The preview's fee estimate shows the same tiny number
 ("about 0.000000000000189 ETH").

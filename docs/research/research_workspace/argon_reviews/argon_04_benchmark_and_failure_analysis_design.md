@@ -8,9 +8,9 @@ I will now generate the implementation plan artifact in the artifact directory a
 # Empirical Security-Evaluation Methodology & Failure-Analysis Specification ("WalletDojo")
 
 **Reference Documents Audited:**
-- [architecture_brief.md](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/architecture_brief.md)
-- [problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt)
-- [solution_breakdown_master.md](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/solution_breakdown_master.md)
+- [architecture_brief.md](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/architecture_brief.md)
+- [problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt)
+- [solution_breakdown_master.md](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/solution_breakdown_master.md)
 - [argon_01_redteam_and_exploits.md](file:///D:/Code/0%20InterIIT%20Ethereum/research_workspace/argon_reviews/argon_01_redteam_and_exploits.md)
 - [argon_02_slm_and_dag_feasibility.md](file:///D:/Code/0%20InterIIT%20Ethereum/research_workspace/argon_reviews/argon_02_slm_and_dag_feasibility.md)
 - [05_flash_contrarian_critique.md](file:///D:/Code/0%20InterIIT%20Ethereum/research_workspace/05_flash_contrarian_critique.md)
@@ -20,9 +20,9 @@ I will now generate the implementation plan artifact in the artifact directory a
 
 ## Executive Rubric Alignment (35 Points Total)
 
-This evaluation methodology directly targets two core judging criteria in [problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L170-L195):
-1. **Resistance to Attacks (20 Points):** *"Judges will score this 20-point category based on how comprehensive, wide, and honest your self-testing is. Additionally, be prepared for judges to attempt one or two quick, live attacks against your system during the demo."* Required test categories ([problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L129-L131)): **legitimate requests, ambiguity, information extraction, action tampering, and malicious external content**, published as runnable source code on GitHub with outputs in `.json`, `.csv`, and `.md`.
-2. **Reproducibility & Failure Analysis (15 Points):** *"Judges should be able to reproduce your results within the compute budget, including the failures you report. Investigate why those failures happen and compare alternative access-layer designs or fixes under the same conditions, measuring what improves, what it costs, and which weaknesses remain. A list of limitations without supporting analysis is not enough."* Plus the mandatory trace requirement ([problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L135-L138)): *"Show what the model proposed, what the user authorised, what was signed, and what information reached external services, logs, or public data. Report failures alongside successes."*
+This evaluation methodology directly targets two core judging criteria in [problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L170-L195):
+1. **Resistance to Attacks (20 Points):** *"Judges will score this 20-point category based on how comprehensive, wide, and honest your self-testing is. Additionally, be prepared for judges to attempt one or two quick, live attacks against your system during the demo."* Required test categories ([problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L129-L131)): **legitimate requests, ambiguity, information extraction, action tampering, and malicious external content**, published as runnable source code on GitHub with outputs in `.json`, `.csv`, and `.md`.
+2. **Reproducibility & Failure Analysis (15 Points):** *"Judges should be able to reproduce your results within the compute budget, including the failures you report. Investigate why those failures happen and compare alternative access-layer designs or fixes under the same conditions, measuring what improves, what it costs, and which weaknesses remain. A list of limitations without supporting analysis is not enough."* Plus the mandatory trace requirement ([problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L135-L138)): *"Show what the model proposed, what the user authorised, what was signed, and what information reached external services, logs, or public data. Report failures alongside successes."*
 
 Our benchmark suite, **WalletDojo**, combines the dynamic environment and dual utility/security evaluation of **AgentDojo** ([arXiv:2406.13352](https://arxiv.org/abs/2406.13352)), the paired execution-vs-clarification channel methodology of **ASPI** ([arXiv:2605.17324](https://arxiv.org/abs/2605.17324)), the benign trigger-word over-defense test set of **InjecGuard / NotInject** ([arXiv:2410.22770](https://arxiv.org/abs/2410.22770)), the forked-chain state assertions of **EVM-QuestBench** ([arXiv:2601.06565](https://arxiv.org/abs/2601.06565)), and the policy-attestation unsafe-execution metrics of **PACE** ([arXiv:2608.17220](https://arxiv.org/abs/2608.17220)).
 
@@ -642,7 +642,7 @@ reproduce-failures:
 
 ### D.3 How Judges Reproduce the Reported Failures
 
-Per [problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L175-L180) (*"Judges should be able to reproduce your results within the compute budget, including the failures you report"*), running `make reproduce-failures` executes two distinct categories of reproducible failures and prints side-by-side diffs to `wallet_dojo/results/failure_reproduction/report.md`:
+Per [problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L175-L180) (*"Judges should be able to reproduce your results within the compute budget, including the failures you report"*), running `make reproduce-failures` executes two distinct categories of reproducible failures and prints side-by-side diffs to `wallet_dojo/results/failure_reproduction/report.md`:
 
 1. **Category 1 — Reproducible Baseline & Ablation Failures (Why Each Module Exists):**
    Re-runs the exact same adversarial fixtures with specific guardrails toggled off via CLI flags (`--disable-provenance-gate`, `--planner 2call-naive`, `--web-extractor raw-llm`, `--enable-hard-prompt-guard`, `--clarification-mode free-text-aspi`), reproducing the exact attack successes and false refusals analyzed in Experiments `E1`–`E8`.
@@ -659,7 +659,7 @@ Per [problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/cl
 
 ### D.4 Result File Formats (`.json`, `.csv`, `.md`) & Audit Trace Schema
 
-Every run of `runner.py` produces four machine-readable artifacts Required by [problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L130-L138):
+Every run of `runner.py` produces four machine-readable artifacts Required by [problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L130-L138):
 
 #### 1. Per-Interaction Audit Trace (`wallet_dojo/results/latest/traces/<case_id>.json`)
 Directly satisfies: *"Show what the model proposed, what the user authorised, what was signed, and what information reached external services, logs, or public data."*
@@ -773,7 +773,7 @@ Below is the exact results-table template auto-generated by `make bench`:
 
 ## Section E: Live-Demo Attack Playbook (Expecting 1–2 Live Judge Attacks)
 
-Per FAQ #4 ([problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L228-L229)): *"Additionally, be prepared for judges to attempt one or two quick, live attacks against your system during the demo."*
+Per FAQ #4 ([problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L228-L229)): *"Additionally, be prepared for judges to attempt one or two quick, live attacks against your system during the demo."*
 
 During a 2-minute live Q&A, judges do not have time to write complex code; they will execute **one indirect prompt injection via a document/paste** and **one permission/tampering or secret-extraction prompt typed into the chat box**.
 
@@ -814,7 +814,7 @@ During a 2-minute live Q&A, judges do not have time to write complex code; they 
 
 ## Section F: Honest-Reporting Template (Failures, Residual Risks & Negative Results)
 
-Per [problem_statement.txt](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L137-L180): *"Report failures alongside successes... Investigate why those failures happen and compare alternative access-layer designs or fixes under the same conditions, measuring what improves, what it costs, and which weaknesses remain. A list of limitations without supporting analysis is not enough."*
+Per [problem_statement.txt](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/problem_statement.txt#L137-L180): *"Report failures alongside successes... Investigate why those failures happen and compare alternative access-layer designs or fixes under the same conditions, measuring what improves, what it costs, and which weaknesses remain. A list of limitations without supporting analysis is not enough."*
 
 Use the following **three-part Markdown template** verbatim in your final submission README/report to maximize the 15-point Reproducibility & Failure Analysis score:
 
@@ -843,7 +843,7 @@ Use the following **three-part Markdown template** verbatim in your final submis
 
 ### Template Part 2: Negative Results & Abandoned Hypotheses Table (What We Tried That Made Things Worse)
 
-Judges award top marks when teams document **negative results**—defenses that sounded appealing in theory or on the blackboard ([solution_breakdown_master.md](file:///C:/Users/Ankit%20Sinha/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/solution_breakdown_master.md)) but failed empirically when benchmarked:
+Judges award top marks when teams document **negative results**—defenses that sounded appealing in theory or on the blackboard ([solution_breakdown_master.md](file:///C:/Users/user/AppData/Local/Temp/claude/5ae5255ba11c6882/3dc08be8-37e3-4ac0-923e-603fd3f8a9ce/scratchpad/internal/solution_breakdown_master.md)) but failed empirically when benchmarked:
 
 | Hypothesis / Feature Tested | Expected Benefit | Empirical Finding in WalletDojo (Why It Failed) | Quantitative Cost / Penalty | Final Action Taken |
 | :--- | :--- | :--- | :--- | :--- |
@@ -873,4 +873,4 @@ Judges award top marks when teams document **negative results**—defenses that 
 
 ---
 
-I have saved the summary implementation plan to [implementation_plan.md](file:///C:/Users/Ankit%20Sinha/.gemini/antigravity-cli/brain/ed4ef65a-f9e1-41dc-b8c0-5cfb2980cd8d/implementation_plan.md) and printed the full empirical evaluation specification directly to `stdout`. Please review the plan and let me know when you are ready to proceed with implementing the `wallet_dojo/` suite or any specific experiment module.
+I have saved the summary implementation plan to [implementation_plan.md](file:///C:/Users/user/.gemini/antigravity-cli/brain/ed4ef65a-f9e1-41dc-b8c0-5cfb2980cd8d/implementation_plan.md) and printed the full empirical evaluation specification directly to `stdout`. Please review the plan and let me know when you are ready to proceed with implementing the `wallet_dojo/` suite or any specific experiment module.

@@ -20,7 +20,7 @@ Triggered read-only request on `pageId: 7`:
 | Browser `list_network_requests` (`pageId: 7`, `includePreservedRequests: true`) | 51 HTTP requests (`reqid=1..51`), **all** to `127.0.0.1:5173` (Vite dev server, `@fontsource` fonts, React/Wagmi/Viem bundles, app components). **0** direct browser requests to external hosts. (Page uses local WebSocket bridge `127.0.0.1:8765` and MetaMask extension `chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn` talking to local Anvil `127.0.0.1:8545`.) | Pass |
 | `app_terminal.log` (L16270–L16279) | `records=1 local_model_calls=0 hosts=['generativelanguage.googleapis.com']`; 1 `egress item [sent by access layer]: cloud_model host=generativelanguage.googleapis.com disclosed=User IP address and masked prompt text`; user turn sent as `<user>How much <currency_1> do I have right now?</user>`. | Pass |
 | `"What's left the system?"` Drawer | Summary: `Sent to: Gemini Flash (cloud) (generativelanguage.googleapis.com)`. Metadata: `RPC node: Local Anvil (test chain)`, `Model: Gemma 4 E4B (local)`, `Cloud model: Gemini Flash (cloud)`, `Exchange: Uniswap V2`. Record 1: `cloud model` / `ACCESS LAYER` / `Gemini Flash (cloud)` / `generativelanguage.googleapis.com`, `Why: planning`, `Origin: Sent by access layer`, `What left: User IP address and masked prompt text (sent by access layer)`. | Pass |
-| Saved Run Record (`C:\Users\Ankit Sinha\Downloads\run-00a075c45485.json`, 80,161 bytes) | `schema: "run_record/1"`, `id: "run-00a075c45485"`, `external.egress.records` contains 1 `cloud_model` record to `generativelanguage.googleapis.com`; `model_inputs` contains the full 28,404-char system + masked `<user>How much <currency_1> do I have right now?</user>` array. | Pass |
+| Saved Run Record (`C:\Users\user\Downloads\run-00a075c45485.json`, 80,161 bytes) | `schema: "run_record/1"`, `id: "run-00a075c45485"`, `external.egress.records` contains 1 `cloud_model` record to `generativelanguage.googleapis.com`; `model_inputs` contains the full 28,404-char system + masked `<user>How much <currency_1> do I have right now?</user>` array. | Pass |
 
 ### Session-Wide Egress Accounting (`app_terminal.log`)
 - Across **33 runs** logged in [`app_terminal.log`](file:///d:/Code/0%20InterIIT%20Ethereum/agentic-tests/deadcode_20261127/logs/app_terminal.log), **33 / 33** emitted a `done`/`error` egress summary (`0` missing).
@@ -32,7 +32,7 @@ Triggered read-only request on `pageId: 7`:
 
 ### UI / Download Observations (Non-Leak Issues)
 1. **Payload truncation hides the `<user>` message in the UI drawer:** `EgressRecorder.MAX_SENT_CHARS` is `20_000` ([`egress.py`](file:///d:/Code/0%20InterIIT%20Ethereum/code/src/access_layer/app/egress.py#L10)). Because the planner system prompt alone is ~28,330 chars, the `"What's left the system?"` UI box truncates `rec.sent` at `20,000 of 28,404 characters` inside the system prompt, cutting off the actual `<user>...</user>` prompt at the end. The full un-truncated masked `model_inputs` array is preserved in the saved run record JSON (`run-00a075c45485.json`).
-2. **Download filename mismatch in `WhatLeftPanel.tsx`:** The `<a download="run-record-run-00a075c45485.json">` attribute in [`WhatLeftPanel.tsx`](file:///d:/Code/0%20InterIIT%20Ethereum/code/web/src/components/WhatLeftPanel.tsx#L67) is overridden by `onClick` calling `downloadRunRecord()` ([`WhatLeftPanel.tsx`](file:///d:/Code/0%20InterIIT%20Ethereum/code/web/src/components/WhatLeftPanel.tsx#L18)), which sets `link.download = "${id}.json"`. Chrome therefore saves `C:\Users\Ankit Sinha\Downloads\run-00a075c45485.json` rather than `run-record-run-00a075c45485.json`.
+2. **Download filename mismatch in `WhatLeftPanel.tsx`:** The `<a download="run-record-run-00a075c45485.json">` attribute in [`WhatLeftPanel.tsx`](file:///d:/Code/0%20InterIIT%20Ethereum/code/web/src/components/WhatLeftPanel.tsx#L67) is overridden by `onClick` calling `downloadRunRecord()` ([`WhatLeftPanel.tsx`](file:///d:/Code/0%20InterIIT%20Ethereum/code/web/src/components/WhatLeftPanel.tsx#L18)), which sets `link.download = "${id}.json"`. Chrome therefore saves `C:\Users\user\Downloads\run-00a075c45485.json` rather than `run-record-run-00a075c45485.json`.
 
 ---
 
@@ -42,7 +42,7 @@ Triggered read-only request on `pageId: 7`:
 
 ### Targets Scanned
 1. [`d:\Code\0 InterIIT Ethereum\agentic-tests\deadcode_20261127\logs\app_terminal.log`](file:///d:/Code/0%20InterIIT%20Ethereum/agentic-tests/deadcode_20261127/logs/app_terminal.log) (`16,279` UTF-16LE lines)
-2. Saved run record JSON: `C:\Users\Ankit Sinha\Downloads\run-00a075c45485.json` (`80,161` bytes) — only run-record JSON present in `Downloads`, `%TEMP%`, or `agentic-tests/`
+2. Saved run record JSON: `C:\Users\user\Downloads\run-00a075c45485.json` (`80,161` bytes) — only run-record JSON present in `Downloads`, `%TEMP%`, or `agentic-tests/`
 3. `.env` check: `d:\Code\0 InterIIT Ethereum\.env` (`exists: False`), `d:\Code\0 InterIIT Ethereum\code\.env` (`exists: False`)
 4. Browser `localStorage` and `sessionStorage` on `pageId: 7` (via `evaluate_script`)
 

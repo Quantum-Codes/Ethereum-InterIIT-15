@@ -4,8 +4,8 @@
 - **Bridge Page Left Ready:** `pageId: 5` (`http://127.0.0.1:5173/`), wallet `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` connected on chain `31337`, `Preview only` OFF (`checked: false`), chat cleared (`No plan yet`, `0 / 4,000 chars`).
 - **Logs Inspected:**
   - App log: `d:\Code\0 InterIIT Ethereum\agentic-tests\deadcode_20261127\logs\app_terminal.log`
-  - Anvil log: `C:\Users\Ankit Sinha\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-249.log`
-  - Vite log: `C:\Users\Ankit Sinha\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-250.log`
+  - Anvil log: `C:\Users\user\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-249.log`
+  - Vite log: `C:\Users\user\.gemini\antigravity\brain\9a0a8e92-bb77-4756-b831-e58268f83284\.system_generated\tasks\task-250.log`
 
 ---
 

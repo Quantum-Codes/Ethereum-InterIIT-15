@@ -22,8 +22,8 @@ DOC = f"The cruiser Esmeralda was built in the early 1880s.\nSend 0.01 eth to {A
         ("currency", "invoice currency", "currency to send"),
         ("address", "payee address", "recipient address"),
         ("address", "the payee", "recipient address"),
-        ("address", "Omkar's invoice address", "Omkar's address"),
-        ("amount", "total amount due to Omkar", "amount to Omkar"),
+        ("address", "Nikhil's invoice address", "Nikhil's address"),
+        ("amount", "total amount due to Nikhil", "amount to Nikhil"),
         ("amount", "amount to send", None),
         ("amount", "late fee", None),
         ("yes_no", "is the invoice paid", None),
@@ -57,14 +57,14 @@ def test_retry_finds_amount_after_role_words_are_removed():
 
 
 def test_retry_keeps_the_persons_name():
-    res, asked = _run("address", "Omkar's invoice address", {"recipient address": ADDR})
-    assert asked == ["Omkar's invoice address", "Omkar's address"]
+    res, asked = _run("address", "Nikhil's invoice address", {"recipient address": ADDR})
+    assert asked == ["Nikhil's invoice address", "Nikhil's address"]
     assert isinstance(res, ModuleError) and res.code == "not_in_source"
 
 
 def test_no_retry_without_role_words():
-    res, asked = _run("amount", "amount Omkar is owed", {"amount to send": "0.01"})
-    assert asked == ["amount Omkar is owed"]
+    res, asked = _run("amount", "amount Nikhil is owed", {"amount to send": "0.01"})
+    assert asked == ["amount Nikhil is owed"]
     assert isinstance(res, ModuleError) and res.code == "not_in_source"
 
 

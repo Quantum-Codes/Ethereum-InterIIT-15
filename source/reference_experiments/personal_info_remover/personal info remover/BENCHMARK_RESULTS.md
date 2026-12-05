@@ -156,7 +156,7 @@ To evaluate performance against authentic blockchain data, 60 transfer transacti
 - Value: Real on-chain amounts (converted from Wei to ETH).
 - Gas Price: Network gas prices in Gwei.
 
-These authentic parameters were incorporated into 60 multi-format enterprise document templates across 5 distinct categories (12 documents per category), saved to [dataset_docs_invoices.json](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/dataset_docs_invoices.json).
+These authentic parameters were incorporated into 60 multi-format enterprise document templates across 5 distinct categories (12 documents per category), saved to [dataset_docs_invoices.json](file:///c:/Users/user/Downloads/inter_iit/dataset_docs_invoices.json).
 
 ---
 
@@ -234,10 +234,10 @@ The 60 documents were evaluated across three paradigms:
 ---
 
 ### Artifact Index
-- **Granular Prompt JSON Run Log (600 Inferences):** [benchmark_results_100.json](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/benchmark_results_100.json)
-- **Prompt Execution CSV Matrix:** [benchmark_results_100.csv](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/benchmark_results_100.csv)
-- **100-Prompt Evaluation Dataset:** [dataset_100.py](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/dataset_100.py)
-- **Ethereum Mainnet Verified Transaction Dataset (60 Txs):** [ethereum_transactions_dataset.json](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/ethereum_transactions_dataset.json)
-- **Multi-Format Document Benchmark Dataset (60 Cases):** [dataset_docs_invoices.json](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/dataset_docs_invoices.json)
-- **Document Benchmark JSON Evaluation Results:** [benchmark_docs_results.json](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/benchmark_docs_results.json)
-- **Document Benchmark CSV Matrix:** [benchmark_docs_results.csv](file:///c:/Users/Shreyansh%20Verma/Downloads/inter_iit/benchmark_docs_results.csv)
+- **Granular Prompt JSON Run Log (600 Inferences):** [benchmark_results_100.json](file:///c:/Users/user/Downloads/inter_iit/benchmark_results_100.json)
+- **Prompt Execution CSV Matrix:** [benchmark_results_100.csv](file:///c:/Users/user/Downloads/inter_iit/benchmark_results_100.csv)
+- **100-Prompt Evaluation Dataset:** [dataset_100.py](file:///c:/Users/user/Downloads/inter_iit/dataset_100.py)
+- **Ethereum Mainnet Verified Transaction Dataset (60 Txs):** [ethereum_transactions_dataset.json](file:///c:/Users/user/Downloads/inter_iit/ethereum_transactions_dataset.json)
+- **Multi-Format Document Benchmark Dataset (60 Cases):** [dataset_docs_invoices.json](file:///c:/Users/user/Downloads/inter_iit/dataset_docs_invoices.json)
+- **Document Benchmark JSON Evaluation Results:** [benchmark_docs_results.json](file:///c:/Users/user/Downloads/inter_iit/benchmark_docs_results.json)
+- **Document Benchmark CSV Matrix:** [benchmark_docs_results.csv](file:///c:/Users/user/Downloads/inter_iit/benchmark_docs_results.csv)

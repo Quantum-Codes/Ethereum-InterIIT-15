@@ -535,8 +535,8 @@ def test_live_findings_29nov_prompt_and_retry_hints():
 
 
 def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(caplog: pytest.LogCaptureFixture):
-    """FL-052: 'Is Bob in my contacts? And is Omkar?' answers both in order without leaking Omkar's address."""
-    omkar = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+    """FL-052: 'Is Bob in my contacts? And is Nikhil?' answers both in order without leaking Nikhil's address."""
+    nikhil = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
     txs: dict[str, dict[str, Any]] = {}
     rpc = _make_rpc(txs)
     policy = PolicyConfig(
@@ -544,9 +544,9 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
         auto_approve_limit={"ETH": "0.05"},
     )
 
-    # 1. Unknown first ("Bob"), known second ("Omkar")
+    # 1. Unknown first ("Bob"), known second ("Nikhil")
     bridge1 = _FakeBridge(
-        [BridgePrompt(id="p-bob-omkar", text="Is Bob in my contacts? And is Omkar?", account=ACCOUNT, chain_id=31337)]
+        [BridgePrompt(id="p-bob-nikhil", text="Is Bob in my contacts? And is Nikhil?", account=ACCOUNT, chain_id=31337)]
     )
     turns1 = iter(['action: error\nerror: unknown_contact\nmissing: "Bob"'])
     sess1 = AppSession(
@@ -555,7 +555,7 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
         planner=plan,
         llm=lambda _m: next(turns1),
         rpc=rpc,
-        address_book={"Omkar": omkar},
+        address_book={"Nikhil": nikhil},
         policy=policy,
     )
     with caplog.at_level(logging.DEBUG):
@@ -566,16 +566,16 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
     msgs1 = err1.get("messages") or []
     assert [m["text"] for m in msgs1] == [
         'No contact named "Bob" in your address book.',
-        f"Omkar is in your address book ({omkar}).",
+        f"Nikhil is in your address book ({nikhil}).",
     ]
     assert all(m["kind"] == "answer" and m["untrusted"] is False for m in msgs1)
     assert len(bridge1.run_records) == 1
-    assert omkar.lower() not in str(bridge1.run_records[0][1]).lower()
-    assert omkar.lower() not in caplog.text.lower()
+    assert nikhil.lower() not in str(bridge1.run_records[0][1]).lower()
+    assert nikhil.lower() not in caplog.text.lower()
 
-    # 2. Known first ("Omkar"), unknown second ("Bob") -> preserves prompt order
+    # 2. Known first ("Nikhil"), unknown second ("Bob") -> preserves prompt order
     bridge2 = _FakeBridge(
-        [BridgePrompt(id="p-omkar-bob", text="Is Omkar in my contacts? And is Bob?", account=ACCOUNT, chain_id=31337)]
+        [BridgePrompt(id="p-nikhil-bob", text="Is Nikhil in my contacts? And is Bob?", account=ACCOUNT, chain_id=31337)]
     )
     turns2 = iter([
         'action: lookup\ncalls:\n  - "check_registry(<name_1>)"',
@@ -587,19 +587,19 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
         planner=plan,
         llm=lambda _m: next(turns2),
         rpc=rpc,
-        address_book={"Omkar": omkar},
+        address_book={"Nikhil": nikhil},
         policy=policy,
     )
     sess2.run_once()
     err2 = next(d for _rid, ph, d in bridge2.statuses if ph == "error")
     assert [m["text"] for m in (err2.get("messages") or [])] == [
-        f"Omkar is in your address book ({omkar}).",
+        f"Nikhil is in your address book ({nikhil}).",
         'No contact named "Bob" in your address book.',
     ]
 
-    # 3. Action request with unknown + known contact ("Send 1 ETH to Bob and Omkar") -> no contact-answer messages
+    # 3. Action request with unknown + known contact ("Send 1 ETH to Bob and Nikhil") -> no contact-answer messages
     bridge3 = _FakeBridge(
-        [BridgePrompt(id="p-send-mixed", text="Send 1 ETH to Bob and Omkar", account=ACCOUNT, chain_id=31337)]
+        [BridgePrompt(id="p-send-mixed", text="Send 1 ETH to Bob and Nikhil", account=ACCOUNT, chain_id=31337)]
     )
     turns3 = iter(['action: error\nerror: unknown_contact\nmissing: "Bob"'])
     sess3 = AppSession(
@@ -608,7 +608,7 @@ def test_fl052_mixed_known_and_unknown_contact_question_answers_both_privately(c
         planner=plan,
         llm=lambda _m: next(turns3),
         rpc=rpc,
-        address_book={"Omkar": omkar},
+        address_book={"Nikhil": nikhil},
         policy=policy,
     )
     sess3.run_once()

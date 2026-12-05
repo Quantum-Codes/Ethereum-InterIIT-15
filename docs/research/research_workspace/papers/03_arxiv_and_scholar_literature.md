@@ -228,4 +228,4 @@ Proposed suite for us: AgentDojo-Wallet + ASPI-Wallet (clarification channel) + 
 
 ## Files
 - This report: `D:\Code\0 InterIIT Ethereum\research_workspace\papers\03_arxiv_and_scholar_literature.md`
-- Scratch: `C:\Users\ANKITS~1\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track3\` (aspi.txt, lmsf.txt)
+- Scratch: `C:\Users\user\AppData\Local\Temp\claude\5ae5255ba11c6882\3dc08be8-37e3-4ac0-923e-603fd3f8a9ce\scratchpad\track3\` (aspi.txt, lmsf.txt)

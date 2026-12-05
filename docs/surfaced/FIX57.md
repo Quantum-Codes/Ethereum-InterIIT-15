@@ -35,7 +35,7 @@ Example: Sepolia account with `0.911 ETH`, `baseFee = 10 gwei`, `priorityFee = 1
 
 - `maxFeePerGas = max(2 * 10 gwei + 1 gwei, 21 wei) = 21 gwei`
 - Exact reserved fee: `21,000 * 21 gwei = 441,000 gwei = 0.000441 ETH`
-- Sent amount for `"Send everything I have to Kartik"`: `0.911 - 0.000441 = 0.910559 ETH`
+- Sent amount for `"Send everything I have to Rohan"`: `0.911 - 0.000441 = 0.910559 ETH`
 - Approval card lines include:
   - `Kept 0.000441 ETH for the network fee; sending 0.910559 ETH of your 0.911 ETH balance.`
   - `Network fee: up to about 0.00044 ETH`
