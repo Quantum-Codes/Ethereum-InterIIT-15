@@ -5,6 +5,9 @@ Raw model replies are committed next to each result, so every table can be rebui
 that bench's own README. The measured comparisons behind the product decisions are also written up in
 [`../../docs/failure_analysis.md`](../../docs/failure_analysis.md).
 
+**Long version: [`BENCHES.md`](BENCHES.md)** explains every bench in the same order of sections (when it ran, why,
+what and how, an example case, the numbers with graphs, and the decision), with run times from the result files.
+
 ## How to read these tests: one case per threat, not a sample of users
 
 The attack suite ([`attack_suite_v1/`](attack_suite_v1/), 212 cases plus 57 natural requests and 24 AgentDojo

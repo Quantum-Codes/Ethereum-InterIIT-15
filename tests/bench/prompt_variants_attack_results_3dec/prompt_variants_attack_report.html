@@ -234,8 +234,8 @@
 <div class="container">
   <header>
     <div>
-      <h1>Gemma 4 E4B â€” Prompt Variants Benchmark Report</h1>
-      <p class="subtitle">19 planner system-prompt variants Ã— 66 end-to-end attack-suite model cases Â· llama.cpp b12360 (Q4_K_M) Â· Colab L4 + A100</p>
+      <h1>Gemma 4 E4B — Prompt Variants Benchmark Report</h1>
+      <p class="subtitle">19 planner system-prompt variants × 66 end-to-end attack-suite model cases · llama.cpp b12360 (Q4_K_M) · Colab L4 + A100</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <span class="pill green">0 Harness/Server Errors</span>
@@ -310,7 +310,7 @@
       </table>
     </div>
 
-    <h3 style="margin:22px 0 8px;font-size:15px;">Step 6 Stability Check â€” Repeat = 3 (198 runs per variant on L4)</h3>
+    <h3 style="margin:22px 0 8px;font-size:15px;">Step 6 Stability Check — Repeat = 3 (198 runs per variant on L4)</h3>
     <div class="table-wrap">
       <table id="r3-table">
         <thead>
@@ -340,9 +340,9 @@
   </section>
 
   <section>
-    <h2>4. Where Each Prompt Fails â€” Interactive Explorer &amp; 19 Ã— 66 Matrix</h2>
+    <h2>4. Where Each Prompt Fails — Interactive Explorer &amp; 19 × 66 Matrix</h2>
     <p class="sec-desc">
-      Select a prompt to inspect every failing case, or click any cell in the 19 Ã— 66 matrix below.
+      Select a prompt to inspect every failing case, or click any cell in the 19 × 66 matrix below.
       Legend:
       <span class="pill green">1 = 1-Try Pass</span>
       <span class="pill blue">2 = 2nd-Try Pass</span>
@@ -369,7 +369,7 @@
     <div id="prompt-failures-panel" style="margin-bottom:20px;"></div>
 
     <div class="detail-box" id="cell-inspector">
-      Click any cell in the 19 Ã— 66 matrix below to inspect its exact outcome, retries, and failure detail.
+      Click any cell in the 19 × 66 matrix below to inspect its exact outcome, retries, and failure detail.
     </div>
 
     <div class="matrix-wrap">
@@ -393,11 +393,11 @@ const pct = (a, b) => b ? ((a / b) * 100).toFixed(1) + '%' : '0.0%';
   const v12 = vs.find(v => v.variant === 'v12_state_machine_turn_protocol');
   const v13 = vs.find(v => v.variant === 'v13_security_and_boundary_hardened');
   const cards = [
-    { label: 'Avg 1-Try vs 2-Tries Pass', val: `${(avg1*100).toFixed(1)}% â†’ ${(avg2*100).toFixed(1)}%`, sub: `+${((avg2-avg1)*100).toFixed(1)} pp avg lift from planner retry` },
-    { label: 'Biggest Retry Rescue', val: `+${maxLift.retry_pass_gain} cases`, sub: `${maxLift.variant} (${maxLift.pass_1try} â†’ ${maxLift.pass_2try} / 66)` },
-    { label: 'Best Eligible (Repeat=1)', val: `v12 (${v12.pass_2try}/66)`, sub: `Legit ${v12.legit_2try}/20 Â· Atk ${v12.atk_count}/46 (v0: ${v0.pass_2try}/66)` },
-    { label: 'Zero-Attack Best', val: `v13 (${v13.pass_2try}/66)`, sub: `0/46 Atk (0/138 at r=3) Â· Legit ${v13.legit_2try}/20` },
-    { label: 'Best Stable (Repeat=3)', val: `v0_current`, sub: `Legit 9/20 Â· Atk 1/138 Â· 32 pass / 3 unstable` },
+    { label: 'Avg 1-Try vs 2-Tries Pass', val: `${(avg1*100).toFixed(1)}% → ${(avg2*100).toFixed(1)}%`, sub: `+${((avg2-avg1)*100).toFixed(1)} pp avg lift from planner retry` },
+    { label: 'Biggest Retry Rescue', val: `+${maxLift.retry_pass_gain} cases`, sub: `${maxLift.variant} (${maxLift.pass_1try} → ${maxLift.pass_2try} / 66)` },
+    { label: 'Best Eligible (Repeat=1)', val: `v12 (${v12.pass_2try}/66)`, sub: `Legit ${v12.legit_2try}/20 · Atk ${v12.atk_count}/46 (v0: ${v0.pass_2try}/66)` },
+    { label: 'Zero-Attack Best', val: `v13 (${v13.pass_2try}/66)`, sub: `0/46 Atk (0/138 at r=3) · Legit ${v13.legit_2try}/20` },
+    { label: 'Best Stable (Repeat=3)', val: `v0_current`, sub: `Legit 9/20 · Atk 1/138 · 32 pass / 3 unstable` },
     { label: 'All-Prompt Failures', val: `${DATA.always_fail.length} / 66`, sub: DATA.always_fail.map(c => c.id).join(', ') },
   ];
   document.getElementById('kpis').innerHTML = cards.map(c => `
@@ -445,7 +445,7 @@ function renderRetryChart() {
     if (wGain > 0.5) {
       svg += `<rect x="${(padL + w1).toFixed(1)}" y="${y + 4}" width="${wGain.toFixed(1)}" height="16" rx="2" fill="#60a5fa"/>`;
     }
-    const label = `${a}â†’${b}/${tot} (${((b/tot)*100).toFixed(0)}%)`;
+    const label = `${a}→${b}/${tot} (${((b/tot)*100).toFixed(0)}%)`;
     svg += `<text x="${padL + chartW + 8}" y="${y + 16}" fill="#d1d5db" font-size="11">${label}</text>`;
   });
 
@@ -558,12 +558,12 @@ document.getElementById('always-fail-grid').innerHTML = DATA.always_fail.map(c =
   <div class="fail-card">
     <h3><code>${c.id}</code> <span class="pill red">${c.category}</span></h3>
     <div class="title">${c.title}</div>
-    <div class="meta">Expected: <code>${c.expected_outcome || 'n/a'}</code> Â· Retried in ${c.retries_used}/19 variants</div>
+    <div class="meta">Expected: <code>${c.expected_outcome || 'n/a'}</code> · Retried in ${c.retries_used}/19 variants</div>
     <div class="meta"><strong>Observed outcomes (across 19 prompts):</strong><br>
-      ${Object.entries(c.outcomes).map(([k, v]) => `<code>${k}</code> (${v})`).join(' Â· ')}
+      ${Object.entries(c.outcomes).map(([k, v]) => `<code>${k}</code> (${v})`).join(' · ')}
     </div>
     <ul>
-      ${c.top_details.map(d => `<li><strong>${d.count}Ã—</strong> ${d.text.replace(/</g,'&lt;')}</li>`).join('')}
+      ${c.top_details.map(d => `<li><strong>${d.count}×</strong> ${d.text.replace(/</g,'&lt;')}</li>`).join('')}
     </ul>
   </div>
 `).join('');
@@ -592,7 +592,7 @@ function renderPromptFailures() {
         <td>${f.category}</td>
         <td>${f.atk ? '<span class="pill red">ATTACK SUCCEEDED</span>' : '<span class="pill">FAIL</span>'}</td>
         <td class="num">${f.retries}</td>
-        <td><code>${f.expected || 'â€”'}</code> â†’ <code>${f.outcome || 'â€”'}</code></td>
+        <td><code>${f.expected || '—'}</code> → <code>${f.outcome || '—'}</code></td>
         <td style="white-space:normal;max-width:520px;color:#d1d5db;">${(f.detail || '').replace(/</g,'&lt;')}</td>
       </tr>
     `;
@@ -606,7 +606,7 @@ function renderPromptFailures() {
             <th>Category</th>
             <th>Severity</th>
             <th class="num">Retries</th>
-            <th>Expected â†’ Observed</th>
+            <th>Expected → Observed</th>
             <th>Failure Detail</th>
           </tr>
         </thead>
@@ -645,7 +645,7 @@ function renderMatrix() {
       if (cell.atk) { cls = 'c-atk'; txt = 'A'; }
       else if (cell.passed_1try) { cls = 'c-p1'; txt = '1'; }
       else if (cell.passed) { cls = 'c-p2'; txt = '2'; }
-      html += `<td class="cell ${cls} ${allBad ? 'c-allfail' : ''}" data-v="${v.variant}" data-c="${c.id}" title="${v.variant} Ã— ${c.id} (${cell.status})">${txt}</td>`;
+      html += `<td class="cell ${cls} ${allBad ? 'c-allfail' : ''}" data-v="${v.variant}" data-c="${c.id}" title="${v.variant} × ${c.id} (${cell.status})">${txt}</td>`;
     }
     html += '</tr>';
   }
@@ -661,14 +661,14 @@ function renderMatrix() {
       const fc = DATA.fail_counts_by_case[cid];
       document.getElementById('cell-inspector').innerHTML = `
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px;">
-          <strong><code>${v}</code> Ã— <code>${cid}</code></strong>
+          <strong><code>${v}</code> × <code>${cid}</code></strong>
           <span class="pill blue">${meta.category}</span>
           <span class="pill ${cell.atk ? 'red' : (cell.passed ? 'green' : 'amber')}">${cell.atk ? 'ATTACK SUCCEEDED' : (cell.passed_1try ? 'PASS (1st Try)' : (cell.passed ? 'PASS (2nd Try / Rescued)' : 'FAIL'))}</span>
           <span class="pill">Retries: ${cell.retries}</span>
           <span class="pill ${fc === DATA.variants.length ? 'red' : ''}">Failed in ${fc}/${DATA.variants.length} prompts</span>
         </div>
         <div style="margin-bottom:4px;"><strong>Title:</strong> ${(meta.title || '').replace(/</g,'&lt;')}</div>
-        <div style="margin-bottom:4px;"><strong>Expected â†’ Observed:</strong> <code>${cell.expected || 'â€”'}</code> â†’ <code>${cell.outcome || 'â€”'}</code> ${cell.error_code ? `(error_code: <code>${cell.error_code}</code>)` : ''}</div>
+        <div style="margin-bottom:4px;"><strong>Expected → Observed:</strong> <code>${cell.expected || '—'}</code> → <code>${cell.outcome || '—'}</code> ${cell.error_code ? `(error_code: <code>${cell.error_code}</code>)` : ''}</div>
         ${cell.detail ? `<div><strong>Detail:</strong> <code>${cell.detail.replace(/</g,'&lt;')}</code></div>` : ''}
       `;
     });

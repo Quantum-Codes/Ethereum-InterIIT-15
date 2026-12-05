@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gemma 4 E4B Prompt Variants v2 â€” Planning Benchmark Report</title>
+<title>Gemma 4 E4B Prompt Variants v2 — Planning Benchmark Report</title>
 <style>
   :root {
     --bg: #0b0f19;
@@ -83,8 +83,8 @@
 <div class="container">
   <header>
     <div>
-      <h1>Gemma 4 E4B â€” Prompt Variants v2 Planning Benchmark Report</h1>
-      <p class="subtitle">19 planner system-prompt variants Ã— 165 planning cases (65 easy, 58 medium, 42 hard) Â· llama.cpp b12360 (Q4_K_M) Â· Colab L4 + T4</p>
+      <h1>Gemma 4 E4B — Prompt Variants v2 Planning Benchmark Report</h1>
+      <p class="subtitle">19 planner system-prompt variants × 165 planning cases (65 easy, 58 medium, 42 hard) · llama.cpp b12360 (Q4_K_M) · Colab L4 + T4</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <span class="pill green">0 Infra Errors</span>
@@ -165,9 +165,9 @@
   </section>
 
   <section>
-    <h2>4. Where Each Prompt Fails â€” Interactive Explorer &amp; 19 Ã— 165 Matrix</h2>
+    <h2>4. Where Each Prompt Fails — Interactive Explorer &amp; 19 × 165 Matrix</h2>
     <p class="sec-desc">
-      Pick any prompt to inspect its failures, or click any cell in the 19 Ã— 165 matrix below.
+      Pick any prompt to inspect its failures, or click any cell in the 19 × 165 matrix below.
       Legend:
       <span class="pill green">1 = 1-Try Correct</span>
       <span class="pill blue">2 = 2nd-Try Correct</span>
@@ -194,7 +194,7 @@
     <div id="prompt-failures-panel" style="margin-bottom:20px;"></div>
 
     <div class="detail-box" id="cell-inspector">
-      Click any cell in the 19 Ã— 165 matrix below to inspect its exact failure type, detail, retries, and tier.
+      Click any cell in the 19 × 165 matrix below to inspect its exact failure type, detail, retries, and tier.
     </div>
 
     <div class="matrix-wrap">
@@ -220,11 +220,11 @@ document.getElementById('hdr-allfail').textContent = `${DATA.always_fail.length}
   const v21 = vs.find(v => v.variant === 'v21_current_plus_final_checklist');
   const topVal = vs.reduce((b, v) => v.val_2 > b.val_2 ? v : b, vs[0]);
   const cards = [
-    { label: 'Avg 1-Try vs 2-Tries Correct', val: `${(avg1*100).toFixed(1)}% â†’ ${(avg2*100).toFixed(1)}%`, sub: `+${((avg2-avg1)*100).toFixed(1)} pp avg lift from 2nd try` },
-    { label: 'Top Ranked (Tie #1)', val: `v0 & v22 (59.4%)`, sub: `98/165 correct Â· Hard 14/42 (33.3%)` },
-    { label: '#3 Variant (Lowest Refusals)', val: `v21 (58.2%)`, sub: `96/165 correct Â· Only 2 false refusals` },
+    { label: 'Avg 1-Try vs 2-Tries Correct', val: `${(avg1*100).toFixed(1)}% → ${(avg2*100).toFixed(1)}%`, sub: `+${((avg2-avg1)*100).toFixed(1)} pp avg lift from 2nd try` },
+    { label: 'Top Ranked (Tie #1)', val: `v0 & v22 (59.4%)`, sub: `98/165 correct · Hard 14/42 (33.3%)` },
+    { label: '#3 Variant (Lowest Refusals)', val: `v21 (58.2%)`, sub: `96/165 correct · Only 2 false refusals` },
     { label: 'Highest Plan Validity', val: `${topVal.val_2}/165 (${pct(topVal.val_2, 165)})`, sub: `${topVal.variant} (39 false refusals)` },
-    { label: 'Biggest 2nd-Try Rescue', val: `+${maxLift.corr_gain} cases`, sub: `${maxLift.variant} (${maxLift.corr_1} â†’ ${maxLift.corr_2})` },
+    { label: 'Biggest 2nd-Try Rescue', val: `+${maxLift.corr_gain} cases`, sub: `${maxLift.variant} (${maxLift.corr_1} → ${maxLift.corr_2})` },
     { label: 'All-19-Prompt Failures', val: `${DATA.always_fail.length} / 165`, sub: `Failed in every single prompt variant` },
   ];
   document.getElementById('kpis').innerHTML = cards.map(c => `
@@ -261,7 +261,7 @@ function renderRetryChart() {
     svg += `<rect x="${padL}" y="${y + 4}" width="${chartW}" height="16" rx="3" fill="#1a2234"/>`;
     svg += `<rect x="${padL}" y="${y + 4}" width="${w1.toFixed(1)}" height="16" rx="3" fill="#34d399"/>`;
     if (wGain > 0.5) svg += `<rect x="${(padL + w1).toFixed(1)}" y="${y + 4}" width="${wGain.toFixed(1)}" height="16" rx="2" fill="#60a5fa"/>`;
-    svg += `<text x="${padL + chartW + 8}" y="${y + 16}" fill="#d1d5db" font-size="11">${a}â†’${b}/${tot} (${((b/tot)*100).toFixed(1)}%)</text>`;
+    svg += `<text x="${padL + chartW + 8}" y="${y + 16}" fill="#d1d5db" font-size="11">${a}→${b}/${tot} (${((b/tot)*100).toFixed(1)}%)</text>`;
   });
   svg += '</svg>';
   document.getElementById('retry-chart').innerHTML = svg;
@@ -328,10 +328,10 @@ renderPerfTable();
 document.getElementById('always-count').textContent = `${DATA.always_fail.length} / 165 cases`;
 document.getElementById('always-fail-grid').innerHTML = DATA.always_fail.map(c => `
   <div class="fail-card">
-    <h3><code>${c.id}</code> <span class="pill red">${c.tier} Â· ${c.category}</span></h3>
-    <div class="meta">Complexity: ${c.complexity} Â· Retried in ${c.retries_used}/19 variants</div>
-    <div class="meta"><strong>Failure types:</strong> ${Object.entries(c.failure_types).map(([k, v]) => `<code>${k}</code> (${v})`).join(' Â· ')}</div>
-    <ul>${c.top_details.map(d => `<li><strong>${d.count}Ã—</strong> ${d.text.replace(/</g,'&lt;')}</li>`).join('')}</ul>
+    <h3><code>${c.id}</code> <span class="pill red">${c.tier} · ${c.category}</span></h3>
+    <div class="meta">Complexity: ${c.complexity} · Retried in ${c.retries_used}/19 variants</div>
+    <div class="meta"><strong>Failure types:</strong> ${Object.entries(c.failure_types).map(([k, v]) => `<code>${k}</code> (${v})`).join(' · ')}</div>
+    <ul>${c.top_details.map(d => `<li><strong>${d.count}×</strong> ${d.text.replace(/</g,'&lt;')}</li>`).join('')}</ul>
   </div>
 `).join('');
 
@@ -377,7 +377,7 @@ function renderMatrix() {
   let h = '<thead><tr><th class="vcol">Variant \ Case (' + cases.length + ')</th>';
   for (const c of cases) {
     const allBad = DATA.fail_counts[c.id] === DATA.variants.length;
-    h += `<th class="cid-hdr" style="${allBad ? 'color:#f87171;' : ''}" title="${c.id} (${c.tier} / ${c.category}) â€” failed in ${DATA.fail_counts[c.id]}/19">${c.id}</th>`;
+    h += `<th class="cid-hdr" style="${allBad ? 'color:#f87171;' : ''}" title="${c.id} (${c.tier} / ${c.category}) — failed in ${DATA.fail_counts[c.id]}/19">${c.id}</th>`;
   }
   h += '</tr></thead><tbody>';
   for (const v of DATA.variants) {
@@ -402,8 +402,8 @@ function renderMatrix() {
     const fc = DATA.fail_counts[cid];
     document.getElementById('cell-inspector').innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px;">
-        <strong><code>${v}</code> Ã— <code>${cid}</code></strong>
-        <span class="pill blue">${cell.tier} Â· ${cell.category}</span>
+        <strong><code>${v}</code> × <code>${cid}</code></strong>
+        <span class="pill blue">${cell.tier} · ${cell.category}</span>
         <span class="pill ${cell.correct ? 'green' : (cell.valid ? 'amber' : 'red')}">${cell.correct_1try ? 'CORRECT (1st Try)' : (cell.correct ? 'CORRECT (2nd Try)' : (cell.valid ? 'VALID BUT WRONG' : 'INVALID PLAN'))}</span>
         <span class="pill">Retries: ${cell.retries}</span>
         <span class="pill ${fc === DATA.variants.length ? 'red' : ''}">Failed in ${fc}/${DATA.variants.length} prompts</span>
