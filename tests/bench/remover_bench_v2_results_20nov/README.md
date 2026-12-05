@@ -6,6 +6,12 @@ These are the results of the remover bench: the small model that deletes text th
 
 `report.md` and `report_remover_bench_v2.html` have the full tables; `run_metadata.json` has the models and their file hashes.
 
+**Raw runs (added 5 Dec).** `raw/<system>/` holds every model call and output (S0 to S5, Q0 to Q5, and the pipeline configurations), with `scored_rows.jsonl`, `payment_line_audit.csv` and `audit_failures_remover_bench_v2.html` from the same run. Rebuilding gives this `report.md` exactly:
+
+```
+python tests/bench/remover_bench_v2/harness/report.py --results-dir tests/bench/remover_bench_v2_results_20nov --out report_check.md
+```
+
 **Headline (requests, primary set):** every model-based remover deletes text the transaction needs ("harmful deletion"):
 
 | System | Harmful deletion (raw) |
