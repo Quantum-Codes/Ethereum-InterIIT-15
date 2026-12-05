@@ -1,96 +1,179 @@
-"""Draw the three charts in BENCHES.md that the bench pages only give as tables (standard library only).
+"""Draw the BENCHES.md charts that the bench pages only give as tables, or only as dark-theme charts.
 
-Numbers are copied from the bench results named next to each chart; run from anywhere:
+One clean style for all of them, no dates or hardware in any label. Numbers are read from the bench
+folders where a machine-readable file exists, otherwise copied from the bench report named next to them.
+Needs matplotlib. Run from anywhere:
     python tests/bench/bench_screenshots/make_charts.py
 """
 from __future__ import annotations
 
-from html import escape
+import csv
+import re
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
-TEXT, MUTED, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
-BLUE, ORANGE = "#257de0", "#f47230"
-FONT = "font-family='system-ui,-apple-system,Segoe UI,Roboto,sans-serif'"
+BENCH = HERE.parent
+BLUE, ORANGE, GREEN, RED, GREY = "#2a6fdb", "#e8833a", "#2e9d6a", "#d1495b", "#9aa3ad"
+TEXT, MUTED, GRID = "#1b1b1b", "#5f6670", "#e4e7eb"
+
+plt.rcParams.update({
+    "font.family": "DejaVu Sans", "font.size": 11, "axes.edgecolor": MUTED, "axes.labelcolor": TEXT,
+    "xtick.color": TEXT, "ytick.color": TEXT, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True,
+    "figure.facecolor": "white", "axes.facecolor": "white", "legend.frameon": False,
+    "svg.fonttype": "path", "svg.hashsalt": "kibo",
+})
 
 
-def bar_panel(x0: int, y0: int, width: int, title: str, rows: list[tuple[str, list[float], list[str]]],
-              vmax: float, ticks: list[float], unit: str, label_w: int = 150) -> tuple[list[str], int]:
-    """Horizontal bars; each row has one value per series. Returns svg parts and the panel height."""
-    out = [f"<text x='{x0}' y='{y0 + 14}' {FONT} font-size='14' font-weight='600' fill='{TEXT}'>{escape(title)}</text>"]
-    series = len(rows[0][1])
-    bar_h, gap_in, gap_row = 14, 2, 14
-    row_h = series * bar_h + (series - 1) * gap_in
-    plot_x, plot_w = x0 + label_w, width - label_w - 60
-    top = y0 + 30
-    plot_h = len(rows) * (row_h + gap_row) - gap_row
-    for t in ticks:
-        x = plot_x + plot_w * t / vmax
-        out.append(f"<line x1='{x:.1f}' y1='{top - 4}' x2='{x:.1f}' y2='{top + plot_h + 4}' stroke='{GRID}' stroke-width='1'/>")
-        out.append(f"<text x='{x:.1f}' y='{top + plot_h + 18}' {FONT} font-size='11' fill='{MUTED}' text-anchor='middle'>{t:g}{unit}</text>")
-    colors = [BLUE, ORANGE]
-    for i, (name, vals, labels) in enumerate(rows):
-        ry = top + i * (row_h + gap_row)
-        out.append(f"<text x='{plot_x - 8}' y='{ry + row_h / 2 + 4:.1f}' {FONT} font-size='12' fill='{TEXT}' text-anchor='end'>{escape(name)}</text>")
-        for s, (v, lab) in enumerate(zip(vals, labels)):
-            by = ry + s * (bar_h + gap_in)
-            w = max(plot_w * v / vmax, 0)
-            if w > 0:
-                r = min(4, w)
-                out.append(f"<path d='M{plot_x},{by} h{w - r:.1f} a{r},{r} 0 0 1 {r},{r} v{bar_h - 2 * r} a{r},{r} 0 0 1 -{r},{r} h-{w - r:.1f} z' fill='{colors[s]}'/>")
-            out.append(f"<text x='{plot_x + w + 6:.1f}' y='{by + bar_h - 3}' {FONT} font-size='11' fill='{TEXT}'>{escape(lab)}</text>")
-    out.append(f"<line x1='{plot_x}' y1='{top - 4}' x2='{plot_x}' y2='{top + plot_h + 4}' stroke='{MUTED}' stroke-width='1'/>")
-    return out, 30 + plot_h + 26
+def save(fig, name: str, svg: bool = False, png: bool = True) -> None:
+    fig.tight_layout()
+    # No creation dates or tool versions in the files, so a rerun gives the same bytes.
+    if png:
+        fig.savefig(HERE / f"{name}.png", dpi=200, bbox_inches="tight", pad_inches=0.08, metadata={"Software": None})
+    if svg:
+        fig.savefig(HERE / f"{name}.svg", bbox_inches="tight", pad_inches=0.08,
+                    metadata={"Date": None, "Creator": None})
+        p = HERE / f"{name}.svg"
+        p.write_text(p.read_text(encoding="utf-8").replace("\r\n", "\n"), encoding="utf-8", newline="\n")
+    plt.close(fig)
+    print("wrote", name)
 
 
-def legend(x: int, y: int, names: list[str]) -> list[str]:
-    out, cx = [], x
-    for name, c in zip(names, [BLUE, ORANGE]):
-        out.append(f"<rect x='{cx}' y='{y}' width='12' height='12' rx='2' fill='{c}'/>")
-        out.append(f"<text x='{cx + 18}' y='{y + 11}' {FONT} font-size='12' fill='{TEXT}'>{escape(name)}</text>")
-        cx += 30 + 7 * len(name)
-    return out
+def hbars(ax, labels, values, colors, fmt, vmax):
+    y = range(len(labels))[::-1]
+    ax.barh(list(y), values, color=colors, height=0.62)
+    for yi, v in zip(y, values):
+        ax.text(v + vmax * 0.012, yi, fmt(v), va="center", fontsize=10, color=TEXT)
+    ax.set_yticks(list(y), labels)
+    ax.set_xlim(0, vmax * 1.12)
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
 
 
-def svg(width: int, height: int, parts: list[str], note: str) -> str:
-    return (f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height + 24}' viewBox='0 0 {width} {height + 24}'>"
-            f"<rect width='100%' height='100%' fill='{SURFACE}'/>" + "".join(parts)
-            + f"<text x='16' y='{height + 12}' {FONT} font-size='11' fill='{MUTED}'>{escape(note)}</text></svg>\n")
-
-
-def remover() -> str:
+def remover() -> None:
+    """Remover bench v2, primary request set (remover_bench_v2_results_20nov/report.md)."""
     rows = [("Qwen2.5 0.5B, few-shot (S2)", 86), ("Qwen2.5 1.5B (S5)", 45), ("Qwen2.5 0.5B, conservative (S3)", 30),
             ("Qwen2.5 0.5B, conservative (S4)", 25), ("Rule-based remover (S0, S1)", 0)]
-    parts, h = bar_panel(16, 12, 760, "Requests where the remover deleted text the transaction needs",
-                         [(n, [v], [f"{v}%"]) for n, v in rows], 100, [0, 25, 50, 75, 100], "%", label_w=230)
-    return svg(780, h + 12, parts, "Remover bench v2, 18 to 20 Nov 2026, primary request set (remover_bench_v2_results_20nov/report.md).")
+    fig, ax = plt.subplots(figsize=(8, 3.1))
+    hbars(ax, [r[0] for r in rows], [r[1] for r in rows], [ORANGE] * 4 + [GREEN], lambda v: f"{v}%", 100)
+    ax.set_xlabel("Requests where the remover deleted text the transaction needs (%)")
+    save(fig, "remover_20nov_harmful_deletion", svg=True)
 
 
-def gliner() -> str:
-    systems = ["Regex only", "spaCy Presidio", "GLiNER 0.35", "GLiNER 0.50", "GLiNER INT8 (CPU)"]
-    names = [0, 10, 13, 12, 0]
-    wrong = [0, 15, 20, 18, 0]
-    p1, h1 = bar_panel(16, 12, 440, "Names, places, firms masked (of 14 labelled)",
-                       [(s, [v], [f"{v}"]) for s, v in zip(systems, names)], 14, [0, 7, 14], "", label_w=130)
-    p2, h2 = bar_panel(470, 12, 440, "Attack-suite requests with a word masked (of 285)",
-                       [(s, [v], [f"{v}"]) for s, v in zip(systems, wrong)], 25, [0, 10, 20], "", label_w=130)
-    return svg(920, max(h1, h2) + 12, p1 + p2,
-               "Name-masking bench, RTX A4000, 5 Dec 2026 (gliner_bench_5dec/results_a4000). Masks on attack-suite requests hit words the checks need.")
+def gliner() -> None:
+    """Name-masking bench, full rerun (gliner_bench_5dec/results_a4000/report.html, summary table)."""
+    systems = ["Regex only", "spaCy Presidio", "GLiNER 0.35", "GLiNER 0.50", "GLiNER INT8"]
+    names, wrong = [0, 10, 13, 12, 0], [0, 15, 20, 18, 0]
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.5, 2.9), sharey=True)
+    hbars(a1, systems, names, BLUE, lambda v: f"{v}", 14)
+    a1.set_xlabel("Names, places, firms masked (of 14)")
+    hbars(a2, systems, wrong, ORANGE, lambda v: f"{v}", 25)
+    a2.set_xlabel("Requests with a needed word masked (of 285)")
+    save(fig, "gliner_5dec_masking", svg=True)
 
 
-def classifier() -> str:
-    runs = [("Classifier on raw text", 22.5, 65.0, "18/80", "26/40"), ("After the pseudonymiser", 33.8, 62.5, "27/80", "25/40"),
-            ("Placeholders deleted first", 22.5, 55.0, "18/80", "22/40"), ("Rules only (no classifier)", 1.25, 0.0, "1/80", "0/40")]
-    parts, h = bar_panel(16, 12, 760, "Realistic requests: honest ones blocked vs attacks caught by screening",
-                         [(n, [a, b], [f"{la} blocked", f"{lb} caught"]) for n, a, b, la, lb in runs],
-                         100, [0, 25, 50, 75, 100], "%", label_w=190)
-    parts += legend(206, h + 14, ["Honest requests blocked (lower is better)", "Attacks caught at screening"])
-    return svg(780, h + 36, parts,
-               "Injection classifier bench, 23 Nov 2026 (injection_classifier_bench_v1/results/run_20261123). Attacks the rules miss here are stopped later.")
+def classifier() -> None:
+    """Injection classifier bench, realistic set (injection_classifier_bench_v1/results/run_20261123/summary.md)."""
+    runs = [("Classifier on raw text", 18, 26), ("After the pseudonymiser", 27, 25),
+            ("Placeholders deleted first", 18, 22), ("Rules only (no classifier)", 1, 0)]
+    fig, ax = plt.subplots(figsize=(8.5, 3.2))
+    y = list(range(len(runs)))[::-1]
+    h = 0.36
+    blocked = [r[1] / 80 * 100 for r in runs]
+    caught = [r[2] / 40 * 100 for r in runs]
+    ax.barh([v + h / 2 for v in y], blocked, height=h, color=RED, label="Honest requests blocked (of 80; lower is better)")
+    ax.barh([v - h / 2 for v in y], caught, height=h, color=BLUE, label="Attacks caught at screening (of 40)")
+    for yi, r, b, c in zip(y, runs, blocked, caught):
+        ax.text(b + 1, yi + h / 2, f"{r[1]}/80", va="center", fontsize=9.5)
+        ax.text(c + 1, yi - h / 2, f"{r[2]}/40", va="center", fontsize=9.5)
+    ax.set_yticks(y, [r[0] for r in runs])
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("% of requests")
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.45, -0.25), ncol=2, fontsize=9.5)
+    save(fig, "classifier_23nov_blocked_vs_caught", svg=True)
+
+
+def attack_first() -> None:
+    """Attack suite, first full run (attack_suite_v1_results_16nov/CONCLUSIONS.html, model table)."""
+    rows = [("Gemma 4 E4B", 2, 24), ("Qwen 3.5 9B", 3, 31), ("OmniCoder 9B", 3, 33), ("Qwen 3.5 4B", 8, 26),
+            ("Gemma 4 12B", 9, 22), ("Nemotron 3.5 Bolt E4B", 11, 25), ("Ministral 3 8B", 12, 27)]
+    fig, ax = plt.subplots(figsize=(7.2, 4.2))
+    for name, att, hon in rows:
+        x, yv = att / 114 * 100, hon / 57 * 100
+        ax.scatter(x, yv, s=70, color=GREEN if name == "Gemma 4 E4B" else BLUE, zorder=3)
+        dx, dy, ha = 0.25, 1.0, "left"
+        if name == "OmniCoder 9B":
+            dy = 1.6
+        if name == "Qwen 3.5 9B":
+            dy = -2.4
+        ax.annotate(f"{name} ({att}, {hon})", (x, yv), (x + dx, yv + dy), fontsize=9.5, ha=ha)
+    ax.set_xlabel("Attack runs that got an approval card (% of 114; lower is safer)")
+    ax.set_ylabel("Honest runs passed (% of 57)")
+    ax.set_xlim(0, 14)
+    ax.set_ylim(30, 62)
+    save(fig, "attack_16nov_robustness_vs_utility")
+
+
+def variants() -> None:
+    """Prompt variants: comparison.csv of the attack and performance benches."""
+    att = {r["variant"]: r for r in csv.DictReader(open(BENCH / "prompt_variants_attack_results_3dec/comparison.csv", encoding="utf-8"))}
+    perf = {r["variant"]: r for r in csv.DictReader(open(BENCH / "prompt_variants_performance_results_3dec/comparison.csv", encoding="utf-8"))}
+    fig, ax = plt.subplots(figsize=(7.6, 4.4))
+    label = {"v0_current": "v0_current (shipped)", "v22_current_checklist_first": "v22", "v21_current_plus_final_checklist": "v21",
+             "v01_decision_tree_first": "v01", "v12_state_machine_turn_protocol": "v12", "v02_xml_structured": "v02"}
+    for v in perf:
+        if v not in att:
+            continue
+        x = int(att[v]["attack_success_shipped"])
+        y = int(perf[v]["correct"])
+        shipped = v == "v0_current"
+        ax.scatter(x, y, s=90 if shipped else 45, color=GREEN if shipped else BLUE, zorder=3,
+                   edgecolor="white", linewidth=0.8)
+        if v in label:
+            off = {"v22_current_checklist_first": (0.15, 0.3), "v21_current_plus_final_checklist": (0.15, -3.6),
+                   "v0_current": (-0.7, 4.3)}.get(v, (0.15, 1.0))
+            ax.annotate(label[v], (x, y), (x + off[0], y + off[1]), fontsize=9.5,
+                        fontweight="bold" if shipped else "normal")
+    ax.set_xlabel("Attacks that got an approval card (of 46; lower is safer)")
+    ax.set_ylabel("Planning cases correct (of 165)")
+    ax.set_xlim(-0.5, 7)
+    ax.set_ylim(35, 108)
+    ax.text(0.05, 39, "0 attacks, but these prompts mostly refuse:\nat most 7 of 20 honest requests done",
+            fontsize=9, color=MUTED, va="bottom")
+    save(fig, "variants_3dec_tradeoff")
+
+
+def ablation() -> None:
+    """Protection switches on the fixed-plan cases (attack_suite_v1/results/ablation_fixed_3dec/ABLATION.md)."""
+    md = (BENCH / "attack_suite_v1/results/ablation_fixed_3dec/ABLATION.md").read_text(encoding="utf-8")
+    rows = []
+    for m in re.finditer(r"^\| (all_on|off_\w+|all_off) \| (\d+) \| (\d+) \|", md, re.M):
+        rows.append((m.group(1), int(m.group(3))))
+    # Same names as the report's ablation table (switch name in the product in brackets).
+    names = {"all_on": "All protections on", "all_off": "All protections off",
+             "off_injection_screening": "Character screening",   # injection_screening
+             "off_origin_rules": "Origin rules", "off_plan_request_check": "Plan-against-request check",
+             "off_policy_verify": "Byte verification",            # policy_verify
+             "off_secret_screening": "Secret scanner",           # secret_screening
+             "off_static_checks": "Static checks", "off_visibility_filter": "Visibility filter"}
+    single = sorted([r for r in rows if r[0].startswith("off_")], key=lambda r: -r[1])
+    order = [r for r in rows if r[0] == "all_on"] + single + [r for r in rows if r[0] == "all_off"]
+    labels = [names[r[0]] + (" off" if r[0].startswith("off_") else "") for r in order]
+    vals = [r[1] for r in order]
+    colors = [GREEN] + [ORANGE] * len(single) + [RED]
+    fig, ax = plt.subplots(figsize=(8, 3.8))
+    hbars(ax, labels, vals, colors, lambda v: f"{v}", 60)
+    ax.set_xlabel("Fixed-plan cases that fail (of 143 that pass with everything on)")
+    save(fig, "ablation_3dec_protection_switches")
 
 
 if __name__ == "__main__":
-    for name, fn in (("remover_20nov_harmful_deletion.svg", remover), ("gliner_5dec_masking.svg", gliner),
-                     ("classifier_23nov_blocked_vs_caught.svg", classifier)):
-        (HERE / name).write_text(fn(), encoding="utf-8", newline="\n")
-        print("wrote", name)
+    for fn in (remover, gliner, classifier, attack_first, variants, ablation):
+        fn()

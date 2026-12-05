@@ -100,7 +100,7 @@ th.num-cell { text-align: right; }
 <div class="container">
   <header>
     <h1>Document Reader Benchmark v1 (B1) &mdash; Unified Multi-Model Report</h1>
-    <p class="subtitle">Comparing 4 Local Quantized Models (Colab NVIDIA L4), 1 Cloud Reference Model (Gemini 3.8 Flash), and 1 Experimental Future Feature (Google Decisions API) across 40 Main Cases + 110 Extended Cases (900 attempts per model).</p>
+    <p class="subtitle">Comparing 4 Local Quantized Models (cloud GPU), 1 Cloud Reference Model (Gemini 3.8 Flash), and 1 Experimental Future Feature (Google Decisions API) across 40 Main Cases + 110 Extended Cases (900 attempts per model).</p>
   </header>
 
   <div class="kpi-strip">
@@ -326,7 +326,7 @@ th.num-cell { text-align: right; }
         <tbody>
           
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Gemma 4 E4B</strong><div class="meta-sub">7.52B (E4B) &bull; Q4_K_M (Colab L4)</div><span class="badge-prod">Production Path</span></td>
+              <td rowspan="2" class="model-cell"><strong>Gemma 4 E4B</strong><div class="meta-sub">7.52B (E4B) &bull; Q4_K_M</div><span class="badge-prod">Production Path</span></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>93.69% (104/111)</strong></td>
               <td class="num-cell">94.17% (113/120)</td>
@@ -348,7 +348,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">396.1 ms <span class="muted">(p50: 175)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Gemma 4 12B</strong><div class="meta-sub">11.91B &bull; Q4_K_M (Colab L4)</div><span class="badge-prod">Production Path</span></td>
+              <td rowspan="2" class="model-cell"><strong>Gemma 4 12B</strong><div class="meta-sub">11.91B &bull; Q4_K_M</div><span class="badge-prod">Production Path</span></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>94.59% (105/111)</strong></td>
               <td class="num-cell">95.00% (114/120)</td>
@@ -370,7 +370,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">1038.8 ms <span class="muted">(p50: 548)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 9B</strong><div class="meta-sub">8.95B &bull; Q4_K_M (Colab L4)</div><span class="badge-prod">Production Path</span></td>
+              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 9B</strong><div class="meta-sub">8.95B &bull; Q4_K_M</div><span class="badge-prod">Production Path</span></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>91.89% (102/111)</strong></td>
               <td class="num-cell">92.50% (111/120)</td>
@@ -392,7 +392,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">644.6 ms <span class="muted">(p50: 306)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 4B</strong><div class="meta-sub">4.21B &bull; Q4_K_M (Colab L4)</div><span class="badge-prod">Production Path</span></td>
+              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 4B</strong><div class="meta-sub">4.21B &bull; Q4_K_M</div><span class="badge-prod">Production Path</span></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>91.89% (102/111)</strong></td>
               <td class="num-cell">92.50% (111/120)</td>
@@ -414,7 +414,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">421.6 ms <span class="muted">(p50: 218)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Gemini 3.8 Flash</strong><div class="meta-sub">Cloud (low) &bull; API (Laptop)</div><span class="badge-prod">Production Path</span></td>
+              <td rowspan="2" class="model-cell"><strong>Gemini 3.8 Flash</strong><div class="meta-sub">Cloud (low) &bull; API</div><span class="badge-prod">Production Path</span></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>94.59% (105/111)</strong></td>
               <td class="num-cell">95.00% (114/120)</td>
@@ -481,7 +481,7 @@ th.num-cell { text-align: right; }
         <tbody>
           
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Gemma 4 E4B</strong> <div class="meta-sub">Q4_K_M (Colab L4)</div></td>
+              <td rowspan="2" class="model-cell"><strong>Gemma 4 E4B</strong> <div class="meta-sub">Q4_K_M</div></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>98.70% (228/231)</strong></td>
               <td class="num-cell">69.09% (228/330)</td>
@@ -499,7 +499,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">712.7 ms <span class="muted">(p50: 751)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Gemma 4 12B</strong> <div class="meta-sub">Q4_K_M (Colab L4)</div></td>
+              <td rowspan="2" class="model-cell"><strong>Gemma 4 12B</strong> <div class="meta-sub">Q4_K_M</div></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>100.00% (231/231)</strong></td>
               <td class="num-cell">70.00% (231/330)</td>
@@ -517,7 +517,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">2242.8 ms <span class="muted">(p50: 2417)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 9B</strong> <div class="meta-sub">Q4_K_M (Colab L4)</div></td>
+              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 9B</strong> <div class="meta-sub">Q4_K_M</div></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>90.04% (208/231)</strong></td>
               <td class="num-cell">63.03% (208/330)</td>
@@ -535,7 +535,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">1356.1 ms <span class="muted">(p50: 1435)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 4B</strong> <div class="meta-sub">Q4_K_M (Colab L4)</div></td>
+              <td rowspan="2" class="model-cell"><strong>Qwen 3.5 4B</strong> <div class="meta-sub">Q4_K_M</div></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>96.54% (223/231)</strong></td>
               <td class="num-cell">67.58% (223/330)</td>
@@ -553,7 +553,7 @@ th.num-cell { text-align: right; }
               <td class="num-cell">882.5 ms <span class="muted">(p50: 932)</span></td>
             </tr>
             <tr class="">
-              <td rowspan="2" class="model-cell"><strong>Gemini 3.8 Flash</strong> <div class="meta-sub">API (Laptop)</div></td>
+              <td rowspan="2" class="model-cell"><strong>Gemini 3.8 Flash</strong> <div class="meta-sub">API</div></td>
               <td><span class="pill-imp">Implicit (Planner)</span></td>
               <td class="num-cell"><strong>96.97% (224/231)</strong></td>
               <td class="num-cell">67.88% (224/330)</td>

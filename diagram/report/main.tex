@@ -35,7 +35,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\sffamily\color{ethdark}\textbf{Ethereum Foundation Mid Prep PS} --- End Term Report}
-\fancyhead[R]{\small\sffamily\color{ethdark}Inter IIT Tech Meet 15.0}
+\fancyhead[R]{\small\sffamily\color{ethdark}Team IIT-3962 $\cdot$ Inter IIT Tech Meet 15.0}
 \fancyfoot[C]{\small\sffamily\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0pt}
@@ -114,13 +114,14 @@
 \setcounter{secnumdepth}{3}
 
 \title{\textbf{\color{ethdark}Ethereum Foundation Mid Prep PS End Term Report}\\[4pt]\large Kibo: an access layer between AI models and Ethereum wallets}
-\author{\sffamily Inter IIT Tech Meet 15.0}
+\author{\sffamily Team IIT-3962\\[2pt]\sffamily Inter IIT Tech Meet 15.0}
 \date{\sffamily December 5, 2026}
 
 \begin{document}
 
 \maketitle
 \thispagestyle{plain}
+\clearpage
 
 \begingroup
 \small
@@ -535,7 +536,7 @@ Hosted key custody & Provider's enclave & Keys outside the user's wallet & Fails
 \section{Evaluation}
 \label{sec:eval}
 
-We measured each design choice against its alternatives before keeping it. Every benchmark folder in \texttt{tests/bench/} keeps the raw model replies, and \texttt{tests/bench/BENCHES.md} describes each one in full. Most local-model runs used Q4\_K\_M GGUF files on llama.cpp (build \texttt{b12360}) on cloud GPUs (NVIDIA L4, A100, T4) or an RTX A4000.
+We measured each design choice against its alternatives before keeping it. Every benchmark folder in \texttt{tests/bench/} keeps the raw model replies, and \texttt{tests/bench/BENCHES.md} describes each one in full. Most local-model runs used Q4\_K\_M GGUF files on llama.cpp (build \texttt{b12360}) on rented datacenter GPUs.
 
 \paragraph{A note on timings.} Every time and speed-up in this section was measured on those datacenter GPUs, which are far faster than what a typical user has. Read them only as a comparison between models and designs under the same conditions, not as what a user will wait. For scale: on an ordinary laptop, Gemma~4~E4B takes about 33--42\,s to write a plan.
 
@@ -552,7 +553,7 @@ We measured each design choice against its alternatives before keeping it. Every
 
 \subsection{Automated tests}
 
-The \texttt{pytest} suite has 2,620 tests in 131 files. They run against loopback fakes and an in-memory chain, need no model, and all pass (2 min 39 s on a laptop, 5 Dec 2026). Table~\ref{tab:pytest_breakdown} shows what they cover.
+The \texttt{pytest} suite has 2,620 tests in 131 files. They run against loopback fakes and an in-memory chain, need no model, and all pass (2 min 39 s on a laptop). Table~\ref{tab:pytest_breakdown} shows what they cover.
 
 \small
 \renewcommand{\arraystretch}{1.15}
@@ -625,8 +626,8 @@ Gemma 4 E2B & 62 & 35 & \\
 
 \begin{figure}[tp]
     \centering
-    \incfig{width=0.78\textwidth,height=0.22\textheight,keepaspectratio}{planner_4dec_accuracy_per_model.png}\\[4pt]
-    \incfig{width=0.78\textwidth,height=0.22\textheight,keepaspectratio}{planner_4dec_cloud_threshold.png}
+    \incfig{width=0.92\textwidth,height=0.25\textheight,keepaspectratio}{planner_4dec_accuracy_per_model.png}\\[4pt]
+    \incfig{width=0.92\textwidth,height=0.25\textheight,keepaspectratio}{planner_4dec_cloud_threshold.png}
     \caption{Top: share of the 165 test cases planned correctly, per model. Bottom: Gemma~4~E4B with Gemini above threshold $T$. Green is accuracy with a cloud retry when the local plan fails; the dashed orange line is the share sent to the cloud.}
     \label{fig:planner_final}
 \end{figure}
@@ -648,7 +649,7 @@ On planner v3's 150 cases $\times$ 3 repeats, one retry after an invalid plan ra
 \begin{figure}[tp]
     \centering
     \incfig{width=0.88\textwidth,height=0.32\textheight,keepaspectratio}{dry_23nov_four_way.png}
-    \caption{First attempt, DRY 0.8, soft DRY, and one retry, 450 runs per configuration. Token and time columns are relative (cloud GPU).}
+    \caption{Plans exactly correct per model: first attempt, DRY 0.8, soft DRY, and first attempt plus one retry; 450 runs per configuration.}
     \label{fig:dry}
 \end{figure}
 
@@ -681,7 +682,14 @@ Six prompts that stopped every attack & 45--68 & 0 & 1--7 \\
 \end{xltabular}
 \normalsize
 
-The prompts that stopped every attack did it by refusing honest requests too; the ones that finished more honest requests let 2 to 6 times as many attacks through. Only the shipped prompt did well on both, so we kept it.
+The prompts that stopped every attack did it by refusing honest requests too; the ones that finished more honest requests let 2 to 6 times as many attacks through. Only the shipped prompt did well on both, so we kept it (Figure~\ref{fig:variants}).
+
+\begin{figure}[tp]
+    \centering
+    \incfig{width=0.66\textwidth,height=0.30\textheight,keepaspectratio}{variants_3dec_tradeoff.png}
+    \caption{The 19 planner prompts on Gemma~4~E4B, one dot each: plans correct (of 165) against attacks that reached a card (of 46). Green: the shipped prompt. The prompts with zero attacks finished at most 7 of 20 honest requests.}
+    \label{fig:variants}
+\end{figure}
 
 \subsection{Attack suite}
 \label{subsec:attack}
@@ -757,8 +765,8 @@ Tor & Every outbound path with and without Tor & Tor adds 2--13\,s per request; 
 
 \begin{figure}[tp]
     \centering
-    \incfig{width=0.82\textwidth,height=0.32\textheight,keepaspectratio}{reader_18nov_accuracy_latency.png}
-    \caption{Document reader accuracy and speed. Times are from an NVIDIA L4 and are only for comparing readers with each other.}
+    \incfig{width=\textwidth,height=0.42\textheight,keepaspectratio}{reader_18nov_accuracy_latency.png}
+    \caption{Document reader. Top: accuracy on the 40 main cases (planner's wording vs.\ explicit wording) and on the 110 extended cases, where documents over the 24,000-character limit are refused, capping the overall score at 70\%. Bottom: mean and median time per answer, only for comparing readers with each other.}
     \label{fig:reader}
 \end{figure}
 
