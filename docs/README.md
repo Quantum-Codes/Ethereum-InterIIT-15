@@ -149,4 +149,4 @@ Each request is capped at **4,000 characters** (red counter from 3,500 chars), *
 | **Helios WASM first Sepolia sync** | Node + `@a16z/helios` (`wasm`) | `~2.5 min` cold sync (`300 s` timeout) | Stays running across subsequent runs. |
 | **Tor SOCKS5h vs Direct** | Linux + system `tor` (30 Nov) | OA chat list `13.7 s` vs `5.8 s`; station `5.3 s` vs `0.9 s`; PublicNode RPC `2.2 s` vs `0.2 s`; DDG `4.2 s` vs bot-check fail; `ethereum.org` `8.5 s` vs `0.7 s` | Google Gemini (`8.2 s` Tor -> 403) & Pocket Sepolia (`6.8 s` Tor -> 403) block Tor exits. |
 
-*(All benchmark suites are being re-run on the frozen build; see `docs/failure_analysis.md` for full pre-freeze baselines and planned post-freeze updates.)*
+*(The frozen-build reruns of 4–5 Dec are in `tests/bench/colab_4dec/` (overview: `tests/bench/README.md`); `docs/failure_analysis.md` has the earlier baselines and the design comparisons.)*
