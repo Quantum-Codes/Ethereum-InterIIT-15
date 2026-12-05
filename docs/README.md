@@ -111,6 +111,36 @@ On Linux or macOS, Terminal 1 is `anvil` (or `~/.foundry/bin/anvil`) and Termina
 
 ---
 
+## Competitor Comparison
+
+Existing AI-Ethereum frameworks typically fall into two failure modes: **excessive agent agency** (blind tool execution or prompt-injection exposure) or **centralized cloud custody/relays** (delegating keys or leaking financial intents).
+
+- **Industrial Agent Frameworks (`Coinbase AgentKit`, `Crossmint GOAT`):** Equip LLMs directly with signing tools without a deterministic two-phase Prepare → Sign boundary. Malicious instructions in scraped external feeds can trigger immediate tool execution, and spend-cap enforcement is left to ad-hoc application middleware.
+- **Consumer Access Layers & Intent Solvers (`MetaMask Agent Wallet`, `Brian AI`, `Turnkey` / `Privy` / `Coinbase CDP`, `WalletChan MCP`):**
+  - `MetaMask Agent Wallet` enforces a rolling 24-hour USD outflow limit but excludes EIP-712 typed-data signatures, allowing Permit2 allowance grants to register as `$0.00` outflow.
+  - `Brian AI` routes intents through proprietary cloud servers, leaking full financial intents, addresses, and timings.
+  - Cloud-enclave custody solutions (`Turnkey`, `Privy`, `Coinbase CDP`) delegate private-key control to centralized infrastructure rather than pure client-side self-custody.
+  - Standard document/web scrapers ingest hidden DOM/PDF text (`display:none`, `opacity:0`, invisible PDF render modes) straight into the model context.
+
+### How Kibo Differs
+
+- **Stateless Clarification (Defeating ASPI):** Rather than keeping an agentic multi-turn loop open, `ambiguous_prompt` pauses before any tool runs, screens each user reply through `secret_scanner` and `prompt_injection`, masks entities, and re-plans from scratch (`<= 5` rounds).
+- **Isolated Document/Web Extraction (CaMeL Pattern):** The planner sees only a code-built `<doc_i>` count manifest and emits `doc_search(<doc_i>, type, description)`; a separate stateless reader extracts one typed, visibility-filtered value (`[UNTRUSTED]`) with zero access to planning or signing.
+- **Kahn DAG Scheduler & Data-Flow Bans:** Static checks enforce topological execution (`<= 40` nodes), `cond` branch pruning, and a hard `wallet_to_web` ban so wallet reads (`get_bal`, `allowance`) can never flow into `websearch`.
+- **PIN-Gated Loopback Bridge & Semantic EIP-712 Verification:** Kibo communicates exclusively over a `127.0.0.1:8765` WebSocket bridge with EIP-6963 browser wallets, semantically decodes EIP-712 / Permit2 payloads against `policy.json` caps (`CapLedger`), and **never** auto-approves any of the 5 allowance/permit tools.
+
+| Framework | Custody & Execution | Key Vulnerability / Trade-Off | Alignment |
+|---|---|---|---|
+| **Coinbase AgentKit** | User EOA or AWS Nitro TEE | Blind tool execution; prompt injection via untrusted feeds | **Fails:** Excessive agency, no HITL signing gate |
+| **MetaMask Agent** | Server-side TEE or local mnemonic | EIP-712 / Permit2 signatures bypass outflow caps | **Fails:** Centralized relay; cap blindspot on permits |
+| **Brian AI** | Cloud solver | Centralized API; full intent and metadata leakage | **Fails:** Non-local; leaks user intents |
+| **WalletChan MCP** | Browser extension | Raw-key escape hatch allows autonomous popup bypass | **Fails:** Privilege escalation via prompt injection |
+| **Kibo (Ours)** | Local EIP-6963 wallet via `127.0.0.1:8765` bridge | Pattern-based masking & stateless reader isolation | **Passes:** Zero key custody, two-gate HITL, semantic EIP-712 caps |
+
+> **Industry Context — Prompt Injection Treated as Out-of-Scope:** In its official [AgentKit `SECURITY.md`](https://github.com/coinbase/agentkit/blob/main/SECURITY.md), Coinbase explicitly states: *"Prompt injection is inherent to giving an AI agent a wallet and is not treated as a vulnerability in AgentKit itself."* Kibo is built around the opposite premise: treating prompt injection as a first-class system-security boundary through untrusted-content isolation, deterministic DAG, and non-custodial wallet signing.
+
+---
+
 ## Explaining, Preparing, and Signing Transactions with Kibo
 
 After you approve the visual DAG (`"Run this plan?"`), Kibo runs the exact same token cap, blocklist, and byte-level verification checks in two execution modes—controlled by the **Preview only** toggle in the composer (or `preview: true` from the planner). Questions that need no transaction ("What is my USDC balance?", "What is Permit2?") are answered from read-only steps and never reach a signing card.
